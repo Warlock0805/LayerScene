@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/promises';
 import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+import { copyConversationSources } from './conversation-bindings.js';
 
 export const PORTABLE_LIMIT = 256 * 1024 * 1024;
 const digest = b => createHash('sha256').update(b).digest('hex');
@@ -207,6 +208,7 @@ export async function importProject(s,input) {
   const indexBytes=Buffer.from(JSON.stringify(index));await mkdir(join(root,'.portable'),{recursive:true});
   const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,decoded.find(f=>f.path==='project.json').bytes,{flag:'wx'});
   await writeFile(join(root,'.portable','index.json'),indexBytes,{flag:'wx'});
+  copyConversationSources(project,archive.id);
   project.id=id;project.name=`${project.name} · 恢复副本`;
   project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project)};
   await writeFile(join(root,'project.json'),JSON.stringify(project,null,2),{flag:'wx'});

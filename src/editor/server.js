@@ -97,6 +97,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list());
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
+      if(conversations&&req.method==='GET')return send(200,service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
       const portable=url.pathname.match(/^\/api\/projects\/([^/]+)\/(backup|recovery-status)$/);
       if(portable&&req.method==='POST'&&portable[2]==='backup')return send(200,await service.backupProject(portable[1]));

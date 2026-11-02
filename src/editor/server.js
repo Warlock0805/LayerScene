@@ -15,6 +15,8 @@ import { createContinuousCreation } from './continuous-creation.js';
 import { PORTABLE_LIMIT, portableHooks } from './portable-project.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
+import { createHostOperations } from './host-operations.js';
+import { routedRequestStore } from './routed-request-store.js';
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {} } = {}) {
   const token=randomBytes(32).toString('hex');
@@ -27,14 +29,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
-  const bridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/codex',...portableHooks(service,createCodexEditing(service))});
-  const planningBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/planning-codex',...portableHooks(service,stylePages.hooks)});
-  const suiteBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...portableHooks(service,service.suitePlanner.hooks)});
-  const visualBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/visual-codex',...portableHooks(service,visual.hooks)});
-  const componentThreadId=codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
+  const hostOperations=codex.routing?createHostOperations({service,controlThreadId:codex.controlThreadId,transport:codex.transport}):null;
+  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget(input,role)}:{}),...hooks});
+  const bridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
+  const planningBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/planning-codex',...routing('planning','planning',portableHooks(service,stylePages.hooks))});
+  const suiteBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks))});
+  const visualBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/visual-codex',...routing('planning','visual',portableHooks(service,visual.hooks))});
+  const componentThreadId=hostOperations?null:codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
   const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
-  const componentBridge=createBridge({threadId:componentThreadId,...codex,apiPrefix:'/api/component-codex',...generation.hooks,async completeRequest(record,event){
+  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',generation.hooks),async completeRequest(record,event){
     const result=await generation.hooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
       try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
@@ -61,6 +65,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
+      hostOperations?.setOrigin(`http://${host}`);
+      const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
+      if(hostResult&&req.method==='POST'){
+        const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>1024*1024)throw new ProjectError('宿主结果过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('宿主结果格式不正确');}
+        if(!hostOperations)throw new ProjectError('宿主适配尚未启用',503);
+        return send(200,await hostOperations.receive(decodeURIComponent(hostResult[1]),hostResult[2],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input));
+      }
       if(url.pathname.startsWith('/api/suite-codex/')) { suiteBridge.setOrigin(`http://${host}`); return suiteBridge.handle(req,res); }
       if(url.pathname.startsWith('/api/visual-codex/')) {
         visualBridge.setOrigin(`http://${host}`);
@@ -97,6 +109,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list());
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      if(hostOperations){
+        if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects());
+        if(url.pathname==='/api/host/projects'&&req.method==='POST')return send(202,{operation:await hostOperations.refresh(body)});
+        const operation=url.pathname.match(/^\/api\/host\/operations\/([^/]+)$/);
+        if(operation&&req.method==='GET')return send(200,await hostOperations.inspect(decodeURIComponent(operation[1])));
+        const candidates=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/candidates$/);
+        if(candidates&&req.method==='GET')return send(200,await hostOperations.candidates(candidates[1],{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
+        if(candidates&&req.method==='POST')return send(202,{operation:await hostOperations.refreshCandidates(candidates[1],body)});
+        const conversationAction=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/(project|ensure|associate|open|reconcile)$/);
+        if(conversationAction&&req.method==='POST'){
+          const [,id,action]=conversationAction;
+          return send(200,await hostOperations[{project:'select',ensure:'ensure',associate:'associate',open:'open',reconcile:'reconcile'}[action]](id,body));
+        }
+      }
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
       if(conversations&&req.method==='GET')return send(200,service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
@@ -171,7 +197,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const recovery=await generation.recover(id,body);
           if(recovery.canContinue!==true)throw new ProjectError('当前原任务未通过原预算续作核对，请先核对原调用、证据与剩余额度',409);
           const record=await generation.coordinationRecord(id,body);
-          if(record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
+          if(!hostOperations&&record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
           componentBridge.setOrigin(`http://${host}`);
           const coordination=await componentBridge.continueCoordination(record.requestId,{record,evidence:body.evidence,mode:'production'});
           return send(200,{...recovery,...coordination,dispatchGranted:false});
@@ -179,7 +205,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='recover-generation'){
           const recovery=await generation.recover(id,body);
           const record=await generation.coordinationRecord(id,body);
-          if(record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
+          if(!hostOperations&&record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
           componentBridge.setOrigin(`http://${host}`);
           const coordination=await componentBridge.continueCoordination(record.requestId,{record,evidence:body.evidence});
           return send(200,{...recovery,...coordination,dispatchGranted:false});

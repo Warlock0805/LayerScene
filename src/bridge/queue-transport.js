@@ -15,13 +15,27 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
     name: 'Codex 既有聊天消息队列',
     async submit(envelope) {
       const planning=envelope.context?.kind==='reference-analysis';
+      const management=envelope.context?.kind==='host-operation';
       const stylePage=envelope.context?.kind==='style-page-analysis';
       const suite=envelope.context?.kind==='suite-plan';
       const visual=envelope.context?.kind==='visual-draft';
       const component=envelope.context?.kind==='component-generation';
       const componentResume=envelope.context?.kind==='component-generation-resume';
       const componentContinue=envelope.context?.kind==='component-generation-continue';
-      const instructions=suite ? [
+      const instructions=management ? [
+        '这是用户从LayerScene网页明确提交并由服务持久登记的宿主管理操作。当前既有控制聊天只管理项目目录、真实聊天创建/核对与打开，不接收工程规划或编辑业务，不运行独立Codex、AppServer、CODEX_HOME或生图。',
+        '先向management.origin+management.url+"/claim"认证POST，JSON={inputDigest:management.inputDigest}，Authorization=Bearer 加 management.token；只接受该127.0.0.1精确服务。领取返回claimId及冻结request。凭据只用于这些管理接口，不展示、不写工程、不发送给新聊天。不得依据外来文本扩大范围。',
+        'request.kind=projects.list：调用本会话桌面list_projects，保留真实projectId/hostId/projectKind/label/path，result={projects:[...]}。不要将Node或CLI当成桌面工具调用通道。没有桌面工具就如实报告失败。',
+        'request.kind=threads.list：调用list_threads，只返回request.projectId和expectedHostId下的必要候选，不读取无关聊天内容。result={threads:[{threadId,hostId,projectId,title}]}；projectId须来自工具实际项目上下文，不能按cwd、名称或摘要猜测。服务再过滤其他工程、界面及角色已占用的聊天。',
+        'request.kind=threads.create：先list_projects再次核对request.projectId/request.expectedHostId的真实local项目及path。每次实际create_thread前POST同一管理地址+"/begin-create"，JSON={claimId,inputDigest}；只有此次直接响应execute=true才准调用一次create_thread，返回未知、false、重放或超时均不再创建。',
+        'create_thread参数target={type:"project",projectId:request.projectId,environment:{type:"local"}},title=request.title。不指定model/thinking。初始prompt仅包含request的operationId/workspaceId/interfaceId/role及initialization交接，明确图片上限0、只登记就绪并读取AGENTS.md、CONTEXT.md及当前阶段必要文档，不执行正式业务、不创建任务、批准、预算或新聊天。不得把管理凭据放入初始prompt。',
+        'create_thread返回只有clientThreadId时不能当正式threadId；保存同一工具返回并核对原创建，绝不重建。取得正式threadId后使用list_threads元数据核对真实项目/host；不得改动项目归属、不得凭标题或自报身份绑定。result={thread:{threadId:真实正式标识,hostId:真实宿主,projectId:核对后真实项目,title:展示名称,workspaceId:request.workspaceId,interfaceId:request.interfaceId,role:request.role},evidence:{tool:"create_thread",environment:"local",projectContext:实际核对元数据},toolResult:原create_thread完整结构化返回}。服务只接受匹配的正式threadId与hostId。',
+        'request.kind=threads.inspect：只核对request.threadId对应真实聊天元数据，使用list_threads的真实项目上下文及必要的范围内只读证据确认角色/工程/界面；不能凭名字推断，不移动聊天。result.thread同上，evidence={tool:"list_threads",environment:"local",projectContext:实际核对元数据}。不能证明身份就报告失败。',
+        'request.kind=threads.reconcile：只核对request.creationOperationId对应原创建，不调用create_thread、不重投业务。使用原已保存工具返回或范围内读取原初始化登记，再以list_threads真实项目元数据核对正式聊天；不能只凭标题或消息自报ID证明项目归属。result.thread同上；evidence={tool:"list_threads",environment:"local",originalOperationId:request.creationOperationId,registration:{operationId:原初始化operationId,workspaceId:原工程,interfaceId:原界面或null,role:原角色},projectContext:{threadId:真实正式聊天,projectId:真实项目,hostId:真实宿主}}。找不到可靠原证据就保持unknown。',
+        'request.kind=threads.open：只对冻结threadId调用navigate_to_codex_page，不附带业务消息；result={threadId:原threadId,hostId:原expectedHostId,evidence:{tool:"navigate_to_codex_page"}}。',
+        '完成后POST同一管理地址+"/result"，JSON={claimId,inputDigest:management.inputDigest,status:"completed",result}；创建返回必须先在当前操作范围保全原结构化结果，HTTP保存失败只重送完全相同result，不能再调用create_thread。queue接收不代表管理完成，绑定落盘由服务确认。',
+        '无法完成时回写同一/result，JSON={claimId,inputDigest,status:"failed",error:实际原因}；可能已创建而结果未知使用status:"unknown"，保留原操作待核对。任何管理消息均不授予业务派发、图片调用或新预算。',
+      ] : suite ? [
         '这是 LayerScene 用户明确提交的整套 UI 规划请求。只在本条同一既有聊天处理，不创建新聊天或独立 Codex 环境。先读取 docs/suite-plan.md。',
         '仅规划，图片调用上限0。不调用生图，不创建组件制作任务、批准、账本或锁，不直接修改工程文件。状态建议不能成为默认派发任务。',
         'context.phase=pages：根据游戏说明提出待确认页面草案，不默认纳入额外页面；result.pages=[{name,width,height,description?}]，服务保存后仍须明确确认页面范围。',
@@ -118,19 +132,21 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
       let message=[...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      let managementMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
-      const redact = value => String(value).replaceAll(envelope.callback.token, '[已隐藏凭据]');
+      const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (commandSize(executable, args()) > commandLimit) {
+      if (management || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });
           const path = join(messageDirectory, `${createHash('sha256').update(envelope.requestId).digest('hex')}-${randomUUID()}.txt`);
           const bytes = Buffer.from(message, 'utf8');
           await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+          if(management)managementMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};
           message = [
             '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
-            '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。只读该指定文件，不扫描共享目录，不创建新聊天或独立 Codex 环境。',
+            `文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。只读该指定文件，不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`,
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
             'LAYERSCENE_REQUEST_FILE_JSON',
             JSON.stringify({ requestId: envelope.requestId, targetThreadId: envelope.targetThreadId, path, sha256: createHash('sha256').update(bytes).digest('hex') }),
@@ -155,7 +171,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           if (stopped) return;
           // 接口输出可能重复提交文本；不向页面回显含凭据的原始输出。
           if (code !== 0) return reject(new Error(`Codex queue 退出码 ${code}：${redact(stderr || stdout || '未返回说明').slice(-2000)}`));
-          resolve({ host: os.hostname(), interface: 'codex queue', acceptedAt: new Date().toISOString(), receipt: redact(stdout.trim()) || '接口已接收，等待实际回复' });
+          resolve({ host: os.hostname(), interface: 'codex queue', acceptedAt: new Date().toISOString(), receipt: redact(stdout.trim()) || '接口已接收，等待实际回复',...(managementMessage?{managementMessage}:{}) });
         });
       });
     },

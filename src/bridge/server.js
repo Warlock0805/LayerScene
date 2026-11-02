@@ -24,8 +24,10 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest } = {}) {
-  if (!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest } = {}) {
+  if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
+  const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
+  const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
   const sessionToken = secret();
   const requests = new Map();
   const restoring = new Map();
@@ -68,25 +70,27 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
     }
   }
   async function submit(input) {
-    if (!input || input.targetThreadId !== threadId) throw bad(409, '提交目标与绑定聊天不匹配。');
+    if (!input || (!resolveTarget&&input.targetThreadId !== threadId)) throw bad(409, '提交目标与绑定聊天不匹配。');
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(input.requestId ?? '') || !nonempty(input.text)) throw bad(400, '请填写有效的请求标识和文字。');
     const prior = await loadRequest(input.requestId);
     if (prior) {
-      if (prior.targetThreadId !== threadId || prior.text !== input.text || !isDeepStrictEqual(prior.inputContext, input.context)) throw bad(409, '此请求标识已经用于其他内容或目标。');
+      if (!matchingInput(prior,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (prior.persisting) await prior.persisting;
       if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
       return view(prior);
     }
-    const prepared = prepareRequest ? await prepareRequest(input) : {};
+    const target=resolveTarget?await resolveTarget(input):{targetThreadId:threadId};
+    if(!validTarget(target)||(resolveTarget&&input.targetThreadId!=null&&input.targetThreadId!==target.targetThreadId))throw bad(409,'提交目标与工程聊天不匹配。');
+    const prepared = prepareRequest ? await prepareRequest({...input,targetThreadId:target.targetThreadId}) : {};
     const concurrent = requests.get(input.requestId);
     if (concurrent) {
-      if (concurrent.targetThreadId !== threadId || concurrent.text !== input.text || !isDeepStrictEqual(concurrent.inputContext, input.context)) throw bad(409, '此请求标识已经用于其他内容或目标。');
+      if (!matchingInput(concurrent,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (concurrent.persisting) await concurrent.persisting;
       if (saveRequest && concurrent.persistenceError) throw bad(503, concurrent.persistenceError);
       return view(concurrent);
     }
     const now = new Date().toISOString();
-    const record = { requestId: input.requestId, targetThreadId: threadId, text: input.text, status: 'submitting', revision: 1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: now, updatedAt: now, token: secret() };
+    const record = { requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: 1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: now, updatedAt: now, token: secret() };
     Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
     requests.set(record.requestId, record);
     if (saveRequest) {
@@ -100,7 +104,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
     record.timer.unref();
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
-      return transport.submit({ requestId: record.requestId, targetThreadId: threadId, text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
+      return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
     }).then((receipt) => {
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
       else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: queueReason(receipt?.reasonCode) });
@@ -115,7 +119,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(requestId ?? '')) throw bad(400, '原请求标识不正确。');
     const stored = requests.get(requestId) ?? (await restoreRequest?.(requestId))?.record;
     const original = stored ?? supplied;
-    if (!original || original.requestId !== requestId || original.targetThreadId !== threadId || !nonempty(original.text)) throw bad(409, '恢复记录与原请求或绑定聊天不匹配。');
+    if (!original || original.requestId !== requestId || !validTarget(original) || !nonempty(original.text)) throw bad(409, '恢复记录与原请求或绑定聊天不匹配。');
     if (original.processing) await original.processing;
     if (original.persisting) await original.persisting;
     const now = new Date().toISOString();
@@ -126,7 +130,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
     try {
       await saveRequest(record, token);
       const saved = await restoreRequest?.(requestId);
-      if (saved && (saved.record?.requestId !== requestId || saved.record.targetThreadId !== threadId)) throw bad(409, '恢复认证记录与原请求不匹配。');
+      if (saved && (saved.record?.requestId !== requestId || saved.record.targetThreadId !== original.targetThreadId)) throw bad(409, '恢复认证记录与原请求不匹配。');
       authentication = saved ? credentials(saved) : { tokenDigest: digest(token), tokenDigests: [...new Set([...(original.tokenDigests ?? []), original.tokenDigest, original.token ? digest(original.token) : undefined].filter(Boolean))] };
       if (onRecordChange) await onRecordChange(record, { coordinationOnly: true });
     } catch { throw bad(503, '恢复协调记录保存失败，请检查工程目录权限。'); }
@@ -147,7 +151,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
     if (continuing.has(continuingKey)) return continuing.get(continuingKey);
     const operation = Promise.resolve(coordinationTransactions.get(requestId)).catch(() => {}).then(async () => {
       const existing = requests.get(requestId) ?? (await restoreRequest?.(requestId))?.record ?? options.record;
-      if (!existing || existing.requestId !== requestId || existing.targetThreadId !== threadId) throw bad(409, '继续协调与原请求或绑定聊天不匹配。');
+      if (!existing || existing.requestId !== requestId || !validTarget(existing)) throw bad(409, '继续协调与原请求或绑定聊天不匹配。');
       const selectedDelivery = (record) => record[historyField]?.[checkpoint] ?? ((record[deliveryField]?.checkpoint ?? 'legacy') === checkpoint ? record[deliveryField] : undefined);
       const result = (record) => ({ request: view(record), coordination: selectedDelivery(record), dispatchGranted: false });
       if (selectedDelivery(existing)) {
@@ -157,7 +161,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
       }
       const suppliedContext = options.record?.coordinationContext;
       const context = suppliedContext ?? existing.coordinationContext ?? { projectId: existing.context?.projectId, taskId: existing.context?.id ?? existing.context?.taskId, requestId, attemptId: existing.context?.attemptId ?? existing.attemptId ?? null };
-      if (context.requestId !== requestId || context.taskId !== (existing.context?.id ?? existing.context?.taskId) || (existing.context?.projectId !== undefined && context.projectId !== existing.context.projectId) || (suppliedContext && (options.record.requestId !== requestId || options.record.targetThreadId !== threadId))) throw bad(409, '继续协调的核对索引与原任务不匹配。');
+      if (context.requestId !== requestId || context.taskId !== (existing.context?.id ?? existing.context?.taskId) || (existing.context?.projectId !== undefined && context.projectId !== existing.context.projectId) || (suppliedContext && (options.record.requestId !== requestId || options.record.targetThreadId !== existing.targetThreadId))) throw bad(409, '继续协调的核对索引与原任务不匹配。');
       if (production && context.canContinue !== true) throw bad(409, '原任务尚未通过服务端制作接续核对。');
       const restored = await restoreCoordination(requestId, options);
       const record = requests.get(requestId);
@@ -185,7 +189,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
       try {
         if (!transport) throw Object.assign(new Error('消息通道尚未配置'), { delivery: 'rejected' });
         const text = production ? `仅在原批准/剩余额度内接续同一任务；原callback唯一直接dispatchGranted=true才可image_gen；未知旧attempt禁重发；不得新initialize覆盖原契约。原请求：${requestId}。原核对证据：${options.evidence}` : `仅继续原任务协调；不得重派原attempt、不得调用图片工具，先核对原账本和候选；后续新许可只能原advance安全门禁单独授予。原请求：${requestId}。原核对证据：${options.evidence}`;
-        const receipt = await transport.submit({ requestId: id, targetThreadId: threadId, text, context: { ...context, kind: production ? 'component-generation-continue' : 'component-generation-resume', originalRequestId: requestId, evidence: options.evidence }, callback: restored.callback });
+        const receipt = await transport.submit({ requestId: id, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), text, context: { ...context, kind: production ? 'component-generation-continue' : 'component-generation-resume', originalRequestId: requestId, evidence: options.evidence }, callback: restored.callback });
         const safeReceiptValue = (value) => typeof value === 'string' && !value.includes(restored.callback.token) && !value.includes(restored.callback.url) && !/\bBearer\b/i.test(value);
         const publicReceipt = receipt && typeof receipt === 'object' ? Object.fromEntries(['receipt', 'host', 'interface'].filter((key) => safeReceiptValue(receipt[key])).map((key) => [key, receipt[key]])) : safeReceiptValue(receipt) ? receipt : undefined;
         delivery = { ...record[deliveryField], status: 'queued', ...(publicReceipt === undefined ? {} : { receipt: publicReceipt }), updatedAt: new Date().toISOString() };
@@ -213,14 +217,15 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
       if (req.headers.origin && req.headers.origin !== origin) throw bad(403, '页面来源不匹配。');
       const rawPath = new URL(req.url, origin).pathname;
       const path = apiPrefix === '/api' ? rawPath : rawPath.replace(apiPrefix, '/api');
-      if (req.method === 'GET' && path === '/api/binding') return send(200, { targetThreadId: threadId, sessionToken, transport: transport?.name ?? '已配置消息通道' });
+      if (req.method === 'GET' && path === '/api/binding') return send(200, { targetThreadId: resolveTarget?null:threadId,...(resolveTarget?{routing:'project-conversations'}:{}), sessionToken, transport: transport?.name ?? '已配置消息通道' });
       if (req.method === 'POST' && path.startsWith('/api/callback/')) {
         const id = path.slice('/api/callback/'.length);
         const record = await loadRequest(id);
         const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
-        if (!record || record.targetThreadId !== threadId || !bearer || !(same(bearer, record.token) || [record.tokenDigest, ...(record.tokenDigests ?? [])].some((value) => same(digest(bearer), value)))) throw bad(403, '回写凭据不匹配。');
+        if (!record || !validTarget(record) || !bearer || !(same(bearer, record.token) || [record.tokenDigest, ...(record.tokenDigests ?? [])].some((value) => same(digest(bearer), value)))) throw bad(403, '回写凭据不匹配。');
         const event = await body(req, maxBodyBytes);
-        if (event.requestId !== id || event.targetThreadId !== threadId) throw bad(409, '回写目标与请求不匹配。');
+        if (event.requestId !== id || event.targetThreadId !== record.targetThreadId) throw bad(409, '回写目标与请求不匹配。');
+        if(record.conversation&&event.source?.host&&event.source.host!==record.conversation.hostId)throw bad(409,'回写宿主与原请求不匹配。');
         if (!['queued', 'running', 'unknown', 'completed', 'failed'].includes(event.status)) throw bad(400, '回写状态不正确。');
         if (event.status === 'completed' && (!nonempty(event.response) || !nonempty(event.source?.host, 500) || !nonempty(event.source?.interface, 500) || !nonempty(event.source?.responseId, 500))) throw bad(400, '完成回写需要实际回复及来源证据。');
         if (['failed','unknown'].includes(event.status) && !nonempty(event.error, 2000)) throw bad(400, '失败或未知回写需要原因。');
@@ -282,7 +287,7 @@ export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefi
         if (req.method === 'GET' && path.startsWith('/api/requests/')) {
           const requestId=path.slice('/api/requests/'.length);
           const record = await loadRequest(requestId) ?? await lookupRequest?.(requestId);
-          if(record&&record.targetThreadId!==threadId)throw bad(404,'请求不属于当前绑定聊天。');
+          if(record&&!validTarget(record))throw bad(404,'请求不属于当前绑定聊天。');
           if (!record) throw bad(404, '请求记录不存在；服务可能已经重新启动。');
           if (record.persisting) await record.persisting;
           return send(200, view(record));

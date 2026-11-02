@@ -1,0 +1,35 @@
+# 31：宿主与聊天路由接口
+
+编辑器启动启用 `codex.routing:true`；控制聊天由 `LAYERSCENE_CONTROL_THREAD_ID` 指定，仅管理宿主操作。默认兼容接入 `createEditorServer({codex:{threadId,transport}})` 保留静态绑定，用于已有测试及明确的单聊天接入。
+
+网页接口均使用现有 `X-LayerScene-Token`；GET 可以使用编辑器同源 cookie。
+
+| 接口 | 输入 | 结果 |
+| --- | --- | --- |
+| GET `/api/host/projects` | 无 | `{projects:[{projectId,hostId,projectKind,label,path}],operation}`，缓存来自认证宿主结果 |
+| POST `/api/host/projects` | `{operationId}` | HTTP 202，`{operation}`，显式刷新，不创建业务聊天 |
+| POST `/api/projects/:id/conversations/project` | `{host,projectId}` | 任务30的完整conversationState；只能选已获取的local项目 |
+| POST `/api/projects/:id/conversations/ensure` | `{operationId,role,pageId?或interfaceId?}` | `{state,binding,operation}`，角色为planning/editing |
+| POST `/api/projects/:id/conversations/associate` | `{operationId,role,pageId?或interfaceId?,threadId,previousBindingId?}` | 同上，宿主核对后才持久绑定；接续必须带原binding.id |
+| GET `/api/projects/:id/conversations/candidates?role=planning&pageId=...` | planning或editing | `{threads:[{threadId,hostId,projectId,title}],operation}`，仅返回已选项目，排除其他工程/角色/界面占用及本副本历史来源 |
+| POST `/api/projects/:id/conversations/candidates` | `{operationId,role,pageId?或interfaceId?}` | HTTP 202，`{operation}`，通过真实宿主刷新候选 |
+| POST `/api/projects/:id/conversations/reconcile` | `{operationId,creationOperationId,role,pageId?或interfaceId?}` | 原结果已保全时直接恢复绑定；原结果未知时派发只读核对管理操作，不再创建 |
+| POST `/api/projects/:id/conversations/open` | `{operationId,role,pageId?或interfaceId?}` | 同上，只打开已验证绑定 |
+| GET `/api/host/operations/:operationId` | 无 | `{state,binding,operation}`；有已持久真实结果时继续保存同一绑定，不重新创建 |
+| GET `/api/projects/:id/conversations?pageId=...` | 无 | 任务30完整结构，`codexProject/planning/interfaces/interfaceId/editing/sources` |
+
+操作投影 `operation={operationId,kind,state,delivery,workspaceId,role,interfaceId,message,binding?}`；不含管理凭据、claim或原工具返回。外层state为bound、completed、pending、unknown、failed。operation.state区分prepared、claimed、creating、result-received、bound、completed、failed、unknown，delivery.status只表示管理队列submitting/queued/failed/unknown，不等于创建成功。
+
+首次ensure示例：`{state:"pending",binding:null,operation:{operationId:"稳定标识",kind:"threads.create",state:"prepared",delivery:{status:"queued"},...}}`。轮询原operationId，bound后取binding.threadId；unknown表示待核对原创建，不另调新操作建聊。GET操作可恢复已保存的原工具返回与未保存的工程绑定。
+
+五类业务桥的GET binding保持只读，动态模式返回 `{targetThreadId:null,routing:"project-conversations",sessionToken,transport}`。对象编辑与组件制作走editing；清单分析、视觉稿、整套规划走planning。网页按冻结工程/界面先ensure，再原样提交原requestId/text/context；动态目标可传null或实际binding.threadId。无绑定时服务先登记管理创建并返回409，尚未运行业务prepare或消费批准。恢复、读取与重传原请求时按原requestId认证，不先解析新绑定、不替换旧targetThreadId。
+
+管理消息只发送到控制聊天。`/api/host/operations/:id/{claim,begin-create,result}`只接受该操作的专用Bearer与inputDigest，网页写令牌无效。claim返回冻结request和claimId，begin-create持久后仅一次execute:true。result保全原工具返回后核对项目/host/角色/工程/界面并保存绑定；保存失败只重送同一结果或GET原操作恢复。初始化图片上限0，不含正式业务与业务凭据；正式业务另用唯一请求与独立回写凭据。
+
+管理消息使用独占文件保存完整指令与原信封。私有记录路径为`<工程根>/.host-operations/<SHA256(operationId)>.json`，其中`managementMessage={path,sha256}`是本次原消息的精确指针，只读取该指针并核对字节摘要。网页操作投影不返回指针或凭据，不扫描消息目录。
+
+确定性HTTP测试仅证明本地协议。实际工具可用性、同项目local创建、初始化零图片和真实业务链路仍由任务33验证。
+
+2026-11-02 确定性验证：`node --test test/editor/host-routing.test.js` 9项通过，覆盖单次许可、五类入口角色门禁、无任务/额度副作用、并发独占、完整MCP创建返回、clientThreadId拒绝、保存中断冷恢复、未知原创建核对、换绑后原凭据回写、原组件任务及批准预算接续、独立副本来源隔离、管理宿主先领取后队列回执和私有消息指针。相关既有桥、页面请求、对象编辑、规划、视觉稿、整套规划与组件恢复回归106项通过。测试仅临时回环端口与受控外部依赖。
+
+接续关联已有聊天通过associate完成；新建接续聊天的生命周期协议由任务32接入。ensure在已有current时复用当前绑定。

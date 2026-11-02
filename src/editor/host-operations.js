@@ -1,0 +1,213 @@
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { ProjectError } from './project-service.js';
+
+const hash=v=>createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v)).digest('hex');
+const clone=v=>structuredClone(v);
+const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<1001;
+const uuid=v=>/^[0-9a-f-]{36}$/i.test(v??'');
+const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const fail=(message,status=409)=>{throw new ProjectError(message,status);};
+function toolIdentity(value,depth=0){
+ if(!value||typeof value!=='object'||depth>6||value.isError)return null;
+ if(uuid(value.threadId)&&text(value.hostId))return {threadId:value.threadId,hostId:value.hostId};
+ const identities=[];
+ if(value.structuredContent){const identity=toolIdentity(value.structuredContent,depth+1);if(identity)identities.push(identity);}
+ for(const block of value.content??[])if(block.type==='text')try{const identity=toolIdentity(JSON.parse(block.text),depth+1);if(identity)identities.push(identity);}catch{}
+ if(!identities.length||identities.some(i=>i.threadId!==identities[0].threadId||i.hostId!==identities[0].hostId))return null;
+ return identities[0];
+}
+
+// 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
+export function createHostOperations({service,controlThreadId,transport}) {
+ const directory=join(service.root,'.host-operations');
+ let transaction=Promise.resolve(),origin;
+ const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
+ const file=id=>join(directory,`${hash(id)}.json`);
+ const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
+ const save=async record=>{await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
+ const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
+ const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
+ async function prepare(operationId,request){
+  if(!text(operationId))fail('请提供稳定宿主操作标识',400);
+  const old=await read(operationId),inputDigest=hash(request);
+  if(old){if(old.inputDigest!==inputDigest)fail('操作标识已有其他宿主请求');return old;}
+  if(!uuid(controlThreadId)||!transport)fail('宿主控制聊天尚未配置，工程与输入已保留',503);
+  const token=randomBytes(32).toString('hex');
+  const record={operationId,...clone(request),inputDigest,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
+  await save(record);
+  // 投递意图先持久化；即使进程在 queue 返回前中断，也不能自动重投管理操作。
+  record.delivery={status:'submitting'};await save(record);
+  const dispatch=async()=>{
+   const patch={};
+   try{
+    const receipt=await transport.submit({requestId:`host-${hash(operationId).slice(0,48)}`,targetThreadId:controlThreadId,text:'执行已记录的宿主管理操作',context:{kind:'host-operation'},management:{url:`/api/host/operations/${encodeURIComponent(operationId)}`,origin,inputDigest,token}});
+    if(text(receipt?.managementMessage?.path)&&/^[a-f0-9]{64}$/.test(receipt.managementMessage.sha256??''))patch.managementMessage=clone(receipt.managementMessage);
+    patch.delivery={status:'queued',acceptedAt:new Date().toISOString()};
+   }catch(error){patch.delivery={status:error.delivery==='rejected'?'failed':'unknown'};patch.message=error.delivery==='rejected'?'宿主管理消息未接收，请核对控制聊天通道':'宿主管理消息接收未知，请核对原操作';}
+   // 传输等待不持有管理锁，允许宿主先领取或完成，再收到queue回执。
+   await serial(async()=>{
+    const latest=await read(operationId);Object.assign(latest,patch);
+    if(latest.state==='prepared'&&['failed','unknown'].includes(patch.delivery.status)){
+     latest.state=patch.delivery.status;
+     if(latest.kind==='threads.create')await service.finishConversationCreation(latest.workspaceId,{role:latest.role,interfaceId:latest.interfaceId??undefined,creationId:latest.creationId,status:latest.state,message:latest.message});
+    }
+    await save(latest);
+   });
+  };
+  void dispatch().catch(()=>{});
+  return record;
+ }
+ async function projects(){const r=await read('projects-cache');return {projects:r?.projects??[],operation:r?.operation??null};}
+ async function refresh(input){return serial(async()=>view(await prepare(input.operationId,{kind:'projects.list'})));}
+ async function select(id,input){return serial(async()=>{
+  const available=(await projects()).projects.find(p=>p.projectId===input.projectId&&p.hostId===input.host&&p.projectKind==='local');
+  if(!available)fail('请刷新并选择当前宿主中可用的本机Codex项目');
+  return service.selectCodexProject(id,{host:available.hostId,projectId:available.projectId,name:available.label,actor:'user'});
+ });}
+ const selection=(id,input)=>{
+  const current=service.conversationState(id,input),selected=current.codexProject;
+  if(!selected)fail('请先选择工程的Codex项目');
+  if(!['planning','editing'].includes(input.role))fail('聊天角色无效',400);
+  if(input.role==='editing'&&!current.interfaceId)fail('请指定持续界面或页面版本',400);
+  const slot=input.role==='editing'?current.editing:current.planning;
+  return {current,selected,slot,interfaceId:input.role==='editing'?current.interfaceId:null};
+ };
+ const candidateKey=(selected)=>`threads-cache-${hash([selected.host,selected.projectId])}`;
+ const containsThread=(value,host,threadId)=>{
+  if(!value||typeof value!=='object')return false;
+  if(value.threadId===threadId&&(value.host===host||value.hostId===host))return true;
+  return Object.values(value).some(v=>v&&typeof v==='object'&&containsThread(v,host,threadId));
+ };
+ async function availableThread(workspaceId,role,interfaceId,host,threadId){
+  for(const entry of await service.list()){
+   const project=service.projects.get(entry.id)??JSON.parse(await readFile(join(service.directory(entry.id),'project.json'),'utf8'));
+   const bindings=project.conversationBindings;if(!bindings)continue;
+   if(entry.id===workspaceId&&containsThread(bindings.sources,host,threadId))return false;
+   const slots=[{role:'planning',interfaceId:null,...bindings.planning},...bindings.interfaces.map(i=>({role:'editing',interfaceId:i.id,...i.editing}))];
+   for(const slot of slots)if([slot.current,...slot.history].some(b=>b?.host===host&&b.threadId===threadId)&&(entry.id!==workspaceId||role!==slot.role||interfaceId!==slot.interfaceId))return false;
+  }
+  return true;
+ }
+ async function candidates(id,input){
+  const {selected,interfaceId}=selection(id,input),cache=await read(candidateKey(selected)),threads=[];
+  for(const t of cache?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
+  return {threads,operation:cache?.operation??null};
+ }
+ async function refreshCandidates(id,input){return serial(async()=>{
+  const {selected,interfaceId}=selection(id,input);
+  return view(await prepare(input.operationId,{kind:'threads.list',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,environment:'local'}));
+ });}
+ function validateThread(r,result){
+  const t=result?.thread,e=result?.evidence;
+  if(!t||!uuid(t.threadId)||t.hostId!==r.expectedHostId||t.projectId!==r.projectId||t.role!==r.role||t.workspaceId!==r.workspaceId||t.interfaceId!==r.interfaceId||!text(t.title)||e?.environment!=='local'||e.tool!==(r.kind==='threads.create'?'create_thread':'list_threads'))fail('真实聊天的项目、角色、工程或界面归属不匹配');
+  const actual=toolIdentity(result.toolResult);
+  if(r.kind==='threads.create'&&(!r.createStarted||actual?.threadId!==t.threadId||actual?.hostId!==t.hostId))fail('创建结果缺少原单次许可与真实工具返回');
+  if(r.kind==='threads.inspect'&&t.threadId!==r.threadId)fail('核对结果不是用户选择的原聊天');
+  if(r.kind==='threads.reconcile'){
+   const registration=e.registration,metadata=e.projectContext;
+   if(e.originalOperationId!==r.creationOperationId||registration?.operationId!==r.creationOperationId||registration.workspaceId!==r.workspaceId||registration.interfaceId!==r.interfaceId||registration.role!==r.role||metadata?.threadId!==t.threadId||metadata.projectId!==r.projectId||metadata.hostId!==r.expectedHostId)fail('原创建核对缺少真实项目上下文和原初始化登记');
+  }
+  return t;
+ }
+ async function finalize(r){
+  if(!r.result||r.state==='bound'||r.state==='completed')return r;
+  const result=r.result;
+  if(r.kind==='projects.list'){
+   if(!Array.isArray(result.projects)||result.projects.some(p=>![p.projectId,p.hostId,p.projectKind,p.label].every(text)||p.projectKind==='local'&&!text(p.path)))fail('宿主项目目录缺少真实稳定身份',400);
+   await save({operationId:'projects-cache',projects:clone(result.projects),operation:view({...r,state:'completed'})});r.state='completed';
+  }else if(r.kind==='threads.list'){
+   if(!Array.isArray(result.threads)||result.threads.some(t=>!uuid(t.threadId)||![t.hostId,t.projectId,t.title].every(text)))fail('宿主聊天目录缺少稳定身份',400);
+   const threads=result.threads.filter(t=>t.projectId===r.projectId&&t.hostId===r.expectedHostId).map(t=>({threadId:t.threadId,hostId:t.hostId,projectId:t.projectId,title:t.title}));
+   await save({operationId:candidateKey({host:r.expectedHostId,projectId:r.projectId}),threads,operation:view({...r,state:'completed'})});r.state='completed';
+  }else if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind)){
+   const t=validateThread(r,result);
+   if(!await availableThread(r.workspaceId,r.role,r.interfaceId,t.hostId,t.threadId))fail('该聊天已归属其他工程、界面、角色或副本历史来源');
+   const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
+   if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
+   else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+   const s=selection(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined});r.binding=s.slot.current;r.state='bound';
+   if(r.kind==='threads.reconcile'){
+    const original=await read(r.creationOperationId);original.state='bound';original.binding=clone(r.binding);original.reconciledOperationId=r.operationId;await save(original);
+   }
+  }else if(r.kind==='threads.open'){
+   if(result.threadId!==r.threadId||result.hostId!==r.expectedHostId||result.evidence?.tool!=='navigate_to_codex_page')fail('打开结果与原聊天不匹配');
+   r.state='completed';
+  }
+  await save(r);return r;
+ }
+ async function ensure(id,input){return serial(async()=>{
+  const {selected,slot,interfaceId}=selection(id,input);
+  const available=(await projects()).projects.find(p=>p.projectId===selected.projectId&&p.hostId===selected.host&&p.projectKind==='local');
+  if(!available)fail('当前Codex项目不可用，请刷新项目连接');
+  if(slot.current){await service.save(id);return {state:'bound',binding:slot.current,operation:null};}
+  const creation=await service.beginConversationCreation(id,{role:input.role,interfaceId:interfaceId??undefined,operationId:input.operationId});
+  if(creation.binding)return {state:'bound',binding:creation.binding,operation:null};
+  const key=creation.creation.operationId,prior=await read(key);
+  if(prior)return state(await finalize(prior));
+  const project=service.current(id);
+  const title=input.role==='planning'?`${project.name} · 项目规划`:`${project.name} · ${project.pages.find(p=>service.conversationState(id,{pageId:p.id}).interfaceId===interfaceId)?.name??'界面'} · 界面编辑`;
+  const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available.path,title,initialization:{imageCalls:0,documents:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
+  return state(r);
+ });}
+ async function associate(id,input){return serial(async()=>{
+  const {selected,slot,interfaceId}=selection(id,input);
+  if(!uuid(input.threadId))fail('请选择真实聊天',400);
+  if(!await read(input.operationId)&&slot.current&&input.previousBindingId!==slot.current.id)fail('请明确确认原聊天后接续');
+  return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
+ });}
+ async function open(id,input){return serial(async()=>{
+  const {slot,selected,interfaceId}=selection(id,input);if(!slot.current)fail('此角色聊天尚未建立');
+  return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:slot.current.host,threadId:slot.current.threadId}));
+ });}
+ async function reconcile(id,input){return serial(async()=>{
+  const {selected,slot,interfaceId}=selection(id,input);
+  const original=await read(input.creationOperationId);
+  if(!original||original.kind!=='threads.create'||original.workspaceId!==id||original.role!==input.role||original.interfaceId!==interfaceId)fail('请核对同一工程与角色的原创建操作');
+  if(original.result||original.state==='bound')return state(await finalize(original));
+  if(slot.current)fail('已有当前聊天，请核对原绑定');
+  return state(await prepare(input.operationId,{kind:'threads.reconcile',creationOperationId:original.operationId,creationId:original.creationId,workspaceId:id,role:original.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,initialization:original.initialization,environment:'local'}));
+ });}
+ async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
+ async function authenticate(id,bearer,input){
+  const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
+  if(input.inputDigest!==r.inputDigest)fail('宿主操作摘要不匹配');return r;
+ }
+ async function receive(id,action,bearer,input){return serial(async()=>{
+  const r=await authenticate(id,bearer,input);
+  if(action==='claim'){
+   if(!r.claimId){r.claimId=randomUUID();r.state='claimed';await save(r);}
+   return {claimId:r.claimId,inputDigest:r.inputDigest,request:clone(Object.fromEntries(Object.entries(r).filter(([key])=>!['tokenDigest','claimId','result'].includes(key)))),operation:view(r)};
+  }
+  if(input.claimId!==r.claimId||!r.claimId)fail('宿主管理领取身份不匹配',403);
+  if(action==='begin-create'){
+   if(r.kind!=='threads.create')fail('此操作不能创建聊天');
+   if(r.createStarted||r.result||r.state==='failed')return {execute:false,operation:view(r)};
+   r.createStarted=true;r.state='creating';await save(r);return {execute:true,operation:view(r)};
+  }
+  if(action!=='result')fail('宿主管理接口不存在',404);
+  if(!['completed','failed','unknown'].includes(input.status))fail('宿主管理结果状态无效',400);
+  if(input.status!=='completed'){
+   if(r.result)fail('宿主操作已有结果');
+   r.state=r.createStarted||input.status==='unknown'?'unknown':'failed';r.message=text(input.error)?input.error.replaceAll(bearer,'[已隐藏凭据]'):'宿主操作未完成，请核对原操作';
+   if(input.result!==undefined)r.pendingResult=clone(input.result);
+   if(r.kind==='threads.create')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:r.state,message:r.message});
+   await save(r);return state(r);
+  }
+  const resultDigest=hash(input.result);
+  if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind))validateThread(r,input.result);
+  if(r.resultDigest&&r.resultDigest!==resultDigest)fail('宿主操作已有不同结果');
+  // 先保全原工具结果；绑定落盘失败只能恢复同一结果，不能再次创建。
+  r.result=clone(input.result);r.resultDigest=resultDigest;r.state='result-received';await save(r);
+  return state(await finalize(r));
+ });}
+ async function resolveTarget(input,role){
+  const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);
+  const s=selection(id,{role,pageId:input.context?.pageId});
+  const result=await ensure(id,{operationId:`create-${id}-${role}-${s.interfaceId??'project'}`,role,pageId:input.context?.pageId});if(!result.binding)fail(result.state==='unknown'?'原聊天创建待核对，业务尚未派发':'聊天正在建立，绑定保存后请继续原请求');
+  const binding=selection(id,{role,pageId:input.context?.pageId}).slot.current;
+  return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.interfaceId,role,bindingGeneration:binding.id,pageId:input.context?.pageId??null}};
+ }
+ return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,associate,open,reconcile,inspect,receive,resolveTarget,candidates,refreshCandidates};
+}

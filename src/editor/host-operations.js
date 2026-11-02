@@ -114,6 +114,9 @@ export function createHostOperations({service,controlThreadId,transport}) {
  function validateProjects(result){
   if(!Array.isArray(result?.projects)||result.projects.some(p=>![p.projectId,p.projectKind,p.label].every(text)||(p.projectKind==='local'?(!text(p.hostId)||!text(p.path)):(p.hostId!==null&&p.hostId!==undefined&&!text(p.hostId)))))fail('宿主项目目录缺少真实稳定身份',400);
  }
+ function validateThreads(result){
+  if(!Array.isArray(result?.threads)||result.threads.some(t=>!uuid(t.threadId)||![t.hostId,t.projectId,t.title].every(text)))fail('宿主聊天目录缺少稳定身份',400);
+ }
  async function finalize(r){
   if(!r.result||r.state==='bound'||r.state==='completed')return r;
   const result=r.result;
@@ -121,7 +124,7 @@ export function createHostOperations({service,controlThreadId,transport}) {
    validateProjects(result);
    await save({operationId:'projects-cache',projects:clone(result.projects),operation:view({...r,state:'completed'})});r.state='completed';
   }else if(r.kind==='threads.list'){
-   if(!Array.isArray(result.threads)||result.threads.some(t=>!uuid(t.threadId)||![t.hostId,t.projectId,t.title].every(text)))fail('宿主聊天目录缺少稳定身份',400);
+   validateThreads(result);
    const threads=result.threads.filter(t=>t.projectId===r.projectId&&t.hostId===r.expectedHostId).map(t=>({threadId:t.threadId,hostId:t.hostId,projectId:t.projectId,title:t.title}));
    await save({operationId:candidateKey({host:r.expectedHostId,projectId:r.projectId}),threads,operation:view({...r,state:'completed'})});r.state='completed';
   }else if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind)){
@@ -202,6 +205,7 @@ export function createHostOperations({service,controlThreadId,transport}) {
   }
   const resultDigest=hash(input.result);
   if(r.kind==='projects.list')validateProjects(input.result);
+  if(r.kind==='threads.list')validateThreads(input.result);
   if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind))validateThread(r,input.result);
   if(r.resultDigest&&r.resultDigest!==resultDigest)fail('宿主操作已有不同结果');
   // 先保全原工具结果；绑定落盘失败只能恢复同一结果，不能再次创建。

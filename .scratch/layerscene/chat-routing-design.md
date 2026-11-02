@@ -7,15 +7,15 @@ Status: ready-for-agent
 - [产品规格：聊天归属与阶段路由](spec.md#聊天归属与阶段路由)：项目选择、角色分工、界面身份、按需创建、阶段交接与恢复规则。
 - [领域术语](../../CONTEXT.md)：LayerScene工程、Codex项目、项目规划聊天、界面编辑聊天及界面版本。
 - [领域决策](../../docs/adr/0003-project-and-interface-conversations.md)：采用工程规划与长期界面编辑分工的依据。
-- [实施依赖](README.md)：30 → 31 → 32 → 33，尚未实施，运行状态见implementation.md。
+- [实施依赖](README.md)：30 → 31 → 32 → 33；实现与真实运行状态分别见[实施状态](implementation.md)及[验收矩阵](evidence/33-chat-routing-product-validation.md)。
 
 ## 当前实现与宿主能力
 
-截至2026-11-02，运行产品仍通过启动配置选择服务级单一聊天，五类请求桥接共用该绑定。工程与页面尚未独立路由。当前queue适配器提供向已有聊天排队，尚未实现网页中的项目选择、聊天创建及持久归属。依据：src/editor/start.js、src/editor/server.js、src/bridge/server.js、src/bridge/queue-transport.js。
+截至2026-11-02，完整编辑器已按工程保存Codex项目并按规划/持续界面编辑角色路由五类请求。项目选择、单次持久创建许可、绑定核对、接续与阶段交接已经实现；动态路由通过控制聊天处理真实宿主管理操作。显式传入静态threadId的独立桥仍保留单聊天兼容。接口见[宿主路由接口](evidence/31-host-routing-interface.md)，工作台见[阶段交接证据](evidence/32-conversation-workbench.md)。
 
 宿主工具create_thread的契约可在已有项目的local工作位置创建用户可见聊天，初始消息会异步启动工作；list_projects列出可选项目，move_thread_to_project提供现有聊天项目归属调整。工具暴露不代表网页服务能直接调用，受控适配与真实宿主链路由任务31及33验证。当前已核对工具没有自动建立Codex项目的产品通道，首次设置使用已有项目或用户先建立后刷新。
 
-创建未知、创建成功而绑定未落盘、关联错误项目、重启恢复和旧请求回写是关键验证边界；详细独立预期见任务票，不用排队回执或工具存在代替完成证据。新增目标聊天的必要工具及素材访问须核对就绪，本组验收图片调用上限0，图片质量沿用有效原证据。
+创建未知、创建成功而绑定未落盘、关联错误项目、重启恢复和旧请求回写已有公共边界确定性覆盖。固定4325已取得B工程规划聊天真实创建及同项目local归属，原分析已派发；实际分析回写、多界面编辑及后续闭环继续按[验收矩阵](evidence/33-chat-routing-product-validation.md)记录。新增目标聊天的必要工具及素材访问须核对就绪，本组验收图片调用上限0，图片质量沿用有效原证据。
 
 官方资料：[线程生命周期](https://learn.chatgpt.com/docs/app-server)、[subagent职责](https://learn.chatgpt.com/docs/agent-configuration/subagents)。
 

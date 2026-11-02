@@ -1,6 +1,6 @@
 # 与 Codex 聊天通信
 
-当前运行产品仍使用服务级绑定。工程规划与长期界面编辑的同项目聊天分工已纳入[权威规格](../.scratch/layerscene/spec.md#聊天归属与阶段路由)，由任务30–33实施及验证；下文启动和协议说明描述当前已实现能力。
+完整编辑器按工程保存Codex项目，项目规划与长期界面编辑分别路由；网页入口见[编辑器使用说明](editor.md#项目与聊天)，归属规则以[权威规格](../.scratch/layerscene/spec.md#聊天归属与阶段路由)为准。真实宿主链路由任务33验收。显式传入静态threadId的消息桥仍支持单聊天接入与独立测试。
 
 ## 启动
 
@@ -19,13 +19,14 @@ npm start
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `LAYERSCENE_THREAD_ID` | `01a18b5e-80fa-7bb1-8a3f-2d5ebe268797` | 绑定现有聊天 UUID |
+| `LAYERSCENE_CONTROL_THREAD_ID` | `LAYERSCENE_THREAD_ID`或既有控制聊天 | 宿主管理操作的控制聊天UUID；工程业务使用各自持久绑定 |
+| `LAYERSCENE_THREAD_ID` | `01a18b5e-80fa-7bb1-8a3f-2d5ebe268797` | 控制聊天的兼容配置 |
 | `LAYERSCENE_EDITOR_PORT` | `4325` | 完整编辑器端口；当前产品与验收使用默认值 |
 | `LAYERSCENE_EDITOR_ROOT` | `.runtime/editor-projects` | 工程根目录 |
 | `LAYERSCENE_CODEX_EXECUTABLE` | `codex` | 当前安装版可执行文件 |
 | `LAYERSCENE_RESPONSE_TIMEOUT_MS` | `120000` | 等待实际回写的时间 |
 
-使用当前既有 Codex 环境的 `queue` 接口；不创建新聊天或独立 App Server 环境。执行前应确认该安装版及宿主支持既有聊天消息队列。
+使用当前既有Codex宿主与`queue`接口。控制聊天依据网页记录的操作列项目、核对真实项目归属、按单次许可创建同项目local聊天及打开聊天；工程业务在真实绑定落盘后派发。初始化图片调用上限0，不执行业务。协议及认证接口见[宿主路由接口](../.scratch/layerscene/evidence/31-host-routing-interface.md)。
 
 ## 状态与回写
 

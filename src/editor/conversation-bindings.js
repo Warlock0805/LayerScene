@@ -68,10 +68,15 @@ export function beginConversationCreation(service,id,input) {
  return service.candidateOperation(id,async()=>{
   const {state,target,interfaceId}=targetSlot(service,id,input);
   if(!text(input.operationId))throw service.editError('聊天创建需要稳定操作标识');
-  if(target.current){await service.save(id);return {shouldCreate:false,binding:copy(target.current),creation:null};}
+  const continuation=input.previousBindingId!==undefined;
+  const original=target.creations.find(record=>record.operationId===input.operationId);
+  if(original?.previousBindingId!==input.previousBindingId&&original)throw service.editError('聊天操作标识已有其他接续目标',409);
+  if(original?.status==='bound'){await service.save(id);return {shouldCreate:false,binding:copy(original.binding),creation:copy(original)};}
+  if(continuation&&(!target.current||target.current.id!==input.previousBindingId))throw service.editError('请核对原聊天后明确建立接续',409);
+  if(target.current&&!continuation){await service.save(id);return {shouldCreate:false,binding:copy(target.current),creation:null};}
   const prior=target.creations.find(record=>record.operationId===input.operationId)||target.creations.find(record=>['creating','unknown'].includes(record.status));
   if(prior){await service.save(id);return {shouldCreate:false,creation:copy(prior),binding:null};}
-  const creation={id:randomUUID(),operationId:input.operationId,role:input.role,interfaceId,codexProject:copy(state.codexProject),status:'creating',createdAt:new Date().toISOString()};
+  const creation={id:randomUUID(),operationId:input.operationId,role:input.role,interfaceId,codexProject:copy(state.codexProject),status:'creating',createdAt:new Date().toISOString(),...(continuation?{previousBindingId:input.previousBindingId}:{})};
   target.creations.push(creation);service.current(id).revision++;await service.save(id);
   return {shouldCreate:true,creation:copy(creation),binding:null};
  });
@@ -123,9 +128,12 @@ export function finishConversationCreation(service,id,input) {
    if(input.status!=='bound'||input.binding?.threadId!==creation.binding?.threadId||input.binding?.host!==creation.binding?.host||input.binding?.projectId!==creation.binding?.projectId)throw service.editError('聊天创建已经核对，不能改写原结果',409);
   }else if(input.status==='bound'){
    const value=checkedBinding(service,state,input.binding);
-   if(target.current&&target.current.threadId!==value.threadId)throw service.editError('已有聊天绑定，请明确建立接续',409);
+   if(creation.previousBindingId){
+    if(target.current?.id!==creation.previousBindingId||target.current.threadId===value.threadId)throw service.editError('原接续目标已变化，请核对原创建',409);
+   }else if(target.current&&target.current.threadId!==value.threadId)throw service.editError('已有聊天绑定，请明确建立接续',409);
    await assertExclusiveBinding(service,id,input.role,interfaceId,value);
-   const binding={id:randomUUID(),...copy(value),role:input.role,interfaceId,boundAt:new Date().toISOString(),creationId:creation.id};
+   const binding={id:randomUUID(),...copy(value),role:input.role,interfaceId,boundAt:new Date().toISOString(),creationId:creation.id,...(creation.previousBindingId?{previousBindingId:creation.previousBindingId}:{})};
+   if(creation.previousBindingId)target.history.push(copy(target.current));
    target.current=binding;creation.binding=copy(binding);creation.status='bound';creation.finishedAt=new Date().toISOString();
   }else{creation.status=input.status;creation.message=typeof input.message==='string'?input.message.slice(0,2000):'';}
   service.current(id).revision++;await service.save(id);

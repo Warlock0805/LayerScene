@@ -36,6 +36,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const suiteBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks))});
   const visualBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/visual-codex',...routing('planning','visual',portableHooks(service,visual.hooks))});
   const componentThreadId=hostOperations?null:codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
+  const prepareDispatch=async(id,role,pageId)=>{if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,...(pageId?{pageId}:{})}},role);};
+  const prepareBatch=async(id,batch,input={})=>{
+    if(!batch||input.enabled===false)return;
+    const tasks=service.current(id).componentGeneration?.tasks??[];
+    if(batch.members.some(m=>m.kind!=='qualified-version'&&!m.dispatchError&&!tasks.some(t=>t.requestId===m.requestId)))await prepareDispatch(id,'editing',batch.pageId);
+  };
   const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',generation.hooks),async completeRequest(record,event){
@@ -96,7 +102,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,html,'text/html; charset=utf-8');
       }
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
-      const staticFiles={'/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
+      const staticFiles={'/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -117,10 +123,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const candidates=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/candidates$/);
         if(candidates&&req.method==='GET')return send(200,await hostOperations.candidates(candidates[1],{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
         if(candidates&&req.method==='POST')return send(202,{operation:await hostOperations.refreshCandidates(candidates[1],body)});
-        const conversationAction=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/(project|ensure|associate|open|reconcile)$/);
+        const conversationAction=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/(project|ensure|continue|associate|open|reconcile)$/);
         if(conversationAction&&req.method==='POST'){
           const [,id,action]=conversationAction;
-          return send(200,await hostOperations[{project:'select',ensure:'ensure',associate:'associate',open:'open',reconcile:'reconcile'}[action]](id,body));
+          return send(200,await hostOperations[{project:'select',ensure:'ensure',continue:'continue',associate:'associate',open:'open',reconcile:'reconcile'}[action]](id,body));
         }
       }
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
@@ -136,16 +142,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-scope')return send(200,await service.saveSuiteScope(id,body));
         if(req.method==='POST'&&action==='suite-revise')return send(200,await service.reviseSuitePlan(id,body));
         if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
-        if(req.method==='POST'&&action==='suite-request'){suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
+        if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
       }
       const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
-      if(continuousMatch&&req.method==='POST'){planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
+      if(continuousMatch&&req.method==='POST'){await prepareDispatch(continuousMatch[1],'planning',body.pageId);planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
       const continuousState=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-state\/([^/]+)$/);
       if(continuousState&&req.method==='GET')return send(200,continuous.inspect(continuousState[1],continuousState[2]));
       const continuousReuse=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-reuse$/);
       if(continuousReuse&&req.method==='POST')return send(200,await continuous.selectReuse(continuousReuse[1],body));
       const continuousCreate=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-create$/);
-      if(continuousCreate&&req.method==='POST'){const result=await continuous.create(continuousCreate[1],body);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
+      if(continuousCreate&&req.method==='POST'){const result=await continuous.create(continuousCreate[1],body);await prepareBatch(continuousCreate[1],result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
       const stylePageRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(style|restyle)-page-(start|analysis|preview|store-preview|confirm-content|confirm-visual|confirm-plan|explore|use-visual|create|assemble|review|state)(?:\/([^/]+))?$/);
       if(stylePageRoute){
         const [,id,kind,action,creationId]=stylePageRoute, uploaded=kind==='restyle';
@@ -154,9 +160,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(uploaded&&action==='start')return send(200,await restylePages.start(id,body));
           if(uploaded)restylePages.inspect(id,body.creationId);
           if(uploaded&&action==='confirm-content')return send(200,await restylePages.confirmContent(id,body));
-          if(action==='analysis'){planningBridge.setOrigin(`http://${host}`);return send(200,await stylePages.analyze(id,body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
+          if(action==='analysis'){await prepareDispatch(id,'planning',service.current(id).stylePages?.creations.find(c=>c.id===body.creationId)?.pageId);planningBridge.setOrigin(`http://${host}`);return send(200,await stylePages.analyze(id,body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
           const methods={'start':'start','preview':'preview','store-preview':'storePreview','confirm-visual':'confirmVisual','confirm-plan':'confirmPlan','explore':'explore','use-visual':'useGeneratedVisual','create':'create','assemble':'assemble','review':'review'};
-          if(methods[action]){const result=await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
+          if(methods[action]){const result=await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){await prepareBatch(id,result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
         }
       }
       const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
@@ -190,7 +196,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='scene-visuals-proposal')return send(200,await sceneVisuals.propose(id,body));
         if(req.method==='POST'&&action==='approve-scene-visuals')return send(200,await sceneVisuals.approve(id,body));
         if(req.method==='GET'&&action==='scene-visuals-state')return send(200,sceneVisuals.inspect(id,assetId));
-        if(req.method==='POST'&&action==='advance-scene-visuals'){componentBridge.setOrigin(`http://${host}`);return send(200,await advanceVisuals(id,body));}
+        if(req.method==='POST'&&action==='advance-scene-visuals'){const p=service.current(id),proposal=p.sceneVisuals?.proposals.find(v=>v.id===body.proposalId);if(body.enabled!==false&&proposal?.members.some(m=>!m.submittedAt&&!p.componentGeneration?.tasks.some(t=>t.requestId===m.requestId)))await prepareDispatch(id,'editing',proposal.pageId);componentBridge.setOrigin(`http://${host}`);return send(200,await advanceVisuals(id,body));}
         if(req.method==='GET'&&action==='generation-recovery')return send(200,await generation.recoverAll(id));
         if(req.method==='GET'&&action==='generation-candidate'&&assetId)return send(200,await generation.candidateImage(id,assetId),'image/png');
         if(req.method==='POST'&&action==='continue-generation'){
@@ -219,7 +225,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='assembly-plan'){const plan=await service.planAssembly(id,body);if(body.autoApply===true)await continuous.assemble(id,body.batchId);return send(200,plan);}
         if(req.method==='POST'&&action==='apply-assembly')return send(200,await service.applyAssembly(id,body));
         if(req.method==='POST'&&action==='review-assembly')return send(200,await service.reviewAssembly(id,body));
-        if(req.method==='POST'&&action==='advance-assembly'){componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));}
+        if(req.method==='POST'&&action==='advance-assembly'){await prepareBatch(id,service.current(id).sceneAssembly?.batches.find(b=>b.id===body.batchId),body);componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));}
         if(req.method==='GET'&&action==='instance-candidates')return send(200,service.instanceCandidates(id,{pageId:url.searchParams.get('pageId'),instanceId:url.searchParams.get('instanceId')}));
         if(req.method==='POST'&&action==='adopt-candidate')return send(200,await service.adoptCandidate(id,body));
         if(req.method==='POST'&&action==='restore-version')return send(200,await service.restoreVersion(id,body));
@@ -248,7 +254,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限')});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.conversationWait?{conversationWait:error.conversationWait}:{})});}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
   return server;

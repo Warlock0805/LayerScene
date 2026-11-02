@@ -89,7 +89,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    const result=await api(base(frozen.projectId)+'/ensure',{operationId:slot?.creations?.findLast(c=>['creating','unknown'].includes(c.status))?.operationId??crypto.randomUUID(),role,...(frozen.pageId?{pageId:frozen.pageId}:{})});
    await readState(frozen.projectId,frozen.pageId);
    const bound=await waitOperation(result,entry);if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});
-   await readState(frozen.projectId,frozen.pageId);say(`${roleName(role)}已保存绑定，正在提交原请求。`,entry);return bound.binding;
+   await readState(frozen.projectId,frozen.pageId);say(`${roleName(role)}已保存绑定；业务进度请在原请求中查看。`,entry);return bound.binding;
   }finally{pending.delete(entry);paint();}
  }
  async function sendBridge(prefix,path,body,beforeSend=()=>{}){

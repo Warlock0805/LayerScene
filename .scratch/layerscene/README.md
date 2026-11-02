@@ -4,7 +4,7 @@
 
 ## 当前结果
 
-01–29已按各票验收条件关闭。聊天分工增量在 `integration/chat-routing` 集成：30–32已实现工程/界面身份、宿主路由、阶段交接及工作台，33继续固定4325真实宿主验收；当前真实结果与待完成项见[聊天归属验收矩阵](evidence/33-chat-routing-product-validation.md)。规则见[聊天归属决策](../../docs/adr/0003-project-and-interface-conversations.md)。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
+01–33已按各票验收条件关闭。聊天分工增量在 `integration/chat-routing` 集成：固定4325完成同项目下两工程5个真实聊天、界面版本复用、规划往返、认证候选采用恢复及保存重开，图片调用0；故障、改名兼容和接续采用确定性覆盖，边界见[聊天归属验收矩阵](evidence/33-chat-routing-product-validation.md)及[审查修复](evidence/chat-routing-review-fixes.md)。规则见[聊天归属决策](../../docs/adr/0003-project-and-interface-conversations.md)。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
 
 面板间距与按功能记忆宽度的增量验收见[任务26](issues/26-workflow-panel-preferences.md)及[实际记录](evidence/26-panel-preferences-validation.md)。
 

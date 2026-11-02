@@ -1,0 +1,15 @@
+import vm from 'node:vm';
+import { randomUUID } from 'node:crypto';
+// 浏览器表面替身，执行真实面板与HTTP工程接口；不替代产品验收。
+export async function openVisualPanel({origin,token,project,storage=new Map()}) {
+ const elements=new Map();let current=project,back=false,planning=null;
+ function node(tag){const n={tag,children:[],dataset:{},style:{},hidden:false,value:'',checked:false,disabled:false,textContent:'',append(...nodes){for(const c of nodes){this.children.push(c);c.parent=this;}},replaceChildren(...nodes){this.children=[];this.append(...nodes);},setAttribute(){}};Object.defineProperty(n,'id',{set(v){elements.set(v,n);}});return n;}
+ const root=node('main'),localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ const context=vm.createContext({document:{createElement:node},crypto:{randomUUID},localStorage,setTimeout(){},clearTimeout(){},fetch:(path,options)=>fetch(new URL(path,origin),options)});
+ vm.runInContext((await(await fetch(origin+'/page-state.js')).text()).replace(/export function /g,'function '),context);
+ const source=await(await fetch(origin+'/visual-drafts.js')).text();
+ vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function initVisualDrafts','function initVisualDrafts')+'\nglobalThis.init=initVisualDrafts;',context);
+ const api=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;};
+ const panel=context.init({root,getProject:()=>current,acceptProject:p=>{current=p;},api,onBack:()=>{back=true;},onPlan:s=>{planning=s;}});await panel.open();
+ return {elements,root,storage,get project(){return current;},get back(){return back;},get planning(){return planning;},click:id=>elements.get(id).onclick()};
+}

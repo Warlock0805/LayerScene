@@ -1,0 +1,11 @@
+✔ 系统分配到Fetch禁用端口时关闭该服务并重选，得到可实际读取的临时服务 (28.3286ms)
+✔ 连续禁用端口在固定上限停止，保留实际端口；未知启动错误不被吞掉或重试 (0.4998ms)
+✔ 编辑器初始读取失败保留实际origin与Fetch错误原因 (0.6541ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 113.3906

@@ -1,0 +1,257 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID,createHash} from 'node:crypto';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {createComponentGeneration} from '../../src/editor/component-generation.js';
+
+async function fixture(t,{multiplePages=false}={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-continuous-ui-')),service=new ProjectService(root),project=await service.create({name:'奖励界面',width:720,height:1280});
+ if(multiplePages){const second={id:randomUUID(),name:'奖励详情',width:512,height:512,instances:[]};service.current(project.id).pages.push(second);project.pages.push(structuredClone(second));await service.save(project.id);}
+ const requests=[],envelopes=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
+ server.on('request',req=>requests.push({method:req.method,path:req.url}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});return {status:r.status,value:await r.json()};};
+ return {service,project,origin,requests,envelopes,call,page:await openEditorPage({origin,projectId:project.id})};
+}
+
+test('当前界面创作侧栏提供文字和上传入口，集中展示四种作用范围及可用结果',async t=>{
+ const {page}=await fixture(t),{$}=page;
+ await page.click('#reference-button');
+ assert.equal($('#editor').hidden,false);
+ assert.ok($('#continuous-text-entry'));
+ assert.ok($('#reference-upload'));
+ assert.match($('#creation-scopes').children[0].textContent,/当前界面/);
+ assert.equal($('#creation-scopes').children[1].textContent,'沿用项目风格创建页面');
+ assert.equal($('#creation-scopes').children[1].disabled,false);
+ assert.match($('#creation-scopes').children[2].textContent,/上传界面转换风格/);
+ assert.equal($('#creation-scopes').children[2].disabled,false);
+ await page.click('#continuous-restyle');
+ assert.equal($('#restyle-pages').hidden,false);
+ assert.equal($('#editor').hidden,false);
+ await page.click('#restyle-page-back');
+ await page.click('#reference-button');
+ await page.click('#continuous-style-page');
+ assert.equal($('#style-pages').hidden,false);
+ assert.equal($('#editor').hidden,false);
+ await page.click('#style-page-back');
+ await page.click('#reference-button');
+ await page.click('#continuous-text-entry');
+ assert.equal($('#visual-drafts').hidden,false);
+ assert.equal($('#workflow-panel').hidden,false);
+ await page.key('Escape');
+ await page.click('#reference-button');
+ await page.click('#continuous-scene-changes');
+ assert.match($('#continuous-change-options').children[0].textContent,/当前界面/);
+ assert.ok($('#continuous-regenerate'));
+ assert.ok($('#continuous-redesign'));
+});
+
+test('文件读取期间切页保留原文件且不向新页面提交旧输入',async t=>{
+ const f=await fixture(t,{multiplePages:true}),{$}=f.page,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.page.click('#reference-button');const gate=f.page.delayNextFileRead();
+ $('#reference-upload').files=[{name:'源图.png',size:png.length,png:png.toString('base64')}];
+ const uploading=$('#reference-upload').onchange();await gate.arrived;
+ await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='新页输入';$('#planning-instruction').oninput();
+ gate.release();await uploading;await f.page.idle();
+ assert.equal(f.requests.filter(r=>r.method==='POST'&&r.path.endsWith('/references')).length,0);
+ assert.equal($('#planning-instruction').value,'新页输入');
+ assert.equal(f.service.current(f.project.id).referencePlanning?.references.length??0,0);
+});
+
+test('分析提交后的迟到回复归原页面，切页后不显示旧清单或触发新页制作',async t=>{
+ const f=await fixture(t,{multiplePages:true}),{$}=f.page,base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.call(base+'/references',{name:'源图.png',role:'structure',png:png.toString('base64')});await f.page.click('#reference-button');
+ const gate=f.page.delayNextResponse({path:base+'/continuous-analysis'}),analyzing=f.page.click('#continuous-adopt');await gate.arrived;
+ await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='详情页需求';$('#planning-instruction').oninput();
+ gate.release();await analyzing;await f.page.idle();
+ assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].context.pageId,f.project.pages[0].id);
+ assert.equal($('#planning-instruction').value,'详情页需求');
+ assert.equal($('#continuous-cards').children.length,0);
+ assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
+});
+
+test('采用上传视觉依据自动分析，重开和轮询只复用原请求且没有组件生图授权',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.call(base+'/references',{name:'奖励.png',role:'structure',png:png.toString('base64')});
+ await f.page.click('#reference-button');
+ await f.page.click('#continuous-adopt');
+ assert.equal(f.envelopes.length,1);
+ assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,0);
+ await f.page.key('Escape');await f.page.click('#reference-button');await f.page.poll();await f.page.click('#continuous-adopt');
+ assert.equal(f.envelopes.length,1);
+ assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
+});
+
+async function analyzeFixture(f){
+ const base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.call(base+'/references',{name:'奖励.png',role:'structure',png:png.toString('base64')});
+ await f.page.click('#reference-button');await f.page.click('#continuous-adopt');
+ const e=f.envelopes.at(-1),source=e.context.references[0];
+ const result={projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'包含底板与边框，排除普通文字“领取”',outputType:'透明PNG',englishName:'reward-board'},{id:'C02',name:'关闭图标',description:'独立关闭图标',outputType:'透明PNG',englishName:'close-icon'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[10,10,140,80],includes:'底板、边框',excludes:'领取',status:'observed',observationMethod:'actual-image-review',evidence:'实际检查源图，边框完整可见'}]};
+ const response=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'真实模块协议的受控观察结果',source:{host:'controlled',interface:'test external queue',responseId:e.requestId},result},{Authorization:`Bearer ${e.callback.token}`});
+ assert.equal(response.value.application.status,'applied');await f.page.poll();return result;
+}
+
+async function legacyAnalysis(f){
+ const base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const uploaded=(await f.call(base+'/references',{name:'既有原图.png',role:'structure',png:png.toString('base64')})).value,ref=uploaded.referencePlanning.references[0],binding=(await f.call('/api/planning-codex/binding')).value;
+ const instructions='既有工程的完整长要求：实际观察完整底板及周围边界，保留材质与结构，各项普通文字独立。';
+ await f.call('/api/planning-codex/requests',{requestId:'legacy-analysis',targetThreadId:binding.targetThreadId,text:instructions,context:{projectId:f.project.id,pageId:f.project.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'X-LayerScene-Session':binding.sessionToken});await new Promise(r=>setImmediate(r));
+ const e=f.envelopes[0],result={projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'既有底板',description:'完整底板',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,80,48],includes:'完整底板',excludes:'周围装饰',evidence:'实际原图观察',observationMethod:'actual-image-review',status:'observed'}]};
+ await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控既有分析',source:{host:'controlled',interface:'test',responseId:e.requestId},result},{Authorization:`Bearer ${e.callback.token}`});return {base,ref,instructions,result};
+}
+
+test('空表单采用既有长要求零新投递，明确修改后只分析一次且旧范围不能发起新制作',async t=>{
+ const f=await fixture(t),legacy=await legacyAnalysis(f),{$}=f.page;await f.page.click('#reference-button');assert.equal($('#planning-instruction').value,'');await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,1);assert.equal($('#continuous-create').disabled,false);
+ $('#planning-instruction').value='明确新要求：把外边框从底板中独立出来';$('#planning-instruction').oninput();await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal(f.envelopes[1].text,'明确新要求：把外边框从底板中独立出来');
+ assert.equal($('#continuous-create').disabled,true);assert.match($('#continuous-progress').textContent,/旧范围.*新分析/);
+ await $('#continuous-create').onclick();assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
+ await f.page.key('Escape');await f.page.click('#reference-button');await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal($('#continuous-create').disabled,true);
+ const e=f.envelopes[1];await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控新要求分析',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{...legacy.result,inputDigest:e.context.inputDigest,rows:[{...legacy.result.rows[0],name:'新要求底板'}],observations:[]}},{Authorization:`Bearer ${e.callback.token}`});await f.page.poll();assert.equal($('#continuous-create').disabled,false);assert.match($('#continuous-cards').children[0].querySelector('label').textContent,/新要求底板/);
+ $('#planning-instruction').value=legacy.instructions;$('#planning-instruction').oninput();await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.match($('#continuous-cards').children[0].querySelector('label').textContent,/既有底板/);assert.equal($('#continuous-create').disabled,false);
+ const name=$('#continuous-cards').children[0].querySelectorAll('input')[1];name.value='旧范围未保存名称';name.oninput();
+ $('#planning-instruction').value='明确新要求：把外边框从底板中独立出来';$('#planning-instruction').oninput();await f.page.click('#continuous-adopt');assert.match($('#continuous-cards').children[0].querySelector('label').textContent,/新要求底板/);
+ $('#planning-instruction').value=legacy.instructions;$('#planning-instruction').oninput();await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal($('#continuous-cards').children[0].querySelectorAll('input')[1].value,'旧范围未保存名称');
+ const restoredName=$('#continuous-cards').children[0].querySelectorAll('input')[1];restoredName.value='既有底板';restoredName.oninput();await f.page.click('#continuous-create');assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).sceneAssembly.batches.length,1);
+ await f.page.click('#plan-save');assert.equal(f.service.current(f.project.id).referencePlanning.versions.length,3);assert.equal(f.service.current(f.project.id).referencePlanning.draft.basis.instructions,legacy.instructions);assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,2);
+});
+
+test('采用新来源等待分析期间明确保留旧范围，未知时重开只核对原请求且服务拒绝旧清单制作',async t=>{
+ const f=await fixture(t),legacy=await legacyAnalysis(f),{$}=f.page,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));await f.page.click('#reference-button');await f.page.click('#continuous-adopt');
+ const uploaded=(await f.call(legacy.base+'/references',{name:'新来源.png',role:'structure',png:png.toString('base64')})).value,ref=uploaded.referencePlanning.references.at(-1);await f.page.poll();$('#visual-reference').value=ref.id;await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal($('#continuous-create').disabled,true);assert.match($('#continuous-progress').textContent,/旧范围.*新分析/);
+ const state=(await f.call(legacy.base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.source.id,legacy.ref.id);assert.equal(state.analysis.isCurrentDraft,false);
+ const blocked=await f.call(legacy.base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'合格停止'});assert.equal(blocked.status,409);
+ const e=f.envelopes[1];await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'新来源分析等待核对'},{Authorization:`Bearer ${e.callback.token}`});await f.page.poll();await f.page.key('Escape');await f.page.click('#reference-button');await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal($('#continuous-create').disabled,true);assert.match($('#continuous-create').textContent,/等待新分析.*保留已有成果/);assert.equal($('#continuous-save').disabled,true);
+});
+
+test('已采用清单后高级明确分析与连续范围一致，等待保护旧成果且完成后可查看修订新清单',async t=>{
+ const f=await fixture(t),previous=await analyzeFixture(f),{$}=f.page;
+ $('#planning-instruction').value='高级明确新要求：按单独关闭图标重新检查底板范围';$('#planning-instruction').oninput();await f.page.click('#planning-analyze');assert.equal(f.envelopes.length,2);
+ assert.equal($('#continuous-create').disabled,true);assert.match($('#continuous-progress').textContent,/旧范围.*新分析/);
+ const e=f.envelopes[1],result={...previous,inputDigest:e.context.inputDigest,rows:[{...previous.rows[0],name:'高级新范围底板'},previous.rows[1]],observations:[]};
+ const completed=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控高级新分析',source:{host:'controlled',interface:'test',responseId:e.requestId},result},{Authorization:`Bearer ${e.callback.token}`});assert.equal(completed.value.application.status,'applied');await f.page.poll();
+ assert.match($('#continuous-cards').children[0].querySelector('label').textContent,/高级新范围底板/);assert.equal($('#continuous-create').disabled,false);
+ const name=$('#continuous-cards').children[0].querySelectorAll('input')[1];name.value='高级新范围修订底板';name.oninput();await f.page.click('#plan-save');const p=(await f.call(`/api/projects/${f.project.id}`)).value;assert.equal(p.referencePlanning.versions.length,3);assert.equal(p.referencePlanning.draft.rows[0].name,'高级新范围修订底板');assert.equal(p.referencePlanning.draft.basis.instructions,e.text);
+});
+
+test('已有合格成果显示零新增调用并直接返回画布，原路线约束及完整技术观察保留在详情',async t=>{
+ const f=await fixture(t),legacy=await legacyAnalysis(f),p=(await f.call(legacy.base)).value,d=p.referencePlanning.draft;
+ const notes='visualBasis=uploaded；SHA=controlled-source；path=E:/fixture/source.png；实际完整视觉说明';
+ await f.call(legacy.base+'/plan',{...d,baseDigest:d.digest,visualNotes:notes});const draft=(await f.call(legacy.base)).value.referencePlanning.draft;
+ await f.call(legacy.base+'/approve-plan',{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'本件仅direct一次，禁止solid/alpha回退',actor:'user',purpose:'production'});
+ const approval=(await f.call(legacy.base)).value.referencePlanning.approvals[0],generation=createComponentGeneration(f.service,{adapter:async()=>({path:legacy.ref.path,sha256:legacy.ref.sha256,info:{controlled:true}})}),input={requestId:'qualified-panel',text:'受控合格原交付',context:{projectId:f.project.id,pageId:f.project.pages[0].id,approvalId:approval.id,componentId:'C01',maxCalls:1}},record={...input,...await generation.hooks.prepareRequest(input)};
+ await generation.hooks.completeRequest(record,{result:{taskId:record.context.id}});await f.page.click('#reference-button');const {$}=f.page;
+ assert.match($('#continuous-progress').textContent,/1 \/ 1.*合格/);assert.equal($('#continuous-budget').value,'0');assert.match($('#continuous-create').textContent,/查看已有成果.*0次新增调用/);
+ assert.match($('#continuous-scope').textContent,/原范围已分配上限 1 次.*本次新增上限 0 次/);
+ assert.doesNotMatch($('#continuous-route').textContent,/→|solid|alpha/);assert.match($('#continuous-route-details').querySelector('p').textContent,/禁止solid\/alpha回退/);
+ const visual=$('#continuous-visual-details');assert.equal(visual.tagName,'DETAILS');assert.notEqual(visual.open,true);assert.equal(visual.querySelector('p').textContent,notes);
+ const card=$('#continuous-cards').children[0];assert.doesNotMatch(card.querySelector('.observation-caption').textContent,/\[|80, 48/);assert.match(card.querySelector('.observation-boundary').textContent,/包含.*完整底板.*排除.*周围装饰/);
+ const evidence=card.querySelector('.observation-details');assert.equal(evidence.tagName,'DETAILS');assert.notEqual(evidence.open,true);const originalEvidence=evidence.querySelectorAll('p').map(n=>n.textContent).join('；');assert.match(originalEvidence,/0, 0, 80, 48/);assert.match(originalEvidence,/实际原图观察/);
+ const before=f.requests.filter(r=>r.method==='POST').length;await f.page.click('#continuous-create');assert.equal($('#workflow-panel').hidden,true);assert.equal($('#editor').hidden,false);assert.equal(f.requests.filter(r=>r.method==='POST').length,before);assert.equal(f.envelopes.length,1);
+});
+
+test('历史内部默认文案缓存迁移为省略，手动输入同一文案仍作为明确新要求保存与分析',async t=>{
+ const f=await fixture(t);await legacyAnalysis(f);const {$}=f.page,internalDefault='依据已确认的整体视觉稿，实际查看图片后生成逐页面五列组件清单；普通文字与数值归入独立文字层，底板排除对应文案。';
+ await f.page.click('#reference-button');$('#planning-instruction').value=internalDefault;await f.page.key('Escape');await f.page.click('#reference-button');assert.equal($('#planning-instruction').value,'');await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,1);
+ $('#planning-instruction').value=internalDefault;$('#planning-instruction').oninput();await f.page.key('Escape');await f.page.click('#reference-button');assert.equal($('#planning-instruction').value,internalDefault);await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);assert.equal(f.envelopes[1].text,internalDefault);await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,2);
+});
+
+test('实际观察卡片显示源图范围与内容边界，缺观察仅标记该件并保留五列权威详情',async t=>{
+ const f=await fixture(t);await analyzeFixture(f);const {$}=f.page;
+ assert.equal($('#continuous-cards').children.length,2);
+ const first=$('#continuous-cards').children[0],second=$('#continuous-cards').children[1];
+ assert.match(first.querySelector('.observation-caption').textContent,/源图观察区域/);
+ assert.match(first.querySelector('.observation-details').querySelector('p').textContent,/10, 10, 140, 80/);
+ assert.match(first.querySelector('.observation-boundary').textContent,/包含.*底板.*排除.*领取/);
+ assert.equal(first.querySelector('img').alt,'奖励底板 · 源图观察区域');
+ assert.match(second.querySelector('.observation-caption').textContent,/观察边界待补充/);
+ assert.equal(second.querySelector('img'),null);
+ assert.equal($('#continuous-texts').children[0].textContent,'领取 · 固定文案 · 独立可编辑文字层');
+ assert.equal($('#component-plan-table').querySelector('thead').querySelectorAll('th').length,5);
+ assert.equal($('#continuous-plan-details').tagName,'DETAILS');
+});
+
+test('统一制作操作仅确认新增范围预算，重复进入复用原批准、批次和请求',async t=>{
+ const f=await fixture(t);await analyzeFixture(f);const {$}=f.page;
+ assert.match($('#continuous-create').textContent,/生成可编辑图层 · 2件图片 · 最多1次新增调用/);
+ assert.equal(Number($('#continuous-budget').value),1);
+ assert.match($('#continuous-scope').textContent,/C01.*新增.*C02.*观察/);
+ await f.page.click('#continuous-create');
+ const first=f.service.current(f.project.id),approvalIds=first.referencePlanning.approvals.map(a=>a.id),batches=first.sceneAssembly.batches.map(b=>b.id),taskIds=(first.componentGeneration?.tasks??[]).map(task=>task.requestId);
+ assert.equal(approvalIds.length,1);
+ assert.deepEqual(first.referencePlanning.approvals[0].componentIds,['C01']);
+ assert.equal(first.referencePlanning.approvals[0].maxCalls,1);
+ assert.equal(Number($('#continuous-budget').value),0);
+ await f.page.key('Escape');await f.page.click('#reference-button');await f.page.click('#continuous-create');
+ const after=f.service.current(f.project.id);
+ assert.deepEqual(after.referencePlanning.approvals.map(a=>a.id),approvalIds);
+ assert.deepEqual(after.sceneAssembly.batches.map(b=>b.id),batches);
+ assert.deepEqual((after.componentGeneration?.tasks??[]).map(task=>task.requestId),taskIds);
+});
+
+test('卡片与五列清单共享修订，保存后导出对应权威版本且旧观察不会错绑新边界',async t=>{
+ const f=await fixture(t);await analyzeFixture(f);const {$}=f.page;
+ const name=$('#continuous-cards').children[0].querySelectorAll('input')[1];name.value='领取奖励底板';name.oninput();
+ const firstRow=$('#component-plan-table').querySelector('tbody').children[0];assert.equal(firstRow.querySelectorAll('input')[1].value,'领取奖励底板');
+ await f.page.poll();assert.equal($('#continuous-cards').children[0].querySelectorAll('input')[1].value,'领取奖励底板');
+ await f.page.click('#continuous-save');
+ const state=(await f.call(`/api/projects/${f.project.id}/continuous-state/${f.project.pages[0].id}`)).value;
+ assert.equal(state.draft.version,2);assert.equal(state.draft.rows[0].name,'领取奖励底板');assert.equal(state.cards[0].observation,null);
+ const exported=decodeURIComponent($('#continuous-plan-export').href.split(',').slice(1).join(','));
+ assert.match(exported,/\| 组件编号 \| 组件名称 \| 组件描述 \| 输出类型 \| 组件英文名 \|/);
+ assert.match(exported,/领取奖励底板/);assert.equal(exported.trim().split('\n').length,4);
+});
+
+test('制作后的状态读取迟到也不覆盖新页的范围、输入和状态提示',{timeout:5000},async t=>{
+ const f=await fixture(t,{multiplePages:true});await analyzeFixture(f);const {$}=f.page;
+ const gate=f.page.delayNextResponse({path:`/api/projects/${f.project.id}/continuous-state/${f.project.pages[0].id}`,method:'GET'}),creating=f.page.click('#continuous-create');await gate.arrived;
+ await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='新页面需求';$('#planning-instruction').oninput();const expected=$('#planning-status').textContent;
+ gate.release();await creating;await f.page.idle();
+ assert.equal($('#planning-status').textContent,expected);
+ assert.equal($('#planning-instruction').value,'新页面需求');
+ assert.equal($('#continuous-cards').children.length,0);
+ assert.equal(f.service.current(f.project.id).sceneAssembly.batches[0].pageId,f.project.pages[0].id);
+});
+
+async function visualFixture(f){
+ const base=`/api/projects/${f.project.id}`,pageId=f.project.pages[0].id;
+ let p=(await f.call(base+'/visual-input',{pageId,width:720,height:1280,functions:'奖励底板，普通文字领取',visualRequirements:'木质暖色'})).value;
+ p=(await f.call(base+'/approve-visual',{inputDigest:p.visualDrafts.input.digest,scope:'受控测试当前页面一张视觉稿',maxCalls:1,stopCondition:'得到一份后停止',actor:'user',purpose:'validation',authorizationSource:'local-editor-explicit-confirmation',authorizationEvidence:'受控HTTP测试，不调用外部生图'})).value;
+ const binding=(await f.call('/api/visual-codex/binding')).value;
+ await f.call('/api/visual-codex/requests',{requestId:randomUUID(),targetThreadId:binding.targetThreadId,text:'生成测试视觉稿',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals[0].id}},{'X-LayerScene-Session':binding.sessionToken});
+ const e=f.envelopes.at(-1),c=e.context,headers={Authorization:`Bearer ${e.callback.token}`},callback=(status,result)=>f.call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控测试原图',source:{host:'controlled',interface:'test image fixture',responseId:e.requestId}}:{})},headers);
+ await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=Buffer.from(JSON.stringify({image:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
+ const done=await callback('completed',{projectId:f.project.id,pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'base64',sha256:hash(png)}});
+ assert.equal(done.value.application.status,'applied');f.page=await openEditorPage({origin:f.origin,projectId:f.project.id});return base;
+}
+
+test('文字视觉稿采用后自动进入同一侧栏且仅分析一次，轮询和重复采用不增加图片预算',async t=>{
+ const f=await fixture(t);await visualFixture(f);await f.page.click('#visual-button');
+ await f.page.click('#visual-select');await f.page.idle();
+ assert.equal(f.page.$('#reference-planning').hidden,false);
+ assert.equal(f.page.$('#visual-drafts').hidden,true);
+ assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,1);
+ await f.page.poll();await f.page.key('Escape');await f.page.click('#visual-button');await f.page.click('#visual-select');await f.page.idle();
+ assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,1);
+ const state=f.service.current(f.project.id);assert.equal(state.visualDrafts.approvals.length,1);assert.equal(state.visualDrafts.attempts.length,1);assert.equal(state.referencePlanning.approvals.length,0);
+});
+
+test('视觉稿采用迟到时保留原页采用记录，不在新页自动分析或写入文字需求',{timeout:5000},async t=>{
+ const f=await fixture(t,{multiplePages:true}),base=await visualFixture(f),{$}=f.page;
+ await f.page.click('#visual-button');const gate=f.page.delayNextResponse({path:base+'/select-visual'}),selecting=f.page.click('#visual-select');await gate.arrived;
+ await $('#page-list').children[1].onclick();await f.page.click('#visual-button');$('#visual-functions').value='详情页新需求';$('#visual-functions').oninput();
+ gate.release();await selecting;await f.page.idle();
+ assert.equal($('#visual-functions').value,'详情页新需求');assert.equal($('#visual-drafts').hidden,false);
+ assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
+ assert.equal(f.service.current(f.project.id).visualDrafts.input.pageId,f.project.pages[0].id);
+});

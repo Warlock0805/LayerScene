@@ -1,0 +1,53 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { ProjectError } from './project-service.js';
+
+const rowValue=row=>Object.fromEntries(['id','name','description','outputType','englishName'].map(key=>[key,row[key]]));
+const rowDigest=row=>createHash('sha256').update(JSON.stringify(rowValue(row))).digest('hex');
+const validBox=(box,source)=>Array.isArray(box)&&box.length===4&&box.every(Number.isInteger)&&box[0]>=0&&box[1]>=0&&box[0]<box[2]&&box[1]<box[3]&&box[2]<=source?.width&&box[3]<=source?.height;
+const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=10000;
+const observed=value=>value?.status==='observed'&&value.observationMethod==='actual-image-review'&&['includes','excludes','evidence'].every(key=>text(value[key]));
+
+export function validateObservations(input,draft,source){
+ if(input.observations===undefined||input.observations===null)return [];
+ if(!Array.isArray(input.observations))throw new ProjectError('观察旁表须为独立列表');
+ const seen=new Set();
+ return input.observations.map(value=>{
+  if(!value||typeof value!=='object')throw new ProjectError('观察条目无效');
+  const row=draft.rows.find(row=>row.id===value.componentId);
+  if(!row||seen.has(value.componentId))throw new ProjectError('观察条目须唯一绑定当前清单成员');
+  if(('row' in value&&!isDeepStrictEqual(value.row,rowValue(row)))||('rowDigest' in value&&value.rowDigest!==rowDigest(row)))throw new ProjectError('观察冻结行与当前清单行不符，请重新实际观察');
+  if(('pageId' in value&&value.pageId!==draft.basis?.pageId)||('inputDigest' in value&&value.inputDigest!==draft.basis?.inputDigest))throw new ProjectError('观察条目的页面或冻结分析输入不符');
+  seen.add(value.componentId);
+  if(value.sourceReferenceId!==source?.id||value.sourceSha256!==source?.sha256)throw new ProjectError('观察来源须匹配当前整体视觉依据及摘要');
+  if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
+  if(!observed(value))return null;
+  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
+ }).filter(Boolean);
+}
+
+export function rebaseObservations(previous,newRows){
+ return (previous.observations??[]).filter(value=>{
+  const row=newRows.find(row=>row.id===value.componentId),old=previous.rows?.find(row=>row.id===value.componentId);
+  return row&&old&&isDeepStrictEqual(rowValue(old),rowValue(row))&&isDeepStrictEqual(value.row,rowValue(row))&&value.rowDigest===rowDigest(row)&&value.version===previous.version;
+ }).map(value=>structuredClone(value));
+}
+
+export function observationFor(project,draft,row){
+ const source=project.referencePlanning?.references?.find(value=>value.id===draft.basis?.visualBasis?.referenceId),frozen=draft.basis?.references?.find(value=>value.id===source?.id);
+ if(!source||source.sha256!==frozen?.sha256||!draft.rows.some(value=>isDeepStrictEqual(rowValue(value),rowValue(row))))return null;
+ const value=draft.observations?.find(value=>value.componentId===row.id&&observed(value)&&value.version===draft.version&&value.pageId===draft.basis.pageId&&value.inputDigest===draft.basis.inputDigest&&value.sourceReferenceId===source.id&&value.sourceSha256===source.sha256&&value.rowDigest===rowDigest(row)&&isDeepStrictEqual(value.row,rowValue(row))&&validBox(value.referenceBBox,source));
+ if(value)return structuredClone(value);
+ for(const task of project.componentGeneration?.tasks??[]){
+  const approval=project.referencePlanning.approvals?.find(value=>value.id===task?.approval?.id),approvedDraft=project.referencePlanning.versions?.find(value=>value.digest===approval?.digest),identity=task?.identity;
+  const originalSource=approvedDraft?.basis?.references?.find(value=>value.id===approvedDraft.basis?.visualBasis?.referenceId);
+  if(!approval||!approvedDraft||!task.initialized||task.instance||task.projectId!==project.id||task.pageId!==draft.basis.pageId||approval.pageId!==draft.basis.pageId||approvedDraft.basis.pageId!==draft.basis.pageId||task.componentId!==row.id||!approval.componentIds?.includes(row.id)||!isDeepStrictEqual(task.approval,approval)||task.listDigest!==approvedDraft.digest||task.listVersion!==approvedDraft.version||approval.version!==approvedDraft.version||!isDeepStrictEqual(task.row,rowValue(row))||!isDeepStrictEqual(approvedDraft.rows?.find(value=>value.id===row.id),rowValue(row)))continue;
+  if(originalSource?.id!==source.id||originalSource.sha256!==source.sha256||task.source?.id!==source.id||task.source.sha256!==source.sha256||!approval.references?.some(value=>value.id===source.id&&value.sha256===source.sha256))continue;
+  const observation=identity?.observation;
+  if(!['component-identity-v1','component-identity-v2','component-identity-v3'].includes(identity?.schema)||identity.source_sha256!==source.sha256||!validBox(identity.bbox,source)||observation?.status!=='observed'||!text(observation.location)||!text(identity.reference_sha256)||observation.reference_sha256!==identity.reference_sha256)continue;
+  const includes=identity.schema==='component-identity-v3'?identity.visual_spec?.subject:observation.subject,excludes=identity.schema==='component-identity-v3'?identity.visual_spec?.exclusions:observation.exclusions;
+  if(!text(includes)||!text(excludes))continue;
+  return validateObservations({observations:[{componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:identity.bbox,includes,excludes,evidence:observation.location,observationMethod:'actual-image-review',status:'observed'}]},draft,source)[0];
+ }
+ return null;
+}

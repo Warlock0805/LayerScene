@@ -1,0 +1,261 @@
+import { preparePageExport, finishPageExport, exportFile } from './page-export.js';
+import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
+import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
+import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
+import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
+import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { placeVersion } from './version-reuse.js';
+import { backupProject, importProject, recoveryStatus, archivedQualification, assertRequestExecution } from './portable-project.js';
+import { previewVersionSync, applyVersionSync } from './version-sync.js';
+import { pngSize } from './png.js';
+import { EditHistory } from './edit-history.js';
+import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
+
+export class ProjectError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+const copy = value => structuredClone(value);
+function validateText(changes) {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || Object.keys(changes).some(key => !['name','content','role','style'].includes(key))) throw new ProjectError('文字属性无效');
+  if ('name' in changes && (typeof changes.name !== 'string' || !changes.name.trim() || changes.name.length > 120)) throw new ProjectError('文字图层名称须为 1 至 120 字');
+  if ('content' in changes && (typeof changes.content !== 'string' || changes.content.length > 10000)) throw new ProjectError('文字内容须为不超过 10000 字的文本');
+  if ('role' in changes && !['ordinary','value'].includes(changes.role)) throw new ProjectError('文字用途无效');
+  if ('style' in changes) {
+    const s = changes.style;
+    if (!s || typeof s !== 'object' || Array.isArray(s) || Object.keys(s).some(key => !['fontFamily','fontSize','color','textAlign','fontWeight','lineHeight','gradient','stroke','shadow'].includes(key))) throw new ProjectError('文字样式无效');
+    if ('fontFamily' in s && (typeof s.fontFamily !== 'string' || !s.fontFamily.trim() || s.fontFamily.length > 200 || /[\x00-\x1f]/.test(s.fontFamily))) throw new ProjectError('文字字体名称须为 1 至 200 字');
+    if ('fontSize' in s && (typeof s.fontSize !== 'number' || !Number.isFinite(s.fontSize) || s.fontSize < 1 || s.fontSize > 1000)) throw new ProjectError('文字字号须为 1 至 1000');
+    if ('color' in s && (typeof s.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.color))) throw new ProjectError('文字颜色须为六位十六进制颜色');
+    if ('textAlign' in s && !['left','center','right'].includes(s.textAlign)) throw new ProjectError('文字对齐方式无效');
+    if ('fontWeight' in s && ![400,700,900].includes(s.fontWeight)) throw new ProjectError('文字字重无效');
+    if ('lineHeight' in s && (typeof s.lineHeight !== 'number' || !Number.isFinite(s.lineHeight) || s.lineHeight < 0.5 || s.lineHeight > 5)) throw new ProjectError('文字行高须为 0.5 至 5');
+    const color=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
+    const number=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
+    const effect=(key,fields,valid)=>{
+      if (!(key in s) || s[key]===null) return;
+      const value=s[key];
+      if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).some(k=>!fields.includes(k)) || !fields.every(k=>k in value) || !valid(value)) throw new ProjectError(`文字${key==='gradient'?'渐变':key==='stroke'?'描边':'阴影'}样式无效`);
+    };
+    effect('gradient',['startColor','endColor','angle'],v=>color(v.startColor)&&color(v.endColor)&&number(v.angle,0,360));
+    effect('stroke',['width','color'],v=>color(v.color)&&number(v.width,0,20));
+    effect('shadow',['offsetX','offsetY','blur','color'],v=>color(v.color)&&number(v.offsetX,-100,100)&&number(v.offsetY,-100,100)&&number(v.blur,0,100));
+  }
+}
+export function checkedId(id) {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw new ProjectError('工程或素材标识无效');
+  return id;
+}
+export class ProjectService {
+  saveSuiteScope(id,input) { return this.candidateOperation(id,()=>saveSuiteScope(this,id,input)); }
+  confirmSuiteScope(id,input) { return this.candidateOperation(id,()=>confirmSuiteScope(this,id,input)); }
+  suiteState(id) { return suiteState(this,id); }
+  reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
+  exportSuitePlan(id) { return exportSuitePlan(this,id); }
+  suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
+  constructor(root, { styleAdapter, reuseAdapter } = {}) { this.root = root; this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
+  importProject(input) { return importProject(this,input); }
+  recoveryStatus(id) { return recoveryStatus(this,id); }
+  async readQualifiedDelivery(id,version) {
+    const archived=await archivedQualification(this,id,version);if(archived)return archived;
+    const { createArchiveReader } = await import('./portable-skill.js');
+    const taskId=checkedId(version.generation.taskId);
+    return (this.reuseAdapter??this.styleAdapter??createArchiveReader())({operation:'delivery',task:taskId,output:join(this.directory(id),'generation',taskId,'workflow'),evidence:join(this.directory(id),'generation',taskId,'evidence')});
+  }
+  finalizeStyle(id,input) { return this.candidateOperation(id,()=>finalizeStyle(this,id,input)); }
+  styleVersions(id,input) { return styleVersions(this,id,input); }
+  selectStyleVersion(id,input) { return this.candidateOperation(id,()=>selectStyleVersion(this,id,input)); }
+  styleReference(id,input) { return styleReference(this,id,input); }
+  validateText(changes) { validateText(changes); }
+  preparePageExport(id,input) { return preparePageExport(this,id,input); }
+  finishPageExport(id,input) { return this.candidateOperation(id,()=>finishPageExport(this,id,input)); }
+  exportFile(id,exportId,path) { return exportFile(this,id,exportId,path); }
+  createAssemblyBatch(id,input) { return this.candidateOperation(id,()=>createAssemblyBatch(this,id,input)); }
+  planAssembly(id,input) { return this.candidateOperation(id,()=>planAssembly(this,id,input)); }
+  applyAssembly(id,input) { return this.candidateOperation(id,()=>applyAssembly(this,id,input)); }
+  reviewAssembly(id,input) { return this.candidateOperation(id,()=>reviewAssembly(this,id,input)); }
+  assemblyState(id,batchId) { return assemblyState(this,id,batchId); }
+  get errorClass() { return ProjectError; }
+  editError(message,status) { return new ProjectError(message,status); }
+  targetVersion(id,instance) { return targetVersion(this.current(id),instance); }
+  stageCandidate(id,input) { return this.candidateOperation(id,()=>stageCandidate(this,id,input)); }
+  instanceCandidates(id,input) { return instanceCandidates(this,id,input); }
+  adoptCandidate(id,input) { return this.candidateOperation(id,()=>adoptCandidate(this,id,input)); }
+  restoreVersion(id,input) { return this.candidateOperation(id,()=>restoreVersion(this,id,input)); }
+  async candidateOperation(id,fn) { const prior=this.candidateLocks.get(id)??Promise.resolve(),operation=prior.catch(()=>{}).then(fn);this.candidateLocks.set(id,operation);try{return await operation;}finally{if(this.candidateLocks.get(id)===operation)this.candidateLocks.delete(id);} }
+  targetEpoch(id, instanceId) { return this.targetEpochs.get(`${id}:${instanceId}`) ?? 0; }
+  bumpTargets(id, instanceIds) { for (const instanceId of new Set(instanceIds)) { this.targetEpochs.set(`${id}:${instanceId}`, this.targetEpoch(id, instanceId) + 1);const p=this.projects.get(id);if(p)(p.targetVersions??={})[instanceId]=(p.targetVersions[instanceId]??0)+1; } }
+  directory(id) { return join(this.root, checkedId(id)); }
+  placeVersion(id,input) { return this.candidateOperation(id,()=>placeVersion(this,id,input)); }
+  previewVersionSync(id,input) { return this.candidateOperation(id,()=>previewVersionSync(this,id,input)); }
+  applyVersionSync(id,input) { return this.candidateOperation(id,()=>applyVersionSync(this,id,input)); }
+  createPage(id,input) { return this.candidateOperation(id,async()=>{
+    const p=this.current(id),operations=p.pageOperations??=[];
+    if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');
+    const prior=operations.find(o=>o.operationId===input.operationId);
+    if(prior){if(!isDeepStrictEqual(prior.input,input))throw new ProjectError('页面操作标识已有其他内容',409);await this.save(id);return copy(p);}
+    if(typeof input.name!=='string'||!input.name.trim()||input.name.length>120)throw new ProjectError('页面名称须为 1 至 120 字');
+    if(![input.width,input.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
+    const page={id:randomUUID(),name:input.name.trim(),width:input.width,height:input.height,instances:[]};
+    this.history.record(p);p.pages.push(page);operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
+  }); }
+  async create({ name, width, height }) {
+    if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ProjectError('请输入 1 至 120 字的工程名称');
+    if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
+    const project = { schemaVersion: 1, id: randomUUID(), name: name.trim(), revision: 0, pages: [{ id: randomUUID(), name: '页面 1', width, height, instances: [] }], components: [], versions: [] };
+    this.projects.set(project.id, project);
+    await this.save(project.id);
+    return copy(project);
+  }
+  async list() {
+    await mkdir(this.root, { recursive: true });
+    const result = [];
+    for (const entry of await readdir(this.root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[0-9a-f-]{36}$/.test(entry.name)) continue;
+      try { const p = JSON.parse(await readFile(join(this.root, entry.name, 'project.json'), 'utf8')); result.push({ id: p.id, name: p.name }); } catch {}
+    }
+    return result;
+  }
+  async open(id) {
+    const p = JSON.parse(await readFile(join(this.directory(id), 'project.json'), 'utf8'));
+    for(const page of p.pages)validateLayerOrganization(page,ProjectError);
+    for (const page of p.pages) for (const layer of page.instances) {
+      if (!['image','text'].includes(layer.type)) throw new ProjectError(`图层“${layer.name}”：无法识别的图层类型`);
+      if (layer.type === 'text') {
+        try {
+          validateText({name:layer.name,content:layer.content,role:layer.role,style:layer.style});
+          if (['fontFamily','fontSize','color','textAlign','fontWeight','lineHeight'].some(key=>!(key in layer.style))) throw new ProjectError('文字样式字段缺失');
+        } catch(error) { throw new ProjectError(`图层“${layer.name}”：${error.message}`); }
+      }
+    }
+    this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
+    this.projects.set(id, p);
+    this.history.reset(id);
+    const result=copy(p); result.warnings=[];
+    for(const version of p.versions) {
+      try { await this.asset(id,version.id); }
+      catch(error) { result.warnings.push(error.message); }
+    }
+    return result;
+  }
+  current(id) {
+    const p = this.projects.get(checkedId(id));
+    if (!p) throw new ProjectError('请先打开工程', 404);
+    return p;
+  }
+  pageFor(project,pageId,instanceId){
+    const page=pageId===undefined?(instanceId?project.pages.find(p=>p.instances.some(n=>n.id===instanceId)||p.groups?.some(g=>g.id===instanceId)):project.pages[0]):project.pages.find(p=>p.id===pageId);
+    if(!page)throw new ProjectError('未找到目标页面或图层',404);
+    return page;
+  }
+  async importPng(id, { name, bytes, artworkText, pageId }) {
+    const p = this.current(id), page=this.pageFor(p,pageId), size = pngSize(bytes), componentId = randomUUID(), versionId = randomUUID();
+    if (artworkText !== undefined && (typeof artworkText !== 'string' || !artworkText.trim() || artworkText.length > 10000)) throw new ProjectError('艺术字图片须填写其承载的文字内容');
+    const label = typeof name === 'string' && name.trim() ? name.trim().slice(0,120) : '图片组件';
+    const assetDir = join(this.directory(id), 'assets');
+    await mkdir(assetDir, { recursive: true });
+    await writeFile(join(assetDir, `${versionId}.png`), bytes, { flag: 'wx' });
+    this.history.record(p);
+    p.components.push({ id: componentId, name: label, ...(artworkText === undefined ? {} : {textTreatment:{kind:'artwork',content:artworkText}}) });
+    p.versions.push({ id: versionId, componentId, mime: 'image/png', ...size, originalFile: `assets/${versionId}.png` });
+    page.instances.push({ id: randomUUID(), type: 'image', name: label, componentId, versionId, x: 0, y: 0, ...size, rotation: 0 });
+    p.revision++;
+    return copy(p);
+  }
+  async transform(id, instanceId, changes, pageId) {
+    const p=this.current(id), page=this.pageFor(p,pageId,instanceId), target=layerTarget(page,instanceId,ProjectError), instance=target.layer;
+    const allowed=['x','y','width','height','rotation'];
+    if (!changes || Object.keys(changes).some(key=>!allowed.includes(key))) throw new ProjectError('布局属性无效');
+    for(const [key,value] of Object.entries(changes)) {
+      if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>100000||(['width','height'].includes(key)&&value<=0)) throw new ProjectError('位置与旋转须为有限数字，显示尺寸须大于零');
+    }
+    assertEditable(page,target.members,ProjectError);
+    if (target.group) {
+      if (Object.keys(changes).some(key=>!['x','y'].includes(key))) throw new ProjectError('图层组支持 X、Y 平移；尺寸与旋转请编辑成员');
+      const x=Math.min(...target.members.map(n=>n.x)), y=Math.min(...target.members.map(n=>n.y));
+      if(target.members.some(n=>Math.abs(n.x+(changes.x??x)-x)>100000||Math.abs(n.y+(changes.y??y)-y)>100000))throw new ProjectError('位置须在有效范围内，组成员超出范围');
+      this.history.record(p);
+      for (const member of target.members) { member.x+=(changes.x??x)-x; member.y+=(changes.y??y)-y; }
+    } else { this.history.record(p); Object.assign(instance,changes); }
+    p.revision++; this.bumpTargets(id,target.members.map(member=>member.id)); return copy(p);
+  }
+  async addText(id, { name = '普通文字', content = '文字', role = 'ordinary', pageId } = {}) {
+    const p = this.current(id),page=this.pageFor(p,pageId);
+    validateText({name,content,role});
+    const layer = { id: randomUUID(), type: 'text', name, content, role, x: 24, y: 24, width: 240, height: 80, rotation: 0,
+      style: { fontFamily: 'sans-serif', fontSize: 32, color: '#ffffff', textAlign: 'left', fontWeight: 400, lineHeight: 1.2 } };
+    this.history.record(p); page.instances.push(layer); p.revision++; return copy(p);
+  }
+  async updateText(id, instanceId, changes, pageId) {
+    const p = this.current(id), page=this.pageFor(p,pageId,instanceId), layer = page.instances.find(item => item.id === instanceId);
+    if (!layer || layer.type !== 'text') throw new ProjectError('请选择普通文字层', 404);
+    validateText(changes);
+    assertEditable(page,[layer],ProjectError);
+    this.history.record(p);
+    const updated=copy(changes);
+    Object.assign(layer, updated, { style: { ...layer.style, ...updated.style } });
+    p.revision++; this.bumpTargets(id,[instanceId]); return copy(p);
+  }
+  async layers(id, command) {
+    const p=this.current(id),page=this.pageFor(p,command.pageId),next=copy(page);
+    editLayers(next,command,ProjectError,randomUUID);
+    this.bumpTargets?.(id,changedLayerIds(page,next));
+    this.history.record(p); p.pages[p.pages.indexOf(page)]=next; p.revision++; return copy(p);
+  }
+  async undo(id) { return this.restoreEdit(id,'undo'); }
+  async redo(id) { return this.restoreEdit(id,'redo'); }
+  restoreEdit(id,direction) {
+    const before=this.current(id),p=this.history.restore(before,direction,ProjectError);
+    // 候选与生成协调独立于编辑历史，保留运行记录以接收在途回执。
+    if(before.sceneAssembly)p.sceneAssembly=before.sceneAssembly;
+    if(before.pageOperations)p.pageOperations=before.pageOperations;
+    if(before.reuseOperations)p.reuseOperations=before.reuseOperations;
+    if(before.versionSync)p.versionSync=before.versionSync;
+    if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
+    if(before.styleLibrary)p.styleLibrary=copy(before.styleLibrary);
+    if(before.suitePlanning)p.suitePlanning=copy(before.suitePlanning);
+    if(before.instanceEditing)p.instanceEditing=before.instanceEditing;
+    if(before.targetVersions)p.targetVersions=copy(before.targetVersions);
+    if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
+    if(before.visualDrafts)p.visualDrafts=copy(before.visualDrafts);
+    if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
+    if(before.stylePages)p.stylePages=before.stylePages;
+    if(before.componentGeneration){
+      p.componentGeneration=before.componentGeneration;
+      for(const version of before.versions.filter(v=>v.generation)){
+        if(!p.versions.some(v=>v.id===version.id))p.versions.push(copy(version));
+        const component=before.components.find(c=>c.id===version.componentId);
+        if(component&&!p.components.some(c=>c.id===component.id))p.components.push(copy(component));
+      }
+    }
+    this.projects.set(id,p);
+    this.bumpTargets?.(id,before.pages.flatMap(page=>{const next=p.pages.find(n=>n.id===page.id);return next?changedLayerIds(page,next):page.instances.map(n=>n.id);}));
+    this.projects.set(id,p); return copy(p);
+  }
+  async asset(id, versionId) {
+    const p=this.current(id), version=p.versions.find(v=>v.id===checkedId(versionId));
+    if(!version) throw new ProjectError('未找到素材版本',404);
+    try { return await readFile(join(this.directory(id),'assets',`${version.id}.png`)); }
+    catch { throw new ProjectError(`素材缺失：${version.id}.png。请恢复工程 assets 目录中的原图。`,404); }
+  }
+  async save(id) {
+    const prior=this.saving.get(id)??Promise.resolve();
+    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id));
+    this.saving.set(id,operation);
+    try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
+  }
+  async writeProject(id) {
+    const p = this.current(id);
+    const dir = this.directory(id);
+    await mkdir(dir, { recursive: true });
+    const temp = join(dir, `${randomUUID()}.tmp`);
+    try { await writeFile(temp, JSON.stringify(p, null, 2)); await rename(temp, join(dir, 'project.json')); }
+    catch (error) { throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500); }
+    return copy(p);
+  }
+}
+
+

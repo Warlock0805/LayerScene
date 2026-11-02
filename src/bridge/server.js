@@ -1,0 +1,314 @@
+import http from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+
+const secret = () => randomBytes(32).toString('hex');
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const bad = (status, message) => Object.assign(new Error(message), { status });
+const nonempty = (v, max = 12000) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+async function body(req, maxBytes = 32768) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw bad(415, '请使用 JSON 提交。');
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > maxBytes) throw bad(413, '提交内容过长。');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('object required');
+    return value;
+  } catch { throw bad(400, '提交内容格式不正确。'); }
+}
+
+export function createBridge({ threadId, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest } = {}) {
+  if (!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
+  const sessionToken = secret();
+  const requests = new Map();
+  const restoring = new Map();
+  const continuing = new Map();
+  const coordinationTransactions = new Map();
+  const timers = new Set();
+  let origin;
+  const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, ...value }) => value;
+  const digest = (token) => createHash('sha256').update(token).digest('hex');
+  const credentials = (saved) => {
+    if (!/^[a-f0-9]{64}$/i.test(saved.tokenDigest ?? '') || (saved.tokenDigests !== undefined && (!Array.isArray(saved.tokenDigests) || saved.tokenDigests.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))))) throw bad(409, '原请求认证记录不完整，请核对原请求。');
+    return { tokenDigest: saved.tokenDigest.toLowerCase(), tokenDigests: [...new Set((saved.tokenDigests ?? []).map((value) => value.toLowerCase()))] };
+  };
+  async function loadRequest(id) {
+    if (requests.has(id)) return requests.get(id);
+    if (!restoreRequest || !/^[a-zA-Z0-9_-]{1,100}$/.test(id ?? '')) return undefined;
+    if (!restoring.has(id)) restoring.set(id, Promise.resolve().then(() => restoreRequest(id)).then((saved) => {
+      if (!saved) return undefined;
+      if (saved.record?.requestId !== id) throw bad(409, '原请求认证记录不完整，请核对原请求。');
+      const record = { ...view(saved.record), ...credentials(saved) };
+      if (!requests.has(id)) requests.set(id, record);
+      return requests.get(id);
+    }).finally(() => restoring.delete(id)));
+    return restoring.get(id);
+  }
+  const queueReason = (value) => ['busy', 'not-loaded'].includes(value) ? value : 'unverified';
+  const terminal = (r) => ['completed', 'failed'].includes(r.status);
+  function finish(r, status, patch = {}) {
+    if (terminal(r)) return;
+    Object.assign(r, patch, { status, revision: r.revision + 1, updatedAt: new Date().toISOString() });
+    if (status !== 'unknown') { r.lastConfirmedStatus = status; r.error = patch.error ?? null; }
+    if (terminal(r)) { clearTimeout(r.timer); timers.delete(r.timer); }
+    if (saveRequest || onRecordChange) {
+      const snapshot = structuredClone(view(r));
+      r.persisting = Promise.resolve(r.persisting).then(async () => {
+        if (saveRequest) await saveRequest(snapshot);
+        if (onRecordChange) await onRecordChange(snapshot);
+        delete r.persistenceError;
+      }).catch(() => { r.persistenceError = '请求记录保存失败，请保留当前页面并检查工程目录权限。'; });
+    }
+  }
+  async function submit(input) {
+    if (!input || input.targetThreadId !== threadId) throw bad(409, '提交目标与绑定聊天不匹配。');
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(input.requestId ?? '') || !nonempty(input.text)) throw bad(400, '请填写有效的请求标识和文字。');
+    const prior = await loadRequest(input.requestId);
+    if (prior) {
+      if (prior.targetThreadId !== threadId || prior.text !== input.text || !isDeepStrictEqual(prior.inputContext, input.context)) throw bad(409, '此请求标识已经用于其他内容或目标。');
+      if (prior.persisting) await prior.persisting;
+      if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
+      return view(prior);
+    }
+    const prepared = prepareRequest ? await prepareRequest(input) : {};
+    const concurrent = requests.get(input.requestId);
+    if (concurrent) {
+      if (concurrent.targetThreadId !== threadId || concurrent.text !== input.text || !isDeepStrictEqual(concurrent.inputContext, input.context)) throw bad(409, '此请求标识已经用于其他内容或目标。');
+      if (concurrent.persisting) await concurrent.persisting;
+      if (saveRequest && concurrent.persistenceError) throw bad(503, concurrent.persistenceError);
+      return view(concurrent);
+    }
+    const now = new Date().toISOString();
+    const record = { requestId: input.requestId, targetThreadId: threadId, text: input.text, status: 'submitting', revision: 1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: now, updatedAt: now, token: secret() };
+    Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
+    requests.set(record.requestId, record);
+    if (saveRequest) {
+      record.persisting = Promise.resolve().then(() => saveRequest(structuredClone(view(record)), record.token));
+      try { await record.persisting; }
+      catch { requests.delete(record.requestId); throw bad(503, '请求记录保存失败，尚未提交至聊天。'); }
+    }
+    if (onRecordChange) await onRecordChange(view(record));
+    record.timer = setTimeout(() => finish(record, 'unknown', { error: '等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。' }), timeoutMs);
+    timers.add(record.timer);
+    record.timer.unref();
+    Promise.resolve().then(() => {
+      if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
+      return transport.submit({ requestId: record.requestId, targetThreadId: threadId, text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
+    }).then((receipt) => {
+      if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
+      else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: queueReason(receipt?.reasonCode) });
+    }).catch((error) => {
+      if (record.lastConfirmedStatus === 'submitting') finish(record, error.delivery === 'rejected' ? 'failed' : 'unknown', { reasonCode: error.reasonCode ?? 'delivery-unknown', error: `提交结果${error.delivery === 'rejected' ? '未接收' : '待核实'}：${error.message}` });
+    });
+    return view(record);
+  }
+  async function restoreCoordination(requestId, { record: supplied, evidence } = {}) {
+    if (!nonempty(evidence, 4000)) throw bad(400, '恢复协调需要核对原聊天与原账本的实际证据。');
+    if (!saveRequest) throw bad(409, '当前消息桥尚未配置持久化认证记录。');
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(requestId ?? '')) throw bad(400, '原请求标识不正确。');
+    const stored = requests.get(requestId) ?? (await restoreRequest?.(requestId))?.record;
+    const original = stored ?? supplied;
+    if (!original || original.requestId !== requestId || original.targetThreadId !== threadId || !nonempty(original.text)) throw bad(409, '恢复记录与原请求或绑定聊天不匹配。');
+    if (original.processing) await original.processing;
+    if (original.persisting) await original.persisting;
+    const now = new Date().toISOString();
+    const token = original.token ?? secret();
+    const record = { ...structuredClone(view(original)), revision: (original.revision ?? 0) + 1, updatedAt: now, coordinationRecovery: { evidence, restoredAt: now } };
+    delete record.persistenceError;
+    let authentication;
+    try {
+      await saveRequest(record, token);
+      const saved = await restoreRequest?.(requestId);
+      if (saved && (saved.record?.requestId !== requestId || saved.record.targetThreadId !== threadId)) throw bad(409, '恢复认证记录与原请求不匹配。');
+      authentication = saved ? credentials(saved) : { tokenDigest: digest(token), tokenDigests: [...new Set([...(original.tokenDigests ?? []), original.tokenDigest, original.token ? digest(original.token) : undefined].filter(Boolean))] };
+      if (onRecordChange) await onRecordChange(record, { coordinationOnly: true });
+    } catch { throw bad(503, '恢复协调记录保存失败，请检查工程目录权限。'); }
+    clearTimeout(original.timer);
+    timers.delete(original.timer);
+    requests.set(requestId, { ...record, token, ...authentication });
+    return { request: view(record), callback: { url: `${origin}${apiPrefix}/callback/${requestId}`, token }, dispatchGranted: false };
+  }
+  async function continueCoordination(requestId, options = {}) {
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(requestId ?? '')) throw bad(400, '原请求标识不正确。');
+    const production = options.mode === 'production';
+    const deliveryField = production ? 'productionDelivery' : 'coordinationDelivery';
+    const historyField = production ? 'productionDeliveries' : 'coordinationDeliveries';
+    const suppliedCheckpoint = options.record?.coordinationContext?.checkpoint;
+    if (suppliedCheckpoint !== undefined && (typeof suppliedCheckpoint !== 'string' || !/^[a-f0-9]{64}$/i.test(suppliedCheckpoint))) throw bad(409, '继续操作需要有效的原权威检查点。');
+    const checkpoint = suppliedCheckpoint?.toLowerCase() ?? 'legacy';
+    const continuingKey = `${requestId}:${production ? 'production' : 'coordination'}:${checkpoint}`;
+    if (continuing.has(continuingKey)) return continuing.get(continuingKey);
+    const operation = Promise.resolve(coordinationTransactions.get(requestId)).catch(() => {}).then(async () => {
+      const existing = requests.get(requestId) ?? (await restoreRequest?.(requestId))?.record ?? options.record;
+      if (!existing || existing.requestId !== requestId || existing.targetThreadId !== threadId) throw bad(409, '继续协调与原请求或绑定聊天不匹配。');
+      const selectedDelivery = (record) => record[historyField]?.[checkpoint] ?? ((record[deliveryField]?.checkpoint ?? 'legacy') === checkpoint ? record[deliveryField] : undefined);
+      const result = (record) => ({ request: view(record), coordination: selectedDelivery(record), dispatchGranted: false });
+      if (selectedDelivery(existing)) {
+        if (existing.persisting) await existing.persisting;
+        if (existing.persistenceError) throw bad(503, existing.persistenceError);
+        return result(existing);
+      }
+      const suppliedContext = options.record?.coordinationContext;
+      const context = suppliedContext ?? existing.coordinationContext ?? { projectId: existing.context?.projectId, taskId: existing.context?.id ?? existing.context?.taskId, requestId, attemptId: existing.context?.attemptId ?? existing.attemptId ?? null };
+      if (context.requestId !== requestId || context.taskId !== (existing.context?.id ?? existing.context?.taskId) || (existing.context?.projectId !== undefined && context.projectId !== existing.context.projectId) || (suppliedContext && (options.record.requestId !== requestId || options.record.targetThreadId !== threadId))) throw bad(409, '继续协调的核对索引与原任务不匹配。');
+      if (production && context.canContinue !== true) throw bad(409, '原任务尚未通过服务端制作接续核对。');
+      const restored = await restoreCoordination(requestId, options);
+      const record = requests.get(requestId);
+      record.coordinationContext = structuredClone(context);
+      const now = new Date().toISOString();
+      const id = `${requestId.slice(0, 45)}-${production ? 'continue' : 'resume'}-${digest(continuingKey).slice(0, 32)}`;
+      const persistDelivery = async (delivery) => {
+        if (record.persisting) await record.persisting;
+        const history = { ...(record[historyField] ?? {}) };
+        const priorAlias = record[deliveryField];
+        if (priorAlias && !history[priorAlias.checkpoint ?? 'legacy']) history[priorAlias.checkpoint ?? 'legacy'] = priorAlias;
+        Object.assign(record, { [deliveryField]: delivery, [historyField]: { ...history, [checkpoint]: delivery }, revision: record.revision + 1, updatedAt: new Date().toISOString() });
+        const snapshot = structuredClone(view(record));
+        delete snapshot.persistenceError;
+        record.persisting = Promise.resolve().then(async () => {
+          await saveRequest(snapshot);
+          if (onRecordChange) await onRecordChange(snapshot, { coordinationOnly: true });
+          delete record.persistenceError;
+        }).catch(() => { record.persistenceError = '继续协调记录保存失败，请检查工程目录权限。'; });
+        await record.persisting;
+        if (record.persistenceError) throw bad(503, record.persistenceError);
+      };
+      await persistDelivery({ id, checkpoint, status: 'submitting', createdAt: now, updatedAt: now });
+      let delivery;
+      try {
+        if (!transport) throw Object.assign(new Error('消息通道尚未配置'), { delivery: 'rejected' });
+        const text = production ? `仅在原批准/剩余额度内接续同一任务；原callback唯一直接dispatchGranted=true才可image_gen；未知旧attempt禁重发；不得新initialize覆盖原契约。原请求：${requestId}。原核对证据：${options.evidence}` : `仅继续原任务协调；不得重派原attempt、不得调用图片工具，先核对原账本和候选；后续新许可只能原advance安全门禁单独授予。原请求：${requestId}。原核对证据：${options.evidence}`;
+        const receipt = await transport.submit({ requestId: id, targetThreadId: threadId, text, context: { ...context, kind: production ? 'component-generation-continue' : 'component-generation-resume', originalRequestId: requestId, evidence: options.evidence }, callback: restored.callback });
+        const safeReceiptValue = (value) => typeof value === 'string' && !value.includes(restored.callback.token) && !value.includes(restored.callback.url) && !/\bBearer\b/i.test(value);
+        const publicReceipt = receipt && typeof receipt === 'object' ? Object.fromEntries(['receipt', 'host', 'interface'].filter((key) => safeReceiptValue(receipt[key])).map((key) => [key, receipt[key]])) : safeReceiptValue(receipt) ? receipt : undefined;
+        delivery = { ...record[deliveryField], status: 'queued', ...(publicReceipt === undefined ? {} : { receipt: publicReceipt }), updatedAt: new Date().toISOString() };
+      } catch (error) {
+        delivery = { ...record[deliveryField], status: error.delivery === 'rejected' ? 'failed' : 'unknown', error: error.delivery === 'rejected' ? '继续信封未接收，请核对原聊天消息通道。' : '继续信封接收结果待核实，请核对原聊天。', updatedAt: new Date().toISOString() };
+      }
+      await persistDelivery(delivery);
+      return result(record);
+    });
+    coordinationTransactions.set(requestId, operation);
+    continuing.set(continuingKey, operation);
+    try { return await operation; }
+    finally {
+      if (continuing.get(continuingKey) === operation) continuing.delete(continuingKey);
+      if (coordinationTransactions.get(requestId) === operation) coordinationTransactions.delete(requestId);
+    }
+  }
+  const handle = async (req, res) => {
+    const send = (status, value, type = 'application/json; charset=utf-8') => {
+      res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'" });
+      res.end(typeof value === 'string' ? value : JSON.stringify(value));
+    };
+    try {
+      if (req.headers.host !== new URL(origin).host) throw bad(403, '本地地址不匹配。');
+      if (req.headers.origin && req.headers.origin !== origin) throw bad(403, '页面来源不匹配。');
+      const rawPath = new URL(req.url, origin).pathname;
+      const path = apiPrefix === '/api' ? rawPath : rawPath.replace(apiPrefix, '/api');
+      if (req.method === 'GET' && path === '/api/binding') return send(200, { targetThreadId: threadId, sessionToken, transport: transport?.name ?? '已配置消息通道' });
+      if (req.method === 'POST' && path.startsWith('/api/callback/')) {
+        const id = path.slice('/api/callback/'.length);
+        const record = await loadRequest(id);
+        const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!record || record.targetThreadId !== threadId || !bearer || !(same(bearer, record.token) || [record.tokenDigest, ...(record.tokenDigests ?? [])].some((value) => same(digest(bearer), value)))) throw bad(403, '回写凭据不匹配。');
+        const event = await body(req, maxBodyBytes);
+        if (event.requestId !== id || event.targetThreadId !== threadId) throw bad(409, '回写目标与请求不匹配。');
+        if (!['queued', 'running', 'unknown', 'completed', 'failed'].includes(event.status)) throw bad(400, '回写状态不正确。');
+        if (event.status === 'completed' && (!nonempty(event.response) || !nonempty(event.source?.host, 500) || !nonempty(event.source?.interface, 500) || !nonempty(event.source?.responseId, 500))) throw bad(400, '完成回写需要实际回复及来源证据。');
+        if (['failed','unknown'].includes(event.status) && !nonempty(event.error, 2000)) throw bad(400, '失败或未知回写需要原因。');
+        if (record.processing) await record.processing;
+        if (terminal(record)) {
+          if (event.status === 'running' && event.result?.operation === 'accept-return' && terminalProgressRequest) {
+            const processing = Promise.resolve(record.processing).then(async () => {
+              if (record.persisting) await record.persisting;
+              const application = await terminalProgressRequest(structuredClone(view(record)), event);
+              Object.assign(record, application === undefined ? {} : { application }, { revision: record.revision + 1, updatedAt: new Date().toISOString() });
+              if (saveRequest || onRecordChange) {
+                const snapshot = structuredClone(view(record));
+                delete snapshot.persistenceError;
+                record.persisting = Promise.resolve(record.persisting).then(async () => {
+                  if (saveRequest) await saveRequest(snapshot);
+                  if (onRecordChange) await onRecordChange(snapshot, { coordinationOnly: true });
+                  delete record.persistenceError;
+                }).catch(() => { record.persistenceError = '请求记录保存失败，请保留当前页面并检查工程目录权限。'; });
+                await record.persisting;
+                if (record.persistenceError) throw bad(503, record.persistenceError);
+              }
+              return view(record);
+            });
+            record.processing = processing;
+            try { return send(200, await processing); }
+            finally { if (record.processing === processing) record.processing = null; }
+          }
+          const sameCompletion = event.status === 'completed' && record.status === 'completed' && event.response === record.response && isDeepStrictEqual(event.result, record.result) && ['host', 'interface', 'responseId'].every((key) => event.source[key] === record.source[key]);
+          const sameFailure = event.status === 'failed' && record.status === 'failed' && event.error === record.error;
+          if (['queued', 'running'].includes(event.status) || sameCompletion || sameFailure) {
+            if (record.persisting) await record.persisting;
+            if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
+            return send(200, view(record));
+          }
+          throw bad(409, '请求已有确定结果；冲突回写不会覆盖原结果。');
+        }
+        if (event.status === 'queued' && record.lastConfirmedStatus === 'running') return send(200, view(record));
+        let application;
+        if (event.status === 'running' && progressRequest) {
+          record.processing = Promise.resolve().then(() => progressRequest(record, event));
+          try { application = await record.processing; } finally { record.processing = null; }
+        }
+        if (event.status === 'completed' && completeRequest) {
+          record.processing = Promise.resolve().then(() => completeRequest(record, event));
+          try { application = await record.processing; } finally { record.processing = null; }
+        }
+        finish(record, event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
+        if (record.persisting) await record.persisting;
+        if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
+        return send(200, { ...view(record), ...(application === undefined ? {} : { application }) });
+      }
+      if (path.startsWith('/api/')) {
+        if (!same(req.headers['x-layerscene-session'], sessionToken)) throw bad(403, '页面连接已失效，请刷新后重试。');
+        if (req.method === 'POST' && path === '/api/requests') {
+          const input = await body(req);
+          const existed=!!await loadRequest(input.requestId);
+          return send(existed?200:202,await submit(input));
+        }
+        if (req.method === 'GET' && path.startsWith('/api/requests/')) {
+          const requestId=path.slice('/api/requests/'.length);
+          const record = await loadRequest(requestId) ?? await lookupRequest?.(requestId);
+          if(record&&record.targetThreadId!==threadId)throw bad(404,'请求不属于当前绑定聊天。');
+          if (!record) throw bad(404, '请求记录不存在；服务可能已经重新启动。');
+          if (record.persisting) await record.persisting;
+          return send(200, view(record));
+        }
+        throw bad(404, '接口不存在。');
+      }
+      const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'] };
+      if (req.method !== 'GET' || !files[path]) throw bad(404, '页面不存在。');
+      const [file, type] = files[path];
+      send(200, await readFile(new URL(`../../public/bridge/${file}`, import.meta.url), 'utf8'), type);
+    } catch (error) { send(error.status ?? 500, { error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
+  };
+  const server = http.createServer(handle);
+  return {
+    handle,
+    submit,
+    restoreCoordination,
+    continueCoordination,
+    setOrigin(value) { origin = value; },
+    dispose() { for (const timer of timers) clearTimeout(timer); },
+    listen(port = 4317) {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', () => { origin = `http://127.0.0.1:${server.address().port}`; resolve(origin); });
+      });
+    },
+    close() { for (const timer of timers) clearTimeout(timer); server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); },
+  };
+}

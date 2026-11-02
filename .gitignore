@@ -1,0 +1,14 @@
+.worktrees/
+.runtime/
+node_modules/
+test-results/
+playwright-report/
+*.log
+
+.scratch/worktrees/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx

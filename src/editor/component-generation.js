@@ -1,0 +1,418 @@
+import { pageDraft } from './page-state.js';
+import { mkdir, readFile, writeFile, realpath, lstat } from 'node:fs/promises';
+import { join, resolve, isAbsolute, relative } from 'node:path';
+import { randomUUID, createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { ProjectError, checkedId } from './project-service.js';
+import { pngSize } from './png.js';
+import { assertEditable } from './layer-operations.js';
+import { createCandidateReuse } from './candidate-reuse.js';
+import { createComponentRequestStore } from './component-request-store.js';
+import { guardRedesignProduction } from './scene-redesign.js';
+import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes } from './portable-project.js';
+
+const copy=value=>structuredClone(value), hash=value=>createHash('sha256').update(value).digest('hex');
+const reject=message=>{throw new ProjectError(message,409);};
+const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
+const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
+
+// 普通 Python 进程只协调原skill；此适配器不启动Codex、不调用图片API。
+export function createSkillAdapter({skillRoot=join(homedir(),'.codex','skills','black-white-pair-ui-assets'),python='python'}={}) {
+ return async function operate(request){
+  const dir=join(request.evidence,'transport');await mkdir(dir,{recursive:true});
+  const input=join(dir,`${randomUUID()}.json`);
+  await writeFile(input,JSON.stringify({...request,skill_root:skillRoot}),{flag:'wx'});
+  return new Promise((resolvePromise,rejectPromise)=>{
+   const child=spawn(python,['-B',fileURLToPath(new URL('./component-skill.py',import.meta.url)),input],{windowsHide:true,shell:false,env:{...process.env,PYTHONIOENCODING:'utf-8'},stdio:['ignore','pipe','pipe']});
+   let out='',error='';child.stdout.on('data',b=>{out+=b;if(out.length>2*1024*1024)child.kill();});child.stderr.on('data',b=>{error=(error+b).slice(-2000);});
+   child.once('error',e=>rejectPromise(new ProjectError(`组件skill不可用：${e.message}`,503)));
+   child.once('close',code=>{try{const value=JSON.parse(out);if(code)rejectPromise(new ProjectError(`组件协调待核对：${value.error??error}`,409));else resolvePromise(value);}catch{rejectPromise(new ProjectError(`组件协调结果未知，请核对原证据：${error||code}`,409));}});
+  });
+ };
+}
+
+export function createComponentGeneration(service,{adapter=createSkillAdapter()}={}) {
+ const locks=new Map(),preparedRequests=new Map(),store=createComponentRequestStore(service);let protection=[];
+ const state=id=>{const p=service.current(id);return p.componentGeneration??={tasks:[]};};
+ const taskOf=(id,requestId)=>{const t=state(id).tasks.find(t=>t?.requestId===requestId);if(!t)reject('组件请求不存在');return t;};
+ const rootOf=t=>resolve(service.directory(t.projectId),'generation',t.id);
+ async function invoke(t,operation,operationId,args={},input){
+  assertTaskExecution(service,t.projectId,t.id);
+  const journal=['reference','initialize','advance','accept-return','commit-reviewed','reject-reviewed','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'].includes(operation);
+  if(journal){
+   const prior=(t.operations??=[]).find(o=>o.operationId===operationId);
+   if(prior)reject('原操作执行结果待核对，请恢复原证据，禁止重复执行');
+   t.operations.push({operationId,operation,arguments:copy(args),...(input?{input:copy(input)}:{}),...(operation==='advance'?{sequence:1+Math.max(0,...allTasks().flatMap(task=>(task.events??[]).map(e=>e.application?.work?.sequence??0)),...allTasks().flatMap(task=>(task.operations??[]).map(o=>o.sequence??0)))}:{}),at:new Date().toISOString()});await service.save(t.projectId);
+  }
+  return adapter({operation,operation_id:operationId,arguments:args,output:join(rootOf(t),'workflow'),evidence:join(rootOf(t),'evidence'),task:t.id,owner:`layerscene-${t.id}`});
+ }
+ const allTasks=()=>[...protection.filter(t=>!service.projects.has(t?.projectId)),...[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[])];
+ function consecutiveTimeouts(){
+  const calls=allTasks().flatMap(t=>(t.events??[]).filter(e=>e.application?.work).map(e=>{
+   const work=e.application.work,returns=t.events.filter(x=>!x.lateReturn&&x.input.arguments?.attempt_id===work.attempt_id&&!x.application.authority?.error);
+   return {sequence:work.sequence,outcome:returns.some(x=>x.input.operation==='accept-return')?'return':returns.some(x=>x.input.operation==='timeout')?'timeout':'unknown'};
+  })).sort((a,b)=>a.sequence-b.sequence);
+  let count=0;for(const c of calls){if(c.outcome==='timeout')count++;else if(c.outcome==='return')count=0;}return count;
+ }
+ async function exclusive(id,fn){const prior=locks.get(id)??Promise.resolve();const operation=prior.catch(()=>{}).then(fn);locks.set(id,operation);try{return await operation;}finally{if(locks.get(id)===operation)locks.delete(id);}}
+ async function checkedFile(path,expected){const bytes=await readFile(path);if(hash(bytes)!==expected)reject('冻结参考或清单摘要不符，停止受影响任务');return bytes;}
+ async function installText(path,text){try{await writeFile(path,text,{flag:'wx'});}catch(e){if(e.code!=='EEXIST')throw e;if(await readFile(path,'utf8')!==text)reject('既有冻结材料与当前内容不同，禁止覆盖');}}
+ async function exactPath(t,path,allowed){
+  if(typeof path!=='string'||!isAbsolute(path)||resolve(path)!==resolve(allowed))reject('结果保存路径不属于当前attempt，禁止猜测或替换归属');
+  let cursor=resolve(path);for(;;){try{if((await lstat(cursor)).isSymbolicLink())reject('结果路径包含重解析链接');}catch(e){if(e.code!=='ENOENT')throw e;}const parent=resolve(cursor,'..');if(parent===cursor)break;cursor=parent;}
+  let actual;try{actual=await realpath(path);}catch(e){if(e.code==='ENOENT')reject('原工具返回尚未保存，保全同一对象后恢复，禁止再次生图');throw e;}
+  const base=await realpath(rootOf(t));
+  if(relative(base,actual).startsWith('..'))reject('结果真实路径超出当前任务');
+ }
+ async function recoveredWork(t,prepared,operation){
+  const returns=join(rootOf(t),'returns');await mkdir(returns,{recursive:true});
+  return {...prepared,sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+ }
+ async function recoverUnlocked(id,{requestId}){
+  if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
+  let t=taskOf(id,requestId);const issues=[];let inspected,remainingCalls=null,verifiedReference=null;
+  try{
+   const originalApproval=[...(service.current(id).referencePlanning?.approvals??[]),...(state(id).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
+   if(!t.approval?.productionAuthorized||t.approval.actor!=='user'||t.approval.purpose!=='production'||t.approval.route!=='transparent-first-v3'||!isDeepStrictEqual(originalApproval,t.approval)||!t.approval.componentIds.includes(t.componentId)||t.maxCalls>t.approval.maxCalls)throw new Error('原用户批准或组件额度绑定待核对');
+   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);await checkedFile(t.listing,t.listingSha256);
+   const referenceEvent=t.events.findLast(e=>e.input?.operation==='reference'&&!e.application.authority?.error);
+   if(referenceEvent){
+    const reference=referenceEvent.application.authority;
+    if(reference.source_sha256!==t.source.sha256||!isDeepStrictEqual(reference.bbox,referenceEvent.input.arguments.box))throw new Error('原局部参考与冻结输入不符');
+    await exactPath(t,reference.reference_path,reference.reference_path);if(await realpath(reference.reference_path)!==await realpath(join(rootOf(t),'reference.png')))throw new Error('原局部参考路径归属不符');await checkedFile(reference.reference_path,reference.reference_sha256);verifiedReference=copy(reference);
+   }
+   // initialize 的外层回执丢失时，先核验原契约，不重建账本。
+   try{await readFile(join(rootOf(t),'workflow','two-stage-contract.json'));}
+   catch(e){if(e.code!=='ENOENT')throw e;if(t.initialized)throw new Error('原契约缺失，受影响项待核对');}
+   const contractExists=await readFile(join(rootOf(t),'workflow','two-stage-contract.json')).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
+   if(contractExists){
+    inspected=await invoke(t,'inspect',`inspect-${randomUUID()}`);
+    if(inspected.error)throw new Error(inspected.error);
+    const contract=JSON.parse(await readFile(join(rootOf(t),'workflow','two-stage-contract.json'),'utf8'));
+    if(contract.call_limit!==t.maxCalls||contract.source_sha256!==t.source.sha256||contract.rows?.[0]?.['组件英文名']!==t.row.englishName)throw new Error('原契约与本件批准、源图或组件归属不符');
+    const scope=JSON.parse(await readFile(join(rootOf(t),'approval.json'),'utf8'));
+    if(scope.approvalId!==t.approval.id||scope.parentComponentId!==t.componentId||scope.internalComponentId!=='C01'||scope.maxCalls!==t.maxCalls)throw new Error('原批准成员映射与当前任务不符');
+    const approvalEvidence=JSON.parse(await readFile(join(service.directory(id),'generation','approvals',checkedId(t.approval.id),'approval.json'),'utf8'));
+    if(!isDeepStrictEqual(approvalEvidence.approval,t.approval)||approvalEvidence.parentListSha256!==t.listingSha256)throw new Error('原批准凭据与冻结清单不符');
+    t=taskOf(id,requestId);t.paused=inspected.paused===true;
+    if(inspected.initialization){t.initialized=true;Object.assign(t,{identity:inspected.initialization.identity,identitySha256:inspected.initialization.identity_sha256,contractSha256:inspected.initialization.contract_sha256});}
+    for(const operation of t.operations??[]){
+     if(t.events.some(e=>e.operationId===operation.operationId))continue;
+     if(operation.operation==='initialize'){
+      if(!operation.input)throw new Error('原初始化输入索引缺失');
+      if(operation.arguments.identity&&!Object.entries(operation.arguments.identity).filter(([key])=>key!=='reference_path').every(([key,value])=>isDeepStrictEqual(value,t.identity?.[key])))throw new Error('原初始化身份与契约不符');
+      t.events.push({operationId:operation.operationId,input:copy(operation.input),application:{status:t.status,taskId:t.id,dispatchGranted:false,authority:copy(inspected.initialization),recovered:true},at:operation.at,recovered:true});continue;
+     }
+     if(!['advance','accept-return','commit-reviewed','reject-reviewed','block-undispatched'].includes(operation.operation)){issues.push(`原 ${operation.operation} 操作回执待核对`);continue;}
+     const receipt=await invoke(t,'reconcile-operation',`reconcile-${randomUUID()}`,{operation_id:operation.operationId,expected_operation:operation.operation,expected_arguments:operation.arguments});
+     if(!receipt.receipt_verified)throw new Error('原操作没有完整可验证回执');
+     const native=receipt.result??{};
+     if(native.prepared){t.attempt=await recoveredWork(t,native.prepared,operation);t.inFlight=true;t.status='permission_consumed';if(t.attempt.executor&&!t.executors.includes(t.attempt.executor))t.executors.push(t.attempt.executor);}
+     else if(operation.operation==='accept-return'&&!receipt.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);}
+     else if(operation.operation==='commit-reviewed'&&!receipt.error)t.status=native.delivered?'delivered':'stage_done';
+     else if(operation.operation==='reject-reviewed'&&!receipt.error)t.status='rejected_content';
+     else if(operation.operation==='block-undispatched'&&!receipt.error){t.inFlight=false;t.status='blocked_undispatched';}
+     const originalInput=operation.input??{taskId:t.id,operationId:operation.operationId,operation:operation.operation,arguments:operation.arguments};
+     const application={status:t.status,taskId:t.id,dispatchGranted:false,authority:receipt,recovered:true,...(native.prepared?{work:copy(t.attempt)}:{})};
+     const rawResultSha256=operation.operation==='accept-return'&&!receipt.error?hash(await readFile(operation.arguments.result_json_path)):null;
+     t.events.push({operationId:operation.operationId,input:copy(originalInput),application,...(rawResultSha256?{rawResultSha256}:{}),at:operation.at,recovered:true});
+    }
+    const summary=inspected.result?.summary??inspected.status??{};
+    remainingCalls=Number.isInteger(summary.reserved_calls)?Math.max(0,t.maxCalls-summary.reserved_calls):null;
+    for(const stage of inspected.stages??[]){
+     const component=stage.progress?.components?.find(c=>c.component_id==='C01')??stage.progress?.components?.[0];
+     if(!component?.attempt_id)continue;
+     const binding=component.generation_input_bindings?.find(b=>b.attempt_id===component.attempt_id);
+     if(!t.attempt&&binding&&component.reserved_attempt_ids?.includes(component.attempt_id)){
+      t.attempt=await recoveredWork(t,{component_id:'C01',phase:stage.phase,attempt_id:component.attempt_id,input_record_path:binding.path,frozen_input:binding.record},{});
+      t.events.push({operationId:`recovered-work-${component.attempt_id}`,input:{taskId:t.id,operationId:`recovered-work-${component.attempt_id}`,operation:'inspect',arguments:{}},application:{status:'permission_consumed',taskId:t.id,dispatchGranted:false,authority:{recovered_from_stage:true},work:copy(t.attempt)},recovered:true,at:new Date().toISOString()});
+     }
+     if(t.attempt?.attempt_id!==component.attempt_id||t.attempt.phase!==stage.phase)continue;
+     if(['call_reserved','dispatched'].includes(component.status)){t.inFlight=true;if(!t.binding&&!t.candidateId)t.status='permission_consumed';}
+     if(['saved','reviewed','committed','done'].includes(component.status)&&component.candidate_path&&component.dispatch_receipt){
+      await exactPath(t,component.candidate_path,component.candidate_path);await checkedFile(component.candidate_path,component.candidate_sha256);
+      const args={component_id:'C01',phase:stage.phase,attempt_id:component.attempt_id,result_json_path:t.attempt.rawResultPath,expected_result_fingerprint:component.dispatch_receipt.result_fingerprint,expected_image_sha256:component.dispatch_receipt.image_sha256,forwarded:true};
+      const receipt=await invoke(t,'preserve-return',randomUUID(),args),rawResultSha256=hash(await readFile(t.attempt.rawResultPath));
+      if(!t.events.some(e=>e.input.operation==='accept-return'&&!e.lateReturn&&e.input.arguments?.attempt_id===component.attempt_id&&!e.application.authority?.error)){
+       const operationId=`recovered-return-${component.attempt_id}`;t.events.push({operationId,input:{taskId:t.id,operationId,operation:'accept-return',arguments:args},application:{status:'saved_pending_review',taskId:t.id,dispatchGranted:false,authority:{...receipt,recovered_from_stage:true,result:{candidate_path:component.candidate_path,candidate_sha256:component.candidate_sha256}}},rawResultSha256,recovered:true,at:new Date().toISOString()});
+      }
+      t.inFlight=false;t.candidate??={candidate_path:component.candidate_path,candidate_sha256:component.candidate_sha256};
+      if(!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length)t.status=component.status==='saved'?'saved_pending_review':component.status==='done'?(summary.all_components_delivered?'delivered':'stage_done'):'reviewed';
+     }
+    }
+    if(!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length){
+     if(summary.all_components_delivered)t.status='delivered';
+     else if(!t.attempt&&t.initialized)t.status='prepared';
+    }
+    if(t.attempt){
+     await checkedFile(t.attempt.input_record_path,t.attempt.frozenInputSha256);
+     for(const e of t.events.filter(e=>e.rawResultSha256))await checkedFile(e.input.arguments.result_json_path,e.rawResultSha256);
+     if(!Number.isInteger(t.attempt.sequence))issues.push('原调用的跨工程顺序缺失，新增派发须先核对；已有候选与原返回保留');
+    }
+    const lockIssues=[inspected.locks?.parent,...(inspected.locks?.stages??[])].filter(Boolean).filter(lock=>lock.error||['missing','expired','corrupt'].includes(lock.state));
+    for(const lock of lockIssues)issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
+    if(inspected.runtime?.matches===false)issues.push(inspected.runtime.diagnostic);
+   }else if(t.operations?.some(o=>o.operation==='initialize'))issues.push('初始化原事务待核对，禁止重新初始化');
+   else if(Array.isArray(t.operations)&&!t.attempt&&!t.events.some(e=>e.application?.work)){
+    remainingCalls=t.maxCalls;
+    if(t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)))issues.push('原输入操作尚无完整回执，禁止重新冻结或制作');
+   }
+   if(t.binding){const version=service.current(id).versions.find(v=>v.id===t.binding.versionId);if(!version||version.generation?.taskId!==t.id)throw new Error('原绑定与素材归属不符');await checkedFile(join(service.directory(id),version.originalFile),version.sha256);}
+   if(t.candidateId){const candidate=service.current(id).instanceEditing?.candidates.find(c=>c.id===t.candidateId),version=service.current(id).versions.find(v=>v.id===candidate?.versionId);if(!version||version.generation?.taskId!==t.id)throw new Error('原候选与素材归属不符');await checkedFile(join(service.directory(id),version.originalFile),version.sha256);}
+  }catch(error){issues.push(error.message);}
+  const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
+  const nativeAction=inspected?.status?.next_action;
+  let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
+  if(canContinue){
+   try{
+    protection=await store.tasks();const global=allTasks();
+    if(global.some(task=>!task||!Array.isArray(task.events)||(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))||(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))throw new Error('原调用顺序或操作结果待核对，暂不接续制作');
+    if(consecutiveTimeouts()>=2)throw new Error('连续两次基础设施超时，暂不接续制作');
+    const active=global.filter(task=>task.id!==t.id&&task.inFlight);if(active.some(task=>task.series===t.series)||active.length>=2)throw new Error('其他原任务仍在途，须先核对同系列及全局并发');
+   }catch(error){canContinue=false;issues.push(error.message);}
+  }
+  const nextAction=issues.length?'reconcile_evidence':t.inFlight?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':'continue_original_task';
+  const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
+  const recovery={issues,remainingCalls,canContinue,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
+  t.recovery=recovery;await service.save(id);
+  return {task:copy(t),...recovery,authority:inspected??null,dispatchGranted:false,request:copy(t.request??null)};
+ }
+ const recover=(id,input)=>exclusive('all-generation',()=>recoverUnlocked(id,input));
+ async function recoverAll(id){
+  const tasks=[];for(const [index,task] of state(id).tasks.entries()){
+   if(!task||typeof task.requestId!=='string'||typeof task.id!=='string'){tasks.push({taskIndex:index,issues:[`第 ${index+1} 条任务记录损坏，请核对原 project.json；其他任务保留`],remainingCalls:null,nextAction:'reconcile_evidence',dispatchGranted:false});continue;}
+   tasks.push(await recover(id,{requestId:task.requestId}));
+  }return {tasks,dispatchGranted:false};
+ }
+ async function coordinationRecord(id,input){
+  const t=taskOf(id,input.requestId);
+  assertTaskExecution(service,id,t.id);
+  if(typeof input.evidence!=='string'||!input.evidence.trim())reject('请填写原聊天及原任务核对依据');
+  if(input.taskId&&input.taskId!==t.id)reject('原任务归属不符');
+  const original=t.request;
+  if(original&&input.targetThreadId&&original.targetThreadId!==input.targetThreadId)reject('原聊天绑定不匹配');
+  if(!original&&(!/^[0-9a-f-]{36}$/i.test(input.targetThreadId??'')))reject('请核对并填写原绑定聊天');
+  const coordinationContext={projectId:id,taskId:t.id,requestId:t.requestId,attemptId:t.attempt?.attempt_id??null,taskDirectory:rootOf(t),projectFile:join(service.directory(id),'project.json'),authorityDirectory:join(rootOf(t),'workflow'),source:copy(t.source),references:copy(t.references),listing:t.listing,listingSha256:t.listingSha256,row:copy(t.row),ordinaryTexts:copy(t.ordinaryTexts),approvalId:t.approval.id,componentId:t.componentId,maxCalls:t.maxCalls,stopCondition:t.stopCondition,initialized:t.initialized===true,remainingCalls:t.recovery?.remainingCalls??null,canContinue:t.recovery?.canContinue===true,checkpoint:t.recovery?.checkpoint,reference:copy(t.recovery?.reference??null),nextAction:t.recovery?.nextAction,issues:copy(t.recovery?.issues??[])};
+  if(original)return {...copy(original),coordinationContext};
+  return copy(original??{requestId:t.requestId,targetThreadId:input.targetThreadId,text:t.instructions,inputContext:{projectId:id,pageId:t.pageId,componentId:t.componentId,approvalId:t.approval.id,maxCalls:t.maxCalls},context:copy(t),status:t.requestStatus??'unknown',lastConfirmedStatus:t.requestStatus??'unknown',revision:1,response:t.response??null,error:t.error??null,createdAt:t.approval.createdAt,updatedAt:new Date().toISOString(),coordinationContext});
+ }
+ async function candidateImage(id,taskId){
+  const t=state(id).tasks.find(t=>t?.id===taskId);if(!t)reject('组件任务不存在');
+  const event=t.events.findLast(e=>!e.lateReturn&&e.input.operation==='accept-return'&&e.rawResultSha256&&!e.application.authority?.error);
+  if(archivedTask(service,id,t.id)){
+   if(!event)reject('原候选尚未保存');
+   await archivedBytes(service,id,event.input.arguments.result_json_path,event.rawResultSha256);
+   const candidate=event.application.authority.result;
+   return archivedBytes(service,id,candidate.candidate_path,candidate.candidate_sha256??event.input.arguments.expected_image_sha256);
+  }
+  if(!event)reject('原候选尚未保存');await checkedFile(event.input.arguments.result_json_path,event.rawResultSha256);
+  const result=await invoke(t,'reuse-candidate',randomUUID(),{phase:event.input.arguments.phase,sha256:event.input.arguments.expected_image_sha256});
+  return checkedFile(result.path??result.candidate_path,result.sha256);
+ }
+ async function proposeRevision(id,input){return exclusive('all-generation',async()=>{
+  const p=service.current(id),page=p.pages.find(page=>page.id===input.pageId),instance=page?.instances.find(i=>i.id===input.instanceId);
+  if(!instance||instance.type!=='image')reject('请选择图片实例');assertEditable(page,[instance],ProjectError);
+  if(typeof input.requirements!=='string'||!input.requirements.trim()||input.requirements.length>12000)reject('请填写本次局部修订要求');
+  if(!Number.isInteger(input.maxCalls)||input.maxCalls<1||input.maxCalls>6||typeof input.stopCondition!=='string'||!input.stopCondition.trim())reject('请明确新增调用上限与停止条件');
+  const frozenTargetVersion=service.targetVersion(id,instance);
+  const version=p.versions.find(v=>v.id===instance.versionId),oldTask=state(id).tasks.find(t=>t.id===version?.generation?.taskId),component=p.components.find(c=>c.id===instance.componentId),proposalId=randomUUID();
+  const bytes=await service.asset(id,instance.versionId),source={id:randomUUID(),name:instance.name+' · 当前原图',role:'structure',path:join(service.directory(id),'assets',`${instance.versionId}.png`),sha256:hash(bytes),...pngSize(bytes)};
+  if(service.targetVersion(id,instance)!==frozenTargetVersion)reject('目标已变化，请重新准备局部修订');
+  const row=copy(oldTask?.row??{id:'C01',name:instance.name,description:component?.textTreatment?.kind==='artwork'?`艺术字：${component.textTreatment.content}`:'完整选中图片组件',outputType:'透明PNG',englishName:'selected-component'});
+  row.description+=`；本次修订：${input.requirements.trim()}；保留对象布局；普通文案使用独立文字层`;
+  row.description=row.description.replace(/\|/g,'｜').replace(/[\r\n]+/g,' ');
+  if(input.maxCalls>(row.outputType==='单图'?4:6))reject('调用上限超出本件路线限制');
+  const ordinaryTexts=[...(oldTask?.ordinaryTexts??pageDraft(p,page.id)?.ordinaryTexts??[])];for(const text of page.instances.filter(i=>i.type==='text'))if(!ordinaryTexts.some(t=>t.content===text.content))ordinaryTexts.push({content:text.content,classification:'fixed',owner:'独立文字层'});
+  const references=[source,...copy(oldTask?.references??p.referencePlanning?.references??[])],historyFile=`generation/revisions/${proposalId}/components.md`;
+  const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,historyFile,createdAt:new Date().toISOString()};
+  proposal.digest=hash(JSON.stringify(proposal));await mkdir(join(service.directory(id),'generation','revisions',proposalId),{recursive:true});await installText(join(service.directory(id),historyFile),table([row]));
+  (state(id).revisionProposals??=[]).push(proposal);p.revision++;await service.save(id);return copy(proposal);
+ });}
+ async function approveRevision(id,input){return exclusive('all-generation',async()=>{
+  const p=service.current(id),s=state(id),proposal=s.revisionProposals?.find(v=>v.id===input.proposalId);
+  if(!proposal||proposal.digest!==input.digest)reject('局部修订范围已变化，请重新审阅');
+  if(input.actor!=='user'||typeof input.evidence!=='string'||!input.evidence.trim())reject('需要实际用户对本次新增范围的明确确认及依据');
+  const target=p.pages.find(page=>page.id===proposal.pageId)?.instances.find(i=>i.id===proposal.instanceId);
+  if(!target||service.targetVersion(id,target)!==proposal.targetVersion)reject('目标已变化，请重新审阅局部修订');
+  const approvals=s.revisionApprovals??=[],prior=approvals.find(a=>a.proposalId===proposal.id);if(prior)return copy(prior);
+  for(const ref of proposal.references)await checkedFile(ref.path,ref.sha256);
+  if(service.targetVersion(id,target)!==proposal.targetVersion)reject('目标已变化，请重新审阅局部修订');
+  const a={id:randomUUID(),proposalId:proposal.id,projectId:id,pageId:proposal.pageId,instanceId:proposal.instanceId,targetVersion:proposal.targetVersion,requirements:proposal.requirements,digest:proposal.digest,version:1,componentIds:[proposal.row.id],route:proposal.route,maxCalls:proposal.maxCalls,stopCondition:proposal.stopCondition,actor:'user',purpose:'production',productionAuthorized:true,evidence:input.evidence.trim(),references:copy(proposal.references),createdAt:new Date().toISOString(),draft:{digest:proposal.digest,version:1,rows:[copy(proposal.row)],ordinaryTexts:copy(proposal.ordinaryTexts),ambiguities:[],basis:{visualBasis:{referenceId:proposal.source.id}},historyFile:proposal.historyFile}};
+  approvals.push(a);s.revisionApprovals=approvals;p.revision++;await service.save(id);return copy(a);
+ });}
+ async function prepare(input){
+  const c=input.context,p=service.current(c?.projectId),plan=p.referencePlanning,local=p.componentGeneration?.revisionApprovals?.find(a=>a.id===c?.approvalId),a=local??plan?.approvals.find(a=>a.id===c?.approvalId),d=local?.draft??plan?.versions?.find(d=>d.digest===a?.digest)??plan?.draft;
+  assertApprovalExecution(service,p.id,c?.approvalId);
+  const preparedKey=`${p.id}:${input.requestId}`,cached=preparedRequests.get(preparedKey);
+  if(cached){if(!isDeepStrictEqual(cached.input,input))reject('同一请求标识已用于其他组件或输入');return copy(cached.prepared);}
+  if(p.componentGeneration?.tasks.some(t=>t.requestId===input.requestId))reject('原请求已持久化，请核对既有聊天及原账本，不重新提交');
+  if(c.instanceId&&!local)reject('局部重生成需要独立审阅并确认本次新增批准');
+  if(local&&(c.instanceId!==local.instanceId||input.text!==local.requirements||service.targetVersion(p.id,p.pages.find(page=>page.id===c.pageId)?.instances.find(i=>i.id===c.instanceId)??{})!==local.targetVersion))reject('局部批准的对象或修订要求已变化，请重新审阅新增范围');
+  if(!a?.productionAuthorized||a.actor!=='user'||a.purpose!=='production'||a.route!=='transparent-first-v3'||a.maxCalls<1)throw new ProjectError('需要实际用户确认的生产范围、路线与组件预算');
+  if(!d||a.digest!==d.digest||a.version!==d.version||c.pageId!==a.pageId||!p.pages.some(page=>page.id===c.pageId))reject('批准清单或目标页面已变化，请审阅当前清单');
+  if(!local)guardRedesignProduction(service,p.id,c.pageId,d.digest);
+  const row=d.rows.find(row=>row.id===c.componentId);
+  if(!row||!a.componentIds.includes(row.id))reject('组件不在实际用户批准范围');
+  if(d.ambiguities.some(item=>item.componentIds.includes(row.id)))reject('所选组件仍有待澄清事项');
+  if(!Number.isInteger(c.maxCalls)||c.maxCalls<1||c.maxCalls>Math.min(a.maxCalls,row.outputType==='单图'?4:6))reject('本件调用上限超出已批准预算或契约上限');
+  const tasks=state(p.id).tasks;
+  if(tasks.some(t=>t.approval.id===a.id&&t.componentId===row.id&&t.requestId!==input.requestId))reject('此批准下的组件已有任务，请恢复原请求');
+  if(tasks.filter(t=>t.approval.id===a.id&&t.requestId!==input.requestId).reduce((n,t)=>n+t.maxCalls,0)+c.maxCalls>a.maxCalls)reject('组件预算已分配，剩余批准额度不足');
+  const source=a.references.find(ref=>ref.id===d.basis.visualBasis.referenceId);if(!source)reject('缺少已确认的整体视觉依据');
+  for(const ref of a.references)await checkedFile(ref.path,ref.sha256);
+  const listing=resolve(service.directory(p.id),d.historyFile),listingBytes=await readFile(listing);
+  if(listingBytes.toString('utf8')!==table(d.rows))reject('权威五列清单与批准版本不符');
+  const instance=c.instanceId?p.pages.find(page=>page.id===c.pageId).instances.find(i=>i.id===c.instanceId):null;
+  if(local&&(!instance||service.targetVersion(p.id,instance)!==local.targetVersion))reject('局部批准的目标已变化，请重新审阅');
+  if(c.instanceId&&(!instance||instance.type!=='image'||instance.locked))reject('目标实例无效或已锁定');
+  if(instance)assertEditable(p.pages.find(page=>page.id===c.pageId),[instance],ProjectError);
+  const t={kind:'component-generation',id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(a.references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
+  const batch=c.batchId?p.sceneAssembly?.batches.find(b=>b.id===c.batchId&&b.pageId===c.pageId&&b.members.some(m=>m.componentId===row.id&&m.requestId===input.requestId&&m.approvalId===a.id)):null;
+  if(c.batchId&&!batch)reject('组件装配归属与原批次成员不符');
+  const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
+  const context={...t,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
+  tasks.push(copy(context));await service.save(p.id);
+  const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
+ }
+ async function progress(record,event,{preserveOnly=false}={}){return exclusive('all-generation',async()=>{
+  let t=taskOf(record.context.projectId,record.requestId);const r=event.result,refresh=()=>taskOf(record.context.projectId,record.requestId);
+  assertTaskExecution(service,record.context.projectId,t.id);
+  if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
+  const prior=t.events.find(e=>e.operationId===r.operationId);
+  if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),dispatchGranted:false,replayed:true};}
+  const args=copy(r.arguments??{});let result;
+  for(const ref of t.references)await checkedFile(ref.path,ref.sha256);
+  await checkedFile(t.listing,t.listingSha256);
+  if(r.operation==='reference'){
+   const destination=join(rootOf(t),'reference.png');await mkdir(rootOf(t),{recursive:true});
+   result=await invoke(t,'reference',r.operationId,{source:t.source.path,destination,box:args.box});
+  }else if(r.operation==='initialize'){
+   if(t.initialized)reject('原skill账本已存在，请恢复，禁止重置');
+   if(!args.identity?.reference_path||(await realpath(args.identity.reference_path))!==(await realpath(join(rootOf(t),'reference.png'))))reject('局部参考不属于当前任务');
+   if(typeof args.identity.visual_spec?.exclusions!=='string')reject('单件规格须完整填写排除内容');
+   for(const text of t.ordinaryTexts)if(!args.identity.visual_spec.exclusions.includes(text.content))reject('规格必须排除每条普通文字及数值');
+   const batch=resolve(service.directory(t.projectId),'generation','approvals',checkedId(t.approval.id));await mkdir(batch,{recursive:true});
+   const entries=[];
+   for(const row of t.approvedRows){const path=join(batch,`${row.id}(组件列表).md`);await installText(path,table([{...row,id:'C01'}]));entries.push({path,revision:t.listVersion,parentComponentId:row.id});}
+   const evidence=join(batch,'approval.json');await installText(evidence,JSON.stringify({approval:t.approval,parentList:t.listing,parentListSha256:t.listingSha256,approvedMembers:entries}));
+   await installText(join(rootOf(t),'approval.json'),JSON.stringify({approvalId:t.approval.id,parentComponentId:t.componentId,internalComponentId:'C01',maxCalls:t.maxCalls,stopCondition:t.stopCondition}));
+   const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
+   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls},r);
+   t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
+  }else{
+   if(!t.initialized)reject('请先观察局部并冻结原skill契约');
+   if(r.operation==='advance'){
+    protection=await store.tasks();
+    if(allTasks().some(task=>!task||!Array.isArray(task.events)))reject('原任务记录损坏，跨工程调用状态待核对；已有素材及审核可继续');
+    if(t.recovery?.issues?.length)reject('受影响任务的原证据待核对，禁止新增派发');
+    if(allTasks().some(task=>(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))))reject('原预留操作结果待核对，禁止新增派发');
+    if(allTasks().some(task=>(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))reject('原调用顺序缺失，先核对全局超时与并发记录');
+    if(!t.instance)guardRedesignProduction(service,t.projectId,t.pageId,t.listDigest);
+    if(args.review)reject('审核和派发分别操作，避免审核提交时隐式派发下一调用');
+    if(consecutiveTimeouts()>=2)reject('连续两次基础设施超时，停止新增派发；先核对原调用及原skill恢复');
+    const active=allTasks().filter(task=>task.id!==t.id&&task.inFlight);
+    if(active.some(task=>task.series===t.series)||active.length>=2)reject('同系列必须串行，不同系列最多两个图片任务');
+    if(t.inFlight)reject('当前许可已消费或结果未知，请恢复同一attempt，禁止重发');
+    if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
+    if(args.ready)args.ready.used_executors=copy(t.executors);
+   }
+   if(r.operation==='accept-return'){
+    if(preserveOnly||(t.attempt&&args.attempt_id!==t.attempt.attempt_id)){
+     const original=t.attempt?.attempt_id===args.attempt_id?t.attempt:t.events.find(e=>e.application?.work?.attempt_id===args.attempt_id)?.application.work;
+     if(!original||args.phase!==original.phase||args.component_id!=='C01')reject('返回attempt或阶段归属不符');
+     await exactPath(t,args.result_json_path,original.rawResultPath);
+     const accepted=t.events.find(e=>e.rawResultSha256&&e.input.arguments?.attempt_id===args.attempt_id);
+     if(accepted)await checkedFile(args.result_json_path,accepted.rawResultSha256);
+     const receipt=await invoke(t,'preserve-return',r.operationId,args),rawResultSha256=hash(await readFile(args.result_json_path));
+     const existing=(t.lateReturns??=[]).find(value=>value.attemptId===args.attempt_id);
+     if(existing&&existing.rawResultSha256!==rawResultSha256)reject('旧调用已有不同返回，禁止覆盖');
+     if(!existing)t.lateReturns.push({attemptId:args.attempt_id,phase:args.phase,path:args.result_json_path,rawResultSha256,receipt:copy(receipt),status:'pending_reconcile'});
+     const application={status:'late_return_pending_reconcile',taskId:t.id,dispatchGranted:false,authority:receipt,message:'旧调用返回已保全，需核对原历史阶段；当前调用与候选保持原归属'};
+     t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),rawResultSha256,lateReturn:true,at:new Date().toISOString()});await service.save(t.projectId);return application;
+    }
+    if(!t.attempt||args.attempt_id!==t.attempt.attempt_id||args.phase!==t.attempt.phase||args.component_id!=='C01')reject('返回attempt或阶段归属不符');
+    await exactPath(t,args.result_json_path,t.attempt.rawResultPath);
+   }
+   const allowed=['advance','accept-return','commit-reviewed','reject-reviewed','inspect','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'];
+   if(!allowed.includes(r.operation))reject('不支持的组件操作');
+   result=await invoke(t,r.operation,r.operationId,args,r);
+   t=refresh();const native=result.result??result;
+   if(native.prepared){
+    const prepared=native.prepared;
+    if(prepared.phase==='alpha'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready.executor)))reject('alpha隔离执行者尚未就绪；许可已消费，先核对原账本，禁止重发');
+    const returns=join(rootOf(t),'returns');await mkdir(returns,{recursive:true});
+    if(!prepared.frozen_input?.reference_path||Object.keys(prepared.frozen_input.tool_options??{}).some(key=>key!=='transparent_background'))reject('原skill冻结参数与当前image_gen schema不符；保留已消费许可，禁止派发');
+    const toolArguments={prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options};
+    const sequence=t.operations.find(o=>o.operationId===r.operationId).sequence;
+    const frozenInputSha256=hash(await readFile(prepared.input_record_path));t=refresh();
+    t.attempt={...prepared,sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
+    t.executors.push(args.ready.executor);t.inFlight=true;t.status='permission_consumed';
+   }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);}
+   else if(r.operation==='reject-reviewed'&&!result.error)t.status='rejected_content';
+   else if(r.operation==='timeout'){t.inFlight=false;t.status='infrastructure_timeout';}
+   else if(r.operation==='pause'&&!result.error){t.paused=true;t.pauseStatus=t.status;t.status='paused';}
+   else if(r.operation==='resume'&&!result.error){t.paused=false;if(t.status==='paused')t.status=t.pauseStatus??(t.inFlight?'permission_consumed':t.candidate?'saved_pending_review':'prepared');}
+   else if(r.operation==='commit-reviewed'&&!result.error)t.status=native.delivered?'delivered':'stage_done';
+   else if(r.operation==='block-undispatched'&&!result.error){t.inFlight=false;t.status='blocked_undispatched';}
+   else if(r.operation==='advance'&&native.summary?.budget_exhausted)t.status='budget_exhausted';
+   else if(r.operation==='advance'&&native.boundary==='retry_review')t.status='needs_targeted_review';
+   else if(r.operation==='advance'&&native.boundary==='paused')t.status='paused';
+   else if(r.operation==='advance'&&native.boundary==='finished'&&!t.binding)t.status=native.summary?.all_components_delivered?'delivered':'ended_with_missing';
+   if(result.error)t.status='reconcile';
+  }
+  const rawResultSha256=r.operation==='accept-return'&&!result.error?hash(await readFile(args.result_json_path)):null;
+  t=refresh();const application={status:t.status,taskId:t.id,dispatchGranted:!!(result.result?.prepared),authority:result,...(result.result?.prepared?{work:copy(t.attempt)}:{})};
+  t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),...(rawResultSha256?{rawResultSha256}:{}),at:new Date().toISOString()});
+  service.current(t.projectId).revision++;await service.save(t.projectId);return application;
+ });}
+ async function completeUnlocked(record,event){
+  let t=taskOf(record.context.projectId,record.requestId);
+  assertTaskExecution(service,record.context.projectId,t.id);
+  const projectId=t.projectId,requestId=t.requestId,taskId=t.id;
+  const refresh=()=>{const current=taskOf(projectId,requestId);if(current.id!==taskId)reject('完成回写的任务已变化，请核对原记录');return current;};
+  if(event.result?.taskId!==taskId)reject('完成回写不属于当前组件任务');
+  const existingVersions=service.current(projectId).versions.filter(v=>v.generation?.taskId===taskId&&v.generation.requestId===requestId&&v.generation.supplementalRevisionId===event.supplementalRevisionId);
+  if(existingVersions.length>1)reject('原任务存在多个交付版本，需逐件核对');
+  const existingVersion=existingVersions[0];
+  if(existingVersion)await checkedFile(join(service.directory(projectId),existingVersion.originalFile),existingVersion.sha256);
+  const savedCandidate=service.current(projectId).instanceEditing?.candidates.find(c=>c.requestId===requestId&&c.kind==='component-generation');if(savedCandidate)t.candidateId=savedCandidate.id;
+  if(t.candidateId){await service.save(projectId);t=refresh();const candidate=service.instanceCandidates(projectId,{pageId:t.pageId,instanceId:t.instance.id}).candidates.find(c=>c.id===t.candidateId);return {status:candidate.conflict?'conflict':'candidate',candidateId:t.candidateId,candidate,project:copy(service.current(projectId))};}
+  if(t.binding)return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
+  if(existingVersion&&!t.instance){
+   const instance=service.current(projectId).pages.find(p=>p.id===t.pageId)?.instances.find(i=>i.versionId===existingVersion.id&&i.componentId===existingVersion.componentId);
+   if(!instance)return {status:'delivered',message:'原合格版本已保存，当前画布绑定保留用户编辑结果',project:copy(service.current(projectId))};
+   t.binding={componentId:existingVersion.componentId,versionId:existingVersion.id,instanceId:instance.id};if(!event.supplementalRevisionId)t.status='applied';await service.save(projectId);
+   return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
+  }
+  const delivery=await invoke(t,'delivery',randomUUID());
+  if(existingVersion&&(existingVersion.sha256!==delivery.sha256||existingVersion.generation.contractSha256!==t.contractSha256||existingVersion.generation.attemptId!==t.attempt?.attempt_id))reject('原交付版本与当前权威不符');
+  const bytes=await checkedFile(delivery.path,delivery.sha256),size=pngSize(bytes),versionId=existingVersion?.id??randomUUID();
+  if(!existingVersion){await mkdir(join(service.directory(projectId),'assets'),{recursive:true});await writeFile(join(service.directory(projectId),'assets',`${versionId}.png`),bytes,{flag:'wx'});}
+  // 文件I/O期间可发生撤销或重开；只向当前工程及当前任务登记交付。
+  t=refresh();const p=service.current(projectId),page=p.pages.find(page=>page.id===t.pageId);
+  if(!page&&!t.instance)reject('目标页面已变化，合格原交付保留');
+  const componentId=t.instance?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
+  if(!t.instance)service.history.record(p);
+  if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
+  if(!existingVersion)p.versions.push({id:versionId,componentId,mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(t.instance){
+   const candidate=await service.stageCandidate(projectId,{requestId:t.requestId,pageId:t.pageId,instanceId:t.instance.id,targetVersion:t.targetVersion,targetSnapshot:t.instance,versionId,requirements:t.instructions,kind:'component-generation',source:{taskId:t.id,review:'原skill合格交付',completionSource:copy(event.source??null)}});
+   t=refresh();t.candidateId=candidate.id;if(!event.supplementalRevisionId)t.status=candidate.status;await service.save(projectId);return {status:candidate.status,message:candidate.message,candidateId:candidate.id,candidate,project:copy(service.current(projectId))};
+  }
+  page.instances.push({id:instanceId,type:'image',name:t.row.name,componentId,versionId,x:0,y:0,...size,rotation:0});
+  t.assemblyInitialTarget={instance:copy(page.instances.at(-1)),targetVersion:service.targetVersion(projectId,page.instances.at(-1))};
+  t.binding={componentId,versionId,instanceId};if(!event.supplementalRevisionId)t.status='applied';p.revision++;await service.save(projectId);
+  return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
+ }
+ const complete=(record,event)=>exclusive('all-generation',()=>completeUnlocked(record,event));
+ const hooks={prepareRequest:input=>exclusive('all-generation',()=>prepare(input)),progressRequest:progress,terminalProgressRequest:(record,event)=>progress(record,event,{preserveOnly:true}),completeRequest:complete,async onRecordChange(record){
+  const {context}=record,p=service.current(context.projectId),tasks=state(p.id).tasks;let t=tasks.find(t=>t?.requestId===record.requestId);
+  assertTaskExecution(service,p.id,t?.id??context.id);
+  if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
+  await service.save(p.id);
+ },saveRequest:store.save,restoreRequest:store.restore,async lookupRequest(id){return (await store.restore(id))?.record??[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[]).find(t=>t?.requestId===id)?.request;}};
+ return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
+}

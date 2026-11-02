@@ -1,0 +1,18 @@
+{
+  "scope": "仅真实返回结构与保存兼容性；临时受控测试账本；未产生生图调用或视觉结论",
+  "source": "E:\\LayerScene\\.runtime\\editor-projects\\d3ba385f-f495-4979-9cc4-176c847df3a2\\visual-drafts\\67f53956-0663-4064-b9c4-15200f2d520e\\raw-result.json",
+  "raw_bytes": 2431014,
+  "result_fingerprint": "3abb4ddd976fe741c357e1a55b92ab70c8328c5dfc1b1cc68b89c5f717ee0035",
+  "png_sha256": "2e65f2397f2447eb7e39f9d6361f2711ea05a4d308ee8627d82e9281fd9715eb",
+  "png_size": {
+    "width": 1254,
+    "height": 1254,
+    "bytes": 1822803,
+    "sha256": "2e65f2397f2447eb7e39f9d6361f2711ea05a4d308ee8627d82e9281fd9715eb"
+  },
+  "hint_path_parsed": true,
+  "native_png_sha256": "2e65f2397f2447eb7e39f9d6361f2711ea05a4d308ee8627d82e9281fd9715eb",
+  "accept_result": "pass",
+  "same_result_recovery": true,
+  "source_unchanged": true
+}

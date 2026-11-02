@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>叠境 · 与 Codex 对话</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><span class="brand">叠境 <small>LayerScene</small></span><span class="local">本机创作</span></header>
+<section class="intro"><p class="eyebrow">与创作助手对话</p><h1>把想法交给 Codex</h1><p>写下你的要求，回复会回到这里。</p></section>
+<section class="binding"><span>已绑定聊天</span><code id="thread">正在连接…</code><small id="transport"></small></section>
+<p id="connection" role="status">正在连接本地服务…</p><button id="reconnect" type="button">恢复连接</button>
+<form id="form"><label for="message">你的想法</label><textarea id="message" required maxlength="12000" placeholder="例如：请用一句话描述适合休闲游戏的主菜单。"></textarea><div class="actions"><span id="hint">新建请求后可再次提交相同文字；已有请求可在记录中追踪</span><button id="new-request" type="button">新建请求</button><button id="submit" type="submit" disabled>提交给 Codex</button></div></form>
+<section aria-label="本标签页请求记录"><h2>请求记录</h2><div id="requests"></div></section>
+<section id="result" class="result" hidden aria-live="polite"><div class="result-head"><h2 id="status"></h2><span id="request-id"></span></div><p id="detail"></p><pre id="response" hidden></pre><button id="back" type="button">返回输入</button></section>
+<p class="footnote">排队后等待聊天实际回复。连接失败时会保留你的文字。</p>
+</main><script type="module" src="/app.js"></script></body></html>

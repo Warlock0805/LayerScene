@@ -1,0 +1,163 @@
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { isAbsolute, join } from 'node:path';
+
+// UTF-16 保守上界含 Windows 参数引号和转义，给可执行文件路径留余量。
+const commandSize = (executable, args) => [executable, ...args].reduce((size, arg) => size + String(arg).length * 2 + 3, 1);
+const commandLimit = 24000;
+
+const editableTextStyleInstructions='独立文字style基础字段为fontFamily/fontSize/color/textAlign/fontWeight/lineHeight，fontWeight仅400/700/900。按实际视觉依据可选gradient:{startColor,endColor,angle:0至360}、stroke:{width:0至20,color}、shadow:{offsetX:-100至100,offsetY:-100至100,blur:0至100,color}；所有颜色为#RRGGBB。效果对象完整填写，null关闭对应效果；updateText省略字段保留当前样式，仅改文案保留效果。普通文字仍为可编辑text，不烘焙PNG。';
+
+export function createQueueTransport({ executable = 'codex', prefixArgs = [], commandTimeoutMs = 15000, messageDirectory } = {}) {
+  return {
+    name: 'Codex 既有聊天消息队列',
+    async submit(envelope) {
+      const planning=envelope.context?.kind==='reference-analysis';
+      const stylePage=envelope.context?.kind==='style-page-analysis';
+      const suite=envelope.context?.kind==='suite-plan';
+      const visual=envelope.context?.kind==='visual-draft';
+      const component=envelope.context?.kind==='component-generation';
+      const componentResume=envelope.context?.kind==='component-generation-resume';
+      const componentContinue=envelope.context?.kind==='component-generation-continue';
+      const instructions=suite ? [
+        '这是 LayerScene 用户明确提交的整套 UI 规划请求。只在本条同一既有聊天处理，不创建新聊天或独立 Codex 环境。先读取 docs/suite-plan.md。',
+        '仅规划，图片调用上限0。不调用生图，不创建组件制作任务、批准、账本或锁，不直接修改工程文件。状态建议不能成为默认派发任务。',
+        'context.phase=pages：根据游戏说明提出待确认页面草案，不默认纳入额外页面；result.pages=[{name,width,height,description?}]，服务保存后仍须明确确认页面范围。',
+        'context.phase=components：只规划 context.pages 中已冻结的页面，pageId原样使用对应id。具体正式版本为context.styleVersionId/styleDigest；不得改用最新版本或其他风格。',
+        '必须实际view_image查看context.style.references与components[].version.path原图并核对SHA-256，结合原row规格和配色/造型/材质规则判断复用；不能按名称或模板声称视觉适用。',
+        '普通标题、按钮文案和动态数值保持独立可编辑文字，图片description明确排除完整文案；艺术字才绑定图片。目标功能或图标不明确时只标记对应组件，保留其余有效规划。',
+        '通过callback.url指定本地HTTP地址认证回写：Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据不展示、不写工程、不发往其他地址。requestId和targetThreadId原样保留。',
+        '完成JSON={requestId,targetThreadId,status:"completed",response:"实际规划说明",source:{host:"实际宿主",interface:"codex queue + authenticated HTTP callback",responseId:"实际回复标识"},result}。',
+        'result必须原样包含projectId,inputDigest,scopeDigest,styleVersionId,styleDigest。components阶段另含pages,mapping,stateSuggestions；pages阶段只需候选pages。',
+        'components阶段pages=[{pageId,rows:[{id:"C01",name:"组件名称",description:"具体包含/排除边界",outputType:"透明PNG"或"单图",englishName:"lowercase-name"}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}]。各页编号从C01连续，英文名唯一，rows保持严格五列。',
+        'ordinaryTexts=[{content:"完整文字",classification:"fixed"或"variable"或"uncertain",owner:"独立文字层"}]；artworkTexts=[{componentId,content}]；completions=[{componentId,basis}]；ambiguities=[{componentIds:["C01"],question}]。没有条目使用[]。',
+        'mapping每页每行必须且仅有一条：复用={pageId,componentId,kind:"reuse"或"state-variant",sourceComponentId:原组件UUID,versionId:原具体版本UUID,assessment:{shape,function,fixedContent,color,material,state,evidence}}；七项分别写明具体适用及实际观察依据，source必须来自context.style.components。',
+        '新增或待明确映射={pageId,componentId,kind:"new"或"uncertain",sharedKey:"稳定小写标识",reason:"具体原因"}。相同新增共用资源的五列规格必须一致；uncertain须有对应ambiguities。缺失页可返回{pageId,status:"failed",error:"实际原因"}，其余页继续。',
+        'stateSuggestions=[{pageId,componentId,state:"按下/禁用/选中等建议",reason:"适用理由",included:false}]；额外状态只列建议，不进入图片rows或共用映射，不授予范围和预算。state-variant仅用于基准内已有合格具体状态版本。',
+        '可先回写status="running"；明确失败回写status="failed",error=实际原因；未知回写status="unknown",error=实际原因，核对原请求而不重复派发。',
+      ] : componentContinue ? [
+        '这是LayerScene原组件任务的制作接续信封，只在本条同一既有聊天处理，不创建新聊天或独立Codex环境；仅在原批准范围及原账本剩余额度内接续同一任务。完整读取docs/component-generation.md、原skill规则及当前阶段必要引用；context.initialized=true时先inspect原契约、原attempt与已保全返回。context.initialized=false且服务端检查点确认无契约时，先核对原批准及已核验参考，再沿初始化步骤继续，不对尚未建立的契约提交inspect。',
+        'envelope.requestId仅为稳定继续投递标识；callback JSON的requestId必须使用context.originalRequestId，targetThreadId原样保留，result.taskId使用context.taskId。不创建新请求、任务或账本，不以新initialize覆盖原契约。',
+        '通过callback.url指定本地HTTP地址认证回写，Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据仅用于本地回写，不展示、不写入工程、不发送到其他地址。',
+        'context.canContinue=true只表示服务端核对可接续，不是图片许可。已有原契约继续原事务；仅原契约尚不存在且原批准仍有效时，才能冻结参考、实际view_image观察后initialize。context.reference已给出核验通过的原局部时直接复用并观察，不重复reference；没有原局部时才按原冻结源图执行reference。普通文字与原预算限制保持。',
+        '执行者、冻结参数及完整返回保存链路实际就绪后，才提交ready/advance。仅原callback对本次advance直接返回HTTP200且application.dispatchGranted===true、application.work存在，才按原work冻结参数调用一次内置image_gen.imagegen。GET、旧许可、重复回写和接收未知不授予调用权。',
+        '未知旧attempt禁止重派或重新领取，先沿同attempt核对已有证据和真实返回；不得新建账本清除未知、预算、失败或超时保护。alpha每次由root实际委派全新fork_turns=none执行者，不带原截图或历史。',
+        '真实返回立即generatedImage同一完整对象，按原work.rawResultPath有界保全完整JSON和原PNG，再accept-return。保存失败保留同一返回，不重新生图、不扫描共享图片目录、不加工原PNG。',
+        '候选须实际单件观察与原skill审核，通过后commit-reviewed，真实内容失败按原规则reject-reviewed；后续advance由原skill阶段和剩余额度单独授予。running回写result={taskId:context.taskId,operationId:本次唯一安全标识,operation,arguments}。',
+        '完整合格投影及交付文件核对成功后才回写status="completed",response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:实际回复标识},result={taskId:context.taskId}。requestId始终为context.originalRequestId。',
+        '未知、保存阻塞、明确失败分别用status="unknown"或"failed"及真实error报告；投递接收回执不是组件完成证据。',
+      ] : componentResume ? [
+        '这是LayerScene原组件任务的继续协调信封，仅在当前同一既有聊天处理。先读取docs/component-generation.md、原skill必要规则及context中的核对证据，核对原账本、原attempt与已保存候选。',
+        'envelope.requestId只是本次稳定投递标识；callback JSON的requestId必须使用context.originalRequestId（原请求标识），targetThreadId原样保留，不创建新任务或新聊天。',
+        '仅通过callback.url指定本地HTTP地址认证回写：Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据只用于本地回写，不向用户展示、不写入工程、不向其他地址发送。',
+        '允许的协调操作仅为inspect、保全同一真实完整返回的accept-return、对合法已保存候选实际观察与审核后的commit-reviewed，以及原skill完整合格交付核验后的completed。原旧attempt绝不重新领取或派发。',
+        '本继续信封不得调用image_gen.imagegen或advance，不授予任何图片调用、新预留或重试许可。后续尚未派发的工作只能另由原安全入口显式推进，并单独通过原advance安全门禁。',
+        'running回写JSON={requestId:context.originalRequestId,targetThreadId:原绑定聊天,status:"running",result:{taskId:context.taskId,operationId:本次唯一安全标识,operation:"inspect"或"accept-return"或"commit-reviewed",arguments:原文档要求的真实参数}}。',
+        '原request已经终态时，迟到accept-return仅保全原历史返回，不接受到当前stage、不改变原质量结果。未知调用只核对，不补造返回、不扫描共享图片目录、不重新生图；保存阻塞保留同一返回。',
+        '仅在原skill实际合格投影与交付文件均核对成功时回写status="completed",response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:实际回复标识},result={taskId:context.taskId}；requestId仍为context.originalRequestId。',
+        '核对后仍未知时回写status="unknown",error=实际原因；明确失败时回写status="failed",error=实际原因。排队接收回执不是原组件完成证据。',
+      ] : component ? [
+        '这是LayerScene用户明确提交的单组件制作请求，在本条既有聊天执行。先完整读取docs/component-generation.md和black-white-pair-ui-assets/SKILL.md及当前阶段必要引用。',
+        '只消费context中实际用户批准的组件范围与本件分配预算。先实际view_image观察已冻结源图/局部并核对摘要，普通文字独立排除。禁止直接修改工程或绕过原skill账本。',
+        '通过callback.url与Bearer callback.token认证回写。running事件result={taskId:context.id,operationId:唯一安全标识,operation,arguments}，原样保留requestId、targetThreadId。',
+        '按文档执行reference→实际局部观察→initialize→执行者及保存链路就绪→advance。仅application.dispatchGranted=true且本次work存在时才按work.frozen_input完整prompt、reference_path与tool_options调用当前内置image_gen。许可消费不等于调用已经发生；重复或未知一律不重发。',
+        '返回立即generatedImage同一完整对象，按唯一work.rawResultPath保全完整JSON和原PNG；只传路径/摘要/attempt。再accept-return，实际单件审核后commit-reviewed或reject-reviewed；原skill决定回退与预算，成功即停。',
+        'alpha每次必须由root委派全新fork_turns=none执行者；仅传中间图与冻结参数、attempt、独立保存路径和治理信息。不得把原截图或历史带入alpha。无隔离条件仅暂停该阶段。',
+        '完成回写status=completed,response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:本次真实回复标识},result={taskId:context.id}；服务重新核对原skill交付与合格证据后绑定画布。',
+        'context.assemblyScope存在时，在同次实际单件审核和原skill完整交付核验后，继续实际观察冻结源图与合格原PNG的主体比例、透明留白及独立文字；不增加生图调用。completed的result另附assemblyObservation={observationMethod:"actual-image-review",sourceReferenceId:context.assemblyScope.source.id,sourceSha256:原源图摘要,evidence:"实际源图与交付对照依据",image:{referenceBBox:原identity.bbox,placement:{x,y,width,height,rotation},z,evidence:"交付主体显示框观察依据"},texts:[{textRef:context.assemblyScope.texts中稳定归属,placement:{x,y,width,height,rotation},style:{fontFamily,fontSize,color,textAlign,fontWeight,lineHeight},z,evidence:"实际文字框及样式依据",createNew:true或instanceId:已冻结文字对象}]}。源框不等于交付placement，不能模板推断。无可靠观察仅暂停对应成员。',
+        'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
+        '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
+      ] : visual ? [
+        '这是 LayerScene 文字入口明确提交的整体视觉稿请求。在本条消息所属的既有聊天内执行，不创建新聊天或独立 Codex 环境。',
+        'context.approval 已冻结实际用户批准的范围、来源、预算及停止条件。authorizationSource=prior-chat-approval 时复用所列既有聊天批准，不重复索要授权。代理流程验收不授权生图。',
+        '仅使用本聊天实际可用的内置 image_gen.imagegen。context.toolContract 为当前 schema；实际参数严格等于 context.parameters；不得添加 model、size 或不存在参数，不使用 CLI/API/独立环境替代。',
+        '调用前核对输入、修订意见与已批准范围；修订实质改变功能内容、尺寸或范围时停止该调用，回写失败并具体说明需要更新的范围或批准。',
+        '调用前通过 callback.url 认证 HTTP POST 一次性领取执行权：Authorization=Bearer 加 callback.token，Content-Type=application/json。',
+        '领取JSON={requestId,targetThreadId,status:"running",result:{operation:"claim-dispatch",attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters}}。',
+        '只在该次 POST 的直接 HTTP 200 响应 application.dispatchGranted===true 时调用一次。GET记录、重复POST、消息重放、未知回执均不授权调用；已领取或回执不明时停止核对，不重试生图。',
+        '按 imagegen skill 实际执行并展示同一返回对象。完整返回结构未知，不假定 image_url 或 output_hint；保全完整返回 JSON 与原始 PNG，不裁剪、缩放、重编码，不因保存失败重新生图。',
+        '将同一完整工具返回对象保存到 context.storage.rawResultPath 唯一路径，拒绝覆盖原文件；目录已建。可用已验证的有界 Node REPL 分片存储，不能经巨型 shell 参数或失败的 stdin 通道。禁止扫共享目录猜文件归属。',
+        '检查实际返回结构，用标准 JSON Pointer 明确指出原PNG：png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path只用于工具原返回中的绝对PNG文件路径；原文件字节原样保留。',
+        '完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"codex queue + authenticated HTTP callback",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png}}。',
+        '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
+        '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
+      ] : stylePage ? [
+        '这是LayerScene沿用正式风格创建页面的规划请求，仅在本条同一既有聊天处理。先读取docs/style-pages.md。只规划，不授权任何生图；不直接修改工程、不创建新聊天或独立Codex。',
+        '实际view_image查看context.references中全部原图与context.reuseCandidates中实际选用的具体version绝对path原图；按role区分结构和风格，核对SHA256。按text协议完整返回五列清单、普通文字、逐项复用/新增/待明确映射与布局；不能用名称或模板补造组件。正式版本身份不得改为最新版本。',
+        '复用须逐项核对造型、功能、固定内容、颜色、材质及状态，引用具体sourceComponentId/versionId。源图sourceBBox与交付placement独立；新合成预览保持待用户确认，不自动审核通过。缺可靠观察时具体标记待明确。',
+        '通过callback.url认证HTTP POST回写，Authorization=Bearer加callback.token，Content-Type=application/json。凭据仅用于指定本地回写，不展示、不写入工程、不发送其他地址。',
+        '回写={requestId,targetThreadId,status:"completed",response:"实际规划说明",source:{host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:真实回复标识},result:{projectId,pageId,creationId,styleVersionId,inputDigest,rows,ordinaryTexts,artworkTexts,completions,ambiguities,mappings,layout}}；前五项原样复制context。详细布局与映射字段遵照text及docs/style-pages.md。',
+        '普通文字与数值独立编辑，完整文案须从图片描述排除。内容或风格不确定时定位受影响组件；没有真实新素材时不声称已经生成。未知、失败分别如实回写，排队接收不是完成。',
+      ] : planning ? [
+        '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。在本条消息所属既有聊天处理，不创建新环境。',
+        '必须实际使用 view_image 查看 context.references 中每一张绝对 path，核对 sha256，按 role 区分 structure（内容/组织/布局）和 style（配色/材质/效果）。不可用功能名或通用模板补造未观察到的结构。',
+        '读取 black-white-pair-ui-assets 的 SKILL.md 与 references/component-identification.md；LayerScene 普通文字独立于美术底板，图片描述明确排除完整文案及动态数值；艺术字明确绑定图片组件。',
+        '只规划当前 page 和所述目标层。直接采用上传图时 visualBasis.mode=uploaded；explore 表示仍须后续视觉稿确认；均可先给清单草稿及 visualNotes。不调用生图，不创建生图账本或锁，不直接修改工程文件。',
+        '通过 callback.url 认证 HTTP POST 回写；Authorization=Bearer 加 callback.token；Content-Type=application/json。',
+        '回写含 requestId,targetThreadId 原样，status="completed",response=真实分析说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:本次真实回复标识}。',
+        'result={projectId,pageId,inputDigest,rows,ordinaryTexts,artworkTexts,completions,ambiguities,visualNotes}。前三项原样复制context。',
+        'rows 是五列图片清单：[{id:"C01",name:"组件名称",description:"具体可见结构、包含和不包含内容",outputType:"透明PNG"或"单图",englishName:"lowercase-name"}]；编号连续，英文名唯一。普通文字不进入rows。',
+        'ordinaryTexts=[{content:"完整字符串",classification:"fixed"或"variable"或"uncertain",owner:"独立文字层"}]；artworkTexts=[{componentId:"C01",content:"完整艺术字"}]。',
+        'completions=[{componentId:"C01",basis:"同图简单背景或连续边框的具体补全依据"}]；ambiguities=[{componentIds:["C01"],question:"关键图标/文字/功能的具体待澄清问题"}]。没有记录时使用[]。仅暂停受影响项。',
+        'context.observationProtocol="actual-image-review-v1" 时，在实际查看原图后回写独立observations旁表，不能向五列rows添加坐标。条目={componentId,sourceReferenceId:整体视觉依据referenceId,sourceSha256:原图sha256,referenceBBox:[左,上,右,下]原像素整数,includes:"实际包含边界",excludes:"实际排除边界",evidence:"实际看图依据",observationMethod:"actual-image-review",status:"observed"}。缺少可靠边界只保留该项待观察；禁止按名称、描述或模板猜框。',
+        '源图referenceBBox只用于观察卡片，不能等同交付PNG的placement。装配须另行实际观察交付主体、透明留白和文字框，并通过原assembly-plan冻结当前对象与具体版本；autoApply:true表示按该已实际登记方案自动装配，仍需实际整屏审核，不可自动填pass。',
+        '可先回写status="running"；失败回写status="failed",error=实际原因。凭据不向用户展示，不向其他地址发送。',
+      ] : [
+        envelope.context ? '这是 LayerScene 编辑器明确提交的选中对象修改请求。请在本条消息所属的既有聊天处理，不创建新聊天或独立运行环境。' : '这是 LayerScene 网页明确提交的普通文字请求。请在本条消息所属的既有聊天处理，不创建新聊天或独立运行环境。',
+        envelope.context ? '请读取末尾 JSON 的 text 与 context；只修改冻结目标，不直接修改工程文件。通过回写 result 返回一条结构化编辑命令。' : '请读取末尾 JSON 的 text，回答该文字要求。执行后用本地 HTTP POST 回写实际回复。',
+        '回写 URL = callback.url；Authorization = Bearer 加 callback.token；Content-Type = application/json。',
+        '回写 JSON 字段：requestId、targetThreadId（原样）、status="completed"、response（你的实际回复），',
+        'source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:本次真实回复标识}。',
+        ...(envelope.context ? ['完成 JSON 还须包含 result={projectId,pageId,instanceId,inputRevision,targetVersion,commands:[{type:"updateText",changes:{content:"新文案"}}]}，前五个字段原样取自 context。',
+          '布局使用 commands:[{type:"transform",changes:{x:数值,y:数值,width:正数,height:正数,rotation:数值}}]；changes 可只含要改的字段。每次仅一条命令。',
+          'updateText 适用于文字，changes 允许 name/content/role/style。不要执行脚本、生图、删除或改变其他对象。',
+          'context 包含工程、页面、目标快照、输入版本、目标指纹和素材版本。请用实际请求标识作为本次 responseId 的可追溯关联。'] : []),
+        '可先用 status="running" 回写；无法执行时用 status="failed" 和 error 说明实际原因。',
+        '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
+      ];
+      let message=[...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
+      const redact = value => String(value).replaceAll(envelope.callback.token, '[已隐藏凭据]');
+      const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
+      if (commandSize(executable, args()) > commandLimit) {
+        try {
+          if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
+          await mkdir(messageDirectory, { recursive: true, mode: 0o700 });
+          const path = join(messageDirectory, `${createHash('sha256').update(envelope.requestId).digest('hex')}-${randomUUID()}.txt`);
+          const bytes = Buffer.from(message, 'utf8');
+          await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
+          message = [
+            '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
+            '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。只读该指定文件，不扫描共享目录，不创建新聊天或独立 Codex 环境。',
+            '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
+            'LAYERSCENE_REQUEST_FILE_JSON',
+            JSON.stringify({ requestId: envelope.requestId, targetThreadId: envelope.targetThreadId, path, sha256: createHash('sha256').update(bytes).digest('hex') }),
+          ].join('\n');
+        } catch (error) {
+          throw rejected(`完整消息保存失败，尚未调用聊天接口：${redact(error.message)}`, 'message-storage-unavailable');
+        }
+      }
+      if (commandSize(executable, args()) > commandLimit) throw rejected('消息接口命令配置过长，尚未调用聊天接口。', 'interface-unavailable');
+      return new Promise((resolve, reject) => {
+        let child;
+        try { child = spawn(executable, args(), { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
+        catch (error) { reject(rejected(`无法调用当前 Codex 消息接口：${redact(error.message)}`, 'interface-unavailable')); return; }
+        let stdout = ''; let stderr = ''; let stopped = false;
+        const timeout = setTimeout(() => { stopped = true; child.kill(); reject(new Error('消息提交接口超时，是否已接收未知；请核对绑定聊天后再决定是否重新提交。')); }, commandTimeoutMs);
+        const collect = (target) => (chunk) => { if (target === 'out') stdout = (stdout + chunk).slice(-8000); else stderr = (stderr + chunk).slice(-8000); };
+        child.stdout.on('data', collect('out'));
+        child.stderr.on('data', collect('err'));
+        child.once('error', (error) => { clearTimeout(timeout); reject(rejected(`无法调用当前 Codex 消息接口：${redact(error.message)}`, 'interface-unavailable')); });
+        child.once('close', (code) => {
+          clearTimeout(timeout);
+          if (stopped) return;
+          // 接口输出可能重复提交文本；不向页面回显含凭据的原始输出。
+          if (code !== 0) return reject(new Error(`Codex queue 退出码 ${code}：${redact(stderr || stdout || '未返回说明').slice(-2000)}`));
+          resolve({ host: os.hostname(), interface: 'codex queue', acceptedAt: new Date().toISOString(), receipt: redact(stdout.trim()) || '接口已接收，等待实际回复' });
+        });
+      });
+    },
+  };
+}

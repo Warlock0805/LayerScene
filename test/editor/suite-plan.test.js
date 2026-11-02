@@ -1,0 +1,285 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { ProjectService } from '../../src/editor/project-service.js';
+import { createReferencePlanning } from '../../src/editor/reference-planning.js';
+import { createComponentGeneration } from '../../src/editor/component-generation.js';
+import { createEditorServer } from '../../src/editor/server.js';
+import { startTestServer } from '../../test-support/test-server.js';
+import { openEditorPage } from '../../test-support/editor-page.js';
+async function fixture(t, { qualified = true, reviewed = true } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'ls-style-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let delivery, deliveryGate;
+  const adapter = async request => {
+    assert.equal(request.operation, 'delivery');
+    if (deliveryGate) { const gate = deliveryGate; deliveryGate = null; gate.arrive(); await gate.wait; }
+    if (!qualified) throw new Error('原skill审核未通过');
+    return delivery;
+  };
+  const service = new ProjectService(root, { styleAdapter: adapter });
+  const project = await service.create({ name: '风格定稿', width: 500, height: 250 });
+  const id = project.id, pageId = project.pages[0].id, planning = createReferencePlanning(service);
+  const png = await readFile(new URL('../fixtures/panel.png', import.meta.url));
+  const uploaded = await planning.upload(id, { name: '界面.png', role: 'style', png: png.toString('base64') });
+  const reference = uploaded.referencePlanning.references[0];
+  delivery = { path: reference.path, sha256: reference.sha256, info: { controlled: true }, summary: { qualification: { all_qualified: true } } };
+  const { context } = await planning.hooks.prepareRequest({ text: '观察', context: { projectId: id, pageId, referenceIds: [reference.id], visualBasis: { mode: 'uploaded', referenceId: reference.id } } });
+  await planning.hooks.completeRequest({ context }, { result: { projectId: id, pageId, inputDigest: context.inputDigest, rows: [{ id: 'C01', name: '背景', description: '完整页面背景', outputType: '单图', englishName: 'background' }], ordinaryTexts: [], artworkTexts: [], completions: [], ambiguities: [] } });
+  const draft = planning.state(id).draft;
+  await planning.approve(id, { digest: draft.digest, componentIds: ['C01'], route: 'transparent-first-v3', maxCalls: 1, stopCondition: '合格停止', actor: 'user', purpose: 'production' });
+  const approval = planning.state(id).approvals[0];
+  const generation = createComponentGeneration(service, { adapter: async () => delivery });
+  const request = { requestId: 'style-fixture', text: '制作', context: { projectId: id, pageId, approvalId: approval.id, componentId: 'C01', maxCalls: 1 } };
+  const record = { ...request, ...await generation.hooks.prepareRequest(request) };
+  const result = await generation.hooks.completeRequest(record, { result: { taskId: record.context.id } });
+  const batch = await service.createAssemblyBatch(id, { operationId: 'style-batch', pageId, listDigest: draft.digest, members: [{ componentId: 'C01', approvalId: approval.id, maxCalls: 1 }] });
+  const plan = await service.planAssembly(id, { batchId: batch.id, sourceReferenceId: reference.id, sourceSha256: reference.sha256, evidence: '受控布局观察', images: [{ componentId: 'C01', instanceId: result.binding.instanceId, versionId: result.binding.versionId, referenceBBox: [0, 0, reference.width, reference.height], placement: { x: 0, y: 0, width: 500, height: 250, rotation: 0 }, z: 0, evidence: '明确整图关联' }], texts: [] });
+  await service.applyAssembly(id, { batchId: batch.id, planDigest: plan.digest, operationId: 'style-place' });
+  const state = service.assemblyState(id, batch.id);
+  if (reviewed) await service.reviewAssembly(id, { batchId: batch.id, pageDigest: state.pageDigest, status: 'pass', reviewer: '受控全屏观察', evidence: '受控完整页面与参考核对' });
+  const input = { operationId: 'style-finalize', pageId, batchId: batch.id, pageDigest: state.pageDigest, name: '海岛风格', rules: { palette: '青绿与暖金', shape: '圆角雕花边框', material: '木纹与磨砂金属', effects: '柔和投影' }, confirmation: { actor: 'user', purpose: 'production', confirmed: true, evidence: '受控测试中的明确用户操作' } };
+  return { root, service, id, pageId, batch, png, reference, input, binding: result.binding, adapter, blockNextInspection() { let arrive, release; const arrived = new Promise(r => arrive = r), wait = new Promise(r => release = r); deliveryGate = { arrive, wait }; return { arrived, release }; } };
+}
+
+async function formal(t) {
+ const f=await fixture(t); f.style=(await f.service.finalizeStyle(f.id,f.input)).version; return f;
+}
+const scopeInput=f=>({operationId:'suite-scope',styleVersionId:f.style.id,sourceMode:'page-list',pages:[{name:'奖励领取成功',width:512,height:512},{name:'奖励预览',width:512,height:512}]});
+test('明确页面列表可保存修订、确认冻结和重开，规划与画布分别保留',async t=>{
+ const f=await formal(t),original=structuredClone(f.service.current(f.id).pages);
+ const draft=await f.service.saveSuiteScope(f.id,scopeInput(f));
+ assert.equal(draft.scope.confirmation,null);
+ assert.deepEqual(draft.scope.pages.map(p=>p.name),['奖励领取成功','奖励预览']);
+ await assert.rejects(f.service.confirmSuiteScope(f.id,{scopeDigest:draft.scope.digest,confirmed:false}),/确认/);
+ const frozen=await f.service.confirmSuiteScope(f.id,{scopeDigest:draft.scope.digest,confirmed:true});
+ assert.equal(frozen.scope.confirmation.confirmed,true);
+ const revised=await f.service.saveSuiteScope(f.id,{...scopeInput(f),operationId:'suite-revise',baseDigest:frozen.scope.digest,pages:[...frozen.scope.pages,{name:'关卡选择',width:512,height:512}]});
+ assert.equal(revised.scope.confirmation,null);
+ assert.equal(revised.scope.pages[0].id,frozen.scope.pages[0].id);
+ await assert.rejects(f.service.confirmSuiteScope(f.id,{scopeDigest:frozen.scope.digest,confirmed:true}),/范围已变化/);
+ await f.service.undo(f.id);
+ assert.deepEqual(f.service.current(f.id).suitePlanning.scope,revised.scope);
+ await f.service.open(f.id);
+ const reopened=await f.service.suiteState(f.id);
+ assert.equal(reopened.scope.pages.length,3);
+ assert.equal(reopened.scopes.length,2);
+ assert.deepEqual(f.service.current(f.id).pages,original);
+ assert.equal(f.service.current(f.id).suitePlanning.versions.length,0);
+});
+async function network(t,f,{timeoutMs=120000,transport}={}) {
+ const envelopes=[]; const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{timeoutMs,transport:transport??{name:'受控整套规划外部队列',async submit(e){envelopes.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)/)[1];
+ const call=async(path,body,headers={})=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};};
+ return {server,origin,envelopes,call,base:`/api/projects/${f.id}`};
+}
+async function freeze(f,n) {
+ const d=await n.call(n.base+'/suite-scope',scopeInput(f)); assert.equal(d.status,200);
+ const r=await n.call(n.base+'/suite-confirm-scope',{scopeDigest:d.value.scope.digest,confirmed:true});assert.equal(r.status,200);return r.value.scope;
+}
+async function requestPlan(n,scope,extra={}) {
+ const r=await n.call(n.base+'/suite-request',{phase:'components',scopeDigest:scope.digest,instructions:'正式基准原版复用，标题、按钮文字和数量独立；只规划',...extra});
+ await new Promise(r=>setImmediate(r)); return r;
+}
+const assessment={shape:'原版完整连续造型',function:'作为奖励区域底板',fixedContent:'原版无固定文案',color:'沿用基准颜色',material:'沿用基准材质',state:'原版常态',evidence:'受控外部观察：具体原图与源规格对照'};
+function planResult(f,e) {
+ return {projectId:f.id,inputDigest:e.context.inputDigest,scopeDigest:e.context.scopeDigest,styleVersionId:f.style.id,styleDigest:f.style.digest,pages:e.context.pages.map(p=>({pageId:p.id,rows:[{id:'C01',name:'背景',description:'完整原版背景，排除标题“奖励”和按钮“领取”及动态数量“100”',outputType:'单图',englishName:'reward-background'}],ordinaryTexts:[{content:'奖励',classification:'fixed',owner:'独立文字层'},{content:'领取',classification:'fixed',owner:'独立文字层'},{content:'100',classification:'variable',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]})),mapping:e.context.pages.map(p=>({pageId:p.id,componentId:'C01',kind:'reuse',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment})),stateSuggestions:[{pageId:e.context.pages[0].id,componentId:'C01',state:'disabled',reason:'如需禁用时可另行评估'}]};
+}
+async function callback(n,e,result,status='completed') {
+ return n.call(`/api/suite-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(status==='completed'?{response:'受控整套规划结果',source:{host:'controlled',interface:'test external queue',responseId:e.requestId},result}:{error:'受控外部失败'})},{Authorization:`Bearer ${e.callback.token}`});
+}
+test('HTTP冻结正式基准与两页规划，通过认证回写绑定原版共用映射及独立文字，零调用保存重开导出',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ const r=await requestPlan(n,scope);assert.equal(r.status,200);assert.equal(n.envelopes.length,1);
+ const e=n.envelopes[0];assert.equal(e.context.kind,'suite-plan');assert.equal(e.context.style.digest,f.style.digest);
+ assert.equal(e.context.maxCalls,0);assert.equal(e.context.pages.length,2);
+ const value=planResult(f,e),done=await callback(n,e,value);assert.equal(done.value.application.status,'applied');
+ const duplicate=await callback(n,e,value);assert.equal(duplicate.value.application.version,done.value.application.version);
+ const state=(await n.call(n.base+'/suite-state')).value;
+ assert.equal(state.draft.pages.length,2);assert.equal(state.draft.sharedResources.length,1);
+ assert.equal(state.draft.sharedResources[0].uses.length,2);
+ assert.equal(state.draft.mapping[0].source.sha256,f.style.components[0].version.sha256);
+ assert.equal(state.draft.stateSuggestions[0].included,false);
+ assert.equal(state.draft.productionAuthorized,false);
+ await requestPlan(n,scope);assert.equal(n.envelopes.length,1);
+ const reopened=(await n.call(n.base+'/open',{})).value;
+ assert.equal(reopened.suitePlanning.versions.length,1);assert.equal(reopened.pages.length,1);
+ const exported=await n.call(n.base+'/suite-export');assert.equal(exported.status,200);
+ assert.match(exported.value.files['pages/01-components.md'],/\| 组件编号 \| 组件名称 \| 组件描述 \| 输出类型 \| 组件英文名 \|/);
+ assert.equal(exported.value.plan.mapping.length,2);
+ assert.equal(reopened.componentGeneration.tasks.length,1);
+ assert.equal(reopened.referencePlanning.approvals.length,1);
+});
+test('游戏说明先提出待确认页草案，修订范围前后都须显式冻结；新组件和状态仅建议',async t=>{
+ const f=await formal(t),n=await network(t,f);
+ let scope=(await n.call(n.base+'/suite-scope',{operationId:'game-description',styleVersionId:f.style.id,sourceMode:'game-description',description:'庭院奖励流程，玩家查看奖励后领取，标题、操作与100均为普通文字',pages:[]})).value.scope;
+ assert.equal((await requestPlan(n,scope)).status,409);
+ let r=await n.call(n.base+'/suite-request',{phase:'pages',scopeDigest:scope.digest});assert.equal(r.status,200);await new Promise(r=>setImmediate(r));
+ const e=n.envelopes[0];
+ r=await callback(n,e,{projectId:f.id,inputDigest:e.context.inputDigest,scopeDigest:scope.digest,styleVersionId:f.style.id,styleDigest:f.style.digest,pages:[{name:'奖励详情',width:512,height:512},{name:'奖励领取',width:512,height:512},{name:'主页',width:512,height:512}]});
+ assert.equal(r.value.application.status,'applied');
+ scope=(await n.call(n.base+'/suite-state')).value.scope;
+ assert.equal(scope.confirmation,null);assert.equal(scope.pages.length,3);
+ scope=(await n.call(n.base+'/suite-scope',{operationId:'game-revise',baseDigest:scope.digest,styleVersionId:f.style.id,sourceMode:'game-description',description:scope.description,pages:scope.pages.slice(0,2)})).value.scope;
+ await n.call(n.base+'/suite-confirm-scope',{scopeDigest:scope.digest,confirmed:true});await requestPlan(n,scope);
+ const planEnvelope=n.envelopes.at(-1),result=planResult(f,planEnvelope);
+ result.pages[1].rows.push({id:'C02',name:'奖励图标',description:'奖励物品轮廓，内部种类待确认；排除普通文字',outputType:'透明PNG',englishName:'reward-icon'});
+ result.pages[1].ambiguities.push({componentIds:['C02'],question:'奖励物品应采用何种图标？'});
+ result.mapping.push({pageId:scope.pages[1].id,componentId:'C02',kind:'uncertain',sharedKey:'reward-icon',reason:'游戏说明未确定物品种类'});
+ result.pages[0].rows.push({id:'C02',name:'关闭底板',description:'符合正式风格的关闭按钮底板，排除文字与图标',outputType:'透明PNG',englishName:'close-base'});
+ result.mapping.push({pageId:scope.pages[0].id,componentId:'C02',kind:'new',sharedKey:'close-base',reason:'正式基准中没有关闭底板'});
+ assert.equal((await callback(n,planEnvelope,result)).value.application.status,'applied');
+ let draft=(await n.call(n.base+'/suite-state')).value.draft;
+ assert.equal(draft.status,'partial');assert.equal(draft.mapping.length,4);assert.equal(draft.pages[1].ambiguities.length,1);
+ const revision={baseDigest:draft.digest,pages:structuredClone(result.pages),mapping:structuredClone(result.mapping),stateSuggestions:result.stateSuggestions};
+ revision.pages[0].rows[1].name='关闭按钮底板';
+ const changed=await n.call(n.base+'/suite-revise',revision);assert.equal(changed.status,200);
+ assert.equal(changed.value.draft.version,2);assert.equal(changed.value.draft.sharedResources.find(r=>r.key==='new:close-base').row.name,'关闭按钮底板');
+ assert.equal((await n.call(n.base+'/suite-revise',revision)).status,409);
+ assert.equal((await n.call(n.base+'/open',{})).value.suitePlanning.versions.length,2);
+ assert.equal(n.envelopes.length,2);
+});
+test('真实编辑器从正式版本进入整套侧栏，确认两页后查看真实复用卡片、五列表及导出，返回画布保留编辑',async t=>{
+ const f=await formal(t),n=await network(t,f),page=await openEditorPage({origin:n.origin,projectId:f.id}),{$}=page;
+ await page.click('.instance');await page.click('#style-button');assert.equal($('#style-next-suite').disabled,false);
+ await page.click('#style-next-suite');assert.equal($('#suite-plan').hidden,false);assert.match($('#suite-style').textContent,/海岛风格/);
+ $('#suite-pages').value='奖励领取成功\n奖励预览';await $('#suite-pages').oninput();
+ await page.click('#suite-save-scope');assert.match($('#suite-status').textContent,/待确认/);
+ await page.click('#suite-confirm-scope');assert.match($('#suite-status').textContent,/已确认/);
+ await page.click('#suite-plan-components');assert.equal(n.envelopes.length,1);
+ for(let i=0;i<12&&!/已排队/.test($('#suite-status').textContent);i++){await new Promise(r=>setTimeout(r,10));await page.click('#suite-refresh');}
+ assert.match($('#suite-status').textContent,/已排队/);
+ const e=n.envelopes[0];await callback(n,e,planResult(f,e));await page.click('#suite-refresh');
+ assert.equal($('#suite-cards').querySelectorAll('img').length,2);
+ assert.ok($('#suite-cards').querySelector('img').src.endsWith(`/assets/${f.binding.versionId}`));
+ assert.equal($('#suite-results').querySelectorAll('table').length,2);
+ assert.ok($('#suite-downloads').querySelectorAll('a').length>=3);
+ const before=f.service.current(f.id).pages[0].instances.length;
+ const draft=(await n.call(n.base+'/suite-state')).value.draft;
+ const editor=JSON.parse($('#suite-revision').value);editor.pages[0].rows[0].name='复用背景';
+ $('#suite-revision').value=JSON.stringify(editor);await $('#suite-revision').oninput();await page.click('#suite-save-revision');
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft.version,draft.version+1);
+ await page.click('#suite-back');assert.equal($('#workflow-panel').hidden,true);assert.equal($('.instance').className.includes('selected'),true);
+ assert.equal(f.service.current(f.id).pages[0].instances.length,before);
+ await page.click('#style-button');await page.click('#style-next-suite');assert.match($('#suite-status').textContent,/已规划/);
+ assert.equal(n.envelopes.length,1);
+});
+test('错正式版本及跨页回写保留原清单，局部失败保留另一页；未知重开不重派，原认证仍可完成',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ await requestPlan(n,scope);let e=n.envelopes.at(-1),result=planResult(f,e);
+ await callback(n,e,result);const first=(await n.call(n.base+'/suite-state')).value.draft;
+ await requestPlan(n,scope,{requestRevision:'wrong-style'});e=n.envelopes.at(-1);result=planResult(f,e);result.styleVersionId=randomUUID();
+ assert.equal((await callback(n,e,result)).value.application.status,'rejected');
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft.digest,first.digest);
+ await requestPlan(n,scope,{requestRevision:'cross-page'});e=n.envelopes.at(-1);result=planResult(f,e);result.pages[0].pageId=randomUUID();
+ assert.equal((await callback(n,e,result)).value.application.status,'rejected');
+ await requestPlan(n,scope,{requestRevision:'partial'});e=n.envelopes.at(-1);result=planResult(f,e);result.mapping[1].versionId=randomUUID();
+ assert.equal((await callback(n,e,result)).value.application.status,'applied');
+ let state=(await n.call(n.base+'/suite-state')).value;
+ assert.equal(state.draft.pages.length,2);assert.equal(state.draft.issues.length,1);assert.equal(state.draft.status,'partial');
+ assert.equal(state.draft.mapping[1].source.versionId,f.binding.versionId);
+ await requestPlan(n,scope,{requestRevision:'unknown'});e=n.envelopes.at(-1);
+ await callback(n,e,null,'unknown');let count=n.envelopes.length;
+ assert.equal((await requestPlan(n,scope,{requestRevision:'replacement'})).status,409);
+ await requestPlan(n,scope,{requestRevision:'unknown'});assert.equal(n.envelopes.length,count);
+ await new Promise(r=>n.server.close(r));
+ const restored=new ProjectService(f.root,{styleAdapter:f.adapter});await restored.open(f.id);
+ const n2=await network(t,{...f,service:restored});
+ assert.equal((await requestPlan(n2,scope,{requestRevision:'unknown'})).value.reused,true);assert.equal(n2.envelopes.length,0);
+ const result2=planResult(f,e);assert.equal((await callback(n2,e,result2)).value.application.status,'applied');
+ assert.equal((await n2.call(n2.base+'/suite-state')).value.requests.at(-1).status,'completed');
+ assert.equal(JSON.stringify((await n2.call(n2.base+'/open',{})).value).includes(e.callback.token),false);
+});
+test('范围或清单人工修订后迟到结果只保留候选；失败后仍可导出有效规划',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ await requestPlan(n,scope);let e=n.envelopes.at(-1);await callback(n,e,planResult(f,e));
+ const first=(await n.call(n.base+'/suite-state')).value.draft;
+ await requestPlan(n,scope,{requestRevision:'late-revision'});e=n.envelopes.at(-1);
+ const revision={baseDigest:first.digest,pages:first.pages,mapping:first.mapping,stateSuggestions:first.stateSuggestions};revision.pages[0].rows[0].name='人工改名';
+ const edited=await n.call(n.base+'/suite-revise',revision);assert.equal(edited.status,200);
+ assert.equal((await callback(n,e,planResult(f,e))).value.application.status,'conflict');
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft.pages[0].rows[0].name,'人工改名');
+ await requestPlan(n,scope,{requestRevision:'failed'});e=n.envelopes.at(-1);await callback(n,e,null,'failed');
+ assert.equal((await n.call(n.base+'/suite-export')).value.plan.digest,edited.value.draft.digest);
+ await requestPlan(n,scope,{requestRevision:'late-scope'});e=n.envelopes.at(-1);
+ const changed=(await n.call(n.base+'/suite-scope',{...scopeInput(f),operationId:'change-scope',baseDigest:scope.digest,pages:scope.pages.slice(0,1)})).value.scope;
+ assert.equal((await callback(n,e,planResult(f,e))).value.application.status,'conflict');
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft,null);assert.equal((await n.call(n.base+'/suite-export')).status,409);
+ assert.notEqual(changed.digest,scope.digest);assert.equal((await n.call(n.base+'/suite-state')).value.versions.length,2);
+});
+test('首次保存失败后的同一规划操作可恢复提交一次，正式原图损坏阻止新规划且保留已有清单',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ const originalFile=join(f.service.directory(f.id),'project.json');
+ const {rename,mkdir}=await import('node:fs/promises');
+ await rename(originalFile,originalFile+'.held');await mkdir(originalFile);
+ assert.equal((await requestPlan(n,scope)).status,500);assert.equal(n.envelopes.length,0);
+ await rm(originalFile,{recursive:true});await rename(originalFile+'.held',originalFile);
+ const retried=await requestPlan(n,scope);assert.equal(retried.status,200);assert.equal(n.envelopes.length,1);
+ const e=n.envelopes[0];await callback(n,e,planResult(f,e));const draft=(await n.call(n.base+'/suite-state')).value.draft;
+ await writeFile(join(f.service.directory(f.id),f.style.components[0].version.originalFile),Buffer.from('damaged'));
+ assert.equal((await requestPlan(n,scope,{requestRevision:'damaged-style'})).status,409);
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft.digest,draft.digest);assert.equal(n.envelopes.length,1);
+});
+test('真实queue适配器发送整套规划专用协议并按同聊天认证回写，支持超过单页大小的返回',async t=>{
+ const f=await formal(t),{createQueueTransport}=await import('../../src/bridge/queue-transport.js');
+ const script=join(f.root,'suite-queue-peer.mjs'),config=join(f.root,'suite-queue-fixture.json');
+ await writeFile(config,JSON.stringify({sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment}));
+ await writeFile(script,`import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';const args=process.argv.slice(2),message=args[args.indexOf('--message')+1],e=JSON.parse(message.split('LAYERSCENE_REQUEST_JSON\\n')[1]);assert.match(message,/docs\\/suite-plan\\.md/);assert.match(message,/整套 UI/);assert.match(message,/不调用生图/);assert.match(message,/stateSuggestions/);const config=JSON.parse(await readFile(args[0],'utf8'));const result={projectId:e.context.projectId,inputDigest:e.context.inputDigest,scopeDigest:e.context.scopeDigest,styleVersionId:e.context.styleVersionId,styleDigest:e.context.styleDigest,pages:e.context.pages.map(p=>({pageId:p.id,rows:[{id:'C01',name:'背景',description:'完整基准背景'+'结构'.repeat(4000),outputType:'单图',englishName:'background'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]})),mapping:e.context.pages.map(p=>({pageId:p.id,componentId:'C01',kind:'reuse',...config})),stateSuggestions:[]};const r=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控queue子进程真实发送HTTP：'+ '依据'.repeat(1000),source:{host:'controlled-queue-peer',interface:'test external queue',responseId:e.requestId},result})});assert.equal(r.status,200);`);
+ const n=await network(t,f,{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,config]})}),scope=await freeze(f,n);
+ await requestPlan(n,scope);
+ let state;for(let i=0;i<80;i++){state=(await n.call(n.base+'/suite-state')).value;if(state.requests[0].status==='completed')break;await new Promise(r=>setTimeout(r,15));}
+ assert.equal(state.requests[0].status,'completed',state.requests[0].error);assert.equal(state.draft.pages.length,2);
+});
+test('真实侧栏核对迟到后不会打开已关闭面板，未保存范围与清单修订跨关闭重开保留',async t=>{
+ const f=await formal(t),n=await network(t,f),page=await openEditorPage({origin:n.origin,projectId:f.id}),{$}=page;
+ await page.click('.instance');await page.click('#style-button');
+ const gate=page.delayNextResponse({path:n.base+'/suite-state',method:'GET'}),opening=page.click('#style-next-suite');await gate.arrived;
+ await page.click('#suite-back');gate.release();await opening;assert.equal($('#workflow-panel').hidden,true);
+ await page.click('#style-button');await page.click('#style-next-suite');
+ $('#suite-pages').value='奖励领取成功\n奖励预览';await $('#suite-pages').oninput();
+ await page.click('#suite-back');await page.click('#style-button');await page.click('#style-next-suite');assert.equal($('#suite-pages').value,'奖励领取成功\n奖励预览');
+ await page.click('#suite-save-scope');await page.click('#suite-confirm-scope');await page.click('#suite-plan-components');
+ const e=n.envelopes[0];await callback(n,e,planResult(f,e));await page.click('#suite-refresh');
+ $('#suite-revision').value='未完成的JSON编辑';await $('#suite-revision').oninput();await page.click('#suite-refresh');assert.equal($('#suite-revision').value,'未完成的JSON编辑');
+ await page.click('#suite-save-revision');assert.match($('#suite-notice').textContent,/JSON/);
+ await page.click('#suite-back');await page.click('#style-button');await page.click('#style-next-suite');assert.equal($('#suite-revision').value,'未完成的JSON编辑');
+ assert.equal(n.envelopes.length,1);assert.equal($('.instance').className.includes('selected'),true);
+});
+test('修订规划是明确的新请求；局部无效修订保留输入和其余有效页，额外状态不默认纳入',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);await requestPlan(n,scope);let e=n.envelopes.at(-1);await callback(n,e,planResult(f,e));
+ const page=await openEditorPage({origin:n.origin,projectId:f.id}),{$}=page;await page.click('#style-button');await page.click('#style-next-suite');
+ await page.click('#suite-replan');assert.equal(n.envelopes.length,2);e=n.envelopes.at(-1);await callback(n,e,planResult(f,e));await page.click('#suite-refresh');
+ const edit=JSON.parse($('#suite-revision').value);edit.pages[0].rows[0].name='有效修订';edit.stateSuggestions[0].included=true;
+ $('#suite-revision').value=JSON.stringify(edit);await $('#suite-revision').oninput();await page.click('#suite-save-revision');
+ assert.equal(JSON.parse($('#suite-revision').value).stateSuggestions[0].included,true);
+ assert.match($('#suite-notice').textContent,/待明确|核对/);
+ const current=(await n.call(n.base+'/suite-state')).value.draft;assert.equal(current.stateSuggestions[0].included,false);assert.equal(current.pages.length,2);
+ edit.stateSuggestions[0].included=false;$('#suite-revision').value=JSON.stringify(edit);await $('#suite-revision').oninput();await page.click('#suite-save-revision');
+ assert.equal((await n.call(n.base+'/suite-state')).value.draft.pages[0].rows[0].name,'有效修订');
+});
+test('范围依赖核对期间撤销画布时保护新工程状态，拒绝旧保存后仍可重试',async t=>{
+ const f=await formal(t),gate=f.blockNextInspection();
+ const saving=f.service.saveSuiteScope(f.id,scopeInput(f));await gate.arrived;await f.service.undo(f.id);gate.release();
+ await assert.rejects(saving,/工程|规划/);
+ assert.equal((await f.service.suiteState(f.id)).scope,null);
+ const retry=await f.service.saveSuiteScope(f.id,scopeInput(f));assert.equal(retry.scope.pages.length,2);
+});
+test('范围与清单保存等待期间继续输入，已保存结果不会清除较新的表单编辑',async t=>{
+ const f=await formal(t),n=await network(t,f),page=await openEditorPage({origin:n.origin,projectId:f.id}),{$}=page;
+ await page.click('#style-button');await page.click('#style-next-suite');
+ $('#suite-pages').value='奖励领取成功\n奖励预览';await $('#suite-pages').oninput();
+ let gate=page.delayNextResponse({path:n.base+'/suite-scope'}),saving=page.click('#suite-save-scope');await gate.arrived;
+ $('#suite-pages').value='奖励领取成功\n奖励预览\n关卡选择';await $('#suite-pages').oninput();gate.release();await saving;
+ assert.match($('#suite-pages').value,/关卡选择/);assert.equal($('#suite-confirm-scope').disabled,true);
+ await page.click('#suite-save-scope');await page.click('#suite-confirm-scope');await page.click('#suite-plan-components');
+ const e=n.envelopes[0];await callback(n,e,planResult(f,e));await page.click('#suite-refresh');
+ const edit=JSON.parse($('#suite-revision').value);edit.pages[0].rows[0].name='保存前修订';$('#suite-revision').value=JSON.stringify(edit);await $('#suite-revision').oninput();
+ gate=page.delayNextResponse({path:n.base+'/suite-revise'});saving=page.click('#suite-save-revision');await gate.arrived;
+ edit.pages[0].rows[0].name='保存等待中新输入';$('#suite-revision').value=JSON.stringify(edit);await $('#suite-revision').oninput();gate.release();await saving;
+ assert.equal(JSON.parse($('#suite-revision').value).pages[0].rows[0].name,'保存等待中新输入');
+ await page.click('#suite-save-revision');assert.equal((await n.call(n.base+'/suite-state')).value.draft.pages[0].rows[0].name,'保存等待中新输入');
+});

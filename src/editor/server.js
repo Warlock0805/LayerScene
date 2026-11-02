@@ -1,0 +1,224 @@
+import { advanceAssemblyBatch } from './scene-assembly.js';
+import { createSceneVisuals } from './scene-visuals.js';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { join } from 'node:path';
+import { ProjectService, ProjectError } from './project-service.js';
+import { createBridge } from '../bridge/server.js';
+import { createCodexEditing } from './codex-editing.js';
+import { createReferencePlanning } from './reference-planning.js';
+import { createComponentGeneration } from './component-generation.js';
+import { createVisualDrafts } from './visual-drafts.js';
+import { createSceneRedesign } from './scene-redesign.js';
+import { createContinuousCreation } from './continuous-creation.js';
+import { PORTABLE_LIMIT, portableHooks } from './portable-project.js';
+import { createStylePages } from './style-pages.js';
+import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
+
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {} } = {}) {
+  const token=randomBytes(32).toString('hex');
+  const planning=createReferencePlanning(service);
+  const continuous=createContinuousCreation(service,planning);
+  const generation=createComponentGeneration(service,componentOptions);
+  const sceneVisuals=createSceneVisuals(service,generation);
+  const visual=createVisualDrafts(service,planning);
+  const redesign=createSceneRedesign(service,{visual,planning});
+  const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
+  const restylePages=createRestylePages(service,{planning,stylePages});
+  const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
+  const bridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/codex',...portableHooks(service,createCodexEditing(service))});
+  const planningBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/planning-codex',...portableHooks(service,stylePages.hooks)});
+  const suiteBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...portableHooks(service,service.suitePlanner.hooks)});
+  const visualBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...codex,apiPrefix:'/api/visual-codex',...portableHooks(service,visual.hooks)});
+  const componentThreadId=codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
+  const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
+  const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
+  const componentBridge=createBridge({threadId:componentThreadId,...codex,apiPrefix:'/api/component-codex',...generation.hooks,async completeRequest(record,event){
+    const result=await generation.hooks.completeRequest(record,event);
+    if(event.result?.assemblyObservation){
+      try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
+      catch(error){result.layoutObservation={status:'pending',message:`合格素材已保留，布局登记待核对：${error.message}`};}
+      result.project=structuredClone(service.current(record.context.projectId));
+    }
+    return result;
+  },async onRecordChange(record,change){
+    await generation.hooks.onRecordChange(record);
+    if(change?.coordinationOnly)return;
+    for(const proposal of service.current(record.context.projectId).sceneVisuals?.proposals??[])if(proposal.enabled&&proposal.members.some(m=>m.requestId===record.requestId)){
+      void advanceVisuals(record.context.projectId,{proposalId:proposal.id,automatic:true}).catch(error=>{proposal.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
+    }
+    for(const batch of service.current(record.context.projectId).sceneAssembly?.batches??[])if(batch.enabled&&batch.members.some(m=>m.requestId===record.requestId)){
+      // 持久回写完成后继续批次；不等待正在提交的同一调度锁。
+      void advance(record.context.projectId,{batchId:batch.id,automatic:true}).then(()=>continuous.assemble(record.context.projectId,batch.id)).catch(error=>{batch.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
+    }
+  }});
+  const server=createServer(async(req,res)=>{
+    const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
+    try {
+      const host=`127.0.0.1:${server.address().port}`;
+      if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
+      if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
+      if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
+      const url=new URL(req.url,`http://${host}`);
+      if(url.pathname.startsWith('/api/suite-codex/')) { suiteBridge.setOrigin(`http://${host}`); return suiteBridge.handle(req,res); }
+      if(url.pathname.startsWith('/api/visual-codex/')) {
+        visualBridge.setOrigin(`http://${host}`);
+        return visualBridge.handle(req,res);
+      }
+      if(url.pathname.startsWith('/api/component-codex/')) {
+        componentBridge.setOrigin(`http://${host}`);
+        return componentBridge.handle(req,res);
+      }
+      if(url.pathname.startsWith('/api/planning-codex/')) {
+        planningBridge.setOrigin(`http://${host}`);
+        return planningBridge.handle(req,res);
+      }
+      if(url.pathname.startsWith('/api/codex/')) {
+        bridge.setOrigin(`http://${host}`);
+        return bridge.handle(req,res);
+      }
+      if(req.method==='GET'&&url.pathname==='/') {
+        const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
+        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        return send(200,html,'text/html; charset=utf-8');
+      }
+      if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
+      const staticFiles={'/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
+      if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
+      const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
+      if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
+      let body={};
+      if(req.method==='POST') {
+        if(!same(req.headers['x-layerscene-token'])) throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        const importing=url.pathname==='/api/project-import',limit=importing?Math.ceil(PORTABLE_LIMIT*1.5):35*1024*1024;
+        let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ProjectError(importing?'工程备份过大，请选择 256 MB 内容以内的工程':'图片过大，请选择 25 MB 以内的 PNG',413);chunks.push(chunk);}
+        try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
+      }
+      if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list());
+      if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
+      const portable=url.pathname.match(/^\/api\/projects\/([^/]+)\/(backup|recovery-status)$/);
+      if(portable&&req.method==='POST'&&portable[2]==='backup')return send(200,await service.backupProject(portable[1]));
+      if(portable&&req.method==='GET'&&portable[2]==='recovery-status')return send(200,await service.recoveryStatus(portable[1]));
+      const suite=url.pathname.match(/^\/api\/projects\/([^/]+)\/(suite-scope|suite-confirm-scope|suite-state|suite-request|suite-export|suite-revise)$/);
+      if(suite){const [,id,action]=suite;
+        if(req.method==='GET'&&action==='suite-state')return send(200,await service.suiteState(id));
+        if(req.method==='GET'&&action==='suite-export'){const exported=service.exportSuitePlan(id),file=url.searchParams.get('file');if(!file)return send(200,exported);if(!Object.hasOwn(exported.files,file))throw new ProjectError('规划文件不存在',404);return send(200,exported.files[file],file.endsWith('.json')?'application/octet-stream':'text/markdown; charset=utf-8');}
+        if(req.method==='POST'&&action==='suite-scope')return send(200,await service.saveSuiteScope(id,body));
+        if(req.method==='POST'&&action==='suite-revise')return send(200,await service.reviseSuitePlan(id,body));
+        if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
+        if(req.method==='POST'&&action==='suite-request'){suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
+      }
+      const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
+      if(continuousMatch&&req.method==='POST'){planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
+      const continuousState=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-state\/([^/]+)$/);
+      if(continuousState&&req.method==='GET')return send(200,continuous.inspect(continuousState[1],continuousState[2]));
+      const continuousReuse=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-reuse$/);
+      if(continuousReuse&&req.method==='POST')return send(200,await continuous.selectReuse(continuousReuse[1],body));
+      const continuousCreate=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-create$/);
+      if(continuousCreate&&req.method==='POST'){const result=await continuous.create(continuousCreate[1],body);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
+      const stylePageRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(style|restyle)-page-(start|analysis|preview|store-preview|confirm-content|confirm-visual|confirm-plan|explore|use-visual|create|assemble|review|state)(?:\/([^/]+))?$/);
+      if(stylePageRoute){
+        const [,id,kind,action,creationId]=stylePageRoute, uploaded=kind==='restyle';
+        if(req.method==='GET'&&action==='state')return send(200,(uploaded?restylePages:stylePages).inspect(id,creationId));
+        if(req.method==='POST'){
+          if(uploaded&&action==='start')return send(200,await restylePages.start(id,body));
+          if(uploaded)restylePages.inspect(id,body.creationId);
+          if(uploaded&&action==='confirm-content')return send(200,await restylePages.confirmContent(id,body));
+          if(action==='analysis'){planningBridge.setOrigin(`http://${host}`);return send(200,await stylePages.analyze(id,body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
+          const methods={'start':'start','preview':'preview','store-preview':'storePreview','confirm-visual':'confirmVisual','confirm-plan':'confirmPlan','explore':'explore','use-visual':'useGeneratedVisual','create':'create','assemble':'assemble','review':'review'};
+          if(methods[action]){const result=await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
+        }
+      }
+      const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
+      if(exporting){
+        const [,id,action,exportId,path]=exporting;
+        if(req.method==='POST'&&action==='prepare-export')return send(200,await service.preparePageExport(id,body));
+        if(req.method==='POST'&&action==='finish-export')return send(200,await service.finishPageExport(id,body));
+        if(req.method==='GET'&&action==='exports'&&exportId&&path){const file=await service.exportFile(id,exportId,path);res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="${path.split('/').at(-1)}"`});return res.end(file.bytes);}
+      }
+      const match=url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview-version-sync|apply-version-sync|pages|place-version|redesign-proposal|reconcile-redesign-source|approve-redesign|redesign-visual|redesign-plan|adopt-redesign|activate-redesign|restore-redesign-source|open|save|import|transform|assets|text|layers|undo|redo|references|plan|approve-plan|visual-input|approve-visual|visual-images|select-visual|instance-candidates|adopt-candidate|restore-version|revision-proposal|approve-revision|reuse-proposal|approve-reuse|review-reuse|generation-recovery|generation-candidate|recover-generation|continue-generation|style-reference|style-versions|finalize-style|select-style|scene-visuals-proposal|approve-scene-visuals|advance-scene-visuals|scene-visuals-state|assembly-batches|assembly-state|assembly-plan|apply-assembly|review-assembly|advance-assembly)(?:\/([^/]+))?)?$/);
+      if(match){ const [,id,action,assetId]=match;
+        if(req.method==='POST'&&action==='preview-version-sync')return send(200,await service.previewVersionSync(id,body));
+        if(req.method==='POST'&&action==='apply-version-sync')return send(200,await service.applyVersionSync(id,body));
+        if(req.method==='POST'&&action==='pages')return send(200,await service.createPage(id,body));
+        if(req.method==='POST'&&action==='place-version')return send(200,await service.placeVersion(id,body));
+        if(req.method==='POST'&&action==='redesign-proposal')return send(200,await redesign.propose(id,body));
+        if(req.method==='POST'&&action==='reconcile-redesign-source')return send(200,await (body.reviewOnly?redesign.reviewSource(id,body):redesign.reconcileSource(id,body)));
+        if(req.method==='POST'&&action==='approve-redesign')return send(200,await redesign.approve(id,body));
+        if(req.method==='POST'&&action==='redesign-visual')return send(200,await redesign.confirmVisual(id,body));
+        if(req.method==='POST'&&action==='redesign-plan')return send(200,await redesign.confirmPlan(id,body));
+        if(req.method==='POST'&&action==='adopt-redesign')return send(200,await redesign.adopt(id,body));
+        if(req.method==='POST'&&action==='activate-redesign')return send(200,await redesign.activate(id,body));
+        if(req.method==='POST'&&action==='restore-redesign-source')return send(200,await redesign.restoreSource(id,body));
+        if(req.method==='GET'&&!action){
+          const current=structuredClone(service.current(id));let savedRevision;
+          try{savedRevision=JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8')).revision;}catch{}
+          return send(200,{...current,editorDirty:savedRevision!==current.revision});
+        }
+        if(req.method==='POST'&&action==='scene-visuals-proposal')return send(200,await sceneVisuals.propose(id,body));
+        if(req.method==='POST'&&action==='approve-scene-visuals')return send(200,await sceneVisuals.approve(id,body));
+        if(req.method==='GET'&&action==='scene-visuals-state')return send(200,sceneVisuals.inspect(id,assetId));
+        if(req.method==='POST'&&action==='advance-scene-visuals'){componentBridge.setOrigin(`http://${host}`);return send(200,await advanceVisuals(id,body));}
+        if(req.method==='GET'&&action==='generation-recovery')return send(200,await generation.recoverAll(id));
+        if(req.method==='GET'&&action==='generation-candidate'&&assetId)return send(200,await generation.candidateImage(id,assetId),'image/png');
+        if(req.method==='POST'&&action==='continue-generation'){
+          const recovery=await generation.recover(id,body);
+          if(recovery.canContinue!==true)throw new ProjectError('当前原任务未通过原预算续作核对，请先核对原调用、证据与剩余额度',409);
+          const record=await generation.coordinationRecord(id,body);
+          if(record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
+          componentBridge.setOrigin(`http://${host}`);
+          const coordination=await componentBridge.continueCoordination(record.requestId,{record,evidence:body.evidence,mode:'production'});
+          return send(200,{...recovery,...coordination,dispatchGranted:false});
+        }
+        if(req.method==='POST'&&action==='recover-generation'){
+          const recovery=await generation.recover(id,body);
+          const record=await generation.coordinationRecord(id,body);
+          if(record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);
+          componentBridge.setOrigin(`http://${host}`);
+          const coordination=await componentBridge.continueCoordination(record.requestId,{record,evidence:body.evidence});
+          return send(200,{...recovery,...coordination,dispatchGranted:false});
+        }
+        if(req.method==='GET'&&action==='style-reference')return send(200,await service.styleReference(id,{versionId:assetId,referenceId:url.searchParams.get('referenceId')}),'image/png');
+        if(req.method==='GET'&&action==='style-versions')return send(200,await service.styleVersions(id,{pageId:url.searchParams.get('pageId')??undefined,batchId:url.searchParams.get('batchId')??undefined}));
+        if(req.method==='POST'&&action==='finalize-style')return send(200,await service.finalizeStyle(id,body));
+        if(req.method==='POST'&&action==='select-style')return send(200,await service.selectStyleVersion(id,body));
+        if(req.method==='POST'&&action==='assembly-batches')return send(200,await service.createAssemblyBatch(id,body));
+        if(req.method==='GET'&&action==='assembly-state')return send(200,service.assemblyState(id,assetId));
+        if(req.method==='POST'&&action==='assembly-plan'){const plan=await service.planAssembly(id,body);if(body.autoApply===true)await continuous.assemble(id,body.batchId);return send(200,plan);}
+        if(req.method==='POST'&&action==='apply-assembly')return send(200,await service.applyAssembly(id,body));
+        if(req.method==='POST'&&action==='review-assembly')return send(200,await service.reviewAssembly(id,body));
+        if(req.method==='POST'&&action==='advance-assembly'){componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));}
+        if(req.method==='GET'&&action==='instance-candidates')return send(200,service.instanceCandidates(id,{pageId:url.searchParams.get('pageId'),instanceId:url.searchParams.get('instanceId')}));
+        if(req.method==='POST'&&action==='adopt-candidate')return send(200,await service.adoptCandidate(id,body));
+        if(req.method==='POST'&&action==='restore-version')return send(200,await service.restoreVersion(id,body));
+        if(req.method==='POST'&&action==='revision-proposal')return send(200,await generation.proposeRevision(id,body));
+        if(req.method==='POST'&&action==='approve-revision')return send(200,await generation.approveRevision(id,body));
+        if(req.method==='POST'&&action==='reuse-proposal')return send(200,await generation.proposeReuse(id,body));
+        if(req.method==='POST'&&action==='approve-reuse')return send(200,await generation.approveReuse(id,body));
+        if(req.method==='POST'&&action==='review-reuse')return send(200,await generation.reviewReuse(id,body));
+        if(req.method==='POST'&&action==='open')return send(200,await service.open(id));
+        if(req.method==='POST'&&action==='save')return send(200,await service.save(id));
+        if(req.method==='POST'&&action==='visual-input')return send(200,await visual.saveInput(id,body));
+        if(req.method==='POST'&&action==='approve-visual')return send(200,await visual.approve(id,body));
+        if(req.method==='POST'&&action==='select-visual')return send(200,await visual.select(id,body));
+        if(req.method==='GET'&&action==='visual-images'&&assetId)return send(200,await visual.image(id,assetId),'image/png');
+        if(req.method==='POST'&&action==='references')return send(200,await planning.upload(id,body));
+        if(req.method==='POST'&&action==='plan')return send(200,await planning.revise(id,body));
+        if(req.method==='POST'&&action==='approve-plan')return send(200,await planning.approve(id,body));
+        if(req.method==='GET'&&action==='references'&&assetId)return send(200,await planning.image(id,assetId),'image/png');
+        if(req.method==='POST'&&action==='import')return send(200,await service.importPng(id,{name:body.name,bytes:Buffer.from(body.png||'','base64'),artworkText:body.artworkText,pageId:body.pageId}));
+        if(req.method==='POST'&&action==='text'){const {pageId,...changes}=body;return send(200,assetId ? await service.updateText(id,assetId,changes,pageId) : await service.addText(id,body));}
+        if(req.method==='POST'&&action==='transform')return send(200,await service.transform(id,body.instanceId,body.changes,body.pageId));
+        if(req.method==='POST'&&action==='layers')return send(200,await service.layers(id,body));
+        if(req.method==='POST'&&action==='undo')return send(200,await service.undo(id));
+        if(req.method==='POST'&&action==='redo')return send(200,await service.redo(id));
+        if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
+      }
+      send(404,{error:'未找到此页面或工程入口'});
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限')});}
+  });
+  server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
+  return server;
+}

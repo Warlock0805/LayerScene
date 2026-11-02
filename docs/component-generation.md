@@ -1,0 +1,170 @@
+# 单组件制作、审核与版本绑定
+
+## 使用入口
+
+打开工程，在“参考图与组件清单”完成实际用户的生产范围、路线和组件预算确认，再点击顶部“组件制作与审核”。选择当前批准清单中的图片组件，为本件分配调用上限，明确提交后交给同一绑定聊天处理。普通文字由独立文字层承载。
+
+本件分配受前景最多6、单图最多4及批次较小上限约束。同一批准下所有任务分配之和不得超过批次上限；同一组件只能恢复原任务。分配上限固定进入原skill契约；实际预留、返回、内容失败及合法超时次数由原skill计量。未使用的本件分配不自动转移。整体视觉稿预算独立，不能用于组件。
+
+“核对原请求状态”核验原skill证据、更新任务投影并显示实际剩余额度、阻塞项与下一安全动作，返回画布可以继续编辑。未知、保存阻塞、未审核和真实内容失败分别显示。服务重启保留工程与原skill证据；原请求认证先于投递持久化，原聊天可以继续回写同一请求。停止等待不代表后台取消，恢复与刷新不会重新派发。
+
+选中已有图片的局部修订从右侧“重新制作选中图片”进入，先审阅当前原图、修订要求与独立新增额度，再由实际用户确认。局部合格结果先保留为候选，比较采用后才改变目标绑定；历史版本可恢复。具体操作和接口见 [对象候选与版本恢复](instance-candidates.md)。
+
+## 权威与文件
+
+`src/editor/component-skill.py` 用普通Python进程包装已安装的 `black-white-pair-ui-assets`，默认位置为当前用户 `.codex/skills/black-white-pair-ui-assets`，需要该skill运行依赖（包括Pillow）。不启动独立Codex环境，不调用图片API。
+
+- 原skill的 `two_stage_workflow.initialize`、`LocalRunner`、`execution_ops`、`workflow_ops` 是生成契约、锁、预算、冻结输入、回执、审核及交付的唯一权威。
+- 工程 `componentGeneration.tasks` 保存批准分配、清单映射、原事务回执索引和画布绑定；它不能绕过原账本生成交付结果。
+- 批次目录为 `generation/approvals/<approvalId>/`，一份共享原skill v2确认回执绑定该批准下全部实际批准成员的逐件派生五列表；派生表只重编号到内部C01，完整父清单作为来源摘要保留。未选成员不进入生成回执。共享批准证据保存完整范围及逐件映射。
+- 每件目录为工程内 `generation/<taskId>/`。`approval.json` 固定本件分配上限及父组件编号到内部 `C01` 的映射；每件原契约引用同一份完整批次确认材料。
+- `workflow/` 保留原skill全部契约、阶段、候选、审核、原尺寸深浅底预览与成品。`evidence/` 保存原LocalRunner操作请求和结果。`returns/<attemptId>.json` 是该attempt唯一完整原返回位置。
+- 初始化先运行原skill保存自检，结果随初始化回执返回；对象跨工具的有界保存通道须由实际执行者另外核实。运行库清单随契约固定，后续检测到skill文件变化停止新增操作，保全已有返回后在安全边界核对。
+- 版本保留原PNG字节、原尺寸、原摘要、原skill图片信息及生成来源。新结果只绑定冻结实例；新组件创建独立实例。布局变换与原图分别保存。撤销画布绑定和布局时保留生成任务与已归档素材版本。
+
+## 认证协调协议
+
+命名空间为 `/api/component-codex`。用户提交使用绑定接口返回的 `X-LayerScene-Session`。唯一请求的 `callback.url` 与Bearer凭据只交给绑定聊天，不写入工程、日志文档或原返回。
+
+每条协调回写为认证HTTP POST：
+
+```json
+{
+  "requestId": "原请求标识",
+  "targetThreadId": "原绑定聊天UUID",
+  "status": "running",
+  "result": {
+    "taskId": "context.id",
+    "operationId": "本次唯一安全标识",
+    "operation": "操作名",
+    "arguments": {}
+  }
+}
+```
+
+操作标识为1至64位字母、数字、下划线或连字符，首位须字母或数字。相同标识及相同输入重传返回原结果，但 `dispatchGranted=false`，不能再次调用工具。内容不同拒绝。原LocalRunner的传输记录已存在但外层回执丢失时返回核对边界，读取同一个证据文件恢复，不重新授予许可。
+
+### 观察与冻结
+
+1. `reference` 的参数为 `box: [L,T,R,B]`，原skill生成独立局部参考并返回pending身份。完整背景可以用全图。这里只裁输入参考，原生成PNG不做图像处理。
+2. 实际 `view_image` 查看冻结源图与局部，核对摘要。把返回身份的 `observation` 更新为 `{status:"observed",location:"实际位置与边界",reference_sha256:"原摘要"}`。`visual_spec` 必须包含 subject、geometry、appearance、details、exclusions、completion、effects 七个具体事实，另设 `effects_kind: "none" | "present"`。逐条普通文案和数值写入 exclusions；不猜关键细节。
+3. `initialize` 的参数为 `identity`，透明前景另提供 `fallback: {background:"black"|"white",reason:"原局部关键边缘与效果的实际选色依据"}`。单图不提供fallback。服务消费冻结的分配上限与批准记录，调用原skill初始化；返回 `identity`、`identity_sha256`、`contract_sha256` 和保存自检。不可自行构造另一套生成账本。
+
+### 临派发与结果保全
+
+`advance` 的参数为 `ready: {executor:"实际分配执行者身份",storage_verified:true}`；在执行者、保存链路和独立结果位置就绪时才运行。连续内容失败需要原skill返回的针对性 `retry_check`，按其返回上下文提交。
+
+每次alpha还须 `ready: {executor:"本次全新执行者",storage_verified:true,fork_turns:"none",fresh:true}`，执行者不能复用先前身份。由root实际委派全新无历史执行者；此布尔声明不能代替真实委派证据。alpha任务包仅含已审核中间图及摘要、完整冻结参数、attempt、保存位置和必要治理信息。
+
+只有本次返回 `application.dispatchGranted=true` 且具有 `application.work` 时才执行一次内置 `image_gen.imagegen`。`work.toolArguments` 为完整实际参数：完整prompt、`referenced_image_paths:[冻结reference_path]`、冻结transparent_background；不添加模型或尺寸参数，不同时传num_last_images_to_include。`work.frozenInputSha256` 绑定原冻结文件。工具调用前对实际引用图进行必要观察。许可消费仅表示一次派发权，实际调用仍是unknown，不能据此声称已执行或再申请另一许可。
+
+实际返回后立即对同一完整对象执行 `generatedImage(result)`，保全它，再按 `work.rawResultPath` 保存完整JSON。采用已验证的Node REPL文件接口有界分片通道，每片最多32768个UTF-16代码单元、不截断代理对，单次代码参数最多65536字符，按UTF-8实际字节偏移幂等写入；不把整个多兆对象放进shell、stdin或一次代码参数。原返回只保存一次，同attempt不同字节拒绝覆盖，不扫描共享目录猜图。保存失败保留同一对象并报告阻塞，不再次生图。
+
+完整对象指纹沿用Python UTF-8、ensure_ascii=False、sort_keys=True、紧凑分隔符规则。原skill当前接收器支持唯一 `{image_url:"data:image/png;base64,...",output_hint?:"..."}`；未知字段或实际返回形状不同应保全原对象、报告明确兼容阻塞，先核对实际schema，不剥字段伪装同一原返回。源文件路径仅在实际工具明确返回且与对象PNG摘要一致时采用。
+
+`accept-return` 参数原样沿用原skill：
+
+```json
+{
+  "component_id": "C01",
+  "phase": "direct",
+  "attempt_id": "work.attempt_id",
+  "result_json_path": "work.rawResultPath",
+  "expected_result_fingerprint": "完整原对象规范摘要",
+  "expected_image_sha256": "原PNG字节SHA256",
+  "forwarded": true
+}
+```
+
+这里的C01始终是阶段内部编号。父清单编号另存映射。当前attempt接收固定完整JSON路径，原接收事务绑定候选、完整回执、真实alpha分布和原尺寸深浅底。相同原对象恢复沿用同attempt；原operationId有完整回执时先恢复原操作，不更换标识重跑。历史attempt晚到只读核验并保全为待核对，保持当前attempt和候选。摘要、路径或候选归属错误不转成质量失败。
+
+### 实际单件审核与交付
+
+实际对照原局部、候选及透明阶段深浅底；alpha同时对照已审核中间图。使用原skill `single-component-review-v1`，`identity_review` 绑定当前候选摘要和初始化返回的身份摘要，七个稳定ID各填写具体observed与status，透明阶段再填写 light_background、dark_background、holes_edges。`reviewer` 写实际审核者；`output` 写本次真实类型、status和具体details。direct/alpha类型为透明PNG，solid/single/recovery为单图。没有观察不填pass。
+
+通过后用 `commit-reviewed`，参数为 `component_id,phase,attempt_id,review_note`。失败用 `reject-reviewed`，参数为 `component_id,phase,attempt_id,candidate_sha256,reason,review`；content_status、details及适用的透明失败字段沿用原skill。只有已保存候选的实际失败才进入回退。下一次 `advance` 由原权威决定direct→solid→alpha及剩余额度；solid不合格不进入alpha，alpha失败不重做solid；成功即停。
+
+审核提交与下一次派发分开，advance不接受隐含的review。同组件及同系列串行，不同系列最多两个图片任务。原skill的阶段、共享合法超时回补、总预留及更小批准上限保持。操作返回保存、待核对、阶段完成、合格交付、缺件及允许结束等真实状态。
+
+最终认证回写为 `status:"completed"`、真实response、`source:{host,interface,responseId}` 和 `result:{taskId}`。服务再次通过原skill完整合格投影和交付原文件核对，再保存版本。首次制作创建实例；局部重生成保存候选，明确采用后绑定目标。重复完成不会重复创建版本或实例。冻结实例已编辑时返回conflict，合格候选仍归档为可查看版本，当前布局与版本受到保护。
+
+### 阻塞与恢复
+
+`inspect` 只读原权威；`pause`、`resume`、`block-undispatched` 沿用原skill事务。resume需要 `executor_ended:true` 与实际 `evidence`，不自动恢复未知调用，也不清空次数。明确未派发且执行者已结束才可block-undispatched。
+
+`timeout` 需要当前phase、attempt_id、实际工具连续等待的 `tool_wait_seconds>=300` 与 `tool_evidence`，预留年龄不能替代工具等待。原事务登记基础设施超时，`requeue-timeout` 或 `finalize-timeout` 继续原合法恢复；原小预算优先。服务工程根下的原调用序列连续两次基础设施超时会阻止新增派发，未打开工程的未知在途与同系列串行保护仍有效；未知不清空计数。缺少原顺序或操作结果时明确待核对，不按零次计算，也不能以重新创建任务解除保护。
+
+### 跨服务重启恢复
+
+新请求的完整公开记录、原聊天、工程、任务及命名空间绑定保存在服务工程根的 `.component-requests/`。该目录只保存原Bearer及续作Bearer的SHA-256摘要，原Bearer不进入工程或普通GET结果。建立新的协调通道后，旧执行者的原Bearer仍可认证同一请求，摘要亦不进入公开响应。首次认证记录保存完成后才向聊天投递；读取、原请求去重和回调装载都不投递消息，也不启动新的等待时限。移交整个服务工程根可保留这些认证记录；只复制单个工程时按历史任务恢复协调。
+
+消息桥的 `saveRequest(record, token)`、`restoreRequest(id)`、`restoreCoordination(id,{record,evidence})` 与 `continueCoordination(id,{record,evidence})` 是可选公共扩展点。本实现仅为组件命名空间接入服务端持久存储，其他命名空间继续使用其自身现有协议。原请求的revision、receipt、source、result、inputContext及完成投影均保留；相同操作或完成回写跨重启幂等，冲突内容拒绝。认证恢复与图片调用许可分开。
+
+编辑器认证接口：
+
+- `GET /api/projects/:id/generation-recovery`：逐件核对原批准、清单、源图、契约、锁、原操作证据、候选及绑定文件，返回 `{tasks,dispatchGranted:false}`。每件包含 `task,remainingCalls,issues,nextAction,authentication,authority`。核对会保存任务投影；原skill检查与原操作回执读取都是只读。
+- `GET /api/projects/:id/generation-candidate/:taskId`：返回与原接收记录和原skill候选摘要相符的PNG原字节。面板可打开查看，实际审核仍须对照冻结参考与原尺寸深浅底。
+- `POST /api/projects/:id/recover-generation`：`{requestId,targetThreadId,evidence}`。实际核对原聊天与任务后，为同一请求恢复认证协调，并自动向同一既有聊天投递专用继续信封，返回 `coordination` 的成功、待核实或明确拒绝状态及 `dispatchGranted:false`。历史无摘要请求不能凭旧Bearer自行注册；该操作须当前编辑器认证，聊天必须与绑定目标一致。凭据仅进入指定本地回写信封，页面与公开响应不含明文Bearer。继续信封先保存稳定投递标识，重复操作、结果未知及服务重启都不重发，不发送初始生成消息，也不推进装配队列。
+- `POST /api/projects/:id/continue-generation`：沿用上述请求字段，每次重新核对原授权、清单与冻结输入、原权威允许的下一动作、实际余额、在途和全局保护。仅 `canContinue:true` 时发送制作接续信封。面板明确显示“使用原剩余 X 次额度继续制作”；服务端无有效安全位置时返回409，不投递。新旧认证任务均有审核收尾入口，只有符合条件者显示制作接续入口。
+
+审核收尾信封使用 `context.kind:"component-generation-resume"`，携带原request、task、attempt和服务端核对索引。信封自己的requestId用于消息投递去重，认证回写使用 `context.originalRequestId` 关联原任务。该信封只要求核对原账本、保全原返回、实际审核与收尾，不授予advance或图片工具调用权。终态请求的认证迟到返回仅只读保全，原失败或完成证据保持。
+
+制作接续信封使用 `context.kind:"component-generation-continue"`，单独保存稳定投递身份与状态，携带已核验的原源图、清单、批准、文字排除、保存路径及当前安全位置。它接续同一原任务：原契约尚未建立时按原冻结输入观察并初始化，已核验的原局部直接复用；已有契约则继续原事务。实际执行者和保存链路就绪后，只有原callback对本次advance直接返回HTTP200、`dispatchGranted:true`且具有work时才能调用一次图片工具。上下文中的 `canContinue` 与投递回执都不是图片许可；未知旧attempt禁止重派。
+
+两类信封分别按原权威检查点保存 `coordinationDeliveries` 与 `productionDeliveries` 历史。同一请求的跨模式认证、索引及投递事务串行执行，同一检查点的重复操作、投递未知与服务重启均不重投。检查点只绑定原批准与契约、已核验局部、原phase/attempt/状态、候选与审核摘要、原调用次数及下一安全动作，排除租约、时钟、页面刷新、桥revision和投递状态。原事务推进到新的安全阶段后，用户可明确接续新的检查点，例如原solid审核交付后再次中断，沿原剩余额度接续alpha；原额度、全部历史投递和旧凭据保留。刷新或续租不会产生新检查点，未知旧调用仍只能核对。
+
+初始化和受锁操作执行前保存原operation索引。原事务成功而外层保存中断时，只核验该任务 `evidence/<operationId>/request.json/result.json` 的绑定、输入、版本与完整结果，补任务投影时始终关闭派发许可。无完整回执保持待核对。初始化通过原契约恢复；原阶段候选与完整返回收据还可补历史投影。原预留的年龄、服务重启或新执行者都不能证明未派发。
+
+候选已返回时，即使剩余额度为零，仍可在原认证回写通道实际审核并完成交付；原版本或局部候选已登记时幂等复用，当前布局和撤销后的绑定受保护。原生成路线的失败与 `raw_reuse` 补充交付分别保留。缺原素材、损坏记录、锁或运行库变化只阻塞受影响项；其他任务和原素材仍可查看。原锁缺失或过期需以旧执行者已结束的事实调用官方 `resume`，有效的其他持锁者与损坏锁不能接管。
+
+恢复测试使用独立临时工程、临时端口与受控队列、原skill本地事务，不扩大真实生图预算。`test/bridge-resume.test.js` 验证跨重启认证与去重；`test/editor/component-skill-resume.test.js` 验证原锁、回执与历史返回只读核验；`test/editor/component-generation.test.js` 和 `test/editor/generation-recovery-http.test.js` 验证应用、HTTP及面板恢复链路。
+
+## 验证边界
+
+当前页连续制作的原批次信封可携带 `assemblyScope`。原 skill 合格交付完成后，同次实际单件观察可通过 `result.assemblyObservation` 登记独立交付显示框与冻结 `textRef` 的文字布局，随后由原装配边界自动应用。绑定时保存初始目标版本及布局，自动装配保留人工编辑；整屏审核独立保持待确认。完整协议见[连续分层创作](continuous-creation.md)。该观察不授予任何新图片调用，也不能代替原单件审核或交付。
+
+`test/editor/component-generation.test.js` 从公共工程及HTTP/面板边界驱动真实原skill本地事务，外部队列、图片结果及观察记录使用临时受控夹具。这些测试证明本地保护、审核门禁、版本绑定、文件字节与恢复行为，不能证明真实模型图片质量或真实聊天已调用生图。
+
+实际组件生产需实际用户批准当前清单及组件预算，完整原返回、真实单件观察、实际alpha和深浅底、同一聊天接入与真实画布证据齐备后才能关闭任务09。当前任务07的agent-validation、validation、list-only、0预算样本不能作为生产授权。
+
+## 实际验证记录
+
+### 真实木牌单件验收
+
+2026-10-31，工程 `d3ba385f-f495-4979-9cc4-176c847df3a2` 的批准 `6a27c08a-f56c-4919-87a5-ceece1fe5ddd` 下，C02在原任务内部映射C01，以唯一attempt `628f7c70c01b48dc874256c34919b31f` 实际调用direct一次。完整返回及PNG原字节保全，候选、原始局部和深浅底经实际查看，七项内容与三项透明检查通过；原skill交付后认证回写创建具体版本并绑定画布。
+
+原PNG1269×1240，摘要 `e26f2cc4652a74003e6b965f85a7d83ad9751e1943936a51b74c5c0817305391`。统一4325页面实际验证布局调整、撤销恢复、保存和重开，原像素未改变。具体请求、原返回指纹、素材路径及实例见 `.scratch/layerscene/validation-sample.md`。前景回退及alpha隔离继续复用受控外部依赖的确定性验证，未为验收新增真实回退调用。
+
+### 真实金黄底板单件验收
+
+同一批准下，C03以唯一attempt `087a5fa1fdfe4f92a0aff6af28121be1` 实际调用direct透明一次。已查看冻结源图及局部、保存同一完整原返回和PNG，原skill接收、七项内容与三项透明审核、交付及认证绑定均成功。PNG2112×744，摘要 `10acdeb3257a77362698c0a4a8823c24e50ce483040b7f9cb36537cfbe89b5b3`；原尺寸深浅底实际检查通过，空白中心不含普通文案。正式版本 `ec43b402-8b29-432c-8340-7c30fe1bf4c8` 已在4325画布显示为243×86，显示变换与原像素分开，保存重开一致。
+
+三件实际调用3/3、剩余0：背景因中央补全超出低细节边界未采用，木牌和底板合格入库，没有未知在途调用。未重试或追加回退。当前页面缺少合格背景，单件交付不作为完整页面验收。完整原返回、审核及画布证据见上述验证样本文档。
+
+### 原接收器兼容验证
+
+2026-10-31，复用任务08已经保存的首次真实内置image_gen返回，只做结构与保存兼容核对。未修改的原 `result_receipt.accept_result` 在E盘独立临时受控测试账本中接收该同一完整JSON及实际output_hint明确的原PNG路径；严格字段、规范对象指纹、原PNG摘要和1254×1254原尺寸全部吻合。同对象第二次接收以recovered=true恢复，真实JSON与original.png的摘要、字节数和mtime均保持。临时测试账本随后删除，没有建立组件生产任务或产生视觉通过结论。
+
+证据：`.scratch/layerscene/component-result-compatibility.json`。完整JSON为2,431,014字节，SHA-256 `3abb4ddd976fe741c357e1a55b92ab70c8328c5dfc1b1cc68b89c5f717ee0035`；原PNG为1,822,803字节，SHA-256 `2e65f2397f2447eb7e39f9d6361f2711ea05a4d308ee8627d82e9281fd9715eb`。这个已观察的返回形状可由当前原接收器直接处理；其他形状仍保全后核对。
+
+## 已保全候选的零调用复核
+
+用户明确改变本件补全范围或验收约定后，可以对已经保全的同一原PNG建立正式修订并实际复核。原冻结契约、失败记录、调用和原返回保持；范围修订不授予新的生图调用，也不重新提交初始生产请求。
+
+应用服务须冻结具体任务、原attempt及候选摘要、新范围与实际用户授权依据。已有候选通过新范围的实际单件审核后，使用原skill `review-standalone` 的 `raw_reuse` 补充交付，绑定授权、正式修订、来源及审核证据，再经原交付合格投影入库。原候选与新成品字节必须相同，原账本无需新的生成阶段成功。未知或在途调用不能据此重派，重复登记不产生重复版本或实例；当前目标的新编辑继续受到保护。主流程展示零新增调用与本次修订，路径、摘要和原事务细节收进详情。
+
+该能力属于任务10的现有结果复用；真实候选及范围修订由用户明确授权，受控测试只证明本地保护和原skill事务，不代替实际看图。
+
+### 本机登记入口
+
+在“组件制作与审核”展开失败任务的“复核已有候选（0次新增调用）”，填写直接观察、允许近似、新补全约定、单件验收依据及实际用户授权依据。确认本件范围后，实际对照原图和候选填写逐项观察；透明件同时检查原尺寸深浅底与孔洞边缘。明确审核通过后登记补充交付，结果显示已入画布或合格候选的冲突状态，可返回画布继续装配。
+
+独立登记接口沿用本机编辑器的 `X-LayerScene-Token` 认证，不经过已终态的原聊天回写：
+
+- `POST /api/projects/:id/reuse-proposal`：`{requestId,taskId,attemptId,candidateSha256,specification:{directObservation,approximation,completion,acceptance}}`。返回修订 `id`、`digest` 及冻结来源；不接受候选路径，来源由本任务原接收记录与原skill候选交叉核对。
+- `POST /api/projects/:id/approve-reuse`：`{revisionId,digest,actor:"user",evidence:"实际用户新范围与零调用复用的授权依据"}`。固定任务、attempt、候选、新范围和独立交付位置。
+- `POST /api/projects/:id/review-reuse`：`{revisionId,taskId,attemptId,candidateSha256,review:{observed:true,reviewer,checks}}`。`checks` 使用原skill的 `subject_style`、`internal_geometry`、`colors_material`、`details_orientation`、`completeness_exclusions`，透明件增加 `light_background`、`dark_background`、`holes_edges`；每项填写具体 `observed` 与 `status:"pass"`。未实际观察、缺项或未通过不入库。返回 `status`、`project`、`revision`、`newCalls:0`，以及适用的 `binding` 或 `candidateId`。
+
+`generation/<taskId>/supplemental/<revisionId>/` 保留独立成品原字节、授权、规格修订和实际审核文件。原skill的 `standalone-acceptance.json` 绑定这些证据；应用中的 `reuseRevisions` 与 `supplementalDeliveries` 只记录修订、交付索引和绑定，不构造第二份质量账本。原任务的失败状态与原请求状态保留，原契约、生成阶段、JSON、PNG及额度保持；补充交付由原合格投影单列识别。重复登记及保存重开沿用同一交付与版本。等待期间目标有新编辑或编辑后撤销时，结果保留为冲突候选。
+
+原锁、运行库清单与证据有效性仍由适配器和原skill校验；阻塞时保全材料并核对原事务，登记接口不恢复派发许可。

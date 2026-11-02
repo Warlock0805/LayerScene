@@ -1,0 +1,11 @@
+{
+  "name": "layerscene",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/editor/start.js",
+    "editor": "node src/editor/start.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}

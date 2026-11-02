@@ -1,0 +1,60 @@
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+
+// 浏览器边界替身：执行全部真实编辑器模块，网络仍走临时 HTTP 服务。
+export async function openEditorPage({origin, projectId, previewPng}) {
+  const timers=new Map(), timerDue=new Map(), listeners=new Map(), requests=new Set();let sequence=0,gate=null,fileGate=null,clock=0;
+  const matches=(n,s)=>s.startsWith('#')?n.id===s.slice(1):s.startsWith('.')?n.className.split(' ').includes(s.slice(1).split('[')[0])&&(!s.includes('[data-id=')||n.dataset.id===s.match(/data-id="([^"]+)"/)[1]):n.tagName===s.toUpperCase();
+  const document={activeElement:null,createElement:tag=>new Node(tag),querySelector:s=>s.startsWith('meta')?{content:token}:document.body.querySelector(s),querySelectorAll:s=>document.body.querySelectorAll(s),addEventListener:(name,fn)=>listeners.set(name,fn)};
+  class Node {
+    constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.dataset={};this.attributes={};this.className='';this.value='';this.hidden=false;this.disabled=false;this.scrollLeft=0;this.scrollTop=0;this.clientWidth=900;this.clientHeight=700;this.textContent='';this.classList={toggle:(name,on)=>{const c=new Set(this.className.split(' ').filter(Boolean));if(on??!c.has(name))c.add(name);else c.delete(name);this.className=[...c].join(' ');},add:name=>this.classList.toggle(name,true)};}
+    append(...nodes){for(const n of nodes){n.parentElement=this;this.children.push(n);}}
+    replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+    querySelectorAll(s){return this.children.flatMap(n=>[...(matches(n,s)?[n]:[]),...n.querySelectorAll(s)]);}
+    querySelector(s){return this.querySelectorAll(s)[0]??null;}
+    setAttribute(k,v){this.attributes[k]=v;}
+    getAttribute(k){return this.attributes[k];}
+    before(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this),0,n);}
+    after(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this)+1,0,n);}
+    remove(){this.parentElement.children=this.parentElement.children.filter(n=>n!==this);}
+    focus(){document.activeElement=this;}
+    select(){this.focus();}
+    scrollTo(x,y){this.scrollLeft=x;this.scrollTop=y;}
+    scrollIntoView(){}
+    getBoundingClientRect(){return {left:100,top:150,right:1000,bottom:850};}
+    setPointerCapture(){}
+    get childElementCount(){return this.children.length;}
+    get isConnected(){return this===document.body||!!this.parentElement?.isConnected;}
+    get elements(){const list=this.querySelectorAll('input').concat(this.querySelectorAll('textarea'),this.querySelectorAll('select'),this.querySelectorAll('button'));for(const n of list)if(n.name)list[n.name]=n;return list;}
+  }
+  document.body=new Node('body');
+  let html;
+  try{html=await(await fetch(origin)).text();}
+  catch(cause){throw new Error(`编辑器测试页面读取失败（${origin}）：${cause.message}`,{cause});}
+  const token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+  const stack=[document.body],voids=new Set(['meta','link','input','br']);
+  for(const part of html.matchAll(/<\/?([a-z][\w-]*)([^>]*)>/gi)){
+    const [raw,tag,attrs]=part;if(['html','head','body','!doctype'].includes(tag)||tag==='script')continue;
+    if(raw.startsWith('</')){const index=stack.findLastIndex(n=>n.tagName===tag.toUpperCase());if(index>0)stack.length=index;continue;}
+    if(tag==='option'&&stack.at(-1).tagName==='OPTION')stack.pop();
+    const n=new Node(tag);for(const a of attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)){const k=a[1],v=a[2]??true;if(k==='class')n.className=v;else n[k]=v;}
+    stack.at(-1).append(n);if(!voids.has(tag))stack.push(n);
+  }
+  const storage=new Map(projectId?[['layerscene-last-project',projectId]]:[]),store={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  const fetchPage=(path,args)=>{
+    const ownGate=gate&&(gate.path?path===gate.path&&(args?.method??'GET')===gate.method:/^\/api\/projects\/[^/]+$/.test(path)&&args?.method!=='POST')?gate:null;if(ownGate)gate=null;
+    const request=(async()=>{const response=await fetch(new URL(path,origin),args);if(ownGate){ownGate.arrive();await ownGate.wait;}return response;})();
+    requests.add(request);request.then(()=>requests.delete(request),()=>requests.delete(request));return request;
+  };
+  class FileReader {readAsDataURL(file){const own=fileGate;fileGate=null;(async()=>{if(own){own.arrive();await own.wait;}this.result=`data:image/png;base64,${file.png??Buffer.from(await file.arrayBuffer()).toString('base64')}`;this.onload?.();})().catch(()=>this.onerror?.());}}
+  const context=vm.createContext({Blob,URL,document,window:{addEventListener:(name,fn)=>listeners.set(name,fn)},localStorage:store,sessionStorage:store,crypto:{randomUUID},structuredClone,FileReader,fetch:fetchPage,confirm:()=>true,requestAnimationFrame:fn=>fn(),setTimeout:(fn,delay=0)=>{timers.set(++sequence,fn);timerDue.set(sequence,clock+delay);return sequence;},clearTimeout:id=>{timers.delete(id);timerDue.delete(id);}});
+  for(const file of ['text-renderer','version-sync','page-state','portable-project','export-panel','scene-visuals','scene-assembly','layer-controls','codex-panel','reference-planning','component-generation','visual-drafts','scene-redesign','style-versions','suite-plan','style-pages','restyle-pages','app']){
+    const source=await readFile(new URL(file==='page-state'?'../src/editor/page-state.js':`../public/editor/${file}.js`,import.meta.url),'utf8');vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace(/export function /g,'function '),context,{filename:file+'.js'});
+  }
+  // 只在专项测试显式提供时替代浏览器的栅格绘制边界；其余真实模块和HTTP保持。
+  if(previewPng!==undefined){context.controlledPreviewPng=previewPng;vm.runInContext('renderPagePreview=async()=>controlledPreviewPng',context);}
+  const idle=async()=>{for(let i=0;i<35;i++){await new Promise(r=>setTimeout(r,3));if(!requests.size&&i>3)return;}};
+  await idle();
+  return {document,$:s=>document.querySelector(s),idle,delayNextFileRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);fileGate={wait,arrive};return {release,arrived};},delayNextResponse({path,method='POST'}){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive,path,method};return {release,arrived};},pendingTimers:()=>[...timerDue].map(([id,due])=>({id,inMs:due-clock})),async advanceTimers(ms){clock+=ms;const due=[...timerDue].filter(([,when])=>when<=clock);for(const [id] of due){const fn=timers.get(id);timers.delete(id);timerDue.delete(id);if(fn)await fn();}await idle();},delayNextProjectRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive};return {release,arrived};},async click(s,event={}){const n=document.querySelector(s);n.focus();await n.onclick?.({target:n,preventDefault(){},stopPropagation(){},...event});await idle();},async key(key){await listeners.get('keydown')?.({key,preventDefault(){}});await idle();},async poll(){const batch=[...timers.values()];timers.clear();timerDue.clear();for(const fn of batch)await fn();await idle();}};
+}

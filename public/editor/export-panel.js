@@ -1,0 +1,65 @@
+import { renderTextMarkup } from './text-renderer.js';
+
+// SVG foreignObject delegates text shaping, wrapping and image transforms to the browser.
+// Embedded source PNGs belong to the frozen snapshot, not the live canvas or comparison view.
+export function renderPagePreview(snapshot){return (async()=>{
+ const {layout,assets}=snapshot;
+ await document.fonts?.ready;
+ const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
+  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;`;
+  if(layer.type==='image'){
+   const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
+   return `<div style="${position}"><img alt="" style="display:block;width:100%;height:100%" src="data:image/png;base64,${asset.png}" /></div>`;
+  }
+  return `<div style="${position}">${renderTextMarkup(layer)}</div>`;
+ }).join('');
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${layout.width}px;height:${layout.height}px;overflow:hidden;color-scheme:normal">${layers}</div></foreignObject></svg>`;
+ const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await image.decode();
+ const canvas=document.createElement('canvas');canvas.width=layout.width;canvas.height=layout.height;
+ const context=canvas.getContext('2d');if(!context)throw new Error('浏览器无法绘制整屏预览，请重新打开编辑器后重试。');
+ context.drawImage(image,0,0);return canvas.toDataURL('image/png').split(',')[1];
+})();}
+
+export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
+ let epoch=0,snapshot=null,busy=false;
+ const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
+ const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
+ status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ const generate=element('button','导出原始组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=onBack;
+ const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 保留原始字节；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
+ const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,issues,generate,status,files,detail,back);
+ const label=status=>({qualified:'组件与布局已合格',unreviewed:'待审核',partial:'部分交付'}[status]??status);
+ function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
+ async function open(){
+  const turn=++epoch,p=getProject(),page=getPage();snapshot=null;busy=false;generate.disabled=true;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
+  scope.textContent=`${page.name} · ${page.width} × ${page.height} 像素 · 范围：当前页面全部图层（含隐藏层）`;
+  quality.textContent='正在核对质量状态';
+  try{
+   const next=await api(`/api/projects/${p.id}/prepare-export`,{pageId:page.id,revision:p.revision});
+   if(turn!==epoch||getProject()?.id!==p.id||getPage()?.id!==page.id)return;
+   if(getProject().revision!==next.revision)throw new Error('页面已更新，请关闭后重新打开导出。');
+   next.fonts=next.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:fontAvailable(l.style.fontFamily)}));
+   const missingFonts=next.fonts.filter(f=>!f.available).map(f=>({kind:'font',instanceId:f.instanceId,message:`缺失字体：${f.fontFamily}；预览将使用浏览器替代字体。点击定位。`}));
+   snapshot=next;quality.textContent=`当前质量：${label(missingFonts.length?'partial':next.quality.status)} · ${next.assets.length} 件可用图片 · ${next.fonts.length} 个普通文字层`;
+   showIssues([...next.quality.issues,...next.quality.unreviewed,...missingFonts]);status.textContent='可以导出。未提交字段须先应用到页面后才会进入本次交付。';generate.disabled=false;
+  }catch(error){if(turn===epoch){status.textContent=error.message;quality.textContent='当前页面尚未形成导出快照';}}
+ }
+ generate.onclick=async()=>{
+  if(busy)return;if(!snapshot)return open();busy=true;generate.disabled=true;const turn=epoch,frozen=snapshot;
+  status.textContent='正在绘制整屏预览并保存独立交付…';
+  try{
+   if(getProject()?.id!==frozen.projectId||getPage()?.id!==frozen.pageId||getProject().revision!==frozen.revision)throw new Error('页面已变化，请重新打开导出；当前编辑已保留。');
+   const png=await renderPagePreview(frozen);
+   const result=await api(`/api/projects/${frozen.projectId}/finish-export`,{exportId:frozen.id,png,fonts:frozen.fonts});
+   if(turn!==epoch)return;
+   files.replaceChildren();advanced.replaceChildren();
+   for(const path of result.files){const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`原始组件 PNG · ${frozen.layout.layers.find(l=>l.asset===path)?.name??'图片组件'}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:files).append(row);}
+   const preview=element('img');preview.src=`/api/projects/${frozen.projectId}/exports/${result.id}/preview.png`;preview.alt=`${frozen.layout.pageName} · 本次整屏预览`;preview.style.maxWidth='100%';files.append(preview);
+   quality.textContent=`本次交付：${label(result.quality.status)} · 页面版本 ${result.revision}`;showIssues([...result.quality.issues,...result.quality.unreviewed]);
+   status.textContent='导出已完成。可打开或下载下列交付文件，返回画布继续编辑。';
+   const location=element('details'),heading=element('summary','本机交付目录'),path=element('p',result.directory);location.append(heading,path);files.append(location);
+  }catch(error){if(turn===epoch){status.textContent=`导出失败：${error.message} 点击“重新核对页面”后重试。`;snapshot=null;generate.textContent='重新核对页面';}}
+  finally{if(turn===epoch){busy=false;generate.disabled=false;}}
+ };
+ return {open,close(){epoch++;snapshot=null;}};
+}

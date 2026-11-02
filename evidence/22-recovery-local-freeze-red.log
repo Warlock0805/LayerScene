@@ -1,0 +1,27 @@
+✖ 原目录不可访问时认证HTTP新16与17/18分析冻结副本可读同摘要原图，历史合同与正式快照保持 (208.7215ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 321.4042
+
+✖ failing tests:
+
+test at test\editor\portable-project.test.js:225:1
+✖ 原目录不可访问时认证HTTP新16与17/18分析冻结副本可读同摘要原图，历史合同与正式快照保持 (208.7215ms)
+  AssertionError [ERR_ASSERTION]: C:\Users\ADMINI~1\AppData\Local\Temp\ls-style-YmgDrY\015d57f4-3cfe-41cf-89ec-b7c619fe3ba5\references\57197015-47c3-439b-b13e-208e7f9b447b.png
+      at local (file:///E:/LayerScene/.worktrees/22-project-recovery/test/editor/portable-project.test.js:235:40)
+      at TestContext.<anonymous> (file:///E:/LayerScene/.worktrees/22-project-recovery/test/editor/portable-project.test.js:238:134)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

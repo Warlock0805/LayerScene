@@ -49,6 +49,162 @@ async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
  assert.equal(r.status,200);return r.value.binding;
 }
 
+test('选择聊天项目后同步工程修订，保留表单草稿并可直接导出和删除页面',async t=>{
+ const f=await fixture(t);await selected(f);
+ const p=await f.service.create({name:'聊天设置后的编辑',width:512,height:512});
+ await f.service.addText(p.id,{content:'原文'});
+ await f.service.createPage(p.id,{operationId:'second-page',name:'第二页',width:512,height:512});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
+ await page.click('.instance');const node=$('.instance');
+ $('#text-form').elements.content.value='未提交的输入';$('#text-form').oninput({target:$('#text-form').elements.content});
+ await page.click('#conversation-button');$('#conversation-projects').value='real-project';
+ await page.click('#conversation-select-project');
+ assert.equal($('.instance'),node);assert.equal($('#text-form').elements.content.value,'未提交的输入');
+ await page.click('#export-button');assert.equal($('#export-generate').disabled,false);assert.match($('#export-status').textContent,/可以导出/);
+ await page.key('Escape');await page.click('#delete-page-button');await page.click('#page-delete-apply');
+ assert.equal(f.service.current(p.id).pages.length,1);assert.match($('#notice').textContent,/页面已删除/);
+});
+
+test('聊天反馈和项目选择随当前工程页面恢复，首页入口不可用',async t=>{
+ const f=await fixture(t),p=await selected(f);
+ await f.service.createPage(p.id,{operationId:'another-page',name:'另页',width:512,height:512});
+ const other=await f.service.create({name:'未绑定工程',width:512,height:512});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
+ await page.click('#conversation-button');assert.equal($('#conversation-projects').value,'real-project');
+ await page.click('#conversation-select-project');assert.match($('#conversation-status').textContent,/Codex项目已保存/);
+ await $('#page-list').children[1].onclick();await page.click('#conversation-button');
+ assert.doesNotMatch($('#conversation-status').textContent,/已保存/);
+ await $('#page-list').children[0].onclick();await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/Codex项目已保存/);
+ await page.click('#home-button');assert.equal($('#conversation-button').disabled,true);
+ await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.click('#conversation-button');assert.equal($('#conversation-projects').value,'');assert.doesNotMatch($('#conversation-status').textContent,/已保存/);
+ assert.equal($('#conversation-button').disabled,false);
+});
+
+test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不覆盖等待期间的新编辑',async t=>{
+ const f=await fixture(t);await selected(f);
+ const p=await f.service.create({name:'原工程',width:512,height:512}),other=await f.service.create({name:'当前工程',width:512,height:512});
+ await f.service.addText(other.id,{content:'原文'});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
+ await page.click('#conversation-button');$('#conversation-projects').value='real-project';
+ const gate=page.delayNextResponse({path:`/api/projects/${p.id}/conversations/project`}),selecting=page.click('#conversation-select-project');await gate.arrived;
+ await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.click('#conversation-button');$('#conversation-projects').value='real-project';$('#conversation-projects').onchange();
+ gate.release();await selecting;
+ assert.match($('#conversation-scope').textContent,/当前工程/);assert.doesNotMatch($('#conversation-status').textContent,/Codex项目已保存/);assert.equal($('#conversation-projects').value,'real-project');
+ assert.equal(f.service.conversationState(other.id).codexProject,null);
+ const catalogGate=page.delayNextResponse({path:'/api/host/projects',method:'GET'}),opening=page.click('#conversation-button');await catalogGate.arrived;
+ $('#conversation-projects').value='';$('#conversation-projects').onchange();catalogGate.release();await opening;assert.equal($('#conversation-projects').value,'');
+ await page.key('Escape');await page.click('.instance');
+ const snapshotGate=page.delayNextResponse({path:`/api/projects/${other.id}/conversations?editorContext=1&pageId=${other.pages[0].id}`,method:'GET'}),reading=page.click('#conversation-button');await snapshotGate.arrived;
+ $('#text-form').elements.content.value='等待期间的新文案';$('#text-form').oninput({target:$('#text-form').elements.content});
+ await $('#text-form').onsubmit({target:$('#text-form'),preventDefault(){}});await page.idle();
+ const node=$('.instance');snapshotGate.release();await reading;
+ assert.ok($('.instance')===node);assert.equal($('#text-form').elements.content.value,'等待期间的新文案');
+ assert.equal(f.service.current(other.id).pages[0].instances[0].content,'等待期间的新文案');
+ $('#text-form').elements.content.value='仍未提交草稿';$('#text-form').oninput({target:$('#text-form').elements.content});
+ await page.click('#conversation-button');assert.equal($('#text-form').elements.content.value,'仍未提交草稿');
+});
+
+test('对象请求和未提交草稿按工程页面恢复，旧工程在途请求不阻断新作用域',async t=>{
+ const f=await fixture(t),p=await selected(f);await created(f,p,'editing');
+ await f.service.addText(p.id,{content:'B文字'});
+ await f.service.createPage(p.id,{operationId:'draft-page',name:'B第二页',width:512,height:512});
+ await f.service.addText(p.id,{pageId:f.service.current(p.id).pages[1].id,content:'第二页文字'});
+ const other=await f.service.create({name:'A工程',width:512,height:512});await f.service.addText(other.id,{content:'A文字'});
+ const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
+ await page.click('.instance');$('#codex-instruction').value='B原请求';
+ await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ const requestId=JSON.parse(storage.get('layerscene-codex-editor-requests'))[0].requestId;
+ assert.equal($('#codex-submit').disabled,true);assert.equal($('#codex-records').children.length,1);
+ await $('#page-list').children[1].onclick();await page.click('.instance');
+ assert.equal($('#codex-instruction').value,'');assert.equal($('#codex-records').children.length,0);assert.equal($('#codex-submit').disabled,false);
+ $('#codex-instruction').value='B第二页草稿';$('#codex-instruction').oninput();
+ await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ assert.equal($('#codex-instruction').value,'');assert.equal($('#codex-records').children.length,0);
+ await page.click('.instance');assert.equal($('#codex-submit').disabled,false);
+ $('#codex-instruction').value='A未提交草稿';$('#codex-instruction').oninput();
+ await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();
+ assert.equal($('#codex-instruction').value,'B第二页草稿');
+ await $('#page-list').children[0].onclick();await page.click('.instance');
+ assert.equal($('#codex-instruction').value,'B原请求');assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
+ assert.equal(JSON.parse(storage.get('layerscene-codex-editor-requests'))[0].requestId,requestId);
+ const reopened=await openEditorPage({origin:f.origin,projectId:other.id,storage});
+ assert.equal(reopened.$('#codex-instruction').value,'A未提交草稿');assert.equal(reopened.$('#codex-records').children.length,0);
+});
+
+test('取消仅影响当前页面等待，其他页面的原请求在绑定后继续一次',async t=>{
+ const f=await fixture(t),p=await selected(f),pageId=p.pages[0].id;
+ await f.service.addText(p.id,{content:'原页'});
+ await f.service.createPage(p.id,{operationId:'waiting-other-page',name:'另一页面',width:512,height:512});
+ const second=f.service.current(p.id).pages[1];await f.service.addText(p.id,{pageId:second.id,content:'新页'});
+ const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
+ await page.click('.instance');$('#codex-instruction').value='原页等待请求';
+ const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ const e=f.envelopes.at(-1);assert.equal(e.context.kind,'host-operation');
+ await $('#page-list').children[1].onclick();await page.click('#conversation-button');
+ assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-summary').textContent,/原请求等待/);
+ await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新页取消请求';
+ const cancelled=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,false);
+ await page.click('#conversation-cancel-wait');await page.poll();await cancelled;
+ await page.key('Escape');
+ assert.equal(JSON.parse(storage.get('layerscene-conversation-waiting')).filter(j=>j.phase==='waiting').length,1);
+ const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原页编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
+ await page.poll();await first;
+ const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.pageId,pageId);assert.equal(business[0].text,'原页等待请求');
+ assert.match($('#conversation-status').textContent,/已取消/);assert.doesNotMatch($('#conversation-status').textContent,/正在提交原请求/);assert.equal($('#codex-instruction').value,'新页取消请求');
+ await page.click('#export-button');assert.equal($('#export-generate').disabled,false);await page.key('Escape');
+ await $('#page-list').children[0].onclick();await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/已保存绑定/);assert.equal($('#codex-instruction').value,'原页等待请求');
+});
+
+test('切工程后取消当前等待保留原工程在途请求，迟到成功不改变当前工程输入',async t=>{
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'原工程文字'});
+ const other=await f.service.create({name:'新工程',width:512,height:512});await f.service.addText(other.id,{content:'新工程文字'});
+ const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
+ await page.click('.instance');$('#codex-instruction').value='原工程等待';
+ const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const e=f.envelopes.at(-1);
+ await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-status').textContent,/宿主|正在建立/);
+ await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新工程取消等待';
+ const second=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');await page.click('#conversation-cancel-wait');await page.poll();await second;await page.key('Escape');
+ const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原工程编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
+ await page.poll();await first;
+ assert.match($('#conversation-status').textContent,/已取消/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,1);
+ assert.equal(f.service.conversationState(other.id).codexProject,null);
+ const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);
+ await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
+ assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
+ // 旧版仅保存请求数组；提交结果未知的记录仍按原作用域恢复且只读查询。
+ storage.delete('layerscene-codex-editor-drafts');storage.set('layerscene-conversation-waiting',JSON.stringify([{id:'unknown-sending',kind:'bridge',prefix:'/api/codex',path:'/requests',body:{requestId:business[0].requestId,context:{projectId:p.id,pageId:p.pages[0].id}},projectId:p.id,phase:'sending'}]));
+ const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});await reopened.click('.instance');await reopened.poll();
+ assert.equal(reopened.$('#codex-instruction').value,'原工程等待');assert.equal(reopened.$('#codex-records').children.length,1);assert.equal(reopened.$('#codex-submit').disabled,true);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);assert.equal(JSON.parse(storage.get('layerscene-conversation-waiting'))[0].phase,'sending');assert.equal(JSON.parse(storage.get('layerscene-codex-editor-requests')).length,2);
+});
+
+test('单次创建可用精确新聊天的原生项目归属回执核对，错误回执与关联已有聊天拒绝此回退',async t=>{
+ const f=await fixture(t),p=await selected(f),operationId='native-assignment-create',base=`/api/projects/${p.id}/conversations`;
+ await f.call(base+'/ensure',{operationId,role:'planning'});const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ const raw=value=>({content:[{type:'text',text:JSON.stringify(value)}],isError:false});
+ const identity={source:'codex',threadId:thread,hostId:'local',projectId:'real-project'};
+ const body={thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'项目规划',role:'planning',workspaceId:p.id,interfaceId:null},toolResult:raw({threadId:thread,hostId:'local'}),evidence:{tool:'create_thread',environment:'local',projectAssignment:{tool:'move_thread_to_project',operationId,toolResult:raw(identity)}}};
+ for(const change of [{projectId:'wrong-project'},{threadId:'00000000-0000-0000-0000-000000000099'},{hostId:'other-host'}]){
+  const bad=structuredClone(body);bad.evidence.projectAssignment.toolResult=raw({...identity,...change});assert.equal((await result(f,e,c,bad)).status,409);
+ }
+ for(const change of [{operationId:'other-operation'},{tool:'list_threads'},{toolResult:{...raw(identity),isError:true}}]){
+  const bad=structuredClone(body);Object.assign(bad.evidence.projectAssignment,change);assert.equal((await result(f,e,c,bad)).status,409);
+ }
+ assert.equal((await result(f,e,c,body)).value.state,'bound');assert.equal((await f.call(base)).value.planning.current.threadId,thread);assert.equal(f.envelopes.length,2);
+ const projection=(await f.call(e.management.url)).value;assert.ok(!JSON.stringify(projection).includes('projectAssignment'));
+ await f.call(base+'/associate',{operationId:'inspect-native-assignment',role:'editing',pageId:p.pages[0].id,threadId:thread});const inspect=f.envelopes.at(-1),claim=await claimed(f,inspect);
+ const association={...body,thread:{...body.thread,role:'editing',interfaceId:claim.request.interfaceId},evidence:{...body.evidence,tool:'list_threads',projectAssignment:{...body.evidence.projectAssignment,operationId:claim.request.operationId}}};
+ assert.equal((await result(f,inspect,claim,association)).status,409);
+});
+
 test('HTTP编辑器入口可加载全部模块依赖，聊天工作台在真实网页中可达',async t=>{
  const f=await fixture(t),seen=new Set();
  async function load(path){if(seen.has(path))return;seen.add(path);const response=await fetch(f.origin+path);assert.equal(response.status,200,`编辑器模块应可通过HTTP读取：${path}`);assert.match(response.headers.get('content-type'),/javascript/);const script=await response.text();for(const match of script.matchAll(/^import .* from '([^']+)'/gm))await load(new URL(match[1],f.origin+path).pathname);}

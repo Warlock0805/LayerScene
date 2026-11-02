@@ -9,13 +9,13 @@ const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<1001;
 const uuid=v=>/^[0-9a-f-]{36}$/i.test(v??'');
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
-function toolIdentity(value,depth=0){
+function toolIdentity(value,depth=0,withProject=false){
  if(!value||typeof value!=='object'||depth>6||value.isError)return null;
- if(uuid(value.threadId)&&text(value.hostId))return {threadId:value.threadId,hostId:value.hostId};
+ if(uuid(value.threadId)&&text(value.hostId)&&(!withProject||text(value.projectId)))return {threadId:value.threadId,hostId:value.hostId,...(withProject?{projectId:value.projectId}:{})};
  const identities=[];
- if(value.structuredContent){const identity=toolIdentity(value.structuredContent,depth+1);if(identity)identities.push(identity);}
- for(const block of value.content??[])if(block.type==='text')try{const identity=toolIdentity(JSON.parse(block.text),depth+1);if(identity)identities.push(identity);}catch{}
- if(!identities.length||identities.some(i=>i.threadId!==identities[0].threadId||i.hostId!==identities[0].hostId))return null;
+ if(value.structuredContent){const identity=toolIdentity(value.structuredContent,depth+1,withProject);if(identity)identities.push(identity);}
+ for(const block of value.content??[])if(block.type==='text')try{const identity=toolIdentity(JSON.parse(block.text),depth+1,withProject);if(identity)identities.push(identity);}catch{}
+ if(!identities.length||identities.some(i=>i.threadId!==identities[0].threadId||i.hostId!==identities[0].hostId||withProject&&i.projectId!==identities[0].projectId))return null;
  return identities[0];
 }
 
@@ -104,6 +104,10 @@ export function createHostOperations({service,controlThreadId,transport}) {
   if(!t||!uuid(t.threadId)||t.hostId!==r.expectedHostId||t.projectId!==r.projectId||t.role!==r.role||t.workspaceId!==r.workspaceId||t.interfaceId!==r.interfaceId||!text(t.title)||e?.environment!=='local'||e.tool!==(r.kind==='threads.create'?'create_thread':'list_threads'))fail('真实聊天的项目、角色、工程或界面归属不匹配');
   const actual=toolIdentity(result.toolResult);
   if(r.kind==='threads.create'&&(!r.createStarted||actual?.threadId!==t.threadId||actual?.hostId!==t.hostId))fail('创建结果缺少原单次许可与真实工具返回');
+  if(e.projectAssignment){
+   const assignment=e.projectAssignment,assigned=toolIdentity(assignment.toolResult,0,true);
+   if(r.kind!=='threads.create'||assignment.tool!=='move_thread_to_project'||assignment.operationId!==r.operationId||assigned?.threadId!==actual?.threadId||assigned?.hostId!==r.expectedHostId||assigned?.projectId!==r.projectId)fail('原生项目归属回执必须来自同一许可实际新建的聊天及冻结项目');
+  }
   if(r.kind==='threads.inspect'&&t.threadId!==r.threadId)fail('核对结果不是用户选择的原聊天');
   if(r.kind==='threads.reconcile'){
    const registration=e.registration,metadata=e.projectContext;

@@ -17,7 +17,7 @@
 | POST `/api/projects/:id/conversations/reconcile` | `{operationId,creationOperationId,role,pageId?或interfaceId?}` | 原结果已保全时直接恢复绑定；原结果未知时派发只读核对管理操作，不再创建 |
 | POST `/api/projects/:id/conversations/open` | `{operationId,role,pageId?或interfaceId?}` | 同上，只打开已验证绑定 |
 | GET `/api/host/operations/:operationId` | 无 | `{state,binding,operation}`；有已持久真实结果时继续保存同一绑定，不重新创建 |
-| GET `/api/projects/:id/conversations?pageId=...` | 无 | 任务30完整结构，`codexProject/planning/interfaces/interfaceId/editing/sources` |
+| GET `/api/projects/:id/conversations?pageId=...` | 可选 `editorContext=1` | 任务30完整结构，`codexProject/planning/interfaces/interfaceId/editing/sources`；编辑器上下文另带同一时点的完整 `project` 快照，用内容核对后同步修订 |
 
 操作投影 `operation={operationId,kind,state,delivery,workspaceId,role,interfaceId,message,binding?}`；不含管理凭据、claim或原工具返回。外层state为bound、completed、pending、unknown、failed。operation.state区分prepared、claimed、creating、result-received、bound、completed、failed、unknown，delivery.status只表示管理队列submitting/queued/failed/unknown，不等于创建成功。
 
@@ -44,3 +44,9 @@
 `conversation.handoff`冻结工程文件路径、修订、角色、持续界面和页面版本，以及规则文件、正式风格、参考、清单、批准、素材版本和任务索引。实际任务context及原回写版本保护保持权威，交接不复制全部聊天历史。
 
 完整宿主项目目录允许非local项目的hostId为null；网页展示与项目选择仍限定具备hostId/path的local项目。项目目录在冻结结果摘要之前校验，错误目录可在同一操作纠正。真实list_threads的`id`须由宿主适配映射为协议的threadId，项目归属使用真实projectId/hostId。
+
+## 新建聊天的原生项目归属证据
+
+`threads.create` 在同一持久单次许可直接取得正式 `threadId/hostId` 后，先通过 `list_threads` 核对实际项目。如果目录不可用且原创建返回缺少项目字段，控制聊天可仅对该次实际新建的精确聊天调用原生 `move_thread_to_project`，明确归入冻结 `request.projectId/expectedHostId`，使用成功回执确认三项身份。关联已有聊天、只有 `clientThreadId` 或创建结果未知时不使用此路径。归属失败或未知时继续核对原操作；不再次创建或重投业务。
+
+结果保留原 `toolResult` 为完整创建回执，并携带 `evidence.projectAssignment={tool:"move_thread_to_project",operationId:request.operationId,toolResult:完整原生归属回执}`。服务核对该字段仅用于 `threads.create`，已有 `createStarted` 单次许可，原创建身份与原生回执的 `threadId/hostId` 一致，回执 `projectId` 等于冻结项目；错误身份、失败回执和其他操作均拒绝。两份完整回执由同一私有管理记录保全，网页投影和工程备份只包含已验证绑定。

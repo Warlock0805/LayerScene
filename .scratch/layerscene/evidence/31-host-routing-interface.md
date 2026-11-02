@@ -10,6 +10,7 @@
 | POST `/api/host/projects` | `{operationId}` | HTTP 202，`{operation}`，显式刷新，不创建业务聊天 |
 | POST `/api/projects/:id/conversations/project` | `{host,projectId}` | 任务30的完整conversationState；只能选已获取的local项目 |
 | POST `/api/projects/:id/conversations/ensure` | `{operationId,role,pageId?或interfaceId?}` | `{state,binding,operation}`，角色为planning/editing |
+| POST `/api/projects/:id/conversations/continue` | `{operationId,role,pageId?或interfaceId?,previousBindingId}` | 明确建立同项目接续；真实创建结果落盘前保留原current，成功后原current进入history |
 | POST `/api/projects/:id/conversations/associate` | `{operationId,role,pageId?或interfaceId?,threadId,previousBindingId?}` | 同上，宿主核对后才持久绑定；接续必须带原binding.id |
 | GET `/api/projects/:id/conversations/candidates?role=planning&pageId=...` | planning或editing | `{threads:[{threadId,hostId,projectId,title}],operation}`，仅返回已选项目，排除其他工程/角色/界面占用及本副本历史来源 |
 | POST `/api/projects/:id/conversations/candidates` | `{operationId,role,pageId?或interfaceId?}` | HTTP 202，`{operation}`，通过真实宿主刷新候选 |
@@ -32,4 +33,14 @@
 
 2026-11-02 确定性验证：`node --test test/editor/host-routing.test.js` 9项通过，覆盖单次许可、五类入口角色门禁、无任务/额度副作用、并发独占、完整MCP创建返回、clientThreadId拒绝、保存中断冷恢复、未知原创建核对、换绑后原凭据回写、原组件任务及批准预算接续、独立副本来源隔离、管理宿主先领取后队列回执和私有消息指针。相关既有桥、页面请求、对象编辑、规划、视觉稿、整套规划与组件恢复回归106项通过。测试仅临时回环端口与受控外部依赖。
 
-接续关联已有聊天通过associate完成；新建接续聊天的生命周期协议由任务32接入。ensure在已有current时复用当前绑定。
+关联已有聊天通过associate完成；明确新建接续通过continue冻结previousBindingId，保留当前绑定至真实结果落盘。ensure在已有current时复用当前绑定。
+
+## 工作台与内部派发
+
+网页“项目与聊天”按真实名称选择local项目与宿主候选聊天，设置及读取不创建业务聊天。动态桥每次正式提交重新读取binding，并按冻结工程、页面与角色预检。五类桥GET binding的targetThreadId为null，不能作为长期缓存的聊天目标。
+
+内部工程协调入口在进入业务事务前预检聊天，待连接响应为HTTP409并含`conversationWait:{projectId,role,pageId,operation?}`。网页仅对这种明确尚未派发的响应等待并继续原冻结输入；未知业务请求不重投。连续创建及风格制作先保留同一持久批次，真正需要新制作时才等待编辑聊天；全复用及暂停走确定性工程服务。
+
+`conversation.handoff`冻结工程文件路径、修订、角色、持续界面和页面版本，以及规则文件、正式风格、参考、清单、批准、素材版本和任务索引。实际任务context及原回写版本保护保持权威，交接不复制全部聊天历史。
+
+完整宿主项目目录允许非local项目的hostId为null；网页展示与项目选择仍限定具备hostId/path的local项目。项目目录在冻结结果摘要之前校验，错误目录可在同一操作纠正。真实list_threads的`id`须由宿主适配映射为协议的threadId，项目归属使用真实projectId/hostId。

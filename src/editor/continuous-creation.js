@@ -160,7 +160,14 @@ export function createContinuousCreation(service,planning) {
   const targetRequestId=prior?.requestId??existing?.requestId;
   if(plan.requests.some(r=>r.context?.pageId===page.id&&!['completed','failed'].includes(r.status)&&r.requestId!==targetRequestId)||s.analyses.some(a=>a.pageId===page.id&&a.status==='reserved'&&!plan.requests.some(r=>r.requestId===a.requestId)&&a.key!==key))throw new ProjectError('原分析仍待核实；请先核对原分析状态与返回，再明确修改要求或来源，不能重复投递',409);
   const activate=async record=>{(s.selectedAnalyses??={})[page.id]=record.key;await service.save(id);const currentDraft=draftFor(p,page.id),analysis=analysisFor(p,page.id,currentDraft);return {...copy(record),status:analysis.status,reused:true,draft:analysis.isCurrentDraft?copy(currentDraft):null,analysis};};
-  if(prior)return activate(prior);
+  if(prior){
+   // 仅恢复尚未进入桥请求账本的原派发前登记；桥仍按同一requestId核对去重。
+   if(prior.status==='reserved'&&!plan.requests.some(r=>r.requestId===prior.requestId)){
+    const submitted=await submit({requestId:prior.requestId,text:prior.instructions,context:{projectId:id,pageId:prior.pageId,referenceIds:copy(input.referenceIds),visualBasis:copy(prior.visualBasis),observationProtocol:'actual-image-review-v1'}});
+    prior.status=submitted.status;await service.save(id);
+   }
+   return activate(prior);
+  }
   if(matchingDraft){const record={key,...identity,requestId:null,status:'completed',draftInputDigest:matchingDraft.basis.inputDigest};s.analyses.push(record);return activate(record);}
   const record={key,...identity,requestId:existing?.requestId??randomUUID(),status:existing?.status??'reserved'};
   s.analyses.push(record);(s.selectedAnalyses??={})[page.id]=key;await service.save(id);

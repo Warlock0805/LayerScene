@@ -1,5 +1,5 @@
 import { pageDraft } from './page-state.js';
-export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack}){
+export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.onclick=action;n.type='button';return n;};
  const heading=el('div');heading.className='planning-heading';heading.append(el('h1','组件制作与审核'),button('返回画布','generation-back',()=>{root.hidden=true;onBack();}));
@@ -14,7 +14,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  const labels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',queued:'已排队，等待聊天处理',prepared:'规格已冻结，等待执行就绪',permission_consumed:'许可已消费，实际调用与结果待核对',saved_pending_review:'候选已保存，等待实际单件审核',rejected_content:'候选内容未通过，请核对剩余额度与停止条件',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待绑定画布',applied:'合格版本已进入画布',reconcile:'原调用或本地保存待核实',infrastructure_timeout:'工具等待超时，保留原调用与剩余额度',budget_exhausted:'已达批准调用上限，当前缺件保留',needs_targeted_review:'连续内容失败，等待针对性检查',paused:'已暂停新增调用',blocked_undispatched:'已核实未派发，原预留转为阻塞',ended_with_missing:'流程结束，当前仍有缺件'};
  const message=value=>{status.textContent=value;};
  const validTasks=()=>getProject().componentGeneration?.tasks?.filter(task=>task&&task.row&&task.approval&&Array.isArray(task.events))??[];
- async function guarded(action){if(busy)return;busy=true;submit.disabled=true;try{await action();}catch(e){message(e.message+'。制作要求保留，可核对原请求或返回画布。');}finally{busy=false;updateSubmit();}}
+ async function guarded(action){if(busy)return;const ownSession=session;busy=true;submit.disabled=true;try{await action();}catch(e){if(ownSession===session)message(e.message+'。制作要求保留，可核对原请求或返回画布。');}finally{if(ownSession===session){busy=false;updateSubmit();}}}
  function atApprovedLimit(task){return task.status==='budget_exhausted'||(task.events??[]).some(event=>{const result=event.application?.authority?.result;return [result,result?.summary].some(value=>value&&(value.next_action==='stop_at_approved_limit'||value.boundary==='budget_exhausted'||value.budget_exhausted===true));});}
  function supplementalStatus(task){const delivery=task.supplementalDeliveries?.at(-1);return delivery?(task.reuseRevisions?.find(r=>r.id===delivery.revisionId)?.status??(task.binding?'applied':'qualified')):null;}
  function hasQualifiedResult(task){return !!supplementalStatus(task)||['applied','delivered','candidate','conflict','adopted'].includes(task.status);}
@@ -110,14 +110,14 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const delivery=recoveryOf(task)?.request?.coordinationDelivery??task.request?.coordinationDelivery;if(delivery)box.append(el('p',coordinationText(delivery),`generation-coordination-state-${task.id}`));
   box.append(button('恢复原任务协调',`generation-coordinate-${task.id}`,()=>guarded(async()=>{
    const ownSession=session,originalProjectId=projectId;
-   const result=await api(`/api/projects/${originalProjectId}/recover-generation`,{requestId:task.requestId,targetThreadId:binding?.targetThreadId,evidence:evidence.value});
+   const result=await api(`/api/projects/${originalProjectId}/recover-generation`,{requestId:task.requestId,evidence:evidence.value});
    if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;
    recoveries.set(task.id,{...recoveryOf(task),request:result.request});render();message(coordinationText(result.coordination));
   })));
   const production=recoveryOf(task)?.request?.productionDelivery??task.request?.productionDelivery;if(production)box.append(el('p',productionText(production),`generation-production-state-${task.id}`));
   if(recoveryOf(task)?.canContinue===true)box.append(button(`使用原剩余 ${recoveryOf(task).remainingCalls} 次额度继续制作`,`generation-continue-${task.id}`,()=>guarded(async()=>{
    const ownSession=session,originalProjectId=projectId;
-   const result=await api(`/api/projects/${originalProjectId}/continue-generation`,{requestId:task.requestId,targetThreadId:binding?.targetThreadId,evidence:evidence.value});
+   const result=await api(`/api/projects/${originalProjectId}/continue-generation`,{requestId:task.requestId,evidence:evidence.value});
    if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;
    recoveries.set(task.id,{...recoveryOf(task),...result});render();message(productionText(result.coordination));
   })));
@@ -135,9 +135,12 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const item=options[Number(choices.value)];if(!item)throw new Error('请先选择实际用户批准的组件');
   const existing=validTasks().find(t=>t.approval.id===item.approval.id&&t.componentId===item.row.id);if(existing){message('该组件已有任务。'+taskSummary(existing)+'可查看已保存制作记录。');return;}
   const requestId=crypto.randomUUID(),context={projectId,pageId:item.approval.pageId,approvalId:item.approval.id,componentId:item.row.id,maxCalls:Number(budget.value)};
-  const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify({requestId,targetThreadId:binding.targetThreadId,text:instructions.value,context})});
-  const r=await response.json();if(!response.ok)throw new Error(r.error);const p=await api(`/api/projects/${projectId}`);acceptProject(p);render();message('已提交同一绑定聊天，等待实际制作。可核对原请求状态或返回画布。');
+  const ownSession=session,originalProjectId=projectId,body={requestId,targetThreadId:binding?.targetThreadId??null,text:instructions.value,context};
+  if(conversations)await conversations.bridge('/api/component-codex','/requests',body);
+  else{const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(body)});
+  const r=await response.json();if(!response.ok)throw new Error(r.error);}
+  const p=await api(`/api/projects/${originalProjectId}`);if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;acceptProject(p);render();message('已提交同一绑定聊天，等待实际制作。可核对原请求状态或返回画布。');
  });}
  function cache(){if(projectId)drafts.set(projectId,{instructions:instructions.value,budget:budget.value});}
- return {close(){cache();session++;root.hidden=true;},async open(){cache();session++;const ownSession=session;projectId=getProject().id;recoveries.clear();root.hidden=false;const saved=drafts.get(projectId);instructions.value=saved?.instructions??'按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';budget.value=saved?.budget??'1';try{binding=await api('/api/component-codex/binding');}catch(e){message(e.message);}if(ownSession!==session||root.hidden)return;render();await refresh();},refresh};
+ return {close(){cache();session++;busy=false;root.hidden=true;},async open(){cache();session++;busy=false;const ownSession=session;projectId=getProject().id;recoveries.clear();root.hidden=false;const saved=drafts.get(projectId);instructions.value=saved?.instructions??'按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';budget.value=saved?.budget??'1';binding=null;try{binding=await api('/api/component-codex/binding');}catch(e){message(e.message);}if(ownSession!==session||root.hidden)return;render();await refresh();},refresh};
 }

@@ -1,4 +1,4 @@
-export function initReferencePlanning({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack,onText,onRegenerate,onRedesign,onStylePage,onRestyle}) {
+export function initReferencePlanning({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onText,onRegenerate,onRedesign,onStylePage,onRestyle}) {
   const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
   const field=(label,node)=>{const n=el('label',label);n.append(node);return n;};
   const input=(value='',type='text')=>{const n=el('input');n.type=type;n.value=value;return n;};
@@ -193,7 +193,7 @@ export function initReferencePlanning({root,getProject,getPage=()=>getProject().
     const latest=plan.requests.filter(r=>r.context?.pageId===pageId).at(-1);if(latest&&!['completed','failed'].includes(latest.status))active=latest.requestId;
     review();save.disabled=!draft;approve.disabled=!draft;analyze.disabled=!binding||loading;
   }
-  async function read(path,payload,connection=binding){const response=await fetch(`/api/planning-codex${path}`,{method:payload===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':connection.sessionToken},body:payload===undefined?undefined:JSON.stringify(payload)});const v=await response.json();if(!response.ok)throw new Error(v.error);return v;}
+  async function read(path,payload,connection=binding){if(conversations)return conversations.bridge('/api/planning-codex',path,payload);const response=await fetch(`/api/planning-codex${path}`,{method:payload===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':connection.sessionToken},body:payload===undefined?undefined:JSON.stringify(payload)});const v=await response.json();if(!response.ok)throw new Error(v.error);return v;}
   async function submit(){if(mode.value==='uploaded'){if(!instructions.value.trim()){message('请填写分析要求');return;}return adoptSource();}return guarded(async target=>{
     if(active)throw new Error('原分析请求仍待核实，请先核对状态，不能重复派发');
     if(!instructions.value.trim())throw new Error('请填写分析要求');

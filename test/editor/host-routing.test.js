@@ -7,6 +7,9 @@ import { createEditorServer } from '../../src/editor/server.js';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createQueueTransport } from '../../src/bridge/queue-transport.js';
+import { openEditorPage } from '../../test-support/editor-page.js';
+import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
+import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 
 const control='01a18b5e-80fa-7bb1-8a3f-2d5ebe268797', thread='00000000-0000-0000-0000-000000000031';
 async function fixture(t,root,transportFactory){
@@ -46,6 +49,140 @@ async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
  assert.equal(r.status,200);return r.value.binding;
 }
 
+test('HTTP编辑器入口可加载全部模块依赖，聊天工作台在真实网页中可达',async t=>{
+ const f=await fixture(t),seen=new Set();
+ async function load(path){if(seen.has(path))return;seen.add(path);const response=await fetch(f.origin+path);assert.equal(response.status,200,`编辑器模块应可通过HTTP读取：${path}`);assert.match(response.headers.get('content-type'),/javascript/);const script=await response.text();for(const match of script.matchAll(/^import .* from '([^']+)'/gm))await load(new URL(match[1],f.origin+path).pathname);}
+ await load('/app.js');assert.ok(seen.has('/conversation-workbench.js'));
+});
+
+test('真实完整项目目录允许ChatGPT项目无本机host，错误目录可以原操作纠正而只选择local项目',async t=>{
+ const f=await fixture(t),p=(await f.call('/api/projects',{name:'目录',width:512,height:512})).value;
+ await f.call('/api/host/projects',{operationId:'mixed-catalog'});const e=f.envelopes.at(-1),c=await claimed(f,e);
+ assert.equal((await result(f,e,c,{projects:[{projectId:'broken',projectKind:'local',label:'损坏'}]})).status,400);
+ const catalog={projects:[{projectId:'local-project',hostId:'local',projectKind:'local',label:'本机游戏',path:'E:\\LayerScene'},{projectId:'chatgpt-project',hostId:null,projectKind:'chatgpt',label:'资料'}]};
+ assert.equal((await result(f,e,c,catalog)).status,200);
+ assert.equal((await f.call('/api/host/projects')).value.projects.length,2);
+ assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:null,projectId:'chatgpt-project'})).status,409);
+ assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'local-project'})).status,200);
+});
+
+test('编辑器首次明确提交等待聊天真实绑定后自动提交原请求，画布选择缩放与草稿保留',async t=>{
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
+ assert.equal(f.envelopes.length,1);assert.match($('#conversation-summary').textContent,/游戏UI|首次提交后创建/);
+ await page.click('.instance');const node=$('.instance');await page.click('#zoom-in');const scale=$('#stage').style.transform;
+ $('#text-form').elements.content.value='待保存文案';$('#text-form').oninput({target:$('#text-form').elements.content});$('#codex-instruction').value='改成立即购买';
+ const sending=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.equal(f.envelopes.length,2);assert.equal(f.envelopes.at(-1).context.kind,'host-operation');
+ const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal(c.request.role,'editing');
+ assert.equal((await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,true);
+ assert.equal((await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励 · 界面编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}})).status,200);
+ await page.poll();await sending;await page.idle();
+ assert.equal(f.envelopes.length,3);assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).text,'改成立即购买');
+ assert.equal($('.instance'),node);assert.match(node.className,/selected/);assert.equal($('#stage').style.transform,scale);assert.equal($('#text-form').elements.content.value,'待保存文案');
+ assert.match($('#conversation-summary').textContent,/奖励 · 界面编辑/);
+});
+
+test('内部连续分析首提在进入工程事务前返回待连接，绑定后同输入只派发一次规划且无图片额度',async t=>{
+ const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const uploaded=(await f.call(base+'/references',{name:'original.png',role:'structure',png:png.toString('base64')})).value;
+ const reference=uploaded.referencePlanning.references[0],input={pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}};
+ const waiting=await f.call(base+'/continuous-analysis',input);
+ assert.equal(waiting.status,409);assert.equal(waiting.value.conversationWait.role,'planning');
+ assert.equal((await f.call(base)).value.continuousCreation?.analyses.length??0,0);
+ const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'项目规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
+ const submitted=await f.call(base+'/continuous-analysis',input);assert.equal(submitted.status,200);assert.equal(submitted.value.status,'submitting');
+ const count=f.envelopes.length,requestId=submitted.value.requestId;
+ const repeated=await f.call(base+'/continuous-analysis',input);assert.equal(repeated.value.requestId,requestId);assert.equal(f.envelopes.length,count);
+ assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).context.maxCalls??0,0);
+ assert.equal((await f.call(base)).value.componentGeneration?.tasks.length??0,0);
+});
+
+test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求恢复，不生成第二份分析',async t=>{
+ const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
+ await created(f,p,'planning');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const uploaded=(await f.call(base+'/references',{name:'original.png',role:'structure',png:png.toString('base64')})).value;
+ const reference=uploaded.referencePlanning.references[0],input={pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}};
+ let reserved;const arrived=new Promise(resolve=>{reserved=resolve;});
+ const application=createContinuousCreation(f.service,createReferencePlanning(f.service));
+ void application.analyze(p.id,input,request=>{reserved(request);return new Promise(()=>{});});
+ const original=await arrived,cold=await fixture(t,f.root);await cold.service.open(p.id);
+ const resumed=await cold.call(base+'/continuous-analysis',input);assert.equal(resumed.status,200);assert.equal(resumed.value.requestId,original.requestId);
+ assert.equal(cold.envelopes.length,1);assert.equal(cold.envelopes[0].requestId,original.requestId);
+ assert.equal((await cold.call(base)).value.continuousCreation.analyses.length,1);
+});
+
+test('工作台按真实名称选择项目及候选聊天，核对关联并打开后返回原画布，不手填技术标识',async t=>{
+ const f=await fixture(t);await selected(f);const p=await f.service.create({name:'第二工程',width:512,height:512});await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;await page.click('.instance');const node=$('.instance');
+ $('#text-form').elements.content.value='保留草稿';await page.click('#conversation-button');assert.equal($('#workflow-panel').hidden,false);
+ assert.equal($('#conversation-projects').children[1].textContent,'游戏UI');$('#conversation-projects').value='real-project';await page.click('#conversation-select-project');assert.match($('#conversation-summary').textContent,/游戏UI/);
+ const listing=page.click('#conversation-editing-candidates');await page.idle();const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal(c.request.kind,'threads.list');
+ await result(f,e,c,{threads:[{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励编辑候选'}]});await page.poll();await listing;
+ assert.equal($('#conversation-editing-choices').children[0].textContent,'奖励编辑候选');await page.click('#conversation-editing-associate');
+ const ae=f.envelopes.at(-1),ac=await claimed(f,ae);assert.equal(ac.request.kind,'threads.inspect');
+ await result(f,ae,ac,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励编辑候选',role:'editing',workspaceId:p.id,interfaceId:ac.request.interfaceId},evidence:{tool:'list_threads',environment:'local'}});await page.poll();
+ assert.match($('#conversation-summary').textContent,/奖励编辑候选/);await page.click('#conversation-editing-open');const oe=f.envelopes.at(-1),oc=await claimed(f,oe);assert.equal(oc.request.kind,'threads.open');assert.equal(oc.request.threadId,thread);
+ await result(f,oe,oc,{threadId:thread,hostId:'local',evidence:{tool:'navigate_to_codex_page'}});await page.poll();assert.match($('#conversation-status').textContent,/宿主已确认完成打开聊天/);
+ await page.click('#conversation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal($('.instance'),node);assert.equal($('#text-form').elements.content.value,'保留草稿');assert.match(node.className,/selected/);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
+});
+
+test('创建未知时取消等待保留原创建与输入，打开恢复只核对原操作且不重新派发业务',async t=>{
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;await page.click('.instance');const node=$('.instance');$('#codex-instruction').value='尚未提交的修改';
+ const sending=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});await result(f,e,c,{},'unknown');await page.poll();
+ await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/未知|核对/);const count=f.envelopes.length;
+ await page.click('#conversation-editing-recover');assert.equal(f.envelopes.length,count);
+ await page.click('#conversation-cancel-wait');await page.poll();await sending;
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal($('#codex-instruction').value,'尚未提交的修改');
+ assert.equal((await f.call(`/api/projects/${p.id}/conversations?pageId=${p.pages[0].id}`)).value.editing.creations.length,1);
+ await page.click('#conversation-back');assert.equal($('.instance'),node);assert.match(node.className,/selected/);
+});
+
+test('刷新编辑器保留等待绑定的原业务标识，绑定落盘后只自动提交一次',async t=>{
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);const storage=new Map();
+ const first=await openEditorPage({origin:f.origin,projectId:p.id,storage});await first.click('.instance');first.$('#codex-instruction').value='刷新前的原修改';
+ void first.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await first.idle();first.dispose();
+ const saved=JSON.parse(storage.get('layerscene-codex-editor-requests'))[0],e=f.envelopes.at(-1),c=await claimed(f,e);
+ const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});assert.equal(f.envelopes.length,2);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
+ await reopened.poll();await reopened.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');
+ assert.equal(business.length,1);assert.equal(business[0].requestId,saved.requestId);assert.equal(business[0].text,'刷新前的原修改');
+ await reopened.poll();assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
+});
+
+test('明确建立接续在真实结果落盘前保留当前聊天，成功后仅切换新请求并保留历史',async t=>{
+ const f=await fixture(t),p=await selected(f),previous=await created(f,p,'editing'),base=`/api/projects/${p.id}/conversations`,pageId=p.pages[0].id;
+ const input={operationId:'explicit-continuation',role:'editing',pageId,previousBindingId:previous.id};
+ assert.equal((await f.call(base+'/continue',{...input,previousBindingId:'stale'})).status,409);
+ const pending=await f.call(base+'/continue',input);assert.equal(pending.status,200);assert.equal(pending.value.state,'pending');
+ assert.equal((await f.call(base+`?pageId=${pageId}`)).value.editing.current.id,previous.id);
+ assert.equal((await f.call(base+'/ensure',{operationId:'new-business',role:'editing',pageId})).value.binding.id,previous.id);
+ const e=f.envelopes.at(-1),c=await claimed(f,e),count=f.envelopes.length;
+ assert.equal(c.request.previousBindingId,previous.id);assert.equal(c.request.initialization.imageCalls,0);
+ assert.equal((await f.call(base+'/continue',{...input,operationId:'double-click'})).value.operation.operationId,input.operationId);
+ assert.equal((await f.call(base+'/associate',{operationId:'bypass',role:'editing',pageId,threadId:thread,previousBindingId:previous.id})).status,409);
+ assert.equal(f.envelopes.length,count);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await result(f,e,c,{},'unknown');
+ assert.equal((await f.call(base+'/continue',{...input,operationId:'unknown-retry'})).value.state,'unknown');
+ const check=await f.call(base+'/reconcile',{operationId:'check-continuation',creationOperationId:input.operationId,role:'editing',pageId});assert.equal(check.status,200);
+ const re=f.envelopes.at(-1),rc=await claimed(f,re),next='00000000-0000-0000-0000-000000000034';
+ const r=await result(f,re,rc,{thread:{threadId:next,hostId:'local',projectId:'real-project',title:'奖励 · 界面编辑接续',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'list_threads',environment:'local',originalOperationId:input.operationId,registration:{operationId:input.operationId,workspaceId:p.id,role:'editing',interfaceId:c.request.interfaceId},projectContext:{threadId:next,projectId:'real-project',hostId:'local'}}});
+ assert.equal(r.status,200);assert.equal(r.value.binding.previousBindingId,previous.id);
+ const state=(await f.call(base+`?pageId=${pageId}`)).value;
+ assert.equal(state.editing.current.threadId,next);assert.deepEqual(state.editing.history.map(b=>b.id),[previous.id]);
+ const cold=await fixture(t,f.root);await cold.service.open(p.id);
+ assert.equal((await cold.call(base+'/continue',input)).value.binding.threadId,next);assert.equal(cold.envelopes.length,0);
+});
+
 test('宿主项目来自认证结果，网页令牌不能伪造结果，首次创建许可持久且仅领取一次',async t=>{
  const f=await fixture(t),p=await selected(f),path=`/api/projects/${p.id}/conversations/ensure`;
  const both=await Promise.all(['first','second'].map(operationId=>f.call(path,{operationId,role:'editing',pageId:p.pages[0].id})));
@@ -75,6 +212,8 @@ test('对象业务从持续界面解析聊天，换绑及服务重开后原回�
  assert.equal((await f.call('/api/codex/requests',request,{'x-layerscene-session':b.sessionToken})).status,202);
  await new Promise(r=>setImmediate(r));
  const e=f.envelopes.at(-1);assert.equal(e.targetThreadId,thread);
+ assert.equal(e.conversation.handoff.pageId,p.pages[0].id);assert.equal(e.conversation.handoff.editingBindingId,binding.id);
+ assert.equal(e.conversation.handoff.projectFile,join(f.service.directory(p.id),'project.json'));
  const newer='00000000-0000-0000-0000-000000000032';
  await f.call(`/api/projects/${p.id}/conversations/associate`,{operationId:'new-edit-chat',role:'editing',pageId:p.pages[0].id,threadId:newer,previousBindingId:binding.id});
  const ae=f.envelopes.at(-1),ac=await claimed(f,ae);

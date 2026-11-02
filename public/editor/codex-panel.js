@@ -1,4 +1,4 @@
-export function initCodexPanel({ root, getSelection, acceptProject, api, previewCandidate = () => {} }) {
+export function initCodexPanel({ root, getSelection, acceptProject, api, conversations, previewCandidate = () => {} }) {
   const el = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; return node; };
   const heading = el('h2', '通过 Codex 修改');
   const bindingLabel = el('p', '正在读取绑定聊天…'); bindingLabel.className = 'muted';
@@ -82,6 +82,7 @@ export function initCodexPanel({ root, getSelection, acceptProject, api, preview
     for(const task of value.tasks??[]){const line=el('p',`局部制作：${task.error??({queued:'等待处理',permission_consumed:'处理中或结果待核对',saved_pending_review:'待审核',rejected_content:'内容审核未通过',budget_exhausted:'额度已用尽',candidate:'候选已保存',conflict:'目标已变化，候选保留'}[task.status]??task.status)}；本次上限 ${task.maxCalls} 次`);candidates.append(line);}
   }
   async function read(path, body) {
+    if(conversations)return conversations.bridge('/api/codex',path,body);
     const response = await fetch(`/api/codex${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-LayerScene-Session': binding.sessionToken }, body: body === undefined ? undefined : JSON.stringify(body) });
     const value = await response.json(); if (!response.ok) throw Object.assign(new Error(value.error), { status: response.status }); return value;
   }
@@ -121,7 +122,7 @@ export function initCodexPanel({ root, getSelection, acceptProject, api, preview
     saved.push(current); persist(); submitting = true; render();
     try { remember(await read('/requests', submitted)); }
     catch (error) {
-      if (error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
+      if (error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
       else Object.assign(submitted, { status: 'unknown', connectionError: `提交结果待核实：${error.message}。请恢复连接核对原请求。` });
       persist();
     }
@@ -134,13 +135,14 @@ export function initCodexPanel({ root, getSelection, acceptProject, api, preview
     try{
       const approval=await api(`/api/projects/${proposal.projectId}/approve-revision`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'用户在编辑器审阅冻结的目标、修订要求、路线、新增调用上限与停止条件后明确确认'});
       const b=await api('/api/component-codex/binding');record={requestId:crypto.randomUUID(),targetThreadId:b.targetThreadId,text:proposal.requirements,context:{projectId:proposal.projectId,pageId:proposal.pageId,instanceId:proposal.instanceId,componentId:proposal.row.id,approvalId:approval.id,maxCalls:proposal.maxCalls}};
-      const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':b.sessionToken},body:JSON.stringify(record)});const value=await response.json();if(!response.ok)throw new Error(value.error);feedback('局部制作已提交；原绑定保持，可在候选与历史中核对进度。');approve.hidden=true;await loadCandidates();
+      if(conversations)await conversations.bridge('/api/component-codex','/requests',record);
+      else{const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':b.sessionToken},body:JSON.stringify(record)});const value=await response.json();if(!response.ok)throw new Error(value.error);}feedback('局部制作已提交；原绑定保持，可在候选与历史中核对进度。');approve.hidden=true;await loadCandidates();
     }catch(error){feedback(`局部制作提交${record?'结果待核对':'失败'}：${error.message}。请查看已有记录，不重复派发。`);}finally{submitting=false;render();}
   };
   fresh.onclick = () => { actionMessage='';proposal=null;approve.hidden=true;review.textContent='';current = null; input.value = ''; render(); input.focus(); };
   recover.onclick = () => { if (binding) poll(); else connect(); };
   async function connect() {
-    try { binding = await api('/api/codex/binding'); bindingLabel.textContent = `绑定聊天：${binding.targetThreadId}`; render(); poll(); }
+    try { binding = await api('/api/codex/binding'); bindingLabel.textContent = binding.routing==='project-conversations'?'按工程和当前界面路由；首次提交后创建聊天':`绑定聊天：${binding.targetThreadId}`; render(); poll(); }
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();

@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 
+Resolution: completed
+
 ## 权威入口
 
 - [产品规格：聊天归属与阶段路由](spec.md#聊天归属与阶段路由)：项目选择、角色分工、界面身份、按需创建、阶段交接与恢复规则。
@@ -15,7 +17,7 @@ Status: ready-for-agent
 
 宿主工具create_thread的契约可在已有项目的local工作位置创建用户可见聊天，初始消息会异步启动工作；list_projects列出可选项目，move_thread_to_project提供现有聊天项目归属调整。工具暴露不代表网页服务能直接调用，受控适配与真实宿主链路由任务31及33验证。当前已核对工具没有自动建立Codex项目的产品通道，首次设置使用已有项目或用户先建立后刷新。
 
-创建未知、创建成功而绑定未落盘、关联错误项目、重启恢复和旧请求回写已有公共边界确定性覆盖。固定4325已取得B工程规划聊天真实创建及同项目local归属，原分析已派发；实际分析回写、多界面编辑及后续闭环继续按[验收矩阵](evidence/33-chat-routing-product-validation.md)记录。新增目标聊天的必要工具及素材访问须核对就绪，本组验收图片调用上限0，图片质量沿用有效原证据。
+创建未知、创建成功而绑定未落盘、关联错误项目、重启恢复和旧请求回写已有公共边界确定性覆盖。固定4325完成A/B同项目local下5个真实聊天、分析与编辑认证回写、同界面版本复用、B规划往返、候选采用恢复及重开；30–33已关闭，完整边界见[验收矩阵](evidence/33-chat-routing-product-validation.md)。新聊天实际资料读取、看图及认证回写成功，本组图片调用0，图片质量沿用有效原证据；故障、改名兼容及接续额外宿主环境覆盖为非阻断后续。
 
 官方资料：[线程生命周期](https://learn.chatgpt.com/docs/app-server)、[subagent职责](https://learn.chatgpt.com/docs/agent-configuration/subagents)。
 

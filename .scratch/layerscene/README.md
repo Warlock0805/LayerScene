@@ -4,7 +4,7 @@
 
 ## 当前结果
 
-01–26已按各票验收条件关闭，集成分支integration/layerscene。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
+01–26已按各票验收条件关闭，当前开发分支main。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
 
 面板间距与按功能记忆宽度的增量验收见[任务26](issues/26-workflow-panel-preferences.md)及[实际记录](evidence/26-panel-preferences-validation.md)。
 

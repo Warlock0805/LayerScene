@@ -13,6 +13,7 @@ import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
+import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 
 export class ProjectError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -49,6 +50,11 @@ export function checkedId(id) {
   return id;
 }
 export class ProjectService {
+  conversationState(id,input) { return conversationState(this,id,input); }
+  selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
+  beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }
+  finishConversationCreation(id,input) { return finishConversationCreation(this,id,input); }
+  bindConversation(id,input) { return bindConversation(this,id,input); }
   saveSuiteScope(id,input) { return this.candidateOperation(id,()=>saveSuiteScope(this,id,input)); }
   confirmSuiteScope(id,input) { return this.candidateOperation(id,()=>confirmSuiteScope(this,id,input)); }
   suiteState(id) { return suiteState(this,id); }
@@ -161,6 +167,9 @@ export class ProjectService {
     this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
     this.projects.set(id, p);
     this.history.reset(id);
+    const bindingsBefore=JSON.stringify(p.conversationBindings);
+    ensureConversationBindings(p);
+    if(JSON.stringify(p.conversationBindings)!==bindingsBefore)await this.save(id);
     const result=copy(p); result.warnings=[];
     for(const version of p.versions) {
       try { await this.asset(id,version.id); }
@@ -171,6 +180,7 @@ export class ProjectService {
   current(id) {
     const p = this.projects.get(checkedId(id));
     if (!p) throw new ProjectError('请先打开工程', 404);
+    ensureConversationBindings(p);
     return p;
   }
   pageFor(project,pageId,instanceId){
@@ -259,6 +269,7 @@ export class ProjectService {
     if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
     if(before.visualDrafts)p.visualDrafts=copy(before.visualDrafts);
     if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
+    if(before.conversationBindings)p.conversationBindings=before.conversationBindings;
     if(before.stylePages)p.stylePages=before.stylePages;
     if(before.componentGeneration){
       p.componentGeneration=before.componentGeneration;

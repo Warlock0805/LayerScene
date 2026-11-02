@@ -5,7 +5,9 @@
 <main id="home"><section class="welcome"><p class="eyebrow">游戏 UI · 分层创作</p><h1>把界面组织成可继续编辑的工程</h1><p>原始素材与页面布局分别保存，每个组件实例绑定自己的素材版本。</p></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><h2>打开本地工程</h2><div id="projects">正在读取…</div><button id="refresh-list">刷新列表</button><label class="button">导入完整工程备份<input id="project-archive-file" type="file" accept=".json,.layerscene.json,application/json" hidden></label><p class="muted">导入为独立副本；页面、素材历史、正式风格和任务记录随工程恢复。</p></section></div></main>
 <main id="editor" hidden>
   <aside class="layers">
-    <h2>页面</h2><nav id="page-list" aria-label="工程页面"></nav><button id="new-page-button">新建页面</button>
+    <h2>页面</h2><nav id="page-list" aria-label="工程页面"></nav><div class="page-actions"><button id="new-page-button">新建页面</button><button id="delete-page-button">删除当前页面</button></div>
+    <section id="page-delete-confirm" class="page-delete-confirm" hidden aria-label="删除页面确认"><p id="page-delete-summary"></p><button id="page-delete-apply">确认删除页面</button><button id="page-delete-cancel">取消</button></section>
+    <details id="deleted-pages" hidden><summary id="deleted-pages-title">已删除页面</summary><div id="deleted-page-list"></div></details>
     <form id="page-create-form" hidden><label>页面名称<input name="name" maxlength="120" required></label><label>目标宽度<input name="width" type="number" min="1" max="8192" required></label><label>目标高度<input name="height" type="number" min="1" max="8192" required></label><button type="submit">创建并切换</button><button id="page-create-cancel" type="button">返回画布</button></form>
     <h2>图层</h2><button id="add-text" class="primary">添加普通文字</button>
     <p class="muted">标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。</p>

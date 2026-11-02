@@ -102,6 +102,33 @@ export class ProjectService {
     const page={id:randomUUID(),name:input.name.trim(),width:input.width,height:input.height,instances:[]};
     this.history.record(p);p.pages.push(page);operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
   }); }
+  deletePage(id,input) { return this.changePagePresence(id,input,false); }
+  restorePage(id,input) { return this.changePagePresence(id,input,true); }
+  changePagePresence(id,input,restore) { return this.candidateOperation(id,async()=>{
+    const p=this.current(id),kind=restore?'restore-page':'delete-page',operations=p.pageOperations??[];
+    if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');
+    const prior=operations.find(o=>o.operationId===input.operationId);
+    if(prior){if(prior.kind!==kind||!isDeepStrictEqual(prior.input,input))throw new ProjectError('页面操作标识已有其他内容',409);await this.save(id);return copy(p);}
+    if(input.revision!==p.revision)throw new ProjectError('工程已更新，请重新核对页面后操作',409);
+    const index=restore?(p.deletedPages??[]).findIndex(r=>r.page.id===input.pageId):p.pages.findIndex(page=>page.id===input.pageId);
+    if(index<0)throw new ProjectError(restore?'未找到已删除页面':'未找到目标页面',404);
+    if(restore&&p.pages.some(page=>page.id===input.pageId))throw new ProjectError('页面已存在，无法覆盖',409);
+    if(!restore){
+      if(p.pages.length<=1)throw new ProjectError('工程至少保留一个页面，请先新建页面');
+      const pending=new Set(['queued','running','unknown','submitting','dispatched','permission_consumed']);
+      const requests=[...(p.instanceEditing?.requests??[]),...(p.referencePlanning?.requests??[]),...(p.visualDrafts?.requests??[]),...(p.visualDrafts?.attempts??[])];
+      const active=requests.some(r=>(r.context?.pageId??r.inputContext?.pageId??r.pageId)===input.pageId&&pending.has(r.status));
+      const generating=(p.componentGeneration?.tasks??[]).some(r=>r.pageId===input.pageId&&(r.inFlight||pending.has(r.requestStatus??r.status)));
+      if(active||generating)throw new ProjectError('此页面有进行中或待核对的任务，请先完成或核对任务后再删除',409);
+    }
+    this.history.record(p);
+    let page;
+    if(restore){const record=p.deletedPages.splice(index,1)[0];page=record.page;p.pages.splice(Math.min(record.index,p.pages.length),0,page);}
+    else{page=p.pages.splice(index,1)[0];(p.deletedPages??=[]).push({page,index,deletedAt:new Date().toISOString()});}
+    this.bumpTargets(id,page.instances.map(i=>i.id));
+    (p.pageOperations??=[]).push({operationId:input.operationId,kind,input:copy(input),pageId:page.id});
+    p.revision++;await this.save(id);return copy(p);
+  }); }
   async create({ name, width, height }) {
     if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ProjectError('请输入 1 至 120 字的工程名称');
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) throw new ProjectError('页面尺寸须为 1 至 8192 的整数');

@@ -130,7 +130,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
       }
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
-      if(conversations&&req.method==='GET')return send(200,service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
+      if(conversations&&req.method==='GET'){
+        const state=service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined});
+        // 编辑器用同一快照核对画布内容后同步修订；原归属读取契约保持兼容。
+        if(url.searchParams.get('editorContext')==='1')state.project=structuredClone(service.current(conversations[1]));
+        return send(200,state);
+      }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
       const portable=url.pathname.match(/^\/api\/projects\/([^/]+)\/(backup|recovery-status)$/);
       if(portable&&req.method==='POST'&&portable[2]==='backup')return send(200,await service.backupProject(portable[1]));

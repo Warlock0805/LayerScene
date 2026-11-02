@@ -205,6 +205,16 @@ export class ProjectService {
     this.bumpTargets?.(id,changedLayerIds(page,next));
     this.history.record(p); p.pages[p.pages.indexOf(page)]=next; p.revision++; return copy(p);
   }
+  async library(id, { versionId, deleted }) {
+    const p=this.current(id);
+    if(!p.versions.some(v=>v.id===versionId))throw new ProjectError('未找到组件版本',404);
+    if(typeof deleted!=='boolean')throw new ProjectError('组件库操作无效');
+    const trash=p.libraryTrash??[];
+    if(trash.includes(versionId)===deleted)return copy(p);
+    this.history.record(p);
+    p.libraryTrash=deleted?[...trash,versionId]:trash.filter(value=>value!==versionId);
+    p.revision++;return copy(p);
+  }
   async undo(id) { return this.restoreEdit(id,'undo'); }
   async redo(id) { return this.restoreEdit(id,'redo'); }
   restoreEdit(id,direction) {

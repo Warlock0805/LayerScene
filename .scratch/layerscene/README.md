@@ -4,7 +4,7 @@
 
 ## 当前结果
 
-01–27已按各票验收条件关闭，当前开发分支main。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
+01–28已按各票验收条件关闭，当前开发分支main。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
 
 面板间距与按功能记忆宽度的增量验收见[任务26](issues/26-workflow-panel-preferences.md)及[实际记录](evidence/26-panel-preferences-validation.md)。
 
@@ -50,5 +50,6 @@
 | 25 | [可编辑文字效果与预览一致性](issues/25-editable-text-effects.md) | 04、12、21 | 18–20、56–57 |
 | 26 | [创作面板间距与视图偏好](issues/26-workflow-panel-preferences.md) | 23 | 常驻工作台的面板外观与显示偏好 |
 | 27 | [Windows批处理启动与服务选择](issues/27-windows-service-launcher.md) | 03 | 本机服务启动与既有服务选择 |
+| 28 | [图层删除与组件库可恢复删除](issues/28-delete-layers-library.md) | 05、13 | 当前页删除与素材库恢复 |
 
 66 条用户故事映射到上述任务；61–66补充画布工作台、连续创建、候选采用及风格扩展。跨任务流程以各票交付及最终用户行为共同验收。

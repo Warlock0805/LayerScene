@@ -42,6 +42,17 @@ export function editLayers(page, command, ErrorType, newId) {
     return;
   }
   assertEditable(page, members, ErrorType);
+  if (command.action === 'delete') {
+    const removed = new Set(members.map(layer=>layer.id));
+    page.instances = page.instances.filter(layer=>!removed.has(layer.id));
+    if(page.groups)page.groups=page.groups.filter(group=>{
+      const remaining=page.instances.filter(layer=>layer.groupId===group.id);
+      if(remaining.length>=2)return true;
+      for(const layer of remaining)delete layer.groupId;
+      return false;
+    });
+    return;
+  }
   if (command.action === 'group') {
     if (targets.length < 2 || targets.some(t => t.group || t.layer.groupId)) throw new ErrorType('请选择至少两个未编组图层');
     const group = { id: newId(), name: '图层组' };

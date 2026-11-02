@@ -32,6 +32,8 @@ export function createLayerControls({getProject,getPage=()=>getProject().pages[0
     toolbar.append(button);
   }
   const clear=document.createElement('button');clear.textContent='选择页面';clear.onclick=()=>select(null);toolbar.append(clear);
+  const remove=document.createElement('button');remove.id='delete-layer';remove.textContent='删除选中图层';
+  remove.onclick=()=>{const ids=getSelection();return ids.length?mutate({action:'delete',ids}):mutate(null,'请先选择要删除的图层。');};toolbar.append(remove);
   list.before(toolbar);
   const help=document.createElement('p');help.className='muted';help.textContent='上方为前景。Shift 多选后编组；双击画布组员可编辑成员。';toolbar.after(help);
   const historyBar=document.createElement('div');historyBar.className='history-tools';

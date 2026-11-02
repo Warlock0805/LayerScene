@@ -1,6 +1,6 @@
 # 与 Codex 聊天通信
 
-完整编辑器按工程保存Codex项目，项目规划与长期界面编辑分别路由；网页入口见[编辑器使用说明](editor.md#项目与聊天)，归属规则以[权威规格](../.scratch/layerscene/spec.md#聊天归属与阶段路由)为准。真实宿主链路由任务33验收。显式传入静态threadId的消息桥仍支持单聊天接入与独立测试。
+完整编辑器按工程保存Codex项目，项目规划与长期界面编辑分别路由；网页入口见[编辑器使用说明](editor.md#项目与聊天)，归属规则以[权威规格](../.scratch/layerscene/spec.md#聊天归属与阶段路由)为准。真实宿主链路按[任务33验收矩阵](../.scratch/layerscene/evidence/33-chat-routing-product-validation.md)记录，区分已绑定、已派发与实际完成回写。显式传入静态threadId的消息桥仍支持单聊天接入与独立测试。
 
 ## 启动
 

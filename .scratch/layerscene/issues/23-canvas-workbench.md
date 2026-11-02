@@ -76,3 +76,6 @@
 合并后在根工作区运行 `node --test test/editor/component-panel-state.test.js test/editor/canvas-workbench.test.js`，12/12 通过，用时约5.8秒；以 `--test-name-pattern="HTTP认证和可见面板"` 定向运行 `test/editor/component-generation.test.js`，制作 HTTP 面板完整链路1/1通过，用时约5.3秒。两组初次均因沙箱临时保存 `EPERM` 失败，获平台升级权限后重跑相同检查通过，退出码均为0。两份变更 JavaScript 的 `node --check` 与 `git diff --check 2768852..HEAD` 通过。
 
 本轮实际运行13项受影响测试，使用独立临时工程与 `listen(0)` 随机端口，DOM及外部依赖为受控边界。产品服务的持久化状态显示与原生操作复验仍由主代理在固定4325地址完成；任务09、23继续开放。
+
+
+2026-11-02：面板内容边距和各功能宽度持久偏好由增量任务26完成；覆盖关闭重开、切换、刷新及现有工程保护，替代原关闭重开恢复默认侧栏的交互。原工作台验收记录保留，当前行为见26验收记录。

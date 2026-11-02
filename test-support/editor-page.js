@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
 // 浏览器边界替身：执行全部真实编辑器模块，网络仍走临时 HTTP 服务。
-export async function openEditorPage({origin, projectId, previewPng}) {
+export async function openEditorPage({origin, projectId, previewPng, storage=new Map()}) {
   const timers=new Map(), timerDue=new Map(), listeners=new Map(), requests=new Set();let sequence=0,gate=null,fileGate=null,clock=0;
   const matches=(n,s)=>s.startsWith('#')?n.id===s.slice(1):s.startsWith('.')?n.className.split(' ').includes(s.slice(1).split('[')[0])&&(!s.includes('[data-id=')||n.dataset.id===s.match(/data-id="([^"]+)"/)[1]):n.tagName===s.toUpperCase();
   const document={activeElement:null,createElement:tag=>new Node(tag),querySelector:s=>s.startsWith('meta')?{content:token}:document.body.querySelector(s),querySelectorAll:s=>document.body.querySelectorAll(s),addEventListener:(name,fn)=>listeners.set(name,fn)};
@@ -41,7 +41,8 @@ export async function openEditorPage({origin, projectId, previewPng}) {
     const n=new Node(tag);for(const a of attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)){const k=a[1],v=a[2]??true;if(k==='class')n.className=v;else n[k]=v;}
     stack.at(-1).append(n);if(!voids.has(tag))stack.push(n);
   }
-  const storage=new Map(projectId?[['layerscene-last-project',projectId]]:[]),store={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  if(projectId)storage.set('layerscene-last-project',projectId);
+  const store={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const fetchPage=(path,args)=>{
     const ownGate=gate&&(gate.path?path===gate.path&&(args?.method??'GET')===gate.method:/^\/api\/projects\/[^/]+$/.test(path)&&args?.method!=='POST')?gate:null;if(ownGate)gate=null;
     const request=(async()=>{const response=await fetch(new URL(path,origin),args);if(ownGate){ownGate.arrive();await ownGate.wait;}return response;})();

@@ -239,20 +239,32 @@ function acceptProject(p){
   project=p;if(typeof p.editorDirty==='boolean')markDirty(p.editorDirty);render();
 }
 function flushProject(){if(!pending&&!dragging&&!inlineEditor&&deferredProject){const p=deferredProject;deferredProject=null;acceptProject(p);}}
-let panelTrigger=null;const panelControllers=[];
+let panelTrigger=null,activePanelId=null;const panelControllers=[],panelWidths=new Map();
 const panelIds=['version-sync','portable-project','scene-visuals','reference-planning','visual-drafts','component-generation','scene-redesign','page-export','style-versions','suite-plan','style-pages','restyle-pages'];
 function sizePanel(expanded){$('#workflow-panel').classList.toggle('expanded',expanded);$('#workflow-size').setAttribute('aria-expanded',String(expanded));$('#workflow-size').textContent=expanded?'收回侧栏':'展开宽视图';}
-$('#workflow-size').onclick=()=>sizePanel($('#workflow-size').getAttribute('aria-expanded')!=='true');
+function savedPanelWidth(id){
+  if(!panelWidths.has(id)){
+    let expanded=false;try{expanded=localStorage.getItem(`layerscene-panel-expanded-${id}`)==='true';}catch{}
+    panelWidths.set(id,expanded);
+  }
+  return panelWidths.get(id);
+}
+$('#workflow-size').onclick=()=>{
+  if(!activePanelId)return;
+  const expanded=$('#workflow-size').getAttribute('aria-expanded')!=='true';
+  sizePanel(expanded);panelWidths.set(activePanelId,expanded);
+  try{localStorage.setItem(`layerscene-panel-expanded-${activePanelId}`,String(expanded));}catch{}
+};
 function closePanel(restore=true){
   for(const panel of panelControllers)panel.close?.();
   for(const id of panelIds)$('#'+id).hidden=true;
-  $('#workflow-panel').hidden=true;sizePanel(false);
+  $('#workflow-panel').hidden=true;sizePanel(false);activePanelId=null;
   for(const id of ['version-sync-button','backup-button','scene-visuals-button','reference-button','visual-button','generation-button','redesign-button','export-button','style-button','style-page-button','restyle-button'])$('#'+id).setAttribute('aria-expanded','false');
   if(restore&&panelTrigger?.isConnected)panelTrigger.focus();
 }
 function openPanel(id,panel,trigger,options){
   if(!project)return;
-  closePanel(false);panelTrigger=trigger??panelTrigger;$('#workflow-panel').hidden=false;$('#'+id).hidden=false;
+  closePanel(false);activePanelId=id;sizePanel(savedPanelWidth(id));panelTrigger=trigger??panelTrigger;$('#workflow-panel').hidden=false;$('#'+id).hidden=false;
   panelTrigger?.setAttribute('aria-expanded','true');
   const opening=panel.open(options);$('#'+id).querySelector('button')?.focus();return opening;
 }

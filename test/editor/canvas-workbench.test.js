@@ -39,7 +39,7 @@ test('打开和键盘关闭创作面板保留常驻画布、对象、视图、�
   assert.match($('.instance').className,/selected/);
 });
 
-test('用户可临时展开清单宽视图，收回或重开面板仍保留原画布及输入',async t=>{
+test('面板记住宽视图，关闭重开保留原画布及输入',async t=>{
   const {page}=await fixture(t),{$}=page;
   await page.click('.instance');const node=$('.instance');
   $('#text-form').elements.content.value='保留的文案';$('#viewport').scrollTop=90;
@@ -50,9 +50,30 @@ test('用户可临时展开清单宽视图，收回或重开面板仍保留原�
   await page.click('#workflow-size');assert.equal(toggle.getAttribute('aria-expanded'),'false');
   await page.click('#workflow-size');await page.key('Escape');
   assert.equal(page.document.activeElement,$('#reference-button'));
-  await page.click('#reference-button');assert.equal(toggle.getAttribute('aria-expanded'),'false');
+  await page.click('#reference-button');assert.equal(toggle.getAttribute('aria-expanded'),'true');
   assert.equal($('#planning-instruction').value,'检查奖励底板');
   assert.equal($('#text-form').elements.content.value,'保留的文案');assert.equal($('.instance'),node);assert.equal($('#viewport').scrollTop,90);
+});
+
+test('各功能分别保存宽视图和侧栏选择，刷新后恢复且不修改工程',async t=>{
+  const {page,service,project,origin}=await fixture(t),{$}=page,storage=new Map();
+  const before=structuredClone(service.current(project.id));
+  const browser=await openEditorPage({origin,projectId:project.id,storage});
+  const expanded=p=>p.$('#workflow-size').getAttribute('aria-expanded');
+  await browser.click('#redesign-button');assert.equal(expanded(browser),'false');
+  await browser.click('#workflow-size');assert.equal(expanded(browser),'true');
+  await browser.click('#visual-button');assert.equal(expanded(browser),'false');
+  await browser.click('#redesign-button');assert.equal(expanded(browser),'true');
+  let reloaded=await openEditorPage({origin,projectId:project.id,storage});
+  await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'true');
+  await reloaded.click('#visual-button');assert.equal(expanded(reloaded),'false');
+  await reloaded.click('#workflow-size');assert.equal(expanded(reloaded),'true');
+  await reloaded.click('#redesign-button');await reloaded.click('#workflow-size');
+  await reloaded.key('Escape');await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'false');
+  reloaded=await openEditorPage({origin,projectId:project.id,storage});
+  await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'false');
+  await reloaded.click('#visual-button');assert.equal(expanded(reloaded),'true');
+  assert.deepEqual(service.current(project.id),before);
 });
 
 test('切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本',async t=>{

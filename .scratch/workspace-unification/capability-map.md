@@ -15,7 +15,7 @@
 | 风格管理 | `style-button` 打开 `style-versions`，保留正式质量门槛、定稿、版本、整套 UI 规划；`suite-plan`、`style-pages`、`restyle-pages` 继续沿原模块承接；已保存风格的保存与跨工程浏览目前在视觉稿模块可达 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；现有独立 PNG／艺术字导入、真实版本库、来源、原版复用放置、删除、恢复与永久删除已移到该面板；`assets-reference-button` 可进入现有参考图用途与历史管理 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
-| 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、恢复保存与继续原工作仍由原请求定位进入现有面板；原分析结束等待、失败原因、账本、冻结输入和回写身份保留 | 14 |
+| 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、已知原返回恢复保存、原任务协调、原预算续作及分析结束等待在中心操作；原任务和结果按请求只读定位到所属功能，组件制作保留进度与证据摘要；分析与视觉模块的摘要收口由 03、02 接入 | 14、02、03 |
 | 页面列表 | 创建、选择、进度、自然排序、删除、恢复、永久删除与批量删除集中在左侧；新建页面只填写名称和目标尺寸 | 12、15 |
 | 顶部工程操作 | 工程列表、撤销／恢复、保存、备份与恢复、导出、项目与聊天；首页创建与打开工程，现有备份文件导入继续可用 | 16 |
 | 画布编辑 | 图层、普通文字与数值、文字效果、位置尺寸、选择、分组、锁定、可见性、拖动、撤销恢复、导出；不把画布直接编辑当作另一套创作表单 | 06、07、16、17 |
@@ -41,3 +41,14 @@
 - `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
 
 任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。
+
+## 任务状态与恢复接入
+
+- `GET /api/projects/:id/task-recovery` 提供只读任务列表，保留 `stage/requestId/taskId/pageId/interfaceVersionId/targetThreadId`、批准、工作流、实际额度、原因与执行容量；新增 `projectId`、原时间、`actions`、有界 `recovery` 及协调投递状态。读取、刷新和原任务定位不提交业务，也不为恢复创建聊天。
+- `actions` 分别声明 `check`、`restoreReturn`、`closeAnalysis`、`coordinate` 和 `continueOriginal`。后续模块只显示对应进度及“在任务中心核对”指引，沿同一任务身份读取，不复制可执行恢复表单。
+- 明确核对组件原调用使用 `POST /api/projects/:id/check-generation`，传 `{requestId}`。服务复用原权威核对及必要的原索引补存，返回同一任务总览；该动作不向聊天投递。其他阶段的核对读取原请求状态。
+- 已知原返回补存使用 `recover-task-return`，传 `{stage,requestId}`；原协调使用 `recover-generation`，原预算续作使用 `continue-generation`，二者传 `{requestId,targetThreadId,evidence}`，继续使用原身份、工作流、账本与认证。协调信封不授予图片调用，续作仍须服务器即时核对原预算和安全门槛。
+- 未知分析的结束等待由任务中心调用 `onCloseAnalysis(projectId,task,onClosed)`，复用 `app.js` 既有确认框与 `close-analysis`。`closurePending` 表示同一结束记录待补存，不能改用图片返回补存；结束不宣称远端取消，迟到返回沿原规则拒绝自动应用。
+- `initTaskRecovery` 接收 `acceptProject`，操作返回按面板会话和工程身份保护；`onTask(task)` 仅只读定位原功能。`initComponentGeneration.open/refresh` 仅读取工程及运行依赖，不执行恢复核对。
+
+任务 14 的自动验证及待补充浏览器项目见 [任务中心恢复证据](evidence/14-task-center-recovery.md)。

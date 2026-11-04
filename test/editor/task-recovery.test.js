@@ -44,7 +44,9 @@ test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不�
  await f.restart();
  const recovery=await f.call(f.base+'/task-recovery');assert.equal(recovery.status,200);const task=recovery.value.tasks.find(r=>r.requestId===e.requestId);assert.equal(task.state,'save_failed');assert.equal(task.remainingCalls,0);assert.equal(task.nextAction,'restore_return');assert.equal(task.targetThreadId,e.targetThreadId);
  await rmdir(e.context.storage.candidatePngPath);
- const restored=await f.call(f.base+'/recover-task-return',{stage:'visual',requestId:e.requestId});assert.equal(restored.status,200,JSON.stringify(restored.value));assert.equal((await f.call(f.base+'/recover-task-return',{stage:'visual',requestId:e.requestId})).status,200);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');await page.click('#task-recovery-save-'+e.requestId);assert.match(page.$('#task-recovery-status').textContent,/原返回已恢复保存/);assert.equal(page.$('#task-recovery-save-'+e.requestId),null);
+ assert.equal((await f.call(f.base+'/recover-task-return',{stage:'visual',requestId:e.requestId})).status,200);
  const p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.visualDrafts.attempts.length,1);assert.equal(f.envelopes.length,1);assert.equal(p.visualDrafts.input.digest,e.context.inputDigest);assert.equal(JSON.stringify(p).includes(e.callback.token),false);
 });
 
@@ -83,10 +85,12 @@ test('组件分析的未知请求重启后接收原返回，保存失败恢复�
 
 test('编辑器恢复入口可见，打开原任务后返回画布保留工程与排队额度',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual(),{openEditorPage}=await import('../../test-support/editor-page.js');
+ const before=(await f.call(f.base)).value;
  const page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});t.after(()=>page.dispose());const text=n=>[n.textContent,...n.children.map(text)].join(' ');
  assert.equal(page.$('#task-recovery-button').disabled,false);await page.click('#task-recovery-button');assert.equal(page.$('#task-recovery').hidden,false);assert.equal(page.$('#workflow-panel').hidden,false);assert.match(text(page.$('#task-recovery-list')),/排队.*尚未开始/);
  await page.click('#task-recovery-open-'+e.requestId);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');assert.equal(page.$('#workflow-panel').hidden,true);
- await page.click('#task-recovery-button');assert.match(text(page.$('#task-recovery-list')),/剩余 1 次/);await page.click('#task-recovery-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
+ await page.click('#task-recovery-button');await page.click('#task-recovery-refresh');assert.match(text(page.$('#task-recovery-list')),/剩余 1 次/);await page.click('#task-recovery-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
+ const after=(await f.call(f.base)).value;assert.equal(after.revision,before.revision);assert.deepEqual(after.visualDrafts,before.visualDrafts);assert.deepEqual(after.conversations,before.conversations);
 });
 
 test('分析回写完成但清单验证拒绝时恢复卡显示待修订和原原因，重开保留原返回且不重投',async t=>{

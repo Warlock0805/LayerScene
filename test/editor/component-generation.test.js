@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration, createSkillAdapter } from '../../src/editor/component-generation.js';
 import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
+import {openTaskCenterPage} from '../../test-support/task-center-page.js';
 
 test('生成入口拒绝0预算代理验收清单，不创建生产任务或账本',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-components-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -129,11 +130,11 @@ test('当前版本就绪而旧清单缺失或不兼容时，编辑器明确阻�
  const runtime=createWorkflowRuntime({currentVersion:newVersion,releases:[{version:before.workflow.version,fingerprint:before.workflow.fingerprint,root:previous},{version:newVersion,fingerprint:before.workflow.fingerprint,root:current}]}),envelopes=[];
  const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{runtime},codex:{transport:{name:'受控外部聊天边界',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],headers={'X-LayerScene-Token':token,'Content-Type':'application/json'};
- const panel=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))});
+ const panel=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),center=await openTaskCenterPage({origin,token,projectId:f.p.id});t.after(()=>center.dispose());
  for(const mode of ['missing','incompatible']){
   if(mode==='missing')await rename(manifestPath,manifestPath+'.saved');else{await rename(manifestPath+'.saved',manifestPath);await writeFile(manifestPath,JSON.stringify({...JSON.parse(manifest),schema:'controlled-incompatible-schema'}));}
-  await panel.click('generation-recover');assert.match(panel.elements.get('generation-status').textContent,mode==='missing'?/manifest.json 缺失/:/清单不兼容/);
-  assert.match(panel.elements.get('generation-status').textContent,/原记录|核对/);assert.ok(panel.elements.get(`generation-candidate-${before.id}`));
+  await center.click(`task-recovery-check-${f.record.requestId}`);const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(center.root),mode==='missing'?/manifest.json 缺失/:/清单不兼容/);
+  assert.match(text(center.root),/原记录|核对/);assert.ok(panel.elements.get(`generation-candidate-${before.id}`));
   const status=await(await fetch(origin+'/api/component-workflow',{headers})).json();assert.equal(status.ready,true);assert.equal(status.workflow.version,newVersion);
   const candidate=await fetch(origin+`/api/projects/${f.p.id}/generation-candidate/${before.id}`,{headers});assert.equal(candidate.status,200);assert.deepEqual(Buffer.from(await candidate.arrayBuffer()),f.png);
   const coordinated=await fetch(origin+`/api/projects/${f.p.id}/recover-generation`,{method:'POST',headers,body:JSON.stringify({requestId:f.record.requestId,evidence:'受控核对旧任务契约，规则不可用不派发'})});assert.equal(coordinated.status,503);assert.match((await coordinated.json()).error,/恢复对应|恢复该版本/);
@@ -408,7 +409,7 @@ test('HTTP认证和可见面板串联明确提交、真实原skill审核入库�
  const init=await f.op('initialize',{identity,fallback:{background:'black',reason:'受控夹具浅色边缘使用黑底清晰'}});f.identitySha256=init.authority.identity_sha256;
  const dispatch=await f.op('advance',{ready}),work=dispatch.work;await saveCandidate(f,work);await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});
  const done=await callback({status:'completed',response:'受控图片已经按原skill协议完成本地交付与绑定',source:{host:'controlled',interface:'controlled external image queue',responseId:'controlled-09'},result:{taskId:e.context.id}});assert.equal(done.status,200);assert.equal(done.value.application.status,'applied');
- await page.click('generation-recover');assert.equal(page.project.pages[0].instances.length,1);assert.match(page.elements.get('generation-status').textContent,/画布/);
+ await page.refresh();assert.equal(page.project.pages[0].instances.length,1);assert.match(page.elements.get('generation-status').textContent,/画布/);
  await page.click('generation-back');assert.equal(page.back,true);assert.equal(page.root.hidden,true);
  const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.equal(envelopes.length,1);
 });
@@ -693,13 +694,13 @@ test('面板按原余额接续经实际队列脚本取得原skill唯一许可，
  await writeFile(process.argv[2],JSON.stringify({deliveryId:e.requestId,kind:e.context.kind,firstGrant:first.application.dispatchGranted,replayGrant:replay.application.dispatchGranted,attemptId:first.application.work.attempt_id,replayAttemptId:replay.application.work.attempt_id}));
  process.stdout.write('controlled continuation accepted');`);
  const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
- const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),id=f.record.context.id;
- assert.equal(page.project.componentGeneration.tasks[0].recovery.canContinue,true);assert.match(page.elements.get(`generation-continue-${id}`).textContent,/原剩余 1 次/);
- page.elements.get(`generation-recovery-evidence-${id}`).value='核对原批准和原契约prepared，未领取任何调用，明确使用原剩余一次';await page.click(`generation-continue-${id}`);
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openTaskCenterPage({origin,token,projectId:f.p.id}),id=f.record.requestId;t.after(()=>page.dispose());await page.click(`task-recovery-check-${id}`);
+ assert.equal(page.project.componentGeneration.tasks[0].recovery.canContinue,true);assert.match(page.elements.get(`task-recovery-continue-${id}`).textContent,/原剩余 1 次/);
+ page.elements.get(`task-recovery-evidence-${id}`).value='核对原批准和原契约prepared，未领取任何调用，明确使用原剩余一次';await page.click(`task-recovery-continue-${id}`);
  const output=JSON.parse(await readFile(log,'utf8'));assert.equal(output.firstGrant,true);assert.equal(output.replayGrant,false);assert.equal(output.attemptId,output.replayAttemptId);assert.equal(output.kind,'component-generation-continue');
  const summary=await createComponentGeneration(f.service).recover(f.p.id,{requestId:'generate'});assert.equal(summary.canContinue,false);assert.equal(summary.remainingCalls,0);assert.equal(summary.task.inFlight,true);assert.equal(summary.task.attempt.attempt_id,output.attemptId);
  const blocked=await fetch(`${origin}/api/projects/${f.p.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({requestId:'generate',targetThreadId:f.record.targetThreadId,evidence:'重复核对旧调用'})});assert.equal(blocked.status,409);
- assert.deepEqual(JSON.parse(await readFile(log,'utf8')),output);await page.click('generation-back');assert.equal(page.back,true);
+ assert.deepEqual(JSON.parse(await readFile(log,'utf8')),output);await page.click('task-recovery-back');assert.equal(page.page.$('#workflow-panel').hidden,true);
 });
 
 test('原失败及零调用补充交付经恢复信封后的running和completed仍保留原失败与单份成果',async t=>{
@@ -727,11 +728,11 @@ test('原solid交付后的再次中断可经新权威检查点显式续alpha，�
  if(work.phase==='solid'){const raw={image_url:'data:image/png;base64,'+config.png};await writeFile(work.rawResultPath,JSON.stringify(raw));await op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(Buffer.from(config.png,'base64')),forwarded:true});await op('commit-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,review_note:config.review});}
  else if(work.phase==='alpha')await post({status:'unknown',error:'受控alpha许可已领取，真实工具结果待核实，禁止重发'});else throw new Error('unexpected phase');
  await appendFile(process.argv[3],JSON.stringify({checkpoint:e.context.checkpoint,deliveryId:e.requestId,phase:work.phase,attemptId:work.attempt_id,firstGrant:dispatch.dispatchGranted,replayGrant:replay.dispatchGranted,referenceSha256:work.frozen_input.reference_sha256})+'\\n');process.stdout.write('controlled episode accepted');`);
- const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,config,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),id=f.record.context.id;
- const initial=page.project.componentGeneration.tasks[0].recovery;assert.equal(initial.canContinue,true,JSON.stringify({initial,status:page.project.componentGeneration.tasks[0].status,ref:page.project.componentGeneration.tasks[0].events.find(e=>e.input.operation==='reference')?.application.authority,root:page.project.componentGeneration.tasks[0].taskDirectory,native:(await f.op('inspect')).authority.status?.next_action}));page.elements.get(`generation-recovery-evidence-${id}`).value='原direct已实际内容失败，明确原预算接续solid';await page.click(`generation-continue-${id}`);
- await page.click('generation-recover');let state=page.project.componentGeneration.tasks[0].recovery;assert.equal(state.canContinue,true);assert.notEqual(state.checkpoint,initial.checkpoint);const solidCheckpoint=state.checkpoint;
- await f.op('resume',{executor_ended:true,evidence:'受控solid执行者已结束，原交付核对后仅续租原锁'});await page.click('generation-recover');assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);await page.click('generation-recover');assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);
- page.elements.get(`generation-recovery-evidence-${id}`).value='核对solid实际审核已完成，明确在原剩余一次内接续新alpha阶段';await page.click(`generation-continue-${id}`);
+ const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,config,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openTaskCenterPage({origin,token,projectId:f.p.id}),id=f.record.requestId;t.after(()=>page.dispose());await page.click(`task-recovery-check-${id}`);
+ const initial=page.project.componentGeneration.tasks[0].recovery;assert.equal(initial.canContinue,true,JSON.stringify({initial,status:page.project.componentGeneration.tasks[0].status,ref:page.project.componentGeneration.tasks[0].events.find(e=>e.input.operation==='reference')?.application.authority,root:page.project.componentGeneration.tasks[0].taskDirectory,native:(await f.op('inspect')).authority.status?.next_action}));page.elements.get(`task-recovery-evidence-${id}`).value='原direct已实际内容失败，明确原预算接续solid';await page.click(`task-recovery-continue-${id}`);
+ await page.click(`task-recovery-check-${id}`);let state=page.project.componentGeneration.tasks[0].recovery;assert.equal(state.canContinue,true);assert.notEqual(state.checkpoint,initial.checkpoint);const solidCheckpoint=state.checkpoint;
+ await f.op('resume',{executor_ended:true,evidence:'受控solid执行者已结束，原交付核对后仅续租原锁'});await page.click(`task-recovery-check-${id}`);assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);await page.click(`task-recovery-check-${id}`);assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);
+ page.elements.get(`task-recovery-evidence-${id}`).value='核对solid实际审核已完成，明确在原剩余一次内接续新alpha阶段';await page.click(`task-recovery-continue-${id}`);
  const entries=(await readFile(log,'utf8')).trim().split('\n').map(JSON.parse);assert.deepEqual(entries.map(e=>e.phase),['solid','alpha']);assert.ok(entries.every(e=>e.firstGrant&&!e.replayGrant));assert.equal(entries[1].referenceSha256,sha(f.png));assert.notEqual(entries[0].deliveryId,entries[1].deliveryId);
  const summary=await createComponentGeneration(f.service).recover(f.p.id,{requestId:f.record.requestId});assert.equal(summary.remainingCalls,0);assert.equal(summary.canContinue,false);assert.equal(summary.task.inFlight,true);assert.equal(Object.keys(summary.task.request.productionDeliveries).length,2);
  const blocked=await fetch(`${origin}/api/projects/${f.p.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({requestId:f.record.requestId,targetThreadId:f.record.targetThreadId,evidence:'未知alpha仍只核对原调用'})});assert.equal(blocked.status,409);assert.equal((await readFile(log,'utf8')).trim().split('\n').length,2);
@@ -795,7 +796,7 @@ test('单次背景合格后达到预算上限仍完成收尾和画布绑定，�
  await f.service.save(f.p.id);await f.service.open(f.p.id);const recovered=await createComponentGeneration(f.service).recover(f.p.id,{requestId:'generate'});assert.equal(recovered.task.status,'applied');assert.deepEqual(recovered.task.binding,binding);assert.equal(recovered.remainingCalls,0);assert.equal(recovered.canContinue,false);assert.equal(recovered.nextAction,'return_to_canvas');assert.equal(f.service.current(f.p.id).versions.length,1);
 });
 
-test('合格背景首次打开面板即以实际一次用量校正旧余额，异步核对期间与返回后保持零余额',async t=>{
+test('合格背景只读查看用实际已用次数校正余额展示，保留原核对记录',async t=>{
  const f=await generationFixture(t,1,'单图');const initial=await f.gen.recover(f.p.id,{requestId:'generate'});assert.equal(initial.remainingCalls,1);
  const work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);const review=note(f);review.output.mode='单图';await f.op('commit-reviewed',{component_id:'C01',phase:'single',attempt_id:work.attempt_id,review_note:review});await f.op('advance');const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});
  const before=structuredClone(f.gen.state(f.p.id).tasks[0]);assert.equal(before.recovery.remainingCalls,1);assert.equal(before.status,'applied');
@@ -803,5 +804,5 @@ test('合格背景首次打开面板即以实际一次用量校正旧余额，�
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],visible=[];
  const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id)),onStatus:text=>visible.push(text)}),summaries=visible.filter(text=>text.includes('合格版本已在画布使用'));
  assert.ok(summaries.length>=2,'首次展示和异步核对后均有合格成果反馈');for(const text of summaries){assert.match(text,/已用额度 1\/1 次/);assert.match(text,/实际剩余额度 0 次/);assert.doesNotMatch(text,/实际剩余额度 1 次|当前缺件|未交付/);}
- const task=page.project.componentGeneration.tasks[0];assert.equal(task.recovery.remainingCalls,0);assert.deepEqual(task.events,before.events);assert.deepEqual(task.binding,completed.binding);assert.equal(page.project.versions.length,1);assert.equal(page.elements.get('generation-submit').disabled,true);assert.equal(page.elements.get(`generation-continue-${task.id}`),undefined);await page.click('generation-back');assert.equal(page.back,true);
+ const task=page.project.componentGeneration.tasks[0];assert.equal(task.recovery.remainingCalls,1);assert.deepEqual(task.events,before.events);assert.deepEqual(task.binding,completed.binding);assert.equal(page.project.versions.length,1);assert.equal(page.elements.get('generation-submit').disabled,true);assert.equal(page.elements.get(`generation-continue-${task.id}`),undefined);await page.click('generation-back');assert.equal(page.back,true);
 });

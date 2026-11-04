@@ -26,6 +26,91 @@ async function plan(f,kind,mode,resourceIds,operationId='batch-'+kind+'-'+mode){
 async function apply(f,kind,mode,ids,operationId){const value=await plan(f,kind,mode,ids,operationId);const result=await f.call(f.base+'/delete-resource-batch',value.input);assert.equal(result.status,200,JSON.stringify(result.value));return value;}
 async function select(page,id){const input=page.$('#batch-delete-item-'+id);assert.ok(input);input.checked=true;input.onchange();await page.idle();}
 
+test('单项组件与页面使用同一范围核对，取消保留数据，删除与恢复均保存',async t=>{
+ const f=await fixture(t),ids=await versions(f);await pages(f);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});
+ await ui.click('#assets-button');await ui.click('#delete-library-'+ids[0]);
+ assert.equal(ui.$('#batch-delete-dialog').hidden,false);assert.equal(ui.$('#batch-delete-item-'+ids[0]).checked,true);
+ await ui.click('#batch-delete-cancel');assert.equal(f.service.current(f.p.id).libraryTrash,undefined);
+ await ui.click('#delete-library-'+ids[0]);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ assert.deepEqual((await new ProjectService(f.root).open(f.p.id)).libraryTrash,[ids[0]]);assert.equal(ui.$('#save-state').textContent,'已保存');
+ await ui.click('#assets-button');await ui.click('#restore-library-'+ids[0]);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ assert.deepEqual((await new ProjectService(f.root).open(f.p.id)).libraryTrash,[]);
+ await ui.click('#delete-page-button');const current=ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId;
+ assert.equal(ui.$('#batch-delete-item-'+current).checked,true);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ await ui.click('#restore-page-'+current);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ assert.equal((await new ProjectService(f.root).open(f.p.id)).pages.length,3);
+});
+
+test('参考图与组件共用已删除素材列表和范围核对，冻结原图保留，恢复保存失败可重试',async t=>{
+ const f=await fixture(t),ids=await versions(f);
+ const refProject=(await f.call(f.base+'/references',{name:'2-参考.png',role:'structure',png:f.png.toString('base64')})).value,ref=refProject.referencePlanning.references[0];
+ const p=f.service.current(f.p.id);p.referencePlanning.requests.push({requestId:'original-analysis',status:'unknown',context:{references:[structuredClone(ref)]}});
+ const ui=await openEditorPage({origin:f.origin,projectId:p.id});await ui.click('#assets-button');
+ await ui.click('#delete-reference-'+ref.id);assert.equal(ui.$('#batch-delete-item-'+ref.id).checked,true);
+ await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ await ui.click('#assets-button');assert.ok(ui.$('#assets-trash').querySelector('#restore-reference-'+ref.id));
+ assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);assert.equal(f.service.current(p.id).referencePlanning.requests[0].status,'unknown');
+ await ui.click('#purge-reference-'+ref.id);await ui.click('#batch-delete-preview');assert.match(ui.$('#batch-delete-impact').children.map(n=>n.textContent).join(''),/历史记录.*不能再读取/);await ui.click('#batch-delete-cancel');assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);
+ await ui.click('#restore-reference-'+ref.id);await ui.click('#batch-delete-preview');
+ const save=f.service.save.bind(f.service);f.service.save=async()=>{throw new Error('恢复保存失败');};await ui.click('#batch-delete-apply');
+ assert.match(ui.$('#batch-delete-error').textContent,/工程操作失败.*原范围/);assert.ok(f.service.current(p.id).referencePlanning.references[0].deletedAt);
+ f.service.save=save;await ui.click('#batch-delete-apply');assert.equal((await new ProjectService(f.root).open(p.id)).referencePlanning.references[0].deletedAt,undefined);
+ await ui.click('#assets-button');await ui.click('#delete-library-'+ids[0]);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ await ui.click('#assets-button');assert.ok(ui.$('#assets-trash').querySelector('#restore-library-'+ids[0]));
+});
+
+test('统一永久删除核对可继续旧单项清理的原操作，保持原摘要与成员',async t=>{
+ const f=await fixture(t),p=(await f.call(f.base+'/references',{name:'旧单项参考.png',role:'structure',png:f.png.toString('base64')})).value,ref=p.referencePlanning.references[0];
+ await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:true,revision:p.revision,operationId:'legacy-delete'});
+ const preview=(await f.call(f.base+'/preview-resource-purge',{kind:'reference',resourceId:ref.id})).value;
+ const input={kind:'reference',resourceId:ref.id,revision:preview.revision,previewDigest:preview.digest,operationId:'legacy-purge',confirmed:true};
+ const save=f.service.save.bind(f.service);let saves=0;f.service.save=async id=>{if(++saves===2)throw new Error('终态保存失败');return save(id);};
+ assert.equal((await f.call(f.base+'/purge-resource',input)).status,500);f.service.save=save;
+ const ui=await openEditorPage({origin:f.origin,projectId:p.id});await ui.click('#assets-button');await ui.click('#purge-reference-'+ref.id);
+ assert.equal(ui.$('#batch-delete-item-'+ref.id).checked,true);assert.equal(ui.$('#batch-delete-all').disabled,true);
+ assert.match(ui.$('#batch-delete-error').textContent,/同一原范围/);await ui.click('#batch-delete-apply');
+ assert.equal(ui.$('#batch-delete-dialog').hidden,true);assert.equal(f.service.current(p.id).referencePlanning.references.length,0);
+ assert.deepEqual(f.service.current(p.id).resourcePurges[0].input,input);assert.equal(f.service.current(p.id).resourcePurges[0].state,'purged');assert.equal(f.service.current(p.id).resourceBatchOperations,undefined);
+});
+
+test('参考图批量永久删除核对全部引用，排序后范围冻结，中断重开仅继续原成员',async t=>{
+ const f=await fixture(t),ids=[];for(const name of ['10-参考.png','2-参考.png','1-参考.png']){const p=(await f.call(f.base+'/references',{name,role:'structure',png:f.png.toString('base64')})).value;ids.push(p.referencePlanning.references.at(-1).id);}
+ await apply(f,'reference','delete',ids);const p=f.service.current(f.p.id);p.styleLibrary={versions:[{name:'正式风格',referenceId:ids[1]}]};
+ let ui=await openEditorPage({origin:f.origin,projectId:p.id});await ui.click('#assets-button');await ui.click('#batch-purge-references');await select(ui,ids[0]);await select(ui,ids[1]);await ui.click('#batch-delete-preview');
+ assert.equal(ui.$('#batch-delete-apply').disabled,true);assert.match(ui.$('#batch-delete-impact').children.map(n=>n.textContent).join(''),/正式风格/);await ui.click('#batch-delete-cancel');
+ for(const ref of p.referencePlanning.references)assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);
+ delete p.styleLibrary;await ui.click('#batch-purge-references');await select(ui,ids[0]);await select(ui,ids[1]);await ui.click('#batch-delete-preview');
+ const impact=ui.$('#batch-delete-impact').children.map(n=>n.textContent).join('');ui.$('#batch-delete-sort').value='name';await ui.$('#batch-delete-sort').onchange();
+ assert.deepEqual(ui.$('#batch-delete-items').querySelectorAll('input').map(n=>n.value),[ids[2],ids[1],ids[0]]);assert.equal(ui.$('#batch-delete-item-'+ids[2]).checked,false);assert.equal(ui.$('#batch-delete-impact').children.map(n=>n.textContent).join(''),impact);
+ const save=f.service.save.bind(f.service);let saves=0;f.service.save=async id=>{if(++saves===2)throw new Error('终态保存失败');return save(id);};await ui.click('#batch-delete-apply');f.service.save=save;
+ assert.match(ui.$('#batch-delete-error').textContent,/原范围/);const input=structuredClone(f.service.current(p.id).resourceBatchOperations.at(-1).input);await ui.click('#batch-delete-cancel');ui.dispose();
+ const newer=(await f.call(f.base+'/references',{name:'后来参考.png',role:'style',png:f.png.toString('base64')})).value.referencePlanning.references.at(-1);await f.service.open(p.id);
+ ui=await openEditorPage({origin:f.origin,projectId:p.id});await ui.click('#assets-button');await ui.click('#batch-purge-references');assert.equal(ui.$('#batch-delete-all').disabled,true);assert.equal(ui.$('#batch-delete-item-'+ids[2]).checked,false);await ui.click('#batch-delete-apply');
+ const result=(await f.call(f.base)).value;assert.deepEqual(result.resourceBatchOperations.at(-1).input,input);assert.deepEqual(result.referencePlanning.references.map(r=>r.id),[ids[2],newer.id]);
+ for(const ref of result.referencePlanning.references)assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);assert.equal((await new ProjectService(f.root).open(p.id)).referencePlanning.references.length,2);
+});
+
+test('永久清理中断后撤销不能恢复正在清理的组件，同一原范围可继续',async t=>{
+ const f=await fixture(t),ids=await versions(f),p=f.service.current(f.p.id);await f.service.layers(p.id,{action:'delete',pageId:p.pages[0].id,ids:p.pages[0].instances.map(i=>i.id)});await apply(f,'version','delete',ids);
+ const value=await plan(f,'version','purge',ids.slice(0,2)),save=f.service.save.bind(f.service);let saves=0;f.service.save=async id=>{if(++saves===2)throw new Error('终态保存失败');return save(id);};await f.call(f.base+'/delete-resource-batch',value.input);f.service.save=save;
+ await f.service.addText(p.id,{content:'独立文字编辑'});const ui=await openEditorPage({origin:f.origin,projectId:p.id});
+ await ui.$('#history-actions').querySelectorAll('button')[0].onclick();await ui.idle();assert.match(ui.$('#notice').textContent,/已撤销/);assert.equal(f.service.current(p.id).pages[0].instances.length,0);
+ const before=structuredClone(f.service.current(p.id));
+ await ui.$('#history-actions').querySelectorAll('button')[0].onclick();await ui.idle();assert.match(ui.$('#notice').textContent,/清理.*原范围/);assert.deepEqual(f.service.current(p.id),before);
+ await ui.click('#assets-button');await ui.click('#batch-purge-components');await ui.click('#batch-delete-apply');assert.equal(f.service.current(p.id).versions.length,1);
+});
+
+test('页面、组件与参考图的批量恢复经过同一核对并保存全部所选成员',async t=>{
+ const f=await fixture(t),pageIds=await pages(f),versionIds=await versions(f),refs=[];
+ for(const name of ['参考一.png','参考二.png']){const p=(await f.call(f.base+'/references',{name,role:'structure',png:f.png.toString('base64')})).value;refs.push(p.referencePlanning.references.at(-1).id);}
+ await apply(f,'page','delete',pageIds.slice(0,2));await apply(f,'version','delete',versionIds.slice(0,2));await apply(f,'reference','delete',refs);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});
+ for(const entry of ['batch-restore-pages','batch-restore-components','batch-restore-references']){
+  if(entry!=='batch-restore-pages')await ui.click('#assets-button');await ui.click('#'+entry);await ui.click('#batch-delete-all');await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');assert.equal(ui.$('#save-state').textContent,'已保存');
+ }
+ const cold=await new ProjectService(f.root).open(f.p.id);assert.deepEqual(cold.pages.map(p=>p.id),pageIds);assert.deepEqual(cold.libraryTrash,[]);assert.ok(cold.referencePlanning.references.every(r=>!r.deletedAt));
+});
+
 test('页面批量入口可多选、全选、清空、取消，一次确认后切回剩余页面并可整批撤销',async t=>{
  const f=await fixture(t),ids=await pages(f),page=await openEditorPage({origin:f.origin,projectId:f.p.id});
  await page.click('#batch-delete-pages');assert.equal(page.$('#batch-delete-dialog').getAttribute('role'),'dialog');assert.equal(page.$('#batch-delete-preview').disabled,true);

@@ -141,7 +141,7 @@ function select(id,additive=false){
   selectedId=[...selectedIds].at(-1)||null;
   const page=currentPage();
   document.querySelectorAll('.instance').forEach(n=>{const layer=page.instances.find(l=>l.id===n.dataset.id);n.classList.toggle('selected',selectedIds.has(n.dataset.id)||selectedIds.has(layer?.groupId));});
-  layerControls.sync();properties();codexPanel.selectionChanged();conversations?.render();flushProject();
+  layerControls.sync();properties();codexPanel.selectionChanged();conversations?.render();flushProject();workspaceNavigation?.refresh();
 }
 async function layerCommand(command,message){return run(async()=>{
   if(!command)throw new Error(message);

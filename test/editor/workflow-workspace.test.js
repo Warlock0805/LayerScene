@@ -119,6 +119,8 @@ test('创建工程和页面进入同一六功能工作台，各功能可查看�
  const {page,service,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const labels=['界面创作','组件分析','组件制作','风格管理','素材管理','任务中心'];
  assert.deepEqual(Array.from($('#workflow-navigation').querySelectorAll('button'),n=>n.getAttribute('aria-label')),labels);
+ assert.equal($('.layers').children[0],$('#workflow-navigation'));
+ for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-import-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
  assert.equal($('#home-start-text'),null);assert.equal($('#new-start-analysis'),null);
  await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
  await form.onsubmit({preventDefault(){},target:form});await page.idle();
@@ -155,6 +157,23 @@ test('从工程列表切换再返回保留每页选择、画布视图和创作�
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
  assert.equal(reopened.$('.text-fill').textContent,'文字');assert.equal(envelopes.length,0);
  assert.equal((await service.open(project.id)).pages[0].instances.length,1);
+});
+
+test('图层选择与清空即时更新工作台目标，保留当前工程页面原图且不派发请求',async t=>{
+ const {page,project,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'选择上下文原图.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ await page.click('#add-text');await page.click('#add-text');await page.click('#stage');await page.click('#visual-button');
+ const context=()=>$('#workspace-context').textContent;
+ assert.match(context(),/已选 0 个对象/);
+ const [first,second]=$('#layer-list').querySelectorAll('.layer-row');
+ await page.click(`.layer-row[data-id="${first.dataset.id}"]`);
+ assert.equal(first.getAttribute('aria-pressed'),'true');assert.match(context(),/已选 1 个对象/);
+ await page.click(`.layer-row[data-id="${second.dataset.id}"]`,{shiftKey:true});
+ assert.equal(second.getAttribute('aria-pressed'),'true');assert.match(context(),/已选 2 个对象/);
+ await page.click('#stage');assert.match(context(),/已选 0 个对象/);
+ assert.match(context(),/创作工作区.*页面 1.*选择上下文原图/);
+ assert.equal($('#project-title').textContent,project.name);assert.equal($('#visual-drafts').hidden,false);assert.equal(envelopes.length,0);
 });
 
 test('工作台导航模块由真实服务提供，主导航键盘移动焦点保持当前业务状态',async t=>{

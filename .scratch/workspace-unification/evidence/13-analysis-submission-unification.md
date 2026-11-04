@@ -53,3 +53,11 @@ node --test test/editor/batch-component-production.test.js test/editor/continuou
 两个冷重开场景均销毁旧 `EditorPage`、重启临时服务、创建全新模块；其中已保存规则场景使用新的浏览器存储实例验证服务持久结果。实际唯一批次提交按保留的勾选范围、selected 来源和逐图 original 覆盖执行；查看和重开不派发，重复开始保持原请求，原文件摘要保持。
 
 日志：[摘要红证据](13-effective-settings-red.log)、[来源冷重开红证据](13-analysis-cold-reopen-red.log)、[未提交范围红证据](13-analysis-unsubmitted-range-red.log)、[六场景绿证据](13-effective-cold-reopen-green.log)。本轮未重跑前述 66 项，产品服务和真实浏览器仍由主代理维护与复验。
+
+## root 实际浏览器复验
+
+稳定集成 `863592c`、4325真实产品，独立“批量创作 · 恢复副本”两图批次：重新载入模块后统一来源正确为明确选用视觉结果，要求仍为已保存内容；取消b、保存统一规则后刷新，a勾选而b排除。b完整分析表单单独保存导入原图和对应要求，总览显示a沿用统一selected、b本图original覆盖，未改动a规则。保存与键盘返回回到原批次，实际分析按钮始终未点击。
+
+从无原图的页面1进入同批次，再定位b的完整来源设置，顶部没有滞留缺图警告；表单显示绑定来源和可选要求，未要求重复上传。既有1024制作前置及焦点证据继续适用。本轮没有分析、制作或外部调用。
+
+截图：[冷重开范围与生效设置](screenshots/13-cold-reopen-effective-settings-normal.png)、[完整逐图分析设置](screenshots/13-shared-analysis-settings-normal.png)。

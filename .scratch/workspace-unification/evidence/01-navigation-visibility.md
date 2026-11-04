@@ -55,3 +55,9 @@ node --test --test-name-pattern="分析缺图引导归属当前页面" test/edit
 node --test test/editor/workflow-workspace.test.js test/editor/batch-component-production.test.js
 tests 39 / pass 39 / fail 0
 ```
+
+## root 产品浏览器复验
+
+稳定 `e1af3c6` 的固定4325产品，普通1280×720和较小1024×768窗口：六个主功能均固定可见，“页面与图层”独立滚动，滚到末端不带走导航。原有工程只观察导航与选择，未改数据；当时9个活动页面。选择实际图层与跨页版本定位后，顶部选中数量立即与当前页面相符。稳定 `863592c` 在独立批量副本复验空页→批次→b来源设置，缺图提示未滞留。
+
+截图：[普通窗口](screenshots/01-fixed-navigation-multiple-pages-normal.png)、[小窗口分析](screenshots/01-fixed-navigation-analysis-1024.png)。

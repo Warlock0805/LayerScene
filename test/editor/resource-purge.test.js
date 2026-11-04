@@ -14,15 +14,15 @@ async function fixture(t){
  const call=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,value:await r.json()};};
  const p=(await call('/api/projects',{name:'清理验收',width:512,height:512})).value;return {root,service,origin,call,p,base:'/api/projects/'+p.id,png:await readFile(new URL('../fixtures/panel.png',import.meta.url))};
 }
-test('已删除参考图在两个入口均提供红色永久删除，并从磁盘和恢复列表移除',async t=>{
+test('已删除参考图在素材管理提供永久删除，并从磁盘和恢复列表移除',async t=>{
  const f=await fixture(t),p=(await f.call(f.base+'/references',{name:'source.png',role:'structure',png:f.png.toString('base64')})).value,ref=p.referencePlanning.references[0];
  await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:true,revision:p.revision,operationId:'archive-ref'});
- const page=await openEditorPage({origin:f.origin,projectId:p.id});await page.click('#reference-button');
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});await page.click('#assets-button');
  assert.ok(page.$('#purge-reference-'+ref.id),'已删除参考图需要永久删除入口');
  assert.equal(page.$('#purge-reference-'+ref.id).className,'danger');
  await page.click('#purge-reference-'+ref.id);assert.equal(page.$('#resource-purge-dialog').getAttribute('role'),'dialog');await page.click('#resource-purge-cancel');assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);
- await page.click('#reference-back');await page.click('#restyle-button');assert.ok(page.$('#restyle-purge-'+ref.id));await page.click('#restyle-purge-'+ref.id);await page.click('#resource-purge-apply');
- assert.equal(f.service.current(p.id).referencePlanning.references.length,0);await assert.rejects(readFile(join(f.root,p.id,ref.file)),{code:'ENOENT'});assert.equal(page.$('#restyle-restore-'+ref.id),null);
+ await page.click('#purge-reference-'+ref.id);await page.click('#resource-purge-apply');
+ assert.equal(f.service.current(p.id).referencePlanning.references.length,0);await assert.rejects(readFile(join(f.root,p.id,ref.file)),{code:'ENOENT'});assert.equal(page.$('#assets-references').querySelector('#restore-reference-'+ref.id),null);
  const cold=new ProjectService(f.root);assert.equal((await cold.open(p.id)).referencePlanning.references.length,0);
  assert.equal((await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:false,revision:f.service.current(p.id).revision,operationId:'restore-purged'})).status,404);
 });

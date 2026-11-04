@@ -47,6 +47,11 @@ test('统一风格创建保存受阻保留草稿，恢复后重试只建立同�
  await page.click('#visual-save-input');assert.equal(f.service.current(f.id).pages.length,2);assert.equal(f.service.current(f.id).stylePages.creations.length,1);assert.equal(f.envelopes.length,0);
 });
 
+test('统一创作保留当前页明确选择的正式版本，切换功能不会改成项目默认版本',async t=>{
+ const f=await fixture(t);await f.service.finalizeStyle(f.id,{...f.input,operationId:'second-formal',name:'第二正式方向'});
+ const page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());const {$}=page;await page.click('#visual-button');$('#visual-creation-mode').value='style-new-page';await $('#visual-creation-mode').onchange();$('#visual-formal-style').value=f.formal.id;$('#visual-formal-style').onchange();await page.click('#reference-button');await page.click('#visual-button');assert.equal($('#visual-formal-style').value,f.formal.id);
+});
+
 test('正式风格独立页的视觉探索复用完整创作与预算控件，选用前不会自动规划',async t=>{
  const f=await fixture(t),{page}=f,{$}=page;await page.click('#visual-button');$('#visual-creation-mode').value='style-new-page';await $('#visual-creation-mode').onchange();$('#visual-page-name').value='视觉探索页';$('#visual-functions').value='完整背景与领取';$('#visual-requirements').value='青绿木纹';$('#visual-formal-style').value=f.formal.id;await page.click('#visual-save-input');
  await page.click('#visual-button');assert.equal($('#visual-creation-mode').value,'visual-draft');assert.equal($('#visual-functions').value,'完整背景与领取');

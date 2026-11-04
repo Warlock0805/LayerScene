@@ -64,10 +64,10 @@ test('实际界面脚本提供图层删除和组件库恢复，输入框删除�
  await page.click(`.instance[data-id="${image.id}"]`);await page.click('#delete-layer');
  assert.equal(service.current(p.id).pages[0].instances.length,1);
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();
- await page.click(`#delete-library-${versionId}`);assert.deepEqual(service.current(p.id).libraryTrash,[versionId]);
+ await page.click('#assets-button');await page.click(`#delete-library-${versionId}`);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[versionId]);
  assert.ok($('#library-trash'));assert.ok($(`#restore-library-${versionId}`));
- await page.click(`#restore-library-${versionId}`);assert.deepEqual(service.current(p.id).libraryTrash,[]);
- await page.click(`.instance[data-id="${p.pages[0].instances[1].id}"]`);$('#text-form').elements.content.focus();
+ await page.click(`#restore-library-${versionId}`);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[]);
+ await page.click('#assets-back');await page.click(`.instance[data-id="${p.pages[0].instances[1].id}"]`);$('#text-form').elements.content.focus();
  await page.key('Delete');assert.equal(service.current(p.id).pages[0].instances.length,2);
   $(`#delete-library-${versionId}`).focus();await page.key('Backspace');assert.equal(service.current(p.id).pages[0].instances.length,2);
  await page.click(`.instance[data-id="${image.id}"]`);await page.key('Delete');

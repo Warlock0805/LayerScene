@@ -71,3 +71,13 @@
 - `initTaskRecovery` 接收 `acceptProject`，操作返回按面板会话和工程身份保护；`onTask(task)` 仅只读定位原功能。`initComponentGeneration.open/refresh` 仅读取工程及运行依赖，不执行恢复核对。
 
 任务 14 的自动验证及待补充浏览器项目见 [任务中心恢复证据](evidence/14-task-center-recovery.md)。
+
+## 删除与恢复接入（15）
+
+- 页面列表和素材管理使用唯一 `createBatchResourceDeletion` 核对器。`open(kind,mode,resourceIds?,refresh?)` 支持 `page/version/reference` 与 `delete/restore/purge`；传入单项 ID 只预选同一列表，不另建立即修改路径。
+- 素材管理保留 `onPurge(kind,id,refresh?)` 与 `onBatchDelete(kind,mode,resourceIds?)`，删除和恢复经明确核对后保存。已删除参考图、组件版本集中在 `assets-trash`，各类可单项或批量恢复／永久删除。
+- `/preview-resource-batch` 与 `/delete-resource-batch` 承接全部数量范围；成员、revision、previewDigest、operationId 在核对后冻结，排序只改变展示。旧 `resourcePurges` 的 removing 操作继续读取 `/preview-resource-purge` 并提交原 `/purge-resource` input，保持原持久身份。
+- 页面删除继续保护至少一页及进行中／待核对任务。参考图可恢复删除保留冻结来源与原文件；永久删除沿既有引用阻塞及历史影响提示核对，不变更原请求。页面／组件撤销沿原历史，参考图使用原恢复契约。清理期间只阻止改变同一页面、组件版本或其实例引用的历史操作。
+- 页面导航按钮绑定 `data-page-id`，进度刷新按 ID 更新，不按排序后的位置覆盖标签。
+
+任务 15 的自动验证及待补充浏览器项目见[删除恢复证据](evidence/15-deletion-restoration.md)。

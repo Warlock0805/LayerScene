@@ -1,0 +1,28 @@
+✖ 首次保存重新设计草稿在尚无设计页面与清单时成功反馈，源页清单不能充当新设计清单 (394.7725ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 543.4158
+
+✖ failing tests:
+
+test at test\editor\scene-redesign.test.js:344:1
+✖ 首次保存重新设计草稿在尚无设计页面与清单时成功反馈，源页清单不能充当新设计清单 (394.7725ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /Cannot read|读取.*失败|输入保留/. Input:
+
+  "Cannot read properties of null (reading 'rows')。输入保留，可继续修订或返回画布。"
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-10/test/editor/scene-redesign.test.js:352:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: "Cannot read properties of null (reading 'rows')。输入保留，可继续修订或返回画布。",
+    expected: /Cannot read|读取.*失败|输入保留/,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }

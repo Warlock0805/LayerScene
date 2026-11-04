@@ -95,5 +95,5 @@ function renderLibraryContent(){
 }
  function render(){renderReferences();renderLibrary();}
  $('#assets-back').onclick=()=>onBack();
- return {open(){epoch++;usageKey=null;render();},close(){epoch++;},render,referenceList:list,versionList:$('#component-library')};
+ return {open(){epoch++;usageKey=null;render();},close(){epoch++;deletion=null;confirmation.hidden=true;},render,referenceList:list,versionList:$('#component-library')};
 }

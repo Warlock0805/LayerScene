@@ -13,7 +13,7 @@
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；现有连续分析面板中的制作步骤仍可达 | 06、13 |
 | 组件制作 | 画布选择对象后 `codex-panel` 承接对象修改、细节范围、组件重新制作、候选比较采用与版本恢复；`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
 | 风格管理 | `style-button` 打开 `style-versions`，保留正式质量门槛、定稿、版本、整套 UI 规划；`suite-plan`、`style-pages`、`restyle-pages` 继续沿原模块承接；已保存风格的保存与跨工程浏览目前在视觉稿模块可达 | 05、11 |
-| 素材管理 | `assets-button` 打开 `assets-management`；现有独立 PNG／艺术字导入、真实版本库、来源、原版复用放置、删除、恢复与永久删除已移到该面板；`assets-reference-button` 可进入现有参考图用途与历史管理 | 04、15 |
+| 素材管理 | `assets-button` 打开 `assets-management`；参考 PNG 导入、原图查看、来源、按页面保存的用途／范围／主要关系、独立 PNG／艺术字导入、具体版本库、原合格版本复用、导入素材放置、删除、恢复与永久删除均在该面板承接 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
 | 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、已知原返回恢复保存、原任务协调、原预算续作及分析结束等待在中心操作；原任务和结果按请求只读定位到所属功能，组件制作保留进度与证据摘要；分析与视觉模块的摘要收口由 03、02 接入 | 14、02、03 |
 | 页面列表 | 创建、选择、进度、自然排序、删除、恢复、永久删除与批量删除集中在左侧；新建页面只填写名称和目标尺寸 | 12、15 |
@@ -27,6 +27,7 @@
 - `public/editor/app.js` 的 `openPanel(id,panel,trigger,options)` 是现有面板打开粘合点，面板实现保留 `open(options)` 和 `close()`。打开过程只定位上下文，业务模块必须在明确提交动作中发起任务。
 - `index.html` 的 `function-tools` 为当前功能工具区，其子容器为 `creation-tools`、`analysis-tools`、`production-tools`、`style-tools`、`assets-tools`、`tasks-tools`。只显示当前组；内部工具可逐票迁入各自模块，移除对应旧工具时同步删除原事件绑定与功能映射。
 - 当前稳定面板：`visual-drafts`、`reference-planning`、`component-generation`、`style-versions`、`assets-management`、`task-recovery`。其他原面板 ID 见 `workspaceFunctions`。工程级面板与页面批量导入不属于六类功能主导航。
+- 素材管理由 `initAssetsManagement` 提供 `open/close/render/referenceList/versionList`；参考材料仍读 `referencePlanning.references`，同页用途读 `referencePlanning.pageReferenceUsages[pageId]`，通过 `reference-usage` 明确保存。`place-version` 校验原合格版本，`place-imported-version` 以待审核导入身份建立独立实例；删除恢复接入两份材料列表及既有 `onPurge`／`onBatchDelete` 回调。
 - 新增浏览器模块必须同步维护 `src/editor/server.js` 的 `staticFiles` 与 `test-support/editor-page.js` 的真实模块装载顺序，测试新增接口通过实际 HTTP 验证交付。
 - `app.js` 中的 `rememberPageView`、`restorePageSelection`、`restorePageView` 按工程 ID 与页面 ID 保存画布视图、选择和比较版本；表单草稿沿原模块的工程／页面存储键保存。面板焦点与滚动沿现有 `panelViews` 保存。不要将这些上下文改为所有工程共享的单值。
 - 共享文件的后续改动以最小粘合点为界：各票优先修改所属业务模块；必须修改 `app.js`、`index.html`、`style.css`、`server.js` 或测试装载列表时保留其他票已经合入的模块、容器与映射。

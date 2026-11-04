@@ -58,6 +58,15 @@ export async function placeImportedVersion(service,id,input){
  if(service.current(id)!==project)throw service.editError('工程已变化，请重新核对放置目标',409);
  const page=service.pageFor(project,input.pageId),scale=Math.min(1,page.width/version.width,page.height/version.height);
  const instance={id:randomUUID(),type:'image',name:component.name,componentId:component.id,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'imported-version',source:{versionId:version.id,sha256}}};
- service.history.record(project);page.instances.push(instance);project.importedPlacementOperations=[...operations,{operationId:input.operationId,input:copy(input),instanceId:instance.id}];project.revision++;
- await service.save(id);return copy(project);
+ const before=copy(project),revision=project.revision;page.instances.push(instance);project.importedPlacementOperations=[...operations,{operationId:input.operationId,input:copy(input),instanceId:instance.id}];project.revision++;
+ try{await service.save(id);}catch(error){
+  if(service.current(id)===project){
+   const index=page.instances.findIndex(i=>i.id===instance.id);if(index>=0)page.instances.splice(index,1);
+   project.importedPlacementOperations=project.importedPlacementOperations.filter(o=>o.operationId!==input.operationId);
+   if(!before.importedPlacementOperations&&!project.importedPlacementOperations.length)delete project.importedPlacementOperations;
+   if(project.revision===revision+1)project.revision=revision;
+  }
+  throw error;
+ }
+ service.history.record(before);return copy(project);
 }

@@ -16,6 +16,10 @@
 2. 独立素材：新增测试先因“导入素材有独立放置入口”断言失败；保留独立审核身份的放置路径后通过，核对艺术字、具体版本、独立布局、原字节、重开与损坏阻止。
 3. 分析消费：新增测试先因冻结上下文缺少 referenceBindings 失败；用途进入连续分析身份与实际冻结上下文后通过，主图和局部参考分别保留，重开面板不派发。
 4. 材料格式、损坏/缺失依赖和切页读取验证具体反馈与原用途保持；PNG 仍沿用 25 MB、8192 边长、3200 万像素及原解码规则。
+5. 素材管理 → 创作默认选用的实际界面断言在未接入 02 前因缺少选用字段失败；合入稳定集成 `b40685d` 后通过，实际保存相同用途和主要关系，参考原文件数量保持。
+6. 用途保存写入受阻保留原记录、当前草稿与修订；恢复目录后明确重试保存。
+7. 返回画布的删除核对场景先因旧核对仍显示失败，关闭面板取消该次核对后通过，原材料保留。
+8. 导入素材放置保存失败先复现内存实例数由 1 变为 2；新路径在失败时移除本次实例与操作记录并恢复适用修订，成功持久化后才登记该步编辑历史。真实 UI/HTTP 证明失败后内存/画布/重开均仍为 1；恢复目录后同一 operationId 重试只新增一个实例，原素材、文字归属、批准与任务保持。原 `place-version` 实现保持。
 
 Windows 沙箱初次测试遇临时工程写入 EPERM；授权提权执行普通 Node 测试后得到上述真实红绿结果，未初始化独立 Codex 或沙箱账户。
 
@@ -29,8 +33,12 @@ Windows 沙箱初次测试遇临时工程写入 EPERM；授权提权执行普通
 
 - `initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onPurge,onBatchDelete,canEdit,notice})` 返回 `open/close/render/referenceList/versionList`；app 通过统一 `openPanel` 打开并登记 panelControllers。新增模块同步 HTTP 静态路由与 editor-page 真模块装载。
 - 15 在 `assets-references` 的材料卡片与 `component-library` 的具体版本卡片接入统一删除；现有 `reference-presence`、`library`、永久删除和批量删除入口保留。`onPurge(kind,id,refresh)` 和 `onBatchDelete(kind,mode)` 为现有协调点。
-- 02 持有 visual-drafts 的参考上传迁出及共享用途默认载入；03 持有 reference-planning 的参考管理迁出，双方保留已有材料消费。集成验收需连同这两票核对唯一入口。
+- 02 的参考上传迁出及共享用途默认载入已在稳定集成 `b40685d` 中验收；03 持有 reference-planning 的参考管理迁出，保留已有材料消费。分析消费测试使用唯一按钮 `continuous-adopt`，03 集成后继续核对整条分析界面链路。
 - 11 接续 `restyle-pages.js` 的结构参考选用和原转换审阅流程；材料管理已在本票集中。
+
+## 稳定集成复验
+
+基于 root 指定的稳定集成 `b40685d46f8bbda2ba377c9fefac0a4a0bd4c10c` 补充实际创作消费、用途写入失败恢复、返回画布核对取消，以及导入放置写入失败保护。七文件组合中本票 7 项和其余 49 项行为断言均通过；其中连续制作两项在 Windows 临时目录清理阶段出现 ENOTEMPTY，未改动该模块，单独与本票组合重跑 16/16 通过，见 [最终恢复验证日志](04-final-recovery-tests.log)。先前基于同一稳定集成的 57/57 组合已通过。
 
 ## 待主代理产品验收
 

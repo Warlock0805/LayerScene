@@ -28,7 +28,7 @@
 
 99 项通过，0 失败。日志：[相关回归](13-related-regression.txt)。覆盖两种分析来源、完整逐图清单、单项与批次制作设置、混合复用与新增、逐图失败/未知、原批准幂等、迟到返回、冷重开、原文件保护及独立 PNG / 文字布局导出。
 
-## 待集成验收
+## 集成验证
 
 已合入集成提交 `c42d36f`（本票合并提交 `fa13db5`）。按上述命令追加 `test/editor/batch-resource-deletion.test.js` 后，132 项通过，0 失败；日志：[集成回归](13-integrated-regression.txt)。
 
@@ -36,7 +36,7 @@
 
 日志：[最新集成](13-latest-integration.txt)、[候选保护导航复验](13-latest-navigation-fix.txt)。
 
-主代理在 `http://127.0.0.1:4325/` 核对实际布局、较小窗口、键盘、焦点与滚动；任务 13 尚不填写 `Resolution: completed`。
+主代理的实际浏览器观察见下文，与受控外部返回测试分别记录。
 
 ## 制作前置与范围焦点验证
 
@@ -49,4 +49,10 @@
 
 命令：`node --test --test-name-pattern='制作批次按真实清单|批次范围异步打开完成' test/editor/batch-component-production.test.js`。
 
-日志：[前置红证据](13-prerequisites-red.log)、[焦点红证据](13-scope-focus-red.log)、[两场景绿证据](13-prerequisites-focus-green.log)。语法检查与差异空白检查通过。本轮只验证上述两个高层场景；真实产品浏览器复验由主代理完成。
+日志：[前置红证据](13-prerequisites-red.log)、[焦点红证据](13-scope-focus-red.log)、[两场景绿证据](13-prerequisites-focus-green.log)。语法检查与差异空白检查通过。本轮验证上述两个高层场景；集成 08 后的 44 项检查见[集成证据](sync-batch-integration.md)。
+
+## 实际浏览器观察
+
+2026-11-04，固定产品地址 `http://127.0.0.1:4325/`，独立验收副本中的两图批次。真实浏览器确认：组件分析、组件制作分别由主导航选择同一批次，原图来源可直接分析，名称自然排序及两项勾选保持。制作页显示批次名称、两张数量和“组件分析→处理范围→同一批次”的前置指引；缺清单时总览、统一预算和停止条件均禁用，异步打开聚焦返回按钮，Escape 返回组件制作导航。
+
+在 1024 × 768 窗口中，目标、处理范围、主要提示与返回均可滚动访问：[批量制作前置截图](screenshots/13-batch-production-prerequisites-1024.png)。本次产品浏览器未点击分析或制作提交；非空逐图清单、混合就绪、预算冻结、并行隔离和恢复由上文真实模块→HTTP 受控场景证明，不代表真实模型质量或图片工具重叠。

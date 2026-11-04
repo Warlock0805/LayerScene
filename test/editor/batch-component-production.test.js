@@ -210,6 +210,10 @@ test('批量制作逐图使用完整单项成员预算界面，保存设置不�
  await page.click('#batch-component-production-b');assert.equal(page.$('#component-generation').hidden,false);
  assert.ok(page.$('#production-member-C01'));assert.ok(page.$('#continuous-member-budget-C01'));assert.match(page.$('#continuous-create').textContent,/保存本图制作设置/);
  page.$('#continuous-member-budget-C01').value='2';await page.$('#continuous-member-budget-C01').oninput();
+ assert.equal(page.$('#codex-panel').parentElement.id,'component-generation');
+ await page.click('#experience-button');await page.click('#experience-back');
+ assert.equal(page.$('#component-generation').hidden,false);assert.equal(page.$('#continuous-member-budget-C01').value,'2');
+ assert.equal(page.$('#generation-back').textContent,'返回批量总览');assert.match(page.$('#continuous-create').textContent,/保存本图制作设置/);
  await page.click('#continuous-create');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
  assert.equal(page.$('#batch-component-production').hidden,false);await page.click('#batch-component-review');assert.match(page.$('#batch-component-summary').textContent,/新增调用上限：3/);
  await page.click('#batch-component-approve');await page.click('#batch-component-advance');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,2);

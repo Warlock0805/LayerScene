@@ -36,3 +36,20 @@ node --test test/editor/batch-component-production.test.js test/editor/continuou
 66 项通过，0 失败。日志：[提交边界红证据](13-analysis-submit-red.log)、[完整设置红证据](13-analysis-full-settings-red.log)、[五项专项绿证据](13-analysis-submission-green.log)、[相关回归](13-analysis-related-regression.log)。
 
 本补充未运行产品服务或真实浏览器。实际布局、焦点和批次表单操作由主代理复验。
+
+## 逐图生效摘要与冷重开
+
+在 `560c72e` 基础上补充：
+
+- 各图以只读文字显示“沿用统一设置／本图覆盖”、生效来源、分析方式和补充要求摘要。较长要求截取前 120 字，完整内容继续在原设置表单查看；摘要不新增提交或确认动作。
+- 已保存的统一来源、方式和要求是恢复、编辑与实际批次提交的规范依据。新模块先读工程中的 `analysisSettings`，再兼容旧范围草稿；不会将已保存的 selected 回退成 original。
+- 保存统一规则或逐图覆盖时同时保存当前 `itemIds` 草稿范围，尚未提交分析也能在全新模块与服务重启后恢复明确排除项。保存规则仍不创建分析。
+- 未提交范围和排序按工程、批次、功能保存。本地范围草稿带当前 `analysisId` / `reviewId`；服务出现较新的分析或总览时旧草稿失效，服务冻结成员与总览摘要继续优先。单图覆盖仍保存在各自的分析／制作领域字段，规范来源和要求优先于本地副本。
+
+三处红证据：逐图没有生效摘要；全新模块与服务重启后已保存 selected 的摘要显示 original；未提交时取消 b、保存规则后冷重开仍把 b 勾选。
+
+随后只运行六项直接相关场景，全部通过：逐图摘要及零派发；current 规则、selected 来源和未提交范围的真实冷重开；recheck 规则、要求和修订身份的真实冷重开；分析／制作范围与排序隔离及较新服务冻结优先；切换批次不串成员；原制作冻结范围与摘要保持。
+
+两个冷重开场景均销毁旧 `EditorPage`、重启临时服务、创建全新模块；其中已保存规则场景使用新的浏览器存储实例验证服务持久结果。实际唯一批次提交按保留的勾选范围、selected 来源和逐图 original 覆盖执行；查看和重开不派发，重复开始保持原请求，原文件摘要保持。
+
+日志：[摘要红证据](13-effective-settings-red.log)、[来源冷重开红证据](13-analysis-cold-reopen-red.log)、[未提交范围红证据](13-analysis-unsubmitted-range-red.log)、[六场景绿证据](13-effective-cold-reopen-green.log)。本轮未重跑前述 66 项，产品服务和真实浏览器仍由主代理维护与复验。

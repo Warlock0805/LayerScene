@@ -1,0 +1,25 @@
+✖ 分析总览逐图展示生效来源方式与要求摘要，明确统一和覆盖且保持零派发 (720.6075ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 861.6147
+
+✖ failing tests:
+
+test at test\editor\batch-component-production.test.js:53:1
+✖ 分析总览逐图展示生效来源方式与要求摘要，明确统一和覆盖且保持零派发 (720.6075ms)
+  AssertionError [ERR_ASSERTION]: 每图有只读生效设置摘要
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:55:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

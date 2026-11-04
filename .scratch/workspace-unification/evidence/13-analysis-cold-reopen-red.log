@@ -1,0 +1,28 @@
+✖ 全新模块与服务冷重开恢复已保存选用结果分析设置，逐图原图覆盖独立且明确开始来源正确 (1119.7737ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1259.8304
+
+✖ failing tests:
+
+test at test\editor\batch-component-production.test.js:57:1
+✖ 全新模块与服务冷重开恢复已保存选用结果分析设置，逐图原图覆盖独立且明确开始来源正确 (1119.7737ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /明确选用的视觉结果/. Input:
+
+  '统一来源：导入原图；分析方式：分析图片。统一规则与逐图覆盖使用同一完整分析设置。'
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:59:97)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '统一来源：导入原图；分析方式：分析图片。统一规则与逐图覆盖使用同一完整分析设置。',
+    expected: /明确选用的视觉结果/,
+    operator: 'match',
+    diff: 'simple'
+  }

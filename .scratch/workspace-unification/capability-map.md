@@ -91,3 +91,8 @@
 - `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 和 `onAnalyze(batchId)`，新增装配回调 `onEditSettings(options)`／`onResult(options)`。13 可继续直接使用导入批次及原图／明确选中结果，不依赖其他创作模式。
 
 任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。
+
+
+### 批量共享尺寸与返回焦点
+
+共享完整设置会话可传 `dimensionPolicy: 'source' | 'explicit'`：原共享设置未指定宽高时使用 `source`，界面显示“沿用各图原尺寸”，应用不输出明确宽高；`explicit` 提供统一尺寸输入，单图覆盖仍优先。服务从各导入成员的原图尺寸准备默认输入。该选项不改变单项范围及已有预算契约。批次 `open({batchId})` 在加载和渲染完成后聚焦可见返回动作，设置应用与取消均等待返回完成。

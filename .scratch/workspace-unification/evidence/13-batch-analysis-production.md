@@ -32,4 +32,8 @@
 
 已合入集成提交 `c42d36f`（本票合并提交 `fa13db5`）。按上述命令追加 `test/editor/batch-resource-deletion.test.js` 后，132 项通过，0 失败；日志：[集成回归](13-integrated-regression.txt)。
 
+交付前再次合入 `e81f068`，合并提交 `71bc018`；`generationPanel.open` 同时保留 09 的制作经验上下文与 13 的逐图返回。增加 `test/editor/production-experience-http.test.js` 后，九组共 150 项首次运行 149 项通过；唯一失败为最新候选保护测试使用导入快捷入口。将该测试迁入唯一创作范围后，其所在文件 14 项全部通过，原候选禁用、预算与零派发断言保留。其余 136 项未改动并复用首次通过证据，包含全部 16 项制作经验验证。
+
+日志：[最新集成](13-latest-integration.txt)、[候选保护导航复验](13-latest-navigation-fix.txt)。
+
 主代理在 `http://127.0.0.1:4325/` 核对实际布局、较小窗口、键盘、焦点与滚动；任务 13 尚不填写 `Resolution: completed`。

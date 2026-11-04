@@ -1,7 +1,7 @@
 import { preserveDetails } from './disclosure-state.js';
 import { renderPagePreview } from './export-panel.js';
 
-export function initStylePages({ root, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate, onCreation, endpointPrefix = 'style-page', idPrefix = 'style-page', title = '沿用项目风格创建页面', hideStart = false, creationMode = 'new-page' }) {
+export function initStylePages({ root, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate, onCreation, endpointPrefix = 'style-page', idPrefix = 'style-page', title = '沿用项目风格创建页面', hideStart = false, unified = false, productionRoot, creationMode = 'new-page' }) {
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = id; return n; };
   const field = (label, node) => { const n = el('label', label); n.append(node); return n; };
   const input = (id, value = '', tag = 'input') => { const n = el(tag, null, `${idPrefix}-${id}`); n.value = value; return n; };
@@ -53,15 +53,16 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
   const back=el('button','返回画布',`${idPrefix}-back`);back.onclick=onBack;
   const source=button('source','返回原页面',()=>{onPage(required().sourcePageId);onBack();}),target=button('target','查看新页面',()=>{onPage(required().pageId);onBack();}),generation=button('generation','查看新增组件制作与审核',()=>{onPage(required().pageId);onGenerate();});
   const form=el('section');form.className='card';form.hidden=hideStart;form.append(field('正式风格版本',styles),styleGallery,field('新页面名称',name),field('目标宽度',width),field('目标高度',height),field('功能、完整文案及数值',content),field('沿用风格与布局要求',instructions),start);
-  const previewSection=el('section');previewSection.className='card';previewSection.append(el('h3','预览与实际组件'),analyze,revise,renderPreview,preview,cards,ordinary,field('已实际核对完整内容与普通文字',contentCheck),field('内容对照依据',contentEvidence),field('已实际核对造型、配色与材质',styleCheck),field('风格对照依据',styleEvidence),field('本次明确确认依据',evidence),visualConfirm,planConfirm);
+  const confirmationFields=el('section');confirmationFields.append(field('已实际核对完整内容与普通文字',contentCheck),field('内容对照依据',contentEvidence),field('已实际核对造型、配色与材质',styleCheck),field('风格对照依据',styleEvidence),field('本次明确确认依据',evidence));
+  const previewSection=el('section');previewSection.className='card';previewSection.append(el('h3','预览与实际组件'),analyze,revise,renderPreview,preview,cards,ordinary,confirmationFields,visualConfirm,planConfirm);
   const production=el('section');production.className='card';production.append(el('h3','仅新增范围的制作批准'),el('p','透明优先路线：direct → 实际失败后 solid → alpha；取得合格交付后停止。复用组件保持具体原版本和0次新增调用。'),field('仅新增范围的最多调用次数',newBudget),field('新增范围停止条件',newStop),create,generation,assemble,review);
   const exploration=el('details');exploration.append(el('summary','新增美术：独立探索整体视觉稿'),el('p','整体视觉稿与组件制作分别批准，实际生图继续使用原聊天认证及调用领取门禁。'),field('整体视觉探索范围',visualScope),field('整体视觉最多调用次数',visualCalls),field('探索停止条件',visualStop),explore,useVisual);
   detail.append(el('summary','具体版本、原请求与执行详情'));
-  if(hideStart)root.append(styleGallery);
-  root.append(back,el('h2',title),el('p','优先复用适用的合格具体版本，新增组件单独批准。新页具有独立内容、布局与审核。'),scope,status,field('继续已有新页任务',creations),form,progress,previewSection,exploration,production,source,target,button('refresh','核对原请求和已保存成果',refresh),detail);
+  if(hideStart||unified)root.append(styleGallery);
+  if(unified){root.append(back,el('h2',title),scope,status,progress,previewSection,source,target,button('refresh','刷新已保存成果',refresh),detail);productionRoot.append(production);generation.remove();}else root.append(back,el('h2',title),el('p','优先复用适用的合格具体版本，新增组件单独批准。新页具有独立内容、布局与审核。'),scope,status,field('继续已有新页任务',creations),form,progress,previewSection,exploration,production,source,target,button('refresh','核对原请求和已保存成果',refresh),detail);
   creations.onchange=()=>{clearTimeout(polling);currentId=creations.value;loadedPlan=null;render();if(analysisPending())schedule();};
   styles.onchange=renderStyle;
-  function cache(){if(projectId)drafts.set(key(),{name:name.value,width:width.value,height:height.value,content:content.value,instructions:instructions.value,style:styles.value,currentId,operation,evidence:evidence.value,contentEvidence:contentEvidence.value,styleEvidence:styleEvidence.value});}
+  function cache(){if(projectId)drafts.set(key(),{name:name.value,width:width.value,height:height.value,content:content.value,instructions:instructions.value,style:styles.value,currentId,operation,evidence:evidence.value,contentEvidence:contentEvidence.value,styleEvidence:styleEvidence.value,newBudget:newBudget.value,newStop:newStop.value});}
   function renderStyle(){styleGallery.replaceChildren();const v=getProject()?.styleLibrary?.versions.find(v=>v.id===styles.value);if(!v)return;styleGallery.append(el('p',`${v.name} · 配色：${v.rules.palette}；造型：${v.rules.shape}；材质：${v.rules.material}`));for(const ref of v.references){const img=el('img');img.src=`${base()}/style-reference/${v.id}?referenceId=${ref.id}`;img.alt=`正式风格参考：${ref.name}`;styleGallery.append(img);}}
   function render(){return preserveDetails(root,projectId+':'+currentId,renderContent);}
   function renderContent(){
@@ -74,7 +75,7 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
     const rejected=outcome.status==='completed'&&['rejected','conflict'].includes(outcome.applicationStatus),label=rejected?(outcome.applicationStatus==='conflict'?'规划结果存在冲突，原结果保留':'规划结果被拒收，尚未形成可用清单'):({reserved:'原分析待核对',submitting:'正在提交原请求',queued:'分析已排队',running:'正在实际规划',unknown:'原分析结果待核实，停止重发',failed:'分析失败，原成果保留',completed:'实际规划已返回'}[outcome.status]??'原分析状态待核对');
     const recoverable=canRevise(c,outcome);revise.hidden=!recoverable;revise.disabled=!recoverable;
     progress.textContent=`${a?label:'尚未分析'}${outcome.message?'；'+outcome.message:''}${recoverable?'；核对原因后可点击“修订本次规划”，0次图片调用':''}；${plan?`${plan.mappings.filter(m=>m.usage==='reuse').length} 件复用，${fresh.length} 件新增，${pending.length} 件待明确`:'等待实际清单'}${c.review?'；已保存本页确认记录':''}`;
-    if(plan&&loadedPlan!==plan.digest){loadedPlan=plan.digest;contentCheck.checked=styleCheck.checked=false;newBudget.value=String(fresh.length);}
+    if(plan&&loadedPlan!==plan.digest){loadedPlan=plan.digest;const saved=c.review??(c.visualReview?.planDigest===plan.digest?c.visualReview:null);contentCheck.checked=saved?.contentMatches??false;styleCheck.checked=saved?.styleMatches??false;if(saved){contentEvidence.value=saved.contentEvidence;styleEvidence.value=saved.styleEvidence;evidence.value=saved.evidence;}newBudget.value=drafts.get(key())?.newBudget??String(fresh.length);}
     for(const row of plan?.rows??[]){
       const m=plan.mappings.find(m=>m.componentId===row.id),card=el('article');card.className='card';
       if(m?.versionId){const img=el('img');img.src=`${base()}/assets/${m.versionId}`;img.alt=`复用：${row.name}`;card.append(img);}
@@ -102,10 +103,11 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
       if(own(turn)&&analysisPending())schedule();
     }
   }
-  return {close(){cache();epoch++;clearTimeout(polling);root.hidden=true;},async open(options={}){
+  return {close(){cache();epoch++;clearTimeout(polling);root.hidden=true;if(productionRoot)productionRoot.hidden=true;},async open(options={}){
+    if(unified){for(const node of [confirmationFields,status,progress,source,target]){node.remove();(options.stage==='production'?production:previewSection).append(node);}productionRoot.hidden=options.stage!=='production';}
     epoch++;projectId=getProject().id;sourcePageId=getPage().id;root.hidden=false;loadedPlan=null;const draft=drafts.get(key()),p=getProject();
     styles.replaceChildren();for(const v of p.styleLibrary?.versions??[]){const o=el('option',`${v.name} · 正式 v${v.number}`);o.value=v.id;styles.append(o);}styles.value=options.styleVersionId??draft?.style??p.styleLibrary?.selectedVersionId??p.styleLibrary?.versions.at(-1)?.id??'';
-    name.value=draft?.name??'';width.value=draft?.width??String(getPage().width);height.value=draft?.height??String(getPage().height);content.value=draft?.content??'';instructions.value=draft?.instructions??'';evidence.value=draft?.evidence??'';contentEvidence.value=draft?.contentEvidence??'';styleEvidence.value=draft?.styleEvidence??'';operation=draft?.operation;
+    name.value=draft?.name??'';width.value=draft?.width??String(getPage().width);height.value=draft?.height??String(getPage().height);content.value=draft?.content??'';instructions.value=draft?.instructions??'';evidence.value=draft?.evidence??'';contentEvidence.value=draft?.contentEvidence??'';styleEvidence.value=draft?.styleEvidence??'';operation=draft?.operation;newBudget.value=draft?.newBudget??'0';if(draft?.newStop)newStop.value=draft.newStop;
     currentId=options.creationId??draft?.currentId??p.stylePages?.creations.filter(c=>(c.mode??'new-page')===creationMode&&(c.pageId===sourcePageId||c.sourcePageId===sourcePageId)).at(-1)?.id;if(current()){styles.value=current().styleVersionId;if(!draft){name.value=current().name;width.value=String(current().width);height.value=String(current().height);content.value=current().content;instructions.value=current().instructions;}}renderStyle();render();status.textContent='请明确新页面需求与正式版本；可继续原任务、查看预览或返回原画布。';
     if(analysisPending())schedule();
   }};

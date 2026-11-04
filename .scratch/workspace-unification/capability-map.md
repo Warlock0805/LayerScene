@@ -100,6 +100,15 @@
 
 共享完整设置会话可传 `dimensionPolicy: 'source' | 'explicit'`：原共享设置未指定宽高时使用 `source`，界面显示“沿用各图原尺寸”，应用不输出明确宽高；`explicit` 提供统一尺寸输入，单图覆盖仍优先。服务从各导入成员的原图尺寸准备默认输入。该选项不改变单项范围及已有预算契约。批次 `open({batchId})` 在加载和渲染完成后聚焦可见返回动作，设置应用与取消均等待返回完成。
 
+## 风格创作与可扩展模式接入（11 / 10）
+
+- `visual-creation-mode` 是完整创作表单的唯一模式选择。内置 `visual-draft`、`style-new-page`、`style-restyle`；后两者使用当前绑定原图、同一尺寸／功能／风格／布局／参考控件，并由明确标为“保存需求并建立独立新页面”的动作调用原 `style-page-start`／`restyle-page-start`。打开、选风格、切换模式只定位草稿。
+- `visualPanel.registerCreationMode({id,label,save(settings),saveLabel?,description?,configure?})` 为 10 的模式接入口。`save` 只在用户点击统一保存动作时收到完整 `readSettings()`；`open({mode})`／`loadSettings({mode,...})` 只定位模式和共享设置。`configure` 可更新模式专属说明与条件，不提交业务。新增模式不创建第二套来源、预算或候选表单。
+- 批量 `onSettings` 会话仍固定 `visual-draft`，保持 `dimensionPolicy`、完整设置与返回焦点契约；正式风格独立新页不暗中纳入导入批次。
+- 已保存风格仍由 `visual-saved-style` 作为视觉方向消费；正式风格由 `visual-formal-style` 选择具体版本并经原服务即时检查材料与质量条件。提前保存风格不会开放正式组件复用门槛。
+- 正式风格新页的整体视觉探索继续在同一 `visual-draft` 设置、范围预算、候选比较与选用控件执行，批准沿 `style-page-explore` 冻结，明确选用沿 `style-page-use-visual` 保存；选用不触发分析或制作。
+- `initStylePages({unified:true,productionRoot})` 与 `initRestylePages` 保留原审阅工作流。`open({creationId,stage:'analysis'|'production'})` 将当前目标的规划、逐项内容对应、完整预览、风格与清单确认归入分析；新增预算、合格具体版本复用、装配和布局审核归入制作。分析与制作宿主不显示旧创建表单。
+
 ## 组件制作、复用与装配接入（06）
 
 - `continuous-production-review` 通过 03 的 `openProduction()`、`closeProduction()` 和 `listState()` 承接同一清单状态；实际成员、具体合格版本、逐件额度、合计预算、原路线与停止条件统一由 `continuous-create` 明确执行。查看、轮询和重开保持原批准、批次、请求与预算。

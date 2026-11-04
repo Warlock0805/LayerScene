@@ -23,7 +23,9 @@ export function pageSourceImage(project,pageId) {
  const batchSource=analysis?.batchSource,activeBatchSource=batchSource&&batchSource.visualSelectionId===(visual.selection?.candidateId??null)&&(batchSource.pageSourceReferenceId??null)===(uploaded?.id??null)?batchSource.referenceId:null;
  const draft=[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId);
  const imported=(project.imageImport?.batches??[]).flatMap(b=>b.items).find(i=>i.status==='imported'&&i.pageId===pageId);
- const ids=[activeBatchSource,recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,imported?.referenceId,uploaded?.id];
+ const creation=(project.stylePages?.creations??[]).find(c=>c.pageId===pageId);
+ const ids=[activeBatchSource,recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,creation?.structure?.id,imported?.referenceId,uploaded?.id];
+
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
  const images=page.instances.filter(i=>i.type==='image');if(page.instances.length===1&&images.length===1){const version=project.versions.find(v=>v.id===images[0].versionId);if(version)return {kind:'asset',id:version.id,name:images[0].name,width:version.width,height:version.height,sha256:version.sha256};}

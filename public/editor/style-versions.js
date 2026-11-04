@@ -1,6 +1,6 @@
 import { initSavedStyleManagement } from './saved-style-management.js';
 
-export function initStyleVersions({ root, getProject, getPage, acceptProject, api, onBack, onLocate, onNew, onRestyle, onSuite, onUseSavedStyle }) {
+export function initStyleVersions({ root, getProject, getPage, acceptProject, api, onBack, onLocate, onSuite, onUseSavedStyle }) {
   const rows = value => Array.isArray(value) ? value : [];
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = id; return n; };
   const field = (label, input) => { const n = el('label', label); n.append(input); return n; };
@@ -17,9 +17,7 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   const choose = button('选用此正式风格', 'style-choose', selectVersion);
   const back = el('button', '返回画布', 'style-back'); back.type = 'button'; back.onclick = onBack;
   const next = el('section', null, 'style-next');
-  next.append(el('h3', '继续扩展项目'), el('p', '选择正式版本后可沿用项目风格创建页面，先复用适用组件，再单独确认新增范围。'));
-  const newPage = button('沿用项目风格创建页面', 'style-next-new', () => onNew?.(selectedVersionId)); next.append(newPage);
-  const restylePage = button('上传界面转换风格', 'style-next-restyle', () => onRestyle?.(selectedVersionId)); next.append(restylePage);
+  next.append(el('h3', '继续扩展项目'), el('p', '正式风格可在界面创作中选用；独立页面的内容、复用与新增范围仍须分别核对。'));
   const suite = button('规划整套 UI', 'style-next-suite', () => onSuite?.({versionId:selectedVersionId})); suite.disabled = true; next.append(suite);
   const savedRoot = el('section', '', 'saved-style-management');
   const saved = initSavedStyleManagement({root:savedRoot,getProject,getPage,acceptProject,api,onUse:onUseSavedStyle});
@@ -76,8 +74,6 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
     preview.replaceChildren(); components.replaceChildren();
     choose.disabled = busySession === session || !version?.available;
     suite.disabled = busySession === session || !version?.available || !onSuite;
-    newPage.disabled = !onNew || busySession === session || !version?.available;
-    restylePage.disabled = !onRestyle || busySession === session || !version?.available;
     if (!version) { versionStatus.textContent = '尚未建立正式风格版本；当前视觉稿与页面继续制作。'; rules.textContent = ''; evidence.textContent = ''; return; }
     versionStatus.textContent = `正式 v${version.number} · ${state.selectedVersionId === version.id ? '当前选用' : '可选用'} · ${state.pageBinding === version.id ? '本页定稿基准' : '保留的正式基准'}${version.available ? '' : '；' + version.warnings.join('；')}`;
     rules.textContent = version.rules ? `配色：${version.rules.palette ?? '待恢复'}；造型：${version.rules.shape ?? '待恢复'}；材质：${version.rules.material ?? '待恢复'}${version.rules.effects ? '；效果：' + version.rules.effects : ''}` : '风格规则待恢复';

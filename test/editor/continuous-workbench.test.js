@@ -11,8 +11,8 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 
 async function fixture(t,{multiplePages=false}={}){
- const root=await mkdtemp(join(tmpdir(),'ls-continuous-ui-')),service=new ProjectService(root),project=await service.create({name:'奖励界面',width:720,height:1280});
- if(multiplePages){const second={id:randomUUID(),name:'奖励详情',width:512,height:512,instances:[]};service.current(project.id).pages.push(second);project.pages.push(structuredClone(second));await service.save(project.id);}
+ const root=await mkdtemp(join(tmpdir(),'ls-continuous-ui-')),service=new ProjectService(root);let project=await service.create({name:'奖励界面',width:720,height:1280});
+ if(multiplePages)project=await service.createPage(project.id,{operationId:randomUUID(),name:'奖励详情',width:512,height:512});
  const requests=[],envelopes=[];
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  server.on('request',req=>requests.push({method:req.method,path:req.url}));
@@ -22,41 +22,23 @@ async function fixture(t,{multiplePages=false}={}){
  return {service,project,origin,requests,envelopes,call,page:await openEditorPage({origin,projectId:project.id})};
 }
 
-test('当前界面创作侧栏提供文字和上传入口，集中展示四种作用范围及可用结果',async t=>{
- const {page}=await fixture(t),{$}=page;
- await page.click('#reference-button');
- assert.equal($('#editor').hidden,false);
- assert.ok($('#continuous-text-entry'));
- assert.ok($('#reference-upload'));
- assert.match($('#creation-scopes').children[0].textContent,/当前界面/);
- assert.equal($('#creation-scopes').children[1].textContent,'沿用项目风格创建页面');
- assert.equal($('#creation-scopes').children[1].disabled,false);
- assert.match($('#creation-scopes').children[2].textContent,/上传界面转换风格/);
- assert.equal($('#creation-scopes').children[2].disabled,false);
- await page.click('#continuous-restyle');
- assert.equal($('#restyle-pages').hidden,false);
- assert.equal($('#editor').hidden,false);
- await page.click('#restyle-page-back');
- await page.click('#reference-button');
- await page.click('#continuous-style-page');
- assert.equal($('#style-pages').hidden,false);
- assert.equal($('#editor').hidden,false);
- await page.click('#style-page-back');
- await page.click('#reference-button');
- await page.click('#continuous-text-entry');
- assert.equal($('#visual-drafts').hidden,false);
- assert.equal($('#workflow-panel').hidden,false);
- await page.key('Escape');
- await page.click('#reference-button');
- await page.click('#continuous-scene-changes');
- assert.match($('#continuous-change-options').children[0].textContent,/当前界面/);
- assert.ok($('#continuous-regenerate'));
- assert.ok($('#continuous-redesign'));
+test('功能工具在所属主入口内可达，参考材料、创作与设计保留实际承接界面',async t=>{
+ const {page}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#assets-button');assert.equal($('#assets-management').hidden,false);
+ await page.click('#assets-reference-button');assert.equal($('#analysis-source-options').hidden,false);assert.ok($('#reference-upload'));
+ await page.key('Escape');await page.click('#visual-button');assert.equal($('#creation-tools').hidden,false);
+ await page.click('#restyle-button');assert.equal($('#restyle-pages').hidden,false);assert.equal($('#editor').hidden,false);
+ await page.click('#restyle-page-back');await page.click('#visual-button');
+ await page.click('#style-page-button');assert.equal($('#style-pages').hidden,false);
+ await page.click('#style-page-back');await page.click('#visual-button');
+ await page.click('#redesign-button');assert.equal($('#scene-redesign').hidden,false);
+ await page.key('Escape');await page.click('#visual-button');await page.click('#scene-visuals-button');
+ assert.equal($('#scene-visuals').hidden,false);assert.equal($('#editor').hidden,false);
 });
 
 test('文件读取期间切页保留原文件且不向新页面提交旧输入',async t=>{
  const f=await fixture(t,{multiplePages:true}),{$}=f.page,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- await f.page.click('#reference-button');const gate=f.page.delayNextFileRead();
+ await f.page.click('#assets-button');await f.page.click('#assets-reference-button');const gate=f.page.delayNextFileRead();
  $('#reference-upload').files=[{name:'源图.png',size:png.length,png:png.toString('base64')}];
  const uploading=$('#reference-upload').onchange();await gate.arrived;
  await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='新页输入';$('#planning-instruction').oninput();

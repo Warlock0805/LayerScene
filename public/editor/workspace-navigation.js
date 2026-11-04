@@ -1,0 +1,32 @@
+// 内部工具迁移时沿用稳定面板 ID，功能归属集中在此。
+export const workspaceFunctions = [
+ {id:'creation',label:'界面创作',button:'visual-button',panels:['visual-drafts','scene-redesign','scene-visuals','style-pages','restyle-pages','batch-visual-creation']},
+ {id:'analysis',label:'组件分析',button:'reference-button',panels:['reference-planning']},
+ {id:'production',label:'组件制作',button:'generation-button',panels:['component-generation','version-sync','production-experience','batch-component-production']},
+ {id:'style',label:'风格管理',button:'style-button',panels:['style-versions','suite-plan']},
+ {id:'assets',label:'素材管理',button:'assets-button',panels:['assets-management']},
+ {id:'tasks',label:'任务中心',button:'task-recovery-button',panels:['task-recovery']}
+];
+
+export function createWorkspaceNavigation({getContext}) {
+ const $=selector=>document.querySelector(selector);
+ let active=null;
+ function refresh(){
+  const context=getContext();if(!context)return;
+  const {project,page,source,selectedIds}=context;
+  $('#workspace-context').textContent=`${project.name} · ${page.name} · ${page.width} × ${page.height} 像素 · ${source?'当前原图：'+source.name:'尚未选择原图，可在主工作区选择'} · 已选 ${selectedIds.length} 个对象`;
+  for(const entry of workspaceFunctions){
+   const current=active===entry.id;
+   $('#'+entry.button).setAttribute('aria-expanded',String(current));
+   $('#'+entry.button).setAttribute('aria-current',String(current));
+   $('#'+entry.id+'-tools').hidden=!current;
+  }
+ }
+ const buttons=workspaceFunctions.map(entry=>$('#'+entry.button));
+ $('#workflow-navigation').onkeydown=event=>{
+  const index=buttons.indexOf(document.activeElement);if(index<0)return;
+  const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:null;
+  if(next===null)return;event.preventDefault();buttons[next].focus();
+ };
+ return {show(panelId){active=workspaceFunctions.find(entry=>entry.panels.includes(panelId))?.id??null;refresh();},close(){active=null;refresh();},buttonFor(panelId){const entry=workspaceFunctions.find(entry=>entry.panels.includes(panelId));return entry?$('#'+entry.button):null;},refresh};
+}

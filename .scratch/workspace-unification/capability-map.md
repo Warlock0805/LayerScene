@@ -1,0 +1,36 @@
+# 工作台能力归属与接入约定
+
+本清单记录任务 01 的可达承接位置与后续任务边界。六个主入口已提供统一导航；内部表单、提交、采用与恢复操作按对应任务继续统一，最终入口唯一性由任务 17 逐项核对。
+
+## 能力归属
+
+| 唯一归属 | 现有能力及当前承接位置 | 内部统一任务 |
+| --- | --- | --- |
+| 界面创作 | `visual-button` 打开 `visual-drafts`；`creation-tools` 提供文字／当前原图来源、重新设计、整体外观、正式风格创建与上传换风格；视觉稿比较、选用、修订与输入版本恢复仍由原模块承接 | 02、10、11 |
+| 界面创作 | 页面列表的批量导入打开 `batch-image-import`，导入成员可继续进入 `batch-visual-creation`；保留原文件、多格式逐项反馈、统一参数与逐项覆盖、预算总览和批次结果 | 12 |
+| 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
+| 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
+| 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；现有连续分析面板中的制作步骤仍可达 | 06、13 |
+| 组件制作 | 画布选择对象后 `codex-panel` 承接对象修改、细节范围、组件重新制作、候选比较采用与版本恢复；`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
+| 风格管理 | `style-button` 打开 `style-versions`，保留正式质量门槛、定稿、版本、整套 UI 规划；`suite-plan`、`style-pages`、`restyle-pages` 继续沿原模块承接；已保存风格的保存与跨工程浏览目前在视觉稿模块可达 | 05、11 |
+| 素材管理 | `assets-button` 打开 `assets-management`；现有独立 PNG／艺术字导入、真实版本库、来源、原版复用放置、删除、恢复与永久删除已移到该面板；`assets-reference-button` 可进入现有参考图用途与历史管理 | 04、15 |
+| 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
+| 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、恢复保存与继续原工作仍由原请求定位进入现有面板；原分析结束等待、失败原因、账本、冻结输入和回写身份保留 | 14 |
+| 页面列表 | 创建、选择、进度、自然排序、删除、恢复、永久删除与批量删除集中在左侧；新建页面只填写名称和目标尺寸 | 12、15 |
+| 顶部工程操作 | 工程列表、撤销／恢复、保存、备份与恢复、导出、项目与聊天；首页创建与打开工程，现有备份文件导入继续可用 | 16 |
+| 画布编辑 | 图层、普通文字与数值、文字效果、位置尺寸、选择、分组、锁定、可见性、拖动、撤销恢复、导出；不把画布直接编辑当作另一套创作表单 | 06、07、16、17 |
+
+## 共享接入约定
+
+- `public/editor/workspace-navigation.js` 的 `workspaceFunctions` 集中定义六类功能、主按钮 ID 和所属面板 ID。新增或迁移面板时更新该表的对应 `panels`；主按钮及功能 ID 保持稳定。
+- `createWorkspaceNavigation({getContext})` 读取 `{project,page,source,selectedIds}`。`show(panelId)` 更新当前功能与上下文；`close()` 返回画布状态；`refresh()` 更新目标说明；`buttonFor(panelId)` 返回该功能的主按钮，用于关闭内部工具后恢复到可见入口。
+- `public/editor/app.js` 的 `openPanel(id,panel,trigger,options)` 是现有面板打开粘合点，面板实现保留 `open(options)` 和 `close()`。打开过程只定位上下文，业务模块必须在明确提交动作中发起任务。
+- `index.html` 的 `function-tools` 为当前功能工具区，其子容器为 `creation-tools`、`analysis-tools`、`production-tools`、`style-tools`、`assets-tools`、`tasks-tools`。只显示当前组；内部工具可逐票迁入各自模块，移除对应旧工具时同步删除原事件绑定与功能映射。
+- 当前稳定面板：`visual-drafts`、`reference-planning`、`component-generation`、`style-versions`、`assets-management`、`task-recovery`。其他原面板 ID 见 `workspaceFunctions`。工程级面板与页面批量导入不属于六类功能主导航。
+- 新增浏览器模块必须同步维护 `src/editor/server.js` 的 `staticFiles` 与 `test-support/editor-page.js` 的真实模块装载顺序，测试新增接口通过实际 HTTP 验证交付。
+- `app.js` 中的 `rememberPageView`、`restorePageSelection`、`restorePageView` 按工程 ID 与页面 ID 保存画布视图、选择和比较版本；表单草稿沿原模块的工程／页面存储键保存。面板焦点与滚动沿现有 `panelViews` 保存。不要将这些上下文改为所有工程共享的单值。
+- 共享文件的后续改动以最小粘合点为界：各票优先修改所属业务模块；必须修改 `app.js`、`index.html`、`style.css`、`server.js` 或测试装载列表时保留其他票已经合入的模块、容器与映射。
+
+## 验收归属
+
+任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。

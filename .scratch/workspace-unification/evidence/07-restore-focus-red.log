@@ -16,10 +16,10 @@ test at test\editor\component-revision-workspace.test.js:32:1
 ✖ 恢复版本禁用触发按钮失焦后聚焦同版本比较，布局和普通文字保持 (899.4751ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + undefined
   - 'version-preview-f554914d-9ee6-412b-afa9-d76122e84435'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-07/test/editor/component-revision-workspace.test.js:35:63)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

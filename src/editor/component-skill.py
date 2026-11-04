@@ -9,6 +9,17 @@ import time
 from pathlib import Path
 
 
+def runtime_status(output, g, t, lr):
+    """核对原任务冻结清单；只返回诊断，不替换原规则或写入清单。"""
+    try:
+        matches = t._read(output / 'layerscene-runtime.json') == lr.runtime_manifest()
+        return dict(matches=matches, diagnostic=None if matches else '原任务冻结运行库清单不兼容，请保全原成果并在对应版本核对原记录，禁止新增派发')
+    except FileNotFoundError:
+        return dict(matches=False, diagnostic='原任务冻结运行库清单缺失，请保全原成果并恢复原 layerscene-runtime.json 后核对；已有 PNG 与审核历史仍可查看')
+    except (OSError, ValueError, g.GuardError) as exc:
+        return dict(matches=False, diagnostic='原任务冻结运行库清单不可读取，请保全原成果并核对原记录：' + str(exc))
+
+
 def inspect_authority(output, request, g, t, ops, lr):
     """读取原契约和已验证阶段；锁诊断不改变账本或获取写入许可。"""
     def lock_state(path):
@@ -38,12 +49,7 @@ def inspect_authority(output, request, g, t, ops, lr):
                 stages.append(dict(component_id=cid, phase=phase, directory=str(directory), progress=progress))
                 locks.append(dict(component_id=cid, phase=phase, **lock_state(directory / '.workflow.lock')))
     identity = contract['component_identities']['C01']
-    runtime_path = output / 'layerscene-runtime.json'
-    try:
-        runtime_matches = t._read(runtime_path) == lr.runtime_manifest()
-        runtime = dict(matches=runtime_matches, diagnostic=None if runtime_matches else 'skill版本已变化；保全返回并核对原事务，禁止新增派发')
-    except (OSError, ValueError, g.GuardError) as exc:
-        runtime = dict(matches=False, diagnostic=str(exc))
+    runtime = runtime_status(output, g, t, lr)
     return dict(result=result, status=status, stages=stages, paused=paused,
         initialization=dict(identity=identity, identity_sha256=g._canonical_sha256(identity),
             contract_sha256=contract['contract_sha256']),
@@ -194,8 +200,9 @@ def main():
     elif action == 'preserve-return':
         result = preserve_return(output, args, g, t)
     else:
-        if t._read(output / 'layerscene-runtime.json') != lr.runtime_manifest():
-            raise g.GuardError('skill版本已变化；保全返回并在安全边界人工核对，禁止新增派发')
+        runtime = runtime_status(output, g, t, lr)
+        if not runtime['matches']:
+            raise g.GuardError(runtime['diagnostic'])
         if action != 'resume':
             lock = g._read_lock(output / '.workflow.lock')
             kw = dict(owner=request['owner'], run_id=request['task'], fencing_token=lock['fencing_token'])

@@ -10,8 +10,14 @@ try:
     from scripts import execution_ops as ops, delivery_qualification as dq, local_runner as lr
     output = Path(request['output'])
     g._assert_no_reparse_chain(output)
-    if t._read(output / 'layerscene-runtime.json') != lr.runtime_manifest():
-        raise g.GuardError('原skill冻结运行库版本已变化；保全档案并在原工程核对')
+    try:
+        frozen_runtime = t._read(output / 'layerscene-runtime.json')
+    except FileNotFoundError:
+        raise g.GuardError('原任务冻结运行库清单缺失，请保全原成果并恢复原 layerscene-runtime.json 后核对；已有 PNG 与审核历史仍可查看')
+    except (OSError, ValueError, g.GuardError) as exc:
+        raise g.GuardError('原任务冻结运行库清单不可读取，请保全原成果并核对原记录：' + str(exc))
+    if frozen_runtime != lr.runtime_manifest():
+        raise g.GuardError('原任务冻结运行库清单不兼容，请保全原成果并在对应版本核对原记录，禁止新增派发')
     root = output.parent.parent.parent.resolve()
     original_hash = g.sha256_file
 

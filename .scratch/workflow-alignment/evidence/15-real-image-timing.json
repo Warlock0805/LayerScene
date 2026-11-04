@@ -1,0 +1,50 @@
+{
+  "source": "原生编辑聊天实际imagegen工具调用与直接返回时间；不含提示词、凭据或图像内容",
+  "threads": [
+    {
+      "file": "C:/Users/Administrator/.codex/sessions/2026/11/03/rollout-2026-11-03T18-20-04-01a1a0ec-5156-72e0-9aed-5dc15210260f.jsonl",
+      "imageCalls": [
+        {
+          "startedAt": "2026-11-03T10:23:28.976Z",
+          "callId": "call_b4be6a13fd0b47929633475a384fd005",
+          "toolName": "exec",
+          "responseAt": "2026-11-03T10:23:51.894Z",
+          "completed": true
+        },
+        {
+          "startedAt": "2026-11-03T11:00:31.752Z",
+          "callId": "call_399c69c494a743b0b59964687eafec22",
+          "toolName": "exec",
+          "responseAt": "2026-11-03T11:01:39.084Z",
+          "completed": true
+        },
+        {
+          "startedAt": "2026-11-03T11:11:28.436Z",
+          "callId": "call_132adcfd8c03474ab2a2f4ac4831a557",
+          "toolName": "exec",
+          "responseAt": "2026-11-03T11:12:20.911Z",
+          "completed": true
+        },
+        {
+          "startedAt": "2026-11-03T11:33:21.636Z",
+          "callId": "call_79a44c19d5914d4dac9077a57d6e7ff1",
+          "toolName": "exec",
+          "responseAt": "2026-11-03T11:34:33.312Z",
+          "completed": true
+        }
+      ]
+    },
+    {
+      "file": "C:/Users/Administrator/.codex/sessions/2026/11/03/rollout-2026-11-03T19-30-23-01a1a12c-b22e-7b33-b041-0d3b41006e50.jsonl",
+      "imageCalls": [
+        {
+          "startedAt": "2026-11-03T11:34:40.364Z",
+          "callId": "call_512594d821264fe8befc13bab35d5295",
+          "toolName": "exec",
+          "responseAt": "2026-11-03T11:35:34.219Z",
+          "completed": true
+        }
+      ]
+    }
+  ]
+}

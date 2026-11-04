@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import { createBridge } from '../src/bridge/server.js';
+import { startTestServer } from '../test-support/test-server.js';
 
 const threadId = '01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
 
@@ -29,15 +31,20 @@ async function storage(t) {
 }
 
 async function launch(t, options) {
-  const bridge = createBridge({ threadId, ...options });
-  const url = await bridge.listen(0);
-  t.after(() => bridge.close());
+  let bridge;
+  const {server,origin:url}=await startTestServer(()=>{
+    bridge=createBridge({threadId,...options});const candidate=bridge,server=createServer(candidate.handle);
+    server.on('close',()=>candidate.dispose());return server;
+  });
+  bridge.setOrigin(url);
+  const close=()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));};
+  t.after(close);
   const { sessionToken } = await (await fetch(`${url}/api/binding`)).json();
   const headers = { 'content-type': 'application/json', 'x-layerscene-session': sessionToken };
   return {
     restoreCoordination: (id, options) => bridge.restoreCoordination(id, options),
     continueCoordination: (id, options) => bridge.continueCoordination(id, options),
-    close: () => bridge.close(),
+    close,
     submit: (input) => fetch(`${url}/api/requests`, { method: 'POST', headers, body: JSON.stringify({ targetThreadId: threadId, ...input }) }),
     read: (id) => fetch(`${url}/api/requests/${id}`, { headers }),
     callback: (id, token, event) => fetch(`${url}/api/callback/${id}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ requestId: id, targetThreadId: threadId, ...event }) }),

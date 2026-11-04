@@ -134,7 +134,12 @@ test('撤销目标页面后保留原需求和合格素材，读取准确标记�
 test('同风格规划异步提交自动续读原queued/running/unknown及迟到完成，主反馈为中文且仅投递一次',async t=>{
  const f=await started(t),envelopes=[];let release;const queueGate=new Promise(r=>release=r);const requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(envelope){envelopes.push(envelope);await queueGate;return {messageId:'delayed-original'};}}}}));server.on('request',req=>requests.push({method:req.method,path:req.url}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.id}),{$}=page;await page.click('#style-page-button');await page.click('#style-page-analyze');assert.equal(f.pages.inspect(f.id,f.c.id).creation.analyses[0].status,'submitting');assert.match($('#style-page-progress').textContent,/正在提交原请求/);
- release();await page.idle();await page.advanceTimers(1500);assert.match($('#style-page-progress').textContent,/分析已排队/);assert.doesNotMatch($('#style-page-progress').textContent,/submitting|queued|running/);assert.equal(envelopes.length,1);
+ release();
+ // 页面使用虚拟时间，外部投递回执的持久化仍使用真实异步 I/O；先核对公开工程状态。
+ const deadline=Date.now()+5000,token=$('meta[name="editor-token"]').content;let status;
+ do{const response=await fetch(`${origin}/api/projects/${f.id}`,{headers:{'X-LayerScene-Token':token}});assert.equal(response.status,200);const project=await response.json();status=project.referencePlanning.requests.find(r=>r.requestId===envelopes[0]?.requestId)?.status;if(status==='queued')break;await new Promise(r=>setTimeout(r,10));}while(Date.now()<deadline);
+ assert.equal(status,'queued','外部投递完成后原分析已保存为排队状态');
+ await page.advanceTimers(1500);assert.match($('#style-page-progress').textContent,/分析已排队/);assert.doesNotMatch($('#style-page-progress').textContent,/submitting|queued|running/);assert.equal(envelopes.length,1);
  const envelope=envelopes[0];const callback=async event=>{const res=await fetch(envelope.callback.url,{method:'POST',headers:{Authorization:'Bearer '+envelope.callback.token,'Content-Type':'application/json'},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,...event})});assert.equal(res.status,200);return res.json();};
  await callback({status:'running'});await page.advanceTimers(1500);assert.match($('#style-page-progress').textContent,/正在实际规划/);
  await callback({status:'unknown',error:'受控外部响应待核对'});await page.advanceTimers(1500);assert.match($('#style-page-progress').textContent,/结果待核实/);

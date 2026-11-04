@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ProjectError } from './project-service.js';
+import { layerDetailTarget } from './detail-target.js';
 
 const clone = value => structuredClone(value);
 function canonical(value) {
@@ -43,7 +44,7 @@ export function createCodexEditing(service) {
       return { context: clone({ projectId: project.id, pageId: page.id, instanceId: instance.id, inputRevision: project.revision, targetVersion: service.targetVersion(project.id,instance), targetSnapshot: instance,
         project: { id: project.id, name: project.name, revision: project.revision }, page: { id: page.id, name: page.name, width: page.width, height: page.height },
         component: project.components.find(value => value.id === instance.componentId) ?? null, assetVersion: project.versions.find(value => value.id === instance.versionId) ?? null,
-        references: project.referencePlanning?.references ?? [], taskRef: '.scratch/layerscene/issues/12-instance-regeneration-history.md' }) };
+        references: project.referencePlanning?.references ?? [], detailTarget:layerDetailTarget(project,page,instance,service.targetVersion(project.id,instance),input.text), taskRef: '.scratch/layerscene/issues/12-instance-regeneration-history.md' }) };
     },
     async onRecordChange(record) {
       const p=service.current(record.context.projectId),state=p.instanceEditing??={candidates:[],operations:[],requests:[]};
@@ -59,7 +60,7 @@ export function createCodexEditing(service) {
       const command = result.commands[0];
       if (!object(command) || Object.keys(command).some(key => !['type','changes'].includes(key)) || !object(command.changes) || !Object.keys(command.changes).length || !['updateText','transform'].includes(command.type)) return rejected('回写命令无效，请修正要求后新建请求');
       try {
-        const candidate=await service.stageCandidate(context.projectId,{requestId:record.requestId,pageId:context.pageId,instanceId:context.instanceId,targetVersion:context.targetVersion,targetSnapshot:context.targetSnapshot,command,requirements:record.text,source:clone(event.source??null),kind:'codex-edit'});
+        const candidate=await service.stageCandidate(context.projectId,{requestId:record.requestId,pageId:context.pageId,instanceId:context.instanceId,targetVersion:context.targetVersion,targetSnapshot:context.targetSnapshot,...(context.detailTarget?{detailTarget:context.detailTarget}:{}),command,requirements:record.text,source:clone(event.source??null),kind:'codex-edit'});
         return {status:candidate.status,message:candidate.message,candidate,candidateId:candidate.id};
       } catch(error) { return rejected(error.message); }
     },

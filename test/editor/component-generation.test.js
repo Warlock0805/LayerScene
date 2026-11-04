@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdtemp, rm, readFile, stat, cp, appendFile, rename } from 'node:fs/promises';
+import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration, createSkillAdapter } from '../../src/editor/component-generation.js';
+import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
 
 test('生成入口拒绝0预算代理验收清单，不创建生产任务或账本',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-components-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -41,6 +42,141 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  return {root,service,p,gen,record,op,png,identity:init.authority.identity,identitySha256:init.authority.identity_sha256};
 }
 const ready={executor:'controlled-direct',storage_verified:true};
+
+test('已完成且原审核与素材均核验通过的历史任务，过期锁保留诊断但恢复返回画布',async t=>{
+ const f=await generationFixture(t,3),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});
+ await f.gen.hooks.onRecordChange({...f.record,status:'completed'});
+ const task=f.gen.state(f.p.id).tasks[0],inspection=(await f.op('inspect')).authority,paths=[inspection.locks.parent.path,...inspection.locks.stages.map(lock=>lock.path)],before=structuredClone(task);
+ const expired=await Promise.all(paths.map(async path=>{const lock=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...lock,lease_until:1}));return {path,bytes:await readFile(path)};}));
+ await f.service.save(f.p.id);const service=new ProjectService(f.root);await service.open(f.p.id);const gen=createComponentGeneration(service),summary=await gen.recover(f.p.id,{requestId:f.record.requestId});
+ assert.deepEqual(summary.issues,[]);assert.equal(summary.nextAction,'return_to_canvas');assert.equal(summary.canContinue,false);assert.equal(summary.dispatchGranted,false);assert.equal(summary.remainingCalls,2);
+ assert.equal(summary.authority.locks.parent.state,'expired');assert.equal(summary.authority.locks.stages[0].state,'expired');assert.deepEqual(summary.task.binding,completed.binding);
+ assert.deepEqual(summary.task.events,before.events);assert.deepEqual(summary.task.operations,before.operations);assert.deepEqual(summary.task.workflow,before.workflow);assert.deepEqual(await service.asset(f.p.id,completed.binding.versionId),f.png);
+ for(const lock of expired)assert.deepEqual(await readFile(lock.path),lock.bytes);
+ await writeFile(paths[0],'{broken-lock');const corrupt=await gen.recover(f.p.id,{requestId:f.record.requestId});assert.ok(corrupt.issues.length>0);assert.equal(corrupt.nextAction,'reconcile_evidence');assert.equal(corrupt.canContinue,false);assert.equal(await readFile(paths[0],'utf8'),'{broken-lock');
+});
+
+test('未完成且原调用未知的任务仍提示过期锁核对，不续作、不消除未知或改写锁',async t=>{
+ const f=await generationFixture(t,3),work=(await f.op('advance',{ready})).work;await f.gen.hooks.onRecordChange({...f.record,status:'unknown',error:'受控原图片调用结果未知'});
+ const inspection=(await f.op('inspect')).authority,paths=[inspection.locks.parent.path,...inspection.locks.stages.map(lock=>lock.path)],before=structuredClone(f.gen.state(f.p.id).tasks[0]);
+ const expired=await Promise.all(paths.map(async path=>{const lock=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...lock,lease_until:1}));return {path,bytes:await readFile(path)};}));
+ await f.service.save(f.p.id);const service=new ProjectService(f.root);await service.open(f.p.id);const summary=await createComponentGeneration(service).recover(f.p.id,{requestId:f.record.requestId});
+ assert.match(summary.issues.join('；'),/原锁expired/);assert.equal(summary.nextAction,'reconcile_evidence');assert.equal(summary.canContinue,false);assert.equal(summary.dispatchGranted,false);assert.equal(summary.remainingCalls,2);
+ assert.equal(summary.task.requestStatus,'unknown');assert.equal(summary.task.inFlight,true);assert.equal(summary.task.attempt.attempt_id,work.attempt_id);assert.deepEqual(summary.task.events,before.events);assert.deepEqual(summary.task.operations,before.operations);assert.equal(service.current(f.p.id).versions.length,0);
+ for(const lock of expired)assert.deepEqual(await readFile(lock.path),lock.bytes);
+});
+
+test('升级后旧任务按冻结版本恢复和读取原审核，新任务使用当前已验证版本',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'ls-workflow-upgrade-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const original=new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url);
+ const previous=join(directory,'previous'),current=join(directory,'current');
+ await cp(original,previous,{recursive:true});await cp(original,current,{recursive:true});
+ const manifest=JSON.parse(await readFile(join(current,'manifest.json'),'utf8'));manifest.version='controlled-upgrade-2026-11-03';await writeFile(join(current,'manifest.json'),JSON.stringify(manifest));
+ const f=await generationFixture(t,3,'透明PNG',true,false,{runtime:createWorkflowRuntime({skillRoot:previous})});
+ const work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]),frozen=await readFile(work.input_record_path),contract=await readFile(join(f.record.context.taskDirectory,'workflow','two-stage-contract.json'));
+ const upgraded=createWorkflowRuntime({currentVersion:manifest.version,releases:[{version:before.workflow.version,fingerprint:before.workflow.fingerprint,root:previous},{version:manifest.version,fingerprint:before.workflow.fingerprint,root:current}]});
+ const service=new ProjectService(f.root);service.workflowRuntime=upgraded;await service.open(f.p.id);const gen=createComponentGeneration(service,{runtime:upgraded});
+ const summary=await gen.recover(f.p.id,{requestId:f.record.requestId});
+ assert.deepEqual(summary.issues,[]);assert.equal(summary.remainingCalls,2);assert.equal(summary.nextAction,'review_candidate');
+ assert.deepEqual(summary.task.workflow,before.workflow);assert.deepEqual(summary.task.references,before.references);assert.deepEqual(await gen.candidateImage(f.p.id,before.id),f.png);
+ const reviewed=await gen.hooks.progressRequest(f.record,{result:{taskId:before.id,operationId:'upgrade-original-review',operation:'commit-reviewed',arguments:{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)}}});assert.equal(reviewed.status,'delivered');
+ const completed=await gen.hooks.completeRequest(f.record,{result:{taskId:before.id}}),version=completed.project.versions.find(v=>v.id===completed.binding.versionId);
+ const archived=await service.readQualifiedDelivery(f.p.id,version);assert.deepEqual(archived.workflow,{version:before.workflow.version,fingerprint:before.workflow.fingerprint});assert.deepEqual(await readFile(archived.path),f.png);
+ assert.deepEqual(await readFile(work.input_record_path),frozen);assert.deepEqual(await readFile(join(f.record.context.taskDirectory,'workflow','two-stage-contract.json')),contract);
+ const newTask=await generationFixture(t,1,'透明PNG',true,false,{runtime:upgraded});assert.equal(newTask.record.context.workflow.version,manifest.version);
+});
+
+test('旧任务缺少版本指纹时停止恢复与合格档案重算，原PNG和审核历史仍可读取',async t=>{
+ const f=await generationFixture(t,3),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});
+ const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}}),version=completed.project.versions.find(v=>v.id===completed.binding.versionId);
+ const task=f.gen.state(f.p.id).tasks[0],workflow=structuredClone(task.workflow);delete task.workflow;const before=structuredClone(task);await f.service.save(f.p.id);
+ const summary=await f.gen.recover(f.p.id,{requestId:f.record.requestId});
+ assert.match(summary.issues.join('；'),/缺少完整工作流版本与指纹/);assert.equal(summary.canContinue,false);assert.equal(summary.dispatchGranted,false);
+ await assert.rejects(f.service.readQualifiedDelivery(f.p.id,version),/缺少完整工作流版本与指纹/);
+ assert.deepEqual(await f.gen.candidateImage(f.p.id,task.id),f.png);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);
+ for(const background of ['light','dark'])assert.deepEqual(await f.gen.candidateImage(f.p.id,task.id,background),await readFile(task.candidate.previews[background]));
+ assert.deepEqual(task.events,before.events);assert.deepEqual(task.operations,before.operations);assert.equal(task.maxCalls,3);assert.equal(task.workflow,undefined);
+ task.workflow={...workflow,fingerprint:'0'.repeat(64)};const invalid=structuredClone(task.workflow);
+ const mismatched=await f.gen.recover(f.p.id,{requestId:f.record.requestId});assert.match(mismatched.issues.join('；'),/未随工具提供/);assert.equal(mismatched.canContinue,false);
+ await assert.rejects(f.service.readQualifiedDelivery(f.p.id,version),/未随工具提供/);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);assert.deepEqual(task.workflow,invalid);assert.deepEqual(task.events,before.events);assert.deepEqual(task.operations,before.operations);assert.equal(task.maxCalls,3);
+});
+
+test('升级移动规则目录后原协调信封和素材复用仍使用已核验的原版本入口',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'ls-workflow-relocate-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const original=join(directory,'before'),relocated=join(directory,'after');await cp(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url),original,{recursive:true});
+ const f=await generationFixture(t,3,'透明PNG',true,false,{runtime:createWorkflowRuntime({skillRoot:original})}),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]);await rename(original,relocated);
+ const runtime=createWorkflowRuntime({skillRoot:relocated}),service=new ProjectService(f.root);service.workflowRuntime=runtime;await service.open(f.p.id);const gen=createComponentGeneration(service,{runtime});
+ await gen.recover(f.p.id,{requestId:f.record.requestId});
+ const coordination=await gen.coordinationRecord(f.p.id,{requestId:f.record.requestId,evidence:'核对原聊天、原审核和原版本，仅定位升级后的规则入口'});
+ assert.equal(coordination.coordinationContext.workflow.skillFile,join(relocated,'SKILL.md'));assert.equal(coordination.coordinationContext.workflow.fingerprint,before.workflow.fingerprint);
+ const page=await service.createPage(f.p.id,{operationId:'reuse-page-upgrade',name:'沿用原素材',width:512,height:512}),pageId=page.pages.at(-1).id,versionId=completed.binding.versionId;
+ const placed=await service.placeVersion(f.p.id,{operationId:'reuse-upgraded-original',pageId,componentId:completed.project.versions.find(v=>v.id===versionId).componentId,versionId});
+ assert.equal(placed.pages.at(-1).instances[0].versionId,versionId);assert.deepEqual(service.current(f.p.id).componentGeneration.tasks[0].workflow,before.workflow);assert.deepEqual(await service.asset(f.p.id,versionId),f.png);
+});
+
+test('当前版本就绪而旧清单缺失或不兼容时，编辑器明确阻塞原任务并保留PNG预览与返回入口',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'ls-workflow-compatibility-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const previous=join(directory,'previous'),current=join(directory,'current'),original=new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url);
+ await cp(original,previous,{recursive:true});await cp(original,current,{recursive:true});
+ const f=await generationFixture(t,3,'透明PNG',true,false,{runtime:createWorkflowRuntime({skillRoot:previous})}),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]),manifestPath=join(previous,'manifest.json'),manifest=await readFile(manifestPath,'utf8'),newVersion='controlled-current-2026-11-03';
+ await writeFile(join(current,'manifest.json'),JSON.stringify({...JSON.parse(manifest),version:newVersion}));
+ const runtime=createWorkflowRuntime({currentVersion:newVersion,releases:[{version:before.workflow.version,fingerprint:before.workflow.fingerprint,root:previous},{version:newVersion,fingerprint:before.workflow.fingerprint,root:current}]}),envelopes=[];
+ const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{runtime},codex:{transport:{name:'受控外部聊天边界',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],headers={'X-LayerScene-Token':token,'Content-Type':'application/json'};
+ const panel=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))});
+ for(const mode of ['missing','incompatible']){
+  if(mode==='missing')await rename(manifestPath,manifestPath+'.saved');else{await rename(manifestPath+'.saved',manifestPath);await writeFile(manifestPath,JSON.stringify({...JSON.parse(manifest),schema:'controlled-incompatible-schema'}));}
+  await panel.click('generation-recover');assert.match(panel.elements.get('generation-status').textContent,mode==='missing'?/manifest.json 缺失/:/清单不兼容/);
+  assert.match(panel.elements.get('generation-status').textContent,/原记录|核对/);assert.ok(panel.elements.get(`generation-candidate-${before.id}`));
+  const status=await(await fetch(origin+'/api/component-workflow',{headers})).json();assert.equal(status.ready,true);assert.equal(status.workflow.version,newVersion);
+  const candidate=await fetch(origin+`/api/projects/${f.p.id}/generation-candidate/${before.id}`,{headers});assert.equal(candidate.status,200);assert.deepEqual(Buffer.from(await candidate.arrayBuffer()),f.png);
+  const coordinated=await fetch(origin+`/api/projects/${f.p.id}/recover-generation`,{method:'POST',headers,body:JSON.stringify({requestId:f.record.requestId,evidence:'受控核对旧任务契约，规则不可用不派发'})});assert.equal(coordinated.status,503);assert.match((await coordinated.json()).error,/恢复对应|恢复该版本/);
+  const task=f.service.current(f.p.id).componentGeneration.tasks[0];assert.equal(task.recovery.canContinue,false);assert.equal(task.maxCalls,3);assert.deepEqual(task.workflow,before.workflow);assert.deepEqual(task.events,before.events);assert.deepEqual(task.operations,before.operations);
+ }
+ assert.equal(envelopes.length,0);await panel.click('generation-back');assert.equal(panel.back,true);
+});
+
+test('原任务冻结运行库清单缺失或不兼容时给出明确恢复原因，原审核PNG与预算保持',async t=>{
+ const f=await generationFixture(t,3),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
+ await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}}),version=completed.project.versions.find(v=>v.id===completed.binding.versionId);
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]),manifestPath=join(f.record.context.taskDirectory,'workflow','layerscene-runtime.json');
+ await rename(manifestPath,manifestPath+'.saved');
+ for(const mode of ['缺失','不兼容']){
+  if(mode==='不兼容')await writeFile(manifestPath,'{}');
+  const summary=await f.gen.recover(f.p.id,{requestId:f.record.requestId});assert.match(summary.issues.join('；'),new RegExp(`原任务冻结运行库清单${mode}`));assert.equal(summary.remainingCalls,2);assert.equal(summary.canContinue,false);
+  await assert.rejects(f.service.readQualifiedDelivery(f.p.id,version),new RegExp(`原任务冻结运行库清单${mode}`));assert.deepEqual(await f.gen.candidateImage(f.p.id,before.id),f.png);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);
+  const task=f.gen.state(f.p.id).tasks[0];assert.deepEqual(task.events,before.events);assert.deepEqual(task.operations,before.operations);assert.deepEqual(task.workflow,before.workflow);assert.equal(task.maxCalls,3);
+ }
+});
+
+test('规则依赖探测等待期间修改已批准实例会阻止旧请求建立，当前编辑和原预算保留',async t=>{
+ let release,arrive;const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);
+ const runtime=createWorkflowRuntime({runtimeDirectory:join(tmpdir(),'ls-unused-controlled-runtime'),runProcess:async()=>{arrive();await gate;return JSON.stringify({python:[3,11,0],executable:'controlled-python',pillow:'10.3.0',capabilities:true});}});
+ const f=await generationFixture(t,1,'透明PNG',false,true,{runtime}),pending=f.gen.hooks.prepareRequest(f.input);
+ await arrived;const target=f.service.current(f.p.id).pages[0].instances[0];await f.service.transform(f.p.id,target.id,{x:99});release();
+ await assert.rejects(pending,/准备期间|目标已变化/);
+ assert.equal(f.service.current(f.p.id).pages[0].instances[0].x,99);assert.equal(f.gen.state(f.p.id).tasks.length,0);assert.equal(f.service.current(f.p.id).componentGeneration.revisionApprovals[0].maxCalls,1);
+});
+
+test('上传源图的局部实例修订归属于当前界面版本，并保留其独立持续界面身份',async t=>{
+ const f=await generationFixture(t,1,'透明PNG',false,true),record=await f.gen.hooks.prepareRequest(f.input);
+ assert.equal(record.context.interfaceVersionId,f.p.referencePlanning.draft.basis.visualBasis.referenceId);
+ assert.equal(record.context.interfaceId,f.p.conversationBindings.interfaces.find(i=>i.pageIds.includes(f.p.pages[0].id)).id);
+});
+
+test('界面改用另一上传源图后旧实例修订批准失效，原图层和批准记录保留',async t=>{
+ const f=await generationFixture(t,1,'透明PNG',false,true),planning=createReferencePlanning(f.service);
+ const p=await planning.upload(f.p.id,{name:'新源图.png',role:'structure',png:f.png.toString('base64')}),ref=p.referencePlanning.references.at(-1);
+ await planning.hooks.prepareRequest({requestId:'new-source',text:'明确采用另一源图分析',context:{projectId:f.p.id,pageId:f.p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
+ await assert.rejects(f.gen.hooks.prepareRequest(f.input),/局部批准.*已变化/);
+ assert.equal(f.service.current(f.p.id).pages[0].instances.length,2);assert.equal(f.service.current(f.p.id).componentGeneration.revisionApprovals.length,1);
+});
 const reuseChecks=['subject_style','internal_geometry','colors_material','details_orientation','completeness_exclusions'];
 async function failedReuseFixture(t,options={},targeted=false){
  const f=await generationFixture(t,1,targeted?'透明PNG':'单图',true,targeted,options),work=(await f.op('advance',{ready})).work;
@@ -118,6 +254,46 @@ async function saveCandidate(f,work){
  await writeFile(work.rawResultPath,JSON.stringify(result));
  return f.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(result)),expected_image_sha256:sha(f.png),forwarded:true});
 }
+test('组件运行依赖缺失时提交保留批准和已有成果，不创建任务、账本或图片许可',async t=>{
+ const runtime=createWorkflowRuntime({python:'layerscene-missing-python-for-test',runtimeDirectory:join(tmpdir(),'layerscene-missing-runtime-for-test')});
+ const f=await generationFixture(t,1,'透明PNG',false,false,{runtime});
+ await f.service.importPng(f.p.id,{name:'已有底板',bytes:f.png});
+ const before=structuredClone(f.service.current(f.p.id));
+ await assert.rejects(f.gen.hooks.prepareRequest(f.input),error=>error.status===503&&/Python|运行依赖/.test(error.message));
+ const after=f.service.current(f.p.id);
+ assert.deepEqual(after.referencePlanning.approvals,before.referencePlanning.approvals);
+ assert.deepEqual(after.versions,before.versions);
+ assert.deepEqual(await f.service.asset(f.p.id,before.versions[0].id),f.png);
+ assert.equal(after.componentGeneration?.tasks?.length??0,0);
+ await f.service.save(f.p.id);assert.equal((await f.service.open(f.p.id)).name,before.name);
+});
+test('随附规则变化先阻止受影响执行，原操作记录及剩余额度保持原状',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'ls-bundled-rules-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ await cp(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url),directory,{recursive:true});
+ const f=await generationFixture(t,1,'透明PNG',true,false,{runtime:createWorkflowRuntime({skillRoot:directory})});
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]);
+ await appendFile(join(directory,'scripts/local_runner.py'),'\n# controlled changed resource\n');
+ await assert.rejects(f.op('advance',{ready}),/指纹不符/);
+ assert.deepEqual(f.gen.state(f.p.id).tasks[0].operations,before.operations);
+ assert.deepEqual(f.gen.state(f.p.id).tasks[0].events,before.events);
+});
+test('未安装个人组件skill的用户环境可完成受控单件链并用同一随附版本读取合格档案',async t=>{
+ const profile=await mkdtemp(join(tmpdir(),'ls-user-without-skill-')),original={HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE};
+ t.after(async()=>{for(const [key,value]of Object.entries(original)){if(value===undefined)delete process.env[key];else process.env[key]=value;}await rm(profile,{recursive:true,force:true});});
+ process.env.HOME=profile;process.env.USERPROFILE=profile;
+ await assert.rejects(stat(join(homedir(),'.codex','skills','black-white-pair-ui-assets')),error=>error.code==='ENOENT');
+ const f=await generationFixture(t),work=(await f.op('advance',{ready})).work;
+ await saveCandidate(f,work);await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});
+ const done=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});
+ const version=done.project.versions.find(v=>v.id===done.binding.versionId),archived=await f.service.readQualifiedDelivery(f.p.id,version);
+ assert.equal(archived.archived_at_source,true);assert.equal(archived.dispatchGranted,false);assert.equal(archived.sha256,sha(f.png));
+ assert.equal(archived.workflow.fingerprint,f.record.context.workflow.fingerprint);assert.equal(archived.workflow.version,f.record.context.workflow.version);
+ assert.deepEqual(await readFile(archived.path),f.png);
+ assert.equal(f.gen.state(f.p.id).tasks[0].workflow.fingerprint,f.record.context.workflow.fingerprint);
+ const coordination=await f.gen.coordinationRecord(f.p.id,{requestId:f.record.requestId,evidence:'受控核对原任务及已有审核'});
+ assert.equal(coordination.coordinationContext.workflow.fingerprint,f.record.context.workflow.fingerprint);
+ await f.service.save(f.p.id);await f.service.open(f.p.id);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);
+});
 function note(f,candidate,phase='direct'){
  return {schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控测试审核记录非真实视觉证据',candidate_sha256:sha(f.png),identity_sha256:f.identitySha256,checks:Object.fromEntries(ids.map(id=>[id,{status:'pass',observed:'受控夹具该项已指定的确定性预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控夹具原尺寸深浅底与边缘观察'}]))},output:{mode:phase==='solid'?'单图':'透明PNG',status:'pass',details:'受控结果用于本地协议，不代表真实生成质量'}};
 }
@@ -185,6 +361,38 @@ test('同一操作重传返回恢复状态但不重发许可；不同内容与�
 import { once } from 'node:events';
 import { createEditorServer } from '../../src/editor/server.js';
 import { openComponentPanel } from '../../test-support/component-page.js';
+
+test('已保存候选的原尺寸深浅底可从制作面板查看，核对只读取原预览且不改变审核与预算',async t=>{
+ const f=await generationFixture(t,1),work=(await f.op('advance',{ready})).work,saved=await saveCandidate(f,work);
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),taskId=f.record.context.id;
+ for(const background of ['light','dark']){
+  const link=page.elements.get(`generation-preview-${background}-${taskId}`);assert.ok(link,`${background}预览入口可见`);
+  const response=await fetch(new URL(link.href,origin),{headers:{'X-LayerScene-Token':token}});assert.equal(response.status,200,await response.clone().text());
+  const actual=Buffer.from(await response.arrayBuffer()),expected=await readFile(saved.authority.result.previews[background]);
+  assert.deepEqual(actual,expected);assert.notDeepEqual(actual,f.png);
+  assert.equal(actual.readUInt32BE(16),160);assert.equal(actual.readUInt32BE(20),96);
+ }
+ const invalid=await fetch(origin+`/api/projects/${f.p.id}/generation-candidate/${taskId}?background=other`,{headers:{'X-LayerScene-Token':token}});assert.equal(invalid.status,409);
+ assert.equal(f.service.current(f.p.id).versions.length,0);assert.equal(f.gen.state(f.p.id).tasks[0].status,'saved_pending_review');
+ assert.equal((await f.op('inspect')).authority.result.summary.reserved_calls,1);
+ await page.click('generation-back');assert.equal(page.back,true);
+});
+
+test('透明审核预览拒绝错误候选摘要、损坏预览和跨任务路径，失败不产生素材或调用',async t=>{
+ const f=await generationFixture(t,1),work=(await f.op('advance',{ready})).work,saved=await saveCandidate(f,work);
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const taskId=f.record.context.id,path=`/api/projects/${f.p.id}/generation-candidate/${taskId}?background=light`,get=()=>fetch(origin+path,{headers:{'X-LayerScene-Token':token}});
+ const qaPath=saved.authority.result.qa_record,qaBytes=await readFile(qaPath),qa=JSON.parse(qaBytes),previewPath=qa.previews.light,previewBytes=await readFile(previewPath);
+ await writeFile(qaPath,JSON.stringify({...qa,candidate_sha256:'0'.repeat(64)}));assert.equal((await get()).status,409);await writeFile(qaPath,qaBytes);
+ await writeFile(previewPath,f.png);assert.equal((await get()).status,409);await writeFile(previewPath,previewBytes);
+ const receipt=f.gen.state(f.p.id).tasks[0].events.findLast(e=>e.input.operation==='accept-return').application.authority.result;
+ receipt.previews.light=f.record.context.source.path;assert.equal((await get()).status,409);receipt.previews.light=previewPath;
+ assert.equal((await get()).status,200);assert.equal(f.service.current(f.p.id).versions.length,0);
+ assert.equal(f.gen.state(f.p.id).tasks[0].status,'saved_pending_review');assert.equal((await f.op('inspect')).authority.result.summary.reserved_calls,1);
+});
 test('HTTP认证和可见面板串联明确提交、真实原skill审核入库、状态恢复及返回画布；重复提交只排队一次',async t=>{
  const f=await generationFixture(t,1,'透明PNG',false),envelopes=[];
  const server=createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
@@ -388,7 +596,8 @@ test('重启只打开另一工程，原工程未知在途仍阻止同系列新�
  const f=await generationFixture(t),work=(await f.op('advance',{ready})).work;
  const other=await generationFixture(t,1,'透明PNG',true,false,{root:f.root});
  const service=new ProjectService(f.root);await service.open(other.p.id);const gen=createComponentGeneration(service);
- await assert.rejects(gen.hooks.progressRequest(other.record,{result:{taskId:other.record.context.id,operationId:'new-after-restart',operation:'advance',arguments:{ready:{...ready,executor:'other-project'}}}}),/同系列/);
+ const waiting=await gen.hooks.progressRequest(other.record,{result:{taskId:other.record.context.id,operationId:'new-after-restart',operation:'advance',arguments:{ready:{...ready,executor:'other-project'}}}});
+ assert.equal(waiting.dispatchGranted,false);assert.equal(waiting.requestStatus,'queued');assert.match(waiting.queueReason,/同系列/);
  assert.equal(service.projects.has(f.p.id),false);const own=await gen.recover(other.p.id,{requestId:other.record.requestId});assert.equal(own.remainingCalls,1);
  const original=JSON.parse(await readFile(join(f.root,f.p.id,'project.json'),'utf8'));assert.equal(original.componentGeneration.tasks[0].attempt.attempt_id,work.attempt_id);
 });
@@ -526,4 +735,73 @@ test('原solid交付后的再次中断可经新权威检查点显式续alpha，�
  const entries=(await readFile(log,'utf8')).trim().split('\n').map(JSON.parse);assert.deepEqual(entries.map(e=>e.phase),['solid','alpha']);assert.ok(entries.every(e=>e.firstGrant&&!e.replayGrant));assert.equal(entries[1].referenceSha256,sha(f.png));assert.notEqual(entries[0].deliveryId,entries[1].deliveryId);
  const summary=await createComponentGeneration(f.service).recover(f.p.id,{requestId:f.record.requestId});assert.equal(summary.remainingCalls,0);assert.equal(summary.canContinue,false);assert.equal(summary.task.inFlight,true);assert.equal(Object.keys(summary.task.request.productionDeliveries).length,2);
  const blocked=await fetch(`${origin}/api/projects/${f.p.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({requestId:f.record.requestId,targetThreadId:f.record.targetThreadId,evidence:'未知alpha仍只核对原调用'})});assert.equal(blocked.status,409);assert.equal((await readFile(log,'utf8')).trim().split('\n').length,2);
+});
+
+test('审核失败后的原路线修正保留可追溯依据及冻结历史，面板显示已用额度和修正目标',async t=>{
+ const f=await generationFixture(t,3),direct=(await f.op('advance',{ready})).work;await saveCandidate(f,direct);
+ const defect='受控候选中段边框缺失，应按原局部补齐中段边框';
+ const args={component_id:'C01',phase:'direct',attempt_id:direct.attempt_id,candidate_sha256:sha(f.png),reason:'受控中段边框缺失',review:{content_status:'fail',details:defect}};
+ const rejected=await f.op('reject-reviewed',args);assert.equal(rejected.status,'rejected_content');
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]),frozen=await readFile(direct.input_record_path);
+ const dispatched=await f.op('advance',{ready:{...ready,executor:'controlled-repair'}}),solid=dispatched.work;
+ assert.equal(solid.phase,'solid');assert.match(solid.toolArguments.prompt,new RegExp(defect));
+ assert.deepEqual(solid.correction,{targetPhase:'solid',sources:[{operationId:before.events.at(-1).operationId,phase:'direct',attemptId:direct.attempt_id,candidateSha256:sha(f.png),reason:args.reason,review:args.review}]});
+ assert.deepEqual(await readFile(direct.input_record_path),frozen);assert.deepEqual(f.gen.state(f.p.id).tasks[0].events.slice(0,before.events.length),before.events);
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))});
+ assert.match(page.elements.get('generation-status').textContent,/已用额度 2.*3/);
+ assert.match(page.elements.get('generation-status').textContent,/修正依据：受控中段边框缺失/);
+ await page.click('generation-back');assert.equal(page.back,true);
+});
+
+test('连续两次内容失败停止派发并保留原剩余额度，重开后明确针对性检查入口',async t=>{
+ const f=await generationFixture(t,3),first=(await f.op('advance',{ready})).work;await saveCandidate(f,first);
+ const reject=work=>f.op('reject-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,candidate_sha256:sha(f.png),reason:'受控边框结构不完整',review:{content_status:'fail',details:`受控${work.phase}候选右侧边框缺失，未达到原完整边界要求`}});
+ await reject(first);const second=(await f.op('advance',{ready:{...ready,executor:'controlled-second'}})).work;f.png=fixturePng();await saveCandidate(f,second);await reject(second);
+ const stopped=await f.op('advance',{ready:{...ready,executor:'must-not-dispatch'}});
+ assert.equal(stopped.dispatchGranted,false);assert.equal(stopped.work,undefined);assert.equal(stopped.status,'needs_targeted_review');assert.equal(stopped.authority.result.boundary,'retry_review');assert.equal(stopped.authority.result.summary.reserved_calls,2);
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]);await f.service.save(f.p.id);await f.service.open(f.p.id);
+ const recovered=await createComponentGeneration(f.service).recover(f.p.id,{requestId:'generate'});
+ assert.deepEqual(recovered.issues,[]);assert.equal(recovered.remainingCalls,1);assert.equal(recovered.canContinue,false);assert.equal(recovered.nextAction,'review_repeated_failures');assert.equal(recovered.task.status,'needs_targeted_review');
+ assert.deepEqual(recovered.task.events,before.events);assert.equal(f.service.current(f.p.id).versions.length,0);
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))});assert.match(page.elements.get('generation-status').textContent,/连续内容失败.*针对性检查/);assert.match(page.elements.get('generation-status').textContent,/已用额度 2.*3/);assert.match(page.elements.get('generation-status').textContent,/源图.*参考.*修正依据/);
+ await page.click('generation-back');assert.equal(page.back,true);
+});
+
+test('未知调用上的驳回被原工作流拒绝，面板不把未经登记的输入显示为质量失败',async t=>{
+ const f=await generationFixture(t,2),work=(await f.op('advance',{ready})).work;
+ const invalid=await f.op('reject-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,candidate_sha256:'0'.repeat(64),reason:'未经观察的假缺陷',review:{content_status:'fail',details:'尚无候选，不得作为实际观察'}});
+ assert.ok(invalid.authority.error);const task=f.gen.state(f.p.id).tasks[0];assert.equal(task.inFlight,true);assert.equal(task.attempt.attempt_id,work.attempt_id);assert.equal(task.attempt.correction,undefined);
+ await assert.rejects(f.op('advance',{ready:{...ready,executor:'no-retry'}}),/禁止重发/);assert.equal(f.service.current(f.p.id).versions.length,0);
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))});assert.doesNotMatch(page.elements.get('generation-status').textContent,/未经观察的假缺陷|修正依据/);assert.match(page.elements.get('generation-status').textContent,/核对原调用|待核实/);
+ await page.click('generation-back');assert.equal(page.back,true);
+});
+
+test('单次背景合格后达到预算上限仍完成收尾和画布绑定，后续推进保留合格成果且不再派发',async t=>{
+ const f=await generationFixture(t,1,'单图'),work=(await f.op('advance',{ready})).work;
+ assert.equal(work.phase,'single');assert.equal(work.toolArguments.transparent_background,false);await saveCandidate(f,work);
+ const review=note(f);review.output.mode='单图';
+ const committed=await f.op('commit-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,review_note:review});assert.equal(committed.status,'delivered');
+ const closeout=await f.op('advance');assert.equal(closeout.authority.result.summary.reserved_calls,1);assert.equal(closeout.authority.result.summary.budget_exhausted,true);assert.equal(closeout.authority.result.summary.all_components_delivered,true);assert.equal(closeout.authority.result.summary.can_finish,true);
+ assert.equal(closeout.dispatchGranted,false);assert.equal(closeout.work,undefined);assert.equal(closeout.status,'delivered');
+ const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});assert.equal(completed.status,'applied');assert.equal(completed.project.versions.length,1);
+ const binding=completed.binding,instance=completed.project.pages[0].instances.find(i=>i.id===binding.instanceId);assert.equal(instance.versionId,binding.versionId);assert.deepEqual(await f.service.asset(f.p.id,binding.versionId),f.png);
+ const again=await f.op('advance',{ready:{...ready,executor:'must-not-generate'}});assert.equal(again.dispatchGranted,false);assert.equal(again.work,undefined);assert.equal(again.status,'applied');assert.equal(again.authority.result.summary.reserved_calls,1);
+ await f.service.save(f.p.id);await f.service.open(f.p.id);const recovered=await createComponentGeneration(f.service).recover(f.p.id,{requestId:'generate'});assert.equal(recovered.task.status,'applied');assert.deepEqual(recovered.task.binding,binding);assert.equal(recovered.remainingCalls,0);assert.equal(recovered.canContinue,false);assert.equal(recovered.nextAction,'return_to_canvas');assert.equal(f.service.current(f.p.id).versions.length,1);
+});
+
+test('合格背景首次打开面板即以实际一次用量校正旧余额，异步核对期间与返回后保持零余额',async t=>{
+ const f=await generationFixture(t,1,'单图');const initial=await f.gen.recover(f.p.id,{requestId:'generate'});assert.equal(initial.remainingCalls,1);
+ const work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);const review=note(f);review.output.mode='单图';await f.op('commit-reviewed',{component_id:'C01',phase:'single',attempt_id:work.attempt_id,review_note:review});await f.op('advance');const completed=await f.gen.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}});
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]);assert.equal(before.recovery.remainingCalls,1);assert.equal(before.status,'applied');
+ const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],visible=[];
+ const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id)),onStatus:text=>visible.push(text)}),summaries=visible.filter(text=>text.includes('合格版本已在画布使用'));
+ assert.ok(summaries.length>=2,'首次展示和异步核对后均有合格成果反馈');for(const text of summaries){assert.match(text,/已用额度 1\/1 次/);assert.match(text,/实际剩余额度 0 次/);assert.doesNotMatch(text,/实际剩余额度 1 次|当前缺件|未交付/);}
+ const task=page.project.componentGeneration.tasks[0];assert.equal(task.recovery.remainingCalls,0);assert.deepEqual(task.events,before.events);assert.deepEqual(task.binding,completed.binding);assert.equal(page.project.versions.length,1);assert.equal(page.elements.get('generation-submit').disabled,true);assert.equal(page.elements.get(`generation-continue-${task.id}`),undefined);await page.click('generation-back');assert.equal(page.back,true);
 });

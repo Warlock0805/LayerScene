@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, rename, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createEditorServer } from '../../src/editor/server.js';
+import { openEditorPage } from '../../test-support/editor-page.js';
+import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
+
+async function fixture(t,componentOptions={}) {
+ const root=await mkdtemp(join(tmpdir(),'layerscene-batch-'));
+ const server=createEditorServer({root,componentOptions});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(async()=>{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await (await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
+ const call=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const result=r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
+ const project=await call('/api/projects',{name:'批量测试',width:1280,height:720});
+ return {call,project,root,origin,base:`/api/projects/${project.id}`,png:await readFile(new URL('../fixtures/panel.png',import.meta.url))};
+}
+
+test('批量图片公开入口建立独立界面、保留原图并幂等重传',async t=>{
+ const {call,project,base,png}=await fixture(t);
+ const input={operationId:'import-one',sourceKind:'files',entries:[{id:'one',name:'奖励.png',relativePath:'奖励.png',size:png.length},{id:'two',name:'奖励.png',relativePath:'奖励.png',size:png.length}]};
+ const started=await call(base+'/image-import-batches',input);
+ const first=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'one',base64:png.toString('base64')});
+ assert.equal(first.item.status,'imported');assert.equal(first.project.pages.length,2);assert.equal(first.project.pages[1].name,'奖励');
+ assert.equal(first.project.pages[1].instances.length,0);
+ assert.deepEqual(await call(`${base}/image-import-source/${started.batch.id}?itemId=one`),png);
+ const replay=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'one',base64:png.toString('base64')});
+ assert.equal(replay.item.pageId,first.item.pageId);assert.equal(replay.project.pages.length,2);
+ const second=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'two',base64:png.toString('base64')});
+ assert.equal(second.project.pages.length,3);assert.notEqual(second.item.pageId,first.item.pageId);
+ assert.notEqual(second.project.conversationBindings.interfaces.find(i=>i.pageIds.includes(second.item.pageId)).id,second.project.conversationBindings.interfaces.find(i=>i.pageIds.includes(first.item.pageId)).id);
+ assert.equal(second.project.pages[0].id,project.pages[0].id);
+ const again=await call(base+'/image-import-batches',input);assert.equal(again.batch.id,started.batch.id);
+ const opened=await call(base+'/open',{});assert.equal(opened.imageImport.batches[0].items[0].pageId,first.item.pageId);
+});
+
+test('解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层',async t=>{
+ let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),runtime=createWorkflowRuntime(),locate=runtime.imagePython;
+ runtime.imagePython=async()=>{arrive();await wait;return locate();};
+ const {call,base}=await fixture(t,{runtime});
+ await call(base+'/text',{name:'待撤销文字',content:'临时文字'});
+ const jpg=await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)),started=await call(base+'/image-import-batches',{operationId:'undo-during-decode',sourceKind:'files',entries:[{id:'jpg',name:'photo.jpg',relativePath:'photo.jpg',size:jpg.length}]});
+ const uploading=call(base+'/image-import-items',{batchId:started.batch.id,itemId:'jpg',base64:jpg.toString('base64')});
+ await arrived;try{await call(base+'/undo',{});}finally{release();}
+ const result=await uploading;assert.equal(result.item.status,'imported');
+ const opened=await call(base+'/open',{});assert.equal(opened.pages.length,2);assert.equal(opened.pages[0].instances.length,0);assert.equal(opened.imageImport.batches[0].items[0].pageId,opened.pages[1].id);
+});
+
+test('解码依赖缺失时明确反馈且PNG继续，准备入口与导入独立于组件规则目录',async t=>{
+ const missing=await fixture(t,{runtimeOptions:{python:'layerscene-unavailable-python',runtimeDirectory:join(tmpdir(),'layerscene-unavailable-decoder-directory')}});
+ const jpg=await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url));
+ const started=await missing.call(missing.base+'/image-import-batches',{operationId:'missing-decoder',sourceKind:'files',entries:[{id:'jpg',name:'photo.jpeg',relativePath:'photo.jpeg',size:jpg.length},{id:'png',name:'ok.png',relativePath:'ok.png',size:missing.png.length}]});
+ const failed=await missing.call(missing.base+'/image-import-items',{batchId:started.batch.id,itemId:'jpg',base64:jpg.toString('base64')});assert.equal(failed.item.status,'failed');assert.match(failed.item.error,/准备图片解码依赖/);
+ const success=await missing.call(missing.base+'/image-import-items',{batchId:started.batch.id,itemId:'png',base64:missing.png.toString('base64')});assert.equal(success.item.status,'imported');
+ assert.equal((await missing.call(missing.base+'/image-import-decoder')).ready,false);
+ assert.equal((await missing.call(missing.base+'/image-import-decoder',{})).ready,false);
+ const independent=await fixture(t,{runtimeOptions:{skillRoot:join(tmpdir(),'layerscene-unavailable-workflow-directory')}});
+ assert.equal((await independent.call(independent.base+'/image-import-decoder',{})).ready,true);
+ const batch=await independent.call(independent.base+'/image-import-batches',{operationId:'independent',sourceKind:'files',entries:[{id:'jpg',name:'photo.jpeg',relativePath:'photo.jpeg',size:jpg.length}]});
+ assert.equal((await independent.call(independent.base+'/image-import-items',{batchId:batch.batch.id,itemId:'jpg',base64:jpg.toString('base64')})).item.status,'imported');
+});
+
+test('落盘失败不发布界面，恢复存储后同项重试保持幂等并隔离后续失败',async t=>{
+ const {root,project,png,call,base}=await fixture(t);
+ const started=await call(base+'/image-import-batches',{operationId:'save-failure',sourceKind:'files',entries:[{id:'good',name:'保存.png',relativePath:'保存.png',size:png.length},{id:'large',name:'过大.png',relativePath:'过大.png',size:26*1024*1024}]});
+ const file=join(root,project.id,'project.json'),saved=file+'.saved';
+ await rename(file,saved);await mkdir(file);
+ try{await assert.rejects(call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')}),{status:500});}
+ finally{await rm(file,{recursive:true});await rename(saved,file);}
+ const failed=await call(base+'/image-import-batches');assert.equal(failed.batches[0].items[0].status,'failed');assert.equal(failed.batches[0].items[0].pageId,undefined);
+ const retried=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')});assert.equal(retried.item.status,'imported');assert.equal(retried.project.pages.length,2);
+ const replay=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')});assert.equal(replay.project.pages.length,2);
+ const large=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'large',readError:'文件超过 25 MB，请缩小后重试'});assert.equal(large.item.status,'failed');
+ const invalid=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'large',base64:'!invalid'});assert.equal(invalid.item.status,'failed');
+ const opened=await call(base+'/open',{});assert.equal(opened.pages.length,2);assert.equal(opened.imageImport.batches[0].items[1].status,'failed');
+});
+
+test('编辑器批量入口保留选择、逐项反馈与源图预览，并能往返对应界面',async t=>{
+ const {origin,project,png,call,base}=await fixture(t),storage=new Map(),page=await openEditorPage({origin,projectId:project.id,storage}),{$}=page;t.after(()=>page.dispose());
+ assert.ok($('#batch-import-button'));
+ await page.click('#batch-import-button');
+ const file=(name,bytes,path='')=>({name,size:bytes.length,webkitRelativePath:path,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)});
+ $('#batch-import-files').files=[file('页面.png',png),file('损坏.jpeg',Buffer.from('broken'))];
+ await $('#batch-import-files').onchange();await page.idle();
+ assert.match($('#batch-import-selection').textContent,/2/);
+ await page.click('#batch-import-back');await page.click('#batch-import-button');
+ assert.match($('#batch-import-selection').textContent,/2/);
+ await page.click('#batch-import-submit');
+ assert.match($('#batch-import-status').textContent,/1.*成功.*1.*失败/);
+ assert.ok($('#batch-import-overview').querySelectorAll('p').some(n=>n.textContent.includes('导入失败：')));
+ const state=await call(base+'/image-import-batches'),item=state.batches[0].items[0];
+ assert.ok($('#batch-import-preview-'+item.id).src.includes('image-import-source'));
+ await page.click('#batch-import-page-'+item.id);
+ assert.equal($('#workflow-panel').hidden,true);assert.equal($('#page-size').textContent.includes('160'),true);
+ assert.ok($('#page-source-preview'),'打开导入界面时应在主画布显示原图预览');
+ assert.ok($('#page-source-preview').src.includes(item.referenceId),'画布原图应属于当前导入项');
+ assert.equal($('#empty-stage'),null,'已导入原图的界面不应提示继续导入图片');
+ assert.deepEqual(await call(`${base}/references/${item.referenceId}`),png);
+ await $('#page-list').children[0].onclick();await page.idle();assert.equal($('#page-source-preview'),null,'空白页面不借用其他界面的源图');
+ await $('#page-list').children[1].onclick();await page.idle();assert.ok($('#page-source-preview').src.endsWith(item.referenceId));
+ const reopened=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>reopened.dispose());assert.ok(reopened.$('#page-source-preview').src.endsWith(item.referenceId));
+ await page.click('#page-source-screenshot');assert.equal($('#visual-source-reference').value,item.referenceId);assert.equal($('#visual-source').hidden,true);
+ await page.click('#page-source-analysis');assert.equal($('#visual-reference').value,item.referenceId);assert.equal($('#analysis-source-options').hidden,true);
+ await page.click('#batch-import-button');assert.match($('#batch-import-status').textContent,/1.*成功.*1.*失败/);
+ $('#batch-import-folder').files=[file('目录图片.png',png,'选中目录/sub/目录图片.png')];
+ await $('#batch-import-folder').onchange();await page.click('#batch-import-submit');
+ assert.equal((await call(base+'/image-import-batches')).batches[1].items[0].relativePath,'选中目录/sub/目录图片.png');
+});
+
+test('文件夹多格式原字节、PNG工作副本和坏图分别保存并随工程备份恢复',async t=>{
+ const {call,base,png}=await fixture(t);
+ const jpg=await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)),webp=await readFile(new URL('../fixtures/import-sample.webp',import.meta.url));
+ const files=[['photo.JPG',jpg],['picture.webp',webp],['bad.jpeg',Buffer.from('broken')],['note.txt',Buffer.from('not image')],['good.png',png]];
+ const started=await call(base+'/image-import-batches',{operationId:'folder-one',sourceKind:'folder',entries:files.map(([name,b],i)=>({id:String(i),name,relativePath:'所选目录/sub/'+name,size:b.length}))});
+ const results=[];for(const [i,[,bytes]]of files.entries())results.push(await call(base+'/image-import-items',{batchId:started.batch.id,itemId:String(i),base64:bytes.toString('base64')}));
+ assert.deepEqual(results.map(r=>r.item.status),['imported','imported','failed','failed','imported']);
+ assert.deepEqual([results[0].item.source.width,results[0].item.source.height],[7,5]);
+ assert.equal(results[0].item.source.mime,'image/jpeg');assert.equal(results[1].item.source.mime,'image/webp');
+ assert.equal(results[0].item.working.sourceSha256,results[0].item.source.sha256);
+ assert.notEqual(results[0].item.working.sha256,results[0].item.source.sha256);
+ assert.match(results[2].item.error,/图片|解码|损坏/);assert.match(results[3].item.error,/支持/);
+ for(const i of [0,1,4])assert.deepEqual(await call(`${base}/image-import-source/${started.batch.id}?itemId=${i}`),files[i][1]);
+ const archive=await call(base+'/backup',{}),restored=await call('/api/project-import',{archive});
+ const restoredProject=restored.project??restored;
+ const state=await call(`/api/projects/${restoredProject.id}/image-import-batches`);
+ assert.deepEqual(state.batches[0].items.map(i=>i.status),['imported','imported','failed','failed','imported']);
+ assert.deepEqual(await call(`/api/projects/${restoredProject.id}/image-import-source/${started.batch.id}?itemId=0`),jpg);
+ const reference=restoredProject.referencePlanning.references.find(r=>r.id===results[0].item.referenceId);
+ const working=await call(`/api/projects/${restoredProject.id}/references/${reference.id}`);assert.equal(working.subarray(1,4).toString(),'PNG');
+ await assert.rejects(call(base+'/image-import-batches',{operationId:'unsafe',sourceKind:'folder',entries:[{id:'x',name:'photo.JPG',relativePath:'../photo.JPG',size:jpg.length}]}),{status:400});
+});

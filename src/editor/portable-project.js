@@ -2,12 +2,14 @@ import { mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/promises
 import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { copyConversationSources } from './conversation-bindings.js';
+import { rebindProductionExperienceImages } from './production-experience.js';
 
 export const PORTABLE_LIMIT = 256 * 1024 * 1024;
 const digest = b => createHash('sha256').update(b).digest('hex');
 const clone = v => structuredClone(v);
 const fail = (s, message, status = 409) => { throw s.editError(message, status); };
-const blocked = path => path.toLowerCase().split('/').some(n => n.endsWith('.lock') || n === '.component-requests' || n === '.env' || n.endsWith('.tmp') || n.startsWith('.pending-'));
+const legacyMutation = path => /^(?:\.portable\/history\/[0-9a-f-]{36}\/)?generation\/(?:[^/]+\/)+\.workflow(?:-operation)?\.lock\.mutation$/i.test(path);
+const blocked = (path,allowMutation=false) => path.toLowerCase().split('/').some((n,i,parts) => n.endsWith('.lock') || n.endsWith('.lock.mutation') && !(allowMutation&&i===parts.length-1&&/^\.workflow(?:-operation)?\.lock\.mutation$/.test(n)) || n === '.component-requests' || n === '.env' || n.endsWith('.tmp') || n.startsWith('.pending-'));
 const rows=v=>Array.isArray(v)?v:[];
 function noCredentials(s,path,bytes) {
  if(!path.toLowerCase().endsWith('.json'))return;
@@ -147,7 +149,7 @@ export async function backupProject(s,id) {
    if(asset?.sha256!==version.sha256)throw new Error('原PNG缺失或摘要不符');
    const oldQualification=oldIndex?.qualifications.find(q=>q.versionId===version.id);
    const referencePaths=[...rows(task.references),task.source].filter(Boolean).flatMap(r=>[r.path,r.file?resolve(root,r.file):null]).concat(task.listing).filter(p=>typeof p==='string').map(pathKey);
-   const dependencies=oldQualification?.dependencies??files.filter(f=>f.path.startsWith(`generation/${task.id}/`)||f.path.startsWith(`generation/approvals/${task.approval?.id}/`)||f.aliases.some(a=>referencePaths.includes(pathKey(a)))).map(f=>f.path);
+   const dependencies=oldQualification?.dependencies?.filter(path=>!legacyMutation(path))??files.filter(f=>f.path.startsWith(`generation/${task.id}/`)||f.path.startsWith(`generation/approvals/${task.approval?.id}/`)||f.aliases.some(a=>referencePaths.includes(pathKey(a)))).map(f=>f.path);
    if(!dependencies.length)throw new Error('原审核档案缺失');
    qualifications.push({...record,qualification,dependencies});
   } catch(error) { qualifications.push({...record,error:error.message}); }
@@ -171,13 +173,14 @@ function decodeArchive(s,archive) {
  const paths=new Set(),decoded=[];let total=0;
  for(const f of archive.files) {
   if(!f||typeof f!=='object'||Array.isArray(f))fail(s,'备份文件记录损坏',400);
-  const path=safePath(s,f.path),key=path.toLowerCase();
+  const path=safePath(s,f.path),key=path.toLowerCase(),mutation=legacyMutation(path);
   if(key!=='project.json'&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
-  if(blocked(path)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a)))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
+  if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a)))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
   paths.add(key);
   if(typeof f.base64!=='string'||f.base64.length>PORTABLE_LIMIT*1.4||!Number.isSafeInteger(f.size)||f.size<0||f.size>PORTABLE_LIMIT)fail(s,`文件编码无效：${path}`,400);
   const bytes=Buffer.from(f.base64,'base64');total+=bytes.length;
   if(total>PORTABLE_LIMIT||bytes.length!==f.size||bytes.toString('base64')!==f.base64||digest(bytes)!==f.sha256)fail(s,`备份文件损坏：${path}`,400);
+  if(mutation&&!bytes.equals(Buffer.from('0')))fail(s,`历史mutation锁标记损坏：${path}`,400);
   noCredentials(s,path,bytes);decoded.push({...f,bytes});
  }
  for(const path of paths){const parts=path.split('/');while(parts.length>1){parts.pop();if(paths.has(parts.join('/')))fail(s,`备份中文件与目录冲突：${path}`,400);}}
@@ -186,6 +189,10 @@ function decodeArchive(s,archive) {
  if(project.schemaVersion!==1||typeof project.name!=='string'||!project.name.trim()||project.id!==archive.source.projectId||!Array.isArray(project.pages)||!project.pages.length||!Array.isArray(project.versions)||!Array.isArray(project.components))fail(s,'工程结构或备份来源不符',400);
  const activeFile=(value,prefix)=>{if(typeof value!=='string')return;safePath(s,value);if(!value.startsWith(prefix+'/'))fail(s,`工程引用路径不属于 ${prefix}：${value}`,400);};
  for(const ref of rows(project.referencePlanning?.references))if(ref)activeFile(ref.file,'references');
+ for(const batch of rows(project.imageImport?.batches))for(const item of rows(batch?.items)){
+  if(item?.source)activeFile(item.source.file,'references');
+  if(item?.working)activeFile(item.working.file,'references');
+ }
  for(const candidate of rows(project.visualDrafts?.candidates))if(candidate)activeFile(candidate.file,'visual-drafts');
  for(const draft of [...rows(project.referencePlanning?.versions),project.referencePlanning?.draft].filter(Boolean)){
   activeFile(draft.historyFile,'references');activeFile(draft.listFile,'references');
@@ -209,6 +216,7 @@ export async function importProject(s,input) {
   const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,decoded.find(f=>f.path==='project.json').bytes,{flag:'wx'});
   await writeFile(join(root,'.portable','index.json'),indexBytes,{flag:'wx'});
   copyConversationSources(project,archive.id);
+  rebindProductionExperienceImages(project,archive.source.projectId,id);
   project.id=id;project.name=`${project.name} · 恢复副本`;
   project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project)};
   await writeFile(join(root,'project.json'),JSON.stringify(project,null,2),{flag:'wx'});

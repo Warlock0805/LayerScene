@@ -109,6 +109,22 @@ test('导出核对组件当前合格来源，审核依赖缺失时准确降级�
  assert.deepEqual(Buffer.from(after.assets[0].png,'base64'),f.png);
 });
 
+test('装配背景经公开入口调整保存重开后，导出保留单图类型、具体版本与独立文字',async t=>{
+ const f=await formalStyleFixture(t),{server,origin}=await startTestServer(()=>createEditorServer({service:f.service}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],base=`${origin}/api/projects/${f.id}`;
+ const post=async(action,input)=>{const response=await fetch(`${base}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(input)});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
+ await post('transform',{pageId:f.pageId,instanceId:f.binding.instanceId,changes:{x:37,y:19,width:420,height:210}});
+ const added=await post('text',{pageId:f.pageId,content:'可编辑的独立文案'}),text=added.pages[0].instances.find(n=>n.type==='text');
+ await post(`text/${text.id}`,{pageId:f.pageId,content:'最终文案',style:{fontSize:28,stroke:{width:2,color:'#112233'}}});
+ await post('save',{});const reopened=await post('open',{});
+ const snapshot=await post('prepare-export',{pageId:f.pageId,revision:reopened.revision}),image=snapshot.layout.layers.find(n=>n.id===f.binding.instanceId),ordinary=snapshot.layout.layers.find(n=>n.id===text.id);
+ assert.equal(image.outputType,'单图');assert.equal(snapshot.assets[0].outputType,'单图');
+ assert.deepEqual([image.x,image.y,image.width,image.height],[37,19,420,210]);assert.equal(image.versionId,f.binding.versionId);
+ assert.equal(ordinary.content,'最终文案');assert.equal(ordinary.style.fontSize,28);assert.deepEqual(ordinary.style.stroke,{width:2,color:'#112233'});
+ assert.deepEqual(Buffer.from(snapshot.assets[0].png,'base64'),f.png);assert.equal(snapshot.quality.assembly[0].qualified,1);assert.equal(snapshot.quality.assembly[0].layout.status,'pending');
+});
+
 test('迁移副本导出通过本地合格档案核对质量，档案依赖损坏时保留原PNG并定位问题',async t=>{
  const f=await formalStyleFixture(t),archive=await f.service.backupProject(f.id),copy=new ProjectService(join(f.root,'copy'));
  const {project}=await copy.importProject({archive});
@@ -135,9 +151,12 @@ test('五列权威清单随当前页交付，艺术字来自已批准归属，�
  const delivered=await generation.hooks.completeRequest(record,{result:{taskId:record.context.id},source:{host:'controlled',interface:'test',responseId:'approved-artwork'}});
  const snapshot=await service.preparePageExport(p.id,{pageId:page.id,revision:service.current(p.id).revision});
  assert.equal(snapshot.layout.layers.find(l=>l.id===delivered.binding.instanceId).artworkText,'胜利');
+ assert.equal(snapshot.layout.layers.find(l=>l.id===delivered.binding.instanceId).outputType,'透明PNG');
  assert.equal(snapshot.quality.issues.some(i=>i.kind==='text-association'),true,'同文案人工文字不能冒充明确关联');
  const result=await service.finishPageExport(p.id,{exportId:snapshot.id,png:png.toString('base64'),fonts:[{instanceId:page.instances[1].id,fontFamily:'sans-serif',available:true}]});
  const markdown=(await service.exportFile(p.id,result.id,'components.md')).bytes.toString('utf8');
+ const manifest=JSON.parse((await service.exportFile(p.id,result.id,'manifest.json')).bytes);
+ assert.equal(manifest.assets.find(a=>a.versionId===delivered.binding.versionId).outputType,'透明PNG');
  assert.equal(markdown,'| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 胜利艺术字 | 胜利；排除120数值 | 透明PNG | victory |\n');
  await t.test('当前清单布局合格后，历史未完成批次只留详情，不成为当前缺件',async()=>{
   const old=await service.createAssemblyBatch(p.id,{operationId:'export-history',pageId:page.id,listDigest:d.digest,members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});

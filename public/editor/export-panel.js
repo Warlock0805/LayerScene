@@ -21,16 +21,17 @@ export function renderPagePreview(snapshot){return (async()=>{
 })();}
 
 export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
- let epoch=0,snapshot=null,busy=false;
+ let epoch=0,snapshot=null,busy=false,returnAction=null;
  const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- const generate=element('button','导出原始组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=onBack;
+ const generate=element('button','导出原始组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=()=>{(returnAction??onBack)();};
  const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 保留原始字节；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
  const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,issues,generate,status,files,detail,back);
  const label=status=>({qualified:'组件与布局已合格',unreviewed:'待审核',partial:'部分交付'}[status]??status);
  function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
- async function open(){
+ async function open(options={}){
+  returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
   const turn=++epoch,p=getProject(),page=getPage();snapshot=null;busy=false;generate.disabled=true;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
   scope.textContent=`${page.name} · ${page.width} × ${page.height} 像素 · 范围：当前页面全部图层（含隐藏层）`;
   quality.textContent='正在核对质量状态';

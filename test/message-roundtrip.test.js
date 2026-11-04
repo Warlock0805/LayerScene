@@ -5,12 +5,12 @@ import { createQueueTransport } from '../src/bridge/queue-transport.js';
 import { mkdtemp, rm, writeFile, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startTestServer } from '../test-support/test-server.js';
 
 const threadId = '01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
 
 async function fixture(t, options = {}) {
-  const bridge = createBridge({ threadId, ...options });
-  const url = await bridge.listen(0);
+  const {server:bridge,origin:url}=await startTestServer(()=>createBridge({threadId,...options}));
   t.after(() => bridge.close());
   const binding = await (await fetch(`${url}/api/binding`)).json();
   const headers = { 'content-type': 'application/json', 'x-layerscene-session': binding.sessionToken, origin: url };

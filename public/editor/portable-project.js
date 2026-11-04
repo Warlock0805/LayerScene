@@ -26,7 +26,7 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
    const archive=await api(`/api/projects/${id}/backup`,{});if(!own(key))return;
    url=URL.createObjectURL(new Blob([JSON.stringify(archive)],{type:'application/json'}));download.href=url;download.download=`LayerScene-${archive.id}.layerscene.json`;download.hidden=false;
    const incomplete=archive.qualifications.filter(q=>q.error);
-   status.textContent=`备份已就绪，请点击下载并保存到备份目录。${incomplete.length?`${incomplete.length} 个版本的合格来源待核对，已保留可恢复素材和原记录。`:''}`;
+   status.textContent=`备份已保存到本机备份文件夹，也可点击下载另存。${incomplete.length?`${incomplete.length} 个版本的合格来源待核对，已保留可恢复素材和原记录。`:''}`;
    await refresh(key);
   }catch(error){if(own(key))status.textContent=`备份失败：${error.message}。原工程与当前编辑保留，可重试或返回画布。`;}
   finally{if(own(key)){busy=false;create.disabled=false;}}

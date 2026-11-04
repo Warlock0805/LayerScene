@@ -118,3 +118,29 @@ test('原任务尚未派发且原权威允许下一步时，可从面板使用�
  panel.elements.get(`generation-recovery-evidence-${id}`).value='核对同一原预算续作记录';await panel.click(`generation-continue-${id}`);await post();assert.equal(f.submissions.length,1);
  await f.restart();await post();assert.equal(f.submissions.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
 });
+
+test('恢复继续使用原权威契约中的完整视觉规格，初始裁图回执不覆盖冻结规格',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f);
+ const response=await fetch(`${f.origin}/api/projects/${f.project.id}/generation-recovery`,{headers:{'X-LayerScene-Token':f.token}});assert.equal(response.status,200);
+ const recovery=(await response.json()).tasks[0];assert.deepEqual(recovery.issues,[]);assert.equal(recovery.reference.visual_spec.exclusions,'排除普通文字领取');assert.equal(recovery.canContinue,true);assert.equal(recovery.remainingCalls,1);
+});
+
+test('任务恢复总览用实际已领取调用校正旧核对余额，不把已用完组件额度显示可继续',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f);
+ assert.equal((await task.gen.recover(f.project.id,{requestId:task.record.requestId})).remainingCalls,1);
+ await task.op('advance',{ready:{executor:'recovery-budget-executor',storage_verified:true}});
+ const response=await fetch(`${f.origin}/api/projects/${f.project.id}/task-recovery`,{headers:{'X-LayerScene-Token':f.token}});assert.equal(response.status,200);
+ const item=(await response.json()).tasks.find(t=>t.requestId===task.record.requestId);assert.equal(item.usedCalls,1);assert.equal(item.remainingCalls,0);
+});
+
+test('恢复总览按真实组件交付归属区分未审核候选与已合格保存的素材',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f),work=(await task.op('advance',{ready:{executor:'classification-executor',storage_verified:true}})).work;
+ const raw=JSON.stringify({image_url:`data:image/png;base64,${task.png.toString('base64')}`});await writeFile(work.rawResultPath,raw);
+ await task.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:hash(raw),expected_image_sha256:hash(task.png),forwarded:true});
+ const inspect=async()=>{const r=await fetch(`${f.origin}/api/projects/${f.project.id}/task-recovery`,{headers:{'X-LayerScene-Token':f.token}});assert.equal(r.status,200);return (await r.json()).tasks[0];};
+ assert.equal((await inspect()).state,'awaiting_review');
+ const current=task.gen.state(f.project.id).tasks[0],keys=['subject','geometry','appearance','details','exclusions','completion','effects'];
+ await task.op('commit-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控夹具审核，仅验证本地交付协议',candidate_sha256:hash(task.png),identity_sha256:current.identitySha256,checks:Object.fromEntries(keys.map(k=>[k,{status:'pass',observed:'受控夹具确定性预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(k=>[k,{status:'pass',observed:'受控原尺寸候选与边缘预期'}]))},output:{mode:'透明PNG',status:'pass',details:'受控结果，不代表真实生成质量'}}});
+ const completed=await task.gen.hooks.completeRequest(task.record,{result:{taskId:task.record.context.id}});assert.equal(completed.status,'applied');
+ const summary=await inspect();assert.equal(summary.state,'completed');assert.equal(summary.result,'已保存原成果');assert.equal(summary.nextAction,'view_result');assert.equal(f.submissions.length,0);
+});

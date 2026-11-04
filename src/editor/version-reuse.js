@@ -16,10 +16,10 @@ export function qualifiedVersion(service,id,componentId,versionId) {
 export async function checkedQualifiedVersion(service,id,componentId,versionId) {
  const {version,task}=qualifiedVersion(service,id,componentId,versionId),bytes=await service.asset(id,versionId);
  if(hash(bytes)!==version.sha256)throw service.editError(`合格原图摘要不符：${versionId}，请恢复原素材`,409);
- const adapter=service.reuseAdapter??createSkillAdapter(),root=join(service.directory(id),'generation',task.id);
+ const adapter=service.reuseAdapter??createSkillAdapter({runtime:service.workflowRuntime}),root=join(service.directory(id),'generation',task.id);
  let qualification;
  try{
-  qualification=await archivedQualification(service,id,version)??await adapter({operation:'delivery',operation_id:randomUUID(),arguments:{},output:join(root,'workflow'),evidence:join(root,'evidence'),task:task.id,owner:`layerscene-${task.id}`});
+  qualification=await archivedQualification(service,id,version)??await adapter({operation:'delivery',operation_id:randomUUID(),arguments:{},output:join(root,'workflow'),evidence:join(root,'evidence'),task:task.id,workflow:task.workflow,owner:`layerscene-${task.id}`});
   if(qualification.summary?.qualification?.all_qualified!==true||qualification.sha256!==version.sha256||hash(await readFile(qualification.path))!==version.sha256)throw new Error('原skill合格交付与具体版本不符');
  }catch(error){throw service.editError(`合格来源不可用：${versionId}；${error.code==='ENOENT'?'原审核证据或交付原图缺失':error.message}`,409);}
  return {version,task,qualification};

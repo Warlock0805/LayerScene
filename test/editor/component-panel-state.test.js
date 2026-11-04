@@ -26,11 +26,12 @@ async function reopenPanel(t,tasks,deliveryState={}){
 }
 
 async function feedbackPanel(tasks,deliveryState={}){
-  const elements=new Map(),node=tag=>({tag,children:[],textContent:'',value:'',append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(){}});
+  const elements=new Map(),node=tag=>({tag,dataset:{},querySelectorAll(selector){return this.children.flatMap(child=>[...(child.tag===selector?[child]:[]),...child.querySelectorAll(selector)]);},children:[],textContent:'',value:'',append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(){}});
   const document={createElement(tag){const n=node(tag);Object.defineProperty(n,'id',{set(id){elements.set(id,n);}});return n;}};
   const project={id:'feedback-project',pages:[{id:'page'}],componentGeneration:{tasks},referencePlanning:{draft:{digest:'approved',basis:{pageId:'page'},rows:tasks.map(t=>({...t.row,id:t.componentId}))},approvals:[{id:'approved',actor:'user',purpose:'production',route:'transparent-first-v3',productionAuthorized:true,digest:'approved',componentIds:tasks.map(t=>t.componentId)}]}};
   Object.assign(project,deliveryState);
   const context=vm.createContext({document});
+  vm.runInContext((await readFile(new URL('../../public/editor/disclosure-state.js',import.meta.url),'utf8')).replace(/export function /g,'function '),context);
   vm.runInContext((await readFile(new URL('../../src/editor/page-state.js',import.meta.url),'utf8')).replace(/export function /g,'function '),context);
   vm.runInContext((await readFile(new URL('../../public/editor/component-generation.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function initComponentGeneration','function initComponentGeneration')+'\nglobalThis.init=initComponentGeneration;',context);
   const panel=context.init({root:node('main'),getProject:()=>project,acceptProject(){},api:async path=>path.endsWith('/binding')?{targetThreadId:'existing-thread'}:path.endsWith('/generation-recovery')?{tasks:tasks.map(task=>({task,...task.recovery}))}:project,onBack(){}});
@@ -57,7 +58,7 @@ test('合格历史任务按当前素材绑定与候选采用记录显示使用�
   for(let i=0;i<lines.length;i++){
     assert.doesNotMatch(lines[i],/执行状态待核对|原锁|expired|下一安全动作/);assert.match(lines[i],/实际剩余额度 0 次/);
     const choice=elements.get('generation-component');choice.value=String(i);choice.onchange();assert.equal(elements.get('generation-status').textContent,lines[i]);
-    const details=history.children.filter(n=>n.tag==='details')[i];assert.ok(!details.open);assert.deepEqual(JSON.parse(details.children[1].textContent).recovery.issues,tasks[i].recovery.issues);
+    const details=history.children.filter(n=>n.tag==='details')[i];assert.ok(!details.open);assert.deepEqual(JSON.parse(details.children[1].textContent).ledger.issues,tasks[i].recovery.issues);
   }
 });
 
@@ -78,10 +79,10 @@ test('合格记录的实际文件缺失仍在主行提示，原路径与错误�
   const issue="ENOENT: no such file or directory, open 'E:\\work\\assets\\qualified.png'",task={id:'lost-file',componentId:'C01',row:{name:'木牌'},approval:{id:'approved'},maxCalls:1,status:'applied',requestStatus:'completed',binding:{versionId:'version',instanceId:'instance'},events:[],recovery:{remainingCalls:0,issues:[issue,'原锁expired'],nextAction:'reconcile_evidence'}};
   const {elements}=await feedbackPanel([task],{versions:[{id:'version'}],pages:[{id:'page',instances:[{id:'instance',versionId:'version'}]}]}),history=elements.get('generation-history');
   assert.match(history.children[0].textContent,/文件缺失.*详情核对/);assert.doesNotMatch(history.children[0].textContent,/expired|E:\\|ENOENT/);
-  assert.deepEqual(JSON.parse(history.children[1].children[1].textContent).recovery.issues,task.recovery.issues);
+  assert.deepEqual(JSON.parse(history.children[1].children[1].textContent).ledger.issues,task.recovery.issues);
 });
 
-test('补充合格交付按关联修订展示当前结果，历史失败与旧锁完整保留在默认折叠证据',async()=>{
+test('补充合格交付按关联修订展示当前结果，历史失败与旧锁保留在折叠摘要',async()=>{
   const task={id:'background',componentId:'C01',approval:{id:'approved'},row:{name:'庭院背景',outputType:'单图'},maxCalls:1,status:'rejected_content',requestStatus:'failed',binding:{versionId:'background-version',instanceId:'background-instance'},error:'没有合格背景绑定画布；内部路径 E:\\work\\background.png；request_id=original',events:[{input:{operation:'reject-reviewed',arguments:{reason:'背景混入按钮，未按旧范围补全遮挡区'}},application:{authority:{result:{summary:{budget_exhausted:true,next_action:'stop_at_approved_limit'}}}}}],supplementalDeliveries:[{revisionId:'qualified-background',method:'raw_reuse',newCalls:0}],reuseRevisions:[{id:'qualified-background',status:'applied'},{id:'later-draft',status:'awaiting_review'}],recovery:{remainingCalls:0,issues:['原锁expired，需核对旧执行者后恢复'],nextAction:'reconcile_evidence'}};
   const {elements}=await feedbackPanel([task],{versions:[{id:'background-version'}],pages:[{id:'page',instances:[{id:'background-instance',versionId:'background-version'}]}]}),history=elements.get('generation-history'),line=history.children[0].textContent,status=elements.get('generation-status').textContent;
   for(const summary of [line,status]){
@@ -90,9 +91,9 @@ test('补充合格交付按关联修订展示当前结果，历史失败与旧�
     assert.doesNotMatch(summary,/没有合格背景|混入按钮|expired|待核对|缺件|E:\\|request_id/);
   }
   const details=history.children[1];assert.equal(details.tag,'details');assert.ok(!details.open);
-  assert.equal(details.children[0].textContent,'查看制作记录与证据');
-  const evidence=JSON.parse(details.children[1].textContent);assert.deepEqual(evidence.error,task.error);assert.deepEqual(evidence.events,task.events);assert.deepEqual(evidence.recovery,task.recovery);
-  assert.deepEqual(evidence.liveRecovery.issues,task.recovery.issues);
+  assert.equal(details.children[0].textContent,'查看制作身份、冻结规格与审核摘要');
+  const evidence=JSON.parse(details.children[1].textContent);assert.equal(evidence.error,task.error);assert.equal(evidence.review.recent[0].reason,'背景混入按钮，未按旧范围补全遮挡区');assert.equal(evidence.review.eventCount,1);
+  assert.deepEqual(evidence.ledger.issues,task.recovery.issues);assert.equal(evidence.ledger.remainingCalls,0);assert.equal(evidence.request,undefined);assert.equal(evidence.liveRecovery,undefined);
 });
 
 test('未解决失败、未知返回与待审核候选保留简短原因和恢复动作，技术长记录收进详情',async()=>{
@@ -108,7 +109,7 @@ test('未解决失败、未知返回与待审核候选保留简短原因和恢�
   for(let i=0;i<lines.length;i++){
     assert.ok(lines[i].length<260);assert.doesNotMatch(lines[i],/expired|E:\\|request_id|candidate_path|内部说明|审核观察/);
     const choice=elements.get('generation-component');choice.value=String(i);choice.onchange();assert.equal(elements.get('generation-status').textContent,lines[i]);
-    const evidence=history.children.find(n=>n.tag==='details'&&n.children[1]?.tag==='pre'&&JSON.parse(n.children[1].textContent).id===tasks[i].id);
+    const evidence=history.children.find(n=>n.tag==='details'&&n.children[1]?.tag==='pre'&&JSON.parse(n.children[1].textContent).taskId===tasks[i].id);
     assert.ok(!evidence.open);assert.equal(JSON.parse(evidence.children[1].textContent).error,tasks[i].error);
   }
 });

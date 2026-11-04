@@ -5,8 +5,10 @@ import { randomUUID } from 'node:crypto';
 export async function openCodexPanel(t, { origin, token, selection, storage = new Map(), network = { offline: false, posts: 0 } }) {
   const elements = new Map(), timers = new Set(), received = [], previews = [], nodes = [];
   let closed = false;
-  function element() {
-    const node = { children: [], value: '', disabled: false, textContent: '', append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, setAttribute() {}, focus() {} };
+  function element(tag='section') {
+    const node = { tagName:tag.toUpperCase(),dataset:{},scrollTop:0,scrollLeft:0,children: [], value: '', disabled: false, textContent: '',
+      querySelectorAll(selector){return this.children.flatMap(child=>[...(child.tagName===selector.toUpperCase()?[child]:[]),...child.querySelectorAll(selector)]);},
+      append(...children) { for(const child of children)child.parentElement=this;this.children.push(...children); }, replaceChildren(...children) { this.children = [];this.append(...children); }, setAttribute() {}, focus() {} };
     Object.defineProperty(node, 'id', { set(value) { elements.set(value, node); }, get() { return [...elements].find(([, value]) => value === node)?.[0]; } });
     nodes.push(node);
     return node;
@@ -20,7 +22,8 @@ export async function openCodexPanel(t, { origin, token, selection, storage = ne
     sessionStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }, fetch: fetchPage,
     setTimeout: fn => { if (closed) return; const timer = setTimeout(() => { timers.delete(timer); fn(); }, 15); timers.add(timer); return timer; }, clearTimeout: timer => { clearTimeout(timer); timers.delete(timer); } });
   const source = await (await fetch(`${origin}/codex-panel.js`)).text();
-  vm.runInContext(source.replace('export function initCodexPanel', 'function initCodexPanel') + '\nglobalThis.initialize = initCodexPanel;', context);
+  vm.runInContext((await(await fetch(`${origin}/disclosure-state.js`)).text()).replace(/export function /g,'function '),context);
+  vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function initCodexPanel', 'function initCodexPanel') + '\nglobalThis.initialize = initCodexPanel;', context);
   context.initialize({ root: element(), getSelection: () => selection.value, acceptProject: project => { received.push(project); },
     previewCandidate: value=>previews.push(value), api: async (path,body) => { const response = await fetchPage(path, {method:body===undefined?'GET':'POST',headers: { 'Content-Type':'application/json','X-LayerScene-Token': token },body:body===undefined?undefined:JSON.stringify(body) }); if (!response.ok) throw new Error((await response.json()).error); return response.json(); } });
   const close = () => { closed = true; for (const timer of timers) clearTimeout(timer); timers.clear(); };

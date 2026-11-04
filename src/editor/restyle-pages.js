@@ -41,7 +41,7 @@ export function createRestylePages(service, { planning, stylePages }) {
   async function start(id, input) {
     const restyleContent = preservedContent(input.restyleContent), p = service.current(id);
     const ref = planning.state(id).references.find(r => r.id === input.structureReferenceId);
-    if (!ref || ref.role !== 'structure') fail('上传图必须明确作为结构参考；正式风格负责外观');
+    if (!ref || ref.deletedAt || ref.role !== 'structure') fail('上传图必须明确作为结构参考；正式风格负责外观');
     await planning.image(id, ref.id);
     if (service.current(id) !== p || !planning.state(id).references.some(r => r.id === ref.id && r.sha256 === ref.sha256 && r.role === 'structure')) fail('读取期间结构参考或工程已变化，请重新核对');
     const content = description(restyleContent);

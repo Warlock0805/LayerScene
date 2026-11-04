@@ -35,6 +35,17 @@ test('完整备份排除本机长消息文件及其中回写凭据', async t => 
  assert.equal(archive.files.some(file=>file.path.includes('.component-requests')),false);
 });
 
+test('完整备份保留工作流档案并排除本机互斥锁及其mutation标记，导入不携带执行锁',async t=>{
+ const {root,service,p}=await fixture(t),directory=join(service.directory(p.id),'generation','controlled-workflow','workflow');await mkdir(directory,{recursive:true});
+ for(const [name,value]of [['.workflow.lock','原执行锁'],['.workflow.lock.mutation','0'],['.workflow-operation.lock','原操作锁'],['.workflow-operation.lock.mutation','0'],['history.json','{"status":"saved"}']])await writeFile(join(directory,name),value);
+ const archive=await service.backupProject(p.id);
+ assert.equal(archive.files.some(f=>f.path.endsWith('.lock')||f.path.endsWith('.lock.mutation')),false);
+ assert.equal(archive.omitted.filter(f=>f.path.startsWith('generation/')).length,4);assert.ok(archive.files.some(f=>f.path.endsWith('/history.json')));
+ const copy=new ProjectService(join(root,'copy')),{project}=await copy.importProject({archive}),next=await copy.backupProject(project.id);
+ assert.equal(next.files.some(f=>f.path.endsWith('.lock')||f.path.endsWith('.lock.mutation')),false);assert.ok(next.files.some(f=>f.path.endsWith('/history.json')));
+ assert.equal(await readFile(join(directory,'.workflow.lock.mutation'),'utf8'),'0');
+});
+
 test('完整备份迁入另一目录后原目录不可用，页面文字原图与独立编辑保存重开保持',async t=>{
  const {root,service,p,png}=await fixture(t),before=structuredClone(service.current(p.id));
  const archive=await service.backupProject(p.id);
@@ -98,6 +109,21 @@ test('源工程原skill实际本地合格事务可只读归档，迁移后脱离
  const captured=[];async function collect(dir){for(const item of await readdir(dir,{withFileTypes:true})){const path=join(dir,item.name);if(item.isDirectory())await collect(path);else captured.push({path,bytes:await readFile(path),mtime:(await stat(path)).mtimeMs});}}await collect(service.directory(p.id));
  const archive=await service.backupProject(p.id);assert.equal(archive.qualifications.length,1);assert.equal(archive.qualifications[0].error,undefined);
  assert.ok(archive.files.some(f=>f.path.includes('/evidence/transport/')));
+ await t.test('旧有效备份的单字节mutation标记只进入惰性历史，副本再备份迁移仍按原合格档案复用',async()=>{
+  const markers=captured.filter(f=>/\.workflow(?:-operation)?\.lock\.mutation$/.test(f.path));assert.deepEqual(new Set(markers.map(f=>f.path.split(/[\\/]/).at(-1))),new Set(['.workflow.lock.mutation','.workflow-operation.lock.mutation']));
+  const legacy=structuredClone(archive),legacyPaths=markers.map(f=>f.path.slice(service.directory(p.id).length+1).replaceAll('\\','/'));
+  for(const [i,file]of markers.entries()){assert.deepEqual(file.bytes,Buffer.from('0'));legacy.files.push({path:legacyPaths[i],sha256:hash(file.bytes),size:file.bytes.length,base64:file.bytes.toString('base64'),aliases:[file.path]});}
+  legacy.qualifications[0].dependencies.push(...legacyPaths);reseal(legacy);
+  const reader=new ProjectService(join(root,'legacy-copy')),{project:legacyProject}=await reader.importProject({archive:legacy}),legacyId=legacyProject.id;
+  assert.equal((await reader.readQualifiedDelivery(legacyId,version)).summary.qualification.all_qualified,true);assert.deepEqual(await reader.asset(legacyId,version.id),png);
+  for(const path of legacyPaths)await assert.rejects(stat(join(reader.directory(legacyId),path)),{code:'ENOENT'});
+  const gen=createComponentGeneration(reader);await assert.rejects(gen.hooks.prepareRequest({requestId:'legacy-copy-stolen',context:{projectId:legacyId,approvalId:record.context.approval.id,componentId:'C01'}}),/历史批准|原工程/);
+  const localMarker=join(reader.directory(legacyId),'.portable','history',legacy.id,legacyPaths[0]);assert.deepEqual(await readFile(localMarker),Buffer.from('0'));
+  await writeFile(localMarker,'corrupted');const damaged=await reader.backupProject(legacyId);assert.match(damaged.qualifications[0].error,/摘要|依赖/);await writeFile(localMarker,'0');
+  const next=await reader.backupProject(legacyId);assert.equal(next.qualifications[0].error,undefined);assert.equal(next.files.some(f=>f.path.endsWith('.lock.mutation')),false);assert.equal(next.qualifications[0].dependencies.some(path=>path.endsWith('.lock.mutation')),false);
+  const last=new ProjectService(join(root,'legacy-next')),{project:lastProject}=await last.importProject({archive:next});assert.equal((await last.readQualifiedDelivery(lastProject.id,version)).summary.qualification.all_qualified,true);assert.deepEqual(await last.asset(lastProject.id,version.id),png);
+  for(const path of legacyPaths)for(const bytes of [Buffer.from('1'),Buffer.from('00'),Buffer.from('{"callbackToken":"secret"}')]){const invalid=structuredClone(legacy),file=invalid.files.find(f=>f.path===path);Object.assign(file,{sha256:hash(bytes),size:bytes.length,base64:bytes.toString('base64')});await assert.rejects(reader.importProject({archive:reseal(invalid)}),/mutation|标记|锁/);}
+ });
  for(const file of captured){assert.deepEqual(await readFile(file.path),file.bytes);assert.equal((await stat(file.path)).mtimeMs,file.mtime);}
  const migrated=new ProjectService(join(root,'destination')),{project}=await migrated.importProject({archive});await rename(join(root,'source'),join(root,'source-unavailable'));
  const placed=await migrated.placeVersion(project.id,{pageId:project.pages[0].id,componentId:version.componentId,versionId:version.id,operationId:'archived-official'});
@@ -152,7 +178,7 @@ test('真实编辑器脚本从备份入口下载完整包，工程列表导入�
  const {service,p}=await fixture(t),{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:p.id});assert.ok(page.$('#backup-button'));
  await page.click('#backup-button');assert.equal(page.$('#portable-project').hidden,false);
- await page.click('#portable-create');assert.match(page.$('#portable-status').textContent,/备份已就绪/);assert.equal(page.$('#portable-download').hidden,false);
+ await page.click('#portable-create');assert.match(page.$('#portable-status').textContent,/备份已保存到本机备份文件夹/);assert.equal(page.$('#portable-download').hidden,false);
  await page.click('#portable-back');assert.equal(page.$('#portable-project').hidden,true);assert.equal(page.$('#editor').hidden,false);
  await page.click('#home-button');const input=page.$('#project-archive-file');
  input.files=[{text:async()=>'{broken'}];await input.onchange();await page.idle();assert.match(page.$('#notice').textContent,/备份|JSON/);assert.equal(page.$('#home').hidden,false);
@@ -160,6 +186,15 @@ test('真实编辑器脚本从备份入口下载完整包，工程列表导入�
  assert.equal(page.$('#editor').hidden,false);assert.match(page.$('#project-title').textContent,/恢复副本/);assert.match(page.$('#notice').textContent,/恢复/);
  await page.click('#add-text');await page.click('#save-button');assert.equal(page.$('#save-state').textContent,'已保存');
  await page.click('#home-button');assert.equal(page.$('#projects').children.length,2);
+});
+
+test('返回工程列表尚未完成时导入入口明确等待，原文件可在就绪后继续且只建立一个副本',async t=>{
+ const {service,p}=await fixture(t),archive=await service.backupProject(p.id),{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:p.id});t.after(()=>page.dispose());
+ const gate=page.delayNextResponse({path:'/api/projects?includeDeleted=1',method:'GET'}),returning=page.click('#home-button');await gate.arrived;
+ const input=page.$('#project-archive-file'),file={size:JSON.stringify(archive).length,text:async()=>JSON.stringify(archive)};
+ try{assert.equal(input.disabled,true);assert.match(page.$('#notice').textContent,/读取工程列表/);input.files=[file];input.value='原备份.layerscene.json';await input.onchange({target:input});assert.match(page.$('#notice').textContent,/等待.*重新选择|稍后.*重新选择/);assert.equal(input.value,'');}finally{gate.release();await returning;}
+ assert.equal(input.disabled,false);input.files=[file];await input.onchange({target:input});await page.idle();assert.match(page.$('#notice').textContent,/恢复为独立副本/);assert.equal(page.$('#editor').hidden,false);await page.click('#home-button');assert.equal(page.$('#projects').children.length,2);
 });
 
 test('HTTP完整备份与导入要求本机写入认证；原副本分别打开，损坏包能回到工程入口',async t=>{
@@ -174,6 +209,20 @@ test('HTTP完整备份与导入要求本机写入认证；原副本分别打开�
  const bad=structuredClone(archive);bad.files[0].base64='';
  assert.equal((await fetch(origin+'/api/project-import',{method:'POST',headers,body:JSON.stringify({archive:bad})})).status,400);
  const list=await(await fetch(origin+'/api/projects',{headers})).json();assert.deepEqual(new Set(list.map(p=>p.id)),new Set([p.id,project.id]));assert.equal(envelopes.length,0);
+});
+
+test('独立副本任务恢复按原冻结页面显示视觉稿和分析归属，保留历史状态并保持独立聊天绑定',async t=>{
+ const {root,service,p}=await fixture(t),live=service.current(p.id),pageId=p.pages[0].id;
+ const visual={requestId:'portable-visual',status:'unknown',context:{projectId:p.id,pageId,inputDigest:'frozen-visual-input',interfaceVersionId:'frozen-visual-version'},targetThreadId:'original-visual-thread'},analysis={requestId:'portable-analysis',status:'completed',context:{projectId:p.id,pageId,inputDigest:'frozen-analysis-input',interfaceVersionId:'frozen-visual-version'},targetThreadId:'original-analysis-thread'};
+ live.visualDrafts={requests:[visual],attempts:[{id:'portable-attempt',requestId:visual.requestId,context:visual.context}],approvals:[],candidates:[]};live.referencePlanning={requests:[analysis],references:[],approvals:[],versions:[]};await service.save(p.id);
+ const archive=await service.backupProject(p.id),{project}=await service.importProject({archive}),before=structuredClone(service.current(project.id)),envelopes=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],headers={'X-LayerScene-Token':token};
+ const value=await(await fetch(`${origin}/api/projects/${project.id}/task-recovery`,{headers})).json();
+ for(const task of value.tasks){assert.equal(task.pageId,pageId);assert.equal(task.interfaceVersionId,'frozen-visual-version');assert.equal(task.targetThreadId,task.stage==='visual'?visual.targetThreadId:analysis.targetThreadId);}
+ const denied=await fetch(`${origin}/api/projects/${project.id}/recover-task-return`,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({stage:'visual',requestId:visual.requestId})});assert.equal(denied.status,409);assert.match((await denied.json()).error,/历史请求|原工程/);
+ const editor=await openEditorPage({origin,projectId:project.id});try{await editor.click('#task-recovery-button');const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(editor.$('#task-recovery-list')),new RegExp('整体视觉稿 · '+p.pages[0].name));assert.match(text(editor.$('#task-recovery-list')),new RegExp('组件分析 · '+p.pages[0].name));await editor.click('#task-recovery-back');assert.equal(editor.$('#workflow-panel').hidden,true);}finally{editor.dispose();}
+ assert.deepEqual(service.current(project.id).conversationBindings,before.conversationBindings);assert.deepEqual(service.current(project.id).visualDrafts,before.visualDrafts);assert.deepEqual(service.current(project.id).referencePlanning,before.referencePlanning);assert.deepEqual(envelopes,[]);
 });
 
 test('未知任务归档保持事实与原许可，核对重复点击不执行原skill、不接收旧回写或借用历史批准',async t=>{

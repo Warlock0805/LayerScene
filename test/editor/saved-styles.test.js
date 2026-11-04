@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile, writeFile, rename, mkdir, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startTestServer } from '../../test-support/test-server.js';
+import { createHash } from 'node:crypto';
+import { createEditorServer } from '../../src/editor/server.js';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const input={width:512,height:512,functions:'奖励与领取',visualRequirements:'暖色木质'};
+const permission={scope:'当前界面一次视觉稿',maxCalls:1,stopCondition:'返回即停止',actor:'user',purpose:'validation',authorizationEvidence:'受控测试边界'};
+async function fixture(t){
+ const root=await mkdtemp(join(tmpdir(),'layerscene-saved-style-')),envelopes=[];
+ const {server}=await startTestServer(()=>createEditorServer({root,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
+ const project=(await call('/api/projects',{name:'风格复用',width:512,height:512})).value,base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ return {root,origin,token,call,project,base,png,envelopes};
+}
+async function submit(f,pageId,requirements=input){
+ let p=(await f.call(f.base+'/visual-input',{...requirements,pageId})).value;
+ assert.ok(p.visualDrafts,JSON.stringify(p));
+ p=(await f.call(f.base+'/approve-visual',{...permission,pageId,inputDigest:p.visualDrafts.input.digest})).value;
+ const binding=(await f.call('/api/visual-codex/binding')).value;
+ const response=await f.call('/api/visual-codex/requests',{requestId:'request-'+f.envelopes.length,targetThreadId:binding.targetThreadId,text:'生成',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':binding.sessionToken});
+ await new Promise(r=>setImmediate(r));assert.equal(response.status,202,JSON.stringify(response.value));await f.call('/api/visual-codex/requests/'+response.value.requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});return f.envelopes.at(-1);
+}
+async function callback(f,e,status,result){return f.call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控返回',source:{host:'controlled',interface:'image boundary',responseId:e.requestId}}:{})},{Authorization:'Bearer '+e.callback.token});}
+async function selected(f){
+ const e=await submit(f,f.project.pages[0].id);await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
+ const raw=Buffer.from(JSON.stringify({png:f.png.toString('base64')}));await writeFile(e.context.storage.rawResultPath,raw);
+ const c=e.context;await callback(f,e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(f.png)}});
+ const p=(await f.call(f.base)).value,candidate=p.visualDrafts.candidates[0];
+ return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
+}
+const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
+test('跨工程浏览保持来源编辑，主动采用独立图片与来源版本，来源移动后仍可用于新请求及备份恢复',async t=>{
+ const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0];
+ const saved=(await f.call(f.base+'/save-style',{operationId:'cross-source',pageId:source.pages[0].id,candidateId:candidate.id,name:'木质奖励',rules})).value.style;
+ const target=(await f.call('/api/projects',{name:'目标商店',width:800,height:600})).value,base=`/api/projects/${target.id}`;
+ // 来源工程有未保存编辑；浏览和采用只读取已保存风格。
+ assert.equal((await f.call(f.base+'/text',{name:'未保存文字',content:'草稿',role:'ordinary'})).status,200);
+ const before=(await f.call(f.base)).value,disk=await readFile(join(f.root,source.id,'project.json'));assert.equal(before.editorDirty,true);
+ const catalog=await f.call(base+'/saved-style-sources');assert.equal(catalog.status,200,JSON.stringify(catalog.value));
+ const entry=catalog.value.styles.find(s=>s.id===saved.id);assert.equal(entry.sourceProject.id,source.id);assert.equal(entry.available,true);
+ const preview=await fetch(f.origin+base+'/saved-style-source-image/'+saved.id+'?sourceProjectId='+source.id+'&referenceId='+saved.previewReferenceId,{headers:{'X-LayerScene-Token':f.token}});assert.equal(preview.status,200);assert.deepEqual(Buffer.from(await preview.arrayBuffer()),f.png);
+ assert.equal((await f.call(base)).value.savedStyles,undefined);
+ const body={operationId:'cross-import',sourceProjectId:source.id,styleId:saved.id,styleDigest:saved.digest};
+ const imported=await f.call(base+'/import-saved-style',body);assert.equal(imported.status,200,JSON.stringify(imported.value));const style=imported.value.style;
+ assert.notEqual(style.id,saved.id);assert.deepEqual(style.rules,rules);assert.equal(style.importedFrom.projectId,source.id);assert.equal(style.importedFrom.styleId,saved.id);assert.equal(style.importedFrom.styleDigest,saved.digest);assert.equal(style.source.candidateId,candidate.id);
+ assert.deepEqual((await f.call(f.base)).value,before);assert.deepEqual(await readFile(join(f.root,source.id,'project.json')),disk);
+ assert.equal((await f.call(base+'/import-saved-style',body)).value.style.id,style.id);
+ await rename(join(f.root,source.id),join(f.root,'moved-source'));
+ const own=await fetch(f.origin+base+'/saved-style-image/'+style.id+'?referenceId='+style.previewReferenceId,{headers:{'X-LayerScene-Token':f.token}});assert.equal(own.status,200);assert.deepEqual(Buffer.from(await own.arrayBuffer()),f.png);
+ const archive=(await f.call(base+'/backup',{})).value;
+ const restored=await f.call('/api/project-import',{archive,name:'恢复商店'});assert.equal(restored.status,201,JSON.stringify(restored.value));
+ const recovered=restored.value.project,restoredBase=`/api/projects/${recovered.id}`;assert.deepEqual(recovered.savedStyles.styles[0].importedFrom,style.importedFrom);
+ const e=await submit({...f,base:restoredBase},recovered.pages[0].id,{width:800,height:600,functions:'商品、价格、购买',visualRequirements:'木质商店',savedStyleId:style.id});
+ assert.match(e.context.parameters.prompt,/商品、价格、购买/);assert.match(e.context.parameters.prompt,/新界面的功能内容与布局由本次需求决定/);
+ for(const path of e.context.parameters.referenced_image_paths){assert.ok(path.startsWith(join(f.root,recovered.id)));assert.deepEqual(await readFile(path),f.png);}
+ assert.equal(e.context.savedStyle.importedFrom.styleDigest,saved.digest);
+});
+test('组件制作前保存选定视觉稿、风格参考和来源，重开后在另一界面的实际图片请求中使用',async t=>{
+ const f=await fixture(t);let p=await selected(f);const pageId=p.pages[0].id,candidate=p.visualDrafts.candidates[0];
+ p=(await f.call(f.base+'/references',{name:'材质.png',role:'style',png:f.png.toString('base64')})).value;const ref=p.referencePlanning.references.at(-1);
+ const saved=await f.call(f.base+'/save-style',{operationId:'save-wood',pageId,candidateId:candidate.id,name:'木质奖励',rules,referenceIds:[ref.id]});
+ assert.equal(saved.status,200,JSON.stringify(saved.value));const style=saved.value.style;
+ assert.equal(style.status,'saved');assert.equal(style.name,'木质奖励');assert.deepEqual(style.rules,rules);assert.equal(style.source.interfaceVersionId,candidate.id);assert.equal(style.source.requestId,candidate.requestId);assert.equal(style.references.length,2);assert.equal(style.references[1].source.referenceId,ref.id);
+ assert.equal(saved.value.project.styleLibrary,undefined);assert.equal(saved.value.project.versions.length,0);
+ await rm(join(f.root,p.id,candidate.file));await rm(join(f.root,p.id,ref.file));
+ p=(await f.call(f.base+'/open',{})).value;const listing=await f.call(f.base+'/saved-styles');assert.equal(listing.value.styles[0].available,true);assert.deepEqual(listing.value.styles[0].rules,rules);
+ const preview=await fetch(f.origin+f.base+'/saved-style-image/'+style.id+'?referenceId='+style.previewReferenceId,{headers:{'X-LayerScene-Token':f.token}});assert.equal(preview.status,200);assert.deepEqual(Buffer.from(await preview.arrayBuffer()),f.png);
+ p=(await f.call(f.base+'/pages',{operationId:'another',name:'商店',width:512,height:512})).value;
+ const e=await submit(f,p.pages.at(-1).id,{...input,functions:'商店、价格与购买',savedStyleId:style.id});
+ assert.equal(e.context.savedStyle.id,style.id);assert.equal(e.context.styleReferences.length,2);assert.match(e.context.parameters.prompt,/木质奖励.*暖金与木棕/);assert.match(e.context.parameters.prompt,/新界面的功能内容与布局由本次需求决定/);assert.match(e.context.parameters.prompt,/商店、价格与购买/);
+ for(const path of e.context.parameters.referenced_image_paths)assert.deepEqual(await readFile(path),f.png);
+ assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
+});
+test('页面跨工程预览与主动采用保留本次需求，读取失败保留原风格选择并可返回',async t=>{
+ const f=await fixture(t),source=await selected(f),saved=(await f.call(f.base+'/save-style',{operationId:'panel-source',pageId:source.pages[0].id,candidateId:source.visualDrafts.candidates[0].id,name:'木质奖励',rules})).value.style;
+ const project=(await f.call('/api/projects',{name:'商店工程',width:800,height:600})).value,{openVisualPanel}=await import('../../test-support/visual-page.js'),page=await openVisualPanel({...f,project});
+ page.elements.get('visual-functions').value='商品、购买';page.elements.get('visual-layout-requirements').value='商品列表在左';page.elements.get('visual-style-control').value='preserve';
+ await page.click('visual-browse-styles');assert.equal(page.project.savedStyles,undefined);
+ const picker=page.elements.get('visual-source-style');assert.match(picker.children.map(n=>n.textContent).join(' '),/风格复用.*木质奖励/);
+ picker.value=source.id+':'+saved.id;await picker.onchange();assert.match(page.elements.get('visual-source-style-summary').textContent,/暖金与木棕/);assert.equal(page.elements.get('visual-source-style-preview').children.length,1);
+ await page.click('visual-import-style');assert.equal(page.project.savedStyles.styles.length,1);const chosen=page.elements.get('visual-saved-style').value;assert.equal(chosen,page.project.savedStyles.styles[0].id);assert.match(page.elements.get('visual-status').textContent,/已选用/);
+ assert.match(page.elements.get('visual-saved-style-summary').textContent,/来源：风格复用.*版本 1/);
+ assert.equal(page.elements.get('visual-functions').value,'商品、购买');assert.equal(page.elements.get('visual-layout-requirements').value,'商品列表在左');
+ const other=(await f.call(f.base+'/save-style',{operationId:'panel-second-source',pageId:source.pages[0].id,candidateId:source.visualDrafts.candidates[0].id,name:'木质亮色',rules})).value.style;
+ await page.click('visual-browse-styles');picker.value=source.id+':'+other.id;await picker.onchange();assert.equal(page.elements.get('visual-saved-style').value,chosen);
+ await rm(join(f.root,source.id,other.references[0].file));await page.click('visual-import-style');assert.match(page.elements.get('visual-status').textContent,/保留/);assert.equal(page.elements.get('visual-saved-style').value,chosen);
+ await page.click('visual-save-input');assert.equal(page.project.visualDrafts.input.savedStyleId,chosen);assert.equal(page.project.visualDrafts.input.functions,'商品、购买');
+ await page.click('visual-back');assert.equal(page.back,true);
+});
+test('跨工程来源变更和目标保存失败保护原已选风格，恢复目录后可重试采用',async t=>{
+ const f=await fixture(t),source=await selected(f),pageId=source.pages[0].id,candidateId=source.visualDrafts.candidates[0].id;
+ const one=(await f.call(f.base+'/save-style',{operationId:'failure-one',pageId,candidateId,name:'原风格',rules})).value.style;
+ const two=(await f.call(f.base+'/save-style',{operationId:'failure-two',pageId,candidateId,name:'新风格',rules})).value.style;
+ const target=(await f.call('/api/projects',{name:'保留选择',width:512,height:512})).value,base=`/api/projects/${target.id}`;
+ const original=(await f.call(base+'/import-saved-style',{operationId:'use-original',sourceProjectId:source.id,styleId:one.id,styleDigest:one.digest})).value.style;
+ await f.call(base+'/visual-input',{...input,pageId:target.pages[0].id,savedStyleId:original.id});
+ const before=(await f.call(base)).value,body={operationId:'retry-import',sourceProjectId:source.id,styleId:two.id,styleDigest:two.digest};
+ const stale=await f.call(base+'/import-saved-style',{...body,styleDigest:'outdated'});assert.equal(stale.status,409);assert.match(stale.value.error,/版本已变化/);assert.deepEqual((await f.call(base)).value,before);
+ const path=join(f.root,target.id,'project.json');await rename(path,path+'.saved');await mkdir(path);
+ const failed=await f.call(base+'/import-saved-style',body);assert.equal(failed.status,500);assert.match(failed.value.error,/保存失败/);
+ const retained=(await f.call(base)).value;assert.equal(retained.visualDrafts.input.savedStyleId,original.id);assert.deepEqual(retained.savedStyles,before.savedStyles);assert.equal(retained.revision,before.revision);
+ await rmdir(path);await rename(path+'.saved',path);
+ const retry=await f.call(base+'/import-saved-style',body);assert.equal(retry.status,200);assert.equal(retry.value.project.savedStyles.styles.length,2);assert.equal(retry.value.project.visualDrafts.input.savedStyleId,original.id);
+ const opened=(await f.call(base+'/open',{})).value;assert.equal(opened.savedStyles.styles.length,2);assert.equal(opened.visualDrafts.input.savedStyleId,original.id);
+});
+test('视觉稿面板显示所看版本与具名风格，保存失败保留说明并可重试和返回',async t=>{
+ const f=await fixture(t),p=await selected(f),{openVisualPanel}=await import('../../test-support/visual-page.js'),page=await openVisualPanel({...f,project:p});
+ assert.ok(page.elements.get('visual-style-preview'));
+ page.elements.get('visual-style-name').value='木质奖励';page.elements.get('visual-style-palette').value=rules.palette;page.elements.get('visual-style-shape').value=rules.shape;
+ await page.click('visual-save-style');assert.match(page.elements.get('visual-status').textContent,/材质/);assert.equal(page.elements.get('visual-style-name').value,'木质奖励');
+ page.elements.get('visual-style-material').value=rules.material;await page.click('visual-save-style');
+ assert.match(page.elements.get('visual-status').textContent,/风格已保存/);assert.equal(page.project.savedStyles.styles.length,1);
+ const style=page.project.savedStyles.styles[0];page.elements.get('visual-saved-style').value=style.id;await page.elements.get('visual-saved-style').onchange();
+ assert.match(page.elements.get('visual-saved-style-summary').textContent,/暖金与木棕/);
+ await page.click('visual-save-input');assert.equal(page.project.visualDrafts.input.savedStyleId,style.id);
+ await page.click('visual-back');assert.equal(page.back,true);assert.equal(f.envelopes.length,1);
+});
+test('保存只接受已选界面和风格参考；风格图片损坏时阻止派发并保留预算，正式定稿仍需审核',async t=>{
+ const f=await fixture(t),p=await selected(f),pageId=p.pages[0].id,candidateId=p.visualDrafts.selection.candidateId,body={operationId:'guarded-style',pageId,candidateId,name:'木质奖励',rules};
+ let result=await f.call(f.base+'/save-style',{...body,candidateId:'another'});assert.equal(result.status,409);
+ const structure=p.referencePlanning.references[0];result=await f.call(f.base+'/save-style',{...body,referenceIds:[structure.id]});assert.equal(result.status,409);assert.match(result.value.error,/布局参考/);
+ result=await f.call(f.base+'/save-style',body);assert.equal(result.status,200);const style=result.value.style;
+ const replay=await f.call(f.base+'/save-style',body);assert.equal(replay.value.style.id,style.id);assert.equal(replay.value.project.savedStyles.styles.length,1);
+ const formal=await f.call(f.base+'/style-versions?pageId='+pageId);assert.equal(formal.value.candidate.status,'candidate');assert.equal(formal.value.versions.length,0);
+ let next=(await f.call(f.base+'/pages',{operationId:'guarded-next',name:'商店',width:512,height:512})).value;
+ const e=await submit(f,next.pages.at(-1).id,{...input,savedStyleId:style.id});await writeFile(e.context.styleReferences[0].path,Buffer.from('broken'));
+ result=await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});assert.equal(result.status,409);
+ next=(await f.call(f.base+'/open',{})).value;assert.equal(next.visualDrafts.attempts.at(-1).dispatchedAt,undefined);
+ const listing=await f.call(f.base+'/saved-styles');assert.equal(listing.value.styles[0].available,false);assert.ok(listing.value.styles[0].warnings.length);
+});
+
+test('保留已保存风格并调整布局无需重复风格文案，冻结风格图与独立布局要求且不能借风格图保留布局',async t=>{
+ const f=await fixture(t),selectedProject=await selected(f),source=selectedProject.visualDrafts.candidates[0];
+ const saved=await f.call(f.base+'/save-style',{operationId:'controls-style',pageId:selectedProject.pages[0].id,candidateId:source.id,name:'木质奖励',rules});assert.equal(saved.status,200);const style=saved.value.style;
+ let p=(await f.call(f.base+'/pages',{operationId:'controls-next',name:'商店布局',width:512,height:512})).value;const pageId=p.pages.at(-1).id;
+ const creationControls={style:'preserve',layout:'change',layoutRequirements:'商品在左，购买按钮在右下角'};
+ const result=await f.call(f.base+'/visual-input',{...input,visualRequirements:undefined,functions:'商店、价格与购买',pageId,savedStyleId:style.id,creationControls});assert.equal(result.status,200);p=result.value;assert.equal(p.visualDrafts.input.sourceCandidateId,undefined);
+ p=(await f.call(f.base+'/approve-visual',{...permission,pageId,inputDigest:p.visualDrafts.input.digest})).value;const binding=(await f.call('/api/visual-codex/binding')).value;
+ const sent=await f.call('/api/visual-codex/requests',{requestId:'preserve-saved-style',targetThreadId:binding.targetThreadId,text:'保留已选风格调整布局',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':binding.sessionToken});assert.equal(sent.status,202);await new Promise(r=>setImmediate(r));const e=f.envelopes.at(-1);
+ assert.deepEqual(e.context.input.creationControls,creationControls);assert.match(e.context.parameters.prompt,/风格控制：保留/);assert.match(e.context.parameters.prompt,/木质奖励/);assert.match(e.context.parameters.prompt,/商品在左，购买按钮在右下角/);assert.ok(e.context.parameters.referenced_image_paths.length);assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
+ const layout=await f.call(f.base+'/visual-input',{...input,pageId,savedStyleId:style.id,creationControls:{style:'change',layout:'preserve'}});assert.equal(layout.status,400);assert.match(layout.value.error,/布局依据/);
+ p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.input.savedStyleId,style.id);assert.deepEqual(p.visualDrafts.input.creationControls,creationControls);
+});

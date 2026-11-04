@@ -12,7 +12,21 @@
 
 ## 权威与文件
 
-`src/editor/component-skill.py` 用普通Python进程包装已安装的 `black-white-pair-ui-assets`，默认位置为当前用户 `.codex/skills/black-white-pair-ui-assets`，需要该skill运行依赖（包括Pillow）。不启动独立Codex环境，不调用图片API。
+`src/editor/component-skill.py` 用普通 Python 进程协调 LayerScene 随附的 `black-white-pair-ui-assets`。规则、必要参考和 Python 资源位于 `resources/component-workflow/black-white-pair-ui-assets-2026-10-27/`，版本及逐文件 SHA-256 保存在同目录 `manifest.json`。该目录保留规则发布时的原始字节，Git 不转换换行。执行、只读档案核验及恢复共用 `component-runtime.js` 定位和检查的版本；任务 `workflow` 保存版本、总指纹及规则入口。新版本不能悄悄替换原任务的规则。
+
+运行时按工具发布资源表中的版本与总指纹定位规则。新任务采用当前已验证发布版本；历史任务、合格档案核验、素材复用与原聊天恢复始终采用原任务冻结版本。升级移动工具目录时，继续协调信封提供已核验的实际规则入口，原任务冻结路径与输入记录仍保留。发布资源表由工具维护，任务中的绝对路径不能指定要执行的规则目录。
+
+历史任务缺少完整版本或指纹、对应版本未随工具提供、`manifest.json` 缺失或不兼容、逐文件指纹变化时，受影响执行停止并显示具体原因及恢复对应资源的路径。普通候选 PNG、原尺寸深浅底预览、已交付素材和原审核历史继续从原接收记录及摘要只读核对；查看不取得执行许可，也不替换原规则、输入或预算。合格资格重新核验需要对应原版本及依赖，不能以当前版本补写历史依据。
+
+已完成请求且已入画布的历史任务，在原工作流全件合格、原素材绑定及文件均核验通过、没有未知在途项时，过期执行租约保留在恢复返回的 `authority.locks` 诊断中，下一动作是返回画布，仍不允许新增派发。缺失或损坏的锁、未完成或未知任务的过期锁继续要求核对原执行者与证据；查看历史成果不会续租或重建原锁。
+
+组件分析在新请求 `context.workflow` 中冻结同一随附规则的入口、版本和指纹，并纳入输入摘要。规划聊天从该精确入口及同目录的组件识别参考读取规则。分析只校验规则资源，Python 与 Pillow 的运行检查用于需要本地执行的组件制作步骤；已有分析记录继续保留其原输入和规则依据。
+
+组件面板提供“检查组件运行依赖”和“准备组件运行依赖”。基础解释器要求 Python 3.10+，默认定位 `python`，也可通过 `LAYERSCENE_PYTHON` 指定路径。Pillow 10.3.0 为已验证基线，更新版本通过 PNG 编解码、裁区、alpha 通道、直方图、深浅底合成和 LANCZOS 能力自检后可直接复用。已有兼容环境直接使用；准备入口在工具自有 `.runtime/component-runtime/` 创建 venv，从 PyPI 安装已验证的 Pillow 10.3.0，随后重新自检。个人 Python、个人 skill 和 Codex 配置不参与安装修改。
+
+基础解释器缺失、资源指纹不符、能力不兼容、安装网络或目录权限异常时，检查返回具体依赖、原因及处理路径。依赖检查在新任务提交及原事务登记前完成，阻止受影响执行；工程、已有素材和画布仍可查看与保存。准备运行依赖需要可用的基础 Python 及 PyPI 网络连接；缺基础解释器时按检查提示指定兼容解释器，再重试准备。依赖状态描述运行条件，单件质量仍须实际审核。
+
+公开检查接口为认证 `GET /api/component-workflow`；准备接口为携带编辑器提交凭据的 `POST /api/component-workflow/prepare`。返回 `ready`、`workflow`、`dependencies`、`issues` 及 `imageCapability: "codex-builtin"`。准备失败返回 `ready: false`，不会发出组件请求或图片许可。工具沿用当前 Codex 工程、账号、聊天及沙箱环境，图片调用继续交由既有聊天的内置能力执行。
 
 - 原skill的 `two_stage_workflow.initialize`、`LocalRunner`、`execution_ops`、`workflow_ops` 是生成契约、锁、预算、冻结输入、回执、审核及交付的唯一权威。
 - 工程 `componentGeneration.tasks` 保存批准分配、清单映射、原事务回执索引和画布绑定；它不能绕过原账本生成交付结果。
@@ -84,7 +98,23 @@
 
 通过后用 `commit-reviewed`，参数为 `component_id,phase,attempt_id,review_note`。失败用 `reject-reviewed`，参数为 `component_id,phase,attempt_id,candidate_sha256,reason,review`；content_status、details及适用的透明失败字段沿用原skill。只有已保存候选的实际失败才进入回退。下一次 `advance` 由原权威决定direct→solid→alpha及剩余额度；solid不合格不进入alpha，alpha失败不重做solid；成功即停。
 
+后续派发的 `work.correction` 记录本次 `targetPhase` 及适用的原审核 `sources`：原操作、阶段、attempt、候选摘要、原因和完整审核。该信息由原工作流成功登记的驳回投影；实际提示词和参考仍以原工作流的冻结输入为准。solid沿用direct及本阶段的缺陷，alpha沿用本阶段缺陷并以已合格solid为参考。每次尝试保留自己的冻结提示词、参考、参数、返回和审核，原记录保持可追溯。
+
+连续两次内容失败到达 `retry_review` 时保留剩余额度，停止新派发。恢复结果为 `canContinue:false`、`nextAction:"review_repeated_failures"`；在原聊天实际检查源图、参考及修正依据后，使用原工作流返回的 `retry_context_sha256` 绑定 `retry_check` 再推进。检查字段为 `context_sha256,reviewer,source_check,reference_check,correction_basis`，具体记录须来自实际检查，程序只校验归属和完整性。面板显示已用额度、修正依据及检查入口；错误审核回执保留详情，主行只展示已登记的失败原因。
+
 审核提交与下一次派发分开，advance不接受隐含的review。同组件及同系列串行，不同系列最多两个图片任务。原skill的阶段、共享合法超时回补、总预留及更小批准上限保持。操作返回保存、待核对、阶段完成、合格交付、缺件及允许结束等真实状态。
+
+### 多界面组件队列
+
+图片容量由同一服务管理的全部工程共享，未打开工程的在途调用继续占用名额。同组件（同工程的组件绑定，或同界面组件成员）及同源图系列串行。已经授予许可但实际调用或返回未知的任务仍占用原名额；聊天失败或切换界面不会清除该事实。
+
+容量不足时，`advance` 返回 HTTP200、`application.status:"execution_queued"`、`requestStatus:"queued"`、`dispatchGranted:false` 及 `queueReason`。任务的 `scheduling` 持久保存等待时间、等待原因与当前阶段。此响应不建立新的原工作流预留，不消费图片预算，也不表示任务失败。原操作标识重传保留同一排队记录；不得以旧排队响应作为图片许可。
+
+原结果保存等真实释放事件发生后，服务按等待先后重新核对原用户批准、冻结输入、规则版本、原事务安全位置和剩余额度。有效任务变为 `scheduling.state:"ready"`，通过已有制作接续协议通知原界面编辑聊天。接续消息只提供重新领取机会；实际执行者就绪后，使用新的唯一 `operationId` 在原 callback 提交 `advance`，只有该次直接响应的 `dispatchGranted:true` 与 `work` 才能调用一次图片工具。停止、完成或材料损坏的成员分别保留停止/阻塞原因，其他独立有效成员继续。通知身份与原检查点沿用制作接续的持久去重规则；未知投递不盲目重发。
+
+取得许可后，执行者在实际启动图片工具时提交 `image-started`，参数为 `{attempt_id,executor,evidence}`：原 attempt、已分配的执行者和实际工具开始依据须一致。该操作记录 `scheduling.startedAt` 和 `startEvidence`，不授予新许可；原结果成功保存后记录 `scheduling.endedAt`。只有实际工具事件与起止时间能支持并发执行结论，许可预留与消息排队均不能替代真实开始。旧任务没有此字段时维持其已有证据，不补造开始时间。
+
+制作面板按界面名称展示成员、排队/就绪原因、实际开始、原结果及独立恢复入口。任务的界面、批准、冻结输入、工作流版本和原编辑聊天保持原归属，运行期间可继续切换界面及编辑。
 
 最终认证回写为 `status:"completed"`、真实response、`source:{host,interface,responseId}` 和 `result:{taskId}`。服务再次通过原skill完整合格投影和交付原文件核对，再保存版本。首次制作创建实例；局部重生成保存候选，明确采用后绑定目标。重复完成不会重复创建版本或实例。冻结实例已编辑时返回conflict，合格候选仍归档为可查看版本，当前布局与版本受到保护。
 
@@ -103,7 +133,7 @@
 编辑器认证接口：
 
 - `GET /api/projects/:id/generation-recovery`：逐件核对原批准、清单、源图、契约、锁、原操作证据、候选及绑定文件，返回 `{tasks,dispatchGranted:false}`。每件包含 `task,remainingCalls,issues,nextAction,authentication,authority`。核对会保存任务投影；原skill检查与原操作回执读取都是只读。
-- `GET /api/projects/:id/generation-candidate/:taskId`：返回与原接收记录和原skill候选摘要相符的PNG原字节。面板可打开查看，实际审核仍须对照冻结参考与原尺寸深浅底。
+- `GET /api/projects/:id/generation-candidate/:taskId`：返回与原接收记录和原skill候选摘要相符的PNG原字节。制作面板提供原候选及原尺寸浅底、深底预览链接；使用 `?background=light` 或 `?background=dark` 读取原接收事务已生成的对应预览。服务先核对原候选，再核对任务内预览路径、候选摘要、尺寸及预览文件摘要；迁移工程通过保全索引读取。查看不会更新审核结论、授予图片许可或生成新预览。预览缺失或不符时保留原成果并返回具体错误，实际审核仍须对照冻结参考与两种底色。
 - `POST /api/projects/:id/recover-generation`：`{requestId,targetThreadId,evidence}`。实际核对原聊天与任务后，为同一请求恢复认证协调，并自动向同一既有聊天投递专用继续信封，返回 `coordination` 的成功、待核实或明确拒绝状态及 `dispatchGranted:false`。历史无摘要请求不能凭旧Bearer自行注册；该操作须当前编辑器认证，聊天必须与绑定目标一致。凭据仅进入指定本地回写信封，页面与公开响应不含明文Bearer。继续信封先保存稳定投递标识，重复操作、结果未知及服务重启都不重发，不发送初始生成消息，也不推进装配队列。
 - `POST /api/projects/:id/continue-generation`：沿用上述请求字段，每次重新核对原授权、清单与冻结输入、原权威允许的下一动作、实际余额、在途和全局保护。仅 `canContinue:true` 时发送制作接续信封。面板明确显示“使用原剩余 X 次额度继续制作”；服务端无有效安全位置时返回409，不投递。新旧认证任务均有审核收尾入口，只有符合条件者显示制作接续入口。
 

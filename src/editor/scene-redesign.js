@@ -95,7 +95,7 @@ export function createSceneRedesign(service,{visual,planning}) {
   if(v.visualApprovalId){await service.save(id);return {project:copy(service.current(id)),pageId:v.pageId};}
   assertRedesignSource(service,id,v);
   const p=service.current(id);v.pageId??=randomUUID();v.approval??={actor:'user',evidence:input.evidence,confirmedAt:new Date().toISOString()};v.status='exploring';
-  if(!p.pages.some(p=>p.id===v.pageId))p.pages.push({id:v.pageId,name:`${v.sourcePage.name} · 重新设计`,width:v.sourcePage.width,height:v.sourcePage.height,instances:[]});
+  if(!p.pages.some(p=>p.id===v.pageId))p.pages.push({id:v.pageId,name:`${v.sourcePage.name} · 重新设计`,width:v.sourcePage.width,height:v.sourcePage.height,instances:[],createdAt:new Date().toISOString()});
   await visual.saveInput(id,{pageId:v.pageId,width:v.sourcePage.width,height:v.sourcePage.height,functions:functionsFor(v),visualRequirements:v.requirements});
   v.visualInput=copy(visual.state(id).input);
   await visual.approve(id,{inputDigest:visual.state(id).input.digest,scope:v.scope,maxCalls:v.maxCalls,stopCondition:v.stopCondition,actor:'user',purpose:'production',authorizationEvidence:input.evidence});
@@ -176,7 +176,7 @@ export function createSceneRedesign(service,{visual,planning}) {
   const page=copy(v.sourcePage),ids=new Map([...page.instances,...(page.groups??[])].map(n=>[n.id,randomUUID()]));
   for(const version of v.sourceVersions)if(!p.versions.some(v=>v.id===version.id))p.versions.push(copy(version));
   for(const component of v.sourceComponents)if(!p.components.some(c=>c.id===component.id))p.components.push(copy(component));
-  page.id=randomUUID();page.name=`${v.sourcePage.name} · 原内容版本`;
+  page.id=randomUUID();page.name=`${v.sourcePage.name} · 原内容版本`;page.createdAt=new Date().toISOString();
   for(const n of [...page.instances,...(page.groups??[])]){n.id=ids.get(n.id);if(n.groupId)n.groupId=ids.get(n.groupId);delete n.assembly;}
   p.pages.push(page);v.restores.push({operationId:input.operationId,pageId:page.id});return {project:await save(id),pageId:page.id};
  });}

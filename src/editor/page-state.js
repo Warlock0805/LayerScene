@@ -1,15 +1,53 @@
 // 页面读模型不改变历史记录、批准摘要或原始素材。
+export function orderedPages(project,mode='created') {
+ return project.pages.map((page,index)=>{const time=Date.parse(page.createdAt);return {page,index,time:Number.isFinite(time)?time:-Infinity};})
+  .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)
+  .map(entry=>entry.page);
+}
 export function visualPageState(project,pageId) {
  const s={approvals:[],attempts:[],requests:[],candidates:[],...project.visualDrafts};
  if(!pageId)return s;
  const candidatePage=c=>c.pageId??s.attempts.find(a=>a.id===c.attemptId)?.context?.pageId??s.approvals.find(a=>a.id===c.approvalId)?.input?.pageId;
  const input=s.pageInputs?.[pageId]??(s.input?.pageId===pageId?s.input:null);
  const selection=s.pageSelections?.[pageId]??(s.selection&&(s.selection.pageId===pageId||candidatePage(s.candidates.find(c=>c.id===s.selection.candidateId)??{})===pageId)?s.selection:null);
- return {...s,input,selection,candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
+ return {...s,input,selection,restoredRevision:s.pageRestoredRevisions?.[pageId]??(s.restoredRevision?.pageId===pageId?s.restoredRevision:null),candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
+}
+
+// 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
+export function pageSourceImage(project,pageId) {
+ const page=project.pages.find(p=>p.id===pageId);if(!page)return null;
+ const plan=project.referencePlanning??{},refs=(plan.references??[]).filter(r=>!r.deletedAt),visual=visualPageState(project,pageId);
+ const selected=refs.find(r=>r.id===visual.selection?.referenceId),uploaded=[...refs].reverse().find(r=>r.source?.kind==='page-source'&&r.source.pageId===pageId);
+ const recentUpload=uploaded&&(!selected||uploaded.source.createdAt>visual.selection.confirmedAt)?uploaded:null;
+ const analysis=(project.continuousCreation?.analyses??[]).find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
+ const draft=[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId);
+ const imported=(project.imageImport?.batches??[]).flatMap(b=>b.items).find(i=>i.status==='imported'&&i.pageId===pageId);
+ const ids=[recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,imported?.referenceId,uploaded?.id];
+ const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
+ if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
+ const images=page.instances.filter(i=>i.type==='image');if(page.instances.length===1&&images.length===1){const version=project.versions.find(v=>v.id===images[0].versionId);if(version)return {kind:'asset',id:version.id,name:images[0].name,width:version.width,height:version.height,sha256:version.sha256};}
+ return null;
 }
 export function pageDraft(project,pageId) {
  const plan=project.referencePlanning;if(!plan)return null;
- const analyses=project.continuousCreation?.analyses??[],a=analyses.find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId])??[...analyses].reverse().find(a=>a.pageId===pageId),input=(plan.requests??[]).find(r=>r.requestId===a?.requestId)?.context?.inputDigest??a?.draftInputDigest;
- const versions=[...(plan.versions??[])].reverse().filter(d=>d.basis?.pageId===pageId);
- return versions.find(d=>input&&d.basis.inputDigest===input)??versions[0]??(plan.draft?.basis?.pageId===pageId?plan.draft:null);
+ const analyses=(project.continuousCreation?.analyses??[]).filter(a=>belongsToCurrentVersion(project,pageId,a)),a=analyses.find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId])??[...analyses].reverse().find(a=>a.pageId===pageId),input=(plan.requests??[]).find(r=>r.requestId===a?.requestId)?.context?.inputDigest??a?.draftInputDigest;
+ const versions=[...(plan.versions??[])].reverse().filter(d=>d.basis?.pageId===pageId&&belongsToCurrentVersion(project,pageId,d.basis));
+ return versions.find(d=>input&&d.basis.inputDigest===input)??versions[0]??(!visualPageState(project,pageId).selection?[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId):null)??(plan.draft?.basis?.pageId===pageId&&belongsToCurrentVersion(project,pageId,plan.draft.basis)?plan.draft:null);
+}
+
+export function basisVersionId(project,basis) {
+ return basis?.interfaceVersionId??project.referencePlanning?.references?.find(r=>r.id===basis?.visualBasis?.referenceId)?.source?.candidateId??basis?.visualBasis?.referenceId??null;
+}
+export function belongsToCurrentVersion(project,pageId,basis) {
+ const visualSelection=visualPageState(project,pageId).selection?.candidateId??null;
+ const analysis=project.continuousCreation?.analyses?.find(a=>a.pageId===pageId&&a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
+ // 批量显式分析原图或选用结果时，清单归属跟随该来源；视觉选用变化后原分析仅保留历史。
+ const batchSource=analysis?.batchSource;
+ const selected=batchSource&&batchSource.visualSelectionId===visualSelection?batchSource.interfaceVersionId:visualSelection??project.referencePlanning?.pageVersionSelections?.[pageId];
+ return !selected||basisVersionId(project,basis)===selected;
+}
+
+export function currentPageAssemblies(project,pageId) {
+ const draft=pageDraft(project,pageId);if(!draft)return [];
+ return (project.sceneAssembly?.batches??[]).filter(batch=>batch.pageId===pageId&&batch.listDigest===draft.digest&&belongsToCurrentVersion(project,pageId,{...draft.basis,interfaceVersionId:batch.interfaceVersionId??basisVersionId(project,draft.basis)})&&batch.appliedPlanDigest&&batch.plans?.some(plan=>plan.digest===batch.appliedPlanDigest)&&batch.review?.status==='pass'&&batch.review.planDigest===batch.appliedPlanDigest);
 }

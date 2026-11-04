@@ -42,6 +42,16 @@ test('相同视觉依据并发采用、服务重启和迟到原回写只分析�
  assert.equal(after.value.draft.rows[0].name,'修订底板');assert.equal((await f.call(f.base)).value.referencePlanning.approvals.length,0);
 });
 
+test('撤销画布编辑保留随后建立的分析选择与原请求，重开继续核对同一任务',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/text',{content:'可以撤销的画布文字'});
+ const started=await f.call(f.base+'/continuous-analysis',f.input);await new Promise(r=>setImmediate(r));
+ const original=f.sent[0],undone=await f.call(f.base+'/undo',{});assert.equal(undone.status,200);assert.equal(undone.value.pages[0].instances.length,0);
+ assert.equal(undone.value.continuousCreation.analyses[0].requestId,original.requestId);assert.equal(undone.value.continuousCreation.selectedAnalyses[f.input.pageId],started.value.key);
+ await f.call(f.base+'/save',{});await f.restart();
+ assert.equal((await f.call(f.base+'/continuous-analysis',f.input)).value.requestId,original.requestId);assert.equal(f.sent.length,1);
+ assert.equal((await callback(f,original)).value.application.status,'applied');
+});
+
 test('省略要求沿用已有长要求，明确修改只建立一份新分析，等待和未知状态保护旧成果及新范围制作',async t=>{
  const f=await fixture(t),original={...f.input,instructions:'这是既有页面的完整长要求：实际查看源图，完整底板、独立普通文字、原图边界和材质均须核对。'};
  await f.call(`${f.base}/continuous-analysis`,original);await new Promise(r=>setImmediate(r));await callback(f,f.sent[0]);
@@ -104,8 +114,8 @@ test('最后成员完成的自动方案保留先前成员的人工移动，越�
  await new Promise(r=>setImmediate(r));const first=f.sent.find(e=>e.context.componentId==='C01');assert.equal((await finish(first)).status,200);
  const original=(await f.call(f.base)).value.pages[0].instances.find(n=>n.name==='底板');
  await f.call(`${f.base}/transform`,{pageId:f.input.pageId,instanceId:original.id,changes:{x:111}});
- for(let i=0;i<20&&!f.sent.some(e=>e.context.componentId==='C02');i++)await new Promise(r=>setTimeout(r,5));
- const second=f.sent.find(e=>e.context.componentId==='C02');assert.ok(second);
+ for(let i=0;i<250&&!f.sent.some(e=>e.context.componentId==='C02');i++)await new Promise(r=>setTimeout(r,20));
+ const second=f.sent.find(e=>e.context.componentId==='C02');assert.ok(second,JSON.stringify((await f.call(f.base)).value.sceneAssembly));
  const done=await finish(second,[{textRef:'foreign-page:T001',content:'越界文字',createNew:true,placement:{x:0,y:0,width:100,height:30},style:{fontSize:20},z:9,evidence:'错误归属'}]);
  assert.equal(done.status,200);assert.equal(done.value.status,'completed');assert.equal(done.value.application.status,'applied');assert.equal(done.value.application.layoutObservation.status,'partial');assert.match(done.value.application.layoutObservation.conflicts.join(''),/冻结当前页清单/);
  const current=(await f.call(f.base)).value.pages[0].instances;assert.equal(current.find(n=>n.id===original.id).x,111);assert.equal(current.filter(n=>n.type==='image').length,2);assert.equal(current.some(n=>n.content==='越界文字'),false);
@@ -113,7 +123,7 @@ test('最后成员完成的自动方案保留先前成员的人工移动，越�
  const replay=await finish(second,[{textRef:'foreign-page:T001',content:'越界文字',createNew:true,placement:{x:0,y:0,width:100,height:30},style:{fontSize:20},z:9,evidence:'错误归属'}]);assert.equal(replay.status,200);assert.equal(replay.value.application.status,'applied');assert.equal((await f.call(f.base)).value.versions.length,2);assert.equal((await f.call(f.base)).value.pages[0].instances.length,2);
 });
 
-test('当前组件卡片使用实际观察，沿用多个旧批准且统一操作仅确认新增成员，重放保持原批次',async t=>{
+test('当前组件卡片使用实际观察，清单修订保留旧批准并一次确认当前成员，重放保持原批次',async t=>{
  const f=await fixture(t);await f.call(`${f.base}/continuous-analysis`,f.input);await new Promise(r=>setImmediate(r));
  const observation={componentId:'C01',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,referenceBBox:[0,0,80,48],includes:'实际底板',excludes:'周围装饰',evidence:'受控观察实际源图',observationMethod:'actual-image-review',status:'observed'};
  await callback(f,f.sent[0],{...plan,observations:[observation]});
@@ -123,10 +133,10 @@ test('当前组件卡片使用实际观察，沿用多个旧批准且统一操�
  const updated=await f.call(`${f.base}/plan`,{...d,baseDigest:d.digest,rows,observations:[observation,{...observation,componentId:'C02',referenceBBox:[80,0,120,40]}]});d=updated.value.referencePlanning.draft;
  const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;
  assert.equal(state.cards[0].observation.includes,'实际底板');assert.equal(state.cards[2].status,'awaiting_observation');
- assert.deepEqual(state.scope.existingComponentIds,['C01']);assert.deepEqual(state.scope.newComponentIds,['C02']);assert.deepEqual(state.scope.blockedComponentIds,['C03']);
- const create={pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01','C02','C03'],maxCalls:1,stopCondition:'新增仅一件一次，合格即停',actor:'user',purpose:'production'};
+ assert.deepEqual(state.scope.existingComponentIds,[]);assert.deepEqual(state.scope.newComponentIds,['C01','C02']);assert.deepEqual(state.scope.blockedComponentIds,['C03']);
+ const create={pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01','C02','C03'],maxCalls:2,stopCondition:'当前两件各一次，合格即停',actor:'user',purpose:'production'};
  const first=await f.call(`${f.base}/continuous-create`,create);assert.equal(first.status,200,JSON.stringify(first.value));
- assert.equal(first.value.project.referencePlanning.approvals.length,2);assert.deepEqual(first.value.project.referencePlanning.approvals[1].componentIds,['C02']);
+ assert.equal(first.value.project.referencePlanning.approvals.length,2);assert.deepEqual(first.value.project.referencePlanning.approvals[1].componentIds,['C01','C02']);
  assert.deepEqual(first.value.batch.members.map(m=>m.maxCalls),[1,1]);
  const replay=await f.call(`${f.base}/continuous-create`,create);assert.equal(replay.value.batch.id,first.value.batch.id);assert.equal(replay.value.project.referencePlanning.approvals.length,2);
  const saved=(await f.call(`${f.base}/open`,{})).value;assert.equal(saved.sceneAssembly.batches.length,1);

@@ -30,6 +30,12 @@ async function claimed(f,e){
 async function result(f,e,c,result,status='completed'){
  return f.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:e.management.inputDigest,status,result},{authorization:`Bearer ${e.management.token}`});
 }
+async function startPlanning(f,e){
+ for(const operation of ['execution-claim','execution-start']){
+  const r=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation,executorId:'controlled-'+e.requestId,coordinatorThreadId:e.targetThreadId,capacity:2,evidence:'受控外部执行者，用于原路由业务回归'}},{authorization:`Bearer ${e.callback.token}`});
+  assert.equal(r.status,200);
+ }
+}
 async function selected(f){
  const p=(await f.call('/api/projects',{name:'奖励',width:512,height:512})).value;
  const refresh=await f.call('/api/host/projects',{operationId:'list-projects'});
@@ -498,6 +504,7 @@ test('组件原任务在换绑后恢复与接续仍投递原聊天，原批准�
  assert.equal((await f.call('/api/planning-codex/requests',{requestId:'plan-budget',targetThreadId:null,text:'识别组件',context:{projectId:p.id,pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}},{'x-layerscene-session':planning.sessionToken})).status,202);
  await new Promise(r=>setImmediate(r));const planEnvelope=f.envelopes.at(-1);
  assert.equal(planEnvelope.targetThreadId,planningThread);
+ await startPlanning(f,planEnvelope);
  const planDone=await f.call('/api/planning-codex/callback/plan-budget',{requestId:'plan-budget',targetThreadId:planningThread,status:'completed',response:'清单完成',source:{host:'local',interface:'controlled',responseId:'plan-response'},result:{projectId:p.id,pageId,inputDigest:planEnvelope.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'完整底板，排除普通文字',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}},{authorization:`Bearer ${planEnvelope.callback.token}`});
  assert.equal(planDone.status,200);
  const draft=(await f.call(base)).value.referencePlanning.draft;
@@ -527,14 +534,16 @@ test('组件原任务在换绑后恢复与接续仍投递原聊天，原批准�
 });
 
 test('控制宿主可在queue回执前领取并认证完成，管理原消息指针及摘要可核对且不公开',async t=>{
- const f=await fixture(t,undefined,root=>createQueueTransport({executable:process.execPath,prefixArgs:[new URL('../../test-support/host-queue-peer.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1')],messageDirectory:join(root,'.component-requests','queue-messages'),commandTimeoutMs:500}));
+ const f=await fixture(t,undefined,root=>createQueueTransport({executable:process.execPath,prefixArgs:[new URL('../../test-support/host-queue-peer.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1')],messageDirectory:join(root,'.component-requests','queue-messages')}));
  assert.equal((await f.call('/api/host/projects',{operationId:'queue-peer-operation'})).status,202);
  let operation;
- for(let i=0;i<80;i++){
+ // 使用真实队列命令的正常期限；子进程还须完成两次认证 HTTP 回写与文件保存。
+ const deadline=Date.now()+20000;
+ do{
   operation=(await f.call('/api/host/operations/queue-peer-operation')).value;
   if(operation.state==='completed'&&operation.operation.delivery.status==='queued')break;
   await new Promise(r=>setTimeout(r,10));
- }
+ }while(Date.now()<deadline);
  assert.equal(operation.state,'completed');assert.equal(operation.operation.delivery.status,'queued');
  assert.equal(JSON.stringify(operation).includes('managementMessage'),false);
  const {createHash}=await import('node:crypto'),digest=v=>createHash('sha256').update(v).digest('hex');
@@ -601,6 +610,7 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  for(const [id,pg,expectedThread,requestId,ref] of [[p.id,pageId,planningThread,'main-replan',reference],[other.id,other.pages[0].id,otherPlanning,'other-plan',(await f.call(otherBase+'/references',{name:'结构参考.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0]]]){
   assert.equal((await f.call('/api/planning-codex/requests',{requestId,targetThreadId:null,text:'核对当前界面清单',context:{projectId:id,pageId:pg,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'x-layerscene-session':planSession})).status,202);
   await new Promise(r=>setImmediate(r));const e=f.envelopes.at(-1);assert.equal(e.targetThreadId,expectedThread);assert.equal(e.conversation.role,'planning');
+  await startPlanning(f,e);
   const returned=await f.call(`/api/planning-codex/callback/${requestId}`,{requestId,targetThreadId:expectedThread,status:'completed',response:'受控宿主已返回清单',source:{host:'local',interface:'受控外部宿主',responseId:requestId},result:{projectId:id,pageId:pg,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'按钮底板',description:'完整底板，不含普通文字',outputType:'透明PNG',englishName:'button-plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}},{authorization:`Bearer ${e.callback.token}`});
   assert.equal(returned.status,200);assert.equal(returned.value.application.status,'applied',JSON.stringify(returned.value.application));
  }

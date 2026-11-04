@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
+import { startTestServer } from '../../test-support/test-server.js';
 import { createEditorServer } from '../../src/editor/server.js';
-async function fixture(t) {
+import { createQueueTransport } from '../../src/bridge/queue-transport.js';
+async function fixture(t,{componentOptions={},transport}={}) {
   const root=await mkdtemp(join(tmpdir(),'layerscene-planning-')), envelopes=[];
-  const server=createEditorServer({root,codex:{transport:{name:'受控外部分析队列',async submit(envelope){envelopes.push(envelope);return {};}}}});
-  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const {server,origin}=await startTestServer(()=>createEditorServer({root,componentOptions,codex:{transport:{name:'受控外部分析队列',async submit(envelope){envelopes.push(envelope);return transport?transport.submit(envelope):{};}}}}));
   t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
-  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   async function call(path,body,headers={}) { const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()}; }
   const project=(await call('/api/projects',{name:'参考规划',width:512,height:512})).value,base=`/api/projects/${project.id}`;
   const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -60,6 +60,30 @@ test('分析明确冻结两类参考路径、摘要及请求；认证结果形�
   const updated=await f.call(`${f.base}/plan`,{...plan.draft,rows:[{...row,name:'领取底板'}],baseDigest:plan.draft.digest});
   assert.equal(updated.status,200);assert.equal(updated.value.referencePlanning.versions.length,2);
   assert.equal(updated.value.referencePlanning.approvals.length,0);
+});
+
+test('分析从精确随附规则入口冻结版本并投递，缺 Python 仍可分析且旧请求保持原契约',async t=>{
+ const queueDirectory=await mkdtemp(join(tmpdir(),'ls-analysis-workflow-'));t.after(()=>rm(queueDirectory,{recursive:true,force:true}));
+ const peer=join(queueDirectory,'controlled-analysis-queue.mjs'),log=join(queueDirectory,'message.json');
+ await writeFile(peer,`import {writeFile} from 'node:fs/promises'; const [log,command,threadFlag,threadId,messageFlag,message]=process.argv.slice(2); if(command!=='queue'||threadFlag!=='--thread'||messageFlag!=='--message')process.exit(3); const [instructions,json]=message.split('\\nLAYERSCENE_REQUEST_JSON\\n'); const envelope=JSON.parse(json); await writeFile(log,JSON.stringify({instructions,workflow:envelope.context.workflow})); process.stdout.write('controlled-analysis-accepted');`);
+ const f=await fixture(t,{componentOptions:{runtimeOptions:{python:'layerscene-missing-analysis-python',runtimeDirectory:join(queueDirectory,'no-runtime')}},transport:createQueueTransport({executable:process.execPath,prefixArgs:[peer,log]})});
+ const context=await uploaded(f),projectPath=join(f.root,f.project.id,'project.json'),stored=JSON.parse(await readFile(projectPath,'utf8'));
+ const legacy={requestId:'legacy-analysis',status:'completed',context:{kind:'reference-analysis',projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:'legacy-frozen-digest',instructions:'原分析依据保持'}};
+ stored.referencePlanning.requests.push(legacy);await writeFile(projectPath,JSON.stringify(stored));await f.call(`${f.base}/open`,{});
+ const unavailable=await f.call('/api/component-workflow');assert.equal(unavailable.value.ready,false);
+ const binding=(await f.call('/api/planning-codex/binding')).value;
+ const submitted=await f.call('/api/planning-codex/requests',{requestId:'bundled-analysis',targetThreadId:binding.targetThreadId,text:context.instructions,context},{'X-LayerScene-Session':binding.sessionToken});assert.equal(submitted.status,202);
+ const envelope=f.envelopes.at(-1),workflow=envelope.context.workflow;
+ assert.equal(workflow.version,'black-white-pair-ui-assets-2026-10-27');
+ assert.equal(workflow.fingerprint,'b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24');
+ assert.match(workflow.skillFile,/resources[\\/]component-workflow[\\/]black-white-pair-ui-assets-2026-10-27[\\/]SKILL\.md$/);
+ assert.match(await readFile(workflow.skillFile,'utf8'),/# UI 组件图片生成/);
+ let delivery;for(let i=0;i<100;i++){delivery=(await f.call('/api/planning-codex/requests/bundled-analysis',undefined,{'X-LayerScene-Session':binding.sessionToken})).value;if(delivery.status!=='submitting')break;await new Promise(r=>setTimeout(r,20));}assert.equal(delivery.status,'queued',delivery.error);
+ const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.workflow,workflow);assert.match(received.instructions,/context\.workflow\.skillFile/);assert.match(received.instructions,/context\.workflow\.version.*fingerprint/);
+ const original=structuredClone(envelope.context);assert.equal((await complete(f,envelope)).status,200);
+ const reopened=(await f.call(`${f.base}/open`,{})).value;
+ assert.deepEqual(reopened.referencePlanning.requests.find(r=>r.requestId==='bundled-analysis').context,original);
+ assert.deepEqual(reopened.referencePlanning.requests.find(r=>r.requestId==='legacy-analysis'),legacy);
 });
 test('确认仅绑定当前清单、明确范围路线预算停止条件和实际操作者；修订保持旧批准而当前需再确认',async t=>{
   const f=await fixture(t),r=await request(f);await complete(f,r.envelope);
@@ -141,4 +165,41 @@ test('并发网络重传同一分析请求只派发一次，回写凭据不会�
  await new Promise(r=>setTimeout(r,20));assert.equal(f.envelopes.length,1);
  const p=(await f.call(`${f.base}/open`,{})).value;assert.equal(p.referencePlanning.requests.length,1);
  assert.equal(JSON.stringify(p).includes(f.envelopes[0].callback.token),false);
+});
+
+test('移除分析所用参考图后原认证回写仍可形成清单，原图及删除状态保留',async t=>{
+ const f=await fixture(t),r=await request(f,'remove-during-analysis'),p=(await f.call(f.base)).value,ref=p.referencePlanning.references[0],frozen=structuredClone(r.envelope.context);
+ const removed=await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:true,revision:p.revision,operationId:'remove-input-only'});
+ assert.equal(removed.status,200);assert.ok(removed.value.referencePlanning.references[0].deletedAt);
+ assert.deepEqual(r.envelope.context,frozen);
+ const done=await complete(f,r.envelope);assert.equal(done.value.application.status,'applied');
+ const after=(await f.call(f.base)).value;assert.equal(after.referencePlanning.requests[0].status,'completed');assert.ok(after.referencePlanning.references[0].deletedAt);assert.equal(after.referencePlanning.versions.length,1);
+ assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);assert.equal(f.envelopes.length,1);
+});
+
+test('直接分析更换上传源图后迟到原分析归档，当前源图清单保持明确选择',async t=>{
+ const f=await fixture(t),first=await request(f,'source-a'),uploaded=await f.call(f.base+'/references',{name:'另一版本.png',role:'structure',png:f.png.toString('base64')}),ref=uploaded.value.referencePlanning.references.at(-1);
+ await f.call('/api/planning-codex/requests',{requestId:'source-b',targetThreadId:first.binding.targetThreadId,text:'分析另一张源图',context:{projectId:f.project.id,pageId:f.project.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'X-LayerScene-Session':first.binding.sessionToken});await new Promise(r=>setImmediate(r));const second=f.envelopes.at(-1);
+ assert.equal((await complete(f,second,{...analysis,rows:[{...row,name:'当前源图底板'}]})).value.application.status,'applied');
+ assert.equal((await complete(f,first.envelope)).value.application.status,'archived');
+ const p=(await f.call(f.base+'/open',{})).value;assert.equal(p.referencePlanning.draft.rows[0].name,'当前源图底板');assert.equal(p.referencePlanning.versions.length,2);
+ const state=(await f.call(f.base+'/continuous-state/'+p.pages[0].id)).value;assert.equal(state.draft.rows[0].name,'当前源图底板');
+});
+
+
+test('待核验源图标注不能混用已确认观察，错源或越界保存失败保留原修订',async t=>{
+ const f=await fixture(t),r=await request(f,'annotation-validation'),source=r.envelope.context.references[0];
+ const observation={componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[0,0,80,48],includes:'按钮底板',excludes:'领取与100',evidence:'受控外部观察，用于协议检查',observationMethod:'actual-image-review',status:'observed'};
+ await complete(f,r.envelope,{...analysis,observations:[observation]});
+ const d=(await f.call(f.base)).value.referencePlanning.draft,pending={componentId:'C01',referenceBBox:[5,5,85,50],includes:'待核对底板',excludes:'领取与100'};
+ const conflicting=await f.call(f.base+'/plan',{...d,baseDigest:d.digest,annotations:[pending]});
+ assert.equal(conflicting.status,400);
+ for(const change of [{sourceReferenceId:'another-source'},{referenceBBox:[0,0,99999,50]}]){
+  const failed=await f.call(f.base+'/plan',{...d,baseDigest:d.digest,observations:[],annotations:[{...pending,...change}]});assert.equal(failed.status,400);
+  assert.equal((await f.call(f.base)).value.referencePlanning.draft.digest,d.digest);
+ }
+ const saved=await f.call(f.base+'/plan',{...d,baseDigest:d.digest,observations:[],annotations:[pending]});assert.equal(saved.status,200);
+ const state=(await f.call(f.base+'/continuous-state/'+f.project.pages[0].id)).value;
+ assert.equal(state.cards[0].status,'awaiting_observation');assert.deepEqual(state.scope.blockedComponentIds,['C01']);
+ assert.equal((await f.call(f.base+'/open',{})).value.referencePlanning.draft.annotations[0].sourceReferenceId,source.id);
 });

@@ -2,9 +2,11 @@
 
 [产品规格](spec.md)是本组任务的需求依据。每张任务票独立记录交付行为、前置任务和验收条件。
 
+待实施的[唯一入口与统一界面规格](../workspace-unification/spec.md)统一六个功能入口、单张／批量交互与明确提交规则。该增量独立于下列既有任务完成记录。
+
 ## 当前结果
 
-01–33已按各票验收条件关闭。聊天分工增量在 `integration/chat-routing` 集成：固定4325完成同项目下两工程5个真实聊天、界面版本复用、规划往返、认证候选采用恢复及保存重开，图片调用0；故障、改名兼容和接续采用确定性覆盖，边界见[聊天归属验收矩阵](evidence/33-chat-routing-product-validation.md)及[审查修复](evidence/chat-routing-review-fixes.md)。规则见[聊天归属决策](../../docs/adr/0003-project-and-interface-conversations.md)。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
+01–40已按各票验收条件关闭。聊天分工增量在 `integration/chat-routing` 集成：固定4325完成同项目下两工程5个真实聊天、界面版本复用、规划往返、认证候选采用恢复及保存重开，图片调用0；故障、改名兼容和接续采用确定性覆盖，边界见[聊天归属验收矩阵](evidence/33-chat-routing-product-validation.md)及[审查修复](evidence/chat-routing-review-fixes.md)。规则见[聊天归属决策](../../docs/adr/0003-project-and-interface-conversations.md)。当前实际奖励工程7页、5个素材版本；重新设计页的0调用复用、六层编辑、采用恢复和导出已验证。完整证据与验证边界见[实施状态](implementation.md)、[重新设计验收](evidence/20-redesign-product-validation.md)及[双轴审查](evidence/final-code-review.md)。
 
 面板间距与按功能记忆宽度的增量验收见[任务26](issues/26-workflow-panel-preferences.md)及[实际记录](evidence/26-panel-preferences-validation.md)。
 
@@ -22,6 +24,8 @@
 - 聊天分工按30 → 31 → 32 → 33推进，保留当前五类桥接、旧请求认证与原skill账本。开发实现和真实宿主验收分别记录，不将规则确认写成产品已具备能力。
 
 ## 任务目录
+
+新增整理能力见[任务34：工程与上传参考图的可恢复删除](issues/34-delete-projects-and-uploaded-references.md)，对应用户故事75–76。
 
 | 编号 | 任务 | 前置任务 | 规格用户故事 |
 | --- | --- | --- | --- |
@@ -59,4 +63,26 @@
 | 32 | [阶段交接、聊天接续与工作台入口](issues/32-chat-handoff-lifecycle-workbench.md) | 12、24、30、31 | 68–74 |
 | 33 | [同项目多聊天真实链路验收](issues/33-chat-routing-product-validation.md) | 30、31、32 | 67–74 |
 
-74条用户故事映射到上述任务；61–66补充画布工作台、连续创建、候选采用及风格扩展；67–74补充工程/界面聊天归属、阶段交接与生命周期。跨任务流程以各票交付及最终用户行为共同验收。
+| 34 | [工程与上传参考图的可恢复删除](issues/34-delete-projects-and-uploaded-references.md) | 28、29、33 | 75–76 |
+
+| 35 | [工程列表按钮与文件夹入口](issues/35-project-list-folder-actions.md) | 22、34 | 77 |
+
+| 36 | [工程删除弹窗、永久删除与可见文件夹](issues/36-project-deletion-dialogs-and-visible-folders.md) | 34、35 | 78 |
+
+| 37 | [工程文件对应展示与关联备份清理](issues/37-project-files-and-owned-backup-deletion.md) | 35、36 | 79 |
+
+| 38 | [参考图可恢复移除与历史任务保全](issues/38-reference-removal-with-pending-analysis.md) | 34 | 80 |
+
+| 39 | [已删除资源的统一永久删除](issues/39-resource-trash-permanent-deletion.md) | 28、29、37、38 | 81 |
+
+| 40 | [自动刷新保留详情展开状态](issues/40-disclosure-state-during-refresh.md) | 23、24、26 | 82 |
+
+| 41 | [分析请求反馈与结束等待](issues/41-analysis-request-closeout.md) | 24、31、34、38 | 83 |
+
+| 42 | [工程内页面与组件批量删除](issues/42-batch-resource-deletion.md) | 28、39 | 84 |
+
+| 43 | [页面列表排序选择](issues/43-page-list-sorting.md) | 28、42 | 85 |
+
+| 44 | [批量删除排序选择](issues/44-batch-deletion-sorting.md) | 42、43 | 86 |
+
+86条用户故事映射到上述任务；61–66补充画布工作台、连续创建、候选采用及风格扩展；67–74补充工程/界面聊天归属、阶段交接与生命周期；75–76补充工程与上传参考图删除恢复；77补充工程列表与本机目录入口；78补充工程删除弹窗、永久清除及实际目录可见性；79补充实际工程文件对应显示与可选关联备份清理；80补充参考图选择列表整理与历史任务独立保全；81补充全部回收区的永久清理及具体引用保护；82补充刷新后的展开、收起与阅读位置保持；83补充分析反馈、超时核对与明确结束等待；84补充工程内页面与具体组件版本的批量删除和永久删除；85补充页面列表的创建时间与名称排序选择；86补充批量删除弹窗的排序与勾选范围保持。跨任务流程以各票交付及最终用户行为共同验收。

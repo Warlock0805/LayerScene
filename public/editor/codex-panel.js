@@ -1,3 +1,4 @@
+import { preserveDetails } from './disclosure-state.js';
 export function initCodexPanel({ root, getSelection, getContext=getSelection, acceptProject, api, conversations, previewCandidate = () => {} }) {
   const el = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; return node; };
   const heading = el('h2', '通过 Codex 修改');
@@ -78,7 +79,8 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
       const renderKey=JSON.stringify([key,value]);if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(selection,value);}}catch(error){candidateRenderKey='';if(key===keyOf(getSelection()))candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}finally{loadingCandidates=false;}
   }
-  function renderCandidates(selection,value){
+  function renderCandidates(selection,value){return preserveDetails(candidates,selection.project.id+':'+selection.page.id+':'+selection.instance.id,()=>renderCandidateContent(selection,value));}
+  function renderCandidateContent(selection,value){
     const owner=view;
     candidates.replaceChildren();
     const heading=el('h3','当前对象的候选与历史');candidates.append(heading);
@@ -88,7 +90,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       const row=el('div'),label=el('p',`${candidate.requirements??'对象修改'} · ${candidate.adoptedAt?'已采用':candidate.conflict?'目标已变化，保留候选':'待采用'}`),preview=el('button','在原位置预览'),adopt=el('button','采用此候选');preview.type=adopt.type='button';preview.id=`preview-${candidate.id}`;adopt.id=`adopt-${candidate.id}`;
       preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});adopt.disabled=candidate.conflict||!!candidate.adoptedAt;
       adopt.onclick=async()=>{adopt.disabled=true;try{const p=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});if(owner===view)showPreview(null);acceptProject(p);feedback('候选已采用并保存，可撤销或恢复。',owner);await loadCandidates();}catch(error){feedback(`采用失败：${error.message}。候选仍可查看。`,owner);adopt.disabled=false;}};
-      const info=el('details'),summary=el('summary','来源与审核详情'),body=el('pre');body.textContent=JSON.stringify({source:candidate.source,original:candidate.targetSnapshot,candidate:candidate.preview,message:candidate.message},null,2);info.append(summary,body);row.append(label,preview,adopt,info);candidates.append(row);
+      const info=el('details'),summary=el('summary','来源与审核详情'),body=el('pre');info.dataset.disclosureKey='candidate:'+candidate.id;body.textContent=JSON.stringify({source:candidate.source,original:candidate.targetSnapshot,candidate:candidate.preview,message:candidate.message},null,2);info.append(summary,body);row.append(label,preview,adopt,info);candidates.append(row);
     }
     for(const [index,version] of value.versions.entries()){
       const row=el('div'),label=el('span',`素材版本 ${index+1} · ${version.generation?'已审核生成':'导入原图'}${version.id===selection.instance.versionId?' · 当前绑定':''}`),preview=el('button','比较此版本'),restore=el('button','恢复此版本');preview.type=restore.type='button';preview.id=`version-preview-${version.id}`;restore.id=`version-restore-${version.id}`;

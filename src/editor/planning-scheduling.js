@@ -1,0 +1,68 @@
+import { ProjectError } from './project-service.js';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
+const fail=message=>{throw new ProjectError(message,409);};
+
+// 队列接收不占执行名额；未知执行继续占用原名额。
+export function createPlanningScheduling(service) {
+ const live=new Map();
+ let transaction=Promise.resolve();
+ const key=r=>`${r.context.projectId}:${r.requestId}`;
+ async function records(){
+  const all=new Map();
+  const remember=r=>{const prior=all.get(key(r));if(!prior||(r.revision??0)>(prior.revision??0))all.set(key(r),r);};
+  for(const directory of ['.planning-requests','.routed-requests/planning','.routed-requests/visual']){
+   let entries;try{entries=await readdir(join(service.root,directory));}catch(error){if(error.code==='ENOENT')continue;throw error;}
+   for(const file of entries.filter(f=>/^[a-f0-9]{64}\.json$/.test(f))){
+    const saved=JSON.parse(await readFile(join(service.root,directory,file),'utf8')),r=saved.record;
+    if(r?.executionContract)remember(r);
+   }
+  }
+  for(const p of service.projects.values())for(const r of [...(p.referencePlanning?.requests??[]),...(p.visualDrafts?.requests??[])])if(r.executionContract)remember(r);
+  for(const [id,r] of live)all.set(id,r);
+  return [...all.values()];
+ }
+ const host=r=>r.conversation?.hostId??'local';
+ async function progress(record,event){
+  live.set(key(record),record);
+  const r=event.result,e=record.execution??={state:'queued',queueReason:'等待工程规划聊天安排实际执行者'};
+  if(r?.operation==='execution-wait'){
+   if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原规划聊天，且当前任务尚未领取执行名额');
+   Object.assign(e,{state:'queued',capacity:0,capacityReportedAt:new Date().toISOString(),capacityEvidence:r.evidence,queueReason:'执行容量受限：'+r.evidence});
+   return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};
+  }
+  if(!['execution-claim','execution-start'].includes(r?.operation)){
+   if(!e.startedAt)fail('请先由原规划聊天安排执行者，领取名额并回写实际开始');
+   return null;
+  }
+  if(r.coordinatorThreadId!==record.targetThreadId||typeof r.executorId!=='string'||!/^[-\w/]{1,180}$/.test(r.executorId)||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('执行证据须包含原规划聊天、真实执行者及实际依据');
+  if(r.operation==='execution-start'){
+   if(e.executorId!==r.executorId||!e.reservedAt)fail('执行开始须属于原已领取名额的执行者');
+   if(!e.startedAt){e.startedAt=new Date().toISOString();e.startEvidence=r.evidence;e.state='running';delete e.queueReason;}
+   return {requestStatus:'running',executionGranted:false,status:'execution-started',message:'实际执行者已开始处理冻结任务'};
+  }
+  if(e.reservedAt)return {requestStatus:e.startedAt?'running':'queued',executionGranted:false,status:'already-claimed',message:'原名额已领取；重复回执不授予再次执行'};
+  if(!Number.isInteger(r.capacity)||r.capacity<1||r.capacity>2)fail('请报告当前宿主实际可用的并发容量，范围为1至2');
+  const active=(await records()).filter(other=>other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record));
+  const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId);
+  if(active.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
+  e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
+  if(dependent||active.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
+  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt:new Date().toISOString()});delete e.queueReason;
+  return {requestStatus:'queued',executionGranted:true,status:'execution-reserved',message:'仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可'};
+ }
+ function hooks(original){return {
+  ...original,
+  async prepareRequest(input){const prepared=await original.prepareRequest(input);if(!supported(prepared.context))return prepared;return {...prepared,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'},execution:{state:'queued',queueReason:'等待工程规划聊天安排实际执行者'}};},
+  async progressRequest(record,event){
+   if(!record.executionContract)return original.progressRequest?.(record,event);
+   const operation=transaction.catch(()=>{}).then(()=>progress(record,event));transaction=operation;
+   const application=await operation;return application??original.progressRequest?.(record,event);
+  },
+  async completeRequest(record,event){if(record.executionContract&&!record.execution?.startedAt)fail('尚无执行者实际开始证据，不能登记完成');return original.completeRequest?.(record,event);},
+  async onRecordChange(record,...args){if(record.executionContract&&(!live.has(key(record))||record.revision>live.get(key(record)).revision))live.set(key(record),record);return original.onRecordChange?.(record,...args);}
+ };}
+ return {hooks};
+}

@@ -1,9 +1,15 @@
+import { purgeProject, purgeReceipt, pendingPurges } from './project-purge.js';
+import { previewResourcePurge, purgeResource } from './resource-purge.js';
+import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
+import { projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
 import { preparePageExport, finishPageExport, exportFile } from './page-export.js';
 import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
+import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleSourceImage, importSavedStyle } from './saved-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
-import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, readdir, stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -14,6 +20,7 @@ import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
+import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
 
 export class ProjectError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -50,6 +57,10 @@ export function checkedId(id) {
   return id;
 }
 export class ProjectService {
+  startImageImport(id,input) { return this.candidateOperation(id,()=>startImageImport(this,id,input)); }
+  uploadImageImportItem(id,input) { return this.candidateOperation(id,()=>uploadImageImportItem(this,id,input)); }
+  imageImportState(id) { return imageImportState(this,id); }
+  imageImportSource(id,batchId,itemId) { return imageImportSource(this,id,batchId,itemId); }
   conversationState(id,input) { return conversationState(this,id,input); }
   selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
   beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }
@@ -61,7 +72,7 @@ export class ProjectService {
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
   suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
-  constructor(root, { styleAdapter, reuseAdapter } = {}) { this.root = root; this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  constructor(root, { styleAdapter, reuseAdapter } = {}) { this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }
   recoveryStatus(id) { return recoveryStatus(this,id); }
@@ -69,8 +80,15 @@ export class ProjectService {
     const archived=await archivedQualification(this,id,version);if(archived)return archived;
     const { createArchiveReader } = await import('./portable-skill.js');
     const taskId=checkedId(version.generation.taskId);
-    return (this.reuseAdapter??this.styleAdapter??createArchiveReader())({operation:'delivery',task:taskId,output:join(this.directory(id),'generation',taskId,'workflow'),evidence:join(this.directory(id),'generation',taskId,'evidence')});
+    const task=this.current(id).componentGeneration?.tasks?.find(t=>t?.id===taskId);
+    return (this.reuseAdapter??this.styleAdapter??createArchiveReader({runtime:this.workflowRuntime}))({operation:'delivery',task:taskId,workflow:task?.workflow,output:join(this.directory(id),'generation',taskId,'workflow'),evidence:join(this.directory(id),'generation',taskId,'evidence')});
   }
+  saveStyle(id,input) { return this.candidateOperation(id,()=>saveStyle(this,id,input)); }
+  savedStyles(id) { return savedStyles(this,id); }
+  savedStyleImage(id,input) { return savedStyleImage(this,id,input); }
+  savedStyleSources(id) { return savedStyleSources(this,id); }
+  savedStyleSourceImage(id,input) { return savedStyleSourceImage(this,id,input); }
+  importSavedStyle(id,input) { return this.candidateOperation(id,()=>importSavedStyle(this,id,input)); }
   finalizeStyle(id,input) { return this.candidateOperation(id,()=>finalizeStyle(this,id,input)); }
   styleVersions(id,input) { return styleVersions(this,id,input); }
   selectStyleVersion(id,input) { return this.candidateOperation(id,()=>selectStyleVersion(this,id,input)); }
@@ -103,15 +121,18 @@ export class ProjectService {
     if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');
     const prior=operations.find(o=>o.operationId===input.operationId);
     if(prior){if(!isDeepStrictEqual(prior.input,input))throw new ProjectError('页面操作标识已有其他内容',409);await this.save(id);return copy(p);}
+    const page=this.appendPage(p,input,{recordHistory:true});operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
+  }); }
+  appendPage(project,input,{recordHistory=false}={}) {
     if(typeof input.name!=='string'||!input.name.trim()||input.name.length>120)throw new ProjectError('页面名称须为 1 至 120 字');
     if(![input.width,input.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
-    const page={id:randomUUID(),name:input.name.trim(),width:input.width,height:input.height,instances:[]};
-    this.history.record(p);p.pages.push(page);operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
-  }); }
+    const page={id:randomUUID(),name:input.name.trim(),width:input.width,height:input.height,instances:[],createdAt:new Date().toISOString()};if(recordHistory)this.history.record(project);project.pages.push(page);return page;
+  }
   deletePage(id,input) { return this.changePagePresence(id,input,false); }
   restorePage(id,input) { return this.changePagePresence(id,input,true); }
   changePagePresence(id,input,restore) { return this.candidateOperation(id,async()=>{
     const p=this.current(id),kind=restore?'restore-page':'delete-page',operations=p.pageOperations??[];
+    if(p.resourceBatchOperations?.some(r=>r.state==='removing'&&r.input.kind==='page'&&r.input.resourceIds.includes(input.pageId)))throw new ProjectError('此页面有尚未完成的批量清理，请先按原范围重试',409);
     if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');
     const prior=operations.find(o=>o.operationId===input.operationId);
     if(prior){if(prior.kind!==kind||!isDeepStrictEqual(prior.input,input))throw new ProjectError('页面操作标识已有其他内容',409);await this.save(id);return copy(p);}
@@ -121,11 +142,7 @@ export class ProjectService {
     if(restore&&p.pages.some(page=>page.id===input.pageId))throw new ProjectError('页面已存在，无法覆盖',409);
     if(!restore){
       if(p.pages.length<=1)throw new ProjectError('工程至少保留一个页面，请先新建页面');
-      const pending=new Set(['queued','running','unknown','submitting','dispatched','permission_consumed']);
-      const requests=[...(p.instanceEditing?.requests??[]),...(p.referencePlanning?.requests??[]),...(p.visualDrafts?.requests??[]),...(p.visualDrafts?.attempts??[])];
-      const active=requests.some(r=>(r.context?.pageId??r.inputContext?.pageId??r.pageId)===input.pageId&&pending.has(r.status));
-      const generating=(p.componentGeneration?.tasks??[]).some(r=>r.pageId===input.pageId&&(r.inFlight||pending.has(r.requestStatus??r.status)));
-      if(active||generating)throw new ProjectError('此页面有进行中或待核对的任务，请先完成或核对任务后再删除',409);
+      const blocker=pageDeletionBlocker(p,input.pageId);if(blocker)throw new ProjectError('此页面'+blocker,409);
     }
     this.history.record(p);
     let page;
@@ -138,21 +155,31 @@ export class ProjectService {
   async create({ name, width, height }) {
     if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ProjectError('请输入 1 至 120 字的工程名称');
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
-    const project = { schemaVersion: 1, id: randomUUID(), name: name.trim(), revision: 0, pages: [{ id: randomUUID(), name: '页面 1', width, height, instances: [] }], components: [], versions: [] };
+    const project = { schemaVersion: 1, id: randomUUID(), name: name.trim(), revision: 0, pages: [{ id: randomUUID(), name: '页面 1', width, height, instances: [], createdAt:new Date().toISOString() }], components: [], versions: [] };
     this.projects.set(project.id, project);
     await this.save(project.id);
     return copy(project);
   }
-  async list() {
+  previewResourcePurge(id,input) { return this.candidateOperation(id,()=>previewResourcePurge(this,id,input)); }
+  previewResourceBatch(id,input) { return this.candidateOperation(id,()=>previewResourceBatch(this,id,input)); }
+  deleteResourceBatch(id,input) { return this.candidateOperation(id,()=>deleteResourceBatch(this,id,input)); }
+  purgeResource(id,input) { return this.candidateOperation(id,()=>purgeResource(this,id,input)); }
+  purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
+  changeProjectPresence(id,input,deleted) { return this.candidateOperation(id,()=>changeProjectPresence(this,id,input,deleted)); }
+  changeReferencePresence(id,input) { return this.candidateOperation(id,()=>changeReferencePresence(this,id,input)); }
+  async list({includeDeleted=false}={}) {
     await mkdir(this.root, { recursive: true });
     const result = [];
     for (const entry of await readdir(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[0-9a-f-]{36}$/.test(entry.name)) continue;
-      try { const p = JSON.parse(await readFile(join(this.root, entry.name, 'project.json'), 'utf8')); result.push({ id: p.id, name: p.name }); } catch {}
+      try { const p = JSON.parse(await readFile(join(this.root, entry.name, 'project.json'), 'utf8')); const presence=await projectPresence(this,p.id);if(includeDeleted||!presence.deleted)result.push({ id: p.id, name: p.name,projectFile:entry.name+'/project.json',revision:this.projects.get(p.id)?.revision??p.revision,...(presence.deleted?{deleted:true}: {}) }); } catch {}
     }
+    if(includeDeleted)for(const entry of await pendingPurges(this)){const old=result.find(p=>p.id===entry.id);if(old)Object.assign(old,entry);else result.push(entry);}
     return result;
   }
   async open(id) {
+    if(await purgeReceipt(this,id))throw new ProjectError('工程已进入永久删除流程，不能打开或恢复',409);
+    if((await projectPresence(this,id)).deleted)throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
     const p = JSON.parse(await readFile(join(this.directory(id), 'project.json'), 'utf8'));
     for(const page of p.pages)validateLayerOrganization(page,ProjectError);
     for (const page of p.pages) for (const layer of page.instances) {
@@ -178,6 +205,7 @@ export class ProjectService {
     return result;
   }
   current(id) {
+    if(this.deletedProjects.has(id))throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
     const p = this.projects.get(checkedId(id));
     if (!p) throw new ProjectError('请先打开工程', 404);
     ensureConversationBindings(p);
@@ -195,9 +223,10 @@ export class ProjectService {
     const assetDir = join(this.directory(id), 'assets');
     await mkdir(assetDir, { recursive: true });
     await writeFile(join(assetDir, `${versionId}.png`), bytes, { flag: 'wx' });
+    this.current(id);
     this.history.record(p);
     p.components.push({ id: componentId, name: label, ...(artworkText === undefined ? {} : {textTreatment:{kind:'artwork',content:artworkText}}) });
-    p.versions.push({ id: versionId, componentId, mime: 'image/png', ...size, originalFile: `assets/${versionId}.png` });
+    p.versions.push({ id: versionId, componentId, createdAt:new Date().toISOString(), mime: 'image/png', ...size, originalFile: `assets/${versionId}.png` });
     page.instances.push({ id: randomUUID(), type: 'image', name: label, componentId, versionId, x: 0, y: 0, ...size, rotation: 0 });
     p.revision++;
     return copy(p);
@@ -244,6 +273,7 @@ export class ProjectService {
   }
   async library(id, { versionId, deleted }) {
     const p=this.current(id);
+    if(p.resourceBatchOperations?.some(r=>r.state==='removing'&&r.input.kind==='version'&&r.input.resourceIds.includes(versionId)))throw new ProjectError('此组件有尚未完成的批量清理，请先按原范围重试',409);
     if(!p.versions.some(v=>v.id===versionId))throw new ProjectError('未找到组件版本',404);
     if(typeof deleted!=='boolean')throw new ProjectError('组件库操作无效');
     const trash=p.libraryTrash??[];
@@ -262,12 +292,20 @@ export class ProjectService {
     if(before.reuseOperations)p.reuseOperations=before.reuseOperations;
     if(before.versionSync)p.versionSync=before.versionSync;
     if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
+    if(before.savedStyles)p.savedStyles=copy(before.savedStyles);
     if(before.styleLibrary)p.styleLibrary=copy(before.styleLibrary);
     if(before.suitePlanning)p.suitePlanning=copy(before.suitePlanning);
     if(before.instanceEditing)p.instanceEditing=before.instanceEditing;
     if(before.targetVersions)p.targetVersions=copy(before.targetVersions);
     if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
+    if(before.imageImport)p.imageImport=copy(before.imageImport);
+    if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
+    if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
+    if(before.referenceOperations)p.referenceOperations=copy(before.referenceOperations);
+    if(before.resourcePurges)p.resourcePurges=copy(before.resourcePurges);
+    if(before.resourceBatchOperations)p.resourceBatchOperations=copy(before.resourceBatchOperations);
     if(before.visualDrafts)p.visualDrafts=copy(before.visualDrafts);
+    if(before.continuousCreation)p.continuousCreation=copy(before.continuousCreation);
     if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
     if(before.conversationBindings)p.conversationBindings=before.conversationBindings;
     if(before.stylePages)p.stylePages=before.stylePages;
@@ -279,6 +317,7 @@ export class ProjectService {
         if(component&&!p.components.some(c=>c.id===component.id))p.components.push(copy(component));
       }
     }
+    if(before.productionExperience)p.productionExperience=copy(before.productionExperience);
     this.projects.set(id,p);
     this.bumpTargets?.(id,before.pages.flatMap(page=>{const next=p.pages.find(n=>n.id===page.id);return next?changedLayerIds(page,next):page.instances.map(n=>n.id);}));
     this.projects.set(id,p); return copy(p);
@@ -300,7 +339,20 @@ export class ProjectService {
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
-    try { await writeFile(temp, JSON.stringify(p, null, 2)); await rename(temp, join(dir, 'project.json')); }
+    try {
+      await writeFile(temp, JSON.stringify(p, null, 2));
+      const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
+      for(let attempt=0;;attempt++){
+        try{await rename(temp,destination);break;}
+        catch(error){
+          // Windows 短暂读占用会拒绝替换；始终重试同一原子 rename，不删除原工程。
+          if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;
+          const target=await stat(destination).catch(()=>null);
+          if(!target?.isFile()||!(target.mode&0o200))throw error;
+          await delay(waits[attempt]);
+        }
+      }
+    }
     catch (error) { throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500); }
     return copy(p);
   }

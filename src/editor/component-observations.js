@@ -26,6 +26,21 @@ export function validateObservations(input,draft,source){
  }).filter(Boolean);
 }
 
+// 用户划分可以先保存为待核验标注，只有明确实际观察才能进入 observations。
+export function validateAnnotations(input,draft,source){
+ if(input.annotations===undefined)return [];
+ if(!Array.isArray(input.annotations)||input.annotations.length>200)throw new ProjectError('源图标注须为独立列表');
+ const seen=new Set();
+ return input.annotations.map(value=>{
+  if(!value||!draft.rows.some(row=>row.id===value.componentId)||seen.has(value.componentId))throw new ProjectError('源图标注须唯一对应当前清单成员');
+  seen.add(value.componentId);
+  if(value.sourceReferenceId&&value.sourceReferenceId!==source?.id||value.sourceSha256&&value.sourceSha256!==source?.sha256)throw new ProjectError('源图标注来源与当前视觉依据不符');
+  if(!validBox(value.referenceBBox,source))throw new ProjectError('源图标注须使用源图范围内的原始像素坐标');
+  if(['includes','excludes'].some(key=>typeof value[key]!=='string'||value[key].length>10000))throw new ProjectError('源图标注须保留包含与排除内容');
+  return {componentId:value.componentId,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],includes:value.includes,excludes:value.excludes,status:'pending'};
+ });
+}
+
 export function rebaseObservations(previous,newRows){
  return (previous.observations??[]).filter(value=>{
   const row=newRows.find(row=>row.id===value.componentId),old=previous.rows?.find(row=>row.id===value.componentId);
@@ -34,6 +49,7 @@ export function rebaseObservations(previous,newRows){
 }
 
 export function observationFor(project,draft,row){
+ if(draft.annotations?.some(value=>value.componentId===row.id))return null;
  const source=project.referencePlanning?.references?.find(value=>value.id===draft.basis?.visualBasis?.referenceId),frozen=draft.basis?.references?.find(value=>value.id===source?.id);
  if(!source||source.sha256!==frozen?.sha256||!draft.rows.some(value=>isDeepStrictEqual(rowValue(value),rowValue(row))))return null;
  const value=draft.observations?.find(value=>value.componentId===row.id&&observed(value)&&value.version===draft.version&&value.pageId===draft.basis.pageId&&value.inputDigest===draft.basis.inputDigest&&value.sourceReferenceId===source.id&&value.sourceSha256===source.sha256&&value.rowDigest===rowDigest(row)&&isDeepStrictEqual(value.row,rowValue(row))&&validBox(value.referenceBBox,source));

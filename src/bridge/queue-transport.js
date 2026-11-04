@@ -52,18 +52,20 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'stateSuggestions=[{pageId,componentId,state:"按下/禁用/选中等建议",reason:"适用理由",included:false}]；额外状态只列建议，不进入图片rows或共用映射，不授予范围和预算。state-variant仅用于基准内已有合格具体状态版本。',
         '可先回写status="running"；明确失败回写status="failed",error=实际原因；未知回写status="unknown",error=实际原因，核对原请求而不重复派发。',
       ] : componentContinue ? [
+        '组件规则由LayerScene随附提供，读取context.workflow.skillFile并核对冻结版本及指纹，规则说明与执行资源须来自同一版本；缺少原版本、指纹或对应随附资源时停止受影响执行，报告具体原因并保留原PNG与审核记录，由原工程核对后恢复。',
         '这是LayerScene原组件任务的制作接续信封，只在本条同一既有聊天处理，不创建新聊天或独立Codex环境；仅在原批准范围及原账本剩余额度内接续同一任务。完整读取docs/component-generation.md、原skill规则及当前阶段必要引用；context.initialized=true时先inspect原契约、原attempt与已保全返回。context.initialized=false且服务端检查点确认无契约时，先核对原批准及已核验参考，再沿初始化步骤继续，不对尚未建立的契约提交inspect。',
         'envelope.requestId仅为稳定继续投递标识；callback JSON的requestId必须使用context.originalRequestId，targetThreadId原样保留，result.taskId使用context.taskId。不创建新请求、任务或账本，不以新initialize覆盖原契约。',
         '通过callback.url指定本地HTTP地址认证回写，Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据仅用于本地回写，不展示、不写入工程、不发送到其他地址。',
         'context.canContinue=true只表示服务端核对可接续，不是图片许可。已有原契约继续原事务；仅原契约尚不存在且原批准仍有效时，才能冻结参考、实际view_image观察后initialize。context.reference已给出核验通过的原局部时直接复用并观察，不重复reference；没有原局部时才按原冻结源图执行reference。普通文字与原预算限制保持。',
         '执行者、冻结参数及完整返回保存链路实际就绪后，才提交ready/advance。仅原callback对本次advance直接返回HTTP200且application.dispatchGranted===true、application.work存在，才按原work冻结参数调用一次内置image_gen.imagegen。GET、旧许可、重复回写和接收未知不授予调用权。',
+        '本次advance若返回execution_queued及dispatchGranted=false，保留原任务等待容量释放接续，不把排队当作失败，不调用图片工具。容量释放的接续通知不授予图片许可，实际执行者就绪后以新operationId向原callback重新提交advance。取得唯一直接许可后，实际image_gen调用前先向原callback回写image-started，arguments包含work.attempt_id、原ready.executor和实际工具开始依据evidence；成功登记后按原许可只调用一次，不再次advance。',
         '未知旧attempt禁止重派或重新领取，先沿同attempt核对已有证据和真实返回；不得新建账本清除未知、预算、失败或超时保护。alpha每次由root实际委派全新fork_turns=none执行者，不带原截图或历史。',
         '真实返回立即generatedImage同一完整对象，按原work.rawResultPath有界保全完整JSON和原PNG，再accept-return。保存失败保留同一返回，不重新生图、不扫描共享图片目录、不加工原PNG。',
         '候选须实际单件观察与原skill审核，通过后commit-reviewed，真实内容失败按原规则reject-reviewed；后续advance由原skill阶段和剩余额度单独授予。running回写result={taskId:context.taskId,operationId:本次唯一安全标识,operation,arguments}。',
         '完整合格投影及交付文件核对成功后才回写status="completed",response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:实际回复标识},result={taskId:context.taskId}。requestId始终为context.originalRequestId。',
         '未知、保存阻塞、明确失败分别用status="unknown"或"failed"及真实error报告；投递接收回执不是组件完成证据。',
       ] : componentResume ? [
-        '这是LayerScene原组件任务的继续协调信封，仅在当前同一既有聊天处理。先读取docs/component-generation.md、原skill必要规则及context中的核对证据，核对原账本、原attempt与已保存候选。',
+        '这是LayerScene原组件任务的继续协调信封，仅在当前同一既有聊天处理。先读取docs/component-generation.md、context.workflow.skillFile所指随附规则及context中的核对证据，核对原账本、原attempt与已保存候选，规则说明与执行资源须来自同一版本；缺少原版本、指纹或对应随附资源时停止受影响执行，报告具体原因并保留原PNG与审核记录，由原工程核对后恢复。',
         'envelope.requestId只是本次稳定投递标识；callback JSON的requestId必须使用context.originalRequestId（原请求标识），targetThreadId原样保留，不创建新任务或新聊天。',
         '仅通过callback.url指定本地HTTP地址认证回写：Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据只用于本地回写，不向用户展示、不写入工程、不向其他地址发送。',
         '允许的协调操作仅为inspect、保全同一真实完整返回的accept-return、对合法已保存候选实际观察与审核后的commit-reviewed，以及原skill完整合格交付核验后的completed。原旧attempt绝不重新领取或派发。',
@@ -73,10 +75,11 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '仅在原skill实际合格投影与交付文件均核对成功时回写status="completed",response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:实际回复标识},result={taskId:context.taskId}；requestId仍为context.originalRequestId。',
         '核对后仍未知时回写status="unknown",error=实际原因；明确失败时回写status="failed",error=实际原因。排队接收回执不是原组件完成证据。',
       ] : component ? [
-        '这是LayerScene用户明确提交的单组件制作请求，在本条既有聊天执行。先完整读取docs/component-generation.md和black-white-pair-ui-assets/SKILL.md及当前阶段必要引用。',
+        '这是LayerScene用户明确提交的单组件制作请求，在本条既有聊天执行。先完整读取docs/component-generation.md及context.workflow.skillFile所指的随附规则和当前阶段必要引用，核对context.workflow.version与fingerprint；按随附版本执行。',
         '只消费context中实际用户批准的组件范围与本件分配预算。先实际view_image观察已冻结源图/局部并核对摘要，普通文字独立排除。禁止直接修改工程或绕过原skill账本。',
         '通过callback.url与Bearer callback.token认证回写。running事件result={taskId:context.id,operationId:唯一安全标识,operation,arguments}，原样保留requestId、targetThreadId。',
         '按文档执行reference→实际局部观察→initialize→执行者及保存链路就绪→advance。仅application.dispatchGranted=true且本次work存在时才按work.frozen_input完整prompt、reference_path与tool_options调用当前内置image_gen。许可消费不等于调用已经发生；重复或未知一律不重发。',
+        'advance返回execution_queued表示等待同组件/同系列或全服务两个图片名额，保留原任务等接续，不标记失败、不调用图片工具。取得本次advance唯一直接许可后，实际image_gen调用前必须向原callback回写image-started，arguments为{attempt_id:work.attempt_id,executor:原ready.executor,evidence:实际工具开始依据}；登记成功后仍只使用原许可调用一次。等待、许可预留和真实开始分别记录。',
         '返回立即generatedImage同一完整对象，按唯一work.rawResultPath保全完整JSON和原PNG；只传路径/摘要/attempt。再accept-return，实际单件审核后commit-reviewed或reject-reviewed；原skill决定回退与预算，成功即停。',
         'alpha每次必须由root委派全新fork_turns=none执行者；仅传中间图与冻结参数、attempt、独立保存路径和治理信息。不得把原截图或历史带入alpha。无隔离条件仅暂停该阶段。',
         '完成回写status=completed,response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:本次真实回复标识},result={taskId:context.id}；服务重新核对原skill交付与合格证据后绑定画布。',
@@ -84,11 +87,13 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
         '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
       ] : visual ? [
-        '这是 LayerScene 文字入口明确提交的整体视觉稿请求。在本条消息所属的既有聊天内执行，不创建新聊天或独立 Codex 环境。',
+        '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有规划聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
         'context.approval 已冻结实际用户批准的范围、来源、预算及停止条件。authorizationSource=prior-chat-approval 时复用所列既有聊天批准，不重复索要授权。代理流程验收不授权生图。',
-        '仅使用本聊天实际可用的内置 image_gen.imagegen。context.toolContract 为当前 schema；实际参数严格等于 context.parameters；不得添加 model、size 或不存在参数，不使用 CLI/API/独立环境替代。',
+        '仅使用当前本机实际可用的内置 image_gen.imagegen。context.toolContract 为当前 schema；实际参数严格等于 context.parameters；不得添加 model、size 或不存在参数，不使用 CLI/API/独立环境替代。',
         '调用前核对输入、修订意见与已批准范围；修订实质改变功能内容、尺寸或范围时停止该调用，回写失败并具体说明需要更新的范围或批准。',
-        '调用前通过 callback.url 认证 HTTP POST 一次性领取执行权：Authorization=Bearer 加 callback.token，Content-Type=application/json。',
+        '本地HTTP回写使用普通 Node 脚本，通过 exec_command 执行；受限 REPL 的 fetch 出现 EACCES/EPERM 时改用可审批路径，必要时设置 sandbox_permissions=require_escalated。该脚本只连接本次指定本地服务，不初始化任何 Codex 环境，不修改系统安全设置或账号。',
+        '领取前先用选定执行路径向 new URL("/",callback.url) 发出不带凭据的 GET 连接检查，只核对HTTP状态而不输出页面内容；服务可达后，才通过原 callback.url 认证 HTTP POST 一次性领取执行权：Authorization=Bearer 加 callback.token，Content-Type=application/json。GET仅证明连接，不授予调用权。',
+        '连接仍受限时停止并说明：本地回写连接受限，原请求已保留，请核对连接。任何领取 POST 报错、超时或回执未知时都不得盲目重领，不得换执行路径再发一次领取；先核对原请求的真实attempt与回执，不能因连接故障重新生成。原请求已标 unknown 时先核对原记录和已有结果，不新建请求、attempt或批准。只有可靠原证据确认从未发送领取、原attempt.dispatchedAt不存在且未调用图片，并明确恢复同一请求后，才可从GET预检开始继续原请求的一次领取；身份、参数、批准与预算保持不变，证据不足继续保留unknown。',
         '领取JSON={requestId,targetThreadId,status:"running",result:{operation:"claim-dispatch",attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters}}。',
         '只在该次 POST 的直接 HTTP 200 响应 application.dispatchGranted===true 时调用一次。GET记录、重复POST、消息重放、未知回执均不授权调用；已领取或回执不明时停止核对，不重试生图。',
         '按 imagegen skill 实际执行并展示同一返回对象。完整返回结构未知，不假定 image_url 或 output_hint；保全完整返回 JSON 与原始 PNG，不裁剪、缩放、重编码，不因保存失败重新生图。',
@@ -105,9 +110,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '回写={requestId,targetThreadId,status:"completed",response:"实际规划说明",source:{host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:真实回复标识},result:{projectId,pageId,creationId,styleVersionId,inputDigest,rows,ordinaryTexts,artworkTexts,completions,ambiguities,mappings,layout}}；前五项原样复制context。详细布局与映射字段遵照text及docs/style-pages.md。',
         '普通文字与数值独立编辑，完整文案须从图片描述排除。内容或风格不确定时定位受影响组件；没有真实新素材时不声称已经生成。未知、失败分别如实回写，排队接收不是完成。',
       ] : planning ? [
-        '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。在本条消息所属既有聊天处理，不创建新环境。',
+        '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。业务归属本条消息所属既有规划聊天；executionContract存在时按临时执行者协议处理，不创建新环境。',
         '必须实际使用 view_image 查看 context.references 中每一张绝对 path，核对 sha256，按 role 区分 structure（内容/组织/布局）和 style（配色/材质/效果）。不可用功能名或通用模板补造未观察到的结构。',
-        '读取 black-white-pair-ui-assets 的 SKILL.md 与 references/component-identification.md；LayerScene 普通文字独立于美术底板，图片描述明确排除完整文案及动态数值；艺术字明确绑定图片组件。',
+        '读取 context.workflow.skillFile 精确指向的随附 SKILL.md，并从同一规则目录读取 references/component-identification.md；核对 context.workflow.version 与 fingerprint，按该冻结版本分析。LayerScene 普通文字独立于美术底板，图片描述明确排除完整文案及动态数值；艺术字明确绑定图片组件。',
+        'context.previousDraft 存在时，先核对其中已保存的用户成员、文字归属、实际观察和待核验 annotations；待核验标注只是用户划分，不是已看图证据。保留明确的拆分意图，实际查看源图后补充或纠正观察。',
         '只规划当前 page 和所述目标层。直接采用上传图时 visualBasis.mode=uploaded；explore 表示仍须后续视觉稿确认；均可先给清单草稿及 visualNotes。不调用生图，不创建生图账本或锁，不直接修改工程文件。',
         '通过 callback.url 认证 HTTP POST 回写；Authorization=Bearer 加 callback.token；Content-Type=application/json。',
         '回写含 requestId,targetThreadId 原样，status="completed",response=真实分析说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:本次真实回复标识}。',
@@ -131,7 +137,16 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '可先用 status="running" 回写；无法执行时用 status="failed" 和 error 说明实际原因。',
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
-      let message=[...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      const executionInstructions=envelope.executionContract?[
+        '本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程规划聊天；临时执行者不是用户可见聊天，不建立新规划聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。',
+        '原规划聊天仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同规划聊天的下一信封能够被处理。不能将多个queue.submit回执声称为并发。',
+        '只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原规划聊天认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。',
+        '临时执行者就绪后向原callback.url认证回写status="running",result={operation:"execution-claim",executorId:实际临时执行者标识,coordinatorThreadId:原targetThreadId,capacity:原协调者核对的真实并发容量,evidence:"实际可用槽及委派依据"}。HTTP200且application.executionGranted===true的唯一直接回执才可开始处理；这只是执行名额，不是图片调用许可。',
+        '明确executionGranted=false且application.status="execution-queued"时尚未领取，可保持等待并稍后对同一任务申请名额；already-claimed、超时、回执未知均不得再次开始。领取响应未知先回写unknown，沿原任务核对，禁止重新领取、另建任务或消费图片。',
+        '收到唯一名额后，由实际执行者在开始处理冻结输入时回写status="running",result={operation:"execution-start",executorId:原实际执行者标识,coordinatorThreadId:原targetThreadId,evidence:"实际开始处理的输入、动作及宿主依据"}；只有此回写形成实际开始时间。随后执行本信封业务。视觉仍须原claim-dispatch唯一许可；图片预算与冻结参数完全保持。',
+        '完成或明确失败由同一实际执行者回写原completed/failed，服务记录结束时间与原来源；unknown不释放名额。任何队列接收、名额预留或人为等待区间均不能充当实际工作重叠证据；真实验收须核对两个独立执行者实际工具工作及开始/结束区间。凭据仅交本任务临时执行者，不写工程或用户输出。',
+      ]:[];
+      let message=[...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');

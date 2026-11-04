@@ -1,3 +1,4 @@
+import { preserveDetails } from './disclosure-state.js';
 import { renderPagePreview } from './export-panel.js';
 
 export function initStylePages({ root, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate, onCreation, endpointPrefix = 'style-page', idPrefix = 'style-page', title = '沿用项目风格创建页面', hideStart = false, creationMode = 'new-page' }) {
@@ -62,10 +63,11 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
   styles.onchange=renderStyle;
   function cache(){if(projectId)drafts.set(key(),{name:name.value,width:width.value,height:height.value,content:content.value,instructions:instructions.value,style:styles.value,currentId,operation,evidence:evidence.value,contentEvidence:contentEvidence.value,styleEvidence:styleEvidence.value});}
   function renderStyle(){styleGallery.replaceChildren();const v=getProject()?.styleLibrary?.versions.find(v=>v.id===styles.value);if(!v)return;styleGallery.append(el('p',`${v.name} · 配色：${v.rules.palette}；造型：${v.rules.shape}；材质：${v.rules.material}`));for(const ref of v.references){const img=el('img');img.src=`${base()}/style-reference/${v.id}?referenceId=${ref.id}`;img.alt=`正式风格参考：${ref.name}`;styleGallery.append(img);}}
-  function render(){
+  function render(){return preserveDetails(root,projectId+':'+currentId,renderContent);}
+  function renderContent(){
     const p=getProject(),c=current();if(!p||p.id!==projectId)return;onCreation?.(c);creations.replaceChildren();for(const v of (p.stylePages?.creations??[]).filter(c=>(c.mode??'new-page')===creationMode)){const o=el('option',v.name);o.value=v.id;creations.append(o);}creations.value=c?.id??'';
     scope.textContent=`工程：${p.name}；原页面：${p.pages.find(p=>p.id===sourcePageId)?.name??'已保存原范围'}${c?`；新页面：${c.name} · ${c.width} × ${c.height}；正式版本：${c.style.name} v${c.style.number}`:''}`;
-    cards.replaceChildren();ordinary.replaceChildren();preview.replaceChildren();detail.replaceChildren(el('summary','具体版本、原请求与执行详情'));
+    cards.replaceChildren();ordinary.replaceChildren();preview.replaceChildren();detail.dataset.disclosureKey='style-page-details';detail.replaceChildren(el('summary','具体版本、原请求与执行详情'));
     revise.hidden=true;revise.disabled=true;
     if(!c){progress.textContent='明确需求后再提交规划。';return;}
     const plan=c.plan,a=c.analyses.at(-1),outcome=analysisView(p,a),fresh=plan?.mappings.filter(m=>m.usage==='new')??[],pending=plan?.mappings.filter(m=>m.usage==='unresolved')??[];
@@ -76,7 +78,7 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
     for(const row of plan?.rows??[]){
       const m=plan.mappings.find(m=>m.componentId===row.id),card=el('article');card.className='card';
       if(m?.versionId){const img=el('img');img.src=`${base()}/assets/${m.versionId}`;img.alt=`复用：${row.name}`;card.append(img);}
-      const basis=el('details');basis.append(el('summary','复用依据'),el('p',m?.assessment??''));
+      const basis=el('details');basis.dataset.disclosureKey='mapping:'+row.id;basis.append(el('summary','复用依据'),el('p',m?.assessment??''));
       card.append(el('h4',`${row.name} · ${{reuse:'复用具体合格版本',new:'新增',unresolved:'待明确'}[m?.usage]??'待核对'}`),el('p',row.description),basis);cards.append(card);
     }
     for(const t of plan?.ordinaryTexts??[])ordinary.append(el('p',`普通文字 · ${t.classification==='variable'?'可变数值':'固定文案'}：${t.content} · 独立可编辑`));

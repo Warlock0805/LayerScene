@@ -81,7 +81,8 @@ export function createHostOperations({service,controlThreadId,transport}) {
   return Object.values(value).some(v=>v&&typeof v==='object'&&containsThread(v,host,threadId));
  };
  async function availableThread(workspaceId,role,interfaceId,host,threadId){
-  for(const entry of await service.list()){
+  for(const entry of await service.list({includeDeleted:true})){
+   if(entry.purgePending)continue;
    const project=service.projects.get(entry.id)??JSON.parse(await readFile(join(service.directory(entry.id),'project.json'),'utf8'));
    const bindings=project.conversationBindings;if(!bindings)continue;
    if(entry.id===workspaceId&&containsThread(bindings.sources,host,threadId))return false;

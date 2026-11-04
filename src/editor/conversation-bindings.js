@@ -88,7 +88,8 @@ function checkedBinding(service,state,value) {
 }
 
 async function assertExclusiveBinding(service,id,role,interfaceId,value) {
- for(const project of await service.list()){
+ for(const project of await service.list({includeDeleted:true})){
+  if(project.purgePending)continue;
   const state=(service.projects.get(project.id)??JSON.parse(await readFile(join(service.directory(project.id),'project.json'),'utf8'))).conversationBindings;
   if(!state)continue;
   const slots=[{role:'planning',interfaceId:null,...state.planning},...state.interfaces.map(item=>({role:'editing',interfaceId:item.id,...item.editing}))];

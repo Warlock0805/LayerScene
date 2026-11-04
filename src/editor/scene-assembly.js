@@ -1,3 +1,4 @@
+import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { changedLayerIds, assertEditable, validateLayerOrganization } from './layer-operations.js';
@@ -21,12 +22,27 @@ function assertIndependentTexts(service,associations){
  if(textAssociationConflicts(associations).size)fail(service,'不同普通文字条目必须关联独立文字实例');
 }
 
+function appliedLayerRanks(project,page,batch){
+ const ranks=new Map();
+ for(const prior of project.sceneAssembly.batches){
+  if(prior.pageId!==page.id||prior.listDigest!==batch.listDigest||prior.interfaceVersionId!==batch.interfaceVersionId)continue;
+  const plan=prior.plans.find(p=>p.digest===prior.appliedPlanDigest);if(!plan)continue;
+  for(const item of plan.images){
+   const id=prior.imageBindings?.[item.componentId],layer=page.instances.find(n=>n.id===id);
+   if(layer?.type==='image'&&layer.versionId===prior.imageVersions?.[item.componentId])ranks.set(id,item.z);
+  }
+  for(const item of plan.texts){const id=prior.textBindings?.[item.textRef];if(page.instances.some(n=>n.id===id&&n.type==='text'))ranks.set(id,item.z);}
+ }
+ return ranks;
+}
+
 const bounds=(s,p)=>{if(!p||Object.keys(p).some(k=>!['x','y','width','height','rotation'].includes(k))||!['x','y','width','height'].every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=100000)||p.width<=0||p.height<=0||(p.rotation!==undefined&&(!Number.isFinite(p.rotation)||Math.abs(p.rotation)>100000)))fail(s,'布局需要有效的位置、显示尺寸与旋转');return {...p,rotation:p.rotation??0};};
 export async function createAssemblyBatch(service,id,input){
  const p=service.current(id),s=state(service,id);opId(service,input.operationId);
  const prior=s.batches.find(b=>b.operationId===input.operationId);if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'批次操作标识已有其他范围');await service.save(id);return copy(prior);}
  const page=service.pageFor(p,input.pageId),planning=p.referencePlanning,d=planning?.versions?.find(v=>v.digest===input.listDigest);
  if(!d||d.basis.pageId!==page.id)fail(service,'批次须绑定已保存的页面清单版本');
+ if(!belongsToCurrentVersion(p,page.id,d.basis)||pageDraft(p,page.id)?.digest!==d.digest)fail(service,'界面版本或清单已变化，请核对原版本后创建批次');
  guardRedesignProduction(service,id,page.id,d.digest);
  guardStylePageMembers(service,id,page.id,d.digest,input.members);
  if(!Array.isArray(input.members)||!input.members.length||new Set(input.members.map(m=>m.componentId)).size!==input.members.length)fail(service,'批次组件范围无效');
@@ -45,6 +61,7 @@ export async function createAssemblyBatch(service,id,input){
   const pending=s.batches.flatMap(b=>b.members).find(v=>v.approvalId===a.id&&v.componentId===row.id);
   if(pending&&pending.maxCalls!==m.maxCalls)fail(service,'成员分配须沿用原批次上限');
   if(!Number.isInteger(m.maxCalls)||m.maxCalls<1||m.maxCalls>a.maxCalls||m.maxCalls>(row.outputType==='单图'?4:6)||task&&task.maxCalls!==m.maxCalls)fail(service,'成员分配须沿用原任务上限且符合批准');
+  if(a.memberBudgets&&a.memberBudgets.find(v=>v.componentId===row.id)?.maxCalls!==m.maxCalls)fail(service,'成员分配与用户确认的逐件额度不符');
   return {componentId:row.id,name:row.name,approvalId:a.id,listDigest:a.digest,maxCalls:m.maxCalls,requestId:task?.requestId??pending?.requestId??randomUUID(),taskId:task?.id??null};
  }));
  if(service.current(id)!==p||!p.pages.includes(page)||!planning.versions.includes(d))fail(service,'读取复用原图期间目标工程已变化，请重试');
@@ -55,7 +72,8 @@ export async function createAssemblyBatch(service,id,input){
   if([...allocations.values()].reduce((n,calls)=>n+calls,0)>a.maxCalls)fail(service,'批次分配超过原批准剩余额度');
  }
  const source=planning.references.find(r=>r.id===d.basis.visualBasis.referenceId);if(!source)fail(service,'整体视觉依据缺失');
- const b={id:randomUUID(),operationId:input.operationId,input:copy(input),pageId:page.id,pageWidth:page.width,pageHeight:page.height,listDigest:d.digest,source:copy(source),members,texts:d.ordinaryTexts.map((v,i)=>({...copy(v),textRef:`${d.digest}:T${String(i+1).padStart(3,'0')}`})),plans:[],createdAt:new Date().toISOString()};
+ const b={id:randomUUID(),operationId:input.operationId,input:copy(input),pageId:page.id,interfaceId:d.basis.interfaceId??p.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id,interfaceVersionId:basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,pageWidth:page.width,pageHeight:page.height,listDigest:d.digest,source:copy(source),members,texts:d.ordinaryTexts.map((v,i)=>({...copy(v),textRef:`${d.digest}:T${String(i+1).padStart(3,'0')}`})),plans:[],createdAt:new Date().toISOString()};
+ if(input.confirmation)b.confirmation=copy(input.confirmation);
  s.batches.push(b);p.revision++;await service.save(id);return copy(b);
 }
 export async function planAssembly(service,id,input){
@@ -94,8 +112,10 @@ export async function applyAssembly(service,id,input){
  const p=service.current(id),s=state(service,id),b=batchOf(service,id,input.batchId);opId(service,input.operationId);
  const plan=b.plans.find(v=>v.digest===input.planDigest);if(!plan)fail(service,'布局方案摘要不存在');
  const page=service.pageFor(p,b.pageId),frozen=pageHash(page),assetErrors=new Map();
+ const assertVersion=()=>{const current=service.current(id),basis=current.referencePlanning?.versions.find(d=>d.digest===b.listDigest)?.basis;if(!belongsToCurrentVersion(current,b.pageId,{...basis,interfaceVersionId:b.interfaceVersionId??basisVersionId(current,basis)})||pageDraft(current,b.pageId)?.digest!==b.listDigest)fail(service,'界面版本或清单已变化，原装配计划保留；请切换原版本并重新核对布局');};
  assertIndependentTexts(service,textAssociations(b,page,plan.texts));
  const prior=s.operations.find(v=>v.operationId===input.operationId);if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'装配操作标识已有其他内容');await service.save(id);return {replayed:true,project:copy(p),state:assemblyState(service,id,b.id)};}
+ assertVersion();
  if(page.width!==plan.pageWidth||page.height!==plan.pageHeight)fail(service,'页面尺寸已变化，请重新核对布局');
  // 文件读取期间不持有旧工程引用；提交前重新核对当前页。
  const source=await requestArtifact(service,id,b.source),reference=await readFile(source.path);
@@ -109,6 +129,7 @@ export async function applyAssembly(service,id,input){
   if(task?.binding){try{const version=p.versions.find(v=>v.id===(m.versionId??task.binding.versionId)),bytes=await service.asset(id,m.versionId??task.binding.versionId);if(version?.sha256&&createHash('sha256').update(bytes).digest('hex')!==version.sha256)throw service.editError('原素材摘要不符，需恢复合格原图');assetErrors.set(m.componentId,null);}catch(error){assetErrors.set(m.componentId,error.message);}}
  }
  if(service.current(id)!==p||pageHash(service.pageFor(service.current(id),b.pageId))!==frozen)fail(service,'装配期间页面已变化，请重新核对');
+ assertVersion();
  const knownTextIds=new Set([...plan.texts.map(m=>m.instanceId),...Object.values(b.textBindings??{})].filter(Boolean));
  const unassociatedTexts=page.instances.some(n=>n.type==='text'&&!knownTextIds.has(n.id)&&n.assembly?.batchId!==b.id);
  const next=copy(page),bindings={...(b.textBindings??{})},imageBindings={...(b.imageBindings??{})},imageVersions={...(b.imageVersions??{})},placed=[];
@@ -136,9 +157,17 @@ export async function applyAssembly(service,id,input){
   const text=b.texts.find(v=>v.textRef===m.textRef);n={id:randomUUID(),type:'text',name:`普通文字 ${text.textRef.split(':').at(-1)}`,content:text.content,role:text.classification==='variable'?'value':'ordinary',style:{fontFamily:'sans-serif',fontSize:32,color:'#ffffff',textAlign:'left',fontWeight:400,lineHeight:1.2,...m.style},...m.placement,assembly:{batchId:b.id,textRef:m.textRef}};next.instances.push(n);bindings[m.textRef]=n.id;placed.push({id:n.id,z:m.z});
  }
  assertIndependentTexts(service,textAssociations({...b,textBindings:bindings},next));
- // 只插入本次确认放置的对象，原有手工对象的相对次序保持。
- const positioned=new Set(placed.map(v=>v.id)),ordered=next.instances.filter(n=>!positioned.has(n.id));
- for(const item of placed.sort((a,c)=>a.z-c.z)){const n=next.instances.find(n=>n.id===item.id);ordered.splice(Math.max(0,Math.min(ordered.length,Math.trunc(item.z))),0,n);}
+ // z 是完整页面的秩，缺件不能将其压成当前数组下标；已有对象始终保留相对次序。
+ const ranks=appliedLayerRanks(p,page,b),positioned=new Set(placed.map(v=>v.id)),ordered=next.instances.filter(n=>!positioned.has(n.id));
+ for(const item of placed.sort((a,c)=>a.z-c.z)){
+  let lower=0,upper=ordered.length,index=Math.max(0,Math.min(ordered.length,Math.trunc(item.z)));
+  for(const [i,layer] of ordered.entries())if(ranks.has(layer.id)){
+   if(ranks.get(layer.id)<=item.z)lower=Math.max(lower,i+1);else upper=Math.min(upper,i);
+  }
+  // 人工层级调整可能使旧秩相互交错；不重排这些对象来强行恢复旧方案。
+  if(lower<=upper)index=Math.max(lower,Math.min(upper,index));
+  ordered.splice(index,0,next.instances.find(n=>n.id===item.id));ranks.set(item.id,item.z);
+ }
  next.instances=ordered;validateLayerOrganization(next,service.errorClass);
  service.history.record(p);for(const [componentId,error] of assetErrors){const member=b.members.find(m=>m.componentId===componentId);if(error)member.assetError=error;else delete member.assetError;}p.pages[p.pages.indexOf(page)]=next;b.textBindings=bindings;b.imageBindings=imageBindings;b.imageVersions=imageVersions;b.appliedPlanDigest=plan.digest;s.operations.push({operationId:input.operationId,input:copy(input)});p.revision++;service.bumpTargets(id,changedLayerIds(page,next));await service.save(id);
  return {project:copy(service.current(id)),state:assemblyState(service,id,b.id)};

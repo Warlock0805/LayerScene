@@ -45,8 +45,13 @@ process.stdout.write('controlled-resume-accepted');
   assert.match(calls[0].instructions, /callback.*context\.originalRequestId/);
   assert.match(calls[0].instructions, /inspect/);
   assert.match(calls[0].instructions, /accept-return/);
+  assert.doesNotMatch(calls[0].instructions, /缺少workflow字段时从组件工作流检查入口定位/);
+  assert.match(calls[0].instructions, /缺少.*版本.*指纹.*停止/);
   if (production) {
     assert.match(calls[0].instructions, /dispatchGranted===true/);
+    assert.match(calls[0].instructions, /实际image_gen调用前.*image-started/);
+    assert.match(calls[0].instructions, /attempt_id.*executor.*evidence/);
+    assert.match(calls[0].instructions, /execution_queued.*不把排队当作失败/);
     assert.match(calls[0].instructions, /原批准.*剩余/);
     assert.match(calls[0].instructions, /原契约.*initialize/);
   } else {

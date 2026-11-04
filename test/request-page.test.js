@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBridge } from '../src/bridge/server.js';
 import { openBridgePage, until } from '../test-support/bridge-page.js';
+import { startTestServer } from '../test-support/test-server.js';
 
 const threadId = '01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
 async function serve(t, options = {}) {
   const delivered = [];
-  const bridge = createBridge({ threadId, transport: { async submit(envelope) { delivered.push(envelope); return { receipt: '已接收' }; } }, ...options });
-  const url = await bridge.listen(0);
+  const {server:bridge,origin:url}=await startTestServer(()=>createBridge({threadId,transport:{async submit(envelope){delivered.push(envelope);return {receipt:'已接收'};}},...options}));
   t.after(() => bridge.close());
   return { url, delivered };
 }

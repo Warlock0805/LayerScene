@@ -10,15 +10,15 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
   class Node {
     constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.dataset={};this.attributes={};this.className='';this.value='';this.hidden=false;this.disabled=false;this.scrollLeft=0;this.scrollTop=0;this.clientWidth=900;this.clientHeight=700;this.textContent='';this.classList={toggle:(name,on)=>{const c=new Set(this.className.split(' ').filter(Boolean));if(on??!c.has(name))c.add(name);else c.delete(name);this.className=[...c].join(' ');},add:name=>this.classList.toggle(name,true)};}
     append(...nodes){for(const n of nodes){n.parentElement=this;this.children.push(n);}}
-    replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+    replaceChildren(...nodes){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...nodes);}
     querySelectorAll(s){return this.children.flatMap(n=>[...(matches(n,s)?[n]:[]),...n.querySelectorAll(s)]);}
     querySelector(s){return this.querySelectorAll(s)[0]??null;}
     setAttribute(k,v){this.attributes[k]=v;}
-    getAttribute(k){return this.attributes[k];}
+    getAttribute(k){return this.attributes[k]??this[k]??null;}
     before(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this),0,n);}
     after(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this)+1,0,n);}
     remove(){this.parentElement.children=this.parentElement.children.filter(n=>n!==this);}
-    focus(){document.activeElement=this;}
+    focus(){if(document.activeElement&&document.activeElement!==this)listeners.get('focusout')?.({target:document.activeElement});document.activeElement=this;listeners.get('focusin')?.({target:this});}
     select(){this.focus();}
     scrollTo(x,y){this.scrollLeft=x;this.scrollTop=y;}
     scrollIntoView(){}
@@ -45,17 +45,19 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
   const store={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const fetchPage=(path,args)=>{
     const ownGate=gate&&(gate.path?path===gate.path&&(args?.method??'GET')===gate.method:/^\/api\/projects\/[^/]+$/.test(path)&&args?.method!=='POST')?gate:null;if(ownGate)gate=null;
-    const request=(async()=>{const response=await fetch(new URL(path,origin),args);if(ownGate){ownGate.arrive();await ownGate.wait;}return response;})();
+    const request=(async()=>{const response=await fetch(new URL(path,origin),args);if(ownGate){ownGate.arrive();await ownGate.wait;}for(const method of ['json','text','arrayBuffer','blob']){const read=response[method].bind(response);response[method]=(...args)=>{const body=read(...args);requests.add(body);body.then(()=>requests.delete(body),()=>requests.delete(body));return body;};}return response;})();
     requests.add(request);request.then(()=>requests.delete(request),()=>requests.delete(request));return request;
   };
   class FileReader {readAsDataURL(file){const own=fileGate;fileGate=null;(async()=>{if(own){own.arrive();await own.wait;}this.result=`data:image/png;base64,${file.png??Buffer.from(await file.arrayBuffer()).toString('base64')}`;this.onload?.();})().catch(()=>this.onerror?.());}}
   const context=vm.createContext({Blob,URL,document,window:{addEventListener:(name,fn)=>listeners.set(name,fn)},localStorage:store,sessionStorage:store,crypto:{randomUUID},structuredClone,FileReader,fetch:fetchPage,confirm:()=>true,requestAnimationFrame:fn=>fn(),setTimeout:(fn,delay=0)=>{timers.set(++sequence,fn);timerDue.set(sequence,clock+delay);return sequence;},clearTimeout:id=>{timers.delete(id);timerDue.delete(id);}});
-  for(const file of ['text-renderer','version-sync','page-state','portable-project','export-panel','scene-visuals','scene-assembly','layer-controls','conversation-workbench','codex-panel','reference-planning','component-generation','visual-drafts','scene-redesign','style-versions','suite-plan','style-pages','restyle-pages','app']){
+  for(const file of ['analysis-feedback','disclosure-state','resource-purge','batch-resource-deletion','text-renderer','version-sync','page-state','portable-project','export-panel','scene-visuals','scene-assembly','layer-controls','conversation-workbench','codex-panel','reference-planning','component-generation','scoped-references','detail-target','visual-drafts','scene-redesign','style-versions','suite-plan','style-pages','restyle-pages','batch-image-import','batch-visual-creation','batch-component-production','production-experience','task-recovery','app']){
     const source=await readFile(new URL(file==='page-state'?'../src/editor/page-state.js':`../public/editor/${file}.js`,import.meta.url),'utf8');vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace(/export function /g,'function '),context,{filename:file+'.js'});
   }
   // 只在专项测试显式提供时替代浏览器的栅格绘制边界；其余真实模块和HTTP保持。
   if(previewPng!==undefined){context.controlledPreviewPng=previewPng;vm.runInContext('renderPagePreview=async()=>controlledPreviewPng',context);}
   const idle=async()=>{for(let i=0;i<35;i++){await new Promise(r=>setTimeout(r,3));if(!requests.size&&i>3)return;}};
+  const waitFor=async(predicate,description='页面目标就绪')=>{const deadline=Date.now()+15000;while(Date.now()<deadline){const value=predicate();if(value)return value;await idle();}throw new Error(`编辑器测试等待失败：${description}（${origin}）；页面提示：${document.querySelector('#notice')?.textContent??''}`);};
   await idle();
-  return {document,dispose(){timers.clear();timerDue.clear();},$:s=>document.querySelector(s),idle,delayNextFileRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);fileGate={wait,arrive};return {release,arrived};},delayNextResponse({path,method='POST'}){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive,path,method};return {release,arrived};},pendingTimers:()=>[...timerDue].map(([id,due])=>({id,inMs:due-clock})),async advanceTimers(ms){clock+=ms;const due=[...timerDue].filter(([,when])=>when<=clock);for(const [id] of due){const fn=timers.get(id);timers.delete(id);timerDue.delete(id);if(fn)await fn();}await idle();},delayNextProjectRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive};return {release,arrived};},async click(s,event={}){const n=document.querySelector(s);n.focus();await n.onclick?.({target:n,preventDefault(){},stopPropagation(){},...event});await idle();},async key(key){await listeners.get('keydown')?.({key,preventDefault(){}});await idle();},async poll(){const batch=[...timers.values()];timers.clear();timerDue.clear();for(const fn of batch)await fn();await idle();}};
+  if(projectId)await waitFor(()=>!document.querySelector('#editor').hidden&&document.querySelector('#project-title').textContent,'工程画布载入');
+  return {document,dispose(){timers.clear();timerDue.clear();},$:s=>document.querySelector(s),idle,waitFor,delayNextFileRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);fileGate={wait,arrive};return {release,arrived};},delayNextResponse({path,method='POST'}){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive,path,method};return {release,arrived};},pendingTimers:()=>[...timerDue].map(([id,due])=>({id,inMs:due-clock})),async advanceTimers(ms){clock+=ms;const due=[...timerDue].filter(([,when])=>when<=clock);for(const [id] of due){const fn=timers.get(id);timers.delete(id);timerDue.delete(id);if(fn)await fn();}await idle();},delayNextProjectRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive};return {release,arrived};},async click(s,event={}){const n=await waitFor(()=>document.querySelector(s),`操作入口 ${s}`);n.focus();await n.onclick?.({target:n,preventDefault(){},stopPropagation(){},...event});await idle();},async key(key){await listeners.get('keydown')?.({key,preventDefault(){}});await idle();},async poll(){const batch=[...timers.values()];timers.clear();timerDue.clear();for(const fn of batch)await fn();await idle();}};
 }

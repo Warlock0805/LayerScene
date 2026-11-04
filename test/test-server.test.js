@@ -4,6 +4,12 @@ import {createServer} from 'node:http';
 import {EventEmitter} from 'node:events';
 import {startTestServer} from '../test-support/test-server.js';
 import {openEditorPage} from '../test-support/editor-page.js';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createEditorServer} from '../src/editor/server.js';
+import {ProjectService} from '../src/editor/project-service.js';
+import {createBridge} from '../src/bridge/server.js';
 
 // 端口分配是系统边界；受控分配只用于重现 OS 偶发选择禁用端口。
 function assignedPort(port){
@@ -33,6 +39,32 @@ test('连续禁用端口在固定上限停止，保留实际端口；未知启�
  assert.equal(calls,1);
 });
 
+test('异步桥接服务遇到禁用端口先完成关闭，再重建可读取的服务；监听失败保留原错误',async t=>{
+ let closed=false,calls=0;
+ const rejected={async listen(port){assert.equal(port,0);return 'http://127.0.0.1:6000';},async close(){await new Promise(resolve=>setImmediate(resolve));closed=true;}};
+ const {server,origin}=await startTestServer(()=>{if(++calls===1)return rejected;assert.equal(closed,true);return createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797'});},{onRejectedPort(){}});
+ t.after(()=>server.close());assert.ok((await(await fetch(origin+'/api/binding')).json()).sessionToken);
+ const failure=new Error('受控桥接监听失败');calls=0;
+ await assert.rejects(startTestServer(()=>{calls++;return {async listen(){throw failure;}};}),error=>error===failure);assert.equal(calls,1);
+});
+
 test('编辑器初始读取失败保留实际origin与Fetch错误原因',async()=>{
  await assert.rejects(openEditorPage({origin:'http://127.0.0.1:6000'}),error=>error.message.includes('http://127.0.0.1:6000')&&error.cause?.cause?.message==='bad port');
+});
+
+test('编辑器等待工程响应正文及可见画布就绪后才交付页面操作入口',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-editor-ready-')),service=new ProjectService(root),project=await service.create({name:'延迟载入工程',width:640,height:480});
+ const {server,origin}=await startTestServer(()=>{
+  const server=createEditorServer({root,service}),handle=server.listeners('request')[0];server.removeAllListeners('request');
+  server.on('request',(req,res)=>{
+   if(req.url===`/api/projects/${project.id}`){
+    const end=res.end.bind(res);res.end=(body,...args)=>{res.write(body.slice(0,1));setTimeout(()=>end(body.slice(1),...args),250);};
+   }
+   handle(req,res);
+  });return server;
+ });
+ t.after(async()=>{server.closeAllConnections();await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
+ const page=await openEditorPage({origin,projectId:project.id});t.after(()=>page.dispose());
+ assert.equal(page.$('#editor').hidden,false);assert.equal(page.$('#project-title').textContent,project.name);
+ await page.click('#task-recovery-button');assert.equal(page.$('#task-recovery').hidden,false);
 });

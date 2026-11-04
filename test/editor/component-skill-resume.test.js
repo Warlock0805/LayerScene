@@ -11,8 +11,8 @@ async function fixture(t,callLimit=1) {
  const source=join(root,'source.png'),listing=join(root,'components.md'),output=join(root,'workflow'),evidence=join(root,'evidence');
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));await writeFile(source,png);
  await writeFile(listing,'| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 底板 | 完整底板 | 透明PNG | plate |\n');
- const adapter=createSkillAdapter();let count=0;
- const operate=(operation,args={},id=`operation-${++count}`)=>adapter({operation,operation_id:id,arguments:args,output,evidence,task:'resume-task',owner:'resume-owner'});
+ const adapter=createSkillAdapter(),workflow=await adapter.runtime.requireWorkflow();let count=0;
+ const operate=(operation,args={},id=`operation-${++count}`)=>adapter({operation,operation_id:id,arguments:args,output,evidence,workflow,task:'resume-task',owner:'resume-owner'});
  const reference=await operate('reference',{source,destination:join(root,'reference.png'),box:[0,0,png.readUInt32BE(16),png.readUInt32BE(20)]});
  const identity={...reference,observation:{status:'observed',location:'受控测试源图完整底板区域',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(id=>[id,id==='exclusions'?'排除全部普通文字与周围其他图形':'受控夹具完整主体的具体结构外观'])),effects_kind:'none'};
  const initialized=await operate('initialize',{source,listing,entries:[{path:listing,revision:1}],evidence_ref:'受控用户明确批准一个底板及测试指定预算',receipt_path:join(root,'confirmation.json'),confirmed_at:Math.floor(Date.now()/1000),confirmation_id:'resume-approval',identity,fallback:{background:'black',reason:'受控浅色主体边缘黑底清晰'},call_limit:callLimit});

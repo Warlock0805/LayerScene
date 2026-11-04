@@ -13,15 +13,19 @@ export async function startTestServer(createServer,{onRejectedPort=entry=>consol
  const rejectedPorts=[];
  for(let attempt=1;attempt<=8;attempt++){
   const server=createServer();
-  await new Promise((resolve,reject)=>{
+  let origin;
+  if(typeof server.address!=='function')origin=await server.listen(0);
+  else await new Promise((resolve,reject)=>{
    const listening=()=>{server.off('error',failed);resolve();};
    const failed=error=>{server.off('listening',listening);reject(error);};
    server.once('error',failed);server.once('listening',listening);
    try{server.listen(0,'127.0.0.1');}catch(error){server.off('error',failed);failed(error);}
   });
-  const {port}=server.address(),origin=`http://127.0.0.1:${port}`;
+  origin??=`http://127.0.0.1:${server.address().port}`;
+  const port=Number(new URL(origin).port);
   if(!blockedPorts.has(port))return {server,origin,rejectedPorts};
-  await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  if(typeof server.address!=='function')await server.close();
+  else await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
   rejectedPorts.push(port);onRejectedPort({port,origin,attempt});
  }
  throw Object.assign(new Error(`临时测试服务连续 8 次分配到 Fetch 禁用端口：${rejectedPorts.join(', ')}`),{rejectedPorts});

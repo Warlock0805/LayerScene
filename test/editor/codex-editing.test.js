@@ -38,9 +38,14 @@ test('选中文字提交到绑定聊天，受控回写更新同一工程并可�
   const envelope = f.envelopes[0];
   assert.equal(envelope.context.targetSnapshot.content, '购买');
   assert.equal(envelope.context.project.name, 'Codex 编辑');
+  assert.equal(envelope.context.detailTarget.kind,'layer');
+  assert.equal(envelope.context.detailTarget.instanceId,f.project.pages[0].instances[0].id);
+  assert.deepEqual(envelope.context.detailTarget.bounds,{x:24,y:24,width:240,height:80,rotation:0});
+  assert.deepEqual(envelope.context.detailTarget.preserveOutside,{content:true,layout:true,style:true});
   const result = await f.complete(envelope);
   assert.equal(result.status, 200);
   assert.equal(result.value.application.status, 'candidate');
+  assert.equal(result.value.application.candidate.detailTarget.instanceScope,'selected-instance');
   assert.equal((await f.call(`/api/projects/${f.project.id}`)).value.pages[0].instances[0].content,'购买');
   await f.adopt(result);
   const duplicate = await f.complete(envelope);
@@ -49,6 +54,15 @@ test('选中文字提交到绑定聊天，受控回写更新同一工程并可�
   await f.call(`/api/projects/${f.project.id}/save`, {});
   const reopened = (await f.call(`/api/projects/${f.project.id}/open`, {})).value;
   assert.equal(reopened.pages[0].instances[0].content, '立即购买');
+});
+
+test('选中图片的局部制作审阅自动冻结对象、素材版本和外围边界，保存重开保持原绑定',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ let p=(await f.call(base+'/import',{name:'领取按钮',png:png.toString('base64')})).value;const layer=p.pages[0].instances[1],text=p.pages[0].instances[0];
+ const proposal=await f.call(base+'/revision-proposal',{pageId:p.pages[0].id,instanceId:layer.id,requirements:'只加厚按钮边框',maxCalls:1,stopCondition:'本件合格即停止，未知停止核对'});assert.equal(proposal.status,200);
+ assert.equal(proposal.value.detailTarget.instanceId,layer.id);assert.equal(proposal.value.detailTarget.sourceVersionId,layer.versionId);assert.equal(proposal.value.detailTarget.instanceScope,'selected-instance');assert.deepEqual(proposal.value.detailTarget.bounds,{x:0,y:0,width:160,height:96,rotation:0});
+ const approved=await f.call(base+'/approve-revision',{proposalId:proposal.value.id,digest:proposal.value.digest,actor:'user',evidence:'受控测试明确确认新增范围'});assert.equal(approved.status,200);assert.equal(approved.value.detailTarget.instanceId,layer.id);
+ p=(await f.call(base+'/open',{})).value;assert.equal(p.componentGeneration.revisionProposals[0].detailTarget.sourceVersionId,layer.versionId);assert.equal(p.pages[0].instances[1].versionId,layer.versionId);assert.deepEqual(p.pages[0].instances[0],text);assert.equal(f.envelopes.length,0);
 });
 
 test('编辑器面板重复点击只派发一次，断连刷新保留目标与原文字，恢复后只查询并显示迟到结果', async t => {

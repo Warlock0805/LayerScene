@@ -1,3 +1,4 @@
+import { preserveDetails } from './disclosure-state.js';
 import { pageDraft } from './page-state.js';
 export function initSceneRedesign({root,api,getProject,getPage,acceptProject,onBack,onPage,onVisual,onPlan,onGenerate}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
@@ -40,11 +41,12 @@ export function initSceneRedesign({root,api,getProject,getPage,acceptProject,onB
  async function accept(result){acceptProject(result.project);if(result.pageId)onPage(result.pageId);render();}
  async function activate(version){await accept(await request(base()+'/activate-redesign',{redesignId:required().id,version}));status.textContent=version==='source'?'已返回原页面，原视觉依据与组件清单可继续查看。':'已返回新的分层版本，原请求和剩余额度保持。';}
  async function guarded(fn){if(busy)return;busy=true;const own=session;try{await fn();}catch(error){if(own===session)status.textContent=`${error.message}。已有成果与输入保留，可修订或返回画布。`;}finally{busy=false;}}
- function render(){
+ function render(){return preserveDetails(root,projectId+':'+currentId,renderContent);}
+ function renderContent(){
   const p=getProject();if(p?.id!==projectId)return;
   const own=current(),all=p.sceneRedesign?.versions??[],selectedCandidate=candidate.value;versions.replaceChildren();for(const [i,v]of all.entries()){const o=el('option',`方案 ${i+1} · ${v.sourcePage.name}`);o.value=v.id;versions.append(o);}versions.value=own?.id??'';
   sourceSummary.textContent=sourceReview&&sourceReview.redesignId===own?.id?`已查看当前原页 ${sourceReview.content.length} 项内容。确认后保留当前全部编辑，继续所选已有视觉稿，0 次调用。`:own?.sourceReconciliations?.length?'已保存原页再核对记录；后续编辑须再次明确核对。':'查看当前原页与已有候选后，明确保留当前编辑并继续。';
-  content.replaceChildren();contentChecks.replaceChildren();gallery.replaceChildren();candidate.replaceChildren();mapping.replaceChildren();details.replaceChildren(el('summary','版本与执行详情'));
+  content.replaceChildren();contentChecks.replaceChildren();gallery.replaceChildren();candidate.replaceChildren();mapping.replaceChildren();details.dataset.disclosureKey='redesign-details';details.replaceChildren(el('summary','版本与执行详情'));
   if(!own){progress.textContent='';summary.textContent='先审阅当前页面的功能、普通文字、范围与次数。';return;}
   const attempts=p.visualDrafts?.attempts.filter(a=>a.approvalId===own.visualApprovalId)??[],used=attempts.filter(a=>a.dispatchedAt).length;
   summary.textContent=`保留 ${own.content.length} 项内容；探索最多 ${own.maxCalls} 次，已领取 ${used} 次，剩余 ${own.maxCalls-used} 次。${own.approval?'范围已确认。':'待用户确认范围。'}${own.status==='adopted'?'新的分层版本已采用。':''}`;
@@ -53,7 +55,7 @@ export function initSceneRedesign({root,api,getProject,getPage,acceptProject,onB
   for(const [i,c]of candidates.entries()){const img=el('img');img.src=`${base()}/visual-images/${c.id}`;img.alt=`重新设计视觉稿 ${i+1}`;const card=el('article'),link=el('a','查看原始视觉稿');link.href=img.src;link.target='_blank';link.rel='noopener';card.append(img,link);gallery.append(card);const o=el('option',`视觉稿 ${i+1}`);o.value=c.id;candidate.append(o);}candidate.value=sourceReview?.candidateId??(candidates.some(c=>c.id===selectedCandidate)?selectedCandidate:null)??own.sourceReconciliations?.at(-1)?.candidateId??own.visualReview?.candidateId??candidates.at(-1)?.id??'';
   const d=pageDraft(p,own.pageId);
   if(d?.basis.pageId===own.pageId)for(const c of own.content.filter(c=>c.kind==='image')){const select=input(null,'','select');select.dataset.contentId=c.id;for(const row of d.rows){const o=el('option',row.name);o.value=row.id;select.append(o);}select.value=own.planReview?.images.find(m=>m.contentId===c.id)?.componentId??d.rows.find(r=>`${r.name} ${r.description}`.includes(c.content))?.id??'';mapping.append(field(`保留“${c.content}”的组件`,select));}
-  const notices=[];for(const a of attempts){const state={failed:'生成失败',unknown:'返回待核实',dispatched:'已调用，等待原返回',completed:'已保全原返回',queued:'已排队，尚未调用'};const label=state[a.status]??'等待处理';notices.push(`${label}${a.error?'：'+a.error:''}`);const entry=el('details');entry.append(el('summary',label),el('p',a.error??'沿用既有视觉稿请求、调用和原返回归属'),el('pre',JSON.stringify(a,null,2)));details.append(entry);if(['failed','unknown'].includes(a.status))status.textContent=`${label}：${a.error??'请核对原请求'}。已有成果保留，可返回原页面。`;}
+  const notices=[];for(const a of attempts){const state={failed:'生成失败',unknown:'返回待核实',dispatched:'已调用，等待原返回',completed:'已保全原返回',queued:'已排队，尚未调用'};const label=state[a.status]??'等待处理';notices.push(`${label}${a.error?'：'+a.error:''}`);const entry=el('details');entry.dataset.disclosureKey='redesign-attempt:'+a.id;entry.append(el('summary',label),el('p',a.error??'沿用既有视觉稿请求、调用和原返回归属'),el('pre',JSON.stringify(a,null,2)));details.append(entry);if(['failed','unknown'].includes(a.status))status.textContent=`${label}：${a.error??'请核对原请求'}。已有成果保留，可返回原页面。`;}
   if(used>=own.maxCalls&&!candidates.length)notices.push('探索预算已用尽，停止新的生成；可核对原结果、修订范围或返回原页面。');
   for(const t of p.componentGeneration?.tasks.filter(t=>t.pageId===own.pageId)??[])if(t.error||['failed','unknown','exhausted'].includes(t.status))notices.push(`组件“${t.row.name}”：${t.error??({'failed':'生成失败','unknown':'返回待核实','exhausted':'预算已用尽'}[t.status])}，可保留成果并返回对应制作记录。`);
   progress.textContent=notices.join('；');

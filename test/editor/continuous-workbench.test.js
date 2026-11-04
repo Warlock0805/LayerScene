@@ -92,13 +92,46 @@ test('采用上传视觉依据自动分析，重开和轮询只复用原请求�
 
 async function analyzeFixture(f){
  const base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- await f.call(base+'/references',{name:'奖励.png',role:'structure',png:png.toString('base64')});
- await f.page.click('#reference-button');await f.page.click('#continuous-adopt');
+ const uploaded=(await f.call(base+'/references',{name:'奖励.png',role:'structure',png:png.toString('base64')})).value;
+ await f.page.click('#reference-button');f.page.$('#visual-reference').value=uploaded.referencePlanning.references.at(-1).id;await f.page.click('#continuous-adopt');
  const e=f.envelopes.at(-1),source=e.context.references[0];
  const result={projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'包含底板与边框，排除普通文字“领取”',outputType:'透明PNG',englishName:'reward-board'},{id:'C02',name:'关闭图标',description:'独立关闭图标',outputType:'透明PNG',englishName:'close-icon'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[10,10,140,80],includes:'底板、边框',excludes:'领取',status:'observed',observationMethod:'actual-image-review',evidence:'实际检查源图，边框完整可见'}]};
  const response=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'真实模块协议的受控观察结果',source:{host:'controlled',interface:'test external queue',responseId:e.requestId},result},{Authorization:`Bearer ${e.callback.token}`});
  assert.equal(response.value.application.status,'applied');await f.page.poll();return result;
 }
+
+test('参考分析按参考、组件清单、制作审阅逐步呈现，切换步骤与轮询保留各自草稿且不发起制作',async t=>{
+ const f=await fixture(t),{$}=f.page;
+ await f.page.click('#reference-button');
+ assert.equal($('#planning-source-step').hidden,false);
+ assert.equal($('#planning-result-step').hidden,true);
+ assert.equal($('#planning-production-step').hidden,true);
+ await analyzeFixture(f);
+ assert.equal($('#planning-source-step').hidden,true);
+ assert.equal($('#planning-result-step').hidden,false);
+ assert.equal($('#planning-production-step').hidden,true);
+ const name=$('#continuous-cards').children[0].querySelectorAll('input')[1];name.value='保留的底板名称草稿';name.oninput();
+ await f.page.click('#planning-review-production');
+ assert.equal(f.page.document.activeElement?.id,'planning-step-production');
+ assert.equal($('#planning-result-step').hidden,true);
+ assert.equal($('#planning-production-step').hidden,false);
+ $('#continuous-stop').value='检查合格素材后停止';$('#continuous-stop').oninput?.();$('#continuous-budget').value='7';$('#continuous-budget').oninput();
+ await f.page.click('#planning-step-source');
+ $('#planning-instruction').value='保留的参考要求草稿';$('#planning-instruction').oninput();
+ await f.page.poll();
+ assert.equal($('#planning-source-step').hidden,false);
+ assert.equal($('#planning-instruction').value,'保留的参考要求草稿');
+ await f.page.click('#planning-step-result');
+ assert.equal($('#continuous-cards').children[0].querySelectorAll('input')[1]===name,true);
+ assert.equal(name.value,'保留的底板名称草稿');
+ await f.page.click('#planning-step-production');
+ assert.equal($('#continuous-stop').value,'检查合格素材后停止');
+ await f.page.key('Escape');await f.page.click('#reference-button');
+ assert.equal($('#planning-production-step').hidden,false);
+ assert.equal($('#continuous-budget').value,'7');assert.equal($('#continuous-stop').value,'检查合格素材后停止');
+ assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
+ assert.equal(f.envelopes.length,1);
+});
 
 async function legacyAnalysis(f){
  const base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -254,4 +287,143 @@ test('视觉稿采用迟到时保留原页采用记录，不在新页自动分�
  assert.equal($('#visual-functions').value,'详情页新需求');assert.equal($('#visual-drafts').hidden,false);
  assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
  assert.equal(f.service.current(f.project.id).visualDrafts.input.pageId,f.project.pages[0].id);
+});
+
+
+test('源图标注与可修订卡片对应，合并拆开与删除同步保存成员和文字归属',async t=>{
+ const f=await fixture(t),{$}=f.page;await analyzeFixture(f);
+ assert.ok($('#component-source-map'));
+ assert.equal($('#source-region-C01').dataset.componentId,'C01');
+ await f.page.click('#source-region-C01');
+ assert.equal(f.page.document.activeElement.id,'component-card-C01');
+ // 用户修订清单并不会补造实际观察；重新划分后待对照原图。
+ await f.page.click('#component-merge-selected');
+ assert.equal($('#continuous-cards').children.length,1);
+ await f.page.click('#continuous-save');
+ let saved=(await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.draft;
+ assert.equal(saved.rows.length,1);assert.equal(saved.ordinaryTexts[0].content,'领取');
+ assert.equal(saved.observations.length,0);
+ await f.page.click('#component-split-C01');
+ assert.equal($('#continuous-cards').children.length,2);
+ $('#component-name-C02').value='独立关闭图标';$('#component-name-C02').oninput();
+ $('#component-englishName-C02').value='close-part';$('#component-englishName-C02').oninput();
+ await f.page.click('#component-remove-C01');
+ assert.equal($('#continuous-cards').children.length,1);
+ await f.page.click('#continuous-save');
+ saved=(await f.call(`/api/projects/${f.project.id}/open`,{})).value.referencePlanning.draft;
+ assert.equal(saved.rows[0].id,'C01');assert.equal(saved.rows[0].name,'独立关闭图标');
+ assert.equal(saved.ordinaryTexts[0].content,'领取');
+ assert.equal(saved.observations.length,0);assert.equal(f.envelopes.length,1);
+ assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
+ await f.page.click('#component-add');$('#component-name-C02').value='领取按钮底板';$('#component-name-C02').oninput();$('#component-description-C02').value='完整圆角按钮底板，排除领取';$('#component-description-C02').oninput();await f.page.click('#continuous-save');
+ saved=(await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.draft;assert.deepEqual(saved.rows.map(r=>r.name),['独立关闭图标','领取按钮底板']);
+ await f.page.key('Escape');await f.page.click('#reference-button');
+ assert.equal($('#component-name-C01').value,'独立关闭图标');assert.equal($('#component-name-C02').value,'领取按钮底板');
+});
+
+
+test('用户边界修订先保存待核验标注，明确对照确认后成为可制作观察，失败保留草稿',async t=>{
+ const f=await fixture(t),{$}=f.page;await analyzeFixture(f);
+ $('#component-box-C02').value='140, 10, 158, 40';$('#component-box-C02').oninput();
+ $('#component-includes-C02').value='独立关闭符号';$('#component-includes-C02').oninput();
+ $('#component-excludes-C02').value='周围底板和普通文字';$('#component-excludes-C02').oninput();
+ await f.page.click('#continuous-save');
+ let p=(await f.call(`/api/projects/${f.project.id}/open`,{})).value;
+ assert.deepEqual(p.referencePlanning.draft.annotations[0].referenceBBox,[140,10,158,40]);
+ assert.equal(p.referencePlanning.draft.observations.length,1);
+ await f.page.key('Escape');await f.page.click('#reference-button');
+ assert.equal($('#component-box-C02').value,'140, 10, 158, 40');
+ assert.match($('#source-region-C02').className,/pending/);
+ await f.page.click('#component-confirm-boundary-C02');await f.page.click('#continuous-save');
+ p=(await f.call(`/api/projects/${f.project.id}`)).value;
+ const o=p.referencePlanning.draft.observations.find(o=>o.componentId==='C02');
+ assert.deepEqual(o.referenceBBox,[140,10,158,40]);assert.match(o.evidence,/用户.*确认/);
+ assert.equal((p.referencePlanning.draft.annotations??[]).length,0);
+ assert.equal((await f.call(`/api/projects/${f.project.id}/continuous-state/${p.pages[0].id}`)).value.cards[1].status,'ready');
+ // 无效坐标在本地仍可修订，保存失败不覆盖已保存版本。
+ const digest=p.referencePlanning.draft.digest;
+ $('#component-box-C02').value='150, 10, 99999, 40';$('#component-box-C02').oninput();await f.page.click('#continuous-save');
+ assert.match($('#planning-status').textContent,/源图|观察框/);
+ assert.equal($('#component-box-C02').value,'150, 10, 99999, 40');
+ assert.equal((await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.draft.digest,digest);
+ assert.equal(f.envelopes.length,1);assert.equal(p.referencePlanning.approvals.length,0);
+});
+
+
+test('补充分析冻结用户清单修订与标注且不授权生图，分析失败保留清单并允许重新核验',async t=>{
+ const f=await fixture(t),{$}=f.page;await analyzeFixture(f);
+ $('#component-name-C02').value='需要复核的关闭符号';$('#component-name-C02').oninput();await f.page.click('#continuous-save');
+ const base=`/api/projects/${f.project.id}`,saved=(await f.call(base)).value.referencePlanning.draft;
+ await f.page.click('#component-recheck');
+ assert.equal(f.envelopes.length,2);const e=f.envelopes.at(-1);
+ assert.equal(e.context.previousDraft.digest,saved.digest);
+ assert.equal(e.context.previousDraft.rows[1].name,'需要复核的关闭符号');
+ assert.equal(e.context.observationProtocol,'actual-image-review-v1');
+ assert.equal((await f.call(base)).value.referencePlanning.approvals.length,0);
+ const response=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'failed',error:'受控观察失败，请重新核验源图'},{Authorization:`Bearer ${e.callback.token}`});
+ assert.equal(response.status,200);await f.page.poll();
+ assert.equal((await f.call(base+'/open',{})).value.referencePlanning.draft.digest,saved.digest);
+ assert.match($('#planning-status').textContent,/失败|核验/);
+ await f.page.click('#component-recheck');assert.equal(f.envelopes.length,3);
+ assert.equal(f.envelopes.at(-1).context.previousDraft.digest,saved.digest);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='reference-analysis').length,0);
+});
+
+
+test('用户可从卡片在源图框选边界，框选仅保存待核验范围',async t=>{
+ const f=await fixture(t),{$}=f.page;await analyzeFixture(f);
+ await f.page.click('#component-draw-boundary-C02');
+ const map=$('#component-source-map'),event=(clientX,clientY)=>({clientX,clientY,pointerId:1,preventDefault(){}});
+ map.onpointerdown(event(190,220));map.onpointerup(event(550,500));
+ assert.equal($('#component-box-C02').value,'16, 10, 80, 48');
+ assert.match($('#source-region-C02').className,/pending/);
+ await f.page.click('#continuous-save');
+ const p=(await f.call(`/api/projects/${f.project.id}/open`,{})).value;
+ assert.deepEqual(p.referencePlanning.draft.annotations[0].referenceBBox,[16,10,80,48]);
+ assert.equal(p.referencePlanning.draft.observations.some(o=>o.componentId==='C02'),false);
+});
+
+
+test('普通数值与艺术字分别保存，合并拆开后艺术字只归属一件图片',async t=>{
+ const f=await fixture(t),{$}=f.page;await analyzeFixture(f);
+ $('#plan-ordinaryTexts-0-content').value='100';$('#plan-ordinaryTexts-0-content').oninput();
+ $('#plan-ordinaryTexts-0-classification').value='variable';$('#plan-ordinaryTexts-0-classification').oninput();
+ $('#component-description-C01').value='奖励底板与边框，排除普通数值100';$('#component-description-C01').oninput();
+ await f.page.click('#plan-add-artworkTexts');
+ $('#plan-artworkTexts-0-componentId').value='C02';$('#plan-artworkTexts-0-componentId').oninput();
+ $('#plan-artworkTexts-0-content').value='胜利';$('#plan-artworkTexts-0-content').oninput();
+ await f.page.click('#component-merge-selected');await f.page.click('#component-split-C01');await f.page.click('#component-remove-C02');await f.page.click('#continuous-save');
+ const p=(await f.call(`/api/projects/${f.project.id}/open`,{})).value;
+ assert.deepEqual(p.referencePlanning.draft.ordinaryTexts,[{content:'100',classification:'variable',owner:'独立文字层'}]);
+ assert.deepEqual(p.referencePlanning.draft.artworkTexts,[{componentId:'C01',content:'胜利'}]);
+ assert.match(p.referencePlanning.draft.rows[0].description,/排除普通数值100/);
+ assert.equal(p.referencePlanning.approvals.length,0);
+});
+
+
+test('首次分析异步返回后保存组件修订恢复可用，合并拆开编辑可保存并重开',async t=>{
+ const f=await fixture(t),{$}=f.page,base=`/api/projects/${f.project.id}`;
+ await f.page.click('#reference-button');
+ assert.equal($('#continuous-cards').children.length,0);
+ assert.equal(f.service.current(f.project.id).referencePlanning?.draft??null,null);
+ await analyzeFixture(f);
+ assert.equal($('#continuous-cards').children.length,2);
+ assert.equal($('#planning-result-step').hidden,false);
+ assert.equal($('#continuous-save').disabled,false);
+ $('#component-name-C01').value='异步返回后修订的底板';$('#component-name-C01').oninput();
+ await f.page.click('#component-merge-selected');
+ assert.equal($('#continuous-save').disabled,false);
+ await f.page.click('#component-split-C01');
+ assert.equal($('#continuous-save').disabled,false);
+ $('#component-name-C02').value='拆开的关闭图标';$('#component-name-C02').oninput();
+ await f.page.click('#continuous-save');
+ const p=(await f.call(base+'/open',{})).value;
+ assert.equal(p.referencePlanning.draft.version,2);
+ assert.equal(p.referencePlanning.draft.rows[0].name,'异步返回后修订的底板与关闭图标 · 第一件');
+ assert.equal(p.referencePlanning.draft.rows[1].name,'拆开的关闭图标');
+ assert.match($('#planning-status').textContent,/修订已保存/);
+ await f.page.key('Escape');await f.page.click('#reference-button');
+ assert.equal($('#continuous-save').disabled,false);
+ assert.equal($('#component-name-C02').value,'拆开的关闭图标');
+ assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.envelopes.length,1);
 });

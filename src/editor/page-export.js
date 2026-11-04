@@ -20,6 +20,15 @@ function assertCurrent(service,id,record){
  const current=service.current(id);
  if(current.revision!==record.revision||fingerprint(current,record.pageId)!==record.projectDigest)throw service.editError('工程已变化，请重新导出当前页面；当前编辑已保留。',409);
 }
+function coversReviewedPage(project,state,page){
+ if(state.status!=='complete'||state.layout.status!=='pass'||state.pageDigest!==hash(page))return false;
+ const batch=project.sceneAssembly.batches.find(b=>b.id===state.batchId),plan=batch.plans.find(p=>p.digest===batch.appliedPlanDigest);
+ if(!plan)return false;
+ return page.instances.every(layer=>layer.type==='image'?plan.images.some(item=>{
+  const member=state.members.find(m=>m.componentId===item.componentId);
+  return member?.status==='placed'&&member.instanceId===layer.id&&member.versionId===layer.versionId&&(item.instanceId??batch.imageBindings?.[item.componentId])===layer.id&&(item.versionId??batch.imageVersions?.[item.componentId])===layer.versionId;
+ }):layer.type==='text'&&plan.texts.some(item=>state.texts.some(text=>text.textRef===item.textRef&&text.status==='placed'&&text.instanceId===layer.id)&&(item.instanceId??batch.textBindings?.[item.textRef])===layer.id));
+}
 export async function preparePageExport(service,id,input){
  const project=clone(service.current(id)),page=service.pageFor(project,input.pageId);
  if(input.revision!==project.revision)throw service.editError('工程版本已变化，请刷新当前页面后重新导出。',409);
@@ -32,6 +41,7 @@ export async function preparePageExport(service,id,input){
   if(layer.type==='image'){
    const version=project.versions.find(v=>v.id===layer.versionId&&v.componentId===layer.componentId),component=project.components.find(c=>c.id===layer.componentId);
    const sourceList=(plan?.versions??[]).find(v=>v.digest===version?.generation?.listDigest)??project.componentGeneration?.revisionApprovals?.find(a=>a.digest===version?.generation?.listDigest)?.draft;
+   item.outputType=sourceList?.rows?.find(r=>r.id===version?.generation?.componentId)?.outputType??null;
    item.artworkText=component?.textTreatment?.kind==='artwork'?component.textTreatment.content:sourceList?.artworkTexts?.filter(t=>t.componentId===version?.generation?.componentId).map(t=>t.content).join('\n')||null;
    item.asset=`assets/${layer.versionId}.png`;item.assetStatus='available';item.quality='unreviewed';item.version=clone(version??null);
    if(version?.generation){
@@ -44,7 +54,7 @@ export async function preparePageExport(service,id,input){
      if(!version)throw service.editError('组件版本引用缺失');
      const bytes=await service.asset(id,version.id),size=pngSize(bytes),sha256=hash(bytes);
      if(size.width!==version.width||size.height!==version.height||(version.sha256&&sha256!==version.sha256))throw service.editError('原始素材尺寸或摘要不符');
-     files.set(item.asset,bytes);assets.push({versionId:version.id,path:item.asset,sha256,...size,png:bytes.toString('base64'),source:version.derivedFrom?'authorized-derivative':'original',derivedFrom:version.derivedFrom??null});
+     files.set(item.asset,bytes);assets.push({versionId:version.id,path:item.asset,outputType:item.outputType,sha256,...size,png:bytes.toString('base64'),source:version.derivedFrom?'authorized-derivative':'original',derivedFrom:version.derivedFrom??null});
     }catch(error){issues.push({kind:'asset',instanceId:layer.id,versionId:layer.versionId,message:`${layer.name}：${error.message}`});}
    }
    if(!files.has(item.asset))item.assetStatus='missing-or-invalid';
@@ -61,10 +71,10 @@ export async function preparePageExport(service,id,input){
  });
  layout.artworkTexts=clone(listing?.artworkTexts??[]);
  for(const row of plannedMissing)issues.push({kind:'component',componentId:row.id,message:`清单成员待交付：${row.name}`});
- const currentAssembly=listing?applicable:assembly;
+ const candidates=listing?applicable:assembly,reviewed=[...candidates].reverse().find(batch=>coversReviewedPage(project,batch,page)),currentAssembly=reviewed?[reviewed]:candidates;
  for(const batch of currentAssembly)if(batch.status==='partial')issues.push({kind:'assembly',batchId:batch.batchId,message:'该批次尚有缺件、待关联文字或待装配成员'});
  const unreviewed=layout.layers.filter(l=>l.type==='image'&&l.quality==='unreviewed').map(l=>({kind:'review',instanceId:l.id,versionId:l.versionId,message:`组件待审核：${l.name}`}));
- const quality={status:issues.length?'partial':currentAssembly.length&&currentAssembly.every(b=>b.status==='complete')&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
+ const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
  const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null};
  const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,files};assertCurrent(service,id,record);

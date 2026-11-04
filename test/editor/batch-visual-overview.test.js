@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createEditorServer } from '../../src/editor/server.js';
+import { openEditorPage } from '../../test-support/editor-page.js';
+
+const shown=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
+
+test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-batch-overview-')),envelopes=[],server=createEditorServer({root,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:JSON.stringify(body)});const v=await r.json();assert.ok(r.ok,v.error);return v;};
+ const project=await call('/api/projects',{name:'批量总览',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const {batch}=await call(base+'/image-import-batches',{operationId:'overview',sourceKind:'files',entries:['a','b','c'].map(id=>({id,name:id+'.png',relativePath:id+'.png',size:png.length}))});
+ for(const item of batch.items)await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:png.toString('base64')});
+ const first=await openEditorPage({origin,projectId:project.id});
+ try{
+  await first.click('#batch-import-button');await first.click('#batch-import-create-'+batch.id);
+  assert.equal(shown(first.$('#batch-visual-review')),true);assert.equal(shown(first.$('#batch-visual-approve')),false);assert.equal(shown(first.$('#batch-visual-advance')),false);
+  assert.equal(first.$('#batch-visual-approve').disabled,true);assert.equal(first.$('#batch-visual-advance').disabled,true);assert.equal(first.$('#batch-visual-select').disabled,true);
+  await first.click('#batch-visual-advance');assert.equal(envelopes.length,0);
+  for(const id of ['a','b','c'])assert.equal(first.$('#batch-visual-item-'+id).checked,true);
+  first.$('#batch-visual-shared-visualRequirements').value='水彩暖色';first.$('#batch-visual-item-c').checked=false;
+  await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+  assert.equal(shown(first.$('#batch-visual-review')),false);assert.equal(shown(first.$('#batch-visual-approve')),true);
+  assert.equal(first.$('#batch-visual-approve').disabled,false);assert.equal(first.$('#batch-visual-advance').disabled,true);
+ }finally{first.dispose();}
+ const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#batch-import-button');await reopened.click('#batch-import-create-'+batch.id);
+ assert.match(reopened.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+ assert.equal(reopened.$('#batch-visual-item-a').checked,true);assert.equal(reopened.$('#batch-visual-item-b').checked,true);assert.equal(reopened.$('#batch-visual-item-c').checked,false);
+ await reopened.click('#batch-visual-step-settings');assert.equal(shown(reopened.$('#batch-visual-review')),true);
+ await reopened.click('#batch-visual-step-approval');assert.equal(shown(reopened.$('#batch-visual-approve')),true);
+ assert.equal(reopened.$('#batch-visual-approve').disabled,false);assert.equal(reopened.$('#batch-visual-advance').disabled,true);
+ await reopened.click('#batch-visual-approve');assert.equal(reopened.$('#batch-visual-advance').disabled,false);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ assert.equal(shown(reopened.$('#batch-visual-approve')),false);assert.equal(shown(reopened.$('#batch-visual-advance')),true);assert.equal(shown(reopened.$('#batch-visual-select')),true);
+ await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
+ const e=envelopes[0];await call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'受控外部结果未知'},{authorization:`Bearer ${e.callback.token}`});
+ await reopened.advanceTimers(1500);assert.equal(reopened.$('#batch-visual-advance').disabled,false);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
+ await reopened.click('#batch-visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);
+});

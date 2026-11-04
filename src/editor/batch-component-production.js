@@ -1,0 +1,109 @@
+import { randomUUID } from 'node:crypto';
+import { digest } from './reference-planning.js';
+import { visualPageState } from './page-state.js';
+const copy=v=>structuredClone(v),now=()=>new Date().toISOString();
+
+export function createBatchComponentProduction(service,continuous) {
+ const operations=new Map(),fail=(message,status=409)=>{throw service.editError(message,status);};
+ const all=id=>service.current(id).batchComponentProduction?.batches??[];
+ const imported=(id,batchId)=>{const b=service.current(id).imageImport?.batches.find(b=>b.id===batchId);if(!b)fail('未找到图片导入批次',404);return b;};
+ const batch=(id,batchId)=>{imported(id,batchId);const p=service.current(id);p.batchComponentProduction??={batches:[]};let b=all(id).find(b=>b.batchId===batchId);if(!b){b={batchId,analyses:[],reviews:[]};p.batchComponentProduction.batches.push(b);}return b;};
+ const save=async id=>{service.current(id).revision++;await service.save(id);};
+ const queued=async(id,fn)=>{const prev=operations.get(id)??Promise.resolve(),pending=prev.catch(()=>{}).then(fn);operations.set(id,pending);try{return await pending;}finally{if(operations.get(id)===pending)operations.delete(id);}};
+ const result=(id,b,r)=>({project:copy(service.current(id)),batch:state(id).batches.find(v=>v.batchId===b.batchId),...(r?{review:copy(r)}:{})});
+ function sourceFor(id,b,item,mode,visualReviewId) {
+  const p=service.current(id);service.pageFor(p,item.pageId);
+  const selection=mode==='selected'?p.batchVisualCreation?.batches.find(v=>v.batchId===b.id)?.reviews.filter(v=>!visualReviewId||v.id===visualReviewId).flatMap(v=>v.members).filter(v=>v.itemId===item.id&&v.selection).at(-1)?.selection:null;
+  if(mode==='selected'&&!selection)fail(`${item.name} 尚未明确选用转换结果，请先选用或选择直接分析原图`);
+  const referenceId=selection?.referenceId??item.referenceId,ref=p.referencePlanning.references.find(r=>r.id===referenceId&&!r.deletedAt);
+  if(!ref||mode==='original'&&ref.sha256!==item.working.sha256)fail('分析工作副本已变化，请核对对应图片');
+  if(selection){const candidate=p.visualDrafts?.candidates.find(c=>c.id===selection.candidateId&&c.pageId===item.pageId);if(!candidate||candidate.inputDigest!==selection.inputDigest||ref.source?.candidateId!==candidate.id||ref.sha256!==candidate.sha256)fail('选用结果的候选、实际参考或版本已变化，请重新核对该图');}
+  return {batchId:b.id,itemId:item.id,pageId:item.pageId,mode,referenceId,sha256:ref.sha256,rawSha256:item.source.sha256,interfaceVersionId:selection?.candidateId??referenceId,...(selection?{selection:copy(selection)}:{})};
+ }
+ function inspectMember(id,m) {
+  try{const s=continuous.inspect(id,m.source.pageId),matches=s.source?.id===m.source.referenceId&&s.source?.sha256===m.source.sha256;
+   const analysis=(service.current(id).referencePlanning?.requests??[]).find(r=>r.requestId===m.requestId);
+   return {...copy(m),status:analysis?.status??m.status??'not_started',error:analysis?.error??m.error??null,state:matches?s:null,scopeCurrent:matches&&s.analysis.isCurrentDraft};
+  }catch(e){return {...copy(m),error:e.message,status:'unavailable',state:null,scopeCurrent:false};}
+ }
+ function reviewView(id,r){return {...copy(r),members:r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)};if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}return value;})};}
+ function state(id){return {batches:all(id).map(b=>({...copy(b),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
+ async function analyze(id,input,submit){return queued(id,async()=>{
+  if(!['original','selected'].includes(input.mode)||!Array.isArray(input.itemIds)||!input.itemIds.length||new Set(input.itemIds).size!==input.itemIds.length)fail('请选择分析来源与本次图项');
+  if(input.instructions!==undefined&&(typeof input.instructions!=='string'||!input.instructions.trim()||input.instructions.length>12000))fail('分析要求须为1至12000字');
+  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');return {name:item.name,source:sourceFor(id,importedBatch,item,input.mode,input.visualReviewId),instructions:input.overrides?.[itemId]?.instructions??input.instructions};});
+  const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
+  if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={mode:input.mode,instructions:input.instructions??null,overrides:copy(input.overrides??{}),itemIds:copy(input.itemIds)};await save(id);
+  for(const m of a.members){try{
+   const source=m.source,selection=visualPageState(service.current(id),source.pageId).selection;
+   const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds:[source.referenceId],visualBasis:{mode:'uploaded',referenceId:source.referenceId},...(m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null}},v=>submit(v));
+   m.requestId=v.requestId;m.analysisKey=v.key;m.status=v.status;delete m.error;
+  }catch(e){m.error=e.message;m.status='blocked';}await save(id);}
+  return result(id,b);
+ });}
+ function checkedSettings(value,partial=false){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['maxCallsPerComponent','stopCondition','componentIds','memberBudgets'].includes(k)))fail('批量组件设置无效');
+  if((!partial||value.maxCallsPerComponent!==undefined)&&(!Number.isInteger(value.maxCallsPerComponent)||value.maxCallsPerComponent<1||value.maxCallsPerComponent>4))fail('统一逐件上限须为1至4次');
+  if((!partial||value.stopCondition!==undefined)&&(typeof value.stopCondition!=='string'||!value.stopCondition.trim()||value.stopCondition.length>2000))fail('请填写明确停止条件');
+  if(value.componentIds!==undefined&&(!Array.isArray(value.componentIds)||!value.componentIds.length||new Set(value.componentIds).size!==value.componentIds.length))fail('请选择唯一且非空的组件成员');
+  if(value.memberBudgets!==undefined&&(!Array.isArray(value.memberBudgets)||value.memberBudgets.some(m=>!m||typeof m.componentId!=='string'||!Number.isInteger(m.maxCalls)||m.maxCalls<1||m.maxCalls>6)))fail('请填写有效的逐件调用上限');
+  return copy(value);
+ }
+ async function settings(id,input){return queued(id,async()=>{
+  const b=batch(id,input.batchId),s=checkedSettings(input.settings),overrides=input.overrides??{};
+  for(const [itemId,value]of Object.entries(overrides)){if(!imported(id,input.batchId).items.some(i=>i.id===itemId&&i.status==='imported'))fail('覆盖设置须属于当前批次图项');checkedSettings(value,true);}
+  b.settings=s;b.overrides=copy(overrides);await save(id);return result(id,b);
+ });}
+ function snapshot(id,m,componentIds){
+  const v=inspectMember(id,m),s=v.state;
+  if(!v.scopeCurrent||!s?.draft)fail(v.error??'当前分析尚未形成对应来源清单，请先核对原请求');
+  const ids=componentIds??s.draft.rows.map(r=>r.id);
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!s.draft.rows.some(r=>r.id===id)))fail('制作成员须唯一对应当前清单');
+  const members=s.scope.members.filter(m=>ids.includes(m.componentId));
+  return {listVersion:s.draft.version,listDigest:s.draft.digest,pageDigest:s.pageDigest,source:copy(m.source),componentIds:ids,rows:s.draft.rows.filter(r=>ids.includes(r.id)),ordinaryTexts:s.ordinaryTexts,members:copy(members),blockedComponentIds:s.scope.blockedComponentIds.filter(id=>ids.includes(id)),newComponentIds:s.scope.newComponentIds.filter(id=>ids.includes(id))};
+ }
+ async function review(id,input){return queued(id,async()=>{
+  const b=batch(id,input.batchId),a=b.analyses.find(a=>a.id===input.analysisId)??b.analyses.find(a=>a.id===b.selectedAnalysisId)??b.analyses.at(-1);
+  if(!a||!b.settings)fail('请先完成各图分析并保存制作设置');
+  const selected=input.itemIds??a.members.map(m=>m.source.itemId);
+  if(!Array.isArray(selected)||!selected.length||new Set(selected).size!==selected.length||selected.some(itemId=>!a.members.some(m=>m.source.itemId===itemId)))fail('请选择本次分析中的图项');
+  const members=[];
+  for(const m of a.members.filter(m=>selected.includes(m.source.itemId))){
+   const effective={...b.settings,...b.overrides?.[m.source.itemId]},member={...copy(m),effective:copy(effective)};
+   try{
+    const frozen=snapshot(id,m,effective.componentIds),budgets=frozen.newComponentIds.map(componentId=>({componentId,maxCalls:effective.memberBudgets?.find(v=>v.componentId===componentId)?.maxCalls??effective.maxCallsPerComponent}));
+    for(const v of budgets)if(!Number.isInteger(v.maxCalls)||v.maxCalls<1||v.maxCalls>(frozen.rows.find(r=>r.id===v.componentId).outputType==='单图'?4:6))fail('逐件额度超出该制作路线允许次数');
+    if(effective.memberBudgets?.some(v=>!frozen.newComponentIds.includes(v.componentId))||new Set(effective.memberBudgets?.map(v=>v.componentId)).size!==(effective.memberBudgets?.length??0))fail('逐件额度仅可对应唯一新增成员');
+    member.frozen=frozen;member.scopeDigest=digest(frozen);member.input={pageId:m.source.pageId,listDigest:frozen.listDigest,componentIds:frozen.componentIds,maxCalls:budgets.reduce((n,v)=>n+v.maxCalls,0),memberBudgets:budgets,route:'transparent-first-v3',stopCondition:effective.stopCondition,actor:'user',purpose:'production'};
+    member.productionMembers=frozen.members.map(v=>({...copy(v),kind:v.kind==='qualified-version'?'reuse':v.qualified?'completed':v.approvalId?'existing':'new',route:v.kind==='qualified-version'?'qualified-version':'transparent-first-v3',maxCalls:budgets.find(b=>b.componentId===v.componentId)?.maxCalls??v.maxCalls??0,stopCondition:v.approvalId?service.current(id).referencePlanning.approvals.find(a=>a.id===v.approvalId)?.stopCondition:effective.stopCondition}));
+   }catch(e){member.error=e.message;member.status='blocked';}
+   members.push(member);
+  }
+  const r={id:randomUUID(),analysisId:a.id,createdAt:now(),members,totalMaxCalls:members.reduce((n,m)=>n+(m.input?.maxCalls??0),0),originalAllocatedMaxCalls:members.flatMap(m=>m.productionMembers??[]).filter(m=>m.kind==='existing'||m.kind==='completed').reduce((n,m)=>n+m.maxCalls,0)};r.digest=digest(r);b.reviews.push(r);await save(id);return {...result(id,b),review:reviewView(id,r)};
+ });}
+ const reviewFor=(id,input)=>{const b=batch(id,input.batchId),r=b.reviews.find(v=>v.id===input.reviewId);if(!r)fail('未找到组件制作总览',404);return {b,r};};
+ async function approve(id,input){return queued(id,async()=>{
+  const {b,r}=reviewFor(id,input);
+  if(input.confirmed!==true||input.reviewDigest!==r.digest)fail('请在总览明确确认各图清单、成员与逐件及总调用上限');
+  r.confirmedAt??=now();r.authorizationEvidence??='用户在批量组件总览明确点击一次确认，已审阅各图来源版本、清单修订、实际新增、复用与已完成成员、透明优先路线、逐件及合计上限和停止条件';await save(id);
+  for(const m of r.members){
+   if(m.assemblyBatchId||!m.input||m.confirmationFailed)continue;
+   try{
+    if(!m.confirmationStarted&&digest(snapshot(id,m,m.frozen.componentIds))!==m.scopeDigest)fail('本图来源、清单、页面或复用选择已变化，请重新审阅该图');
+    m.confirmationStarted=true;await save(id);
+    const created=await continuous.create(id,{...m.input,expectedPageDigest:m.frozen.pageDigest,expectedScope:{members:m.frozen.members,blockedComponentIds:m.frozen.blockedComponentIds,newComponentIds:m.frozen.newComponentIds}});m.assemblyBatchId=created.batch.id;m.confirmedAt=now();delete m.error;
+   }catch(e){m.error=e.message;m.confirmationFailed=true;}
+   await save(id);
+  }
+  return {...result(id,b),review:reviewView(id,r)};
+ });}
+ async function advance(id,input,advanceOne){return queued(id,async()=>{
+  const {b,r}=reviewFor(id,input);if(!r.confirmedAt)fail('请先一次确认本总览');
+  for(const m of r.members.filter(m=>m.assemblyBatchId)){
+   try{await advanceOne(m.assemblyBatchId);delete m.advanceError;}catch(e){m.advanceError=e.message;}
+   await save(id);
+  }
+  return {...result(id,b),review:reviewView(id,r)};
+ });}
+ return {state,analyze,settings,review,approve,advance};
+}

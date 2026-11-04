@@ -1,16 +1,19 @@
-import { pageDraft } from './page-state.js';
+import { layerDetailTarget } from './detail-target.js';
+import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { mkdir, readFile, writeFile, realpath, lstat } from 'node:fs/promises';
 import { join, resolve, isAbsolute, relative } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createWorkflowRuntime } from './component-runtime.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError, checkedId } from './project-service.js';
 import { pngSize } from './png.js';
 import { assertEditable } from './layer-operations.js';
 import { createCandidateReuse } from './candidate-reuse.js';
 import { createComponentRequestStore } from './component-request-store.js';
+import { correctionFor } from './component-review.js';
+import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
 import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes } from './portable-project.js';
 
@@ -19,37 +22,80 @@ const reject=message=>{throw new ProjectError(message,409);};
 const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
 
-// 普通 Python 进程只协调原skill；此适配器不启动Codex、不调用图片API。
-export function createSkillAdapter({skillRoot=join(homedir(),'.codex','skills','black-white-pair-ui-assets'),python='python'}={}) {
- return async function operate(request){
+// 普通 Python 进程协调随附工作流，沿用当前 Codex 内置图片能力。
+export function createSkillAdapter(options={}) {
+ const runtime=options.runtime??createWorkflowRuntime(options);
+ const operate=async function(request){
+  const ready=await runtime.requireReady(request.workflow,{requireBinding:true});
   const dir=join(request.evidence,'transport');await mkdir(dir,{recursive:true});
   const input=join(dir,`${randomUUID()}.json`);
-  await writeFile(input,JSON.stringify({...request,skill_root:skillRoot}),{flag:'wx'});
+  await writeFile(input,JSON.stringify({...request,skill_root:ready.workflow.root}),{flag:'wx'});
   return new Promise((resolvePromise,rejectPromise)=>{
-   const child=spawn(python,['-B',fileURLToPath(new URL('./component-skill.py',import.meta.url)),input],{windowsHide:true,shell:false,env:{...process.env,PYTHONIOENCODING:'utf-8'},stdio:['ignore','pipe','pipe']});
+   const child=spawn(ready.dependencies.python.executable,['-B',fileURLToPath(new URL('./component-skill.py',import.meta.url)),input],{windowsHide:true,shell:false,env:{...process.env,PYTHONIOENCODING:'utf-8'},stdio:['ignore','pipe','pipe']});
    let out='',error='';child.stdout.on('data',b=>{out+=b;if(out.length>2*1024*1024)child.kill();});child.stderr.on('data',b=>{error=(error+b).slice(-2000);});
    child.once('error',e=>rejectPromise(new ProjectError(`组件skill不可用：${e.message}`,503)));
    child.once('close',code=>{try{const value=JSON.parse(out);if(code)rejectPromise(new ProjectError(`组件协调待核对：${value.error??error}`,409));else resolvePromise(value);}catch{rejectPromise(new ProjectError(`组件协调结果未知，请核对原证据：${error||code}`,409));}});
   });
- };
+ };operate.runtime=runtime;return operate;
 }
 
-export function createComponentGeneration(service,{adapter=createSkillAdapter()}={}) {
+export function createComponentGeneration(service,{adapter,runtime=adapter?.runtime??createWorkflowRuntime()}={}) {
+ adapter??=createSkillAdapter({runtime});
  const locks=new Map(),preparedRequests=new Map(),store=createComponentRequestStore(service);let protection=[];
  const state=id=>{const p=service.current(id);return p.componentGeneration??={tasks:[]};};
  const taskOf=(id,requestId)=>{const t=state(id).tasks.find(t=>t?.requestId===requestId);if(!t)reject('组件请求不存在');return t;};
  const rootOf=t=>resolve(service.directory(t.projectId),'generation',t.id);
  async function invoke(t,operation,operationId,args={},input){
   assertTaskExecution(service,t.projectId,t.id);
+  await runtime.requireReady(t.workflow,{requireBinding:true});
   const journal=['reference','initialize','advance','accept-return','commit-reviewed','reject-reviewed','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'].includes(operation);
   if(journal){
    const prior=(t.operations??=[]).find(o=>o.operationId===operationId);
    if(prior)reject('原操作执行结果待核对，请恢复原证据，禁止重复执行');
    t.operations.push({operationId,operation,arguments:copy(args),...(input?{input:copy(input)}:{}),...(operation==='advance'?{sequence:1+Math.max(0,...allTasks().flatMap(task=>(task.events??[]).map(e=>e.application?.work?.sequence??0)),...allTasks().flatMap(task=>(task.operations??[]).map(o=>o.sequence??0)))}:{}),at:new Date().toISOString()});await service.save(t.projectId);
   }
-  return adapter({operation,operation_id:operationId,arguments:args,output:join(rootOf(t),'workflow'),evidence:join(rootOf(t),'evidence'),task:t.id,owner:`layerscene-${t.id}`});
+  return adapter({operation,operation_id:operationId,arguments:args,output:join(rootOf(t),'workflow'),evidence:join(rootOf(t),'evidence'),task:t.id,owner:`layerscene-${t.id}`,workflow:t.workflow});
  }
  const allTasks=()=>[...protection.filter(t=>!service.projects.has(t?.projectId)),...[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[])];
+ const sameComponent=(a,b)=>a.projectId===b.projectId&&(a.instance?.componentId&&a.instance.componentId===b.instance?.componentId||a.pageId===b.pageId&&a.componentId===b.componentId);
+ function queueReason(t,tasks=allTasks()){
+  const active=tasks.filter(other=>other.id!==t.id&&(other.inFlight||other.scheduling?.state==='ready'));
+  if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
+  if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
+  return active.length>=2?'服务的两个图片执行位置已占用，等待原任务领取或释放':null;
+ }
+ async function queueAdvance(t,r,reason){
+  const now=new Date().toISOString();
+  t.scheduling={state:'waiting',queuedAt:t.scheduling?.queuedAt??now,operationId:r.operationId,queueReason:reason};
+  const application={status:'execution_queued',taskId:t.id,requestStatus:'queued',dispatchGranted:false,queueReason:reason};
+  t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),at:now});
+  await service.save(t.projectId);return application;
+ }
+ // 唤醒只传达重新领取的机会，不预留图片调用；许可仍由原 callback 直接返回。
+ async function wakeQueue(notify){
+  const notifications=await exclusive('all-generation',async()=>{
+   protection=await store.tasks();const waiting=allTasks().filter(t=>t?.scheduling&&['waiting','ready'].includes(t.scheduling.state)).sort((a,b)=>a.scheduling.queuedAt.localeCompare(b.scheduling.queuedAt));
+   const ready=[];
+   for(const saved of waiting){
+    if(!service.projects.has(saved.projectId))await service.open(saved.projectId);
+    let t=taskOf(saved.projectId,saved.requestId);
+    if(t.paused||t.inFlight||t.binding||t.candidateId||['failed','completed'].includes(t.requestStatus)){
+     t.scheduling={...t.scheduling,state:'stopped',queueReason:'原任务已停止、完成或已有在途调用，保留原记录'};await service.save(t.projectId);continue;
+    }
+    const reason=queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
+    const alreadyNotified=t.scheduling.state==='ready'&&t.scheduling.notifiedAt;
+    const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=taskOf(t.projectId,t.requestId);
+    if(!recovery.canContinue){t.scheduling={...t.scheduling,state:'blocked',queueReason:recovery.issues.join('；')||'原批准、依赖或剩余额度不具备继续条件'};await service.save(t.projectId);continue;}
+    if(alreadyNotified)continue;
+    t.scheduling={...t.scheduling,state:'ready',readyAt:new Date().toISOString(),queueReason:'容量已释放，等待原编辑聊天领取实际图片许可'};
+    const evidence='已核对原批准、冻结输入、原工作流及剩余额度；服务图片容量已释放，接续同一原任务';
+    const record=await coordinationRecord(t.projectId,{requestId:t.requestId,evidence});
+    t.scheduling.notifiedAt=new Date().toISOString();await service.save(t.projectId);ready.push({record,evidence});
+   }
+   return ready;
+  });
+  for(const item of notifications){try{await notify(item.record,item.evidence);}catch(error){await exclusive('all-generation',async()=>{const t=taskOf(item.record.context.projectId,item.record.requestId);t.scheduling.notificationError=error.message;await service.save(t.projectId);});}}
+ }
  function consecutiveTimeouts(){
   const calls=allTasks().flatMap(t=>(t.events??[]).filter(e=>e.application?.work).map(e=>{
    const work=e.application.work,returns=t.events.filter(x=>!x.lateReturn&&x.input.arguments?.attempt_id===work.attempt_id&&!x.application.authority?.error);
@@ -69,12 +115,13 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
  }
  async function recoveredWork(t,prepared,operation){
   const returns=join(rootOf(t),'returns');await mkdir(returns,{recursive:true});
-  return {...prepared,sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+  return {...prepared,...correctionFor(t,prepared.phase),sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
  }
  async function recoverUnlocked(id,{requestId}){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
-  let t=taskOf(id,requestId);const issues=[];let inspected,remainingCalls=null,verifiedReference=null;
+  let t=taskOf(id,requestId);const issues=[];let inspected,remainingCalls=null,verifiedReference=null,lockIssues=[];
   try{
+   await runtime.requireReady(t.workflow,{requireBinding:true});
    const originalApproval=[...(service.current(id).referencePlanning?.approvals??[]),...(state(id).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
    if(!t.approval?.productionAuthorized||t.approval.actor!=='user'||t.approval.purpose!=='production'||t.approval.route!=='transparent-first-v3'||!isDeepStrictEqual(originalApproval,t.approval)||!t.approval.componentIds.includes(t.componentId)||t.maxCalls>t.approval.maxCalls)throw new Error('原用户批准或组件额度绑定待核对');
    for(const ref of t.references)await checkedFile(ref.path,ref.sha256);await checkedFile(t.listing,t.listingSha256);
@@ -93,6 +140,9 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
     if(inspected.error)throw new Error(inspected.error);
     const contract=JSON.parse(await readFile(join(rootOf(t),'workflow','two-stage-contract.json'),'utf8'));
     if(contract.call_limit!==t.maxCalls||contract.source_sha256!==t.source.sha256||contract.rows?.[0]?.['组件英文名']!==t.row.englishName)throw new Error('原契约与本件批准、源图或组件归属不符');
+    const frozenIdentity=contract.component_identities?.C01;
+    if(!frozenIdentity||!isDeepStrictEqual(frozenIdentity,inspected.initialization?.identity)||frozenIdentity.reference_sha256!==verifiedReference?.reference_sha256||frozenIdentity.source_sha256!==t.source.sha256||!isDeepStrictEqual(frozenIdentity.bbox,verifiedReference?.bbox))throw new Error('原冻结组件身份与已核对局部参考不符');
+    verifiedReference=copy(frozenIdentity);
     const scope=JSON.parse(await readFile(join(rootOf(t),'approval.json'),'utf8'));
     if(scope.approvalId!==t.approval.id||scope.parentComponentId!==t.componentId||scope.internalComponentId!=='C01'||scope.maxCalls!==t.maxCalls)throw new Error('原批准成员映射与当前任务不符');
     const approvalEvidence=JSON.parse(await readFile(join(service.directory(id),'generation','approvals',checkedId(t.approval.id),'approval.json'),'utf8'));
@@ -152,8 +202,7 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
      for(const e of t.events.filter(e=>e.rawResultSha256))await checkedFile(e.input.arguments.result_json_path,e.rawResultSha256);
      if(!Number.isInteger(t.attempt.sequence))issues.push('原调用的跨工程顺序缺失，新增派发须先核对；已有候选与原返回保留');
     }
-    const lockIssues=[inspected.locks?.parent,...(inspected.locks?.stages??[])].filter(Boolean).filter(lock=>lock.error||['missing','expired','corrupt'].includes(lock.state));
-    for(const lock of lockIssues)issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
+    lockIssues=[inspected.locks?.parent,...(inspected.locks?.stages??[])].filter(Boolean).filter(lock=>lock.error||['missing','expired','corrupt'].includes(lock.state));
     if(inspected.runtime?.matches===false)issues.push(inspected.runtime.diagnostic);
    }else if(t.operations?.some(o=>o.operation==='initialize'))issues.push('初始化原事务待核对，禁止重新初始化');
    else if(Array.isArray(t.operations)&&!t.attempt&&!t.events.some(e=>e.application?.work)){
@@ -163,6 +212,9 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
    if(t.binding){const version=service.current(id).versions.find(v=>v.id===t.binding.versionId);if(!version||version.generation?.taskId!==t.id)throw new Error('原绑定与素材归属不符');await checkedFile(join(service.directory(id),version.originalFile),version.sha256);}
    if(t.candidateId){const candidate=service.current(id).instanceEditing?.candidates.find(c=>c.id===t.candidateId),version=service.current(id).versions.find(v=>v.id===candidate?.versionId);if(!version||version.generation?.taskId!==t.id)throw new Error('原候选与素材归属不符');await checkedFile(join(service.directory(id),version.originalFile),version.sha256);}
   }catch(error){issues.push(error.message);}
+  const originalSummary=inspected?.result?.summary??inspected?.status;
+  const verifiedHistory=issues.length===0&&t.requestStatus==='completed'&&t.status==='applied'&&t.binding&&!t.inFlight&&originalSummary?.all_components_delivered===true&&originalSummary?.qualification?.all_qualified===true;
+  for(const lock of lockIssues)if(!(verifiedHistory&&lock.state==='expired'&&!lock.error))issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
   let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
@@ -171,10 +223,10 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
     protection=await store.tasks();const global=allTasks();
     if(global.some(task=>!task||!Array.isArray(task.events)||(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))||(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))throw new Error('原调用顺序或操作结果待核对，暂不接续制作');
     if(consecutiveTimeouts()>=2)throw new Error('连续两次基础设施超时，暂不接续制作');
-    const active=global.filter(task=>task.id!==t.id&&task.inFlight);if(active.some(task=>task.series===t.series)||active.length>=2)throw new Error('其他原任务仍在途，须先核对同系列及全局并发');
+    if(queueReason(t,global))canContinue=false;
    }catch(error){canContinue=false;issues.push(error.message);}
   }
-  const nextAction=issues.length?'reconcile_evidence':t.inFlight?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':'continue_original_task';
+  const nextAction=issues.length?'reconcile_evidence':t.inFlight?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
   const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
   const recovery={issues,remainingCalls,canContinue,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
   t.recovery=recovery;await service.save(id);
@@ -195,22 +247,42 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   const original=t.request;
   if(original&&input.targetThreadId&&original.targetThreadId!==input.targetThreadId)reject('原聊天绑定不匹配');
   if(!original&&(!/^[0-9a-f-]{36}$/i.test(input.targetThreadId??'')))reject('请核对并填写原绑定聊天');
-  const coordinationContext={projectId:id,taskId:t.id,requestId:t.requestId,attemptId:t.attempt?.attempt_id??null,taskDirectory:rootOf(t),projectFile:join(service.directory(id),'project.json'),authorityDirectory:join(rootOf(t),'workflow'),source:copy(t.source),references:copy(t.references),listing:t.listing,listingSha256:t.listingSha256,row:copy(t.row),ordinaryTexts:copy(t.ordinaryTexts),approvalId:t.approval.id,componentId:t.componentId,maxCalls:t.maxCalls,stopCondition:t.stopCondition,initialized:t.initialized===true,remainingCalls:t.recovery?.remainingCalls??null,canContinue:t.recovery?.canContinue===true,checkpoint:t.recovery?.checkpoint,reference:copy(t.recovery?.reference??null),nextAction:t.recovery?.nextAction,issues:copy(t.recovery?.issues??[])};
+  let rules;try{({workflow:rules}=await runtime.requireReady(t.workflow,{requireBinding:true}));}catch(error){throw new ProjectError(error.message,error.status??503);}
+  const workflow={version:rules.version,fingerprint:rules.fingerprint,root:rules.root,skillFile:rules.skillFile};
+  const coordinationContext={workflow,projectId:id,taskId:t.id,requestId:t.requestId,attemptId:t.attempt?.attempt_id??null,taskDirectory:rootOf(t),projectFile:join(service.directory(id),'project.json'),authorityDirectory:join(rootOf(t),'workflow'),source:copy(t.source),references:copy(t.references),listing:t.listing,listingSha256:t.listingSha256,row:copy(t.row),ordinaryTexts:copy(t.ordinaryTexts),approvalId:t.approval.id,componentId:t.componentId,maxCalls:t.maxCalls,stopCondition:t.stopCondition,initialized:t.initialized===true,remainingCalls:t.recovery?.remainingCalls??null,canContinue:t.recovery?.canContinue===true,checkpoint:t.recovery?.checkpoint,reference:copy(t.recovery?.reference??null),nextAction:t.recovery?.nextAction,issues:copy(t.recovery?.issues??[])};
   if(original)return {...copy(original),coordinationContext};
   return copy(original??{requestId:t.requestId,targetThreadId:input.targetThreadId,text:t.instructions,inputContext:{projectId:id,pageId:t.pageId,componentId:t.componentId,approvalId:t.approval.id,maxCalls:t.maxCalls},context:copy(t),status:t.requestStatus??'unknown',lastConfirmedStatus:t.requestStatus??'unknown',revision:1,response:t.response??null,error:t.error??null,createdAt:t.approval.createdAt,updatedAt:new Date().toISOString(),coordinationContext});
  }
- async function candidateImage(id,taskId){
+ async function candidateImage(id,taskId,background=null){
+  if(background!==null&&!['light','dark'].includes(background))reject('请选择浅底或深底审核预览');
   const t=state(id).tasks.find(t=>t?.id===taskId);if(!t)reject('组件任务不存在');
   const event=t.events.findLast(e=>!e.lateReturn&&e.input.operation==='accept-return'&&e.rawResultSha256&&!e.application.authority?.error);
+  if(background!==null){
+   const candidate=await candidateImage(id,taskId),size=pngSize(candidate),result=event.application.authority.result,args=event.input.arguments;
+   if(!result.qa_record||!result.previews?.[background])reject('原候选尚无审核预览，请核对原接收记录');
+   const archived=archivedTask(service,id,t.id),directory=resolve(archived?rootOf(t):await realpath(rootOf(t)),'workflow','stages','C01',args.phase,'temp',`${args.attempt_id}.audit-preview`);
+   if(!archived)await exactPath(t,result.qa_record,join(directory,'qa.json'));
+   const qa=JSON.parse((archived?await archivedBytes(service,id,result.qa_record):await readFile(result.qa_record)).toString('utf8'));
+   if(qa.candidate_sha256!==hash(candidate)||!isDeepStrictEqual(qa.size,[size.width,size.height]))reject('审核预览与原候选摘要或尺寸不符');
+   const path=result.previews[background],expected=qa.preview_sha256?.[background];
+   if(!/^[a-f0-9]{64}$/.test(expected??'')||qa.previews?.[background]!==path||resolve(path)!==resolve(result.qa_record,'..',`${background}.png`))reject('审核预览记录或归属不符');
+   if(archived)return archivedBytes(service,id,path,expected);
+   await exactPath(t,path,join(directory,`${background}.png`));
+   return checkedFile(path,expected);
+  }
   if(archivedTask(service,id,t.id)){
    if(!event)reject('原候选尚未保存');
    await archivedBytes(service,id,event.input.arguments.result_json_path,event.rawResultSha256);
    const candidate=event.application.authority.result;
    return archivedBytes(service,id,candidate.candidate_path,candidate.candidate_sha256??event.input.arguments.expected_image_sha256);
   }
-  if(!event)reject('原候选尚未保存');await checkedFile(event.input.arguments.result_json_path,event.rawResultSha256);
-  const result=await invoke(t,'reuse-candidate',randomUUID(),{phase:event.input.arguments.phase,sha256:event.input.arguments.expected_image_sha256});
-  return checkedFile(result.path??result.candidate_path,result.sha256);
+  if(!event)reject('原候选尚未保存');
+  await exactPath(t,event.input.arguments.result_json_path,event.input.arguments.result_json_path);
+  await checkedFile(event.input.arguments.result_json_path,event.rawResultSha256);
+  const candidate=event.application.authority.result,expected=event.input.arguments.expected_image_sha256;
+  if(!candidate||(candidate.image_sha256??candidate.candidate_sha256)!==expected||!/^[a-f0-9]{64}$/.test(expected??''))reject('原候选摘要与原接收记录不符');
+  await exactPath(t,candidate.candidate_path,candidate.candidate_path);
+  return checkedFile(candidate.candidate_path,expected);
  }
  async function proposeRevision(id,input){return exclusive('all-generation',async()=>{
   const p=service.current(id),page=p.pages.find(page=>page.id===input.pageId),instance=page?.instances.find(i=>i.id===input.instanceId);
@@ -227,7 +299,7 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   if(input.maxCalls>(row.outputType==='单图'?4:6))reject('调用上限超出本件路线限制');
   const ordinaryTexts=[...(oldTask?.ordinaryTexts??pageDraft(p,page.id)?.ordinaryTexts??[])];for(const text of page.instances.filter(i=>i.type==='text'))if(!ordinaryTexts.some(t=>t.content===text.content))ordinaryTexts.push({content:text.content,classification:'fixed',owner:'独立文字层'});
   const references=[source,...copy(oldTask?.references??p.referencePlanning?.references??[])],historyFile=`generation/revisions/${proposalId}/components.md`;
-  const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,historyFile,createdAt:new Date().toISOString()};
+  const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),detailTarget:layerDetailTarget(p,page,instance,frozenTargetVersion,input.requirements.trim()),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,historyFile,createdAt:new Date().toISOString()};
   proposal.digest=hash(JSON.stringify(proposal));await mkdir(join(service.directory(id),'generation','revisions',proposalId),{recursive:true});await installText(join(service.directory(id),historyFile),table([row]));
   (state(id).revisionProposals??=[]).push(proposal);p.revision++;await service.save(id);return copy(proposal);
  });}
@@ -240,7 +312,7 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   const approvals=s.revisionApprovals??=[],prior=approvals.find(a=>a.proposalId===proposal.id);if(prior)return copy(prior);
   for(const ref of proposal.references)await checkedFile(ref.path,ref.sha256);
   if(service.targetVersion(id,target)!==proposal.targetVersion)reject('目标已变化，请重新审阅局部修订');
-  const a={id:randomUUID(),proposalId:proposal.id,projectId:id,pageId:proposal.pageId,instanceId:proposal.instanceId,targetVersion:proposal.targetVersion,requirements:proposal.requirements,digest:proposal.digest,version:1,componentIds:[proposal.row.id],route:proposal.route,maxCalls:proposal.maxCalls,stopCondition:proposal.stopCondition,actor:'user',purpose:'production',productionAuthorized:true,evidence:input.evidence.trim(),references:copy(proposal.references),createdAt:new Date().toISOString(),draft:{digest:proposal.digest,version:1,rows:[copy(proposal.row)],ordinaryTexts:copy(proposal.ordinaryTexts),ambiguities:[],basis:{visualBasis:{referenceId:proposal.source.id}},historyFile:proposal.historyFile}};
+  const a={id:randomUUID(),proposalId:proposal.id,projectId:id,pageId:proposal.pageId,instanceId:proposal.instanceId,targetVersion:proposal.targetVersion,detailTarget:copy(proposal.detailTarget),requirements:proposal.requirements,digest:proposal.digest,version:1,componentIds:[proposal.row.id],route:proposal.route,maxCalls:proposal.maxCalls,stopCondition:proposal.stopCondition,actor:'user',purpose:'production',productionAuthorized:true,evidence:input.evidence.trim(),references:copy(proposal.references),createdAt:new Date().toISOString(),draft:{digest:proposal.digest,version:1,rows:[copy(proposal.row)],ordinaryTexts:copy(proposal.ordinaryTexts),ambiguities:[],basis:{visualBasis:{referenceId:proposal.source.id}},historyFile:proposal.historyFile}};
   approvals.push(a);s.revisionApprovals=approvals;p.revision++;await service.save(id);return copy(a);
  });}
  async function prepare(input){
@@ -253,11 +325,12 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   if(local&&(c.instanceId!==local.instanceId||input.text!==local.requirements||service.targetVersion(p.id,p.pages.find(page=>page.id===c.pageId)?.instances.find(i=>i.id===c.instanceId)??{})!==local.targetVersion))reject('局部批准的对象或修订要求已变化，请重新审阅新增范围');
   if(!a?.productionAuthorized||a.actor!=='user'||a.purpose!=='production'||a.route!=='transparent-first-v3'||a.maxCalls<1)throw new ProjectError('需要实际用户确认的生产范围、路线与组件预算');
   if(!d||a.digest!==d.digest||a.version!==d.version||c.pageId!==a.pageId||!p.pages.some(page=>page.id===c.pageId))reject('批准清单或目标页面已变化，请审阅当前清单');
-  if(!local)guardRedesignProduction(service,p.id,c.pageId,d.digest);
+  if(!local){guardRedesignProduction(service,p.id,c.pageId,d.digest);if(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest)reject('目标界面版本或清单已变化，请切换到原版本并核对清单后继续');}
   const row=d.rows.find(row=>row.id===c.componentId);
   if(!row||!a.componentIds.includes(row.id))reject('组件不在实际用户批准范围');
   if(d.ambiguities.some(item=>item.componentIds.includes(row.id)))reject('所选组件仍有待澄清事项');
   if(!Number.isInteger(c.maxCalls)||c.maxCalls<1||c.maxCalls>Math.min(a.maxCalls,row.outputType==='单图'?4:6))reject('本件调用上限超出已批准预算或契约上限');
+  if(a.memberBudgets&&a.memberBudgets.find(v=>v.componentId===row.id)?.maxCalls!==c.maxCalls)reject('本件调用上限与用户确认的逐件额度不符');
   const tasks=state(p.id).tasks;
   if(tasks.some(t=>t.approval.id===a.id&&t.componentId===row.id&&t.requestId!==input.requestId))reject('此批准下的组件已有任务，请恢复原请求');
   if(tasks.filter(t=>t.approval.id===a.id&&t.requestId!==input.requestId).reduce((n,t)=>n+t.maxCalls,0)+c.maxCalls>a.maxCalls)reject('组件预算已分配，剩余批准额度不足');
@@ -269,11 +342,14 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   if(local&&(!instance||service.targetVersion(p.id,instance)!==local.targetVersion))reject('局部批准的目标已变化，请重新审阅');
   if(c.instanceId&&(!instance||instance.type!=='image'||instance.locked))reject('目标实例无效或已锁定');
   if(instance)assertEditable(p.pages.find(page=>page.id===c.pageId),[instance],ProjectError);
-  const t={kind:'component-generation',id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(a.references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
+  const {workflow:rules}=await runtime.requireReady(),workflow={version:rules.version,fingerprint:rules.fingerprint,root:rules.root,skillFile:rules.skillFile};
+  if(service.current(p.id)!==p||!p.pages.some(page=>page.id===c.pageId)||local&&service.targetVersion(p.id,instance)!==local.targetVersion||!local&&(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest))reject('准备期间工程、界面版本、清单或目标已变化，请重新核对原批准');
+  const t={kind:'component-generation',...(local?.detailTarget?{detailTarget:copy(local.detailTarget)}:{}),id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(c.pageId))?.id,interfaceVersionId:local?(visualPageState(p,c.pageId).selection?.candidateId??p.referencePlanning?.pageVersionSelections?.[c.pageId]??c.pageId):basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(a.references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
   const batch=c.batchId?p.sceneAssembly?.batches.find(b=>b.id===c.batchId&&b.pageId===c.pageId&&b.members.some(m=>m.componentId===row.id&&m.requestId===input.requestId&&m.approvalId===a.id)):null;
+  t.productionExperience=freezeProductionExperience(p,{...t,route:a.route});
   if(c.batchId&&!batch)reject('组件装配归属与原批次成员不符');
   const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
-  const context={...t,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
+  const context={...t,workflow,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
   tasks.push(copy(context));await service.save(p.id);
   const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
  }
@@ -282,7 +358,7 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   assertTaskExecution(service,record.context.projectId,t.id);
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
   const prior=t.events.find(e=>e.operationId===r.operationId);
-  if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),dispatchGranted:false,replayed:true};}
+  if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),...(prior.application.requestStatus==='queued'&&!['waiting','ready'].includes(t.scheduling?.state)?{requestStatus:record.status}:{}),dispatchGranted:false,replayed:true};}
   const args=copy(r.arguments??{});let result;
   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);
   await checkedFile(t.listing,t.listingSha256);
@@ -294,6 +370,18 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
    if(!args.identity?.reference_path||(await realpath(args.identity.reference_path))!==(await realpath(join(rootOf(t),'reference.png'))))reject('局部参考不属于当前任务');
    if(typeof args.identity.visual_spec?.exclusions!=='string')reject('单件规格须完整填写排除内容');
    for(const text of t.ordinaryTexts)if(!args.identity.visual_spec.exclusions.includes(text.content))reject('规格必须排除每条普通文字及数值');
+   if(t.productionExperience){
+    const frozen=copy(t.productionExperience);
+    frozen.state='frozen';frozen.target.specification.effectsKind=args.identity.effects_kind;
+    frozen.applications=(frozen.candidates??frozen.applications).filter(item=>item.scope.specification.effectsKind===args.identity.effects_kind);
+    if(frozen.applications.length){
+     if(typeof args.identity.visual_spec.completion!=='string'||!args.identity.visual_spec.completion.trim())reject('请先观察并填写单件补全规格，再采用匹配经验');
+     const notes=frozen.applications.map(item=>`已验证制作经验 ${item.experienceId} v${item.version}：${item.improvement}。适用边界：${item.boundary}`).join('\n');
+     args.identity.visual_spec.completion+=`\n${notes}`;
+    }
+    await installText(join(rootOf(t),'production-experience.json'),JSON.stringify(frozen));
+    t.productionExperience=frozen;await service.save(t.projectId);
+   }
    const batch=resolve(service.directory(t.projectId),'generation','approvals',checkedId(t.approval.id));await mkdir(batch,{recursive:true});
    const entries=[];
    for(const row of t.approvedRows){const path=join(batch,`${row.id}(组件列表).md`);await installText(path,table([{...row,id:'C01'}]));entries.push({path,revision:t.listVersion,parentComponentId:row.id});}
@@ -302,6 +390,10 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
    const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
    result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls},r);
    t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
+  }else if(r.operation==='image-started'){
+   if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.executor!==t.attempt?.executor||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('图片开始证据须属于原在途attempt与执行者，并包含实际工具开始依据');
+   t.scheduling={...t.scheduling,state:'running',startedAt:t.scheduling?.startedAt??new Date().toISOString(),startEvidence:args.evidence};
+   result={image_started:true,attempt_id:t.attempt.attempt_id};
   }else{
    if(!t.initialized)reject('请先观察局部并冻结原skill契约');
    if(r.operation==='advance'){
@@ -313,9 +405,12 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
     if(!t.instance)guardRedesignProduction(service,t.projectId,t.pageId,t.listDigest);
     if(args.review)reject('审核和派发分别操作，避免审核提交时隐式派发下一调用');
     if(consecutiveTimeouts()>=2)reject('连续两次基础设施超时，停止新增派发；先核对原调用及原skill恢复');
-    const active=allTasks().filter(task=>task.id!==t.id&&task.inFlight);
-    if(active.some(task=>task.series===t.series)||active.length>=2)reject('同系列必须串行，不同系列最多两个图片任务');
     if(t.inFlight)reject('当前许可已消费或结果未知，请恢复同一attempt，禁止重发');
+    const originalApproval=[...(service.current(t.projectId).referencePlanning?.approvals??[]),...(state(t.projectId).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
+    if(!isDeepStrictEqual(originalApproval,t.approval))reject('原用户批准已变化，请核对原范围后继续');
+    if(['failed','completed'].includes(t.requestStatus)&&!t.binding&&!t.candidateId)reject('原请求已结束，请核对原任务，不新增调用');
+    const reason=queueReason(t);
+    if(reason&&['prepared','stage_done','rejected_content'].includes(t.status)&&!t.paused)return queueAdvance(t,r,reason);
     if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
     if(args.ready)args.ready.used_executors=copy(t.executors);
    }
@@ -348,15 +443,17 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
     const toolArguments={prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options};
     const sequence=t.operations.find(o=>o.operationId===r.operationId).sequence;
     const frozenInputSha256=hash(await readFile(prepared.input_record_path));t=refresh();
-    t.attempt={...prepared,sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
+    t.attempt={...prepared,...correctionFor(t,prepared.phase),sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
     t.executors.push(args.ready.executor);t.inFlight=true;t.status='permission_consumed';
-   }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);}
+    t.scheduling={...(t.scheduling?.queuedAt?{queuedAt:t.scheduling.queuedAt}:{}),state:'reserved',attemptId:t.attempt.attempt_id,reservedAt:new Date().toISOString()};
+   }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);t.scheduling={...t.scheduling,state:'result_saved',endedAt:new Date().toISOString()};}
    else if(r.operation==='reject-reviewed'&&!result.error)t.status='rejected_content';
    else if(r.operation==='timeout'){t.inFlight=false;t.status='infrastructure_timeout';}
    else if(r.operation==='pause'&&!result.error){t.paused=true;t.pauseStatus=t.status;t.status='paused';}
    else if(r.operation==='resume'&&!result.error){t.paused=false;if(t.status==='paused')t.status=t.pauseStatus??(t.inFlight?'permission_consumed':t.candidate?'saved_pending_review':'prepared');}
    else if(r.operation==='commit-reviewed'&&!result.error)t.status=native.delivered?'delivered':'stage_done';
    else if(r.operation==='block-undispatched'&&!result.error){t.inFlight=false;t.status='blocked_undispatched';}
+   else if(r.operation==='advance'&&native.boundary==='finished'&&native.summary?.all_components_delivered){if(!t.binding&&!t.candidateId)t.status='delivered';}
    else if(r.operation==='advance'&&native.summary?.budget_exhausted)t.status='budget_exhausted';
    else if(r.operation==='advance'&&native.boundary==='retry_review')t.status='needs_targeted_review';
    else if(r.operation==='advance'&&native.boundary==='paused')t.status='paused';
@@ -397,9 +494,10 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   const componentId=t.instance?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!t.instance)service.history.record(p);
   if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
-  if(!existingVersion)p.versions.push({id:versionId,componentId,mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(!existingVersion)p.versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,interfaceId:t.interfaceId,interfaceVersionId:t.interfaceVersionId,analysisRequestId:t.analysisRequestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(!t.instance&&(!belongsToCurrentVersion(p,t.pageId,{interfaceVersionId:t.interfaceVersionId??basisVersionId(p,{visualBasis:{referenceId:t.source.id}})})||pageDraft(p,t.pageId)?.digest!==t.listDigest)){t.deliveredVersionId=versionId;if(!event.supplementalRevisionId)t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'合格素材已保存到原界面版本与清单；当前版本画布保留用户编辑。',project:copy(p)};}
   if(t.instance){
-   const candidate=await service.stageCandidate(projectId,{requestId:t.requestId,pageId:t.pageId,instanceId:t.instance.id,targetVersion:t.targetVersion,targetSnapshot:t.instance,versionId,requirements:t.instructions,kind:'component-generation',source:{taskId:t.id,review:'原skill合格交付',completionSource:copy(event.source??null)}});
+   const candidate=await service.stageCandidate(projectId,{requestId:t.requestId,pageId:t.pageId,instanceId:t.instance.id,targetVersion:t.targetVersion,targetSnapshot:t.instance,...(t.detailTarget?{detailTarget:copy(t.detailTarget)}:{}),versionId,requirements:t.instructions,kind:'component-generation',source:{taskId:t.id,review:'原skill合格交付',completionSource:copy(event.source??null)}});
    t=refresh();t.candidateId=candidate.id;if(!event.supplementalRevisionId)t.status=candidate.status;await service.save(projectId);return {status:candidate.status,message:candidate.message,candidateId:candidate.id,candidate,project:copy(service.current(projectId))};
   }
   page.instances.push({id:instanceId,type:'image',name:t.row.name,componentId,versionId,x:0,y:0,...size,rotation:0});
@@ -407,12 +505,12 @@ export function createComponentGeneration(service,{adapter=createSkillAdapter()}
   t.binding={componentId,versionId,instanceId};if(!event.supplementalRevisionId)t.status='applied';p.revision++;await service.save(projectId);
   return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
  }
- const complete=(record,event)=>exclusive('all-generation',()=>completeUnlocked(record,event));
+ const complete=(record,event)=>exclusive('all-generation',async()=>{const result=await completeUnlocked(record,event);await captureProductionCorrection(service,record.context.projectId,record.context.id);return {...result,project:copy(service.current(record.context.projectId))};});
  const hooks={prepareRequest:input=>exclusive('all-generation',()=>prepare(input)),progressRequest:progress,terminalProgressRequest:(record,event)=>progress(record,event,{preserveOnly:true}),completeRequest:complete,async onRecordChange(record){
   const {context}=record,p=service.current(context.projectId),tasks=state(p.id).tasks;let t=tasks.find(t=>t?.requestId===record.requestId);
   assertTaskExecution(service,p.id,t?.id??context.id);
   if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
   await service.save(p.id);
  },saveRequest:store.save,restoreRequest:store.restore,async lookupRequest(id){return (await store.restore(id))?.record??[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[]).find(t=>t?.requestId===id)?.request;}};
- return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
+ return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,wakeQueue,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
 }

@@ -31,11 +31,12 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const sessionToken = secret();
   const requests = new Map();
   const restoring = new Map();
+  const restoredRequests = new Set();
   const continuing = new Map();
   const coordinationTransactions = new Map();
   const timers = new Set();
   let origin;
-  const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, ...value }) => value;
+  const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, retrying, ...value }) => value;
   const digest = (token) => createHash('sha256').update(token).digest('hex');
   const credentials = (saved) => {
     if (!/^[a-f0-9]{64}$/i.test(saved.tokenDigest ?? '') || (saved.tokenDigests !== undefined && (!Array.isArray(saved.tokenDigests) || saved.tokenDigests.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))))) throw bad(409, '原请求认证记录不完整，请核对原请求。');
@@ -48,16 +49,19 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!saved) return undefined;
       if (saved.record?.requestId !== id) throw bad(409, '原请求认证记录不完整，请核对原请求。');
       const record = { ...view(saved.record), ...credentials(saved) };
-      if (!requests.has(id)) requests.set(id, record);
+      if (!requests.has(id)){requests.set(id, record);restoredRequests.add(id);}
       return requests.get(id);
     }).finally(() => restoring.delete(id)));
     return restoring.get(id);
   }
   const queueReason = (value) => ['busy', 'not-loaded'].includes(value) ? value : 'unverified';
-  const terminal = (r) => ['completed', 'failed'].includes(r.status);
+  const terminal = (r) => ['completed', 'failed', 'closed'].includes(r.status);
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
+    restoredRequests.delete(r.requestId);
     Object.assign(r, patch, { status, revision: r.revision + 1, updatedAt: new Date().toISOString() });
+    if(status==='queued')r.queuedAt??=r.updatedAt;
+    if(r.executionContract&&['completed','failed'].includes(status)&&r.execution?.reservedAt&&!r.execution.endedAt){r.execution.endedAt=r.updatedAt;r.execution.state=status;r.execution.endEvidence=structuredClone(r.source??{error:r.error});}
     if (status !== 'unknown') { r.lastConfirmedStatus = status; r.error = patch.error ?? null; }
     if (terminal(r)) { clearTimeout(r.timer); timers.delete(r.timer); }
     if (saveRequest || onRecordChange) {
@@ -104,7 +108,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     record.timer.unref();
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
-      return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
+      return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
     }).then((receipt) => {
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
       else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: queueReason(receipt?.reasonCode) });
@@ -112,6 +116,35 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (record.lastConfirmedStatus === 'submitting') finish(record, error.delivery === 'rejected' ? 'failed' : 'unknown', { reasonCode: error.reasonCode ?? 'delivery-unknown', error: `提交结果${error.delivery === 'rejected' ? '未接收' : '待核实'}：${error.message}` });
     });
     return view(record);
+  }
+  async function closeAnalysis(requestId, { projectId, operationId, confirmed } = {}) {
+    if (confirmed !== true || !/^[\w-]{1,100}$/.test(operationId ?? '')) throw bad(400, '请明确确认结束此次分析等待。');
+    const record = await loadRequest(requestId);
+    if (!record || record.context?.projectId !== projectId || record.context?.kind !== 'reference-analysis') throw bad(409, '此请求不属于当前工程的组件分析。');
+    if (record.processing) await record.processing;
+    if (record.status === 'closed') {
+      // 认证记录可能已保存而工程镜像保存受阻；重开后的确认仍只补存同一终态。
+      finishClosedPersistence(record);
+    } else {
+      if (record.status !== 'unknown') throw bad(409, '仅结果待核对的组件分析可结束等待；排队或执行中的任务请先核对。');
+      finish(record, 'closed', { error: record.error, closure: { operationId, actor: 'user', previousStatus: record.status, lastConfirmedStatus: record.lastConfirmedStatus, at: new Date().toISOString(), message: '已结束此次分析等待，历史记录保留；这不表示宿主执行已取消。' } });
+    }
+    if (record.persisting) await record.persisting;
+    if (record.persistenceError) {
+      // 同一操作重试只保存相同终态，不重新派发或恢复等待。
+      finishClosedPersistence(record);
+      await record.persisting;
+      if (record.persistenceError) throw bad(503, record.persistenceError);
+    }
+    return view(record);
+  }
+  function finishClosedPersistence(record) {
+    const snapshot = structuredClone(view(record)); delete snapshot.persistenceError;
+    record.persisting = Promise.resolve(record.persisting).then(async () => {
+      if (saveRequest) await saveRequest(snapshot);
+      if (onRecordChange) await onRecordChange(snapshot);
+      delete record.persistenceError;
+    }).catch(() => { record.persistenceError = '结束等待的记录保存失败，请用同一操作重试。'; });
   }
   async function restoreCoordination(requestId, { record: supplied, evidence } = {}) {
     if (!nonempty(evidence, 4000)) throw bad(400, '恢复协调需要核对原聊天与原账本的实际证据。');
@@ -188,7 +221,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       let delivery;
       try {
         if (!transport) throw Object.assign(new Error('消息通道尚未配置'), { delivery: 'rejected' });
-        const text = production ? `仅在原批准/剩余额度内接续同一任务；原callback唯一直接dispatchGranted=true才可image_gen；未知旧attempt禁重发；不得新initialize覆盖原契约。原请求：${requestId}。原核对证据：${options.evidence}` : `仅继续原任务协调；不得重派原attempt、不得调用图片工具，先核对原账本和候选；后续新许可只能原advance安全门禁单独授予。原请求：${requestId}。原核对证据：${options.evidence}`;
+        const text = production ? `仅在原批准/剩余额度内接续同一任务；原callback唯一直接dispatchGranted=true才可image_gen；取得该许可后、实际image_gen调用前须回写image-started，arguments包含attempt_id、原ready.executor及实际开始依据evidence，成功后只用原许可调用一次；排队等待后以新operationId领取原许可；未知旧attempt禁重发；不得新initialize覆盖原契约。原请求：${requestId}。原核对证据：${options.evidence}` : `仅继续原任务协调；不得重派原attempt、不得调用图片工具，先核对原账本和候选；后续新许可只能原advance安全门禁单独授予。原请求：${requestId}。原核对证据：${options.evidence}`;
         const receipt = await transport.submit({ requestId: id, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), text, context: { ...context, kind: production ? 'component-generation-continue' : 'component-generation-resume', originalRequestId: requestId, evidence: options.evidence }, callback: restored.callback });
         const safeReceiptValue = (value) => typeof value === 'string' && !value.includes(restored.callback.token) && !value.includes(restored.callback.url) && !/\bBearer\b/i.test(value);
         const publicReceipt = receipt && typeof receipt === 'object' ? Object.fromEntries(['receipt', 'host', 'interface'].filter((key) => safeReceiptValue(receipt[key])).map((key) => [key, receipt[key]])) : safeReceiptValue(receipt) ? receipt : undefined;
@@ -206,6 +239,22 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (continuing.get(continuingKey) === operation) continuing.delete(continuingKey);
       if (coordinationTransactions.get(requestId) === operation) coordinationTransactions.delete(requestId);
     }
+  }
+  async function retryReturn(requestId){
+    const record=await loadRequest(requestId);if(!record)throw bad(404,'原请求认证记录不存在，请核对原聊天。');
+    if(record.processing)await record.processing;
+    if(record.persisting)await record.persisting;
+    if(terminal(record)){if(record.persistenceError){const snapshot=structuredClone(view(record));delete snapshot.persistenceError;if(saveRequest)await saveRequest(snapshot);if(onRecordChange)await onRecordChange(snapshot);delete record.persistenceError;}return view(record);}
+    if(!record.pendingReturn)throw bad(409,'尚无已收到的原返回；请先核对原调用，禁止重新生成。');
+    if(!completeRequest)throw bad(409,'该任务尚无返回保存入口。');
+    if(!record.retrying)record.retrying=(async()=>{
+      const event=structuredClone(record.pendingReturn.event);
+      const application=await completeRequest(record,event);delete record.pendingReturn;
+      finish(record,application?.requestStatus??'completed',{response:event.response,source:event.source,result:event.result,application,reasonCode:null,error:null});
+      if(record.persisting)await record.persisting;if(record.persistenceError)throw bad(503,record.persistenceError);
+      return view(record);
+    })().finally(()=>{delete record.retrying;});
+    return record.retrying;
   }
   const handle = async (req, res) => {
     const send = (status, value, type = 'application/json; charset=utf-8') => {
@@ -229,8 +278,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if (!['queued', 'running', 'unknown', 'completed', 'failed'].includes(event.status)) throw bad(400, '回写状态不正确。');
         if (event.status === 'completed' && (!nonempty(event.response) || !nonempty(event.source?.host, 500) || !nonempty(event.source?.interface, 500) || !nonempty(event.source?.responseId, 500))) throw bad(400, '完成回写需要实际回复及来源证据。');
         if (['failed','unknown'].includes(event.status) && !nonempty(event.error, 2000)) throw bad(400, '失败或未知回写需要原因。');
+        if(record.retrying)await record.retrying;
         if (record.processing) await record.processing;
         if (terminal(record)) {
+          if (record.status === 'closed') throw bad(409, '用户已结束此次分析等待；迟到回写不会自动应用，请核对原聊天。');
           if (event.status === 'running' && event.result?.operation === 'accept-return' && terminalProgressRequest) {
             const processing = Promise.resolve(record.processing).then(async () => {
               if (record.persisting) await record.persisting;
@@ -269,10 +320,14 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           try { application = await record.processing; } finally { record.processing = null; }
         }
         if (event.status === 'completed' && completeRequest) {
-          record.processing = Promise.resolve().then(() => completeRequest(record, event));
-          try { application = await record.processing; } finally { record.processing = null; }
+          if(record.pendingReturn&&!isDeepStrictEqual(record.pendingReturn.event,event))throw bad(409,'原返回尚待保存，禁止用其他结果替换。');
+          record.pendingReturn={event:structuredClone(event),receivedAt:record.pendingReturn?.receivedAt??new Date().toISOString()};
+          record.processing = Promise.resolve().then(async()=>{if(record.persisting)await record.persisting;if(saveRequest)await saveRequest(structuredClone(view(record)));return completeRequest(record,event);});
+          try { application = await record.processing; delete record.pendingReturn; }
+          catch(error){if(error.status&&error.status<500){delete record.pendingReturn;if(saveRequest)await saveRequest(structuredClone(view(record)));}else{record.pendingReturn.error=error.message;finish(record,'unknown',{reasonCode:'return-save-failed',error:'原返回保存未完成，请恢复保存同一返回。'});if(record.persisting)await record.persisting;}throw error;}
+          finally { record.processing = null; }
         }
-        finish(record, event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
+        finish(record, application?.requestStatus??event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
         if (record.persisting) await record.persisting;
         if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
         return send(200, { ...view(record), ...(application === undefined ? {} : { application }) });
@@ -303,7 +358,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const server = http.createServer(handle);
   return {
     handle,
+    retryReturn,
+    async inspectRequest(id){const record=await loadRequest(id);if(record?.persisting)await record.persisting;return record?{...structuredClone(view(record)),restored:restoredRequests.has(id)}:null;},
     submit,
+    closeAnalysis,
     restoreCoordination,
     continueCoordination,
     setOrigin(value) { origin = value; },

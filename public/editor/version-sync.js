@@ -1,3 +1,4 @@
+import { preserveDetails } from './disclosure-state.js';
 export function initVersionSync({root,getProject,getSelection,api,acceptProject,onBack,onLocate}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(text,input)=>{const n=el('label',text);n.append(input);return n;};
@@ -20,8 +21,9 @@ export function initVersionSync({root,getProject,getSelection,api,acceptProject,
  function invalidate(){preview=null;operation=null;selection.clear();targets.replaceChildren();summary.textContent='请预览并勾选本次需要同步的实例。';notice.textContent='';results.replaceChildren();updateDisabled();renderPictures();}
  function options(select,versions,selected){select.replaceChildren();const p=getProject();for(const version of versions){const number=p.versions.filter(v=>v.componentId===component.value).findIndex(v=>v.id===version.id)+1,used=p.pages.reduce((n,page)=>n+page.instances.filter(i=>i.versionId===version.id).length,0),option=el('option',`版本 ${number} · 使用 ${used} 处`);option.value=version.id;select.append(option);}select.value=versions.some(v=>v.id===selected)?selected:versions[0]?.id??'';}
  function renderVersions(){const versions=getProject().versions.filter(v=>v.componentId===component.value&&v.generation);options(source,versions,getSelection()?.componentId===component.value?getSelection().versionId:null);options(target,versions,[...versions].reverse().find(v=>v.id!==source.value)?.id);invalidate();}
- function renderPictures(){
-  pictures.replaceChildren();const p=getProject(),details=el('details'),label=el('summary','版本来源详情');details.append(label);
+ function renderPictures(){return preserveDetails(pictures,projectId+':'+component.value+':'+source.value+':'+target.value,renderPictureContent);}
+ function renderPictureContent(){
+  pictures.replaceChildren();const p=getProject(),details=el('details'),label=el('summary','版本来源详情');details.dataset.disclosureKey='sync-pictures';details.append(label);
   for(const [text,value]of [['源版本',source.value],['目标版本',target.value]]){const version=p.versions.find(v=>v.id===value);if(!version)continue;const figure=el('figure'),img=el('img'),number=p.versions.filter(v=>v.componentId===version.componentId).findIndex(v=>v.id===value)+1;img.src=`${base()}/assets/${value}`;img.alt=`${text}预览`;img.style.maxWidth='140px';img.style.maxHeight='100px';figure.append(img,el('figcaption',`${text} · 版本 ${number}`));pictures.append(figure);details.append(el('p',`${text}：${value}；原图摘要 ${version.sha256??'待核对'}；来源任务 ${version.generation?.taskId??'待核对'}`));}
   pictures.append(details);
  }
@@ -29,9 +31,11 @@ export function initVersionSync({root,getProject,getSelection,api,acceptProject,
  async function previewScope(key){
   const url=base(),body={componentId:component.value,sourceVersionId:source.value,targetVersionId:target.value};
   const observed=await api(`${url}/preview-version-sync`,body);if(!own(key))return;
+  const restoreDetails=preserveDetails(targets,projectId+':'+component.value+':'+source.value+':'+target.value);
   preview=observed;selection.clear();operation=null;targets.replaceChildren();results.replaceChildren();
   summary.textContent=`${new Set(preview.targets.map(t=>t.pageId)).size} 个页面 · ${preview.targets.length} 个实例；本次只同步明确勾选项。`;
-  for(const item of preview.targets){const check=el('input',null,`sync-select-${item.instanceId}`);check.type='checkbox';check.checked=false;check.onchange=()=>{if(check.checked)selection.add(item.instanceId);else selection.delete(item.instanceId);operation=null;updateDisabled();};const label=field(`${item.pageName} · ${item.instanceName} · 第 ${item.layerNumber} 层`,check),details=el('details'),caption=el('summary','实例详情');details.append(caption,el('p',`页面 ${item.pageId}；实例 ${item.instanceId}；冻结版本前提 ${item.targetVersion}`));targets.append(label,details);}
+  for(const item of preview.targets){const check=el('input',null,`sync-select-${item.instanceId}`);check.type='checkbox';check.checked=false;check.onchange=()=>{if(check.checked)selection.add(item.instanceId);else selection.delete(item.instanceId);operation=null;updateDisabled();};const label=field(`${item.pageName} · ${item.instanceName} · 第 ${item.layerNumber} 层`,check),details=el('details'),caption=el('summary','实例详情');details.dataset.disclosureKey='sync-target:'+item.instanceId;details.append(caption,el('p',`页面 ${item.pageId}；实例 ${item.instanceId}；冻结版本前提 ${item.targetVersion}`));targets.append(label,details);}
+  restoreDetails();
   notice.textContent=preview.targets.length?'已核对源版本与目标版本，请勾选本次范围。':'没有使用源版本的实例，请重新选择源版本。';
  }
  async function applyScope(key){
@@ -41,10 +45,11 @@ export function initVersionSync({root,getProject,getSelection,api,acceptProject,
   acceptProject(applied.project);renderResult(applied.result);notice.textContent=counts(applied.result);applyButton.disabled=true;selection.clear();for(const n of targets.querySelectorAll('input'))n.checked=false;
  }
  function counts(result){const count=status=>result.items.filter(i=>i.status===status).length;return `同步结果：成功 ${count('success')} · 冲突 ${count('conflict')} · 失败 ${count('failed')}`;}
- function renderResult(result){
+ function renderResult(result){return preserveDetails(results,projectId+':'+result.operationId,()=>renderResultContent(result));}
+ function renderResultContent(result){
   results.replaceChildren();results.append(el('p',counts(result)));
   for(const item of result.items){const row=el('article'),status={success:'成功',conflict:'冲突',failed:'失败'}[item.status];row.append(el('p',`${item.pageName} · ${item.instanceName} · 第 ${item.layerNumber} 层：${status}；${humanMessage(item.message)}`));
-   const details=el('details'),caption=el('summary','结果详情');details.append(caption,el('p',`页面 ${item.pageId}；实例 ${item.instanceId}；源版本 ${result.sourceVersionId}；目标版本 ${result.targetVersionId}；${item.message}`));row.append(details);
+   const details=el('details'),caption=el('summary','结果详情');details.dataset.disclosureKey='sync-result:'+item.instanceId;details.append(caption,el('p',`页面 ${item.pageId}；实例 ${item.instanceId}；源版本 ${result.sourceVersionId}；目标版本 ${result.targetVersionId}；${item.message}`));row.append(details);
    row.append(button('查看对象',`sync-locate-${item.instanceId}`,()=>onLocate(item.pageId,item.instanceId)));
    if(item.status==='success')row.append(button('恢复同步前版本',`sync-restore-${item.instanceId}`,async key=>{
     const url=base(),restoreKey=`${result.operationId}:${item.instanceId}`;let input=restores.get(restoreKey);

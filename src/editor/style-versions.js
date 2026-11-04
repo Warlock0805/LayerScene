@@ -31,7 +31,7 @@ async function qualifiedComponent(service, id, version, adapter) {
   const bytes = await service.asset(id, version.id);
   if (hash(bytes) !== version.sha256) fail(service, '原素材摘要不符，请恢复合格原图');
   const root = join(service.directory(id), 'generation', task.id);
-  const delivery = await archivedQualification(service,id,version)??await adapter({ operation: 'delivery', operation_id: randomUUID(), arguments: {}, output: join(root, 'workflow'), evidence: join(root, 'evidence'), task: task.id, owner: `layerscene-${task.id}` });
+  const delivery = await archivedQualification(service,id,version)??await adapter({ operation: 'delivery', operation_id: randomUUID(), arguments: {}, output: join(root, 'workflow'), evidence: join(root, 'evidence'), task: task.id, workflow: task.workflow, owner: `layerscene-${task.id}` });
   if (delivery.summary?.qualification?.all_qualified !== true || delivery.sha256 !== version.sha256 || hash(await readFile(delivery.path)) !== version.sha256) fail(service, '原skill当前合格交付与所用具体素材版本不符');
   return { version: copy(version), component: copy(rows(p.components).find(c => c?.id === version.componentId)), taskId: task.id, row: copy(task.row), approval: copy(task.approval), qualification: copy(delivery), references: copy(task.references) };
 }
@@ -71,7 +71,7 @@ async function candidate(service, id, { pageId, batchId }, adapter) {
 }
 
 export async function styleVersions(service, id, input = {}) {
-  const p = service.current(id), s = library(p), adapter = service.styleAdapter ?? createSkillAdapter();
+  const p = service.current(id), s = library(p), adapter = service.styleAdapter ?? createSkillAdapter({runtime:service.workflowRuntime});
   const page = service.pageFor(p, input.pageId), batchId = input.batchId ?? rows(p.sceneAssembly?.batches).filter(b => b?.pageId === page.id).at(-1)?.id;
   const current = await candidate(service, id, { pageId: page.id, batchId }, adapter);
   const versions = [];
@@ -113,7 +113,7 @@ export async function finalizeStyle(service, id, input) {
   if (input.confirmation?.actor !== 'user' || input.confirmation.purpose !== 'production' || input.confirmation.confirmed !== true || !validText(input.confirmation.evidence)) fail(service, '正式风格须由实际用户明确确认定稿');
   if (input.confirmation.source !== undefined && !validText(input.confirmation.source, 200)) fail(service, '定稿来源须为明确文本记录');
   if (!validText(input.name, 120) || !input.rules || !['palette', 'shape', 'material'].every(k => validText(input.rules[k])) || Object.keys(input.rules).some(k => !['palette', 'shape', 'material', 'effects'].includes(k)) || input.rules.effects !== undefined && !validText(input.rules.effects)) fail(service, '请填写风格名称及配色、造型、材质规则');
-  const frozen = JSON.stringify(p), current = await candidate(service, id, input, service.styleAdapter ?? createSkillAdapter());
+  const frozen = JSON.stringify(p), current = await candidate(service, id, input, service.styleAdapter ?? createSkillAdapter({runtime:service.workflowRuntime}));
   if (service.current(id) !== p || JSON.stringify(p) !== frozen) fail(service, '核对期间工程已变化，请重新查看定稿状态');
   if (current.pageDigest !== input.pageDigest) fail(service, '当前画布已变化，请重新查看并确认');
   if (current.status !== 'ready') fail(service, current.issues.map(i => i.message).join('；'));

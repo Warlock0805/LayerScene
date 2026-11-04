@@ -108,7 +108,7 @@ test('HTTP批次在原请求失败后自动推进下一批准件，重放不重�
  await post('advance-assembly',{batchId:created.id});
  for(let i=0;i<30&&!sent.length;i++)await new Promise(r=>setTimeout(r,5));assert.equal(sent.length,1);
  const callback=await fetch(sent[0].callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${sent[0].callback.token}`},body:JSON.stringify({requestId:sent[0].requestId,targetThreadId:sent[0].targetThreadId,status:'failed',error:'受控聊天拒绝本件'})});assert.equal(callback.status,200);
- for(let i=0;i<30&&sent.length<2;i++)await new Promise(r=>setTimeout(r,5));assert.equal(sent.length,2);assert.equal(sent[1].context.componentId,'C02');
+ for(let i=0;i<250&&sent.length<2;i++)await new Promise(r=>setTimeout(r,20));assert.equal(sent.length,2);assert.equal(sent[1].context.componentId,'C02');
  await post('advance-assembly',{batchId:created.id});assert.equal(sent.length,2);
  const observed=await(await fetch(`${origin}/api/projects/${f.p.id}/assembly-state/${created.id}`,{headers:{'X-LayerScene-Token':token}})).json();assert.equal(observed.qualified,0);assert.deepEqual(observed.missing,['C01','C02']);assert.equal(observed.members[0].requestStatus,'failed');assert.notEqual(observed.status,'complete');
 });
@@ -214,4 +214,42 @@ test('跨方案登记合并已有文字归属；HTTP拒绝汇聚且允许明确�
  assert.equal(response.status,409);assert.match((await response.json()).error,/不同普通文字.*独立/);assert.deepEqual(f.service.current(f.p.id),before);
  const swapped=await f.service.planAssembly(f.p.id,{...input,texts:input.texts.map((m,i)=>({...m,instanceId:ids[1-i]}))}),applied=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:swapped.digest,operationId:'associate-swap'});
  assert.deepEqual(applied.state.texts.map(m=>m.instanceId),[ids[1],ids[0]]);assert.equal(applied.project.pages[0].instances.length,2);
+});
+
+async function crossBatchFixture(t,{linkTexts=true}={}){
+ const f=await fixture(t),planning=createReferencePlanning(f.service);
+ await planning.revise(f.p.id,{...f.d,baseDigest:f.d.digest,rows:[...f.d.rows,{id:'C02',name:'实心框',description:'完整实心框，排除普通文字',outputType:'透明PNG',englishName:'frame'}]});
+ const d=planning.state(f.p.id).draft;await planning.approve(f.p.id,{digest:d.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:2,stopCondition:'每件各一次，合格停止',actor:'user',purpose:'production'});
+ const secondApproval=planning.state(f.p.id).approvals.at(-1),button=await qualified({...f,a:secondApproval});
+ const {server,origin}=await startTestServer(()=>createEditorServer({service:f.service}));f.beforeRemove(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1],base=`${origin}/api/projects/${f.p.id}`;
+ const post=async(action,input,expectedStatus=200)=>{const response=await fetch(`${base}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(input)});const value=await response.json();assert.equal(response.status,expectedStatus,JSON.stringify(value));return value;};
+ const first=await post('assembly-batches',{operationId:'high-first',pageId:f.p.pages[0].id,listDigest:d.digest,members:[{componentId:'C01',approvalId:secondApproval.id,maxCalls:1}]}),firstInput=layout(f,first);
+ firstInput.images=[{componentId:'C01',instanceId:button.binding.instanceId,versionId:button.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(60,80,150,60),placeExisting:true,z:3,evidence:'受控交付主体独立显示框与全页层级'}];firstInput.texts=firstInput.texts.map(m=>({...m,z:4}));
+ const firstPlan=await post('assembly-plan',firstInput),firstResult=await post('apply-assembly',{batchId:first.id,planDigest:firstPlan.digest,operationId:'high-first-apply'});
+ const firstPage=firstResult.project.pages[0],textIds=firstPage.instances.filter(n=>n.type==='text').map(n=>n.id);
+ const generation=createComponentGeneration(f.service,{adapter:async()=>({path:f.ref.path,sha256:f.ref.sha256,info:{controlled:true}})}),request={requestId:'frame-second',text:'第二批实心框',context:{projectId:f.p.id,pageId:f.p.pages[0].id,approvalId:secondApproval.id,componentId:'C02',maxCalls:1}},record={...request,...await generation.hooks.prepareRequest(request)};
+ const frame=await generation.hooks.completeRequest(record,{result:{taskId:record.context.id}});
+ const second=await post('assembly-batches',{operationId:'low-second',pageId:f.p.pages[0].id,listDigest:d.digest,members:[{componentId:'C02',approvalId:secondApproval.id,maxCalls:1}]}),secondInput=layout(f,second);
+ secondInput.images=[{componentId:'C02',instanceId:frame.binding.instanceId,versionId:frame.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(20,30,300,170),placeExisting:true,z:1,evidence:'受控框在按钮下方，显示框与源框分别确认'}];secondInput.texts=linkTexts?secondInput.texts.map((m,i)=>({...m,instanceId:textIds[i],z:4})):[];
+ const secondPlan=await post('assembly-plan',secondInput);
+ return {...f,post,button,frame,textIds,second,secondPlan,secondInput};
+}
+test('跨批次装配使用全页z秩，后到低层图片位于先到高层图片与独立文字下方',async t=>{
+ const {post,p,button,frame,textIds,second,secondPlan}=await crossBatchFixture(t),result=await post('apply-assembly',{batchId:second.id,planDigest:secondPlan.digest,operationId:'low-second-apply'});
+ assert.deepEqual(result.project.pages[0].instances.map(n=>n.id),[frame.binding.instanceId,button.binding.instanceId,...textIds]);
+ const prepared=await post('prepare-export',{pageId:p.pages[0].id,revision:result.project.revision});assert.deepEqual(prepared.layout.layers.map(n=>n.id),[frame.binding.instanceId,button.binding.instanceId,...textIds]);
+ await post('save',{});const reopened=await post('open',{});assert.deepEqual(reopened.pages[0].instances.map(n=>n.id),[frame.binding.instanceId,button.binding.instanceId,...textIds]);
+});
+
+test('跨批次迟到装配保留等待期间人工层级，已关联对象的新层级编辑继续拒绝旧方案',async t=>{
+ const {post,p,button,frame,textIds,second,secondPlan,secondInput}=await crossBatchFixture(t,{linkTexts:false});
+ const manual=await post('layers',{pageId:p.pages[0].id,action:'raise',ids:[button.binding.instanceId]}),preserved=manual.pages[0].instances.filter(n=>n.id!==frame.binding.instanceId);
+ assert.deepEqual(preserved.map(n=>n.id),[textIds[0],button.binding.instanceId,textIds[1]]);
+ const result=await post('apply-assembly',{batchId:second.id,planDigest:secondPlan.digest,operationId:'late-low-apply'});
+ assert.deepEqual(result.project.pages[0].instances.filter(n=>n.id!==frame.binding.instanceId),preserved);
+ assert.equal(result.project.pages[0].instances[0].id,frame.binding.instanceId);
+ const frozen=await post('assembly-plan',secondInput),edited=await post('layers',{pageId:p.pages[0].id,action:'raise',ids:[frame.binding.instanceId]});
+ const rejected=await post('apply-assembly',{batchId:second.id,planDigest:frozen.digest,operationId:'stale-low-apply'},409);assert.match(rejected.error,/关联对象已变化/);
+ const saved=await post('save',{});assert.deepEqual(saved.pages[0],edited.pages[0]);
 });

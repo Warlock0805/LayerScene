@@ -66,7 +66,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     let structure = null;
     if (input.mode !== undefined && !['new-page','restyle'].includes(input.mode)) fail('创建模式无效');
     if (input.mode === 'restyle') {
-      const ref = planning.state(id).references.find(r => r.id === input.structureReferenceId);
+      const ref = planning.state(id).references.find(r => r.id === input.structureReferenceId && !r.deletedAt);
       if (!ref) fail('上传转换须明确真实结构参考');
       await planning.image(id, ref.id); structure = { ...copy(ref), role: 'structure' };
     } else if (input.structureReferenceId !== undefined) fail('结构参考须明确使用上传转换范围');

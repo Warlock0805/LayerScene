@@ -286,7 +286,13 @@ export class ProjectService {
   async undo(id) { return this.restoreEdit(id,'undo'); }
   async redo(id) { return this.restoreEdit(id,'redo'); }
   restoreEdit(id,direction) {
-    const before=this.current(id),p=this.history.restore(before,direction,ProjectError);
+    const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
+    if(next){
+      const pending=[...(before.resourceBatchOperations??[]).filter(r=>r.state==='removing').flatMap(r=>r.input.resourceIds.map(resourceId=>({kind:r.input.kind,resourceId}))),...(before.resourcePurges??[]).filter(r=>r.state==='removing')];
+      const state=(snapshot,{kind,resourceId})=>kind==='page'?{page:snapshot.pages.find(p=>p.id===resourceId),deleted:snapshot.deletedPages?.find(r=>r.page.id===resourceId)}:kind==='version'?{version:snapshot.versions.find(v=>v.id===resourceId),deleted:!!snapshot.libraryTrash?.includes(resourceId),instances:[...snapshot.pages,...(snapshot.deletedPages??[]).map(r=>r.page)].flatMap(page=>page.instances.filter(i=>i.versionId===resourceId).map(instance=>({pageId:page.id,instance})))}:null;
+      if(pending.some(resource=>!isDeepStrictEqual(state(before,resource),state(next,resource))))throw new ProjectError('资源清理尚未完成，请先按原范围继续清理，再撤销或恢复相关编辑',409);
+    }
+    const p=this.history.restore(before,direction,ProjectError);
     // 候选与生成协调独立于编辑历史，保留运行记录以接收在途回执。
     if(before.sceneAssembly)p.sceneAssembly=before.sceneAssembly;
     if(before.pageOperations)p.pageOperations=before.pageOperations;

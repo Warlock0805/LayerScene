@@ -119,8 +119,8 @@ test('参考用途保存受阻保留原记录与当前草稿，恢复目录后�
 test('返回画布取消当前参考删除核对，重新进入素材管理保持原材料',async t=>{
  const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
  await page.click('#assets-button');await upload(page,bytes);const ref=service.current(project.id).referencePlanning.references[0];
- await page.click('#delete-reference-'+ref.id);assert.equal($('#assets-reference-confirm').hidden,false);
- await page.click('#assets-back');await page.click('#assets-button');assert.equal($('#assets-reference-confirm').hidden,true);
+ await page.click('#delete-reference-'+ref.id);assert.equal($('#batch-delete-dialog').hidden,false);
+ await page.click('#batch-delete-cancel');await page.click('#assets-back');await page.click('#assets-button');assert.equal($('#batch-delete-dialog').hidden,true);
  assert.equal(service.current(project.id).referencePlanning.references[0].deletedAt,undefined);assert.equal(f.sent.length,0);
 });
 

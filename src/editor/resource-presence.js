@@ -66,6 +66,7 @@ export async function changeProjectPresence(s,id,input,deleted){
 }
 export async function changeReferencePresence(s,id,input){
  const p=s.current(id),records=p.referenceOperations??[],kind=input.deleted?'delete':'restore';
+ if(p.resourceBatchOperations?.some(r=>r.state==='removing'&&r.input.kind==='reference'&&r.input.resourceIds.includes(input.referenceId)))throw s.editError('此参考图有尚未完成的批量清理，请先按原范围重试',409);
  if(operation(s,records,input,kind)){await s.save(id);return structuredClone(p);}
  if(typeof input.deleted!=='boolean')throw s.editError('请选择删除或恢复参考图');
  if(input.revision!==p.revision)throw s.editError('工程已更新，请重新核对参考图后操作',409);

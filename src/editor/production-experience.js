@@ -62,7 +62,13 @@ function candidate(source,{problem=null,improvement,boundary,scope='style'},feed
 }
 export function productionExperienceState(service,id){
  const p=service.current(id),state=copy(library(p));
- return {...state,preparations:state.preparations??[],targets:p.pages.flatMap(page=>{const d=pageDraft(p,page.id);return (d?.rows??[]).map(row=>({pageId:page.id,pageName:page.name,listDigest:d.digest,componentId:row.id,name:row.name}));}),tasks:(p.componentGeneration?.tasks??[]).flatMap(task=>{try{return [sourceFor(p,task.id)];}catch{return [];}})};
+ return {...state,preparations:state.preparations??[],targets:p.pages.flatMap(page=>{
+  const d=pageDraft(p,page.id),source=p.referencePlanning?.references?.find(r=>r.id===d?.basis?.visualBasis?.referenceId);
+  return (d?.rows??[]).map(row=>{
+   const snapshot=source?freezeProductionExperience(p,{pageId:page.id,interfaceVersionId:basisVersionId(p,d.basis),listDigest:d.digest,row,source,route:'transparent-first-v3'}):null;
+   return {pageId:page.id,pageName:page.name,listDigest:d.digest,componentId:row.id,name:row.name,matching:{state:snapshot?.state??'unavailable',candidates:(snapshot?.candidates??[]).map(({experienceId,version,reason})=>({experienceId,version,reason}))}};
+  });
+ }),tasks:(p.componentGeneration?.tasks??[]).flatMap(task=>{try{return [sourceFor(p,task.id)];}catch{return [];}})};
 }
 
 const activeVersion=experience=>experience.versions.find(v=>v.number===(experience.activeVersion??experience.versions.at(-1)?.number));

@@ -81,6 +81,34 @@ test('批次打开及共享与单图设置应用或取消返回后聚焦可见�
  assert.equal(f.envelopes.length,0);
 });
 
+test('生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');
+ const focusTitle=id=>{assert.equal(page.document.activeElement.id,id);assert.equal(page.document.activeElement.tabIndex,-1);for(let node=page.document.activeElement;node;node=node.parentElement)assert.equal(node.hidden,false);};
+ await page.click('#batch-visual-edit-b');await page.click('#visual-settings-apply');await page.click('#batch-visual-reset-b');focusTitle('batch-visual-settings-title');
+ $('#batch-visual-item-b').checked=false;await page.click('#batch-visual-review');
+ focusTitle('batch-visual-stage-title');assert.match($('#batch-visual-stage-title').textContent,/总览确认/);
+ const frozen=(await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1);assert.deepEqual(frozen.members.map(m=>m.itemId),['a']);assert.equal(frozen.confirmedAt,undefined);assert.equal(frozen.totalMaxCalls,1);
+ assert.equal((await f.call(f.base)).visualDrafts.approvals.length,0);assert.equal(f.envelopes.length,0);
+ await page.click('#batch-visual-step-settings');focusTitle('batch-visual-settings-title');assert.equal($('#batch-visual-item-b').checked,false);
+ await page.click('#batch-visual-step-approval');focusTitle('batch-visual-stage-title');assert.equal((await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1).digest,frozen.digest);
+ await page.click('#batch-visual-approve');focusTitle('batch-visual-stage-title');assert.match($('#batch-visual-stage-title').textContent,/制作与结果/);assert.equal(f.envelopes.length,0);
+ await page.click('#batch-visual-step-execution');assert.equal(page.document.activeElement.id,'batch-visual-step-execution');
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');assert.equal(f.envelopes.length,0);
+});
+
+test('未批准且无候选的总览明确说明前置条件，候选查看与单项结果动作均不可执行',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');
+ assert.equal($('#batch-visual-result-a').disabled,true);assert.match($('#batch-visual-candidate-status-a').textContent,/尚未确认.*没有.*候选/);
+ await page.click('#batch-visual-result-a');assert.equal($('#visual-drafts').hidden,true);assert.equal($('#batch-visual-creation').hidden,false);
+ await page.click('#batch-visual-page-a');await page.click('#visual-button');
+ for(const id of ['visual-submit','visual-select','visual-restore-input','visual-revise'])assert.equal($('#'+id).disabled,true,id);
+ assert.match($('#visual-execution-availability').textContent,/确认.*范围.*预算/);assert.match($('#visual-execution-availability').textContent,/没有.*候选/);
+ assert.equal((await f.call(f.base)).visualDrafts.approvals.length,0);assert.equal(f.envelopes.length,0);
+});
+
 test('共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆盖分别生效',async t=>{
  const f=await fixture(t),files=[{id:'panel',name:'面板.png',bytes:f.png},{id:'jpg',name:'小图.jpg',bytes:await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url))},{id:'webp',name:'小图.webp',bytes:await readFile(new URL('../fixtures/import-sample.webp',import.meta.url))}];
  const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'different-sizes',sourceKind:'files',entries:files.map(file=>({id:file.id,name:file.name,relativePath:file.name,size:file.bytes.length}))});
@@ -155,7 +183,7 @@ test('批量完整设置沿同一单项校验拒绝缺少细节目标，保留�
 
 test('批量受控返回保持候选，明确多项选用形成独立分析来源并保留备份与原图',async t=>{
  const f=await fixture(t),{call,base,batchId,settings,png}=f;
- await call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});
+ await call(base+'/batch-visual/settings',{batchId,settings,overrides:{b:{maxCalls:2}}});
  const review=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控外部返回测试，两项各一次'});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));
@@ -171,6 +199,7 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal(members[0].status,'completed');assert.equal(members[0].selection,undefined);assert.equal(members[1].selection,undefined);
  const choices=members.map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id}));
  await assert.rejects(call(base+'/batch-visual/select',{batchId,reviewId:review.id,selections:[{itemId:'a',candidateId:choices[1].candidateId}],confirmed:true,confirmationEvidence:'错误归属'}),{status:409});
+ await call(base+'/approve-visual',{pageId:members[0].source.pageId,inputDigest:members[0].input.digest,scope:'单项另行批准的不同探索范围',maxCalls:3,stopCondition:'单项新范围返回后停止',actor:'user',purpose:'production',authorizationEvidence:'受控测试，另行明确批准单项范围'});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
  const deadline=Date.now()+5000;
  while($('#project-title').textContent!==f.project.name&&Date.now()<deadline)await page.idle();
@@ -179,6 +208,8 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,'','未采用的候选保持暂不选用');
  await page.click('#batch-visual-result-'+choices[0].itemId);assert.equal($('#visual-choice').value,choices[0].candidateId);
  assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].selection,undefined);assert.equal(f.envelopes.length,2);
+ assert.equal($('#visual-restore-input').disabled,false);assert.equal($('#visual-select').disabled,false);$('#visual-revision').value='只加厚按钮边框';await $('#visual-revision').oninput();$('#visual-same-scope').checked=true;await $('#visual-same-scope').onchange();assert.equal($('#visual-revise').disabled,true);assert.match($('#visual-execution-availability').textContent,/预算已用尽/);
+ await page.click('#visual-restore-input');assert.equal($('#visual-budget').value,'1','查看批次候选和恢复均沿原批准，不借另行单项批准');await page.click('#visual-step-execution');
  await page.click('#visual-select');await page.click('#visual-back');assert.equal($('#batch-visual-creation').hidden,false);assert.equal(f.envelopes.length,2);
  const cardStatus=index=>$('#batch-visual-results').children[index].querySelectorAll('p')[0].textContent;
  assert.equal(cardStatus(0),'已采用，可供后续分析');assert.equal(cardStatus(1),'已完成，等待明确选用');
@@ -205,6 +236,8 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const archive=await call(base+'/backup',{}),restored=await call('/api/project-import',{archive}),restoredId=(restored.project??restored).id;
  const copied=await call(`/api/projects/${restoredId}/batch-visual`);assert.deepEqual(copied.batches[0].reviews[0].members.map(m=>m.selection.candidateId),choices.map(c=>c.candidateId));
  assert.equal(copied.batches[0].reviews[0].members[0].callsUsed,1);
+ await page.click('#batch-visual-result-b');assert.equal($('#visual-restore-input').disabled,false);$('#visual-revision').value='仅加厚领取按钮边框';await $('#visual-revision').oninput();$('#visual-same-scope').checked=true;await $('#visual-same-scope').onchange();assert.equal($('#visual-revise').disabled,false);
+ await page.click('#visual-revise');assert.equal(f.envelopes.length,3);const revised=f.envelopes.at(-1);assert.equal(revised.context.approvalId,members[1].approvalId);assert.equal(revised.context.parentCandidateId,choices[1].candidateId);assert.equal(revised.context.approval.maxCalls,2);
 });
 
 test('未知图项冷重开只核对原请求，设置可编辑且新总览等待核对',async t=>{

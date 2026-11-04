@@ -25,12 +25,12 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
   preview.hidden=reviewed;preview.disabled=working||!active.selected.size;apply.hidden=!reviewed;apply.disabled=working||active.blocked;
   sort.value=active.sortMode;sort.disabled=working;
  }
- function close(){if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;if(returnFocus?.isConnected)returnFocus.focus();else document.querySelector(own?.kind==='page'?'#delete-page-button':'#assets-button')?.focus();}
+ function close(){if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;if(returnFocus?.isConnected)returnFocus.focus();else document.querySelector(own?.kind==='page'?'#batch-delete-pages':'#assets-button')?.focus();}
  cancel.onclick=close;
  overlay.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}else if(event.key==='Tab'){const enabled=controls().filter(n=>!n.hidden&&!n.disabled),first=enabled[0],last=enabled.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}};
  all.onclick=()=>{if(working||active?.input||active?.retry)return;active.selected=new Set(active.items.map(item=>item.id));update();};
  clear.onclick=()=>{if(working||active?.input||active?.retry)return;active.selected.clear();update();};
- back.onclick=()=>{if(working||!active||active.retry)return;active.input=null;active.blocked=false;impact.replaceChildren();error.textContent='';update();};
+ back.onclick=()=>{if(working||!active||active.retry)return;active.input=null;active.blocked=false;impact.replaceChildren();error.textContent='';update();cancel.focus();};
  async function review(){
   if(working||!active||!active.selected.size)return;const own=active;working=true;error.textContent='正在核对所选条目…';update();
   try{
@@ -45,7 +45,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
    for(const message of [...result.blockers,...result.warnings])impact.append(el('p',message));
    error.textContent=own.blocked?'请先处理以上原因，整批尚未执行。':own.retry?'将继续同一原范围的清理，不会追加条目。':'请确认以上操作范围。';
   }catch(e){error.textContent=e.message;}
-  finally{working=false;update();}
+  finally{working=false;update();if(active===own)cancel.focus();}
  }
  preview.onclick=review;
  apply.onclick=async()=>{
@@ -56,7 +56,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
    if(getProject()?.id!==own.projectId)throw new Error('原工程处理已返回，请返回原工程核对结果');
    onSaved(result,own);working=false;close();await own.refresh?.(result);
   }catch(e){own.retry=true;error.textContent=e.message+' 请先核对原范围；可用同一确认重试，不会追加条目。';apply.textContent='按原范围重试';}
-  finally{working=false;update();}
+  finally{working=false;update();if(active===own)cancel.focus();}
  };
  return {async open(kind,mode,resourceIds,refresh){
   if(working)return;const p=getProject();if(!p)return;

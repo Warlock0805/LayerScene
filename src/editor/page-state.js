@@ -22,7 +22,7 @@ export function pageSourceImage(project,pageId) {
  const analysis=(project.continuousCreation?.analyses??[]).find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
  const draft=[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId);
  const imported=(project.imageImport?.batches??[]).flatMap(b=>b.items).find(i=>i.status==='imported'&&i.pageId===pageId);
- const creation=project.stylePages?.creations.find(c=>c.pageId===pageId);
+ const creation=(project.stylePages?.creations??[]).find(c=>c.pageId===pageId);
  const ids=[recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,creation?.structure?.id,imported?.referenceId,uploaded?.id];
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};

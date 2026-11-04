@@ -54,6 +54,7 @@ test('候选采用保存失败后保持同一候选可重试保存，刷新状�
  await page.poll();assert.equal($(`#adopt-${f.candidate.id}`).disabled,false);assert.equal(page.document.activeElement.isConnected,true);assert.equal(page.document.activeElement.id,`adopt-${f.candidate.id}`);
  await page.click(`#adopt-${f.candidate.id}`);
  assert.match($('#codex-status').textContent,/已采用并保存/);
+ await page.click('#codex-instruction');await page.poll();assert.equal(page.document.activeElement.id,'codex-instruction');assert.equal(page.document.activeElement.isConnected,true);
  const reopened=await new ProjectService(f.root).open(f.project.id);assert.equal(reopened.pages[0].instances[0].versionId,f.versionId);
  assert.equal(reopened.instanceEditing.candidates.length,1);assert.equal(f.envelopes.length,0);
 });
@@ -105,4 +106,12 @@ test('普通文字修改沿原聊天认证形成独立候选，在同一对象�
  await page.click(`#adopt-${result.application.candidateId}`);assert.equal(f.service.current(f.project.id).pages[0].instances[2].content,'领取 200');
  assert.deepEqual(f.service.current(f.project.id).pages[0].instances.slice(0,2),f.project.pages[0].instances.slice(0,2));
  assert.equal(f.service.current(f.project.id).componentGeneration?.revisionApprovals?.length??0,0);
+});
+
+test('恢复目标冲突后重新比较当前版本可明确恢复，原冲突不形成恢复记录',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ const stale=$(`#version-restore-${f.versionId}`),form=$('#properties-form');form.elements.x.value='64';form.onsubmit({target:form,preventDefault(){}});await page.idle();
+ await stale.onclick();await page.idle();assert.match($('#codex-status').textContent,/恢复失败.*目标已变化/);assert.equal(f.service.current(f.project.id).instanceEditing.operations.length,0);
+ await page.poll();await page.click(`#version-preview-${f.versionId}`);await page.click(`#version-restore-${f.versionId}`);
+ assert.match($('#codex-status').textContent,/已恢复并保存/);assert.equal(f.service.current(f.project.id).pages[0].instances[0].x,64);assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.versionId);assert.equal(f.envelopes.length,0);
 });

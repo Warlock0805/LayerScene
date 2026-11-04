@@ -1,0 +1,32 @@
+[test-server] 已关闭 Fetch 禁用临时地址 http://127.0.0.1:6669（1/8）
+✖ 恢复版本禁用触发按钮失焦后聚焦同版本比较，布局和普通文字保持 (899.4751ms)
+✔ 恢复版本等待期间用户移到修订输入，迟到返回保持用户焦点 (1370.4656ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2536.5203
+
+✖ failing tests:
+
+test at test\editor\component-revision-workspace.test.js:32:1
+✖ 恢复版本禁用触发按钮失焦后聚焦同版本比较，布局和普通文字保持 (899.4751ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'version-preview-f554914d-9ee6-412b-afa9-d76122e84435'
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-07/test/editor/component-revision-workspace.test.js:35:63)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'version-preview-f554914d-9ee6-412b-afa9-d76122e84435',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

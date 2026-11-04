@@ -26,6 +26,38 @@ async function fixture(t){
 }
 async function select(f,id=f.instance.id){await f.page.click('.instance[data-id="'+id+'"]');}
 async function submit(page){await page.$('#codex-instruction').parentElement.parentElement.onsubmit({preventDefault(){}});await page.idle();}
+// 浏览器在禁用已聚焦按钮时会移开焦点；轻量 DOM 在本场景补齐该浏览器边界。
+function blurOnDisable(page,button){let disabled=button.disabled;Object.defineProperty(button,'disabled',{get:()=>disabled,set:value=>{disabled=value;if(value&&page.document.activeElement===button)page.document.activeElement=page.document.body;}});}
+
+test('恢复版本禁用触发按钮失焦后聚焦同版本比较，布局和普通文字保持',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');await page.click(`#adopt-${f.candidate.id}`);
+ blurOnDisable(page,$(`#version-restore-${f.instance.versionId}`));await page.click(`#version-restore-${f.instance.versionId}`);
+ assert.match($('#codex-status').textContent,/已恢复并保存/);assert.equal(page.document.activeElement.id,`version-preview-${f.instance.versionId}`);assert.equal(page.document.activeElement.isConnected,true);
+ assert.deepEqual(f.service.current(f.project.id).pages[0].instances[0],f.instance);assert.equal(f.service.current(f.project.id).pages[0].instances[2].content,'领取 100');assert.equal(f.envelopes.length,0);
+});
+
+test('恢复版本等待期间用户移到修订输入，迟到返回保持用户焦点',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');await page.click(`#adopt-${f.candidate.id}`);
+ blurOnDisable(page,$(`#version-restore-${f.instance.versionId}`));const gate=page.delayNextResponse({path:`/api/projects/${f.project.id}/restore-version`}),restoring=page.click(`#version-restore-${f.instance.versionId}`);await gate.arrived;
+ await page.click('#codex-instruction');gate.release();await restoring;
+ assert.match($('#codex-status').textContent,/已恢复并保存/);assert.equal(page.document.activeElement.id,'codex-instruction');assert.equal(page.document.activeElement.isConnected,true);
+});
+
+test('恢复保存失败与同一操作重试均保留可用比较焦点',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');await page.click(`#adopt-${f.candidate.id}`);
+ blurOnDisable(page,$(`#version-restore-${f.instance.versionId}`));const save=f.service.save;f.service.save=async()=>{throw new Error('受控恢复保存失败');};
+ try{await page.click(`#version-restore-${f.instance.versionId}`);}finally{f.service.save=save;}
+ assert.match($('#codex-status').textContent,/恢复失败/);assert.equal(page.document.activeElement.id,`version-preview-${f.instance.versionId}`);
+ await page.poll();blurOnDisable(page,$(`#version-restore-${f.instance.versionId}`));await page.click(`#version-restore-${f.instance.versionId}`);
+ assert.match($('#codex-status').textContent,/已恢复并保存/);assert.equal(page.document.activeElement.id,`version-preview-${f.instance.versionId}`);assert.equal(f.service.current(f.project.id).instanceEditing.operations.length,1);
+});
+
+test('恢复等待期间返回画布再重开制作，原会话返回不抢新会话焦点',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');await page.click(`#adopt-${f.candidate.id}`);
+ blurOnDisable(page,$(`#version-restore-${f.instance.versionId}`));const gate=page.delayNextResponse({path:`/api/projects/${f.project.id}/restore-version`}),restoring=page.click(`#version-restore-${f.instance.versionId}`);await gate.arrived;
+ await page.key('Escape');await page.click('#generation-button');const newFocus=page.document.activeElement.id;assert.ok(newFocus);assert.equal(page.document.activeElement.isConnected,true);gate.release();await restoring;
+ assert.equal(page.document.activeElement.id,newFocus);assert.equal(page.document.activeElement.isConnected,true);assert.equal(f.envelopes.length,0);
+});
 
 test('组件候选在唯一制作位置比较采用及恢复，保护布局、文字、其他实例并保存重开',async t=>{
  const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');

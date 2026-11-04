@@ -28,6 +28,18 @@ async function fixture(t,{timeoutMs=120000}={}) {
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart};
 }
 
+async function completeBatch(f){
+ const {call,png}=f;
+ const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
+ for(const [i,e]of f.envelopes.entries()){
+  for(const operation of ['execution-claim','execution-start'])await callback(e,'running',{operation,executorId:'batch-worker-'+i,capacity:2,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行，不调用真实图片'});
+  const c=e.context;
+  await callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+  const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
+  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
+ }
+}
+
 test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;
  await call(base+'/batch-visual/settings',{batchId,settings,overrides:{b:{visualRequirements:'石雕冷色',creationControls:{layout:'change',layoutRequirements:'将主按钮移到下方'}}}});
@@ -187,20 +199,13 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const review=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控外部返回测试，两项各一次'});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));
- const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
- for(const [i,e]of f.envelopes.entries()){
-  for(const operation of ['execution-claim','execution-start'])await callback(e,'running',{operation,executorId:'batch-worker-'+i,capacity:2,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行，不调用真实图片'});
-  const c=e.context;
-  await callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
-  const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
-  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
- }
+ await completeBatch(f);
  let state=await call(base+'/batch-visual'),members=state.batches[0].reviews[0].members;
  assert.equal(members[0].status,'completed');assert.equal(members[0].selection,undefined);assert.equal(members[1].selection,undefined);
  const choices=members.map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id}));
  await assert.rejects(call(base+'/batch-visual/select',{batchId,reviewId:review.id,selections:[{itemId:'a',candidateId:choices[1].candidateId}],confirmed:true,confirmationEvidence:'错误归属'}),{status:409});
  await call(base+'/approve-visual',{pageId:members[0].source.pageId,inputDigest:members[0].input.digest,scope:'单项另行批准的不同探索范围',maxCalls:3,stopCondition:'单项新范围返回后停止',actor:'user',purpose:'production',authorizationEvidence:'受控测试，另行明确批准单项范围'});
- const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());const {$}=page;
  const deadline=Date.now()+5000;
  while($('#project-title').textContent!==f.project.name&&Date.now()<deadline)await page.idle();
  assert.equal($('#project-title').textContent,f.project.name,'工程实际打开后再进入批次');
@@ -210,11 +215,25 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].selection,undefined);assert.equal(f.envelopes.length,2);
  assert.equal($('#visual-restore-input').disabled,false);assert.equal($('#visual-select').disabled,false);$('#visual-revision').value='只加厚按钮边框';await $('#visual-revision').oninput();$('#visual-same-scope').checked=true;await $('#visual-same-scope').onchange();assert.equal($('#visual-revise').disabled,true);assert.match($('#visual-execution-availability').textContent,/预算已用尽/);
  await page.click('#visual-restore-input');assert.equal($('#visual-budget').value,'1','查看批次候选和恢复均沿原批准，不借另行单项批准');await page.click('#visual-step-execution');
- await page.click('#visual-select');await page.click('#visual-back');assert.equal($('#batch-visual-creation').hidden,false);assert.equal(f.envelopes.length,2);
+ await page.click('#visual-select');assert.equal($('#batch-visual-creation').hidden,false,'批量范围只设置待选并返回原总览');assert.equal(page.document.activeElement.id,'batch-visual-back','待选返回聚焦可见批次返回动作');assert.equal(f.envelopes.length,2);
+ const staged=await call(base+'/batch-visual');assert.equal(staged.batches[0].reviews[0].members[0].selection,undefined,'本图选择仅为待选草稿，不实际采用');assert.equal(staged.batches[0].reviews[0].members[1].selection,undefined);
+ assert.equal($('#batch-visual-candidate-a').value,choices[0].candidateId,'总览恢复本图待选候选');
+ assert.equal((await call(base)).visualDrafts.approvals.length,3,'查看及待选不增加批准');
+ assert.equal((await call(base)).referencePlanning.requests.length,0,'查看及待选不启动分析');
  const cardStatus=index=>$('#batch-visual-results').children[index].querySelectorAll('p')[0].textContent;
- assert.equal(cardStatus(0),'已采用，可供后续分析');assert.equal(cardStatus(1),'已完成，等待明确选用');
- assert.equal($('#batch-visual-next-step').textContent,'下一步：预览其余图项候选，选择后一次明确选用。');
- for(const c of choices)$('#batch-visual-candidate-'+c.itemId).value=c.candidateId;
+ assert.equal(cardStatus(0),'已完成，等待明确选用');assert.equal(cardStatus(1),'已完成，等待明确选用');
+ assert.equal($('#batch-visual-next-step').textContent,'下一步：预览各图候选，选择后一次明确选用。');
+ if(process.env.LAYERSCENE_BATCH_CANDIDATES_BACKUP)await writeFile(process.env.LAYERSCENE_BATCH_CANDIDATES_BACKUP,JSON.stringify(await call(base+'/backup',{}),null,2));
+ for(const c of choices){$('#batch-visual-candidate-'+c.itemId).value=c.candidateId;await $('#batch-visual-candidate-'+c.itemId).onchange();}
+ const projectFile=join(f.root,f.project.id,'project.json'),savedFile=projectFile+'.candidate-adoption-saved';
+ await rename(projectFile,savedFile);await mkdir(projectFile);
+ try{await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/设置与已有结果保留/);assert.doesNotMatch($('#batch-visual-status').textContent,/所选视觉稿已采用并保存/);}
+ finally{await rm(projectFile,{recursive:true});await rename(savedFile,projectFile);}
+ for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'采用保存受阻仍保留待选草稿');
+ assert.ok((await call(base+'/batch-visual')).batches[0].reviews[0].members.every(m=>!m.selection),'采用保存失败没有发布已选状态');
+ await page.click('#batch-visual-back');await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
+ for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'返回批次恢复同一冻结总览的待选草稿');
+ assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].id,review.id);assert.equal(f.envelopes.length,2);
  await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/已采用/);
  for(const i of [0,1])assert.equal(cardStatus(i),'已采用，可供后续分析');
  assert.equal($('#batch-visual-next-step').textContent,'所选各图的采用结果已保存，可继续批量分析。');
@@ -224,7 +243,7 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const cold=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>cold.dispose());
  await cold.click('#batch-import-button');await cold.click('#visual-button');cold.$('#visual-range').value='batch';await cold.$('#visual-range').onchange();cold.$('#visual-import-batch').value=batchId;await cold.click('#visual-open-batch');
  for(const c of choices)assert.equal(cold.$('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'冷重开下拉框显示实际已采用候选');
- cold.$('#batch-visual-candidate-'+choices[0].itemId).value='';
+ cold.$('#batch-visual-candidate-'+choices[0].itemId).value='';await cold.$('#batch-visual-candidate-'+choices[0].itemId).onchange();
  await cold.advanceTimers(1500);
  assert.equal(cold.$('#batch-visual-candidate-'+choices[0].itemId).value,'','刷新保留本次主动清空的待选值');
  assert.equal(cold.$('#batch-visual-candidate-'+choices[1].itemId).value,choices[1].candidateId);
@@ -317,4 +336,39 @@ test('派发前保存失败的图项保留失败提示且不领取图片调用',
  const member=(await call(base+'/batch-visual')).batches[0].reviews[0].members[0];
  assert.equal(member.status,'failed');assert.equal(member.error,'派发前保存失败，未领取生图执行权');assert.equal(member.callsUsed,0);assert.equal(f.envelopes.length,0);
  assert.equal((await call(base)).visualDrafts.requests.length,0);
+});
+
+
+test('批次候选待选迟到返回不覆盖其他批次，总览草稿按冻结范围隔离并可冷重开',async t=>{
+ const f=await fixture(t),{call,base,batchId,settings,png}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});
+ const review=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
+ await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控批次隔离验证，两图各一次'});
+ await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));await completeBatch(f);
+ const members=(await call(base+'/batch-visual')).batches[0].reviews[0].members,originalIds=members.map(m=>m.approvalId);
+ const other=(await call(base+'/image-import-batches',{operationId:'other',sourceKind:'files',entries:[{id:'a',name:'另一批a.png',relativePath:'另一批a.png',size:png.length}]})).batch;
+ await call(base+'/image-import-items',{batchId:other.id,itemId:'a',base64:png.toString('base64')});
+ await call(base+'/batch-visual/settings',{batchId:other.id,settings,overrides:{}});const otherReview=(await call(base+'/batch-visual/review',{batchId:other.id,itemIds:['a']})).review;
+ const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:f.project.id,storage,nativeFocus:true});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
+ await page.click('#batch-visual-result-b');
+ const setStorage=storage.set;storage.set=function(k,v){if(k.startsWith('layerscene-batch-visual-candidates-'))throw new Error('受控待选草稿保存失败');return setStorage.call(this,k,v);};
+ try{await page.click('#visual-select');assert.match($('#visual-status').textContent,/受控待选草稿保存失败/);assert.equal(page.document.activeElement.id,'visual-select','待选保存失败后恢复可见重试动作焦点');assert.equal($('#visual-drafts').hidden,false);}
+ finally{storage.set=setStorage;}
+ await page.click('#visual-select');assert.equal($('#batch-visual-candidate-b').value,members[1].candidates[0].id);
+ await page.click('#batch-visual-result-a');
+ assert.equal($('#visual-range').value,'batch','候选界面显示原批次数量范围');assert.equal($('#visual-import-batch').value,batchId);assert.match($('#visual-select').textContent,/待选.*返回总览/);assert.match($('#visual-selection').textContent,/批量总览.*待选草稿/);assert.equal($('#visual-save-input').disabled,true);assert.equal($('#visual-approve').disabled,true);
+ const delayed=page.delayNextResponse({path:base+'/batch-visual',method:'GET'}),selecting=page.click('#visual-select');await delayed.arrived;
+ await $('#visual-button').onclick();$('#visual-range').value='batch';$('#visual-range').onchange();$('#visual-import-batch').value=other.id;await $('#visual-open-batch').onclick();
+ assert.equal($('#batch-visual-creation').hidden,false);assert.equal($('#batch-visual-candidate-a').value,'');
+ const otherSummary=$('#batch-visual-review-summary').textContent;
+ delayed.release();await selecting;
+ assert.equal($('#batch-visual-creation').hidden,false,'迟到待选不会抢回原批次候选界面');assert.equal($('#batch-visual-review-summary').textContent,otherSummary);assert.equal($('#batch-visual-candidate-a').value,'','同名成员不接收另一批候选');
+ await page.click('#batch-visual-back');await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
+ assert.equal($('#batch-visual-candidate-a').value,'','已离开的候选待选未写入原草稿');assert.equal($('#batch-visual-candidate-b').value,members[1].candidates[0].id,'其他本批待选草稿保留');
+ const cold=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>cold.dispose());await cold.click('#visual-button');cold.$('#visual-range').value='batch';await cold.$('#visual-range').onchange();cold.$('#visual-import-batch').value=batchId;await cold.click('#visual-open-batch');
+ assert.equal(cold.$('#batch-visual-candidate-a').value,'');assert.equal(cold.$('#batch-visual-candidate-b').value,members[1].candidates[0].id);
+ const state=await call(base+'/batch-visual'),original=state.batches.find(b=>b.batchId===batchId).reviews[0],newBatch=state.batches.find(b=>b.batchId===other.id).reviews[0];
+ assert.equal(original.id,review.id);assert.deepEqual(original.members.map(m=>m.approvalId),originalIds);assert.ok(original.members.every(m=>!m.selection));assert.equal(newBatch.id,otherReview.id);assert.ok(newBatch.members.every(m=>!m.selection));
+ const project=await call(base);assert.equal(project.visualDrafts.approvals.length,2);assert.equal(project.visualDrafts.requests.length,2);assert.equal(project.referencePlanning.requests.length,0);assert.equal(f.envelopes.length,2);
 });

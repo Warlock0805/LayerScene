@@ -13,10 +13,12 @@ export function initVersionSync({root,getProject,getPage,getSelection,api,accept
  const own=key=>key===session&&getProject()?.id===projectId&&!root.hidden;
  const base=()=>`/api/projects/${projectId}`;
  function updateDisabled(){const working=busy===session;for(const n of [component,source,target,previewButton])n.disabled=working;applyButton.disabled=working||!preview||!selection.size;for(const n of targets.querySelectorAll('input'))n.disabled=working;}
+ function within(node){for(let n=node;n;n=n.parentElement)if(n===root)return true;return false;}
+ function focusable(node){if(!node?.isConnected||node.disabled)return false;for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;}
  async function guard(action){
-  if(busy===session)return;const key=session;busy=key;updateDisabled();
+  if(busy===session)return;const key=session,focused=document.activeElement,restoreFocus=within(focused);busy=key;updateDisabled();
   try{await action(key);}catch(error){if(own(key))notice.textContent=`${humanMessage(error.message)}。可重试本次操作，或重新预览范围。`;}
-  finally{if(busy===key)busy=null;if(own(key)){updateDisabled();focusAfter?.focus();focusAfter=null;}}
+  finally{if(busy===key)busy=null;if(own(key)){updateDisabled();const current=document.activeElement;if(restoreFocus&&(!current||current===document.body||current===focused||!current.isConnected)){const preferred=focusAfter??(focused.id?root.querySelector('#'+focused.id):focused);(focusable(preferred)?preferred:focusable(previewButton)?previewButton:null)?.focus();}focusAfter=null;}}
  }
  function humanMessage(message){let text=message;for(const v of getProject().versions){const number=getProject().versions.filter(n=>n.componentId===v.componentId).findIndex(n=>n.id===v.id)+1;text=text.replaceAll(v.id,`版本 ${number}`);}return text;}
  function invalidate(){preview=null;operation=null;selection.clear();targets.replaceChildren();summary.textContent='请预览并勾选本次需要同步的实例。';notice.textContent='';results.replaceChildren();updateDisabled();renderPictures();persist();}

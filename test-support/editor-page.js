@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
 // 浏览器边界替身：执行全部真实编辑器模块，网络仍走临时 HTTP 服务。
-export async function openEditorPage({origin, projectId, previewPng, storage=new Map()}) {
+export async function openEditorPage({origin, projectId, previewPng, storage=new Map(), nativeFocus=false}) {
   const timers=new Map(), timerDue=new Map(), listeners=new Map(), requests=new Set();let sequence=0,gate=null,fileGate=null,clock=0;
   const matches=(n,s)=>s.startsWith('#')?n.id===s.slice(1):s.startsWith('.')?n.className.split(' ').includes(s.slice(1).split('[')[0])&&(!s.includes('[data-id=')||n.dataset.id===s.match(/data-id="([^"]+)"/)[1]):n.tagName===s.toUpperCase();
   const document={activeElement:null,createElement:tag=>new Node(tag),querySelector:s=>s.startsWith('meta')?{content:token}:document.body.querySelector(s),querySelectorAll:s=>document.body.querySelectorAll(s),addEventListener:(name,fn)=>listeners.set(name,fn)};
@@ -18,7 +18,9 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     before(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this),0,n);}
     after(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this)+1,0,n);}
     remove(){this.parentElement.children=this.parentElement.children.filter(n=>n!==this);}
-    focus(){if(document.activeElement&&document.activeElement!==this)listeners.get('focusout')?.({target:document.activeElement});document.activeElement=this;listeners.get('focusin')?.({target:this});}
+    set disabled(value){this._disabled=!!value;if(nativeFocus&&this._disabled&&document.activeElement===this){listeners.get('focusout')?.({target:this});document.activeElement=document.body;}}
+    get disabled(){return this._disabled;}
+    focus(){if(nativeFocus&&this.disabled)return;if(document.activeElement&&document.activeElement!==this)listeners.get('focusout')?.({target:document.activeElement});document.activeElement=this;listeners.get('focusin')?.({target:this});}
     select(){this.focus();}
     scrollTo(x,y){this.scrollLeft=x;this.scrollTop=y;}
     scrollIntoView(){}

@@ -1,0 +1,30 @@
+✖ 同步预览完成后保留同步焦点，等待期间其他编辑及离开会话的焦点保持 (1519.1979ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1711.4601
+
+✖ failing tests:
+
+test at test\editor\version-sync.test.js:249:1
+✖ 同步预览完成后保留同步焦点，等待期间其他编辑及离开会话的焦点保持 (1519.1979ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - 'sync-preview'
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-08/test/editor/version-sync.test.js:259:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'sync-preview',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

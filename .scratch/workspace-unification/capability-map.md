@@ -74,6 +74,8 @@
 
 ## 删除与恢复接入（15）
 
+- 用户操作位于各对象类型的列表统一操作区：页面删除／恢复／永久删除，组件删除／恢复／永久删除，参考图删除／恢复／永久删除。条目展示身份与状态；一项和多项均在同一选择器中明确勾选后核对。
+
 - 页面列表和素材管理使用唯一 `createBatchResourceDeletion` 核对器。`open(kind,mode,resourceIds?,refresh?)` 支持 `page/version/reference` 与 `delete/restore/purge`；传入单项 ID 只预选同一列表，不另建立即修改路径。
 - 素材管理保留 `onPurge(kind,id,refresh?)` 与 `onBatchDelete(kind,mode,resourceIds?)`，删除和恢复经明确核对后保存。已删除参考图、组件版本集中在 `assets-trash`，各类可单项或批量恢复／永久删除。
 - `/preview-resource-batch` 与 `/delete-resource-batch` 承接全部数量范围；成员、revision、previewDigest、operationId 在核对后冻结，排序只改变展示。旧 `resourcePurges` 的 removing 操作继续读取 `/preview-resource-purge` 并提交原 `/purge-resource` input，保持原持久身份。

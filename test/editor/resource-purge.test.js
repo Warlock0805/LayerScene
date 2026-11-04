@@ -7,6 +7,11 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+async function chooseResource(ui,kind,mode,resourceId){
+ const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
+ await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();
+}
+
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-trash-purge-')),service=new ProjectService(root);
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -18,11 +23,11 @@ test('已删除参考图在素材管理提供永久删除，并从磁盘和恢�
  const f=await fixture(t),p=(await f.call(f.base+'/references',{name:'source.png',role:'structure',png:f.png.toString('base64')})).value,ref=p.referencePlanning.references[0];
  await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:true,revision:p.revision,operationId:'archive-ref'});
  const page=await openEditorPage({origin:f.origin,projectId:p.id});await page.click('#assets-button');
- assert.ok(page.$('#purge-reference-'+ref.id),'已删除参考图需要永久删除入口');
- assert.equal(page.$('#purge-reference-'+ref.id).className,'danger');
- await page.click('#purge-reference-'+ref.id);assert.equal(page.$('#batch-delete-dialog').getAttribute('role'),'dialog');await page.click('#batch-delete-cancel');assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);
- await page.click('#purge-reference-'+ref.id);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
- assert.equal(f.service.current(p.id).referencePlanning.references.length,0);await assert.rejects(readFile(join(f.root,p.id,ref.file)),{code:'ENOENT'});assert.equal(page.$('#assets-references').querySelector('#restore-reference-'+ref.id),null);
+ assert.ok(page.$('#batch-purge-references'),'已删除参考图需要永久删除入口');
+ assert.equal(page.$('#batch-purge-references').className,'danger');
+ await chooseResource(page,'reference','purge',ref.id);assert.equal(page.$('#batch-delete-dialog').getAttribute('role'),'dialog');await page.click('#batch-delete-cancel');assert.deepEqual(await readFile(join(f.root,p.id,ref.file)),f.png);
+ await chooseResource(page,'reference','purge',ref.id);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
+ assert.equal(f.service.current(p.id).referencePlanning.references.length,0);await assert.rejects(readFile(join(f.root,p.id,ref.file)),{code:'ENOENT'});assert.equal(page.$('#assets-references').querySelector('#reference-'+ref.id),null);
  const cold=new ProjectService(f.root);assert.equal((await cold.open(p.id)).referencePlanning.references.length,0);
  assert.equal((await f.call(f.base+'/reference-presence',{referenceId:ref.id,deleted:false,revision:f.service.current(p.id).revision,operationId:'restore-purged'})).status,404);
 });
@@ -34,7 +39,7 @@ async function frozen(f,kind,resourceId){
 test('组件版本必须先移除活跃与已删除页面引用，永久删除原PNG后撤销不能复活',async t=>{
  const f=await fixture(t);let p=await f.service.importPng(f.p.id,{name:'素材',bytes:f.png}),version=p.versions[0],instance=p.pages[0].instances[0];
  p=await f.service.library(p.id,{versionId:version.id,deleted:true});
- const page=await openEditorPage({origin:f.origin,projectId:p.id});assert.ok(page.$('#purge-library-'+version.id));await page.click('#purge-library-'+version.id);
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});assert.ok(page.$('#batch-purge-components'));await chooseResource(page,'version','purge',version.id);
  await page.click('#batch-delete-preview');assert.equal(page.$('#batch-delete-apply').disabled,true);await page.click('#batch-delete-cancel');
  let plan=await frozen(f,'version',version.id);assert.match(plan.preview.blockers.join(''),/页面/);assert.equal((await f.call(f.base+'/purge-resource',plan.input)).status,409);assert.deepEqual(await f.service.asset(p.id,version.id),f.png);
  await f.service.layers(p.id,{action:'delete',ids:[instance.id],pageId:p.pages[0].id});
@@ -46,7 +51,7 @@ test('组件版本必须先移除活跃与已删除页面引用，永久删除�
 test('已删除页面永久删除不移除素材，旧恢复和撤销不能带回页面',async t=>{
  const f=await fixture(t);let p=await f.service.importPng(f.p.id,{name:'素材',bytes:f.png}),pageId=p.pages[0].id,version=p.versions[0];
  p=await f.service.createPage(p.id,{operationId:'second',name:'保留页面',width:512,height:512});f.service.current(p.id).referencePlanning={references:[],requests:[{requestId:'finished-page',status:'completed',context:{pageId}}]};p=await f.service.deletePage(p.id,{operationId:'archive',pageId,revision:p.revision});
- const page=await openEditorPage({origin:f.origin,projectId:p.id});assert.ok(page.$('#purge-page-'+pageId));await page.click('#purge-page-'+pageId);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});assert.ok(page.$('#batch-purge-pages'));await chooseResource(page,'page','purge',pageId);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
  p=f.service.current(p.id);assert.equal(p.deletedPages.length,0);assert.equal(p.pages.length,1);assert.deepEqual(await f.service.asset(p.id,version.id),f.png);
  assert.equal((await f.call(f.base+'/restore-page',{pageId,revision:p.revision,operationId:'restore-gone'})).status,404);
 });

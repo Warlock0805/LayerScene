@@ -252,10 +252,7 @@ function renderNavigation(){
   const trash=project.deletedPages??[];$('#deleted-pages').hidden=!trash.length;$('#deleted-pages-title').textContent=`已删除页面 · ${trash.length}`;
   $('#deleted-page-list').replaceChildren();
   for(const record of trash){
-    const button=document.createElement('button');
-    button.id=`restore-page-${record.page.id}`;button.textContent=`恢复“${record.page.name}”`;
-    button.onclick=()=>run(()=>batchDeleter.open('page','restore',[record.page.id]));
-    const purge=document.createElement('button');purge.id='purge-page-'+record.page.id;purge.textContent='永久删除';purge.className='danger';purge.onclick=()=>run(()=>batchDeleter.open('page','purge',[record.page.id]));$('#deleted-page-list').append(button,purge);
+    const row=document.createElement('p');row.id='deleted-page-'+record.page.id;row.textContent=`${record.page.name} · 已删除 · ${record.page.width} × ${record.page.height} · ${record.page.instances.length} 个对象`;$('#deleted-page-list').append(row);
   }
   const list=$('#page-list');list.replaceChildren();
   for(const page of orderedPages(project,sortMode)){
@@ -347,7 +344,6 @@ function changeZoom(factor){if(!project||dragging||inlineEditor)return;const vie
 $('#zoom-in').onclick=()=>changeZoom(1.25);$('#zoom-out').onclick=()=>changeZoom(.8);
 $('#stage').onclick=event=>{if(event.target===$('#stage')||event.target.id==='empty-stage')select(null);};
 $('#create-form').onsubmit=event=>{event.preventDefault();run(async()=>{const f=event.target;showProject(await api('/api/projects',{name:f.elements.name.value,width:Number(f.elements.width.value),height:Number(f.elements.height.value)}));notice('工程已创建并保存。选择当前步骤继续制作。','success');});};
-$('#delete-page-button').onclick=()=>run(async()=>{if(inlineEditor)throw new Error('请先完成文字编辑，再删除页面');await batchDeleter.open('page','delete',[currentPage().id]);});
 $('#new-page-button').onclick=()=>{if(pending||dragging||inlineEditor)return;closePanel(false);const form=$('#page-create-form');form.hidden=false;form.elements.name.value=`页面 ${project.pages.length+1}`;form.elements.width.value=currentPage().width;form.elements.height.value=currentPage().height;pageCreation={projectId:project.id,operationId:crypto.randomUUID()};form.elements.name.focus();};
 $('#page-create-cancel').onclick=()=>{$('#page-create-form').hidden=true;pageCreation=null;$('#new-page-button').focus();};
 $('#page-create-form').oninput=()=>{if(pageCreation)pageCreation.operationId=crypto.randomUUID();};

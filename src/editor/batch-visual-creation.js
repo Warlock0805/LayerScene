@@ -5,7 +5,7 @@ import { visualPageState } from './page-state.js';
 const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
 const terminal=new Set(['completed','failed','result-rejected','closed']);
-const fields=new Set(['functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
+const fields=new Set(['width','height','detailTarget','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
 export function createBatchVisualCreation(service,visual) {
  const operations=new Map();
  const fail=(message,status=400)=>{throw service.editError(message,status);};
@@ -19,6 +19,7 @@ export function createBatchVisualCreation(service,visual) {
  function checkedSettings(value,partial=false) {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!fields.has(k)))fail('批量创作设置包含无效字段');
   if(value.creationControls&&(Object.keys(value.creationControls).some(k=>!['style','layout','layoutRequirements'].includes(k))||['style','layout'].some(k=>value.creationControls[k]!==undefined&&!['preserve','change'].includes(value.creationControls[k]))))fail('请选择风格与布局各自的保留或修改方式');
+  for(const key of ['width','height'])if(value[key]!==undefined&&(!Number.isInteger(value[key])||value[key]<1||value[key]>8192))fail('目标尺寸须为1至8192的整数');
   for(const key of ['functions','visualRequirements','scope','stopCondition'])if(value[key]!==undefined&&(typeof value[key]!=='string'||value[key].length>10000))fail('创作要求须为10000字以内的文字');
   if(!partial&&(!value.scope?.trim()||!value.stopCondition?.trim()))fail('请填写逐图探索范围与停止条件');
   if((!partial||value.maxCalls!==undefined)&&(!Number.isInteger(value.maxCalls)||value.maxCalls<1||value.maxCalls>20))fail('每图调用上限须为1至20的整数');
@@ -32,15 +33,19 @@ export function createBatchVisualCreation(service,visual) {
  function memberState(id,m) {
   const p=service.current(id),s=p.visualDrafts??{},request=s.requests?.find(r=>r.requestId===m.requestId),attempt=s.attempts?.find(a=>a.requestId===m.requestId);
   const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId);
-  return {...copy(m),status:request?.status??attempt?.status??(m.dispatchError?'failed':m.approvalId?'approved':'review'),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error:request?(request.error??null):(attempt?.error??m.dispatchError??null),candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
+  const selection=visualPageState(p,m.source.pageId).selection;
+  return {...copy(m),selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status:request?.status??attempt?.status??(m.dispatchError?'failed':m.approvalId?'approved':'review'),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error:request?(request.error??null):(attempt?.error??m.dispatchError??null),candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
  }
  const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>memberState(id,m))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
  const result=(id,batchId,r)=>({project:copy(service.current(id)),batch:state(id).batches.find(b=>b.batchId===batchId),...(r?{review:viewReview(id,r)}:{})});
+ const effectiveSettings=(settings,override={})=>({...settings,...override,creationControls:{...settings.creationControls,...override.creationControls}});
+ const memberInput=(id,item,effective)=>{const page=service.pageFor(service.current(id),item.pageId);return {pageId:page.id,width:page.width,height:page.height,functions:'实际查看原图并保留其中全部页面功能、普通文字与数值。',...effective,structureReferenceId:item.referenceId};};
  async function settings(id,input) {return locked(id,async()=>{
   const importedBatch=imported(id,input.batchId),settings=checkedSettings(input.settings),overrides=input.overrides??{};
   if(!overrides||typeof overrides!=='object'||Array.isArray(overrides))fail('单图覆盖设置无效');
   for(const [itemId,value] of Object.entries(overrides)){if(!importedBatch.items.some(i=>i.id===itemId&&i.status==='imported'))fail('单图覆盖必须属于成功导入的图片');checkedSettings(value,true);}
+  for(const item of importedBatch.items.filter(i=>i.status==='imported'))await visual.validateInput(id,memberInput(id,item,effectiveSettings(settings,overrides[item.id])));
   const p=service.current(id);p.batchVisualCreation??={batches:[]};let b=all(id).find(b=>b.batchId===input.batchId);
   const before=b?copy(b):null;
   if(!b){b={batchId:input.batchId,reviews:[]};p.batchVisualCreation.batches.push(b);}
@@ -56,10 +61,10 @@ export function createBatchVisualCreation(service,visual) {
    const item=sourceBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入的图片可进行批量创作');
    const p=service.current(id),pending=p.visualDrafts?.attempts?.some(a=>a.context?.pageId===item.pageId&&!terminal.has(a.status));
    if(pending)fail(`${item.name} 原请求仍在途或结果未知，请先核对原调用`,409);
-   const override=b.overrides[itemId]??{},effective={...b.settings,...override,creationControls:{...b.settings.creationControls,...override.creationControls}};
+   const effective=effectiveSettings(b.settings,b.overrides[itemId]);
    checkedSettings(effective);
    const page=service.pageFor(p,item.pageId);
-   const value={pageId:page.id,width:page.width,height:page.height,functions:'实际查看原图并保留其中全部页面功能、普通文字与数值。',...effective,structureReferenceId:item.referenceId};
+   const value=memberInput(id,item,effective);
    await visual.saveInput(id,value);
    members.push({itemId,name:item.name,source:sourceFor(sourceBatch,item),effective:copy(effective),input:copy(visualPageState(service.current(id),page.id).input),requestId:randomUUID()});
   }

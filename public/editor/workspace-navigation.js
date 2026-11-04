@@ -1,6 +1,6 @@
 // 内部工具迁移时沿用稳定面板 ID，功能归属集中在此。
 export const workspaceFunctions = [
- {id:'creation',label:'界面创作',button:'visual-button',panels:['visual-drafts','scene-redesign','scene-visuals','style-pages','restyle-pages','batch-visual-creation']},
+ {id:'creation',label:'界面创作',button:'visual-button',panels:['visual-drafts','scene-redesign','scene-visuals','batch-visual-creation']},
  {id:'analysis',label:'组件分析',button:'reference-button',panels:['reference-planning']},
  {id:'production',label:'组件制作',button:'generation-button',panels:['component-generation','version-sync','production-experience','batch-component-production']},
  {id:'style',label:'风格管理',button:'style-button',panels:['style-versions','suite-plan']},

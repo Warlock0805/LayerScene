@@ -36,6 +36,20 @@ async function selected(f){
  return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
+
+test('提前保存视觉方向在统一创作中用于其他独立页面和绑定原图，均不要求正式组件定稿',async t=>{
+ const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0],saved=(await f.call(f.base+'/save-style',{operationId:'early-direction',pageId:source.pages[0].id,candidateId:candidate.id,name:'早期木质方向',rules})).value.style;
+ const page=await openEditorPage({origin:f.origin,projectId:source.id}),{$}=page;t.after(()=>page.dispose());
+ for(const [name,screenshot]of [['独立商店',false],['原图换外观',true]]){
+  await page.click('#new-page-button');const form=$('#page-create-form');form.elements.name.value=name;await form.onsubmit({preventDefault(){},target:form});await page.idle();
+  if(screenshot){$('#page-source-file').files=[{name:'原图.png',size:f.png.length,png:f.png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();}
+  await page.click('#visual-button');$('#visual-saved-style').value=saved.id;$('#visual-saved-style').onchange();$('#visual-functions').value='商店、购买与价格100';$('#visual-requirements').value='';
+  if(screenshot){$('#visual-source-mode').value='screenshot';await $('#visual-source-mode').onchange();$('#visual-layout-control').value='preserve';$('#visual-layout-control').onchange();}
+  await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
+  const envelope=f.envelopes.at(-1);assert.equal(envelope.context.input.savedStyleId,saved.id);assert.equal(!!envelope.context.structureReference,screenshot);assert.equal(envelope.context.styleVersionId,undefined);assert.equal($('#visual-creation-mode').value,'visual-draft');
+ }
+ const p=(await f.call(f.base)).value;assert.equal(p.pages.length,3);assert.equal(p.styleLibrary,undefined);assert.equal(p.stylePages,undefined);assert.equal(f.envelopes.length,3);assert.equal(p.pages[0].id,source.pages[0].id);
+});
 test('空工程的风格管理说明保存前置条件和跨工程空列表，可返回画布且不创建任务',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
  await page.click('#style-button');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/先在界面创作中明确选用/);

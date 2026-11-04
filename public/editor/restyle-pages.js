@@ -1,7 +1,7 @@
 import { pageSourceImage } from './page-state.js';
 import { initStylePages } from './style-pages.js';
 
-export function initRestylePages({onPurge, root, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate }) {
+export function initRestylePages({onPurge, root, unified = false, productionRoot, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate }) {
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = `restyle-input-${id}`; return n; };
   const field = (label, node) => { const n = el('label', label); n.append(node); return n; };
   const input = (id, tag = 'input') => el(tag, null, id);
@@ -22,7 +22,7 @@ export function initRestylePages({onPurge, root, api, getProject, getPage, accep
   async function request(path, body) { const turn = epoch, result = await api(path, body); if (!own(turn)) throw new Error('面板已切换；原工程中已保存的输入和成果可继续查看'); return result; }
   async function guard(action) { const turn = epoch; if (busy === turn) return; busy = turn; try { await action(); } catch (error) { if (own(turn)) status.textContent = `${error.message}。原图及已有页面保留，可返回修订。`; } finally { if (busy === turn) busy = null; } }
   const button = (id, label, action) => { const n = el('button', label, id); n.type = 'button'; n.onclick = () => guard(action); return n; };
-  const shared = initStylePages({ root: workflow, api: request, getProject, getPage, acceptProject: accept, onBack, onPage, onVisual, onGenerate, endpointPrefix: 'restyle-page', idPrefix: 'restyle-page', title: '上传界面转换风格', hideStart: true, creationMode: 'restyle', onCreation(c) { if (c?.mode === 'restyle') currentId = c.id; renderContent(); } });
+  const shared = initStylePages({ root: workflow, api: request, getProject, getPage, acceptProject: accept, onBack, onPage, onVisual, onGenerate, endpointPrefix: 'restyle-page', idPrefix: 'restyle-page', title: '上传界面转换风格', hideStart: true, unified, productionRoot, creationMode: 'restyle', onCreation(c) { if (c?.mode === 'restyle') currentId = c.id; renderContent(); } });
   const lines = node => node.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
   const start = button('start', '冻结结构与内容，建立独立新页面', async () => {
     const body = { sourcePageId, name: name.value.trim(), width: Number(width.value), height: Number(height.value), structureReferenceId: sources.value, styleVersionId: styles.value, instructions: instructions.value.trim(), restyleContent: { functions: lines(functions), ordinaryTexts: lines(ordinary), artworkTexts: lines(artwork) } };
@@ -38,7 +38,7 @@ export function initRestylePages({onPurge, root, api, getProject, getPage, accep
   });
   form.append(el('h2', '上传界面转换风格'), el('p', '上传原图约束功能、内容与组织；正式风格约束外观。结果存为当前工程中的独立新页面。'), scope, el('p','选择主工作区当前原图或素材管理中已有的结构参考；参考图片在素材管理导入和整理。'), field('结构参考原图', sources), sourcePreview, field('正式风格版本 · 外观参考', styles), stylePreview, field('新页面名称', name), field('目标宽度', width), field('目标高度', height), field('需保留功能和组织（每行一项）', functions), field('完整普通文字及数值（每行一项；没有时留空）', ordinary), field('艺术字（每行一项；没有时留空）', artwork), field('风格与结构要求', instructions), start, status);
   review.append(el('h3', '上传原图与实际清单内容对照'), contentRows, field('实际看图后的内容确认依据', contentEvidence), confirmContent);
-  root.append(form, review, workflow); sources.onchange = renderSource; styles.onchange = renderStyle;
+  root.append(...(unified?[status,review,workflow]:[form,review,workflow])); sources.onchange = renderSource; styles.onchange = renderStyle;
   function renderSources() { const selected=sources.value,currentSource=pageSourceImage(getProject(),getPage().id);sources.replaceChildren();for(const ref of getProject()?.referencePlanning?.references.filter(r=>!r.deletedAt&&r.role==='structure'&&r.source?.kind!=='browser-composite')??[]){const o=el('option',`${ref.name} · ${ref.width} × ${ref.height}`);o.value=ref.id;sources.append(o);}const valid=id=>[...sources.children].some(o=>o.value===id);sources.value=valid(selected)?selected:currentSource?.kind==='reference'&&valid(currentSource.id)?currentSource.id:sources.children[0]?.value||'';renderSource(); }
 
   function renderSource() { sourcePreview.replaceChildren(); const ref = getProject()?.referencePlanning?.references.find(r => r.id === sources.value); if (!ref) return; const img = el('img'); img.src = `${base()}/references/${ref.id}`; img.alt = `结构参考原图：${ref.name}`; sourcePreview.append(el('p', `结构参考 · 原图保留 · ${ref.width} × ${ref.height}`), img); }
@@ -67,6 +67,6 @@ export function initRestylePages({onPurge, root, api, getProject, getPage, accep
     name.value = draft?.name ?? ''; width.value = draft?.width ?? String(getPage().width); height.value = draft?.height ?? String(getPage().height); functions.value = draft?.functions ?? ''; ordinary.value = draft?.ordinary ?? ''; artwork.value = draft?.artwork ?? ''; if (draft?.instructions) instructions.value = draft.instructions; operation = draft?.operation;
     currentId = options.creationId ?? draft?.currentId ?? p.stylePages?.creations.filter(c => c.mode === 'restyle' && (c.sourcePageId === sourcePageId || c.pageId === sourcePageId)).at(-1)?.id;
     scope.textContent = `当前工程：${p.name}；入口页面：${getPage().name}；输出：独立新页面。`;
-    await shared.open({ creationId: currentId, styleVersionId: styles.value }); renderContent(); status.textContent = '请选择已有结构参考，并明确保留内容；已有转换可继续查看和修订。';
+    await shared.open({ creationId: currentId, styleVersionId: styles.value,stage:options.stage,onReturn:options.onReturn }); renderContent(); status.textContent = '请选择已有结构参考，并明确保留内容；已有转换可继续查看和修订。';
   } };
 }

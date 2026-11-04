@@ -70,4 +70,21 @@ node --test test/editor/batch-component-production.test.js test/editor/saved-sty
 node --test test/editor/batch-visual-creation.test.js test/editor/batch-visual-overview.test.js test/editor/visual-drafts.test.js test/editor/workflow-workspace.test.js
 ```
 
-结果：53/53 通过。合入删除恢复集成基线 `0544022` 后，对初次打开与编辑返回焦点、不同尺寸来源及覆盖、单项／批量输入等价、冻结总览再验证 4/4 通过；语法与差异检查通过。实际浏览器焦点及尺寸选择的补充复验仍待主代理执行。
+结果：53/53 通过。合入删除恢复集成基线 `0544022` 后，对初次打开与编辑返回焦点、不同尺寸来源及覆盖、单项／批量输入等价、冻结总览再验证 4/4 通过；语法与差异检查通过。主代理已在固定地址复验共享／单图返回焦点、数量范围标签和不同原图尺寸保留，结果通过；总览阶段转换的新增焦点修复待补充复验。
+
+
+## 总览与步骤焦点补充验证
+
+基于集成 `358f4fa`，保留组件制作及夹具保存排空修复。
+
+- 明确操作引起阶段切换后，最终渲染和按钮状态更新完成，再聚焦当前可见标题：`batch-visual-settings-title` 或 `batch-visual-stage-title`。标题使用 `tabIndex=-1`，可接收焦点且不新增顺序制表停留点。
+- 原操作按钮仍存在时恢复按钮焦点；“使用统一设置”移除原操作按钮时，聚焦当前设置标题。批次已关闭或切换归属时不恢复原面板焦点，普通轮询不改变焦点。
+- 生成总览不批准、不派发；设置与总览切换保持同一冻结成员、摘要及额度。明确确认后只进入结果阶段，仍需明确提交。
+
+红绿证据：生成总览后测试焦点修改前保留在已隐藏的 `batch-visual-review`，恢复统一设置后保留在已移除的 `batch-visual-reset-b`；修复后分别落在可见总览标题和设置标题。测试同时覆盖步骤切换、确认后标题、重复选择当前步骤、共享／单图编辑返回、`Escape` 返回主创作入口；焦点测试外部派发始终为 0，确认前批准为 0，冻结总览只包含明确选择的成员及一次调用上限。
+
+```text
+node --test --test-name-pattern="生成总览和步骤切换|批次打开及共享|新批次默认选择" test/editor/batch-visual-creation.test.js test/editor/batch-visual-overview.test.js
+```
+
+结果：3/3 通过；JavaScript 语法与差异检查通过。实际浏览器新增总览／步骤焦点由主代理在固定地址复验后关闭本票。

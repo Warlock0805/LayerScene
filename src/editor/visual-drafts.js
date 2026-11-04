@@ -31,7 +31,7 @@ export function createVisualDrafts(service,planning) {
   const bytes=await planning.image(id,frozen.id),size=pngSize(bytes);
   if(service.current(id)!==project||!matches()||digest(bytes)!==frozen.sha256||size.width!==frozen.width||size.height!==frozen.height)fail('上传结构参考与冻结原图的摘要或尺寸不符，停止视觉调用',409);
  }
- async function saveInput(id,value,{validateOnly=false}={}) {
+ async function saveInput(id,value,{validateOnly=false,layeredSource=false}={}) {
   if(value.referenceBindings===undefined){const usage=planning.state(id).pageReferenceUsages?.[value.pageId];if(usage)value={...value,...usage};}
   guardRedesignInput(service,id,value);
   const missing=[];
@@ -75,8 +75,8 @@ export function createVisualDrafts(service,planning) {
    const source=candidate?{kind:'candidate',id:candidate.id,interfaceVersionId:candidate.interfaceVersionId??candidate.id,file:candidate.file,sha256:candidate.sha256,width:candidate.width,height:candidate.height}:ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
    body.detailTarget=freezeDetailTarget(value.detailTarget,source);
   }
-  if(controls?.layout==='preserve'&&!body.structureReference&&!body.sourceCandidateId&&!body.referenceBindings?.some(b=>b.purpose==='layout'&&b.scope==='整个界面'))fail('保留布局需要可读取的原界面截图或已采用视觉稿，请先选择布局依据');
-  if(controls?.style==='preserve'&&!body.structureReference&&!body.sourceCandidateId&&!body.savedStyle&&!body.referenceBindings?.some(b=>b.purpose==='style'&&b.scope==='整个界面')&&!stylePageFor(p,page.id))fail('保留风格需要可读取的原界面截图、已采用视觉稿或已选风格，请先选择风格依据');
+  if(controls?.layout==='preserve'&&!(layeredSource&&page.instances.some(n=>n.type==='image'))&&!body.structureReference&&!body.sourceCandidateId&&!body.referenceBindings?.some(b=>b.purpose==='layout'&&b.scope==='整个界面'))fail('保留布局需要可读取的原界面截图或已采用视觉稿，请先选择布局依据');
+  if(controls?.style==='preserve'&&!(layeredSource&&page.instances.some(n=>n.type==='image'))&&!body.structureReference&&!body.sourceCandidateId&&!body.savedStyle&&!body.referenceBindings?.some(b=>b.purpose==='style'&&b.scope==='整个界面')&&!stylePageFor(p,page.id))fail('保留风格需要可读取的原界面截图、已采用视觉稿或已选风格，请先选择风格依据');
   if(validateOnly)return clone(body);
   const previous={input:s.input,pageInput:s.pageInputs?.[page.id],width:page.width,height:page.height,revision:p.revision},nextInput={...body,digest:digest(body)};
   s.pageInputs??={};if(s.input)s.pageInputs[s.input.pageId]??=clone(s.input);

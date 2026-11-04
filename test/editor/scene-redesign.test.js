@@ -282,3 +282,30 @@ test('重新设计面板的迟到版本响应不能改变另一个工程的当�
  delayed.release();await refresh;await page.idle();
  assert.equal($('#project-title').textContent,other.name);assert.equal($('#text-form').elements.content.value,'另一个工程的草稿');assert.match($('.instance').className,/selected/);
 });
+
+test('重新设计使用同一创作模式和完整设置，切换只填草稿，明确保存及确认形成同一界面设计版本',async t=>{
+ const f=await fixture(t),source=structuredClone(f.service.current(f.p.id).pages[0]),sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控创作边界',async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
+ await page.click('#visual-button');
+ assert.ok($('#visual-creation-mode'),'同一创作表单提供设计模式');
+ $('#visual-creation-mode').value='scene-redesign';await $('#visual-creation-mode').onchange();await page.idle();
+ assert.equal($('#visual-drafts').hidden,false);assert.equal(!!$('#redesign-button'),false);assert.equal(!!$('#redesign-requirements'),false);
+ assert.equal(requests.filter(r=>r.method==='POST').length,0);assert.equal(sent.length,0);assert.equal(f.service.current(f.p.id).pages.length,1);
+ $('#visual-requirements').value=proposal.requirements;$('#visual-scope').value=proposal.scope;$('#visual-budget').value='1';$('#visual-stop').value=proposal.stopCondition;
+ $('#visual-layout-control').value='change';$('#visual-layout-requirements').value='卡片横排，标题和领取区域分别保留';
+ await page.click('#visual-save-input');
+ assert.match($('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,0);
+ $('#visual-budget').value='2';await page.click('#redesign-approve');assert.match($('#redesign-status').textContent,/重新审阅/);assert.equal(f.service.current(f.p.id).pages.length,1);
+ $('#visual-budget').value='1';await page.click('#redesign-approve');
+ const p=f.service.current(f.p.id),v=p.sceneRedesign.versions[0];
+ assert.equal(p.pages.length,2);assert.deepEqual(p.pages[0],source);assert.equal(f.service.conversationState(p.id,{pageId:p.pages[1].id}).interfaceId,f.service.conversationState(p.id,{pageId:p.pages[0].id}).interfaceId);
+ assert.equal(v.creationSettings.input.creationControls.layoutRequirements,'卡片横排，标题和领取区域分别保留');
+ assert.equal(sent.length,0);assert.equal(p.visualDrafts.approvals.length,1);
+ await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');
+ const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.click('#visual-button');
+ reopened.$('#visual-creation-mode').value='scene-redesign';await reopened.$('#visual-creation-mode').onchange();await reopened.idle();
+ assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,0);
+});

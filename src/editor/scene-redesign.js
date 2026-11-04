@@ -23,6 +23,7 @@ const functionsFor=v=>v.content.map(c=>`${c.kind==='text'?'普通文字':'功能
 export function guardRedesignInput(service,id,input){
  const v=redesignForPage(service.current(id),input.pageId);if(!v)return;
  if(input.width!==v.sourcePage.width||input.height!==v.sourcePage.height||input.functions?.trim()!==functionsFor(v)||input.visualRequirements?.trim()!==v.requirements)fail('重新设计必须保留冻结的功能与普通文字内容；修改探索需求须重新审阅独立范围');
+ if(v.creationSettings){const expected=v.creationSettings.input;for(const key of ['creationControls','structureReferenceId','savedStyleId','referenceBindings','referenceResolutions']){const clean=value=>key==='referenceBindings'?(value??[]).map(({reference,...binding})=>binding):value??null;if(!isDeepStrictEqual(clean(input[key]),clean(expected[key])))fail('重新设计创作设置已有改变，请重新审阅独立范围');}}
  assertRedesignSource(service,id,v);
 }
 export function guardRedesignVisualApproval(service,id,input){
@@ -83,7 +84,18 @@ export function createSceneRedesign(service,{visual,planning}) {
   for(const n of page.instances.filter(n=>n.type==='image'))sourceAssets.push({versionId:n.versionId,name:n.name,sha256:digest(await service.asset(id,n.versionId))});
   if(sourceVersion(service,id,service.pageFor(service.current(id),page.id))!==frozenVersion)fail('读取原素材时页面版本已变化，请重新冻结内容');
   const sourceVersions=copy(p.versions.filter(v=>sourceAssets.some(a=>a.versionId===v.id))),sourceComponents=copy(p.components.filter(c=>sourceVersions.some(v=>v.componentId===c.id)));
-  const body={sourcePage,sourceVersion:frozenVersion,content,sourceAssets,sourceVersions,sourceComponents,requirements:input.requirements.trim(),scope:input.scope.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim()};
+  let creationSettings;
+  if(input.creationSettings){
+   const settings=input.creationSettings;if(settings.mode!=='scene-redesign'||settings.range?.kind!=='single'||settings.range.pageIds?.length!==1||settings.range.pageIds[0]!==page.id||settings.input?.pageId!==page.id)fail('重新设计设置必须属于当前界面');
+   if(settings.input.creationControls?.layout!=='change')fail('探索新布局须选择调整布局；保留布局请使用整体外观模式');
+   if(settings.input.width!==page.width||settings.input.height!==page.height)fail('重新设计保留原界面尺寸');
+   if(settings.input.detailTarget)fail('重新设计保留全部内容；局部目标请在组件制作中修订选中对象');
+   const frozenInput={...settings.input,functions:functionsFor({content}),visualRequirements:input.requirements.trim()};
+   await visual.saveInput(id,frozenInput,{validateOnly:true});
+   if(sourceVersion(service,id,service.pageFor(service.current(id),page.id))!==frozenVersion)fail('核对创作设置时原页面已变化，请重新审阅');
+   creationSettings={...copy(settings),input:frozenInput};
+  }
+  const body={...(creationSettings?{creationSettings}:{}),sourcePage,sourceVersion:frozenVersion,content,sourceAssets,sourceVersions,sourceComponents,requirements:input.requirements.trim(),scope:input.scope.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim()};
   if(!text(functionsFor(body)))fail('冻结内容须为非空且不超过10000字的单次视觉稿输入；请先整理当前页面内容');
   const v={id:randomUUID(),operationId:input.operationId,proposal:copy(input),...body,digest:digest(body),sourceWorkflow:flow(service.current(id),page.id),status:'awaiting_approval',createdAt:new Date().toISOString()};
   state(id).versions.push(v);await save(id);return copy(v);
@@ -96,7 +108,7 @@ export function createSceneRedesign(service,{visual,planning}) {
   assertRedesignSource(service,id,v);
   const p=service.current(id);v.pageId??=randomUUID();v.approval??={actor:'user',evidence:input.evidence,confirmedAt:new Date().toISOString()};v.status='exploring';
   if(!p.pages.some(p=>p.id===v.pageId))p.pages.push({id:v.pageId,name:`${v.sourcePage.name} · 重新设计`,width:v.sourcePage.width,height:v.sourcePage.height,instances:[],createdAt:new Date().toISOString()});
-  await visual.saveInput(id,{pageId:v.pageId,width:v.sourcePage.width,height:v.sourcePage.height,functions:functionsFor(v),visualRequirements:v.requirements});
+  await visual.saveInput(id,{...v.creationSettings?.input,pageId:v.pageId,width:v.sourcePage.width,height:v.sourcePage.height,functions:functionsFor(v),visualRequirements:v.requirements});
   v.visualInput=copy(visual.state(id).input);
   await visual.approve(id,{inputDigest:visual.state(id).input.digest,scope:v.scope,maxCalls:v.maxCalls,stopCondition:v.stopCondition,actor:'user',purpose:'production',authorizationEvidence:input.evidence});
   v.visualApprovalId=visual.state(id).approvals.find(a=>a.inputDigest===v.visualInput.digest).id;v.workflow=flow(service.current(id),v.pageId);

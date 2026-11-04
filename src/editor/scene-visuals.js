@@ -1,10 +1,11 @@
+import { scopedReferencePrompt } from './scoped-references.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 // 页面范围只组织原局部修订；图片许可、审核和合格交付仍由原组件协调器决定。
-export function createSceneVisuals(service,generation){
+export function createSceneVisuals(service,generation,{visual}={}){
  const locks=new Map();
  const exclusive=(id,fn)=>{const previous=locks.get(id)??Promise.resolve(),operation=previous.catch(()=>{}).then(fn);locks.set(id,operation);return operation.finally(()=>{if(locks.get(id)===operation)locks.delete(id);});};
  const fail=message=>{throw service.editError(message,409);};
@@ -19,13 +20,22 @@ export function createSceneVisuals(service,generation){
   if(!Array.isArray(input.members)||!input.members.length||new Set(input.members.map(m=>m.instanceId)).size!==input.members.length)fail('请选择本页面要更新的独立图片实例');
   const snapshot=frozen(id,input.pageId),page=snapshot.pageSnapshot;
   for(const m of input.members)if(!page.instances.some(n=>n.id===m.instanceId&&n.type==='image'))fail('整体外观范围只能包含当前页面图片实例');
+  let creationSettings,requirements=input.requirements;
+  if(input.creationSettings){
+   const settings=input.creationSettings;if(!visual||settings.mode!=='scene-appearance'||settings.range?.kind!=='single'||settings.range.pageIds?.length!==1||settings.range.pageIds[0]!==page.id||settings.input?.pageId!==page.id)fail('整体外观设置必须属于当前界面');
+   if(settings.input.creationControls?.layout!=='preserve'||settings.input.detailTarget)fail('整体外观保留全部布局；局部目标请在组件制作中修订选中对象');
+   if(settings.approval.maxCalls!==input.members.reduce((sum,m)=>sum+m.maxCalls,0))fail('统一调用上限须等于实际所选图片的逐件新增额度总和');
+   const checked=await visual.saveInput(id,{...settings.input,functions:page.instances.map(n=>n.type==='text'?n.content:n.name).join('\n'),visualRequirements:input.requirements},{validateOnly:true,layeredSource:true});
+   unchanged(id,{pageId:page.id,...snapshot});creationSettings=copy(settings);
+   requirements=[input.requirements,'保留普通文字内容、样式、全部布局及未选图片实例；仅更新本次实际选择的图片实例。',checked.savedStyle?`已选风格：${checked.savedStyle.name}；${JSON.stringify(checked.savedStyle.rules)}\n风格参考：${checked.savedStyle.references.map(r=>r.path??r.file).join('、')}`:'',scopedReferencePrompt(checked.referenceBindings,checked.referenceResolutions)].filter(Boolean).join('\n');
+  }
   const members=[];
   for(const m of input.members){
-   const revision=await generation.proposeRevision(id,{pageId:input.pageId,instanceId:m.instanceId,requirements:input.requirements,maxCalls:m.maxCalls,stopCondition:input.stopCondition});
+   const revision=await generation.proposeRevision(id,{pageId:input.pageId,instanceId:m.instanceId,requirements,maxCalls:m.maxCalls,stopCondition:input.stopCondition});
    unchanged(id,{pageId:input.pageId,...snapshot});
    members.push({instanceId:m.instanceId,name:revision.targetSnapshot.name,maxCalls:m.maxCalls,requestId:randomUUID(),revision});
   }
-  const proposal={id:randomUUID(),operationId:input.operationId,input:copy(input),projectId:id,pageId:page.id,pageName:page.name,...snapshot,requirements:members[0].revision.requirements,stopCondition:members[0].revision.stopCondition,route:'transparent-first-v3',maxCalls:members.reduce((n,m)=>n+m.maxCalls,0),members,createdAt:new Date().toISOString()};
+  const proposal={...(creationSettings?{creationSettings}:{}),id:randomUUID(),operationId:input.operationId,input:copy(input),projectId:id,pageId:page.id,pageName:page.name,...snapshot,requirements:members[0].revision.requirements,stopCondition:members[0].revision.stopCondition,route:'transparent-first-v3',maxCalls:members.reduce((n,m)=>n+m.maxCalls,0),members,createdAt:new Date().toISOString()};
   proposal.digest=hash(proposal);state(id).proposals.push(proposal);service.current(id).revision++;await service.save(id);return copy(proposal);
  });}
  async function approve(id,input){return exclusive(id,async()=>{

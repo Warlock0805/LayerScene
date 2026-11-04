@@ -49,6 +49,8 @@
 - `open(options)` 只读取当前页面来源、清单、状态与历史。`onReturn` 可恢复批量总览，`requestId` 定位只读历史；历史 `entry`、`referenceIds`、`visualBasis` 不创建第二份来源选择。显式 `instructions` 可填入补充要求，当前图片始终沿 `pageSourceImage` 读取。`autoAnalyze` 不触发任务。
 - `openProduction(options)` / `closeProduction()` 为 06 承接现有成员选择、具体素材复用、逐件额度、路线与批准的接口；与分析共享同一清单和草稿键。普通打开与轮询不批准、不制作。原请求只读定位仍由现有制作模块承担。
 - `listState()` 返回只读副本：`projectId`、`pageId`、`listDigest`、`componentIds`、`draft`（当前修订）、`dirty`、`analysis`。06 / 13 可读取实际成员与修订状态，不直接操作内部字段或另造表格状态。
+- 13 的 `analysis-scope` / `production-scope` 位于各自主导航工具区。范围为 `single` 或导入批次 ID；批次模块 `open({batchId,feature:'analysis'|'production',onReturnToScope})` 只读取对应阶段。`workspaceNavigation.show(panelId,functionId)` 兼容原单参调用，显式功能仅接受既有六类 ID；批次关闭按当前归属恢复主导航焦点。
+- 批次逐图分析直接 `planningPanel.open({onReturn})`；逐图制作使用原 `generationPanel.open({productionSettings,onSaveProduction,onReturn})`。`productionSettings` 为 `{maxCallsPerComponent,componentIds,memberBudgets,stopCondition}` 的适用字段；同一完整制作界面在此上下文保存设置回批次，不执行 `continuous-create`。`onSaveProduction(settings,stillCurrent)` 的第二参检查原页面会话，迟到保存不抢回已切走的界面；实际批准和执行仍沿批次总览及既有连续制作服务。
 - `continuous-adopt` 是唯一开始分析动作；补充核验在默认收起的 `analysis-extra-options` 中选择方式，仍从同一动作明确开始。`component-add`、`component-merge-selected`、`continuous-save` 是卡片和五列表共用操作。五列表及 Markdown 导出保留。
 - 分析页只显示清单下一步提示；材料维护进入素材管理，原请求操作进入任务中心。制作审核与后续批量总览分别由 06 / 13 接续统一。
 

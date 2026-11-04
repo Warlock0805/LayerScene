@@ -53,7 +53,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   function showStep(){for(const [id,node] of Object.entries(stepNodes)){node.hidden=id!==visibleStep||(readingScope&&id!=='source');stepButtons[id].setAttribute('aria-current',String(id===visibleStep));}stepButtons.result.disabled=readingScope||!draft;production.hidden=activeRoot!==productionRoot||readingScope||!draft;}
   function chooseStep(id){if(focusTask)return;if(id!=='source'&&(readingScope||!draft))return;visibleStep=id;showStep();stepButtons[id].focus?.();cache();}
   root.append(heading,currentAnalysis,status,progress,steps,source,result,history);productionRoot.append(production);
-  let returnAction=null,activeRoot=root;
+  let returnAction=null,saveProduction=null,activeRoot=root;
   let binding=null,projectId=null,pageId=null,draft=null,loading=false,readingScope=false,timer=null,active=null,formKey=null,session=0,continuousState=null,scopeKey=null,continuousViewKey=null,instructionsTouched=false,feedbackKey=null,focusTask=null,focusLocated=false;
   const legacyDefaultInstructions=new Set(['依据已确认的整体视觉稿，实际查看图片后生成逐页面五列组件清单；普通文字与数值归入独立文字层，底板排除对应文案。','实际观察整体视觉依据，生成逐页面五列组件清单与源图观察边界；普通文字和数值独立为可编辑文字层，图片底板排除对应文案。']);
   const checkboxes=new Map(),componentFields=[],recordGroups={};let workingObservations=[],workingAnnotations=[],regionTarget=null,regionStart=null;
@@ -193,6 +193,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     routeEvidence.replaceChildren();for(const member of members){const receipt=getProject().referencePlanning.approvals.find(a=>a.id===member.approvalId);if(receipt)routeEvidence.append(el('p',`${member.componentId} · 原路线 ${receipt.route}；本件原分配 ${member.maxCalls} 次；停止条件：${receipt.stopCondition}`));}if(newIds.length)routeEvidence.append(el('p',`新增 ${newIds.join('、')} · 透明优先；阶段与回退受新增批准、每件调用上限和原冻结契约共同限制。`));
     routeDetails.hidden=!(members.length||newIds.length);newBudgetField.hidden=!newIds.length;newStopField.hidden=!newIds.length;productionConfirmation.hidden=!newIds.length;
     create.textContent=allQualified?`查看已有成果 · ${selected.length}件图片 · 0次新增调用`:newIds.length?`生成可编辑图层 · ${selected.length}件图片 · 最多${Number(productionBudget.value)}次新增调用`:allReuse?`装配已有素材 · ${selected.length}件图片 · 0次新增调用`:`${members.length?'继续原任务':'查看待补充项'} · ${selected.length}件图片 · 0次新增调用`;
+    if(saveProduction){create.textContent='保存本图制作设置并返回总览';productionConfirmation.hidden=true;}
     create.disabled=loading||!selected.length;
   }
   const stateLabels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',permission_consumed:'实际调用已领取，等待原返回',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待入库',infrastructure_timeout:'工具等待超时，保留原调用待核对',paused:'已暂停新增调用',blocked_undispatched:'原请求已核实未派发，当前阻塞',queued:'排队中',running:'制作中',dispatched:'制作中',prepared:'已观察，等待制作',saved_pending_review:'原返回已保存，待实际审核',needs_targeted_review:'待针对性实际审核',awaiting_review:'待实际审核',awaiting_delivery:'待入库',awaiting_observation:'观察边界待补充',missing_observation:'观察边界待补充',awaiting_clarification:'内容边界待澄清',applied:'已入库',complete:'已完成',completed:'已完成',unknown:'原请求结果待核实',reconcile:'正在核对原请求',failed:'制作失败',budget_exhausted:'批准额度已用完',approved_limit_reached:'批准额度已用完',ended_with_missing:'已停止，仍有缺件',rejected_content:'内容审核未通过',missing:'缺件',pending:'待制作',ready:'待制作',not_started:'待制作'};
@@ -331,6 +332,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   async function createLayers(){return guarded(async target=>{
     if(!draft||continuousState?.draft?.digest!==draft.digest)throw new Error('请先读取当前清单状态');
     if(continuousState.analysis?.isCurrentDraft===false)throw new Error('新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑');
+    if(saveProduction){if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');cache();await saveProduction({componentIds:selectedIds(),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),stopCondition:productionStop.value},()=>current(target));return;}
     const selected=selectedIds();if(selected.length&&selected.every(id=>continuousState.cards.some(c=>c.componentId===id&&c.versionId&&c.instanceId))){cache();activeRoot.hidden=true;onBack();return;}
     if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');
     const result=await api(`${target.base}/continuous-create`,{pageId:target.pageId,listDigest:draft.digest,componentIds:selectedIds(),maxCalls:Number(productionBudget.value),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),...(memberBudgets.size?{route:'transparent-first-v3',stopCondition:productionStop.value,actor:'user',purpose:'production'}:{})});
@@ -349,12 +351,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     openProduction(options={}){return this.open({...options,production:true});},
     closeProduction(){if(activeRoot===productionRoot)this.close();},
     async open(options={}){
-    const p=getProject();if(!p)return;cache();returnAction=options.onReturn??null;heading.querySelector('button').textContent=returnAction?'返回批量总览':'返回画布';focusTask=options.requestId?options:null;focusLocated=false;feedbackKey=null;steps.hidden=progress.hidden=false;clearTimeout(timer);session++;projectId=p.id;pageId=getPage().id;draft=null;formKey=null;active=null;loading=false;readingScope=true;continuousState=null;scopeKey=null;continuousViewKey=null;
+    const p=getProject();if(!p)return;cache();returnAction=options.onReturn??null;saveProduction=options.onSaveProduction??null;heading.querySelector('button').textContent=returnAction?'返回批量总览':'返回画布';focusTask=options.requestId?options:null;focusLocated=false;feedbackKey=null;steps.hidden=progress.hidden=false;clearTimeout(timer);session++;projectId=p.id;pageId=getPage().id;draft=null;formKey=null;active=null;loading=false;readingScope=true;continuousState=null;scopeKey=null;continuousViewKey=null;
     cards.replaceChildren();ordinary.replaceChildren();sourceMap.replaceChildren();memberBudgetFields.replaceChildren();memberBudgets.clear();productionScope.textContent='';productionRoute.textContent='';routeEvidence.replaceChildren();productionBudget.value='0';productionStop.value='合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求';progress.textContent='正在读取当前界面的组件清单与制作范围…';
     activeRoot=options.production?productionRoot:root;root.hidden=!!options.production;productionRoot.hidden=!options.production;
     for(const node of [status,progress]){node.remove();if(options.production)production.before(node);else steps.before(node);}
     message(options.production?'审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。':'沿用当前图片，点击“开始分析”即可。补充要求可留空；清单保存后从“组件制作”审阅制作。');render(p,true);
     if(options.instructions!==undefined&&!focusTask){instructions.value=options.instructions;instructionsTouched=true;cache();}
     await poll();
+    if(options.productionSettings&&saveProduction&&projectId===p.id&&pageId===getPage().id){const settings=options.productionSettings,settingsKey=inputKey()+'-batch-settings',signature=JSON.stringify({settings,listDigest:draft?.digest});if(localStorage.getItem(settingsKey)===signature)return;localStorage.setItem(settingsKey,signature);for(const [id,n]of checkboxes)n.checked=(settings.componentIds??draft?.rows.map(r=>r.id)??[]).includes(id);scopeKey=null;reviewProduction();for(const [id,n]of memberBudgets)n.value=String(settings.memberBudgets?.find(v=>v.componentId===id)?.maxCalls??settings.maxCallsPerComponent??1);productionBudget.value=String([...memberBudgets.values()].reduce((sum,n)=>sum+Number(n.value),0));productionStop.value=settings.stopCondition??productionStop.value;continuousViewKey=null;if(continuousState)renderContinuous(continuousState);cache();}
   }};
 }

@@ -31,10 +31,10 @@ export function createBatchComponentProduction(service,continuous) {
  async function analyze(id,input,submit){return queued(id,async()=>{
   if(!['original','selected'].includes(input.mode)||!Array.isArray(input.itemIds)||!input.itemIds.length||new Set(input.itemIds).size!==input.itemIds.length)fail('请选择分析来源与本次图项');
   if(input.instructions!==undefined&&(typeof input.instructions!=='string'||!input.instructions.trim()||input.instructions.length>12000))fail('分析要求须为1至12000字');
-  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');return {name:item.name,source:sourceFor(id,importedBatch,item,input.mode,input.visualReviewId),instructions:input.overrides?.[itemId]?.instructions??input.instructions};});
+  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');const instructions=input.overrides?.[itemId]?.instructions??input.instructions;try{return {name:item.name,source:sourceFor(id,importedBatch,item,input.mode,input.visualReviewId),instructions};}catch(error){return {name:item.name,source:{batchId:importedBatch.id,itemId,pageId:item.pageId,mode:input.mode},instructions,error:error.message,status:'blocked'};}});
   const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
   if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={mode:input.mode,instructions:input.instructions??null,overrides:copy(input.overrides??{}),itemIds:copy(input.itemIds)};await save(id);
-  for(const m of a.members){try{
+  for(const m of a.members){if(!m.source.referenceId)continue;try{
    const source=m.source,selection=visualPageState(service.current(id),source.pageId).selection;
    const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds:[source.referenceId],visualBasis:{mode:'uploaded',referenceId:source.referenceId},...(m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null}},v=>submit(v));
    m.requestId=v.requestId;m.analysisKey=v.key;m.status=v.status;delete m.error;

@@ -1,4 +1,4 @@
-export function initBatchVisualCreation({root,api,getProject,acceptProject,onBack,onPage,onAnalyze,onEditSettings,onResult}) {
+export function initBatchVisualCreation({root,api,getProject,acceptProject,onBack,onPage,onEditSettings,onResult}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-visual-'+id;return n;};
  const button=(text,id,fn)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>{if(!n.disabled)return act(fn);};return n;};
  const field=(text,n)=>{const label=el('label',text);label.append(n);return label;};
@@ -25,7 +25,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
  settingsStage.append(el('h3','1 · 设置'),el('p','选择本批次图项，设置统一风格与布局及单图覆盖，然后生成本次逐图总览。'),form,items,review);
  approvalActions.append(el('p','核对上方各图的生效设置、来源、范围与额度，再一次确认本总览。'),approve);
  executionActions.append(el('h4','已确认图项的制作'),advance,el('h4','预览并明确选用结果'),el('p','在上方各图选择需要采用的候选，再一次明确选用。'),choose);
- inspection.append(stageTitle,summary,results,approvalActions,executionActions);root.append(button('批量分析明确选用的结果','analyze',()=>onAnalyze?.(batchId)));
+ inspection.append(stageTitle,summary,results,approvalActions,executionActions);
  root.append(heading,back,status,field('图项排序',sort),steps,next,settingsStage,inspection);
  function updateActions(){
   const r=currentReview(),candidates=r?.members.some(m=>m.candidates?.length),unknown=r?.members.some(m=>m.status==='unknown');

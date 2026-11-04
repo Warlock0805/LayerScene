@@ -104,3 +104,13 @@
 - `app.js` 保持 `singleGenerationPanel.open()` → `planningPanel.openProduction()` 的打开顺序，再打开装配状态；唯一可见返回导航仍为“组件制作”。实际依赖与质量门槛由随工具交付的工作流和既有领域服务执行。
 
 任务 06 的红绿、124 项相关回归、实际工作流专项与待补充浏览器项目见 [组件制作、复用与装配验证](evidence/06-component-production-assembly.md)。
+
+## 制作经验接入（09）
+
+- 组件制作工具区的 `experience-button` 是制作经验的唯一查看与管理入口，打开稳定面板 `production-experience`。`initProductionExperience` 保留 `open()`／`close()`，不批准制作、不创建聊天或图片对照任务。
+- `GET /api/projects/:id/production-experience` 的既有 `targets` 增加 `matching: {state,candidates}`；候选仅含 `experienceId/version/reason`。匹配复用实际制作的 `freezeProductionExperience`，读取当前已保存清单、风格、组件类型和路线；`awaiting-specification` 表示效果规格尚待实际单件初始化确认，`unavailable` 表示缺少原图依据。GET 不持久化准备记录，也不改写历史冻结快照。
+- 当前清单匹配与实际任务采用分开展示。每项经验显示启用状态、当前选用版本、待验证或匹配原因；实际任务继续显示原 `productionExperience.candidates/applications` 及冻结版本。来源、适用边界、审核与验证记录沿原经验和独立证据图片契约查看。
+- 反馈、明确验证、启停、回退及跨工程风格经验更新沿既有 `/feedback`、`/verify`、`/control`、`/acquire`。未验证候选、禁用经验、异风格或不匹配规格不作为可靠经验采用；管理仅影响后续新任务。
+- 表单草稿按工程／页面存储，异步读取及控制按面板会话隔离。迟到返回不覆盖另页状态、草稿或操作。`app.js` 保留最近同工程同页面的 `generationPanel.open(options)` 上下文，经验面板“返回组件制作”恢复该上下文；Escape 返回画布并聚焦唯一制作导航。
+
+任务 09 的红绿、回归结果与待补充实际浏览器项目见 [制作经验验证](evidence/09-production-experience.md)。

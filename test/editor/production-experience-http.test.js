@@ -98,7 +98,7 @@ async function openExperiencePanel(f){
 
 test('制作经验面板可查看来源并仅填实际反馈形成候选，失败保留输入，返回后保留草稿',async t=>{
  const f=await fixture(t),result=await production(f),html=await(await fetch(f.origin)).text();assert.match(html,/id="experience-button"/);assert.match(html,/id="production-experience"/);
- const editor=await openEditorPage({origin:f.origin,projectId:f.project.id});await editor.click('#experience-button');assert.equal(editor.$('#production-experience').hidden,false);assert.equal(editor.$('#workflow-panel').hidden,false);await editor.click('#experience-back');assert.equal(editor.$('#workflow-panel').hidden,true);editor.dispose();
+ const editor=await openEditorPage({origin:f.origin,projectId:f.project.id});await editor.click('#generation-button');await editor.click('#experience-button');assert.equal(editor.$('#production-experience').hidden,false);assert.equal(editor.$('#workflow-panel').hidden,false);await editor.click('#experience-back');assert.equal(editor.$('#component-generation').hidden,false);editor.dispose();
  const panel=await openExperiencePanel(f);await panel.click('experience-submit');assert.match(panel.elements.get('experience-status').textContent,/反馈/);
  panel.elements.get('experience-feedback').value='受控正常结果边缘清晰，首轮合格，仅记录现有结果';await panel.click('experience-submit');assert.match(panel.elements.get('experience-status').textContent,/待验证/);
  const state=(await f.request('')).body;assert.equal(state.experiences.length,1);assert.equal(state.experiences[0].versions[0].source.versionId,result.versionId);
@@ -109,6 +109,28 @@ test('制作经验面板可查看来源并仅填实际反馈形成候选，失�
  const original=panel.elements.get('experience-original-'+id);assert.ok(original);assert.equal((await fetch(f.origin+original.href,{headers:{'X-LayerScene-Token':f.token}})).status,200);
  panel.elements.get('experience-feedback').value='保留下一条结果反馈草稿';await panel.click('experience-back');assert.equal(panel.back,true);await panel.panel.open();assert.equal(panel.elements.get('experience-feedback').value,'保留下一条结果反馈草稿');
  await panel.click('experience-verify-'+id);assert.match(panel.elements.get('experience-status').textContent,/依据|问题|验证/);assert.deepEqual(f.submissions,[]);
+});
+
+test('经验控制跨页迟到返回保留当前页面操作与反馈草稿，冷重开恢复各页草稿',async t=>{
+ const f=await fixture(t),made=await production(f),id=await resolvedExperience(f,made,[],'late-control');
+ await f.service.createPage(f.project.id,{operationId:'experience-secondary-page',name:'经验管理第二页',width:512,height:512});
+ const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>page.dispose());
+ await page.click('#generation-button');await page.click('#experience-button');
+ page.$('#experience-feedback').value='第一页实际反馈草稿';page.$('#experience-feedback').oninput();
+ const gate=page.delayNextResponse({path:`/api/projects/${f.project.id}/production-experience/control`}),pending=page.click('#experience-toggle-'+id);
+ await gate.arrived;
+ try{
+  const second=page.$('#page-list').children.find(button=>button.dataset.pageId!==f.project.pages[0].id);await second.onclick();await page.idle();
+  await page.click('#generation-button');await page.click('#experience-button');
+  assert.equal(page.$('#experience-feedback').value,'');
+  page.$('#experience-feedback').value='第二页实际反馈草稿';page.$('#experience-feedback').oninput();
+  await page.click('#experience-toggle-'+id);assert.equal((await f.request('')).body.experiences.find(e=>e.id===id).enabled,true,'另页可明确操作，不被前页等待锁住');
+ }finally{gate.release();await pending;}
+ assert.match(page.$('#experience-status').textContent,/已启用/);assert.equal(page.$('#experience-feedback').value,'第二页实际反馈草稿');
+ await page.key('Escape');page.dispose();
+ const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>reopened.dispose());await reopened.click('#generation-button');await reopened.click('#experience-button');assert.equal(reopened.$('#experience-feedback').value,'第二页实际反馈草稿');
+ await reopened.$('#page-list').children.find(button=>button.dataset.pageId===f.project.pages[0].id).onclick();await reopened.idle();await reopened.click('#generation-button');await reopened.click('#experience-button');assert.equal(reopened.$('#experience-feedback').value,'第一页实际反馈草稿');
+ assert.deepEqual(f.submissions,[]);
 });
 
 test('正常制作通过源图问题、冻结排除要求、合格底板和独立文字证据验证复用经验，不要求失败样本',async t=>{
@@ -274,17 +296,26 @@ test('真实任务初始化采用冻结候选中匹配效果的经验并进入�
  const f=await fixture(t),origin=await selectedVisual(f,{requestId:'frozen-task-origin'}),source=await production(f,{requestId:'frozen-source',reference:origin.reference}),id=await resolvedExperience(f,source,[],'frozen-task');
  assert.equal((await f.request('verify',{operationId:'frozen-task-verify',experienceId:id,version:1,evidence:'正常来源、交付审核及实际反馈对应'})).status,200);
  let prepared;
- const result=await production(f,{requestId:'frozen-target',reference:origin.reference,afterPrepared:async context=>{prepared=context;assert.equal((await f.request('control',{operationId:'frozen-disable',experienceId:id,version:2,enabled:false})).status,200);}});
+ let editor;
+ const result=await production(f,{requestId:'frozen-target',reference:origin.reference,afterPrepared:async context=>{
+  prepared=context;editor=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>editor.dispose());await editor.click('#generation-button');await editor.click('#experience-button');
+  const text=n=>[n.textContent,...n.children.map(text)].join(' '),before=(await f.service.open(f.project.id)).componentGeneration.tasks.find(task=>task.id===context.id);
+  assert.match(text(editor.$('#experience-applications')),/已冻结匹配候选 1 条/);assert.match(text(editor.$('#experience-applications')),/版本 2/);
+  await editor.click('#experience-toggle-'+id);assert.match(editor.$('#experience-match-'+id).textContent,/已禁用/);
+  assert.deepEqual((await f.service.open(f.project.id)).componentGeneration.tasks.find(task=>task.id===context.id),before,'经验控制保持在途原请求、工作流、批准、额度及冻结候选');
+ }});
  const task=f.service.current(f.project.id).componentGeneration.tasks.find(t=>t.id===result.taskId);
  assert.equal(prepared.productionExperience.state,'awaiting-specification');assert.equal(task.productionExperience.state,'frozen');assert.equal(task.productionExperience.applications[0].version,2);
  assert.match(result.firstPrompt,/明确组件边界并使用正常制作审核确认完整独立底板/);assert.equal(task.maxCalls,1);
+ await editor.key('Escape');await editor.click('#generation-button');await editor.click('#experience-button');
+ const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(editor.$('#experience-applications')),/已冻结采用 1 条经验.*版本 2/);assert.match(editor.$('#experience-match-'+id).textContent,/已禁用/);
  const before=structuredClone(task.productionExperience);await f.restart();assert.deepEqual(f.service.current(f.project.id).componentGeneration.tasks.find(t=>t.id===result.taskId).productionExperience,before);
  const next=await production(f,{requestId:'disabled-target',reference:origin.reference});assert.doesNotMatch(next.firstPrompt,/明确组件边界并使用正常制作审核确认完整独立底板/);assert.deepEqual(f.submissions,[]);
  await f.request('control',{operationId:'frozen-enable',experienceId:id,version:2,enabled:true});
  const mismatch=await production(f,{requestId:'effects-mismatch-target',reference:origin.reference,effectsKind:'present'});assert.doesNotMatch(mismatch.firstPrompt,/明确组件边界并使用正常制作审核确认完整独立底板/);
 });
 
-test('经验面板提供实际启用状态、验证版本回退及返回画布',async t=>{
+test('经验面板提供实际启用状态、验证版本回退及返回制作',async t=>{
  const f=await fixture(t),source=await production(f,{rejectFirst:true}),experience=(await f.request('')).body.experiences[0];
  await f.request('feedback',{operationId:'panel-control-feedback',experienceId:experience.id,taskId:source.taskId,feedback:'审核修正已解决问题',outcome:'resolved',improvement:'补全完整边框再透明化',boundary:'当前风格同规格'});
  await f.request('verify',{operationId:'panel-control-verify',experienceId:experience.id,version:1,evidence:'正常修正与审核来源匹配'});
@@ -294,4 +325,37 @@ test('经验面板提供实际启用状态、验证版本回退及返回画布',
  await panel.click('experience-toggle-'+experience.id);assert.equal((await f.request('')).body.experiences[0].enabled,true);
  await panel.click(`experience-rollback-${experience.id}-2`);assert.equal((await f.request('')).body.experiences[0].activeVersion,2);assert.match(panel.elements.get('experience-status').textContent,/版本 2/);
  await panel.click('experience-back');assert.equal(panel.back,true);assert.deepEqual(f.submissions,[]);
+});
+
+test('组件制作内查看当前清单匹配与原任务采用，启停回退只改变后续任务并可返回原制作上下文',async t=>{
+ const f=await fixture(t),made=await production(f,{rejectFirst:true}),experience=(await f.request('')).body.experiences[0],id=experience.id;
+ await f.request('feedback',{operationId:'workspace-feedback',experienceId:id,taskId:made.taskId,feedback:'修正底板已独立完整交付',outcome:'resolved',improvement:'先补全完整边框再生成透明结果',boundary:'当前源图同类型同规格底板'});
+ await f.request('verify',{operationId:'workspace-verify',experienceId:id,version:1,evidence:'实际修正、正常审核与用户反馈一致'});
+ await f.request('verify',{operationId:'workspace-next',experienceId:id,version:2,evidence:'再次核对现有正常结果来源'});
+ const before=(await f.service.open(f.project.id));
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ const {$}=page,text=n=>[n?.textContent??'',...(n?.children??[]).map(text)].join(' ');
+ await page.click('#generation-button');assert.equal($('#production-tools').hidden,false);
+ await page.click('#experience-button');
+ assert.match(text($('#experience-matching')),/奖励底板.*匹配 1 条.*单件规格确认/);
+ assert.match($('#experience-match-'+id).textContent,/匹配.*版本 3/);
+ assert.match(text($('#experience-applications')),/已冻结采用 0 条/);
+ assert.match(text($('#experience-source-'+id)),/风格依据.*组件.*输出.*路线/);
+ assert.match(text($('#experience-list')),/验证依据.*实际修正/);
+ assert.equal((await f.request('')).body.preparations.length,0,'查看匹配不创建准备记录或新任务');
+ await page.click('#experience-toggle-'+id);assert.match($('#experience-match-'+id).textContent,/已禁用/);
+ assert.deepEqual((await f.request('prepare',{operationId:'workspace-disabled',pageId:f.project.pages[0].id,componentId:'C01',effectsKind:'none'})).body.preparation.applications,[]);
+ await page.click('#experience-toggle-'+id);await page.click(`#experience-rollback-${id}-2`);
+ assert.match($('#experience-match-'+id).textContent,/匹配.*版本 2/);
+ const prepared=(await f.request('prepare',{operationId:'workspace-rollback',pageId:f.project.pages[0].id,componentId:'C01',effectsKind:'none'})).body.preparation;
+ assert.equal(prepared.applications[0].version,2);
+ const after=await f.service.open(f.project.id);
+ assert.deepEqual(after.componentGeneration,before.componentGeneration);assert.deepEqual(after.referencePlanning.approvals,before.referencePlanning.approvals);
+ await page.click('#experience-back');assert.equal($('#component-generation').hidden,false);assert.equal(page.document.activeElement.id,'generation-back');
+ await page.key('Escape');assert.equal(page.document.activeElement.id,'generation-button');
+ await page.click('#task-recovery-button');await page.click('#task-recovery-open-sample');assert.equal($('#generation-component').disabled,true);
+ await page.click('#experience-button');await page.click('#experience-back');
+ assert.equal($('#generation-component').disabled,true,'返回保留原任务的只读制作上下文');assert.equal($('#continuous-production-review').hidden,true);assert.ok($('#generation-task-'+made.taskId));
+ await f.restart();const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());await reopened.click('#generation-button');await reopened.click('#experience-button');
+ assert.match(reopened.$('#experience-match-'+id).textContent,/匹配.*版本 2/);assert.deepEqual(f.submissions,[]);
 });

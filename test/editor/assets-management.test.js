@@ -1,0 +1,99 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {startTestServer} from '../../test-support/test-server.js';
+
+async function fixture(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-assets-management-')),service=new ProjectService(root),project=await service.create({name:'材料用途工程',width:720,height:1280});
+ const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const page=await openEditorPage({origin,projectId:project.id});t.after(()=>page.dispose());
+ const bytes=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ return {root,service,project,sent,origin,page,bytes};
+}
+async function upload(page,bytes,name='风格.png'){
+ page.$('#assets-reference-upload').files=[{name,size:bytes.length,arrayBuffer:async()=>bytes}];
+ await page.$('#assets-reference-upload').onchange();await page.idle();
+}
+
+test('素材管理保存同页参考用途与主要关系，原文件与重开结果保持',async t=>{
+ const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
+ await page.click('#assets-button');assert.ok($('#assets-reference-upload'),'素材管理提供参考导入');
+ await upload(page,bytes);await upload(page,bytes,'局部.png');
+ assert.match($('#assets-status').textContent,/已保存/);
+ const refs=service.current(project.id).referencePlanning.references;assert.equal(refs.length,2);
+ for(let i=1;i<=2;i++){
+  await page.click('#assets-reference-add');$('#assets-reference-image-'+i).value=refs[i-1].id;$('#assets-reference-image-'+i).onchange();
+ }
+ await page.click('#assets-reference-save');assert.match($('#assets-status').textContent,/参考冲突/);
+ $('#assets-reference-conflict-0').value=refs[1].id;$('#assets-reference-conflict-0').onchange();await page.click('#assets-reference-save');
+ assert.match($('#assets-status').textContent,/用途.*已保存/);
+ const saved=service.current(project.id).referencePlanning.pageReferenceUsages[project.pages[0].id];
+ assert.deepEqual(saved.referenceBindings.map(b=>[b.referenceId,b.purpose,b.scope]),refs.map(r=>[r.id,'style','整个界面']));
+ assert.equal(saved.referenceResolutions[0].referenceId,refs[1].id);
+ await page.click('#assets-back');assert.equal($('#workflow-panel').hidden,true);
+ const reopened=await openEditorPage({origin:f.origin,projectId:project.id});t.after(()=>reopened.dispose());await reopened.click('#assets-button');
+ assert.equal(reopened.$('#assets-reference-conflict-0').value,refs[1].id);
+ assert.deepEqual(await readFile(join(f.root,project.id,refs[0].file)),bytes);
+ assert.equal((await service.open(project.id)).referencePlanning.references.length,2);assert.equal(f.sent.length,0);
+ assert.equal((await fetch(f.origin+'/assets-management.js')).status,200);
+});
+
+test('独立PNG与艺术字保持材料身份，放置导入版本形成独立实例且损坏时明确阻止',async t=>{
+ const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
+ await page.click('#assets-button');$('#image-kind').value='artwork';$('#image-kind').onchange();$('#artwork-text').value='胜利';
+ $('#import-file').files=[{name:'胜利.png',size:bytes.length,arrayBuffer:async()=>bytes}];await $('#import-file').onchange({target:$('#import-file')});await page.idle();
+ const imported=service.current(project.id),version=imported.versions[0];assert.equal(imported.pages.length,1);
+ assert.equal(imported.components[0].textTreatment.content,'胜利');assert.equal(imported.pages[0].instances.length,1);
+ assert.match($('#component-library').querySelector('.library-usage').textContent,/导入.*待审核/);
+ assert.ok($('#place-imported-version-'+version.id),'导入素材有独立放置入口');
+ await page.click('#place-imported-version-'+version.id);
+ const state=service.current(project.id),instances=state.pages[0].instances;assert.equal(instances.length,2);assert.notEqual(instances[0].id,instances[1].id);
+ assert.equal(instances[1].versionId,version.id);assert.equal(instances[1].reuse.kind,'imported-version');assert.equal(instances[1].reuse.source.versionId,version.id);
+ assert.deepEqual([instances[1].width,instances[1].height],[version.width,version.height]);
+ assert.deepEqual(await service.asset(project.id,version.id),bytes);
+ const form=$('#properties-form');form.elements.x.value='135';await form.onsubmit({target:form,preventDefault(){}});await page.idle();
+ assert.equal(service.current(project.id).pages[0].instances[0].x,0);assert.equal(service.current(project.id).pages[0].instances[1].x,135);
+ assert.equal((service.current(project.id).componentGeneration?.tasks??[]).length,0);assert.equal((service.current(project.id).referencePlanning?.approvals??[]).length,0);
+ assert.equal((await service.open(project.id)).pages[0].instances.length,2);assert.equal(f.sent.length,0);
+ await writeFile(join(f.root,project.id,version.originalFile),'damaged PNG');await page.click('#place-imported-version-'+version.id);
+ assert.match($('#assets-status').textContent,/PNG|摘要|素材/);assert.equal(service.current(project.id).pages[0].instances.length,2);
+});
+
+test('材料格式、读取损坏与缺失依赖保留原用途，切页期间的导入不写入新页面',async t=>{
+ const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
+ await page.click('#assets-button');await upload(page,bytes,'保留.png');
+ const ref=service.current(project.id).referencePlanning.references[0];await page.click('#assets-reference-add');await page.click('#assets-reference-save');
+ const saved=structuredClone(service.current(project.id).referencePlanning.pageReferenceUsages[project.pages[0].id]);
+ await upload(page,bytes,'错误.jpg');assert.match($('#assets-status').textContent,/PNG/);assert.equal(service.current(project.id).referencePlanning.references.length,1);
+ await upload(page,Buffer.from('broken'),'损坏.png');assert.match($('#assets-status').textContent,/解码.*PNG/);assert.equal(service.current(project.id).referencePlanning.references.length,1);
+ await rm(join(f.root,project.id,ref.file));await page.click('#assets-reference-save');assert.match($('#assets-status').textContent,/ENOENT|原图|文件/);
+ assert.deepEqual(service.current(project.id).referencePlanning.pageReferenceUsages[project.pages[0].id],saved);
+ await page.click('#new-page-button');const form=$('#page-create-form');form.elements.name.value='第二页面';await form.onsubmit({target:form,preventDefault(){}});await page.idle();
+ await page.click('#assets-button');const gate=page.delayNextFileRead();$('#import-file').files=[{name:'迟到.png',size:bytes.length,arrayBuffer:async()=>bytes}];
+ const pending=$('#import-file').onchange({target:$('#import-file')});await gate.arrived;await $('#page-list').children[0].onclick();gate.release();await pending;await page.idle();
+ assert.equal(service.current(project.id).versions.length,0);assert.equal(service.current(project.id).pages.every(p=>p.instances.length===0),true);
+ assert.equal(f.sent.length,0);
+});
+
+test('分析明确提交使用已保存的参考用途，重复打开不派发且冻结来源与主图分别保留',async t=>{
+ const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
+ $('#page-source-file').files=[{name:'页面原图.png',size:bytes.length,arrayBuffer:async()=>bytes}];await $('#page-source-file').onchange();await page.idle();
+ const source=service.current(project.id).referencePlanning.references[0];
+ await page.click('#assets-button');$('#assets-reference-role').value='style';await upload(page,bytes,'按钮参考.png');
+ const ref=service.current(project.id).referencePlanning.references[1];await page.click('#assets-reference-add');
+ $('#assets-reference-image-1').value=ref.id;$('#assets-reference-image-1').onchange();$('#assets-reference-purpose-1').value='component';$('#assets-reference-purpose-1').onchange();
+ $('#assets-reference-scope-1').value='底部领取按钮';$('#assets-reference-scope-1').oninput();$('#assets-reference-notes-1').value='只借用圆角边框';$('#assets-reference-notes-1').oninput();
+ await page.click('#assets-reference-save');await page.click('#reference-button');assert.equal(f.sent.length,0);
+ await page.click('#planning-analyze');assert.equal(f.sent.length,1);
+ const frozen=f.sent[0].context;assert.equal(frozen.visualBasis.referenceId,source.id);
+ assert.equal(frozen.referenceBindings[0].referenceId,ref.id);assert.equal(frozen.referenceBindings[0].scope,'底部领取按钮');
+ assert.equal(frozen.referenceBindings[0].notes,'只借用圆角边框');assert.ok(frozen.references.some(r=>r.id===ref.id));
+ await page.key('Escape');await page.click('#reference-button');assert.equal(f.sent.length,1);
+ assert.equal(service.current(project.id).referencePlanning.references.length,2);assert.deepEqual(await readFile(join(f.root,project.id,ref.file)),bytes);
+});

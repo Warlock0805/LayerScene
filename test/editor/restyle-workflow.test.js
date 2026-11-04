@@ -76,7 +76,7 @@ test('实际清单包含未确认文案或关键歧义时保持待修订，不�
   assert.equal(g.service.current(g.id).componentGeneration.tasks.length, 1);
 });
 
-test('真实前端从正式风格库上传结构图并冻结新页，同聊天分析失败准确返回且迟到读取不串页', async t => {
+test('真实前端从素材管理选用结构图并冻结新页，同聊天分析失败准确返回且迟到读取不串页', async t => {
   const f = await fixture(t), queued = [];
   const { server, origin } = await startTestServer(() => createEditorServer({ root: f.root, service: f.service, codex: { transport: { async submit(value) { queued.push(value); return { messageId: 'controlled-restyle' }; } } } }));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -84,15 +84,15 @@ test('真实前端从正式风格库上传结构图并冻结新页，同聊天�
   await page.click('#style-button'); assert.equal($('#style-next-restyle').disabled, false); await page.click('#style-next-restyle');
   assert.equal($('#restyle-pages').hidden, false); assert.match($('#restyle-input-scope').textContent, /独立新页面/);
   await page.click('#restyle-input-start'); assert.match($('#restyle-input-status').textContent, /功能|名称/); assert.equal(f.service.current(f.id).pages.length, 1);
-  $('#restyle-input-file').files = [{ name: '上传冷色结构.png', size: f.png.length, png: f.png.toString('base64') }]; await page.click('#restyle-input-upload');
-  const structure = f.planning.state(f.id).references.at(-1); assert.equal(structure.role, 'structure'); assert.equal(structure.name, '上传冷色结构.png');
+  await page.click('#assets-button');$('#assets-reference-role').value='structure';$('#assets-reference-upload').files=[{name:'上传冷色结构.png',size:f.png.length,png:f.png.toString('base64')}];await $('#assets-reference-upload').onchange();await page.idle();await page.click('#visual-button');await page.click('#restyle-button');
+  const structure = f.planning.state(f.id).references.at(-1);$('#restyle-input-source').value=structure.id;$('#restyle-input-source').onchange(); assert.equal(structure.role, 'structure'); assert.equal(structure.name, '上传冷色结构.png');
   $('#restyle-input-name').value = '上传转换奖励'; $('#restyle-input-width').value = '160'; $('#restyle-input-height').value = '96'; $('#restyle-input-functions').value = content.functions.join('\n'); $('#restyle-input-ordinary').value = content.ordinaryTexts.join('\n');
   await page.click('#restyle-input-start'); assert.equal(f.service.current(f.id).pages.length, 2); assert.equal($('#selected-name').textContent, selection);
   await page.click('#restyle-page-analyze'); assert.equal(queued.length, 1); assert.equal(queued[0].context.references.find(r => r.id === structure.id).role, 'structure'); await page.click('#restyle-page-analyze'); assert.equal(queued.length, 1);
   await page.click('#restyle-page-confirm-visual'); assert.match($('#restyle-page-status').textContent, /规划|内容/);
   await page.click('#restyle-page-back'); assert.equal($('#workflow-panel').hidden, true); assert.equal($('#selected-name').textContent, selection);
   await page.click('#restyle-button'); assert.equal($('#restyle-input-name').value, '上传转换奖励');
-  const before = f.planning.state(f.id).references.length, gate = page.delayNextFileRead(); $('#restyle-input-file').files = [{ name: '迟到结构.png', size: f.png.length, png: f.png.toString('base64') }]; const uploading = page.click('#restyle-input-upload'); await gate.arrived; await page.click('#restyle-page-back'); gate.release(); await uploading;
+  await page.click('#assets-button');const before = f.planning.state(f.id).references.length, gate = page.delayNextFileRead(); $('#assets-reference-upload').files = [{ name: '迟到结构.png', size: f.png.length, png: f.png.toString('base64') }]; const uploading = $('#assets-reference-upload').onchange(); await gate.arrived; await page.click('#assets-back'); gate.release(); await uploading;
   assert.equal(f.planning.state(f.id).references.length, before); assert.equal($('#workflow-panel').hidden, true);
 });
 

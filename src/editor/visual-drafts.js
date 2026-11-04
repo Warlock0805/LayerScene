@@ -32,6 +32,7 @@ export function createVisualDrafts(service,planning) {
   if(service.current(id)!==project||!matches()||digest(bytes)!==frozen.sha256||size.width!==frozen.width||size.height!==frozen.height)fail('上传结构参考与冻结原图的摘要或尺寸不符，停止视觉调用',409);
  }
  async function saveInput(id,value) {
+  if(value.referenceBindings===undefined){const usage=planning.state(id).pageReferenceUsages?.[value.pageId];if(usage)value={...value,...usage};}
   guardRedesignInput(service,id,value);
   const missing=[];
   if(!Number.isInteger(value.width)||value.width<1||value.width>8192)missing.push('目标宽度（1 至 8192 的整数）');

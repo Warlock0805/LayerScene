@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSkillAdapter } from './component-generation.js';
 import { archivedQualification } from './portable-project.js';
+import { pngSize } from './png.js';
 const copy=v=>structuredClone(v);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function qualifiedVersion(service,id,componentId,versionId) {
@@ -42,4 +43,21 @@ export async function placeVersion(service,id,input) {
  const component=p.components.find(c=>c.id===version.componentId),scale=Math.min(1,page.width/version.width,page.height/version.height);
  const instance={id:randomUUID(),type:'image',name:component.name,componentId:version.componentId,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'qualified-version',usage:input.usage??'reuse',assessment,source:{taskId:version.generation.taskId,versionId:version.id,sha256:version.sha256}}};
  service.history.record(p);page.instances.push(instance);operations.push({operationId:input.operationId,input:copy(input),instanceId:instance.id});p.reuseOperations=operations;p.revision++;await service.save(id);return copy(p);
+}
+
+export async function placeImportedVersion(service,id,input){
+ const project=service.current(id);service.pageFor(project,input.pageId);
+ if(typeof input.pageId!=='string'||typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw service.editError('请明确目标页面和稳定的放置操作标识');
+ const operations=project.importedPlacementOperations??[],prior=operations.find(o=>o.operationId===input.operationId);
+ if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('放置操作标识已有其他内容',409);await service.save(id);return copy(project);}
+ const version=project.versions.find(v=>v.id===input.versionId&&v.componentId===input.componentId),component=project.components.find(c=>c.id===version?.componentId);
+ if(!version||!component||project.libraryTrash?.includes(version.id))throw service.editError('导入素材版本不可用，请先恢复或重新选择',404);
+ if(version.generation)throw service.editError('制作组件须使用原合格版本复用入口',409);
+ const bytes=await service.asset(id,version.id),size=pngSize(bytes),sha256=hash(bytes);
+ if(size.width!==version.width||size.height!==version.height||version.sha256&&sha256!==version.sha256)throw service.editError('导入素材摘要或尺寸已变化，请恢复原图',409);
+ if(service.current(id)!==project)throw service.editError('工程已变化，请重新核对放置目标',409);
+ const page=service.pageFor(project,input.pageId),scale=Math.min(1,page.width/version.width,page.height/version.height);
+ const instance={id:randomUUID(),type:'image',name:component.name,componentId:component.id,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'imported-version',source:{versionId:version.id,sha256}}};
+ service.history.record(project);page.instances.push(instance);project.importedPlacementOperations=[...operations,{operationId:input.operationId,input:copy(input),instanceId:instance.id}];project.revision++;
+ await service.save(id);return copy(project);
 }

@@ -11,9 +11,9 @@ import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, rest
 import { mkdir, readFile, writeFile, rename, readdir, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { placeVersion } from './version-reuse.js';
+import { placeVersion, placeImportedVersion } from './version-reuse.js';
 import { backupProject, importProject, recoveryStatus, archivedQualification, assertRequestExecution } from './portable-project.js';
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
@@ -113,6 +113,7 @@ export class ProjectService {
   targetEpoch(id, instanceId) { return this.targetEpochs.get(`${id}:${instanceId}`) ?? 0; }
   bumpTargets(id, instanceIds) { for (const instanceId of new Set(instanceIds)) { this.targetEpochs.set(`${id}:${instanceId}`, this.targetEpoch(id, instanceId) + 1);const p=this.projects.get(id);if(p)(p.targetVersions??={})[instanceId]=(p.targetVersions[instanceId]??0)+1; } }
   directory(id) { return join(this.root, checkedId(id)); }
+  placeImportedVersion(id,input) { return this.candidateOperation(id,()=>placeImportedVersion(this,id,input)); }
   placeVersion(id,input) { return this.candidateOperation(id,()=>placeVersion(this,id,input)); }
   previewVersionSync(id,input) { return this.candidateOperation(id,()=>previewVersionSync(this,id,input)); }
   applyVersionSync(id,input) { return this.candidateOperation(id,()=>applyVersionSync(this,id,input)); }
@@ -226,7 +227,7 @@ export class ProjectService {
     this.current(id);
     this.history.record(p);
     p.components.push({ id: componentId, name: label, ...(artworkText === undefined ? {} : {textTreatment:{kind:'artwork',content:artworkText}}) });
-    p.versions.push({ id: versionId, componentId, createdAt:new Date().toISOString(), mime: 'image/png', ...size, originalFile: `assets/${versionId}.png` });
+    p.versions.push({ id: versionId, componentId, createdAt:new Date().toISOString(), mime: 'image/png', sha256: createHash('sha256').update(bytes).digest('hex'), ...size, originalFile: `assets/${versionId}.png` });
     page.instances.push({ id: randomUUID(), type: 'image', name: label, componentId, versionId, x: 0, y: 0, ...size, rotation: 0 });
     p.revision++;
     return copy(p);

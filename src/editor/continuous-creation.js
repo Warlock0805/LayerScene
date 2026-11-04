@@ -1,3 +1,4 @@
+import { scopedReferenceInput, scopedReferenceIdentity } from './scoped-references.js';
 import { pageDraft, belongsToCurrentVersion, basisVersionId } from './page-state.js';
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
@@ -171,16 +172,18 @@ export function createContinuousCreation(service,planning) {
  async function analyze(id,input,submit){return service.candidateOperation(id,async()=>{
   const p=service.current(id),page=service.pageFor(p,input.pageId),plan=planning.state(id);
   if(input.visualBasis?.mode!=='uploaded'||!Array.isArray(input.referenceIds)||!input.referenceIds.length||new Set(input.referenceIds).size!==input.referenceIds.length)throw new ProjectError('请采用明确的整体视觉依据');
+  const usage=await scopedReferenceInput(service,planning,id,input.referenceBindings===undefined?plan.pageReferenceUsages?.[page.id]??{}:input);
+  input={...input,...usage,referenceIds:[...new Set([...input.referenceIds,...(usage.referenceBindings??[]).map(b=>b.referenceId)])]};
   const references=input.referenceIds.map(id=>{const r=plan.references.find(r=>r.id===id);if(!r||r.deletedAt)throw new ProjectError('参考图已删除，请先恢复或重新选择');return r;});
   if(!references.some(r=>r.id===input.visualBasis.referenceId))throw new ProjectError('整体视觉依据须在所选参考中');
   for(const ref of references)await planning.image(id,ref.id);
   const referenceIdentity=values=>values.map(r=>({id:r.id,sha256:r.sha256,role:r.role})).sort((a,b)=>a.id.localeCompare(b.id));
-  const matches=b=>b?.pageId===page.id&&(b.page?.width??b.width)===page.width&&(b.page?.height??b.height)===page.height&&b.visualBasis?.mode==='uploaded'&&b.visualBasis.referenceId===input.visualBasis.referenceId&&Array.isArray(b.references)&&digest(referenceIdentity(b.references))===digest(referenceIdentity(references));
+  const matches=b=>digest(scopedReferenceIdentity(b))===digest(scopedReferenceIdentity(usage))&&b?.pageId===page.id&&(b.page?.width??b.width)===page.width&&(b.page?.height??b.height)===page.height&&b.visualBasis?.mode==='uploaded'&&b.visualBasis.referenceId===input.visualBasis.referenceId&&Array.isArray(b.references)&&digest(referenceIdentity(b.references))===digest(referenceIdentity(references));
   const s=state(id),recentRecord=[selectedAnalysis(p,page.id),...[...s.analyses].reverse()].find(matches),recentRequest=[...plan.requests].reverse().find(r=>matches(r.context)),draft=[...plan.versions].reverse().find(d=>matches(d.basis));
   // 当前适用成果可直接续接；明确修订分析要求才产生新的业务身份。
   const rawInstructions=input.instructions??recentRecord?.instructions??recentRequest?.context.instructions??draft?.basis.instructions??'实际观察当前页面，识别图片组件与独立普通文字，并记录观察边界';if(typeof rawInstructions!=='string'||!rawInstructions.trim()||rawInstructions.length>12000)throw new ProjectError('分析要求须为1至12000字');
   const instructions=rawInstructions.trim(),visualBasis={mode:'uploaded',referenceId:input.visualBasis.referenceId};
-  const identity={...(input.batchSource?{batchSource:copy(input.batchSource)}:{}),protocol:'continuous-analysis-v1',projectId:id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id,interfaceVersionId:basisVersionId(p,{visualBasis}),width:page.width,height:page.height,references:references.map(r=>({id:r.id,sha256:r.sha256,role:r.role})).sort((a,b)=>a.id.localeCompare(b.id)),visualBasis,instructions,analysisRevision:input.analysisRevision??null};
+  const identity={...(input.batchSource?{batchSource:copy(input.batchSource)}:{}),protocol:'continuous-analysis-v1',...usage,projectId:id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id,interfaceVersionId:basisVersionId(p,{visualBasis}),width:page.width,height:page.height,references:references.map(r=>({id:r.id,sha256:r.sha256,role:r.role})).sort((a,b)=>a.id.localeCompare(b.id)),visualBasis,instructions,analysisRevision:input.analysisRevision??null};
   const isClosed=a=>a?.status==='closed'||plan.requests.some(r=>r.requestId===a?.requestId&&r.status==='closed');
   const closed=[...plan.requests].reverse().find(r=>r.status==='closed'&&matches(r.context)&&r.context.instructions.trim()===instructions);
   const key=digest({...identity,...(closed?{afterClosedRequestId:closed.requestId}:{})}),prior=[...s.analyses].reverse().find(a=>a.key===key&&!isClosed(a)),matchingDraft=!input.analysisRevision&&[...plan.versions].reverse().find(d=>matches(d.basis)&&d.basis.instructions.trim()===instructions),existing=!input.analysisRevision&&[...plan.requests].reverse().find(r=>r.status!=='closed'&&matches(r.context)&&r.context.instructions.trim()===instructions);
@@ -190,7 +193,7 @@ export function createContinuousCreation(service,planning) {
   if(prior){
    // 仅恢复尚未进入桥请求账本的原派发前登记；桥仍按同一requestId核对去重。
    if(prior.status==='reserved'&&!plan.requests.some(r=>r.requestId===prior.requestId)){
-    const submitted=await submit({requestId:prior.requestId,text:prior.instructions,context:{projectId:id,pageId:prior.pageId,referenceIds:copy(input.referenceIds),visualBasis:copy(prior.visualBasis),observationProtocol:'actual-image-review-v1'}});
+    const submitted=await submit({requestId:prior.requestId,text:prior.instructions,context:{projectId:id,pageId:prior.pageId,...scopedReferenceIdentity(prior),referenceIds:copy(input.referenceIds),visualBasis:copy(prior.visualBasis),observationProtocol:'actual-image-review-v1'}});
     prior.status=submitted.status;await service.save(id);
    }
    return activate(prior);
@@ -199,7 +202,7 @@ export function createContinuousCreation(service,planning) {
   const record={key,...identity,requestId:existing?.requestId??randomUUID(),status:existing?.status??'reserved'};
   s.analyses.push(record);(s.selectedAnalyses??={})[page.id]=key;await service.save(id);
   if(existing)return activate(record);
-  try{const submitted=await submit({requestId:record.requestId,text:instructions,context:{projectId:id,pageId:page.id,referenceIds:input.referenceIds,visualBasis:input.visualBasis,observationProtocol:'actual-image-review-v1'}});record.status=submitted.status;}
+  try{const submitted=await submit({requestId:record.requestId,text:instructions,context:{projectId:id,pageId:page.id,...scopedReferenceIdentity(usage),referenceIds:input.referenceIds,visualBasis:input.visualBasis,observationProtocol:'actual-image-review-v1'}});record.status=submitted.status;}
   catch(error){record.status='unknown';record.error=error.message;await service.save(id);throw error;}
   await service.save(id);return {...copy(record),reused:false,draft:null};
  });}

@@ -1,3 +1,4 @@
+import { scopedReferenceInput, scopedReferencePrompt } from './scoped-references.js';
 import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -130,7 +131,9 @@ export function createReferencePlanning(service) {
       const project=service.current(c.projectId),page=project.pages.find(p=>p.id===c.pageId),plan=state(project.id);
       const redesign=guardRedesignRequest(service,project.id,c.pageId);
       if(!page)fail('目标页面不存在');
-      const references=c.referenceIds.map(id=>{const r=plan.references.find(value=>value.id===id);if(!r||r.deletedAt)fail('选中的参考图已删除，请先恢复或重新选择');return freshReference(project.id,r);});
+      const usage=await scopedReferenceInput(service,{state,image},project.id,c.referenceBindings===undefined?plan.pageReferenceUsages?.[page.id]??{}:c);
+      const referenceIds=[...new Set([...c.referenceIds,...(usage.referenceBindings??[]).map(b=>b.referenceId)])];
+      const references=referenceIds.map(id=>{const r=plan.references.find(value=>value.id===id);if(!r||r.deletedAt)fail('选中的参考图已删除，请先恢复或重新选择');return freshReference(project.id,r);});
       for(const ref of references)await image(project.id,ref.id);
       if(!['uploaded','explore'].includes(c.visualBasis?.mode))fail('请明确直接采用上传图或先探索视觉稿');
       if(c.visualBasis.mode==='uploaded'&&!references.some(r=>r.id===c.visualBasis.referenceId))fail('请从选中参考中指定整体视觉依据');
@@ -138,7 +141,7 @@ export function createReferencePlanning(service) {
       const interfaceVersionId=basisVersionId(project,c),interfaceId=project.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id;
       if(interfaceVersionId&&!project.visualDrafts?.pageSelections?.[page.id]&&project.visualDrafts?.selection?.pageId!==page.id){const versions=plan.pageVersionSelections??={};if(versions[page.id]!==interfaceVersionId)service.bumpTargets(project.id,page.instances.map(i=>i.id));versions[page.id]=interfaceVersionId;}
       const previousDraft=[...plan.versions].reverse().find(d=>d.basis.pageId===page.id&&basisVersionId(project,d.basis)===interfaceVersionId);
-      const frozen={kind:'reference-analysis',workflow,projectId:project.id,pageId:page.id,interfaceId,interfaceVersionId,requestId:input.requestId,page:{id:page.id,name:page.name,width:page.width,height:page.height},references,visualBasis:clone(c.visualBasis),instructions:input.text,...(c.observationProtocol?{observationProtocol:c.observationProtocol}:{}),...(redesign?{preservedContent:clone(redesign.content),redesignId:redesign.id}:{}),previousDraftDigest:previousDraft?.digest??null,...(previousDraft?{previousDraft:clone(Object.fromEntries(['digest','version','rows','ordinaryTexts','artworkTexts','completions','ambiguities','visualNotes','observations','annotations'].filter(key=>previousDraft[key]!==undefined).map(key=>[key,previousDraft[key]])))}:{})};
+      const frozen={kind:'reference-analysis',...usage,...(usage.referenceBindings?.length?{referenceInstructions:scopedReferencePrompt(usage.referenceBindings,usage.referenceResolutions)}:{}),workflow,projectId:project.id,pageId:page.id,interfaceId,interfaceVersionId,requestId:input.requestId,page:{id:page.id,name:page.name,width:page.width,height:page.height},references,visualBasis:clone(c.visualBasis),instructions:input.text,...(c.observationProtocol?{observationProtocol:c.observationProtocol}:{}),...(redesign?{preservedContent:clone(redesign.content),redesignId:redesign.id}:{}),previousDraftDigest:previousDraft?.digest??null,...(previousDraft?{previousDraft:clone(Object.fromEntries(['digest','version','rows','ordinaryTexts','artworkTexts','completions','ambiguities','visualNotes','observations','annotations'].filter(key=>previousDraft[key]!==undefined).map(key=>[key,previousDraft[key]])))}:{})};
       return {context:{...frozen,inputDigest:digest(frozen),taskRef:'.scratch/layerscene/issues/07-reference-and-component-plan.md'}};
     },
     async onRecordChange(record) {

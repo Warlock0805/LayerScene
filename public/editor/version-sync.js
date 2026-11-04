@@ -56,13 +56,14 @@ export function initVersionSync({root,getProject,getPage,getSelection,api,accept
   acceptProject(applied.project);renderResult(applied.result);notice.textContent=counts(applied.result);applyButton.disabled=true;selection.clear();for(const n of targets.querySelectorAll('input'))n.checked=false;persist();focusAfter=previewButton;
  }
  function counts(result){const count=status=>result.items.filter(i=>i.status===status).length;return `同步结果：成功 ${count('success')} · 冲突 ${count('conflict')} · 失败 ${count('failed')}`;}
+ function locate(pageId,instanceId,versionId){if(!origin){origin={pageId:getPage().id,instanceId:getSelection()?.id};onScope?.();persist();}return onLocate(pageId,instanceId,versionId);}
  function renderResult(result){return preserveDetails(results,projectId+':'+result.operationId,()=>renderResultContent(result));}
  function renderResultContent(result){
   results.replaceChildren();results.append(el('p',counts(result)));
   for(const item of result.items){const row=el('article'),status={success:'成功',conflict:'冲突',failed:'失败'}[item.status];row.append(el('p',`${item.pageName} · ${item.instanceName} · 第 ${item.layerNumber} 层：${status}；${humanMessage(item.message)}`));
    const details=el('details'),caption=el('summary','结果详情');details.dataset.disclosureKey='sync-result:'+item.instanceId;details.append(caption,el('p',`页面 ${item.pageId}；实例 ${item.instanceId}；源版本 ${result.sourceVersionId}；目标版本 ${result.targetVersionId}；${item.message}`));row.append(details);
-   row.append(button('查看对象',`sync-locate-${item.instanceId}`,()=>onLocate(item.pageId,item.instanceId)));
-   if(item.status==='success')row.append(button('查看同步前版本',`sync-version-${item.instanceId}`,()=>onLocate(item.pageId,item.instanceId,result.sourceVersionId)));
+   row.append(button('查看对象',`sync-locate-${item.instanceId}`,()=>locate(item.pageId,item.instanceId)));
+   if(item.status==='success')row.append(button('查看同步前版本',`sync-version-${item.instanceId}`,()=>locate(item.pageId,item.instanceId,result.sourceVersionId)));
    results.append(row);
   }
  }

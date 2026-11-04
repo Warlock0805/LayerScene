@@ -114,6 +114,10 @@ test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧�
  await page.click('#save-button');await page.click('#home-button');await $('#projects').children[0].children[1].onclick();await page.idle();
  assert.deepEqual(service.current(id).pages,original.map(p=>({...p,instances:p.instances.map(i=>({...i,...(i.type==='image'?{versionId:i.id===f.instances[1].instanceId?f.targetVersionId:i.versionId}:{})}))})));
  await page.click('#generation-button');assert.match($('#sync-results').querySelector('p').textContent,/成功 2/);
+ const cold=await openEditorPage({origin,projectId:id});t.after(()=>cold.dispose());await cold.click('#generation-button');
+ await cold.click('#sync-version-'+f.instances[2].instanceId);
+ assert.equal(cold.$('#sync-return-origin').hidden,false);
+ await cold.click('#sync-return-origin');assert.match(cold.$('#page-size').textContent,/页面 1/);
 });
 
 test('预览后新增实例不进入冻结范围；缺失原图逐项失败，修复后使用新操作同步，锁定对象保留',async t=>{

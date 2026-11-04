@@ -14,10 +14,10 @@ test at test\editor\version-sync.test.js:184:1
 ✖ 制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存 (1577.7518ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + undefined
   - true
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-08/test/editor/version-sync.test.js:194:9)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

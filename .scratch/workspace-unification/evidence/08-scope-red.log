@@ -13,9 +13,9 @@
 test at test\editor\version-sync.test.js:214:1
 ✖ 制作内同步重新核对已编辑范围，选源和浏览不派发且返回保留未选实例 (1314.475ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已变化.*重新预览/. Input:
-  
+
   '同步结果：成功 0 · 冲突 1 · 失败 0'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-08/test/editor/version-sync.test.js:227:9)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

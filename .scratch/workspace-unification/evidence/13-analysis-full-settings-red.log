@@ -1,0 +1,25 @@
+✖ 批次统一设置和逐图来源覆盖使用完整分析表单，设置不派发且明确开始保留实际来源 (477.1058ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 620.9821
+
+✖ failing tests:
+
+test at test\editor\batch-component-production.test.js:36:1
+✖ 批次统一设置和逐图来源覆盖使用完整分析表单，设置不派发且明确开始保留实际来源 (477.1058ms)
+  AssertionError [ERR_ASSERTION]: 统一规则打开完整分析表单
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:37:147)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

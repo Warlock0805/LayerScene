@@ -1,0 +1,28 @@
+✖ 批次成员源步骤只保存完整分析覆盖，所选范围从批次唯一提交，普通单张仍明确分析 (765.1701ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 936.768
+
+✖ failing tests:
+
+test at test\editor\batch-component-production.test.js:30:1
+✖ 批次成员源步骤只保存完整分析覆盖，所选范围从批次唯一提交，普通单张仍明确分析 (765.1701ms)
+  AssertionError [ERR_ASSERTION]: 批次成员的源步骤保存设置，不提交另一个单张分析
+  
+  3 !== 2
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:32:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 3,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

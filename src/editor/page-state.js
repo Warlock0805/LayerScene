@@ -1,4 +1,7 @@
 // 页面读模型不改变历史记录、批准摘要或原始素材。
+export function analysisRecheckInstructions(instructions='') {
+ return '实际查看原图，对照 context.previousDraft 中已保存的用户清单修订与待核验标注，核实组件边界及普通文字归属；保留用户已明确的拆分意图，仅在关键冲突时提出具体问题。'+(instructions.trim()?' 补充要求：'+instructions.trim():'');
+}
 export function orderedPages(project,mode='created') {
  return project.pages.map((page,index)=>{const time=Date.parse(page.createdAt);return {page,index,time:Number.isFinite(time)?time:-Infinity};})
   .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)

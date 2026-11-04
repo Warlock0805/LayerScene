@@ -32,6 +32,14 @@ node --test test/editor/workflow-workspace.test.js test/editor/visual-drafts.tes
 
 合入集成 `d7cf0f4` 后，工作台与完整备份回归合计 37/37 通过；另以名称筛选复核无工程备份入口、面板导入、返回工程列表和顶部保存／撤销／恢复 4/4 通过。合并保留工程备份入口与单项创作来源控件。
 
+合入集成 `b40685d` 后，执行创作与素材、风格和任务中心组合回归 40/40 通过：
+
+```text
+node --test test/editor/workflow-workspace.test.js test/editor/assets-management.test.js test/editor/saved-styles.test.js test/editor/task-recovery.test.js
+```
+
+新增组合场景从素材管理上传参考、保存同页用途及主参考，进入创作直接带入相同设置并明确提交；实际请求分别冻结原图与参考关系。任务中心打开该原请求后创作只读，返回正常创作保留原批准、一次调用与主参考，外部派发仍为 1。创作中不存在图片上传、风格保存及原任务核对的第二操作位置。风格现有回归覆盖管理保存／跨工程导入后在创作消费、功能与布局草稿保持；`saved-style-use` 按钮直接消费的补充场景由任务 05 记录。
+
 ## 单项设置接口
 
 `initVisualDrafts` 返回 `readSettings()`、`loadSettings(settings)`、`open(options)` 和 `close()`。设置格式：
@@ -52,5 +60,4 @@ node --test test/editor/workflow-workspace.test.js test/editor/visual-drafts.tes
 
 ## 待核对
 
-- 任务 04、05、14 集成后，核对素材、风格及任务管理动作的唯一可达位置与创作消费路径。
 - root 在 `http://127.0.0.1:4325/` 核对常用及较小窗口的实际布局、键盘、焦点、滚动和返回画布。本票尚未填写 `Resolution: completed`。

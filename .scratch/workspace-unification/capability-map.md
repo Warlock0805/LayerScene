@@ -10,7 +10,7 @@
 | 界面创作 | 页面列表的批量导入打开 `batch-image-import`，导入成员可继续进入 `batch-visual-creation`；保留原文件、多格式逐项反馈、统一参数与逐项覆盖、预算总览和批次结果 | 12 |
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
 | 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
-| 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；现有连续分析面板中的制作步骤仍可达 | 06、13 |
+| 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；清单制作审阅在该面板的 `continuous-production-review` 中承接 | 06、13 |
 | 组件制作 | 画布选择对象后 `codex-panel` 承接对象修改、细节范围、组件重新制作、候选比较采用与版本恢复；`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
 | 风格管理 | `style-button` 打开 `style-versions`，保留正式质量门槛、定稿、版本、整套 UI 规划；`suite-plan`、`style-pages`、`restyle-pages` 继续沿原模块承接；已保存风格的保存与跨工程浏览目前在视觉稿模块可达 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；现有独立 PNG／艺术字导入、真实版本库、来源、原版复用放置、删除、恢复与永久删除已移到该面板；`assets-reference-button` 可进入现有参考图用途与历史管理 | 04、15 |
@@ -41,6 +41,15 @@
 - `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
 
 任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。
+
+## 组件分析与清单接口（03 / 06 / 13）
+
+- `initReferencePlanning({root, productionRoot, getProject, getPage, acceptProject, api, conversations, onBack})` 保持单一工程／页面清单编辑器。分析根为 `reference-planning`；制作宿主为组件制作根内的 `continuous-production-review`。
+- `open(options)` 只读取当前页面来源、清单、状态与历史。`onReturn` 可恢复批量总览，`requestId` 定位只读历史；历史 `entry`、`referenceIds`、`visualBasis` 不创建第二份来源选择。显式 `instructions` 可填入补充要求，当前图片始终沿 `pageSourceImage` 读取。`autoAnalyze` 不触发任务。
+- `openProduction(options)` / `closeProduction()` 为 06 承接现有成员选择、具体素材复用、逐件额度、路线与批准的接口；与分析共享同一清单和草稿键。普通打开与轮询不批准、不制作。原请求只读定位仍由现有制作模块承担。
+- `listState()` 返回只读副本：`projectId`、`pageId`、`listDigest`、`componentIds`、`draft`（当前修订）、`dirty`、`analysis`。06 / 13 可读取实际成员与修订状态，不直接操作内部字段或另造表格状态。
+- `continuous-adopt` 是唯一开始分析动作；补充核验在默认收起的 `analysis-extra-options` 中选择方式，仍从同一动作明确开始。`component-add`、`component-merge-selected`、`continuous-save` 是卡片和五列表共用操作。五列表及 Markdown 导出保留。
+- 分析页只显示清单下一步提示；材料维护进入素材管理，原请求操作进入任务中心。制作审核与后续批量总览分别由 06 / 13 接续统一。
 
 ## 任务状态与恢复接入
 

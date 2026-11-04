@@ -90,7 +90,7 @@ test('分析明确提交使用已保存的参考用途，重复打开不派发�
  $('#assets-reference-image-1').value=ref.id;$('#assets-reference-image-1').onchange();$('#assets-reference-purpose-1').value='component';$('#assets-reference-purpose-1').onchange();
  $('#assets-reference-scope-1').value='底部领取按钮';$('#assets-reference-scope-1').oninput();$('#assets-reference-notes-1').value='只借用圆角边框';$('#assets-reference-notes-1').oninput();
  await page.click('#assets-reference-save');await page.click('#reference-button');assert.equal(f.sent.length,0);
- await page.click('#planning-analyze');assert.equal(f.sent.length,1);
+ await page.click('#continuous-adopt');assert.equal(f.sent.length,1);
  const frozen=f.sent[0].context;assert.equal(frozen.visualBasis.referenceId,source.id);
  assert.equal(frozen.referenceBindings[0].referenceId,ref.id);assert.equal(frozen.referenceBindings[0].scope,'底部领取按钮');
  assert.equal(frozen.referenceBindings[0].notes,'只借用圆角边框');assert.ok(frozen.references.some(r=>r.id===ref.id));

@@ -59,6 +59,7 @@ test('结束旧分析后只有再次明确点击才新建分析，不复活原�
 
 test('任务中心明确结束未知分析等待，取消与刷新不派发，重开保留结束事实',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ await page.click('#reference-button');assert.equal(!!page.$('#planning-recover'),false);assert.equal(!!page.$('#current-analysis-close'),false);assert.equal(!!page.$('#close-analysis-'+f.request.requestId),false);
  await page.click('#task-recovery-button');
  const closeId='#task-recovery-close-'+f.request.requestId;
  assert.ok(page.$(closeId),'结束等待应在任务中心可达');

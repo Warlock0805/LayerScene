@@ -91,11 +91,11 @@ test('背景与按钮即使输出类型相同也不作为适配候选或允许�
 });
 test('制作审阅页逐件调额度并核对总数，用户只确认成员路线额度和停止条件',async t=>{
  const f=await fixture(t,{mixed:true}),page=await openEditorPage({origin:f.origin,projectId:f.id}),{$}=page;
- await $('#page-list').children[1].onclick();await page.click('#reference-button');
+ await $('#page-list').children[1].onclick();await page.click('#generation-button');
  $('#continuous-reuse-version-C01').value=f.binding.versionId;$('#continuous-reuse-version-C01').oninput();await page.click('#continuous-reuse-save-C01');
- await page.click('#planning-review-production');const cap=$('#continuous-member-budget-C02');assert.ok(cap);assert.equal(cap.value,'1');cap.value='3';cap.oninput();
+ const cap=$('#continuous-member-budget-C02');assert.ok(cap);assert.equal(cap.value,'1');cap.value='3';cap.oninput();
  assert.equal($('#continuous-budget').value,'3');assert.match($('#continuous-scope').textContent,/C02.*3次/);assert.match($('#continuous-scope').textContent,/首次.*1.*次/);
- await page.key('Escape');await page.click('#reference-button');assert.equal($('#continuous-member-budget-C02').value,'3');
+ await page.key('Escape');await page.click('#generation-button');assert.equal($('#continuous-member-budget-C02').value,'3');
  await page.click('#continuous-create');const p=(await f.call(f.base)).value;assert.deepEqual(p.referencePlanning.approvals.at(-1).memberBudgets,[{componentId:'C02',maxCalls:3}]);
 });
 test('制作确认保存失败不派发，修复存储后重试只保存一次具体确认与成员请求',async t=>{
@@ -165,7 +165,7 @@ test('复用选择拒绝缺依据、错摘要、过期页面和清单；原图�
 
 test('实际卡片显式选择合格原图并填写六项依据，返回和重开保留，主操作显示零新增调用',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.id}),{$}=page;
- await $('#page-list').children[1].onclick();await page.click('#reference-button');
+ await $('#page-list').children[1].onclick();await page.click('#generation-button');
  const choice=$('#continuous-reuse-version-C01');assert.ok(choice);
  assert.equal(choice.value,''); // 不按同名或历史任务自动选择。
  choice.value=f.binding.versionId;choice.oninput();
@@ -174,7 +174,7 @@ test('实际卡片显式选择合格原图并填写六项依据，返回和重�
  await page.poll();assert.equal($('#continuous-reuse-assessment-C01').value,assessment);
  await page.click('#continuous-reuse-save-C01');
  assert.match($('#continuous-create').textContent,/装配已有素材.*0次新增调用/);
- await page.key('Escape');await page.click('#reference-button');
+ await page.key('Escape');await page.click('#generation-button');
  assert.equal($('#continuous-reuse-version-C01').value,f.binding.versionId);
  assert.equal($('#continuous-reuse-assessment-C01').value,assessment);
  await page.click('#continuous-create');

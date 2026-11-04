@@ -100,8 +100,8 @@ test('编辑器批量入口保留选择、逐项反馈与源图预览，并能�
  await $('#page-list').children[0].onclick();await page.idle();assert.equal($('#page-source-preview'),null,'空白页面不借用其他界面的源图');
  await $('#page-list').children[1].onclick();await page.idle();assert.ok($('#page-source-preview').src.endsWith(item.referenceId));
  const reopened=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>reopened.dispose());assert.ok(reopened.$('#page-source-preview').src.endsWith(item.referenceId));
- await page.click('#visual-button');assert.equal($('#visual-source-reference').value,item.referenceId);assert.equal($('#visual-source').hidden,true);
- await page.click('#reference-button');assert.equal($('#visual-reference').value,item.referenceId);assert.equal($('#analysis-source-options').hidden,true);
+ await page.click('#visual-button');assert.match($('#visual-source-summary').textContent,/当前界面图片：页面/);
+ await page.click('#reference-button');assert.match($('#analysis-source-summary').textContent,/当前图片：页面/);assert.notEqual($('#analysis-extra-options').open,true);
  await page.click('#batch-import-button');assert.match($('#batch-import-status').textContent,/1.*成功.*1.*失败/);
  $('#batch-import-folder').files=[file('目录图片.png',png,'选中目录/sub/目录图片.png')];
  await $('#batch-import-folder').onchange();await page.click('#batch-import-submit');

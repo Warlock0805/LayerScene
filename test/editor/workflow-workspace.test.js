@@ -217,7 +217,7 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  await $('#page-source-file').onchange();await page.idle();
  const reference=service.current(project.id).referencePlanning.references[0];
  assert.equal(reference.source.pageId,project.pages[0].id);assert.ok($('#page-source-preview').src.endsWith('/references/'+reference.id));
- assert.equal($('#analysis-source-options').hidden,true);assert.notEqual($('#analysis-extra-options').open,true);
+ assert.match($('#analysis-source-summary').textContent,/当前原图/);assert.notEqual($('#analysis-extra-options').open,true);
  assert.equal($('#planning-instruction').value,'');assert.equal(envelopes.length,0);
  await page.click('#continuous-adopt');
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.visualBasis.referenceId,reference.id);

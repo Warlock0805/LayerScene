@@ -1,0 +1,30 @@
+✖ 真实任务初始化采用冻结候选中匹配效果的经验并进入工作流提示词，禁用不改写在途规则 (15736.0893ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15929.6375
+
+✖ failing tests:
+
+test at test\editor\production-experience-http.test.js:295:1
+✖ 真实任务初始化采用冻结候选中匹配效果的经验并进入工作流提示词，禁用不改写在途规则 (15736.0893ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已冻结匹配候选 1 条/. Input:
+
+  ' 当前界面的实际任务采用记录 奖励底板：已冻结采用 0 条经验；任务 18dad82f-8a03-4c5d-aec9-7d5ff9b1c97d 奖励底板：已冻结匹配候选，尚待实际单件规格确认；任务 b4b95ba3-1c59-493f-9f62-763cc689ed5b'
+
+      at afterPrepared (file:///E:/LayerScene/.scratch/worktrees/unification-09/test/editor/production-experience-http.test.js:303:10)
+      at async production (file:///E:/LayerScene/.scratch/worktrees/unification-09/test/editor/production-experience-http.test.js:44:2)
+      at async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-09/test/editor/production-experience-http.test.js:300:15)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: ' 当前界面的实际任务采用记录 奖励底板：已冻结采用 0 条经验；任务 18dad82f-8a03-4c5d-aec9-7d5ff9b1c97d 奖励底板：已冻结匹配候选，尚待实际单件规格确认；任务 b4b95ba3-1c59-493f-9f62-763cc689ed5b',
+    expected: /已冻结匹配候选 1 条/,
+    operator: 'match',
+    diff: 'simple'
+  }

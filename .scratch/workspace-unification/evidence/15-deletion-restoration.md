@@ -37,6 +37,12 @@ node --test test/editor/batch-resource-deletion.test.js test/editor/page-sorting
 
 相关测试：`batch-resource-deletion`、`page-sorting`、`page-deletion`、`project-reference-deletion`、`resource-purge`、`deletion`、`assets-management`、`host-routing`、`layers-and-history`、`project-service`。
 
+## 集成复验
+
+已合入集成提交 `43d48af2df7cf699444a142d0644d64168db8331`；代码自动合并，能力文档同时保留批量创作与删除恢复接入约定。
+
+在上述 98 项回归基础上加跑 `batch-visual-overview.test.js` 与 `batch-image-import.test.js`：105 项通过、0 项失败（15.599 秒）。验证共享页面列表、批次成员冻结与原图导入仍与统一删除恢复协作。
+
 ## 产品验收
 
 固定 `http://127.0.0.1:4325/` 的真实浏览器验收由 root 执行：确认和取消、对话框焦点及 Tab／Escape、较小窗口滚动、素材已删除列表、页面选择和画布返回。永久删除仅操作临时工程。

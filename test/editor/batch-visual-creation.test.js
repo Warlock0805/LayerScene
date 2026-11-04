@@ -50,7 +50,7 @@ test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置�
 
 test('编辑器从导入批次进入创作，总览核对覆盖与总额后一次确认并可返回画布',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
  assert.equal($('#batch-visual-creation').hidden,false);
  await page.click('#batch-visual-edit-shared');
  $('#visual-requirements').value='水彩暖色';
@@ -64,7 +64,7 @@ test('编辑器从导入批次进入创作，总览核对覆盖与总额后一�
  assert.equal(f.envelopes.length,0);
  await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');assert.equal(f.envelopes.length,2);
  await page.click('#batch-visual-back');assert.equal($('#workflow-panel').hidden,true);
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
  assert.match($('#batch-visual-review-summary').textContent,/已确认/);
 });
 
@@ -100,7 +100,7 @@ test('生成总览和步骤切换聚焦当前标题，明确确认前保留冻�
 
 test('未批准且无候选的总览明确说明前置条件，候选查看与单项结果动作均不可执行',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');
  assert.equal($('#batch-visual-result-a').disabled,true);assert.match($('#batch-visual-candidate-status-a').textContent,/尚未确认.*没有.*候选/);
  await page.click('#batch-visual-result-a');assert.equal($('#visual-drafts').hidden,true);assert.equal($('#batch-visual-creation').hidden,false);
  await page.click('#batch-visual-page-a');await page.click('#visual-button');
@@ -114,7 +114,7 @@ test('共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆�
  const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'different-sizes',sourceKind:'files',entries:files.map(file=>({id:file.id,name:file.name,relativePath:file.name,size:file.bytes.length}))});
  for(const file of files)await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:file.id,base64:file.bytes.toString('base64')});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+batch.id);await page.click('#batch-visual-edit-shared');
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batch.id;await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');
  $('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');
  let state=await f.call(f.base+'/batch-visual'),review=state.batches.find(b=>b.batchId===batch.id).reviews.at(-1);
  assert.deepEqual(review.members.map(m=>[m.input.width,m.input.height]),[[160,96],[7,5],[7,5]]);
@@ -163,7 +163,7 @@ test('单项与批量使用完整设置，尺寸细节和预算等价且编辑�
 
 test('批量完整设置校验失败保留编辑，返回再进入恢复草稿且排序保持成员',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');
  $('#visual-requirements').value='水彩暖色';$('#visual-budget').value='0';
  await page.click('#visual-settings-apply');assert.match($('#visual-status').textContent,/调用上限/);assert.equal($('#visual-budget').value,'0');assert.equal($('#visual-drafts').hidden,false);
  $('#visual-budget').value='3';await $('#visual-budget').oninput();await page.click('#visual-back');
@@ -175,7 +175,7 @@ test('批量完整设置校验失败保留编辑，返回再进入恢复草稿�
 
 test('批量完整设置沿同一单项校验拒绝缺少细节目标，保留草稿且不写入单项输入',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');
  $('#visual-style-control').value='preserve';$('#visual-layout-control').value='preserve';
  await page.click('#visual-settings-apply');assert.equal($('#visual-drafts').hidden,false);assert.match($('#visual-status').textContent,/指定需要修改的一项或进入细节修改/);
  assert.equal((await f.call(f.base)).visualDrafts?.input??null,null);assert.equal(f.envelopes.length,0);
@@ -204,7 +204,7 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const deadline=Date.now()+5000;
  while($('#project-title').textContent!==f.project.name&&Date.now()<deadline)await page.idle();
  assert.equal($('#project-title').textContent,f.project.name,'工程实际打开后再进入批次');
- await page.click('#batch-import-button');await page.click('#batch-import-create-'+batchId);
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,'','未采用的候选保持暂不选用');
  await page.click('#batch-visual-result-'+choices[0].itemId);assert.equal($('#visual-choice').value,choices[0].candidateId);
  assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].selection,undefined);assert.equal(f.envelopes.length,2);
@@ -218,11 +218,11 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/已采用/);
  for(const i of [0,1])assert.equal(cardStatus(i),'已采用，可供后续分析');
  assert.equal($('#batch-visual-next-step').textContent,'所选各图的采用结果已保存，可继续批量分析。');
- await page.click('#batch-visual-back');await page.click('#batch-import-button');await page.click('#batch-import-create-'+batchId);
+ await page.click('#batch-visual-back');await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
  for(const i of [0,1])assert.equal(cardStatus(i),'已采用，可供后续分析');
  assert.equal($('#batch-visual-next-step').textContent,'所选各图的采用结果已保存，可继续批量分析。');
  const cold=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>cold.dispose());
- await cold.click('#batch-import-button');await cold.click('#batch-import-create-'+batchId);
+ await cold.click('#batch-import-button');await cold.click('#visual-button');cold.$('#visual-range').value='batch';await cold.$('#visual-range').onchange();cold.$('#visual-import-batch').value=batchId;await cold.click('#visual-open-batch');
  for(const c of choices)assert.equal(cold.$('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'冷重开下拉框显示实际已采用候选');
  cold.$('#batch-visual-candidate-'+choices[0].itemId).value='';
  await cold.advanceTimers(1500);

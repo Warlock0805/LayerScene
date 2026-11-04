@@ -92,6 +92,10 @@
 
 任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。
 
+### 批量共享尺寸与返回焦点
+
+共享完整设置会话可传 `dimensionPolicy: 'source' | 'explicit'`：原共享设置未指定宽高时使用 `source`，界面显示“沿用各图原尺寸”，应用不输出明确宽高；`explicit` 提供统一尺寸输入，单图覆盖仍优先。服务从各导入成员的原图尺寸准备默认输入。该选项不改变单项范围及已有预算契约。批次 `open({batchId})` 在加载和渲染完成后聚焦可见返回动作，设置应用与取消均等待返回完成。
+
 ## 组件制作、复用与装配接入（06）
 
 - `continuous-production-review` 通过 03 的 `openProduction()`、`closeProduction()` 和 `listState()` 承接同一清单状态；实际成员、具体合格版本、逐件额度、合计预算、原路线与停止条件统一由 `continuous-create` 明确执行。查看、轮询和重开保持原批准、批次、请求与预算。

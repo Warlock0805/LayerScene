@@ -72,6 +72,15 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     renderRecords();
   }
   const keyOf=s=>s?`${s.project.id}:${s.page.id}:${s.instance.id}`:'';
+  let focusSession=0,focusEpoch=0;
+  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
+  function captureRestoreFocus(button,previewId){return document.activeElement===button?{session:focusSession,epoch:focusEpoch,key:keyOf(getSelection()),button,previewId}:null;}
+  function finishRestoreFocus(savedFocus){
+    if(!savedFocus||savedFocus.session!==focusSession||savedFocus.epoch!==focusEpoch||savedFocus.key!==keyOf(getSelection()))return;
+    const active=document.activeElement;if(active&&active!==document.body&&active!==savedFocus.button&&active.isConnected)return;
+    for(let node=root;node;node=node.parentElement)if(node.hidden)return;
+    const buttons=[...candidates.querySelectorAll('button')],next=buttons.find(button=>button.id===savedFocus.previewId&&!button.disabled)??buttons.find(button=>button.id==='candidate-current'&&!button.disabled);next?.focus();
+  }
   function showPreview(candidate){previewCandidate(candidate);}
   async function loadCandidates(){
     const selection=getSelection(),key=keyOf(selection);if(!selection)return;
@@ -106,7 +115,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     for(const [index,version] of value.versions.entries()){
       const row=el('div'),label=el('span',`素材版本 ${index+1} · ${version.generation?'已审核生成':'导入原图'}${version.id===selection.instance.versionId?' · 当前绑定':''}`),preview=el('button','比较此版本'),restore=el('button','恢复此版本');preview.type=restore.type='button';preview.id=`version-preview-${version.id}`;restore.id=`version-restore-${version.id}`;
       preview.onclick=()=>showPreview({projectId:selection.project.id,pageId:selection.page.id,instanceId:selection.instance.id,preview:{...selection.instance,versionId:version.id}});const restoreKey=selection.instance.id+':'+version.id,pendingRestore=owner.pendingRestores[restoreKey];restore.disabled=version.id===selection.instance.versionId&&!pendingRestore;if(pendingRestore)restore.textContent='重试保存此版本恢复';
-      const operation=pendingRestore??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};restore.onclick=async()=>{restore.disabled=true;owner.pendingRestores[restoreKey]=operation;persistDrafts();try{const p=await api(`/api/projects/${selection.project.id}/restore-version`,operation);delete owner.pendingRestores[restoreKey];persistDrafts();if(owner===view)showPreview(null);acceptProject(p);feedback('素材版本已恢复并保存，可撤销。',owner);await loadCandidates();}catch(error){const conflict=error.status===409&&/目标已变化/.test(error.message);if(conflict){delete owner.pendingRestores[restoreKey];persistDrafts();}candidateRenderKey='';feedback(`恢复失败：${error.message}。${conflict?'请重新比较当前对象后明确恢复。':'原恢复操作保留，可重试保存。'}`,owner);restore.disabled=false;}};row.append(label,preview,restore);candidates.append(row);
+      const operation=pendingRestore??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};restore.onclick=async()=>{const savedFocus=captureRestoreFocus(restore,preview.id);restore.disabled=true;owner.pendingRestores[restoreKey]=operation;persistDrafts();try{const p=await api(`/api/projects/${selection.project.id}/restore-version`,operation);delete owner.pendingRestores[restoreKey];persistDrafts();if(owner===view)showPreview(null);acceptProject(p);feedback('素材版本已恢复并保存，可撤销。',owner);await loadCandidates();}catch(error){const conflict=error.status===409&&/目标已变化/.test(error.message);if(conflict){delete owner.pendingRestores[restoreKey];persistDrafts();}candidateRenderKey='';feedback(`恢复失败：${error.message}。${conflict?'请重新比较当前对象后明确恢复。':'原恢复操作保留，可重试保存。'}`,owner);restore.disabled=false;}finally{finishRestoreFocus(savedFocus);}};row.append(label,preview,restore);candidates.append(row);
     }
     for(const request of value.requests??[]){if(request.status==='failed'||request.status==='unknown')candidates.append(el('p',`${statusLabels[request.status]}：${request.error??'请核对原请求'}`));}
     for(const task of value.tasks??[]){const line=el('p',`局部制作：${task.error??({queued:'等待处理',permission_consumed:'处理中或结果待核对',saved_pending_review:'待审核',rejected_content:'内容审核未通过',budget_exhausted:'额度已用尽',candidate:'候选已保存',conflict:'目标已变化，候选保留'}[task.status]??task.status)}；本次上限 ${task.maxCalls} 次`);candidates.append(line);}
@@ -176,13 +185,13 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();
-  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
+  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){focusSession++;lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
   return {
     selectionChanged,
     async open(options={}){
       const selection=getSelection();
       if(options.instanceId&&options.instanceId!==selection?.instance.id||options.pageId&&options.pageId!==getContext()?.page.id)throw new Error('修订目标与当前选中对象不一致');
-      syncScope();
+      focusSession++;syncScope();
       if(options.mode!==undefined||options.requirements!==undefined){
         if(options.mode!==undefined&&!['edit','image'].includes(options.mode))throw new Error('不支持的对象修订方式');
         if(options.mode==='image'&&selection?.instance.type!=='image')throw new Error('重新制作需要选中图片实例');
@@ -194,7 +203,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       if(options.candidateId){const button=candidates.querySelector?.('#preview-'+options.candidateId);if(button){button.focus();button.scrollIntoView?.({block:'nearest'});}}
       if(options.versionId){const button=candidates.querySelector?.('#version-preview-'+options.versionId);if(button){button.focus();button.scrollIntoView?.({block:'nearest'});}}
     },
-    close(){captureFields();showPreview(null);},
+    close(){focusSession++;captureFields();showPreview(null);},
     readSettings(){syncScope();const selection=getSelection();return {projectId:selection?.project.id??null,pageId:selection?.page.id??null,instanceId:selection?.instance.id??null,mode:mode.value,requirements:input.value,maxCalls:Number(budget.value),stopCondition:stop.value};}
   };
 

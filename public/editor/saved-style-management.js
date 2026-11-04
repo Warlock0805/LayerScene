@@ -85,6 +85,8 @@ export function initSavedStyleManagement({ root, getProject, getPage, acceptProj
     const empty = el('option', '请选择来源工程与风格'); empty.value = ''; external.append(empty);
     for (const style of sources) { const option = el('option', `${style.sourceProject.name} · ${style.name ?? '来源不可读取'}${style.available ? '' : ' · 依据待恢复'}`); option.value = style.id ? style.sourceProject.id + ':' + style.id : ''; option.disabled = !style.id; external.append(option); }
     external.value = sources.some(s => s.id && s.sourceProject.id + ':' + s.id === previous) ? previous : ''; renderExternal();
+    const warnings = sources.filter(s => !s.id).flatMap(s => s.warnings ?? []).join('；');
+    notice.textContent = sources.some(s => s.id) ? `已读取其他工程的风格；查看后可明确导入。${warnings}` : warnings || '其他工程尚未保存风格，可先保存当前页面的视觉方向。';
   }
   async function importSource() {
     const style = selectedSource(); if (!style?.available) throw new Error('请先选择可读取的来源风格');

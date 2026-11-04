@@ -307,13 +307,14 @@ test('定稿草稿按工程和页面隔离，同页关闭重开及切回原工�
   const values = prefix => fields.map(field => `${prefix}-${field}`);
   const writeDraft = prefix => fields.forEach(field => { $(`#style-${field}`).value = `${prefix}-${field}`; });
   const readDraft = () => fields.map(field => $(`#style-${field}`).value);
+  const selectPage = name => Array.from($('#page-list').children).find(button => button.textContent.startsWith(name + ' · ')).onclick();
   await page.click('#style-button'); writeDraft('首页');
   await page.click('#style-back'); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('首页'));
-  await $('#page-list').children[1].onclick(); await page.click('#style-button');
+  await selectPage('第二页'); await page.click('#style-button');
   assert.deepEqual(readDraft(), ['', '', '', '', '']);
   writeDraft('次页');
-  await $('#page-list').children[0].onclick(); await page.click('#style-button');
+  await selectPage(stored.pages[0].name); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('首页'));
   await page.click('#home-button');
   let row = $('#projects').children.find(row => row.children[0].textContent === other.name);
@@ -324,7 +325,7 @@ test('定稿草稿按工程和页面隔离，同页关闭重开及切回原工�
   row = $('#projects').children.find(row => row.children[0].textContent === '风格定稿');
   await row.children[1].onclick(); await page.idle(); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('首页'));
-  await $('#page-list').children[1].onclick(); await page.click('#style-button');
+  await selectPage('第二页'); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('次页'));
 });
 

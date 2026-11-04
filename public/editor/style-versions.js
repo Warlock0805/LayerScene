@@ -1,4 +1,6 @@
-export function initStyleVersions({ root, getProject, getPage, acceptProject, api, onBack, onLocate, onNew, onRestyle, onSuite }) {
+import { initSavedStyleManagement } from './saved-style-management.js';
+
+export function initStyleVersions({ root, getProject, getPage, acceptProject, api, onBack, onLocate, onNew, onRestyle, onSuite, onUseSavedStyle }) {
   const rows = value => Array.isArray(value) ? value : [];
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = id; return n; };
   const field = (label, input) => { const n = el('label', label); n.append(input); return n; };
@@ -19,7 +21,9 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   const newPage = button('沿用项目风格创建页面', 'style-next-new', () => onNew?.(selectedVersionId)); next.append(newPage);
   const restylePage = button('上传界面转换风格', 'style-next-restyle', () => onRestyle?.(selectedVersionId)); next.append(restylePage);
   const suite = button('规划整套 UI', 'style-next-suite', () => onSuite?.({versionId:selectedVersionId})); suite.disabled = true; next.append(suite);
-  root.append(el('h2', '定稿与正式风格库'), back, button('重新核对当前页面', 'style-refresh', refresh), status, issues, field('风格名称', name), field('配色规则', inputs.palette), field('造型规则', inputs.shape), field('材质规则', inputs.material), field('光影与效果（可选）', inputs.effects), el('p', '确认后将当前页面、真实参考、合格组件和规则冻结为正式版本。后续编辑可继续保留这个基准。'), finalize, notice, el('h3', '正式风格版本'), field('查看版本', versions), versionStatus, rules, preview, components, choose, details, next);
+  const savedRoot = el('section', '', 'saved-style-management');
+  const saved = initSavedStyleManagement({root:savedRoot,getProject,getPage,acceptProject,api,onUse:onUseSavedStyle});
+  root.append(el('h2', '风格管理'), back, savedRoot, el('h3', '正式风格定稿'), button('重新核对当前页面', 'style-refresh', refresh), status, issues, field('风格名称', name), field('配色规则', inputs.palette), field('造型规则', inputs.shape), field('材质规则', inputs.material), field('光影与效果（可选）', inputs.effects), el('p', '确认后将当前页面、真实参考、合格组件和规则冻结为正式版本。后续编辑可继续保留这个基准。'), finalize, notice, el('h3', '正式风格版本'), field('查看版本', versions), versionStatus, rules, preview, components, choose, details, next);
   let session = 0, projectId, pageId, state, busySession = null, selectedVersionId, operation;
   const drafts = new Map(), draftKey = () => `${projectId}:${pageId}`;
   function saveDraft() {
@@ -100,5 +104,5 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
     await refresh();
   }
   versions.onchange = () => { selectedVersionId = versions.value; renderVersion(); };
-  return { async open() { session++; projectId = getProject().id; pageId = getPage().id; state = null; restoreDraft(); notice.textContent = ''; status.textContent = '正在核对组件和布局…'; issues.replaceChildren(); versions.replaceChildren(); renderVersion(); await guard(refresh); }, close() { saveDraft(); session++; } };
+  return { async open() { session++; projectId = getProject().id; pageId = getPage().id; state = null; restoreDraft(); notice.textContent = ''; status.textContent = '正在核对组件和布局…'; issues.replaceChildren(); versions.replaceChildren(); renderVersion(); await saved.open(); await guard(refresh); }, close() { saved.close(); saveDraft(); session++; } };
 }

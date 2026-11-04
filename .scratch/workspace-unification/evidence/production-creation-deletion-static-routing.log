@@ -1,0 +1,9 @@
+通过：HTTP 静态模块 batch-resource-deletion.js
+通过：HTTP 静态模块 component-generation.js
+通过：HTTP 静态模块 reference-planning.js
+通过：HTTP 静态模块 scene-assembly.js
+通过：HTTP 静态模块 visual-drafts.js
+通过：HTTP 静态模块 batch-visual-creation.js
+通过：HTTP 静态模块 page-state.js
+通过：HTTP 静态模块 app.js
+静态路由检查：8/8；listen(0) 临时端口；无外部调用。

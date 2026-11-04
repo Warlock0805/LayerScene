@@ -1,4 +1,4 @@
-export function initSceneVisuals({root,api,getProject,getPage,acceptProject,previewCandidate,onBack}){
+export function initSceneVisuals({root,api,getProject,getPage,acceptProject,previewCandidate,onCandidate,onBack}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(text,input)=>{const n=el('label',text);n.append(input);return n;};
  const title=el('h2','修改整体外观'),back=el('button','返回画布','scene-visuals-back'),intro=el('p','保留当前页面的普通文字内容、样式与全部布局，只更新所选图片实例的美术素材。其他实例继续使用原版本。'),pageLabel=el('p'),scope=el('div'),requirements=el('textarea',null,'scene-visuals-requirements'),stop=el('textarea',null,'scene-visuals-stop'),review=el('button','审阅新增范围','scene-visuals-review'),confirm=el('button','确认范围、路线与新增额度并制作','scene-visuals-confirm'),proposalView=el('div'),summary=el('p',null,'scene-visuals-summary'),results=el('div'),message=el('p',null,'scene-visuals-status'),choices=el('select',null,'scene-visuals-history'),resume=el('button','继续已确认范围'),pause=el('button','暂停后续提交');
@@ -31,15 +31,8 @@ export function initSceneVisuals({root,api,getProject,getPage,acceptProject,prev
      const box=el('section');box.append(el('h3',m.name),el('p',`${labels[m.status]??'制作状态待核对'}${m.message?'；'+m.message:''}`));
      const candidate=p.instanceEditing?.candidates.find(c=>c.id===m.candidateId);
      if(candidate){
-      const compare=el('button','在原位置比较',`scene-visuals-compare-${m.instanceId}`),returnButton=el('button','返回当前显示',`scene-visuals-return-${m.instanceId}`),adopt=el('button','采用此候选',`scene-visuals-adopt-${m.instanceId}`);
-      compare.onclick=()=>previewCandidate({...candidate,projectId});returnButton.onclick=()=>previewCandidate(null);adopt.disabled=m.conflict||!!candidate.adoptedAt;
-      if(candidate.adoptedAt&&m.status!=='adopted')box.append(el('p','此候选已有采用记录；如需再次切换，请恢复对应素材版本。'));
-      adopt.onclick=()=>run(async()=>{const key=session,updated=await api(`${base()}/adopt-candidate`,{candidateId:candidate.id});if(!own(key))return;previewCandidate(null);acceptProject(updated);await refresh();if(!own(key))return;message.textContent='已采用合格素材，内容与布局保留；可使用顶部撤销或恢复。';});box.append(compare,returnButton,adopt);
-     }
-     const instance=p.pages.find(v=>v.id===pageId)?.instances.find(v=>v.id===m.instanceId);
-     for(const version of p.versions.filter(v=>v.componentId===instance?.componentId&&v.id!==instance.versionId)){
-      const restore=el('button',`恢复素材版本 ${p.versions.filter(v=>v.componentId===version.componentId).findIndex(v=>v.id===version.id)+1}`,`scene-visuals-restore-${m.instanceId}-${version.id}`);
-      restore.onclick=()=>run(async()=>{const key=session,listing=await api(`${base()}/instance-candidates?pageId=${pageId}&instanceId=${instance.id}`);if(!own(key))return;const updated=await api(`${base()}/restore-version`,{operationId:crypto.randomUUID(),pageId,instanceId:instance.id,versionId:version.id,targetVersion:listing.targetVersion});if(!own(key))return;previewCandidate(null);acceptProject(updated);await refresh();if(!own(key))return;message.textContent='已恢复既有素材版本，布局保持；可撤销。';});box.append(restore);
+      box.append(el('p',candidate.adoptedAt?'此候选已有采用记录；组件制作中可比较或恢复具体素材版本。':'合格候选已保存；在组件制作中比较后明确采用。'));
+      if(onCandidate){const locate=el('button','在组件制作中查看候选',`scene-visuals-candidate-${m.instanceId}`);locate.type='button';locate.onclick=()=>onCandidate({pageId,instanceId:m.instanceId,candidateId:candidate.id});box.append(locate);}
      }
      results.append(box);
     }

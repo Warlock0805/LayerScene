@@ -316,7 +316,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     message('只读查看原分析请求与历史清单，当前采用版本和编辑保持；原请求操作统一在“任务中心”处理。');
   }
   async function adoptSource(){return guarded(async target=>{
-    const creation=getProject().stylePages?.creations.find(c=>c.pageId===target.pageId);if(creation){const response=await api(target.base+'/style-page-analysis',{creationId:creation.id});if(!current(target))return;acceptProject(response.project);render(response.project);await poll();return;}
+    const creation=getProject().stylePages?.creations.find(c=>c.pageId===target.pageId);if(creation){const response=await api(target.base+'/style-page-analysis',{creationId:creation.id,instructions:instructions.value.trim()});if(!current(target))return;acceptProject(response.project);render(response.project);await poll();return;}
     const source=pageSourceImage(getProject(),target.pageId);if(!source)throw new Error('当前页面尚未绑定图片，请在主工作区选择原图后开始分析');
     let referenceId=source.id;
     if(source.kind==='asset'){

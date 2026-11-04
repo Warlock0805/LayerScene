@@ -5,15 +5,62 @@ import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage } from '../../test-support/editor-page.js';
 import { deflateSync } from 'node:zlib';
+import { ProjectService } from '../../src/editor/project-service.js';
 
 function previewPng(){const chunk=(name,bytes)=>{const b=Buffer.concat([Buffer.from(name),bytes]),out=Buffer.alloc(bytes.length+12);let c=0xffffffff;for(const v of b){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}out.writeUInt32BE(bytes.length);b.copy(out,4);out.writeUInt32BE((c^0xffffffff)>>>0,out.length-4);return out;};const h=Buffer.alloc(13);h.writeUInt32BE(500);h.writeUInt32BE(250,4);h[8]=8;h[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',h),chunk('IDAT',deflateSync(Buffer.alloc((500*4+1)*250))),chunk('IEND',Buffer.alloc(0))]).toString('base64');}
 
 async function fixture(t) {
  const f=await formalStyleFixture(t);f.formal=(await f.service.finalizeStyle(f.id,f.input)).version;
  const envelopes=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
- t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
- const page=await openEditorPage({origin,projectId:f.id,previewPng:previewPng()});t.after(()=>page.dispose());return {...f,page,origin,envelopes};
+ let running=true;const stop=async()=>{if(!running)return;running=false;server.closeAllConnections();await new Promise(r=>server.close(r));};t.after(stop);
+ const page=await openEditorPage({origin,projectId:f.id,previewPng:previewPng()});t.after(()=>page.dispose());return {...f,page,origin,envelopes,stop};
 }
+
+async function http(origin){
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ return async(path,body,headers={},status=200)=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)}),value=await response.json();assert.equal(response.status,status,JSON.stringify(value.error??response.status));return value;};
+}
+
+async function coldReopen(t,f,pageId){
+ f.page.dispose();await f.stop();const service=new ProjectService(f.root,{styleAdapter:f.adapter,reuseAdapter:f.adapter});await service.open(f.id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{transport:{async submit(e){f.envelopes.push(e);return {};}}}}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
+ const page=await openEditorPage({origin,projectId:f.id});t.after(()=>page.dispose());await [...page.$('#page-list').children].find(n=>n.dataset.pageId===pageId).onclick();await page.idle();return {page,call:await http(origin),origin};
+}
+
+async function analysisTarget(f,mode){
+ const {page}=f,{$}=page;
+ if(mode==='style-restyle'){$('#page-source-file').files=[{name:'分析结构.png',size:f.png.length,png:f.png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();}
+ await page.click('#visual-button');$('#visual-creation-mode').value=mode;await $('#visual-creation-mode').onchange();$('#visual-page-name').value='补充要求目标';$('#visual-functions').value='完整背景及领取功能';$('#visual-ordinary-content').value='100';$('#visual-requirements').value='沿用青绿木纹';$('#visual-formal-style').value=f.formal.id;await page.click('#visual-save-input');await page.click('#reference-button');
+}
+
+for(const mode of ['style-new-page','style-restyle'])test(`${mode}首次明确分析实际消费并冻结可选拆分要求`,async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await analysisTarget(f,mode);
+ const instructions='把领取底板与左上角木纹装饰分别列为组件，100仍为独立普通文字';
+ $('#planning-instruction').value='  '+instructions+'  ';$('#planning-instruction').oninput();
+ assert.equal(f.envelopes.length,0);await page.click('#continuous-adopt');assert.equal(f.envelopes.length,1,$('#planning-status').textContent);
+ const e=f.envelopes[0];assert.ok(e.text.includes(instructions),'外部规划实际提示词消费用户明确提交的拆分要求');assert.equal(e.context.instructions,instructions);
+ const call=await http(f.origin),base=`/api/projects/${f.id}`,p=await call(base),c=p.stylePages.creations[0];
+ assert.equal(c.analyses[0].instructions,instructions);assert.equal(c.analyses[0].inputDigest,e.context.inputDigest);assert.equal(p.referencePlanning.requests.at(-1).context.instructions,instructions);
+ assert.equal(e.context.requirements.instructions,'沿用青绿木纹\n风格控制：采用正式风格并结合本次要求；布局控制：保留源图组织与布局');assert.equal(e.context.styleVersionId,f.formal.id);assert.equal(e.context.pageId,c.pageId);
+ assert.match($('#planning-status').textContent,/已排队/);
+ $('#planning-instruction').value='后来编辑的草稿要求';$('#planning-instruction').oninput();await page.click('#continuous-adopt');assert.equal(f.envelopes.length,1);assert.equal((await call(base)).referencePlanning.requests.at(-1).context.instructions,instructions);
+ const cold=await coldReopen(t,f,c.pageId);await cold.page.click('#reference-button');assert.equal(f.envelopes.length,1,'全新服务与空浏览器缓存仅查看不派发');
+ cold.page.$('#planning-instruction').value='重开后不同草稿';cold.page.$('#planning-instruction').oninput();await cold.page.click('#continuous-adopt');
+ const restored=await cold.call(base),request=restored.referencePlanning.requests.find(r=>r.requestId===e.requestId);assert.equal(f.envelopes.length,1);assert.equal(restored.stylePages.creations[0].analyses.length,1);assert.equal(request.context.instructions,instructions);assert.equal(request.context.inputDigest,e.context.inputDigest);assert.equal(request.text,e.text);assert.deepEqual(restored.pages[0],p.pages[0]);assert.deepEqual(restored.styleLibrary,p.styleLibrary);
+ await cold.page.click('#reference-back');await cold.page.click('#add-text');
+ const callback=await cold.call(new URL(e.callback.url).pathname,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控迟到规划返回',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result:{projectId:f.id,pageId:c.pageId,creationId:c.id,styleVersionId:f.formal.id,inputDigest:e.context.inputDigest}},{Authorization:'Bearer '+e.callback.token});
+ assert.equal(callback.application.status,'conflict');await cold.page.click('#reference-button');assert.match(cold.page.$('#planning-status').textContent,/目标页面|已有编辑/);
+ const changed=await cold.call(base);assert.equal(changed.stylePages.creations[0].plan,undefined);assert.equal(changed.pages.find(p=>p.id===c.pageId).instances.at(-1).content,'文字');assert.equal(changed.referencePlanning.requests.find(r=>r.requestId===e.requestId).context.instructions,instructions);assert.equal(f.envelopes.length,1);
+});
+
+test('正式目标首次分析校验可选要求，旧工程缺字段与空白提交均使用常规规则',async t=>{
+ const f=await fixture(t);await analysisTarget(f,'style-new-page');const call=await http(f.origin),base=`/api/projects/${f.id}`,c=(await call(base)).stylePages.creations[0];
+ for(const instructions of [42,{},'字'.repeat(12001)]){const rejected=await call(base+'/style-page-analysis',{creationId:c.id,instructions},{},409);assert.match(rejected.error,/补充分析要求.*12000/);assert.equal(f.envelopes.length,0);assert.equal((await call(base)).stylePages.creations[0].analyses.length,0);}
+ f.page.$('#planning-instruction').value=' \n\t ';f.page.$('#planning-instruction').oninput();await f.page.click('#continuous-adopt');assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].context.instructions,'');assert.match(f.envelopes[0].text,/图片描述明确排除普通文字/);assert.ok(!f.envelopes[0].text.includes('补充分析要求：'));
+ await f.page.click('#visual-button');f.page.$('#visual-creation-mode').value='style-new-page';await f.page.$('#visual-creation-mode').onchange();f.page.$('#visual-page-name').value='旧工程缺字段目标';f.page.$('#visual-functions').value='完整背景';f.page.$('#visual-requirements').value='青绿木纹';f.page.$('#visual-formal-style').value=f.formal.id;await f.page.click('#visual-save-input');
+ const other=(await call(base)).stylePages.creations.at(-1);await call(base+'/style-page-analysis',{creationId:other.id});assert.equal(f.envelopes.length,2);assert.equal(f.envelopes[1].context.instructions,'');
+ const reused=await call(base+'/style-page-analysis',{creationId:c.id,instructions:{later:'不能替换冻结输入'}});assert.equal(reused.request.requestId,f.envelopes[0].requestId);assert.equal(f.envelopes.length,2);
+});
 
 test('正式风格在完整创作表单明确建立独立页面，切换与重开不自动规划或制作',async t=>{
  const f=await fixture(t),{page,envelopes}=f,{$}=page,before=structuredClone(f.service.current(f.id).pages[0]);

@@ -93,7 +93,7 @@ test('真实面板再核对当前原页并明确保留编辑，陈旧审阅拒�
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控零调用边界',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
- await page.click('#redesign-explore');assert.ok($('#redesign-review-source'));await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/先.*再核对/);
+ await page.click('#redesign-explore');assert.ok($('#redesign-review-source'));assert.equal($('#redesign-confirm-source').disabled,true);
  await page.click('#redesign-review-source');assert.match($('#redesign-source-summary').textContent,/保留.*当前.*编辑.*0.*调用/);
  $('#redesign-source-keep').checked=true;$('#redesign-source-evidence').value='已对照当前原页并保留文字效果、位置，继续这一已有候选';
  await f.service.transform(f.p.id,v.content[0].id,{x:75},v.sourcePage.id);await f.service.save(f.p.id);
@@ -152,7 +152,7 @@ test('其他页面分析后返回重新设计页，内容映射和清单确认�
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id});await page.$('#page-list').children[1].onclick();await openCreationMode(page,'scene-redesign');
  const mapping=page.$('#redesign-mapping');assert.equal(mapping.children.length,1);assert.equal(mapping.querySelector('select').value,'C01');assert.equal(mapping.querySelector('option').textContent,'领取底板');
- page.$('#redesign-evidence').value='实际页面返回后继续核对同一内容清单';await page.click('#redesign-confirm-plan');assert.match(page.$('#redesign-status').textContent,/内容对应已确认/);
+ await page.click('#reference-button');page.$('#redesign-plan-evidence').value='实际页面返回后继续核对同一内容清单';await page.click('#redesign-confirm-plan');assert.match(page.$('#redesign-plan-status').textContent,/内容对应已确认/);
  assert.equal(f.redesign.state(f.p.id).versions[0].planReview.listDigest,d.digest);assert.equal(f.planning.state(f.p.id).draft.digest,otherDigest);
 });
 test('视觉稿及内容映射分别确认，普通文字缺失会定位并阻止从原规划接口绕过制作门槛',async t=>{
@@ -191,7 +191,10 @@ test('新分层版本经逐件与整屏验收才可采用，文字独立编辑�
  await assert.rejects(f.service.reviewAssembly(f.p.id,{batchId:b.id,pageDigest:f.service.assemblyState(f.p.id,b.id).pageDigest,status:'pass',reviewer:'受控整屏观察',evidence:'必须发现缺失'}),/普通文字.*领取/);
  await f.service.updateText(f.p.id,temporary.id,{content:temporary.content},v.pageId);
  await f.service.reviewAssembly(f.p.id,{batchId:b.id,pageDigest:f.service.assemblyState(f.p.id,b.id).pageDigest,status:'pass',reviewer:'受控整屏观察',evidence:'逐件合格与新布局对照'});
- const adopted=await f.redesign.adopt(f.p.id,{redesignId:v.id,batchId:b.id,actor:'user',evidence:'受控用户确认新布局与全部分层内容'});
+ const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const ui=await openEditorPage({origin,projectId:f.p.id});await ui.$('#page-list').children.find(n=>n.dataset.pageId===v.pageId).onclick();await ui.click('#generation-button');
+ assert.equal(ui.$('#redesign-adopt').disabled,false);ui.$('#redesign-adoption-evidence').value='受控用户确认新布局与全部分层内容';await ui.click('#redesign-adopt');assert.equal(sent.length,0);
+ const adopted={project:f.service.current(f.p.id),pageId:v.pageId};
  assert.equal(adopted.pageId,v.pageId);assert.equal(adopted.project.sceneRedesign.versions[0].status,'adopted');
  assert.deepEqual(adopted.project.pages[0],source);assert.equal(adopted.project.pages[1].instances[0].x,150);
  const text=adopted.project.pages[1].instances.find(n=>n.type==='text');await f.service.updateText(f.p.id,text.id,{content:'立即领取'},v.pageId);
@@ -230,8 +233,8 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
  $('#redesign-layout').checked=true;$('#redesign-evidence').value='受控逐项对照原功能、文字与新的布局';$('#visual-choice').value=visual.candidateId;
  await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,visual.candidateId);
- await analyze(f,version);await page.click('#redesign-refresh');await page.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
- await page.click('#redesign-source');assert.equal($('#page-size').textContent.includes('512'),true);
+ await analyze(f,version);await page.click('#redesign-refresh');await page.click('#reference-button');$('#redesign-plan-evidence').value='逐项核对实际组件清单';await page.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
+ await openCreationMode(page,'scene-redesign');await page.click('#redesign-source');assert.equal($('#page-size').textContent.includes('512'),true);
  await page.click('#visual-back');await page.click('.instance');assert.ok($('#properties-form'));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1];
  const r=f.redesign.state(f.p.id).versions[0];await f.redesign.activate(f.p.id,{redesignId:r.id,version:'redesign'});
@@ -322,3 +325,18 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
 });
 
 async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}
+
+test('重新设计无版本时只允许设置与保存，分析制作核对各归唯一主导航宿主',async t=>{
+ const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+ assert.equal(!!$('#redesign-open-plan'),false);assert.equal(!!$('#redesign-generate'),false);
+ for(const id of ['redesign-approve','redesign-explore','redesign-confirm-visual','redesign-review-source','redesign-confirm-source','redesign-source','redesign-draft','redesign-restore'])assert.equal($('#'+id).disabled,true,id);
+ for(const id of ['redesign-approve','redesign-explore','redesign-restore'])await page.click('#'+id);
+ assert.equal(requests.filter(r=>r.method==='POST').length,0);assert.equal(sent.length,0);assert.equal(f.service.current(f.p.id).pages.length,1);
+ const v=await approved(f);await selectVisual(f,v);await analyze(f,v);await f.service.save(f.p.id);
+ await page.click('#visual-back');const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.$('#page-list').children.find(n=>n.dataset.pageId===v.pageId).onclick();await openCreationMode(reopened,'scene-redesign');const posts=requests.filter(r=>r.method==='POST').length;await reopened.click('#redesign-explore');assert.equal(requests.filter(r=>r.method==='POST').length,posts,'当前设计版本的候选步骤只定位，不重新保存或派发');await reopened.click('#reference-button');
+ assert.ok(reopened.$('#reference-planning').querySelector('#redesign-mapping'));assert.equal(reopened.$('#redesign-confirm-plan').disabled,false);
+ reopened.$('#redesign-plan-evidence').value='逐项核对当前清单保留功能图片及两项普通文字';await reopened.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
+ await reopened.click('#generation-button');assert.ok(reopened.$('#component-generation').querySelector('#redesign-adopt'));assert.equal(reopened.$('#redesign-adopt').disabled,true);assert.equal(sent.length,0);
+});

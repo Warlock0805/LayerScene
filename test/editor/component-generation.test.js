@@ -7,6 +7,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration, createSkillAdapter } from '../../src/editor/component-generation.js';
 import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
 import {openTaskCenterPage} from '../../test-support/task-center-page.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 
 test('生成入口拒绝0预算代理验收清单，不创建生产任务或账本',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-components-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -28,7 +29,7 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=await planning.upload(p.id,{name:'source.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references[0];
  const {context}=await planning.hooks.prepareRequest({text:'受控外部分析',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
- await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整底板；排除普通文字领取',outputType,englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
+ await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整底板；排除普通文字领取',outputType,englishName:'plate'}],...(generationOptions.observed?{observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,160,96],includes:'完整底板',excludes:'普通文字领取',evidence:'受控实际看图确认底板边界',observationMethod:'actual-image-review',status:'observed'}]}:{}),ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
  const draft=planning.state(p.id).draft;
  await planning.approve(p.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls,stopCondition:'合格即停止，达到批准上限停止',actor:'user',purpose:'production'});
  const a=planning.state(p.id).approvals[0],gen=createComponentGeneration(service,generationOptions),input={requestId:'generate',text:'生成所选底板',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:a.id,componentId:'C01',maxCalls}};
@@ -394,12 +395,12 @@ test('透明审核预览拒绝错误候选摘要、损坏预览和跨任务路�
  assert.equal((await get()).status,200);assert.equal(f.service.current(f.p.id).versions.length,0);
  assert.equal(f.gen.state(f.p.id).tasks[0].status,'saved_pending_review');assert.equal((await f.op('inspect')).authority.result.summary.reserved_calls,1);
 });
-test('HTTP认证和可见面板串联明确提交、真实原skill审核入库、状态恢复及返回画布；重复提交只排队一次',async t=>{
- const f=await generationFixture(t,1,'透明PNG',false),envelopes=[];
+test('统一制作入口串联原批准、真实工作流审核入库、布局审核与保存重开，重复执行不增加请求',async t=>{
+ const f=await generationFixture(t,1,'透明PNG',false,false,{observed:true}),envelopes=[];
  const server=createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];assert.match(html,/id="generation-button"/);
- const page=await openComponentPanel({origin,token,project:f.p});
- await Promise.all([page.click('generation-submit'),page.click('generation-submit')]);await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());await page.click('#generation-button');
+ await Promise.all([page.click('#continuous-create'),page.click('#continuous-create')]);await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);
  const e=envelopes[0];assert.equal(e.context.kind,'component-generation');assert.equal(e.context.approval.maxCalls,1);
  const callback=async event=>{const r=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,...event})});return {status:r.status,value:await r.json()};};
  const denied=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'running'})});assert.equal(denied.status,403);
@@ -409,8 +410,17 @@ test('HTTP认证和可见面板串联明确提交、真实原skill审核入库�
  const init=await f.op('initialize',{identity,fallback:{background:'black',reason:'受控夹具浅色边缘使用黑底清晰'}});f.identitySha256=init.authority.identity_sha256;
  const dispatch=await f.op('advance',{ready}),work=dispatch.work;await saveCandidate(f,work);await f.op('commit-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,review_note:note(f)});
  const done=await callback({status:'completed',response:'受控图片已经按原skill协议完成本地交付与绑定',source:{host:'controlled',interface:'controlled external image queue',responseId:'controlled-09'},result:{taskId:e.context.id}});assert.equal(done.status,200);assert.equal(done.value.application.status,'applied');
- await page.refresh();assert.equal(page.project.pages[0].instances.length,1);assert.match(page.elements.get('generation-status').textContent,/画布/);
- await page.click('generation-back');assert.equal(page.back,true);assert.equal(page.root.hidden,true);
+ await page.poll();assert.match($('#generation-history').children[0].textContent,/合格版本已在画布使用/);
+ const call=async(path,body)=>{const r=await fetch(origin+`/api/projects/${f.p.id}`+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)}),value=await r.json();assert.equal(r.ok,true,JSON.stringify(value));return value;};
+ const p=await call(''),b=p.sceneAssembly.batches[0],binding=p.componentGeneration.tasks[0].binding;
+ assert.equal(p.referencePlanning.approvals.length,1,'沿用进入制作前有效的原批准');
+ await call('/assembly-plan',{batchId:b.id,sourceReferenceId:b.source.id,sourceSha256:b.source.sha256,evidence:'受控核对合格底板与独立文字的完整布局',images:[{componentId:'C01',instanceId:binding.instanceId,versionId:binding.versionId,referenceBBox:[0,0,160,96],placement:{x:20,y:30,width:400,height:240},z:0,placeExisting:true,evidence:'底板显示框与独立文案分离'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'领取保持普通文字'}]});
+ await page.poll();await page.click('#assembly-apply');assert.match($('#assembly-notice').textContent,/布局已应用/);
+ $('#assembly-review-evidence').value='受控全屏对照：主体比例、层级、领取普通文字归属均通过';await page.click('#assembly-pass');assert.match($('#assembly-summary').textContent,/页面布局合格/);
+ await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'generation-button');
+ await page.click('#save-button');const reopened=await call('/open',{});assert.equal(reopened.pages[0].instances.length,2);assert.equal(reopened.pages[0].instances.find(n=>n.type==='text').content,'领取');
+ assert.equal((await call(`/assembly-state/${b.id}`)).status,'complete');assert.deepEqual(Buffer.from(await(await fetch(origin+`/api/projects/${f.p.id}/assets/${binding.versionId}`,{headers:{'X-LayerScene-Token':token}})).arrayBuffer()),f.png);
+ await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/页面布局合格/);assert.equal(envelopes.length,1);
  const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.equal(envelopes.length,1);
 });
 import { deflateSync } from 'node:zlib';
@@ -804,5 +814,5 @@ test('合格背景只读查看用实际已用次数校正余额展示，保留�
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],visible=[];
  const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id)),onStatus:text=>visible.push(text)}),summaries=visible.filter(text=>text.includes('合格版本已在画布使用'));
  assert.ok(summaries.length>=2,'首次展示和异步核对后均有合格成果反馈');for(const text of summaries){assert.match(text,/已用额度 1\/1 次/);assert.match(text,/实际剩余额度 0 次/);assert.doesNotMatch(text,/实际剩余额度 1 次|当前缺件|未交付/);}
- const task=page.project.componentGeneration.tasks[0];assert.equal(task.recovery.remainingCalls,1);assert.deepEqual(task.events,before.events);assert.deepEqual(task.binding,completed.binding);assert.equal(page.project.versions.length,1);assert.equal(page.elements.get('generation-submit').disabled,true);assert.equal(page.elements.get(`generation-continue-${task.id}`),undefined);await page.click('generation-back');assert.equal(page.back,true);
+ const task=page.project.componentGeneration.tasks[0];assert.equal(task.recovery.remainingCalls,1);assert.deepEqual(task.events,before.events);assert.deepEqual(task.binding,completed.binding);assert.equal(page.project.versions.length,1);assert.equal(page.elements.get('generation-submit'),undefined);assert.equal(page.elements.get(`generation-continue-${task.id}`),undefined);await page.click('generation-back');assert.equal(page.back,true);
 });

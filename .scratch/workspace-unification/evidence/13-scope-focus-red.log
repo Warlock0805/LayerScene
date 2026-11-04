@@ -14,10 +14,10 @@ test at test\editor\batch-component-production.test.js:63:1
 ✖ 批次范围异步打开完成后聚焦可见返回，分析制作轮询均保留当前控件焦点 (359.5301ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + undefined
   - 'batch-component-back'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:67:84)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

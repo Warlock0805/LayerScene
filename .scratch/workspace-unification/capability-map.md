@@ -12,7 +12,7 @@
 | 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；现有连续分析面板中的制作步骤仍可达 | 06、13 |
 | 组件制作 | 画布选择对象后 `codex-panel` 承接对象修改、细节范围、组件重新制作、候选比较采用与版本恢复；`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
-| 风格管理 | `style-button` 打开 `style-versions`，保留正式质量门槛、定稿、版本、整套 UI 规划；`suite-plan`、`style-pages`、`restyle-pages` 继续沿原模块承接；已保存风格的保存与跨工程浏览目前在视觉稿模块可达 | 05、11 |
+| 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式风格创建及换风格由 11 接续 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；现有独立 PNG／艺术字导入、真实版本库、来源、原版复用放置、删除、恢复与永久删除已移到该面板；`assets-reference-button` 可进入现有参考图用途与历史管理 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
 | 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、已知原返回恢复保存、原任务协调、原预算续作及分析结束等待在中心操作；原任务和结果按请求只读定位到所属功能，组件制作保留进度与证据摘要；分析与视觉模块的摘要收口由 03、02 接入 | 14、02、03 |
@@ -41,6 +41,15 @@
 - `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
 
 任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。
+
+## 风格选用接入
+
+- `initStyleVersions` 的 `onUseSavedStyle({savedStyleId})` 导航到 `visualPanel.open({savedStyleId})`，只指定当前工程已有风格，保留页面需求与布局草稿；显式保存输入及后续批准、执行仍分别进行。
+- `initSavedStyleManagement` 提供 `open()`、`close()`、`selection()`；返回的风格读模型含 `available`、`rules`、`references`、`source` 及适用的 `importedFrom`。按工程与页面保存管理草稿和查看选择。
+- 风格管理沿用 `/saved-styles`、`/save-style`、`/saved-style-sources`、`/import-saved-style`；创作只消费已保存风格。跨工程先只读预览，再明确导入独立图片与来源，导入不更改创作输入或接管源任务。
+- 正式风格继续使用 `/style-versions`、`/finalize-style`、`/select-style` 及现有质量、布局和用户定稿门槛。整套规划继续从正式风格进入；任务 11 保留此正式风格流程并接续统一创作模式。
+
+任务 05 的组合行为、红绿循环与待补充产品浏览器项目见 [风格管理证据](evidence/05-style-management.md)。
 
 ## 任务状态与恢复接入
 

@@ -36,6 +36,12 @@ async function selected(f){
  return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
+test('空工程的风格管理说明保存前置条件和跨工程空列表，可返回画布且不创建任务',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#style-button');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/先在界面创作中明确选用/);
+ await page.click('#saved-style-browse');assert.match(page.$('#saved-style-notice').textContent,/其他工程尚未保存/);assert.equal(page.$('#saved-style-import').disabled,true);
+ await page.click('#style-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,0);assert.equal((await f.call(f.base)).value.savedStyles,undefined);
+});
 test('风格管理提前保存当前选定视觉方向，保留参考和规则，正式定稿门槛独立且重开可查看',async t=>{
  const f=await fixture(t),p=await selected(f),pageId=p.pages[0].id,selection=structuredClone(p.visualDrafts.selection);
  const uploaded=(await f.call(f.base+'/references',{name:'木纹参考.png',role:'style',png:f.png.toString('base64')})).value;
@@ -135,8 +141,8 @@ test('风格管理跨工程只读预览和明确导入，创作草稿保留，�
  const other=(await f.call(f.base+'/save-style',{operationId:'panel-second-source',pageId:source.pages[0].id,candidateId:source.visualDrafts.candidates[0].id,name:'木质亮色',rules})).value.style;
  await page.click('#saved-style-browse');picker.value=source.id+':'+other.id;await picker.onchange();assert.equal(page.$('#saved-style-select').value,chosen.id);
  await rm(join(f.root,source.id,other.references[0].file));await page.click('#saved-style-import');assert.match(page.$('#saved-style-notice').textContent,/保留/);assert.equal(page.$('#saved-style-select').value,chosen.id);
- await page.click('#visual-button');assert.equal(page.$('#visual-functions').value,'商品、购买');assert.equal(page.$('#visual-layout-requirements').value,'商品列表在左');
- page.$('#visual-saved-style').value=chosen.id;await page.$('#visual-saved-style').onchange();await page.click('#visual-save-input');assert.match(page.$('#visual-status').textContent,/已保存/,page.$('#visual-status').textContent);assert.equal((await f.call(base)).value.visualDrafts.input.savedStyleId,chosen.id);
+ await page.click('#saved-style-use');assert.equal(page.$('#visual-drafts').hidden,false);assert.equal(page.$('#visual-functions').value,'商品、购买');assert.equal(page.$('#visual-layout-requirements').value,'商品列表在左');
+ assert.equal(page.$('#visual-saved-style').value,chosen.id);assert.equal(page.$('#visual-save-style'),null);assert.equal(page.$('#visual-browse-styles'),null);assert.equal(page.$('#visual-import-style'),null);assert.equal((await f.call(base)).value.visualDrafts?.input,undefined);await page.click('#visual-save-input');assert.match(page.$('#visual-status').textContent,/已保存/,page.$('#visual-status').textContent);assert.equal((await f.call(base)).value.visualDrafts.input.savedStyleId,chosen.id);
  await page.click('#visual-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
 });
 test('跨工程来源变更和目标保存失败保护原已选风格，恢复目录后可重试采用',async t=>{

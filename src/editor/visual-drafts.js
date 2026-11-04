@@ -98,7 +98,12 @@ export function createVisualDrafts(service,planning) {
   if(value.actor==='agent-validation'&&value.purpose!=='validation')fail('代理验收确认须使用验收用途');
   if(value.authorizationSource!==undefined&&!['prior-chat-approval','local-editor-explicit-confirmation'].includes(value.authorizationSource))fail('授权来源须为既有聊天批准或编辑器明确确认');
   const approval={id:randomUUID(),inputDigest:input.digest,input:clone(input),scope:value.scope,maxCalls:value.maxCalls,stopCondition:value.stopCondition,actor:value.actor,purpose:value.purpose,authorizationSource:value.authorizationSource??'local-editor-explicit-confirmation',authorizationEvidence:value.authorizationEvidence,callAuthorized:value.actor==='user',toolContract:clone(visualToolContract),createdAt:new Date().toISOString()};
-  s.approvals.push(approval);return changed(id);
+  const project=service.current(id),revision=project.revision;
+  s.approvals.push(approval);
+  try{return await changed(id);}catch(error){
+   if(service.current(id)===project){s.approvals=s.approvals.filter(a=>a.id!==approval.id);if(project.revision===revision+1)project.revision=revision;}
+   throw error;
+  }
  }
  async function image(id,candidateId) {
   const candidate=state(id).candidates.find(c=>c.id===candidateId);if(!candidate)fail('视觉稿候选不存在',404);

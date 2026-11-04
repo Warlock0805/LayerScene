@@ -33,7 +33,7 @@ export function createVisualDrafts(service,planning) {
  }
  async function saveInput(id,value,{validateOnly=false,layeredSource=false}={}) {
   if(value.referenceBindings===undefined){const usage=planning.state(id).pageReferenceUsages?.[value.pageId];if(usage)value={...value,...usage};}
-  guardRedesignInput(service,id,value);
+  if(!layeredSource)guardRedesignInput(service,id,value);
   const missing=[];
   if(!Number.isInteger(value.width)||value.width<1||value.width>8192)missing.push('目标宽度（1 至 8192 的整数）');
   if(!Number.isInteger(value.height)||value.height<1||value.height>8192)missing.push('目标高度（1 至 8192 的整数）');

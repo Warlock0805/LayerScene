@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { scopedReferencePrompt } from './scoped-references.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -20,18 +21,18 @@ export function createSceneVisuals(service,generation,{visual}={}){
   if(!Array.isArray(input.members)||!input.members.length||new Set(input.members.map(m=>m.instanceId)).size!==input.members.length)fail('请选择本页面要更新的独立图片实例');
   const snapshot=frozen(id,input.pageId),page=snapshot.pageSnapshot;
   for(const m of input.members)if(!page.instances.some(n=>n.id===m.instanceId&&n.type==='image'))fail('整体外观范围只能包含当前页面图片实例');
-  let creationSettings,requirements=input.requirements;
+  let creationSettings,supplementalReferences=[],requirements=input.requirements;
   if(input.creationSettings){
-   const settings=input.creationSettings;if(!visual||settings.mode!=='scene-appearance'||settings.range?.kind!=='single'||settings.range.pageIds?.length!==1||settings.range.pageIds[0]!==page.id||settings.input?.pageId!==page.id)fail('整体外观设置必须属于当前界面');
+   const settings=input.creationSettings;if(!visual||settings.mode!=='scene-appearance'||settings.source?.kind!=='layered-page'||settings.range?.kind!=='single'||settings.range.pageIds?.length!==1||settings.range.pageIds[0]!==page.id||settings.input?.pageId!==page.id)fail('整体外观设置必须属于当前界面');
    if(settings.input.creationControls?.layout!=='preserve'||settings.input.detailTarget)fail('整体外观保留全部布局；局部目标请在组件制作中修订选中对象');
-   if(settings.approval.maxCalls!==input.members.reduce((sum,m)=>sum+m.maxCalls,0))fail('统一调用上限须等于实际所选图片的逐件新增额度总和');
+   if(settings.approval?.maxCalls!==input.members.reduce((sum,m)=>sum+m.maxCalls,0))fail('统一调用上限须等于实际所选图片的逐件新增额度总和');
    const checked=await visual.saveInput(id,{...settings.input,functions:page.instances.map(n=>n.type==='text'?n.content:n.name).join('\n'),visualRequirements:input.requirements},{validateOnly:true,layeredSource:true});
-   unchanged(id,{pageId:page.id,...snapshot});creationSettings=copy(settings);
-   requirements=[input.requirements,'保留普通文字内容、样式、全部布局及未选图片实例；仅更新本次实际选择的图片实例。',checked.savedStyle?`已选风格：${checked.savedStyle.name}；${JSON.stringify(checked.savedStyle.rules)}\n风格参考：${checked.savedStyle.references.map(r=>r.path??r.file).join('、')}`:'',scopedReferencePrompt(checked.referenceBindings,checked.referenceResolutions)].filter(Boolean).join('\n');
+   unchanged(id,{pageId:page.id,...snapshot});creationSettings=copy(settings);supplementalReferences=[...(checked.referenceBindings??[]).map(b=>b.reference),...(checked.savedStyle?.references??[]).map(r=>({...r,path:join(service.directory(id),r.file),role:'style'}))];
+   requirements=[input.requirements,`本次范围：${settings.approval.scope}`,'保留普通文字内容、样式、全部布局及未选图片实例；仅更新本次实际选择的图片实例。',checked.savedStyle?`已选风格：${checked.savedStyle.name}；${JSON.stringify(checked.savedStyle.rules)}\n风格参考：${checked.savedStyle.references.map(r=>`${join(service.directory(id),r.file)}；SHA-256 ${r.sha256}`).join('、')}`:'',...scopedReferencePrompt(checked.referenceBindings,checked.referenceResolutions)].filter(Boolean).join('\n');
   }
   const members=[];
   for(const m of input.members){
-   const revision=await generation.proposeRevision(id,{pageId:input.pageId,instanceId:m.instanceId,requirements,maxCalls:m.maxCalls,stopCondition:input.stopCondition});
+   const revision=await generation.proposeRevision(id,{pageId:input.pageId,instanceId:m.instanceId,requirements,maxCalls:m.maxCalls,stopCondition:input.stopCondition},{supplementalReferences});
    unchanged(id,{pageId:input.pageId,...snapshot});
    members.push({instanceId:m.instanceId,name:revision.targetSnapshot.name,maxCalls:m.maxCalls,requestId:randomUUID(),revision});
   }

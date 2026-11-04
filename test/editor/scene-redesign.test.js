@@ -92,20 +92,20 @@ test('真实面板再核对当前原页并明确保留编辑，陈旧审阅拒�
  await f.service.updateText(f.p.id,v.content[1].id,{style:{fontWeight:700}},v.sourcePage.id);await f.service.save(f.p.id);
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控零调用边界',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await page.click('#redesign-button');
- assert.ok($('#redesign-review-source'));await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/先.*再核对/);
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+ await page.click('#redesign-explore');assert.ok($('#redesign-review-source'));await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/先.*再核对/);
  await page.click('#redesign-review-source');assert.match($('#redesign-source-summary').textContent,/保留.*当前.*编辑.*0.*调用/);
  $('#redesign-source-keep').checked=true;$('#redesign-source-evidence').value='已对照当前原页并保留文字效果、位置，继续这一已有候选';
  await f.service.transform(f.p.id,v.content[0].id,{x:75},v.sourcePage.id);await f.service.save(f.p.id);
  await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/原页或候选已变化/);
  await page.click('#redesign-review-source');$('#redesign-source-keep').checked=true;$('#redesign-source-evidence').value='已查看最新原页，保留当前位置和文字效果';
- await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/当前原页编辑已保留/);
+ await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/当前原页编辑已保留/);await page.click('#redesign-explore');
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
- $('#redesign-layout').checked=true;$('#redesign-evidence').value='已对照原页全部内容与已有候选的新布局';$('#redesign-candidate').value=c.candidateId;
+ $('#redesign-layout').checked=true;$('#redesign-evidence').value='已对照原页全部内容与已有候选的新布局';$('#visual-choice').value=c.candidateId;
  await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,c.candidateId);
  assert.equal(f.service.current(f.p.id).pages[0].instances[0].x,75);assert.equal(f.service.current(f.p.id).pages[0].instances[1].style.fontWeight,700);
  assert.equal(sent.length,0);assert.equal(f.visual.state(f.p.id).attempts.length,1);assert.equal(f.visual.state(f.p.id).approvals.length,1);
- await page.click('#redesign-back');assert.equal($('#editor').hidden,false);
+ await page.click('#visual-back');assert.equal($('#editor').hidden,false);
 });
 test('原页再核对拒绝内容和角色变化、其他页面候选以及被改写的原始素材',async t=>{
  const f=await fixture(t),v=await approved(f),c=await returnedVisual(f,v),input={redesignId:v.id,candidateId:c.candidateId};
@@ -150,7 +150,7 @@ test('其他页面分析后返回重新设计页，内容映射和清单确认�
  assert.equal(f.redesign.state(f.p.id).versions[0].planReview.listDigest,d.digest);assert.equal(f.planning.state(f.p.id).draft.digest,otherDigest);
  await f.service.save(f.p.id);
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
- const page=await openEditorPage({origin,projectId:f.p.id});await page.$('#page-list').children[1].onclick();await page.click('#redesign-button');
+ const page=await openEditorPage({origin,projectId:f.p.id});await page.$('#page-list').children[1].onclick();await openCreationMode(page,'scene-redesign');
  const mapping=page.$('#redesign-mapping');assert.equal(mapping.children.length,1);assert.equal(mapping.querySelector('select').value,'C01');assert.equal(mapping.querySelector('option').textContent,'领取底板');
  page.$('#redesign-evidence').value='实际页面返回后继续核对同一内容清单';await page.click('#redesign-confirm-plan');assert.match(page.$('#redesign-status').textContent,/内容对应已确认/);
  assert.equal(f.redesign.state(f.p.id).versions[0].planReview.listDigest,d.digest);assert.equal(f.planning.state(f.p.id).draft.digest,otherDigest);
@@ -218,21 +218,21 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
  const f=await fixture(t);const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控未调用队列',async submit(){throw new Error('此测试不派发生图');}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
- assert.ok($('#redesign-button'));
- await page.click('#redesign-button');assert.equal($('#editor').hidden,false);assert.equal($('#scene-redesign').hidden,false);
- $('#redesign-requirements').value=proposal.requirements;$('#redesign-scope').value=proposal.scope;$('#redesign-calls').value='1';$('#redesign-stop').value=proposal.stopCondition;
- await page.click('#redesign-review');assert.match($('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);
- $('#redesign-calls').value='2';await page.click('#redesign-approve');assert.match($('#redesign-status').textContent,/重新审阅/);assert.equal(f.service.current(f.p.id).pages.length,1);
- $('#redesign-calls').value='1';await page.click('#redesign-approve');assert.equal(f.service.current(f.p.id).pages.length,2);
+ assert.equal(!!$('#redesign-button'),false);
+ await openCreationMode(page,'scene-redesign');assert.equal($('#editor').hidden,false);assert.equal($('#scene-redesign').hidden,false);
+ $('#visual-requirements').value=proposal.requirements;$('#visual-scope').value=proposal.scope;$('#visual-budget').value='1';$('#visual-stop').value=proposal.stopCondition;
+ await page.click('#visual-save-input');assert.match($('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);
+ $('#visual-budget').value='2';await page.click('#redesign-approve');assert.match($('#redesign-status').textContent,/重新审阅/);assert.equal(f.service.current(f.p.id).pages.length,1);
+ $('#visual-budget').value='1';await page.click('#redesign-approve');assert.equal(f.service.current(f.p.id).pages.length,2);
  assert.match($('#redesign-status').textContent,/已确认|已保存/);
  const version=f.redesign.state(f.p.id).versions[0],visual=await returnedVisual(f,version);await page.click('#redesign-refresh');
  await page.click('#redesign-explore');await page.click('#visual-select');assert.equal($('#scene-redesign').hidden,false);
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
- $('#redesign-layout').checked=true;$('#redesign-evidence').value='受控逐项对照原功能、文字与新的布局';$('#redesign-candidate').value=visual.candidateId;
+ $('#redesign-layout').checked=true;$('#redesign-evidence').value='受控逐项对照原功能、文字与新的布局';$('#visual-choice').value=visual.candidateId;
  await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,visual.candidateId);
  await analyze(f,version);await page.click('#redesign-refresh');await page.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
  await page.click('#redesign-source');assert.equal($('#page-size').textContent.includes('512'),true);
- await page.click('#redesign-back');await page.click('.instance');assert.ok($('#properties-form'));
+ await page.click('#visual-back');await page.click('.instance');assert.ok($('#properties-form'));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1];
  const r=f.redesign.state(f.p.id).versions[0];await f.redesign.activate(f.p.id,{redesignId:r.id,version:'redesign'});
  const response=await fetch(`${origin}/api/projects/${f.p.id}/visual-input`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({pageId:r.pageId,width:512,height:512,functions:'删掉全部文字',visualRequirements:proposal.requirements})});
@@ -252,8 +252,8 @@ test('受控HTTP返回未知或失败保留原请求和已用额度，预算耗�
  await callback('running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
  await callback('unknown',undefined,'受控返回归属待核实');
  const blocked=await call('/api/visual-codex/requests',{...payload,requestId:'redesign-second'},{'X-LayerScene-Session':binding.sessionToken});assert.equal(blocked.status,400);assert.equal(sent.length,1);
- const page=await openEditorPage({origin,projectId:f.p.id});await page.click('#redesign-button');assert.match(page.$('#redesign-progress').textContent,/待核实|预算已用尽/);
- await page.click('#redesign-source');await page.click('#redesign-back');assert.equal(page.$('#editor').hidden,false);
+ const page=await openEditorPage({origin,projectId:f.p.id});await openCreationMode(page,'scene-redesign');assert.match(page.$('#redesign-progress').textContent,/待核实|预算已用尽/);
+ await page.click('#redesign-source');await page.click('#visual-back');assert.equal(page.$('#editor').hidden,false);
  await callback('failed',undefined,'受控核实为确定失败');
  await f.redesign.activate(f.p.id,{redesignId:v.id,version:'redesign'});
  const exhausted=await call('/api/visual-codex/requests',{...payload,requestId:'redesign-third'},{'X-LayerScene-Session':binding.sessionToken});assert.equal(exhausted.status,400);assert.match(exhausted.value.error,/预算/);assert.equal(sent.length,1);
@@ -276,7 +276,7 @@ test('重新设计面板的迟到版本响应不能改变另一个工程的当�
  const other=await f.service.create({name:'另一个创作工程',width:1280,height:720});await f.service.addText(other.id,{content:'另一个工程的内容'});await f.service.save(other.id);
  const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:f.p.id}),{$}=page;
- await page.click('#redesign-button');const delayed=page.delayNextResponse({path:`/api/projects/${f.p.id}/activate-redesign`}),refresh=$('#redesign-draft').onclick();await delayed.arrived;
+ await openCreationMode(page,'scene-redesign');const delayed=page.delayNextResponse({path:`/api/projects/${f.p.id}/activate-redesign`}),refresh=$('#redesign-draft').onclick();await delayed.arrived;
  await page.click('#home-button');const row=$('#projects').children.find(row=>row.children[0].textContent===other.name);await row.children[1].onclick();await page.idle();
  await page.click('.instance');$('#text-form').elements.content.value='另一个工程的草稿';$('#text-form').oninput({target:$('#text-form').elements.content});
  delayed.release();await refresh;await page.idle();
@@ -309,3 +309,5 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  reopened.$('#visual-creation-mode').value='scene-redesign';await reopened.$('#visual-creation-mode').onchange();await reopened.idle();
  assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,0);
 });
+
+async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}

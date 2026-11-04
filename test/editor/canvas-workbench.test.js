@@ -55,24 +55,19 @@ test('面板记住宽视图，关闭重开保留原画布及输入',async t=>{
   assert.equal($('#text-form').elements.content.value,'保留的文案');assert.equal($('.instance'),node);assert.equal($('#viewport').scrollTop,90);
 });
 
-test('各功能分别保存宽视图和侧栏选择，刷新后恢复且不修改工程',async t=>{
-  const {page,service,project,origin}=await fixture(t),{$}=page,storage=new Map();
-  const before=structuredClone(service.current(project.id));
-  const browser=await openEditorPage({origin,projectId:project.id,storage});
+test('同一创作功能的模式共用宽视图选择，刷新后恢复且不修改工程',async t=>{
+  const {service,project,origin}=await fixture(t),storage=new Map(),before=structuredClone(service.current(project.id));
+  let browser=await openEditorPage({origin,projectId:project.id,storage});
   const expanded=p=>p.$('#workflow-size').getAttribute('aria-expanded');
-  await browser.click('#redesign-button');assert.equal(expanded(browser),'false');
-  await browser.click('#workflow-size');assert.equal(expanded(browser),'true');
+  const mode=async value=>{browser.$('#visual-creation-mode').value=value;await browser.$('#visual-creation-mode').onchange();await browser.idle();};
   await browser.click('#visual-button');assert.equal(expanded(browser),'false');
-  await browser.click('#redesign-button');assert.equal(expanded(browser),'true');
-  let reloaded=await openEditorPage({origin,projectId:project.id,storage});
-  await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'true');
-  await reloaded.click('#visual-button');assert.equal(expanded(reloaded),'false');
-  await reloaded.click('#workflow-size');assert.equal(expanded(reloaded),'true');
-  await reloaded.click('#redesign-button');await reloaded.click('#workflow-size');
-  await reloaded.key('Escape');await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'false');
-  reloaded=await openEditorPage({origin,projectId:project.id,storage});
-  await reloaded.click('#redesign-button');assert.equal(expanded(reloaded),'false');
-  await reloaded.click('#visual-button');assert.equal(expanded(reloaded),'true');
+  await browser.click('#workflow-size');await mode('scene-redesign');assert.equal(expanded(browser),'true');
+  await browser.key('Escape');await browser.click('#visual-button');assert.equal(expanded(browser),'true');
+  browser.dispose();browser=await openEditorPage({origin,projectId:project.id,storage});
+  await browser.click('#visual-button');await mode('scene-appearance');assert.equal(expanded(browser),'true');
+  await browser.click('#workflow-size');await browser.key('Escape');await browser.click('#visual-button');assert.equal(expanded(browser),'false');
+  browser.dispose();browser=await openEditorPage({origin,projectId:project.id,storage});
+  await browser.click('#visual-button');assert.equal(expanded(browser),'false');
   assert.deepEqual(service.current(project.id),before);
 });
 

@@ -1,4 +1,4 @@
-export function initBatchImageImport({root,api,getProject,acceptProject,onBack,onPage,save,onCreate,onAnalyze}) {
+export function initBatchImageImport({root,api,getProject,acceptProject,onBack,onPage,save}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
  const drafts=new Map();let projectId;
  const draft=()=>{if(!drafts.has(projectId))drafts.set(projectId,{files:[],selected:new Set(),operationId:crypto.randomUUID(),sourceKind:'files',batchId:null,busy:false,message:''});return drafts.get(projectId);};
@@ -53,8 +53,7 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
   overview.replaceChildren();
   for(const batch of [...state()].reverse()){
    const card=el('section');card.className='card';card.append(el('h4',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${batch.items.filter(i=>i.status==='imported').length} 项成功，${batch.items.filter(i=>i.status==='failed').length} 项失败，${batch.items.filter(i=>i.status==='pending').length} 项等待上传`));
-   if(onCreate&&batch.items.some(i=>i.status==='imported')){const create=el('button','在界面创作设置图片范围','create-'+batch.id);create.onclick=()=>onCreate(batch.id);card.append(create);}
-   if(onAnalyze&&batch.items.some(i=>i.status==='imported')){const analyze=el('button','批量组件分析与制作','analyze-'+batch.id);analyze.onclick=()=>onAnalyze(batch.id);card.append(analyze);}
+   if(batch.items.some(i=>i.status==='imported'))card.append(el('p','已导入图片可在“界面创作”或“组件分析”的处理范围中选用。'));
    for(const item of ordered(batch.items)){
     const row=el('article');row.className='batch-import-item';row.append(el('strong',item.name),el('p',`来源：${item.relativePath}`));
     row.append(el('p',item.status==='imported'?`已导入并保存 · ${item.source.width} × ${item.source.height}`:item.status==='failed'?`导入失败：${item.error}`:'等待上传，可重新选择该文件继续'));

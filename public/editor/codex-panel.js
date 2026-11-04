@@ -1,12 +1,12 @@
 import { preserveDetails } from './disclosure-state.js';
 export function initCodexPanel({ root, getSelection, getContext=getSelection, acceptProject, api, conversations, previewCandidate = () => {} }) {
   const el = (tag, text) => { const node = document.createElement(tag); if (text) node.textContent = text; return node; };
-  const heading = el('h2', '通过 Codex 修改');
+  const heading = el('h2', '选中对象修订与候选');
   const bindingLabel = el('p', '正在读取绑定聊天…'); bindingLabel.className = 'muted';
   const targetLabel = el('p', '请先选择文字或图片对象'); targetLabel.className = 'muted';
   const form = el('form'), label = el('label', '修改意见'), input = el('textarea');
   input.id = 'codex-instruction'; input.rows = 3; input.maxLength = 12000; input.placeholder = '例如：把文案改为立即购买，或把图片向右移 30 像素'; label.append(input);
-  const submit = el('button', '提交给 Codex'); submit.id = 'codex-submit'; submit.className = 'primary'; submit.type = 'submit';
+  const submit = el('button', '提交修改建议'); submit.id = 'codex-submit'; submit.className = 'primary'; submit.type = 'submit';
   const fresh = el('button', '新建请求'); fresh.id = 'codex-new'; fresh.type = 'button';
   const recover = el('button', '恢复连接'); recover.id = 'codex-recover'; recover.type = 'button';
   const mode=el('select');mode.id='codex-mode';for(const [value,text] of [['edit','文字或布局修改'],['image','重新制作选中图片']]){const option=el('option',text);option.value=value;mode.append(option);}mode.value='edit';
@@ -14,30 +14,31 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   const stop=el('input');stop.id='revision-stop';stop.value='合格即停止，达到本次上限停止';
   const generationFields=el('div');generationFields.hidden=true;const budgetLabel=el('label','本次新增调用上限');budgetLabel.append(budget);const stopLabel=el('label','停止条件');stopLabel.append(stop);generationFields.append(budgetLabel,stopLabel);
   const review=el('div'),approve=el('button','确认新增范围并提交');review.id='revision-review';approve.id='revision-approve';approve.type='button';approve.hidden=true;
-  form.append(mode,label,generationFields,submit,fresh,recover,review,approve);
+  const modeLabel=el('label','修改方式');modeLabel.append(mode);form.append(modeLabel,label,generationFields,submit,fresh,recover,review,approve);
   mode.onchange=()=>{generationFields.hidden=mode.value!=='image';view.proposal=null;view.reviewText='';approve.hidden=true;approve.disabled=false;review.textContent='';captureFields();render();};
   const status = el('p', '输入修改意见并明确提交后才会发送。'); status.id = 'codex-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+  const selectionSource=el('p');selectionSource.id='revision-source';
   const targetInfo = el('p'); targetInfo.className = 'muted';
   const details = el('details'), summary = el('summary', '查看请求上下文与候选'), output = el('pre'); details.append(summary, bindingLabel, targetInfo, output);
   const records = el('div'); records.id = 'codex-records';
-  const candidates=el('div');candidates.id='instance-candidates';root.append(heading,targetLabel,form,status,candidates,details,records);
+  const candidates=el('div');candidates.id='instance-candidates';root.append(heading,targetLabel,selectionSource,form,status,candidates,details,records);
   const scopes=new Map(),draftKey='layerscene-codex-editor-drafts';let view=null;
   const feedback=(text,owner=view)=>{owner.actionMessage=text;if(owner===view)status.textContent=text;};
-  let binding, timer, busy = false,lastSelection='',candidateRenderKey='',loadingCandidates=false;
+  let binding, timer, busy = false,lastSelection='',candidateRenderKey='',loadingCandidates=null,loadingKey='';
   const storageKey = 'layerscene-codex-editor-requests';
   let saved = [];
   try { saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]'); if (!Array.isArray(saved)) saved = []; } catch {}
   let drafts={};try{drafts=JSON.parse(sessionStorage.getItem(draftKey)??'{}');if(!drafts||typeof drafts!=='object'||Array.isArray(drafts))drafts={};}catch{}
   const recordScope=record=>{const c=record.context??record.inputContext;return c?.projectId&&c?.pageId?`${c.projectId}:${c.pageId}`:'';};
   const contextScope=()=>{const c=getContext();return c?`${c.project.id}:${c.page.id}`:'';};
-  const persistDrafts=()=>{for(const [key,value]of scopes)if(key)drafts[key]={text:value.text,mode:value.mode,budget:value.budget,stop:value.stop,currentRequestId:value.current?.requestId??null};sessionStorage.setItem(draftKey,JSON.stringify(drafts));};
+  const persistDrafts=()=>{for(const [key,value]of scopes)if(key)drafts[key]={text:value.text,mode:value.mode,budget:value.budget,stop:value.stop,pendingAdoptions:value.pendingAdoptions,pendingRestores:value.pendingRestores,currentRequestId:value.current?.requestId??null};sessionStorage.setItem(draftKey,JSON.stringify(drafts));};
   function captureFields(){if(!view)return;Object.assign(view,{text:input.value,mode:mode.value,budget:budget.value,stop:stop.value});persistDrafts();}
   function syncScope(){
     const key=contextScope();if(view?.key===key)return;
     captureFields();
     if(!scopes.has(key)){
       const draft=drafts[key],record=draft?saved.find(r=>r.requestId===draft.currentRequestId&&recordScope(r)===key):saved.findLast(r=>key&&recordScope(r)===key);
-      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',submitting:false,proposal:null,actionMessage:'',reviewText:''});
+      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',pendingAdoptions:draft?.pendingAdoptions??[],pendingRestores:draft?.pendingRestores??{},submitting:false,proposal:null,actionMessage:'',reviewText:''});
     }
     view=scopes.get(key);input.value=view.text;mode.value=view.mode;budget.value=view.budget;stop.value=view.stop;
     generationFields.hidden=mode.value!=='image';review.textContent=view.reviewText;approve.hidden=!view.proposal;approve.disabled=view.submitting;
@@ -57,8 +58,10 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     syncScope();
     const selection = getSelection();
     targetLabel.textContent = selection ? `当前选中：${selection.project.name} / ${selection.page.name} / ${selection.instance.name}` : '请先选择文字或图片对象';
+    const version=selection?.project.versions?.find(v=>v.id===selection.instance.versionId);
+    selectionSource.textContent=selection?selection.instance.type==='image'?`仅选中实例；素材版本 ${selection.project.versions.filter(v=>v.componentId===selection.instance.componentId).findIndex(v=>v.id===version?.id)+1} · 原图 ${version?.width??'?'} × ${version?.height??'?'}；位置 ${selection.instance.x}, ${selection.instance.y} · 显示 ${selection.instance.width} × ${selection.instance.height}。局部要求由下方文字明确；布局、普通文字与其他实例保持。`:'普通文字与布局修改形成候选，比较后明确采用；图片制作额度独立。':'在画布选择一个对象后，回到组件制作查看本对象的修订与候选。';
     if(selection&&selection.instance.type!=='image'&&mode.value==='image'){mode.value='edit';generationFields.hidden=true;}
-    mode.disabled=selection?.instance.type!=='image';submit.textContent=mode.value==='image'?'审阅局部制作范围':'提交给 Codex';
+    mode.disabled=selection?.instance.type!=='image';submit.textContent=mode.value==='image'?'审阅局部制作范围':'提交修改建议';
     submit.disabled = !binding || !selection || view.submitting || (!!view.current&&mode.value!=='image');
     if (view.current) {
       status.textContent = view.current.connectionError || view.current.application?.message || `${statusLabels[view.current.status] ?? '正在查询'}${view.current.reasonCode === 'busy' ? '（聊天忙碌）' : view.current.reasonCode === 'not-loaded' ? '（聊天尚未加载）' : view.current.status === 'queued' ? '（排队原因待核实）' : ''}${view.current.error ? `：${view.current.error}` : ''}`;
@@ -71,15 +74,23 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   const keyOf=s=>s?`${s.project.id}:${s.page.id}:${s.instance.id}`:'';
   function showPreview(candidate){previewCandidate(candidate);}
   async function loadCandidates(){
-    const selection=getSelection(),key=keyOf(selection);if(!selection||loadingCandidates)return;loadingCandidates=true;
+    const selection=getSelection(),key=keyOf(selection);if(!selection)return;
+    if(loadingCandidates){const pending=loadingCandidates,same=loadingKey===key;await pending;if(key!==keyOf(getSelection()))return;if(same)return;return loadCandidates();}
+    let release;loadingKey=key;loadingCandidates=new Promise(resolve=>{release=resolve;});
     try{const value=await api(`/api/projects/${selection.project.id}/instance-candidates?pageId=${selection.page.id}&instanceId=${selection.instance.id}`);if(key!==keyOf(getSelection()))return;
       const owner=view,restoreCurrent=!view.current&&!saved.some(r=>recordScope(r)===view.key)&&!input.value.trim();
       for(const record of value.requests??[]){if(['completed','failed'].includes(record.status)||!binding)remember(record);else try{remember(await read(`/requests/${encodeURIComponent(record.requestId)}`));}catch{}}
       if(key!==keyOf(getSelection()))return;
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
-      const renderKey=JSON.stringify([key,value]);if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(selection,value);}}catch(error){candidateRenderKey='';if(key===keyOf(getSelection()))candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}finally{loadingCandidates=false;}
+      const renderKey=JSON.stringify([key,value,view.pendingAdoptions,view.pendingRestores]);if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(selection,value);}}catch(error){candidateRenderKey='';if(key===keyOf(getSelection()))candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}finally{loadingCandidates=null;release();}
   }
-  function renderCandidates(selection,value){return preserveDetails(candidates,selection.project.id+':'+selection.page.id+':'+selection.instance.id,()=>renderCandidateContent(selection,value));}
+  function renderCandidates(selection,value){
+    const focused=document.activeElement;let inside=false,visible=true;
+    for(let node=focused;node;node=node.parentElement)if(node===candidates){inside=true;break;}
+    for(let node=root;node;node=node.parentElement)if(node.hidden)visible=false;
+    preserveDetails(candidates,selection.project.id+':'+selection.page.id+':'+selection.instance.id,()=>renderCandidateContent(selection,value));
+    if(inside&&visible){const buttons=candidates.querySelectorAll('button'),next=[...buttons].find(button=>button.id===focused.id&&!button.disabled)??[...buttons].find(button=>button.id==='candidate-current');next?.focus();}
+  }
   function renderCandidateContent(selection,value){
     const owner=view;
     candidates.replaceChildren();
@@ -88,14 +99,14 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     const original=el('button','返回当前显示');original.id='candidate-current';original.type='button';original.onclick=()=>showPreview(null);candidates.append(original);
     for(const candidate of value.candidates.slice().reverse()){
       const row=el('div'),label=el('p',`${candidate.requirements??'对象修改'} · ${candidate.adoptedAt?'已采用':candidate.conflict?'目标已变化，保留候选':'待采用'}`),preview=el('button','在原位置预览'),adopt=el('button','采用此候选');preview.type=adopt.type='button';preview.id=`preview-${candidate.id}`;adopt.id=`adopt-${candidate.id}`;
-      preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});adopt.disabled=candidate.conflict||!!candidate.adoptedAt;
-      adopt.onclick=async()=>{adopt.disabled=true;try{const p=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});if(owner===view)showPreview(null);acceptProject(p);feedback('候选已采用并保存，可撤销或恢复。',owner);await loadCandidates();}catch(error){feedback(`采用失败：${error.message}。候选仍可查看。`,owner);adopt.disabled=false;}};
+      preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});const pending=owner.pendingAdoptions.includes(candidate.id);if(pending)adopt.textContent='重试保存此候选';adopt.disabled=(candidate.conflict||!!candidate.adoptedAt)&&!(pending&&candidate.adoptedAt);
+      adopt.onclick=async()=>{adopt.disabled=true;try{const p=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});if(owner===view)showPreview(null);owner.pendingAdoptions=owner.pendingAdoptions.filter(id=>id!==candidate.id);persistDrafts();acceptProject(p);feedback('候选已采用并保存，可撤销或恢复。',owner);await loadCandidates();}catch(error){if(!owner.pendingAdoptions.includes(candidate.id))owner.pendingAdoptions.push(candidate.id);persistDrafts();candidateRenderKey='';feedback(`采用失败：${error.message}。候选与原目标记录保留，可重试保存同一候选。`,owner);adopt.disabled=false;}};
       const info=el('details'),summary=el('summary','来源与审核详情'),body=el('pre');info.dataset.disclosureKey='candidate:'+candidate.id;body.textContent=JSON.stringify({source:candidate.source,original:candidate.targetSnapshot,candidate:candidate.preview,message:candidate.message},null,2);info.append(summary,body);row.append(label,preview,adopt,info);candidates.append(row);
     }
     for(const [index,version] of value.versions.entries()){
       const row=el('div'),label=el('span',`素材版本 ${index+1} · ${version.generation?'已审核生成':'导入原图'}${version.id===selection.instance.versionId?' · 当前绑定':''}`),preview=el('button','比较此版本'),restore=el('button','恢复此版本');preview.type=restore.type='button';preview.id=`version-preview-${version.id}`;restore.id=`version-restore-${version.id}`;
-      preview.onclick=()=>showPreview({projectId:selection.project.id,pageId:selection.page.id,instanceId:selection.instance.id,preview:{...selection.instance,versionId:version.id}});restore.disabled=version.id===selection.instance.versionId;
-      const operationId=crypto.randomUUID();restore.onclick=async()=>{restore.disabled=true;try{const p=await api(`/api/projects/${selection.project.id}/restore-version`,{operationId,pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion});if(owner===view)showPreview(null);acceptProject(p);feedback('素材版本已恢复并保存，可撤销。',owner);await loadCandidates();}catch(error){feedback(`恢复失败：${error.message}。可返回当前显示后重新比较。`,owner);restore.disabled=false;}};row.append(label,preview,restore);candidates.append(row);
+      preview.onclick=()=>showPreview({projectId:selection.project.id,pageId:selection.page.id,instanceId:selection.instance.id,preview:{...selection.instance,versionId:version.id}});const restoreKey=selection.instance.id+':'+version.id,pendingRestore=owner.pendingRestores[restoreKey];restore.disabled=version.id===selection.instance.versionId&&!pendingRestore;if(pendingRestore)restore.textContent='重试保存此版本恢复';
+      const operation=pendingRestore??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};restore.onclick=async()=>{restore.disabled=true;owner.pendingRestores[restoreKey]=operation;persistDrafts();try{const p=await api(`/api/projects/${selection.project.id}/restore-version`,operation);delete owner.pendingRestores[restoreKey];persistDrafts();if(owner===view)showPreview(null);acceptProject(p);feedback('素材版本已恢复并保存，可撤销。',owner);await loadCandidates();}catch(error){const conflict=error.status===409&&/目标已变化/.test(error.message);if(conflict){delete owner.pendingRestores[restoreKey];persistDrafts();}candidateRenderKey='';feedback(`恢复失败：${error.message}。${conflict?'请重新比较当前对象后明确恢复。':'原恢复操作保留，可重试保存。'}`,owner);restore.disabled=false;}};row.append(label,preview,restore);candidates.append(row);
     }
     for(const request of value.requests??[]){if(request.status==='failed'||request.status==='unknown')candidates.append(el('p',`${statusLabels[request.status]}：${request.error??'请核对原请求'}`));}
     for(const task of value.tasks??[]){const line=el('p',`局部制作：${task.error??({queued:'等待处理',permission_consumed:'处理中或结果待核对',saved_pending_review:'待审核',rejected_content:'内容审核未通过',budget_exhausted:'额度已用尽',candidate:'候选已保存',conflict:'目标已变化，候选保留'}[task.status]??task.status)}；本次上限 ${task.maxCalls} 次`);candidates.append(line);}
@@ -165,6 +176,25 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();
-  return { selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();loadCandidates();} };
+  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
+  return {
+    selectionChanged,
+    async open(options={}){
+      const selection=getSelection();
+      if(options.instanceId&&options.instanceId!==selection?.instance.id||options.pageId&&options.pageId!==getContext()?.page.id)throw new Error('修订目标与当前选中对象不一致');
+      syncScope();
+      if(options.mode!==undefined||options.requirements!==undefined){
+        if(options.mode!==undefined&&!['edit','image'].includes(options.mode))throw new Error('不支持的对象修订方式');
+        if(options.mode==='image'&&selection?.instance.type!=='image')throw new Error('重新制作需要选中图片实例');
+        if(options.mode!==undefined)mode.value=options.mode;
+        if(options.requirements!==undefined)input.value=String(options.requirements);
+        view.proposal=null;view.reviewText='';review.textContent='';approve.hidden=true;captureFields();
+      }
+      root.hidden=false;await selectionChanged();
+      if(options.candidateId){const button=candidates.querySelector?.('#preview-'+options.candidateId);if(button){button.focus();button.scrollIntoView?.({block:'nearest'});}}
+    },
+    close(){captureFields();showPreview(null);},
+    readSettings(){syncScope();const selection=getSelection();return {projectId:selection?.project.id??null,pageId:selection?.page.id??null,instanceId:selection?.instance.id??null,mode:mode.value,requirements:input.value,maxCalls:Number(budget.value),stopCondition:stop.value};}
+  };
 
 }

@@ -67,6 +67,6 @@ export function initRestylePages({onPurge, root, unified = false, productionRoot
     name.value = draft?.name ?? ''; width.value = draft?.width ?? String(getPage().width); height.value = draft?.height ?? String(getPage().height); functions.value = draft?.functions ?? ''; ordinary.value = draft?.ordinary ?? ''; artwork.value = draft?.artwork ?? ''; if (draft?.instructions) instructions.value = draft.instructions; operation = draft?.operation;
     currentId = options.creationId ?? draft?.currentId ?? p.stylePages?.creations.filter(c => c.mode === 'restyle' && (c.sourcePageId === sourcePageId || c.pageId === sourcePageId)).at(-1)?.id;
     scope.textContent = `当前工程：${p.name}；入口页面：${getPage().name}；输出：独立新页面。`;
-    await shared.open({ creationId: currentId, styleVersionId: styles.value,stage:options.stage }); renderContent(); status.textContent = '请选择已有结构参考，并明确保留内容；已有转换可继续查看和修订。';
+    await shared.open({ creationId: currentId, styleVersionId: styles.value,stage:options.stage,onReturn:options.onReturn }); renderContent(); status.textContent = '请选择已有结构参考，并明确保留内容；已有转换可继续查看和修订。';
   } };
 }

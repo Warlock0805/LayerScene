@@ -10,7 +10,7 @@ import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage } from '../../test-support/editor-page.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{differentSources=false,sameNames=false}={}) {
+async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-components-')),sent=[];
  let delivery,service;const adapter=async r=>{assert.equal(r.operation,'delivery');return delivery;};
  const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{transport:{async submit(e){sent.push(e);return {};}}}});
@@ -21,33 +21,40 @@ async function fixture(t,{differentSources=false,sameNames=false}={}) {
  const call=async(path,body,headers={})=>{const r=await fetch(live.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error),{status:r.status});return v;};
  const p=await call('/api/projects',{name:'批量组件',width:160,height:90}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const jpg=differentSources?await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)):png;
- const {batch}=await call(base+'/image-import-batches',{operationId:'originals',sourceKind:sameNames?'folder':'files',entries:['a','b'].map(id=>({id,name:sameNames?'奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),relativePath:sameNames?(id==='a'?'暖木':'冰晶')+'/奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),size:(id==='b'?jpg:png).length}))});
+ const {batch}=await call(base+'/image-import-batches',{operationId:'originals',sourceKind:sameNames?'folder':'files',entries:['a','b'].map(id=>({id,name:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?'奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),relativePath:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?(id==='a'?'暖木':'冰晶')+'/奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),size:(id==='b'?jpg:png).length}))});
  for(const item of batch.items){const v=await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:(item.id==='b'?jpg:png).toString('base64')});assert.equal(v.item.status,'imported',v.item.error);if(item.id==='a'){const ref=v.project.referencePlanning.references[0];delivery={path:ref.path,sha256:ref.sha256,info:{controlled:true},summary:{qualification:{all_qualified:true}}};}}
  return {root,p,base,png,sent,call,batchId:batch.id,get origin(){return live.origin;},async restart(){await stop();live=await startTestServer(create);await connect();await call(base+'/open',{});}};
 }
 async function editor(f,options={}){const page=await openEditorPage({origin:f.origin,projectId:f.p.id,...options}),until=Date.now()+5000;while(page.$('#project-title').textContent!==f.p.name&&Date.now()<until)await page.idle();assert.equal(page.$('#project-title').textContent,f.p.name);return page;}
 const plan={rows:[{id:'C01',name:'底板',description:'完整底板，排除领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]};
+async function batchScope(page,batchId,feature='analysis',mode='original'){
+ await page.click(feature==='analysis'?'#reference-button':'#generation-button');
+ const select=page.$('#'+feature+'-scope');assert.ok(select,'唯一功能入口提供处理范围');select.value=batchId;await select.onchange();await page.idle();
+ if(feature==='analysis'){page.$('#batch-component-mode').value=mode;await page.$('#batch-component-mode').onchange?.();}
+}
 async function analyzed(f,e,changes={}) {
  const ref=e.context.references.find(r=>r.id===e.context.visualBasis.referenceId);
  return f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际观察',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{projectId:f.p.id,pageId:e.context.pageId,inputDigest:e.context.inputDigest,...plan,observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,Math.min(80,ref.width),Math.min(48,ref.height)],includes:'底板',excludes:'领取',evidence:'受控观察边界',observationMethod:'actual-image-review',status:'observed'}],...changes}},{authorization:`Bearer ${e.callback.token}`});
 }
 
-test('编辑器从导入批次直接分析两张原图，清单与独立文字可达且分析不授予制作额度',async t=>{
+test('组件分析唯一导航选择导入批次直接分析原图，进入范围不派发且返回恢复主导航焦点',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
- await page.click('#batch-import-button');assert.ok(page.$('#batch-import-analyze-'+f.batchId),'导入总览具有批量组件入口');await page.click('#batch-import-analyze-'+f.batchId);
+ await page.click('#batch-import-button');assert.equal(page.$('#batch-import-analyze-'+f.batchId),null,'导入总览只提供导入结果');
+ await batchScope(page,f.batchId);
  assert.equal(page.$('#batch-component-production').hidden,false);
+ assert.equal(page.$('#reference-button').getAttribute('aria-current'),'true');assert.equal(page.$('#reference-button').getAttribute('aria-expanded'),'true');assert.equal(page.$('#generation-button').getAttribute('aria-current'),'false');assert.equal(f.sent.length,0);
  await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);
  for(const e of f.sent)await analyzed(f,e);
  await page.click('#batch-component-refresh');
  assert.match(page.$('#batch-component-results').querySelectorAll('p').map(n=>n.textContent).join(' '),/领取/);
  const s=await f.call(f.base+'/batch-components');assert.equal(s.batches[0].analyses[0].members.length,2);
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(p.componentGeneration?.tasks?.length??0,0);
- await page.click('#batch-component-back');assert.equal(page.$('#workflow-panel').hidden,true);
+ await page.click('#batch-component-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.document.activeElement,page.$('#reference-button'));
 });
 
 test('两图分析尚未返回和未知时总览持续可见，自动刷新不重派，单图清单到达后独立继续',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
- await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);await page.click('#batch-component-analyze');
+ await batchScope(page,f.batchId);await page.click('#batch-component-analyze');
  assert.equal(page.$('#batch-component-components-stage').hidden,false,'提交后进入各图清单与状态，不因清单尚未返回而中断');
  assert.equal(page.$('#batch-component-results').children.length,2);assert.doesNotMatch(page.$('#batch-component-status').textContent,/Cannot read/);
  assert.equal(f.sent.length,2);const requests=f.sent.map(e=>e.requestId);
@@ -57,15 +64,15 @@ test('两图分析尚未返回和未知时总览持续可见，自动刷新不�
  assert.equal(page.$('#batch-component-results').querySelectorAll('p').filter(n=>n.textContent.includes('结果未知，先核对原请求')).length,2);
  assert.doesNotMatch(page.$('#batch-component-status').textContent,/Cannot read/);
  await analyzed(f,f.sent[1]);await page.advanceTimers(1500);
- assert.ok(page.$('#batch-component-member-b-C01'),'第二张清单返回后出现本图成员');assert.equal(page.$('#batch-component-member-a-C01'),null,'第一张仍待核对');
- await page.click('#batch-component-back');await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);
+ assert.match(page.$('#batch-component-results').children[1].querySelectorAll('p').map(n=>n.textContent).join(' '),/C01 底板/,'第二张清单返回后出现本图成员');assert.doesNotMatch(page.$('#batch-component-results').children[0].querySelectorAll('p').map(n=>n.textContent).join(' '),/C01 底板/,'第一张仍待核对');
+ await page.click('#batch-component-back');await batchScope(page,f.batchId);
  assert.equal(page.$('#batch-component-results').children.length,2);assert.deepEqual(f.sent.map(e=>e.requestId),requests);
  assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
 });
 
 test('同名目录图片在来源选择和分析卡片显示真实相对路径，文件名及独立归属保持',async t=>{
  const f=await fixture(t,{sameNames:true}),page=await editor(f);t.after(()=>page.dispose());
- await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);
+ await batchScope(page,f.batchId);
  const paths=()=>page.$('#batch-component-items').querySelectorAll('p').map(n=>n.textContent);
  assert.ok(paths().includes('来源：暖木/奖励面板.png'));assert.ok(paths().includes('来源：冰晶/奖励面板.png'));
  await page.click('#batch-component-analyze');for(const e of f.sent)await analyzed(f,e);await page.click('#batch-component-refresh');
@@ -78,26 +85,26 @@ test('从在途文件夹批次切到四图视觉批次时显示新来源与选�
  const f=await fixture(t,{sameNames:true}),entries=['主界面','奖励','商城','设置'].map((name,i)=>({id:'main'+i,name:name+'.png',relativePath:'主批次/'+name+'.png',size:f.png.length}));
  const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'main-batch',sourceKind:'folder',entries});
  for(const item of batch.items)await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:f.png.toString('base64')});
- const page=await editor(f);t.after(()=>page.dispose());await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);
- await page.click('#batch-component-back');await page.click('#batch-import-button');await page.click('#batch-import-create-'+batch.id);await page.click('#batch-visual-analyze');
+ const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);
+ await page.click('#batch-component-back');await batchScope(page,batch.id,'analysis','selected');
  assert.equal(page.$('#batch-component-mode').value,'selected');assert.equal(page.$('#batch-component-items').querySelectorAll('input').length,4);
  assert.deepEqual(page.$('#batch-component-items').querySelectorAll('p').map(n=>n.textContent),['来源：主批次/主界面.png','来源：主批次/奖励.png','来源：主批次/商城.png','来源：主批次/设置.png']);
  assert.equal(page.$('#batch-component-results').children.length,0);assert.doesNotMatch(page.$('#batch-component-status').textContent,/各图已独立分析|Cannot read/);assert.equal(f.sent.length,2);
 });
 
 test('分析完成后的待确认总览显示当前完成状态，待观察和待澄清组件使用中文说明',async t=>{
- const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);await page.click('#batch-component-analyze');
+ const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');
  await analyzed(f,f.sent[0],{observations:[]});await analyzed(f,f.sent[1],{observations:[],ambiguities:[{componentIds:['C01'],question:'请明确底板是否包含外侧装饰'}]});await page.click('#batch-component-refresh');
- await page.click('#batch-component-review');
+ await batchScope(page,f.batchId,'production');await page.click('#batch-component-review');
  const rows=page.$('#batch-component-frozen').querySelectorAll('p').map(n=>n.textContent);
  assert.equal(rows.filter(text=>/清单版本 .*已完成/.test(text)).length,2,'两条原分析已完成，待确认总览按当前原请求显示');assert.ok(rows.every(text=>!text.includes('原请求已保存，等待聊天')));
  await page.click('#batch-component-step-components');
- const labels=page.$('#batch-component-results').querySelectorAll('label').map(n=>n.textContent).join(' ');
+ const labels=page.$('#batch-component-results').querySelectorAll('p').map(n=>n.textContent).join(' ');
  assert.match(labels,/待实际观察组件边界/);assert.match(labels,/组件内容待澄清/);assert.doesNotMatch(labels,/awaiting_observation|awaiting_clarification/);
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
 });
 
-async function selectVisuals(f){
+async function selectVisuals(f,selectedIds=['a','b']){
  const {call,base,batchId,png}=f;
  await call(base+'/batch-visual/settings',{batchId,settings:{visualRequirements:'暖木',creationControls:{style:'change',layout:'preserve'},scope:'每图一份',maxCalls:1,stopCondition:'一份即停'}});
  const r=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
@@ -110,9 +117,25 @@ async function selectVisuals(f){
  }
  const members=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
  assert.ok(members.every(m=>m.candidates.length===1));
- await call(base+'/batch-visual/select',{batchId,reviewId:r.id,selections:members.map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id})),confirmed:true,confirmationEvidence:'受控明确选用'});
+ await call(base+'/batch-visual/select',{batchId,reviewId:r.id,selections:members.filter(m=>selectedIds.includes(m.itemId)).map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id})),confirmed:true,confirmationEvidence:'受控明确选用'});
  return (await call(base+'/batch-visual')).batches[0].reviews[0].members;
 }
+test('批量选用结果分析隔离未选用项，已选用图仍独立提交并保留其来源',async t=>{
+ const f=await fixture(t);await selectVisuals(f,['b']);const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'analysis','selected');
+ await page.click('#batch-component-analyze');const requests=f.sent.filter(e=>e.context.kind==='reference-analysis');assert.equal(requests.length,1);assert.equal(requests[0].context.pageId,(await f.call(f.base)).imageImport.batches[0].items[1].pageId);
+ assert.match(page.$('#batch-component-results').querySelectorAll('p').map(n=>n.textContent).join(' '),/尚未明确选用/);assert.equal((await f.call(f.base+'/batch-components')).batches[0].analyses[0].members.length,2);
+});
+test('批量逐图清单复用标注文字修订与保存，原图分析在已选视觉稿后仍使用实际分析来源',async t=>{
+ const f=await fixture(t);await selectVisuals(f);const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');for(const e of f.sent.filter(e=>e.context.kind==='reference-analysis'))await analyzed(f,e);await page.click('#batch-component-refresh');
+ const original=(await f.call(f.base)).imageImport.batches[0].items[0];await page.click('#batch-component-review-a');assert.match(page.$('#analysis-source-summary').textContent,/当前图片：a。/);assert.equal(page.$('#component-source-map').querySelector('img').src,f.base+'/references/'+original.referenceId);
+ page.$('#component-name-C01').value='本图底板修订';await page.$('#component-name-C01').oninput();page.$('#plan-ordinaryTexts-0-content').value='立即领取';await page.$('#plan-ordinaryTexts-0-content').oninput();assert.match(page.$('#source-region-C01').textContent,/本图底板修订/);await page.click('#continuous-save');
+ await page.click('#reference-back');await page.click('#batch-component-review-a');assert.equal(page.$('#component-name-C01').value,'本图底板修订');assert.equal(page.$('#plan-ordinaryTexts-0-content').value,'立即领取');assert.equal(f.sent.filter(e=>e.context.kind==='reference-analysis').length,2);
+ await page.click('#reference-back');await page.click('#batch-component-review-b');assert.equal(page.$('#component-name-C01').value,'底板');assert.equal(page.$('#plan-ordinaryTexts-0-content').value,'领取');
+});
+test('明确批量原图分析沿导入来源，之后更换当前原图仍立即生效',async t=>{
+ const f=await fixture(t),item=(await f.call(f.base)).imageImport.batches[0].items[0];await f.call(f.base+'/references',{pageId:item.pageId,name:'先前上传.png',role:'structure',png:f.png.toString('base64')});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');for(const e of f.sent)await analyzed(f,e);await page.click('#batch-component-refresh');await page.click('#batch-component-review-a');assert.match(page.$('#analysis-source-summary').textContent,/当前图片：a。/);
+ page.$('#page-source-file').files=[{name:'当前上传.png',size:f.png.length,png:f.png.toString('base64')}];await page.$('#page-source-file').onchange();await page.idle();await page.poll();assert.match(page.$('#analysis-source-summary').textContent,/当前上传.png/);assert.equal(f.sent.length,2);
+});
 test('原图与已选用结果分析分别绑定实际来源，切换分析不改视觉选用或已有画布',async t=>{
  const f=await fixture(t),visuals=await selectVisuals(f),{base,batchId,call}=f;
  const target=visuals[0].source.pageId;
@@ -160,15 +183,15 @@ test('总览冻结逐件额度并一次确认独立制作，单页修订仅暂�
 test('编辑器逐图审阅及逐件预算总览后一次确认，后台进度和清单修订均能返回批次',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
  const page=await editor(f);t.after(()=>page.dispose());const {$}=page;
- await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);
- $('#batch-component-member-budget-b-C01').value='2';
+ await batchScope(page,f.batchId);
+ await batchScope(page,f.batchId,'production');await page.click('#batch-component-production-b');$('#continuous-member-budget-C01').value='2';await $('#continuous-member-budget-C01').oninput();await page.click('#continuous-create');
  await page.click('#batch-component-review');assert.match($('#batch-component-summary').textContent,/新增调用上限：3/);
  assert.equal(f.sent.length,2);
  await page.click('#batch-component-approve');await page.click('#batch-component-advance');
  assert.equal((await f.call(f.base)).referencePlanning.approvals.length,2);
- await page.click('#batch-component-step-components');await page.click('#batch-component-review-a');assert.equal($('#reference-planning').hidden,false);assert.equal($('#reference-back').textContent,'返回批量总览');
+ await batchScope(page,f.batchId);await page.click('#batch-component-review-a');assert.equal($('#reference-planning').hidden,false);assert.equal($('#reference-back').textContent,'返回批量总览');
  await page.click('#reference-back');assert.equal($('#batch-component-production').hidden,false);assert.match($('#batch-component-summary').textContent,/已确认/);
- await page.click('#batch-component-back');await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);assert.match($('#batch-component-summary').textContent,/已确认/);
+ await page.click('#batch-component-back');await batchScope(page,f.batchId,'production');assert.match($('#batch-component-summary').textContent,/已确认/);
 });
 
 async function ready(f,itemIds=['a','b']){
@@ -179,6 +202,35 @@ async function ready(f,itemIds=['a','b']){
  await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true});
  await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});return r;
 }
+test('批量制作逐图使用完整单项成员预算界面，保存设置不批准，分析与制作按唯一导航分开',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
+ const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true');assert.equal(page.$('#reference-button').getAttribute('aria-current'),'false');
+ assert.equal(page.$('#batch-component-analysis-stage').hidden,true,'制作不复制分析提交');
+ await page.click('#batch-component-production-b');assert.equal(page.$('#component-generation').hidden,false);
+ assert.ok(page.$('#production-member-C01'));assert.ok(page.$('#continuous-member-budget-C01'));assert.match(page.$('#continuous-create').textContent,/保存本图制作设置/);
+ page.$('#continuous-member-budget-C01').value='2';await page.$('#continuous-member-budget-C01').oninput();
+ await page.click('#continuous-create');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
+ assert.equal(page.$('#batch-component-production').hidden,false);await page.click('#batch-component-review');assert.match(page.$('#batch-component-summary').textContent,/新增调用上限：3/);
+ await page.click('#batch-component-approve');await page.click('#batch-component-advance');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,2);
+ await page.click('#batch-component-back');assert.equal(page.document.activeElement?.id,'generation-button');
+});
+test('逐图制作未保存草稿在返回批次后继续，保存迟到不切回已离开的图项',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);const page=await editor(f);t.after(()=>page.dispose());
+ await batchScope(page,f.batchId,'production');await page.click('#batch-component-production-b');page.$('#continuous-member-budget-C01').value='2';await page.$('#continuous-member-budget-C01').oninput();await page.click('#generation-back');await page.click('#batch-component-production-b');assert.equal(page.$('#continuous-member-budget-C01').value,'2');
+ const gate=page.delayNextResponse({path:f.base+'/batch-components/settings'}),saving=page.click('#continuous-create');await gate.arrived;await page.key('Escape');await page.click('#reference-button');gate.release();await saving;
+ assert.equal(page.$('#reference-planning').hidden,false);assert.equal(page.$('#batch-component-production').hidden,true);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
+});
+test('逐图制作读取迟到不把上一图的批次设置写进当前图草稿',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ const b=(await f.call(f.base)).imageImport.batches[0].items[1],gate=page.delayNextResponse({path:f.base+'/continuous-state/'+b.pageId,method:'GET'}),opening=page.click('#batch-component-production-b');await gate.arrived;await page.click('#generation-back');await page.click('#batch-component-production-a');page.$('#continuous-member-budget-C01').value='3';await page.$('#continuous-member-budget-C01').oninput();gate.release();await opening;assert.equal(page.$('#continuous-member-budget-C01').value,'3');assert.equal(f.sent.length,2);
+});
+test('批量制作排序保持冻结成员，冷重开恢复已审阅范围预算且不批准或派发',async t=>{
+ const f=await fixture(t,{naturalNames:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);const storage=new Map(),page=await editor(f,{storage});t.after(()=>page.dispose());
+ await batchScope(page,f.batchId,'production');page.$('#batch-component-item-a').checked=false;page.$('#batch-component-sort').value='name';await page.$('#batch-component-sort').onchange();assert.deepEqual(page.$('#batch-component-items').querySelectorAll('input').map(n=>n.dataset.itemId),['b','a']);assert.equal(page.$('#batch-component-item-a').checked,false);
+ await page.click('#batch-component-review');const r=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);assert.deepEqual(r.members.map(m=>m.source.itemId),['b']);assert.equal(r.totalMaxCalls,1);page.dispose();
+ const cold=await editor(f,{storage});t.after(()=>cold.dispose());await cold.click('#generation-button');assert.equal(cold.$('#batch-component-production').hidden,false);assert.equal(cold.$('#batch-component-item-a').checked,false);assert.equal(cold.$('#batch-component-item-b').checked,true);assert.equal(cold.$('#batch-component-sort').value,'name');assert.equal((await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1).digest,r.digest);assert.equal(f.sent.length,2);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
+});
 async function finished(f,e){
  const a=e.context.assemblyScope,s=a.source;
  return f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控合格交付与实际布局',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{taskId:e.context.id,assemblyObservation:{observationMethod:'actual-image-review',sourceReferenceId:s.id,sourceSha256:s.sha256,evidence:'受控源图与独立交付主体分别观察',image:{referenceBBox:[0,0,Math.min(80,s.width),Math.min(48,s.height)],placement:{x:10,y:20,width:100,height:60},z:0,evidence:'受控交付主体显示框'},texts:a.texts.map(text=>({textRef:text.textRef,placement:{x:20,y:35,width:50,height:20},style:{fontFamily:'sans-serif',fontSize:16,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,evidence:'受控独立普通文字框',createNew:true}))}}},{authorization:`Bearer ${e.callback.token}`});
@@ -190,7 +242,7 @@ test('JPG原字节与工作副本分别绑定；独立图项在未知后继续�
  await f.call(`/api/component-codex/callback/${a.requestId}`,{requestId:a.requestId,targetThreadId:a.targetThreadId,status:'unknown',error:'受控结果未知，核对原请求'},{authorization:`Bearer ${a.callback.token}`});
  await f.restart();await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,2);
  let current=(await f.call(f.base+'/batch-components')).batches[0].reviews[0];assert.equal(current.members[0].assembly.members[0].requestStatus,'unknown');assert.notEqual(current.members[1].assembly.members[0].requestStatus,'unknown');
- const page=await editor(f);t.after(()=>page.dispose());await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);assert.match(page.$('#batch-component-frozen').querySelectorAll('p').map(n=>n.textContent).join(' '),/结果未知，先核对原请求/);
+ const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);assert.match(page.$('#batch-component-frozen').querySelectorAll('p').map(n=>n.textContent).join(' '),/结果未知，先核对原请求/);
  const old=await f.call(f.base+'/continuous-state/'+a.context.pageId);
  await f.call(f.base+'/plan',{...old.draft,baseDigest:old.draft.digest,observations:[],rows:[{...old.draft.rows[0],name:'当前新底板'}]});
  await finished(f,a);await finished(f,b);
@@ -216,7 +268,7 @@ test('总览保留已完成与具体合格版本复用，零新增调用沿原�
  const batch=(await f.call(f.base)).sceneAssembly.batches.find(b=>b.id===approved.members[1].assemblyBatchId);
  await f.call(f.base+'/assembly-plan',{batchId:batch.id,sourceReferenceId:batch.source.id,sourceSha256:batch.source.sha256,evidence:'受控源图及原版交付观察',autoApply:true,images:[{componentId:'C01',versionId:candidate.versionId,referenceBBox:[0,0,80,48],placement:{x:10,y:20,width:100,height:60},z:0,restoreMissing:true,evidence:'受控原版主体显示范围'}],texts:[{textRef:batch.texts[0].textRef,placement:{x:20,y:35,width:50,height:20},style:{fontFamily:'sans-serif',fontSize:16,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,evidence:'受控独立文字',createNew:true}]});
  assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,1);p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,1);assert.deepEqual(p.pages.find(v=>v.id===item.pageId).instances.map(n=>n.type),['image','text']);
- const page=await editor(f,{previewPng:f.png.toString('base64')});t.after(()=>page.dispose());await page.click('#batch-import-button');await page.click('#batch-import-analyze-'+f.batchId);await page.click('#batch-component-step-components');await page.click('#batch-component-delivery-b');assert.equal(page.$('#page-export').hidden,false);await page.click('#export-generate');assert.ok(page.$('#export-files').querySelectorAll('a').some(n=>n.textContent.includes('原始组件 PNG')));await page.click('#export-back');assert.equal(page.$('#batch-component-production').hidden,false);
+ const page=await editor(f,{previewPng:f.png.toString('base64')});t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-back');const pageButton=page.$('#page-list').children.find(n=>n.dataset.pageId===item.pageId);await pageButton.onclick();await page.idle();await page.click('#export-button');assert.equal(page.$('#page-export').hidden,false);await page.click('#export-generate');assert.ok(page.$('#export-files').querySelectorAll('a').some(n=>n.textContent.includes('原始组件 PNG')));await page.click('#export-back');assert.equal(page.$('#workflow-panel').hidden,true);
  const archive=await f.call(f.base+'/backup',{}),restored=await f.call('/api/project-import',{archive}),id=(restored.project??restored).id;
  const copied=(await f.call(`/api/projects/${id}/batch-components`)).batches[0];assert.equal(copied.reviews.at(-1).totalMaxCalls,0);assert.equal(copied.reviews.at(-1).members[1].source.referenceId,item.referenceId);
 });

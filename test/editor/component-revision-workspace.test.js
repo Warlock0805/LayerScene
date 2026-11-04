@@ -1,0 +1,117 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+
+async function fixture(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-revision-workspace-')),service=new ProjectService(root),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ let p=await service.create({name:'组件修订验收',width:720,height:1280});
+ p=await service.importPng(p.id,{name:'领取底板',bytes:png});p=await service.importPng(p.id,{name:'受控候选原图',bytes:png});
+ // 已保存工程夹具：同一组件的两个真实 PNG 版本，另一个实例继续绑定原版。
+ const instance=p.pages[0].instances[0],versionId=p.versions[1].id;p.versions[1].componentId=instance.componentId;p.pages[0].instances[1]={...instance,id:randomUUID(),name:'其他底板',x:200};
+ await writeFile(join(root,p.id,'project.json'),JSON.stringify(p));await service.open(p.id);
+ p=await service.addText(p.id,{content:'领取 100'});p=await service.transform(p.id,instance.id,{x:32,y:48,width:240,height:144});
+ p=await service.createPage(p.id,{operationId:randomUUID(),name:'其他页面',width:512,height:512});
+ const target=service.current(p.id).pages[0].instances[0],candidate=await service.stageCandidate(p.id,{requestId:'controlled-qualified',pageId:p.pages[0].id,instanceId:instance.id,targetSnapshot:structuredClone(target),targetVersion:service.targetVersion(p.id,target),versionId,requirements:'加厚底板边框',source:{host:'controlled',interface:'saved fixture'}});
+ const envelopes=[],requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));server.on('request',r=>requests.push({method:r.method,path:r.url}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const storage=new Map(),page=await openEditorPage({origin,projectId:p.id,storage});t.after(()=>page.dispose());
+ return {root,service,project:p,instance:structuredClone(target),versionId,candidate,envelopes,requests,origin,page,storage};
+}
+async function select(f,id=f.instance.id){await f.page.click('.instance[data-id="'+id+'"]');}
+async function submit(page){await page.$('#codex-instruction').parentElement.parentElement.onsubmit({preventDefault(){}});await page.idle();}
+
+test('组件候选在唯一制作位置比较采用及恢复，保护布局、文字、其他实例并保存重开',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ assert.equal($('#codex-panel').parentElement.id,'component-generation');
+ assert.equal(page.document.querySelector('.properties').querySelector('#codex-panel'),null);
+ await page.waitFor(()=>$(`#preview-${f.candidate.id}`));
+ await page.click(`#preview-${f.candidate.id}`);assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.instance.versionId);
+ await page.click(`#adopt-${f.candidate.id}`);assert.match($('#codex-status').textContent,/已采用并保存/);
+ let saved=f.service.current(f.project.id);assert.equal(saved.pages[0].instances[0].versionId,f.versionId);
+ assert.deepEqual({...saved.pages[0].instances[0],versionId:f.instance.versionId},f.instance);
+ assert.equal(saved.pages[0].instances[1].versionId,f.instance.versionId);assert.equal(saved.pages[0].instances[2].content,'领取 100');
+ await page.click(`#version-restore-${f.instance.versionId}`);assert.match($('#codex-status').textContent,/已恢复并保存/);
+ assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.instance.versionId);
+ const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());
+ await reopened.click('.instance[data-id="'+f.instance.id+'"]');await reopened.click('#generation-button');
+ assert.equal(reopened.$(`#version-restore-${f.instance.versionId}`).disabled,true);assert.ok(reopened.$(`#adopt-${f.candidate.id}`).disabled);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('候选采用保存失败后保持同一候选可重试保存，刷新状态不丢失恢复入口',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ await page.waitFor(()=>$(`#adopt-${f.candidate.id}`));
+ const save=f.service.save;f.service.save=async()=>{throw new Error('受控磁盘保存失败');};
+ try{await page.click(`#adopt-${f.candidate.id}`);}finally{f.service.save=save;}
+ assert.match($('#codex-status').textContent,/采用失败/);
+ await page.poll();assert.equal($(`#adopt-${f.candidate.id}`).disabled,false);assert.equal(page.document.activeElement.isConnected,true);assert.equal(page.document.activeElement.id,`adopt-${f.candidate.id}`);
+ await page.click(`#adopt-${f.candidate.id}`);
+ assert.match($('#codex-status').textContent,/已采用并保存/);
+ await page.click('#codex-instruction');await page.poll();assert.equal(page.document.activeElement.id,'codex-instruction');assert.equal(page.document.activeElement.isConnected,true);
+ const reopened=await new ProjectService(f.root).open(f.project.id);assert.equal(reopened.pages[0].instances[0].versionId,f.versionId);
+ assert.equal(reopened.instanceEditing.candidates.length,1);assert.equal(f.envelopes.length,0);
+});
+
+test('恢复版本保存失败后沿原操作重试，轮询及重开保持同一恢复身份',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');await page.click(`#adopt-${f.candidate.id}`);
+ const save=f.service.save;f.service.save=async()=>{throw new Error('受控恢复保存失败');};
+ try{await page.click(`#version-restore-${f.instance.versionId}`);}finally{f.service.save=save;}
+ assert.match($('#codex-status').textContent,/恢复失败/);const operationId=f.service.current(f.project.id).instanceEditing.operations[0].operationId;
+ await page.poll();assert.equal($(`#version-restore-${f.instance.versionId}`).disabled,false);
+ const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id,storage:f.storage});
+ // 复用同一标签页草稿；已有画布状态通过服务读取，失败的原恢复操作继续保存。
+ t.after(()=>reopened.dispose());await reopened.click('.instance[data-id="'+f.instance.id+'"]');await reopened.click('#generation-button');
+ await reopened.click(`#version-restore-${f.instance.versionId}`);
+ assert.match(reopened.$('#codex-status').textContent,/已恢复并保存/);
+ const saved=await new ProjectService(f.root).open(f.project.id);assert.equal(saved.instanceEditing.operations.length,1);assert.equal(saved.instanceEditing.operations[0].operationId,operationId);assert.equal(f.envelopes.length,0);
+});
+
+test('局部修订只审阅选中实例和独立新增额度，明确确认才提交，切页返回不增加批准或请求',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ $('#codex-mode').value='image';$('#codex-mode').onchange();$('#codex-instruction').value='只加厚底板右边框';$('#codex-instruction').oninput();
+ $('#revision-budget').value='1';$('#revision-stop').value='本件合格即停止，最多一次，未知先核对';await submit(page);
+ assert.match($('#revision-review').textContent,/领取底板.*原版本 1.*本次新增最多 1 次/);assert.match($('#revision-source').textContent,/32, 48.*240 × 144/);
+ let state=f.service.current(f.project.id).componentGeneration;assert.equal(state.revisionProposals.length,1);assert.equal(state.revisionApprovals?.length??0,0);assert.equal(f.envelopes.length,0);
+ await page.click('#revision-approve');state=f.service.current(f.project.id).componentGeneration;
+ assert.equal(state.revisionApprovals.length,1);assert.equal(state.tasks.length,1);assert.equal(f.envelopes.length,1);
+ const task=state.tasks[0];assert.equal(task.instance.id,f.instance.id);assert.equal(task.maxCalls,1);assert.equal(task.approval.id,state.revisionApprovals[0].id);assert.equal(task.instance.versionId,f.instance.versionId);
+ await page.click('#revision-approve');assert.equal(f.envelopes.length,1);
+ await $('#page-list').children.find(n=>n.dataset.pageId===f.project.pages[1].id).onclick();await page.idle();await page.click('#generation-button');assert.match($('#revision-source').textContent,/选择一个对象/);
+ await $('#page-list').children.find(n=>n.dataset.pageId===f.project.pages[0].id).onclick();await page.idle();await page.click('#generation-button');
+ assert.equal($('#codex-instruction').value,'只加厚底板右边框');assert.equal($('#revision-budget').value,'1');assert.equal(f.envelopes.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.revisionApprovals.length,1);
+});
+
+test('目标编辑和撤销后的候选保持冲突，迟到采用不覆盖新目标且跨页结果不进入当前对象区',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ const oldAdopt=$(`#adopt-${f.candidate.id}`),form=$('#properties-form');form.elements.x.value='64';form.onsubmit({target:form,preventDefault(){}});await page.idle();await $('#history-actions').querySelector('button').onclick();await page.idle();
+ await oldAdopt.onclick();await page.idle();assert.match($('#codex-status').textContent,/采用失败.*新编辑/);assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.instance.versionId);
+ await page.poll();assert.equal($(`#adopt-${f.candidate.id}`).disabled,true);
+ const delayed=page.delayNextResponse({path:`/api/projects/${f.project.id}/instance-candidates?pageId=${f.project.pages[0].id}&instanceId=${f.instance.id}`,method:'GET'}),reading=page.poll();await delayed.arrived;
+ await $('#page-list').children.find(n=>n.dataset.pageId===f.project.pages[1].id).onclick();await page.idle();await page.click('#generation-button');delayed.release();await reading;await page.idle();
+ assert.equal(!!$(`#adopt-${f.candidate.id}`),false);assert.equal(f.envelopes.length,0);
+});
+
+test('普通文字修改沿原聊天认证形成独立候选，在同一对象区采用并保持图片及布局',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page,text=f.project.pages[0].instances.find(i=>i.type==='text');await select(f,text.id);await page.click('#generation-button');
+ $('#codex-instruction').value='把领取 100改成领取 200';$('#codex-instruction').oninput();await submit(page);assert.equal(f.envelopes.length,1);
+ const e=f.envelopes[0],response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控文字修改返回',source:{host:'controlled',interface:'text boundary',responseId:e.requestId},result:{projectId:e.context.projectId,pageId:e.context.pageId,instanceId:e.context.instanceId,inputRevision:e.context.inputRevision,targetVersion:e.context.targetVersion,commands:[{type:'updateText',changes:{content:'领取 200'}}]}})});
+ assert.equal(response.status,200);const result=await response.json();await page.poll();assert.equal(f.service.current(f.project.id).pages[0].instances[2].content,'领取 100');
+ await page.click(`#adopt-${result.application.candidateId}`);assert.equal(f.service.current(f.project.id).pages[0].instances[2].content,'领取 200');
+ assert.deepEqual(f.service.current(f.project.id).pages[0].instances.slice(0,2),f.project.pages[0].instances.slice(0,2));
+ assert.equal(f.service.current(f.project.id).componentGeneration?.revisionApprovals?.length??0,0);
+});
+
+test('恢复目标冲突后重新比较当前版本可明确恢复，原冲突不形成恢复记录',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ const stale=$(`#version-restore-${f.versionId}`),form=$('#properties-form');form.elements.x.value='64';form.onsubmit({target:form,preventDefault(){}});await page.idle();
+ await stale.onclick();await page.idle();assert.match($('#codex-status').textContent,/恢复失败.*目标已变化/);assert.equal(f.service.current(f.project.id).instanceEditing.operations.length,0);
+ await page.poll();await page.click(`#version-preview-${f.versionId}`);await page.click(`#version-restore-${f.versionId}`);
+ assert.match($('#codex-status').textContent,/已恢复并保存/);assert.equal(f.service.current(f.project.id).pages[0].instances[0].x,64);assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.versionId);assert.equal(f.envelopes.length,0);
+});

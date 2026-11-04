@@ -22,7 +22,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  try{
   await first.click('#batch-import-button');first.$('#batch-import-sort').value='name';await first.$('#batch-import-sort').onchange();
   assert.deepEqual(first.$('#batch-import-overview').querySelectorAll('strong').map(n=>n.textContent),['1.png','2.png','10.png']);
-  await first.click('#batch-import-create-'+batch.id);
+  await first.click('#visual-button');first.$('#visual-range').value='batch';await first.$('#visual-range').onchange();first.$('#visual-import-batch').value=batch.id;await first.click('#visual-open-batch');
   assert.equal(shown(first.$('#batch-visual-review')),true);assert.equal(shown(first.$('#batch-visual-approve')),false);assert.equal(shown(first.$('#batch-visual-advance')),false);
   assert.equal(first.$('#batch-visual-approve').disabled,true);assert.equal(first.$('#batch-visual-advance').disabled,true);assert.equal(first.$('#batch-visual-select').disabled,true);
   await first.click('#batch-visual-advance');assert.equal(envelopes.length,0);
@@ -39,7 +39,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
   assert.equal(first.$('#batch-visual-approve').disabled,false);assert.equal(first.$('#batch-visual-advance').disabled,true);
  }finally{first.dispose();}
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
- await reopened.click('#batch-import-button');await reopened.click('#batch-import-create-'+batch.id);
+ await reopened.click('#batch-import-button');await reopened.click('#visual-button');reopened.$('#visual-range').value='batch';await reopened.$('#visual-range').onchange();reopened.$('#visual-import-batch').value=batch.id;await reopened.click('#visual-open-batch');
  assert.match(reopened.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
  assert.equal(reopened.$('#batch-visual-item-a').checked,true);assert.equal(reopened.$('#batch-visual-item-b').checked,true);assert.equal(reopened.$('#batch-visual-item-c').checked,false);
  await reopened.click('#batch-visual-step-settings');assert.equal(shown(reopened.$('#batch-visual-review')),true);

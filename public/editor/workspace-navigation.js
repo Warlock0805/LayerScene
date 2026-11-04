@@ -28,5 +28,5 @@ export function createWorkspaceNavigation({getContext}) {
   const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:null;
   if(next===null)return;event.preventDefault();buttons[next].focus();
  };
- return {show(panelId){active=workspaceFunctions.find(entry=>entry.panels.includes(panelId))?.id??null;refresh();},close(){active=null;refresh();},buttonFor(panelId){const entry=workspaceFunctions.find(entry=>entry.panels.includes(panelId));return entry?$('#'+entry.button):null;},refresh};
+ return {show(panelId,functionId){active=workspaceFunctions.find(entry=>entry.id===functionId)?.id??workspaceFunctions.find(entry=>entry.panels.includes(panelId))?.id??null;refresh();},close(){active=null;refresh();},buttonFor(panelId){const entry=panelId==='batch-component-production'?workspaceFunctions.find(entry=>entry.id===active):workspaceFunctions.find(entry=>entry.panels.includes(panelId));return entry?$('#'+entry.button):null;},refresh};
 }

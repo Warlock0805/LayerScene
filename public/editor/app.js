@@ -527,7 +527,7 @@ async function startEntry(mode,trigger){
  if(mode==='text'){imageEntry=null;return openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'text'});}
  if(mode==='screenshot'||mode==='analysis'){
   imageEntry={projectId:project.id,pageId:currentPage().id,mode};const source=pageSourceImage(project,currentPage().id);
-  if(!source){const opening=mode==='analysis'?openPanel('reference-planning',planningPanel,trigger??$('#reference-button'),{entry:'analysis'}):openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'screenshot',sourceInWorkspace:true});notice('请在主工作区选择图片，选好后继续'+entryNames[mode]+'。');return opening;}
+  if(!source){const opening=mode==='analysis'?openPanel('reference-planning',planningPanel,trigger??$('#reference-button'),{entry:'analysis'}):openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'screenshot',sourceInWorkspace:true});if(mode==='screenshot')notice('请在主工作区选择图片，选好后继续'+entryNames[mode]+'。');return opening;}
   if(source.kind==='asset')return run(async()=>{const own={...imageEntry},p=await api(`${base()}/references`,{pageId:own.pageId,name:'当前界面原图.png',role:'structure',versionId:source.id});if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;project=p;render();return openImageEntry(mode,p.referencePlanning.references.at(-1).id,trigger);});
   return openImageEntry(mode,source.id,trigger);
  }

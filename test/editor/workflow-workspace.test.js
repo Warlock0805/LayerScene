@@ -247,6 +247,25 @@ test('首页创建工程与新建页面仅确定属性，随后从主导航创�
  assert.equal(p.pages.find(page=>page.id===p.visualDrafts?.input?.pageId)?.name,'商店界面');
 });
 
+test('分析缺图引导归属当前页面，切到有图页不滞留全局提示且实际失败仍可见',async t=>{
+ const {page,project,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#new-page-button');const form=$('#page-create-form');form.elements.name.value='有图页';
+ await form.onsubmit({preventDefault(){},target:form});await page.idle();
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'有图页原图.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ const original=Array.from($('#page-list').children).find(button=>button.dataset.pageId===project.pages[0].id);
+ await original.onclick();await page.idle();await page.click('#reference-button');
+ assert.match($('#analysis-source-summary').textContent,/当前页面尚未绑定图片.*主工作区选择原图/);
+ const ready=Array.from($('#page-list').children).find(button=>button.dataset.pageId!==project.pages[0].id);
+ await ready.onclick();await page.idle();await page.click('#reference-button');
+ assert.match($('#analysis-source-summary').textContent,/当前图片：有图页原图/);
+ assert.match($('#workspace-context').textContent,/有图页.*有图页原图/);
+ assert.doesNotMatch($('#notice').textContent,/请在主工作区选择图片，选好后继续组件分析/);
+ $('#page-source-file').files=[{name:'无法解码.png',size:3,png:Buffer.from('bad').toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ const failure=$('#notice').textContent;assert.equal($('#notice').className,'error');assert.match(failure,/PNG/);
+ await page.click('#reference-button');assert.equal($('#notice').textContent,failure);assert.equal($('#notice').className,'error');assert.equal(envelopes.length,0);
+});
+
 test('主工作区选择一次原图，截图修改及默认组件分析沿用同一图片，保存重开保持预览',async t=>{
  const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  await page.click('#reference-button');

@@ -26,7 +26,7 @@ export function createDetailTarget({root,onChange=()=>{},onLayer}) {
  return {
   value(){if(!mode.value)return null;const current=basis();if(!current)throw new Error('请先上传原界面图片或选择本界面的视觉稿版本');return {kind:mode.value,description:description.value.trim(),...(mode.value==='region'?{region}:{}),...(current.kind==='candidate'?{sourceCandidateId:current.id}:{})};},
   draft(){return {kind:mode.value,description:description.value,region,sourceKey:source.value};},
-  restore(value){mode.value=value?.kind??'';description.value=value?.description??'';region=value?.region??null;pendingSource=value?.sourceKey??(value?.source?`${value.source.kind}:${value.source.id}`:value?.sourceCandidateId?`candidate:${value.sourceCandidateId}`:'');source.value=pendingSource;paint();},
+  restore(value){mode.value=value?.kind??'';description.value=value?.description??'';region=value?.region??null;pendingSource=value?.sourceKey??(value?.source?`${value.source.kind}:${value.source.id}`:value?.sourceCandidateId?`candidate:${value.sourceCandidateId}`:'');source.value=pendingSource;sourceKey='';paint();},
   render(list){const next=JSON.stringify(list);sources=list;if(next!==sourceKey){sourceKey=next;const previous=pendingSource||source.value;source.replaceChildren();for(const item of sources){const option=el('option',item.label);option.value=item.key;source.append(option);}source.value=sources.some(s=>s.key===previous)?previous:previous?'':sources.at(-1)?.key??'';if(previous&&source.value!==previous)region=null;pendingSource='';}paint();},
   get enabled(){return !!mode.value;}
  };

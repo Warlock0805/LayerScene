@@ -33,17 +33,15 @@ Windows 沙箱初次测试遇临时工程写入 EPERM；授权提权执行普通
 
 - `initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onPurge,onBatchDelete,canEdit,notice})` 返回 `open/close/render/referenceList/versionList`；app 通过统一 `openPanel` 打开并登记 panelControllers。新增模块同步 HTTP 静态路由与 editor-page 真模块装载。
 - 15 在 `assets-references` 的材料卡片与 `component-library` 的具体版本卡片接入统一删除；现有 `reference-presence`、`library`、永久删除和批量删除入口保留。`onPurge(kind,id,refresh)` 和 `onBatchDelete(kind,mode)` 为现有协调点。
-- 02 的参考上传迁出及共享用途默认载入已在稳定集成 `b40685d` 中验收；03 持有 reference-planning 的参考管理迁出，保留已有材料消费。分析消费测试使用唯一按钮 `continuous-adopt`，03 集成后继续核对整条分析界面链路。
+- 02 的参考上传迁出及共享用途默认载入已在稳定集成 `b40685d` 中验收；03 持有 reference-planning 的参考管理迁出，保留已有材料消费。分析消费测试使用唯一按钮 `continuous-adopt`，03 集成后的分析消费与独立入口由 81 项联合回归确认。
 - 11 接续 `restyle-pages.js` 的结构参考选用和原转换审阅流程；材料管理已在本票集中。
 
 ## 稳定集成复验
 
 基于 root 指定的稳定集成 `b40685d46f8bbda2ba377c9fefac0a4a0bd4c10c` 补充实际创作消费、用途写入失败恢复、返回画布核对取消，以及导入放置写入失败保护。七文件组合中本票 7 项和其余 49 项行为断言均通过；其中连续制作两项在 Windows 临时目录清理阶段出现 ENOTEMPTY，未改动该模块，单独与本票组合重跑 16/16 通过，见 [最终恢复验证日志](04-final-recovery-tests.log)。先前基于同一稳定集成的 57/57 组合已通过。
 
-## 待主代理产品验收
-
-固定地址 `http://127.0.0.1:4325/` 的真实布局、较小窗口、原图链接、键盘/焦点、返回与滚动尚待 root 实测。自动化 DOM 不替代此证据。本票尚未填写 completed。
-
 ## root 产品验收
 
 固定 4325 地址，独立工程副本导入 panel.png，导入自动创建一个可编辑实例；点击“放置导入素材”增加第二个独立实例并保存。刷新重开后两层仍在，素材标为“导入原图 · 待审核 · 使用 2 处 · 复用 0 处”，未冒充合格版本；绑定原图保留。操作不调用外部服务。入口、返回焦点与滚动可达性通过实际浏览器观察；具体参考用途和保存失败通过联合81项测试核对。
+
+[导入素材、独立使用与审核状态](screenshots/04-imported-material-normal.png)

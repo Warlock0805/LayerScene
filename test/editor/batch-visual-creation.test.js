@@ -49,9 +49,12 @@ test('编辑器从导入批次进入创作，总览核对覆盖与总额后一�
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
  await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);
  assert.equal($('#batch-visual-creation').hidden,false);
- $('#batch-visual-shared-visualRequirements').value='水彩暖色';
- $('#batch-visual-override-b').checked=true;await $('#batch-visual-override-b').onchange();
- $('#batch-visual-item-b-visualRequirements').value='石雕冷色';
+ await page.click('#batch-visual-edit-shared');
+ $('#visual-requirements').value='水彩暖色';
+ await page.click('#visual-settings-apply');
+ await page.click('#batch-visual-edit-b');
+ $('#visual-requirements').value='石雕冷色';
+ await page.click('#visual-settings-apply');
  await page.click('#batch-visual-review');
  assert.match($('#batch-visual-review-summary').textContent,/总调用上限：2/);
  assert.ok($('#batch-visual-results').querySelectorAll('p').some(n=>n.textContent.includes('石雕冷色')));
@@ -60,6 +63,56 @@ test('编辑器从导入批次进入创作，总览核对覆盖与总额后一�
  await page.click('#batch-visual-back');assert.equal($('#workflow-panel').hidden,true);
  await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);
  assert.match($('#batch-visual-review-summary').textContent,/已确认/);
+});
+
+test('单项与批量使用完整设置，尺寸细节和预算等价且编辑不覆盖单项草稿',async t=>{
+ const f=await fixture(t);let refs;
+ for(const name of ['暖色参考.png','木质参考.png'])refs=(await f.call(f.base+'/references',{name,role:'style',png:f.png.toString('base64')})).referencePlanning.references.filter(r=>r.role==='style');
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ const imported=(await f.call(f.base)).imageImport.batches[0],first=imported.items[0];
+ await page.click('#batch-import-button');await page.click('#batch-import-page-'+first.id);await page.click('#visual-button');
+ $('#visual-functions').value='单项未保存草稿';await $('#visual-functions').oninput();
+ $('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;
+ await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');
+ assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-save-input').hidden,true);
+ $('#visual-width').value='320';$('#visual-height').value='180';$('#visual-functions').value='保留奖励、领取与数值100';
+ $('#visual-detail-mode').value='description';await $('#visual-detail-mode').onchange();$('#visual-detail-description').value='只加厚领取按钮边框';
+ $('#visual-budget').value='2';$('#visual-scope').value='仅修改按钮细节';$('#visual-stop').value='返回一份后停止，失败或未知核对原请求';
+ const fillReferences=async()=>{for(const [index,ref]of refs.entries()){await page.click('#visual-reference-add');$('#visual-reference-image-'+(index+1)).value=ref.id;await $('#visual-reference-image-'+(index+1)).onchange();}$('#visual-reference-conflict-0').value=refs[1].id;await $('#visual-reference-conflict-0').onchange();};
+ await fillReferences();
+ await page.click('#visual-settings-apply');assert.equal($('#batch-visual-creation').hidden,false);
+ await page.click('#batch-visual-edit-b');
+ assert.equal($('#visual-width').value,'320');assert.equal($('#visual-detail-description').value,'只加厚领取按钮边框');assert.equal($('#visual-budget').value,'2');
+ await page.click('#visual-settings-apply');assert.equal($('#batch-visual-creation').hidden,false);
+ await page.click('#batch-visual-review');assert.match($('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：4/);
+ const state=await f.call(f.base+'/batch-visual'),members=state.batches[0].reviews[0].members;
+ for(const member of members){assert.equal(member.input.width,320);assert.equal(member.input.height,180);assert.equal(member.input.detailTarget.description,'只加厚领取按钮边框');assert.equal(member.effective.maxCalls,2);assert.equal(member.input.creationControls.style,'preserve');assert.equal(member.input.creationControls.layout,'preserve');assert.deepEqual(member.input.referenceBindings.map(b=>b.referenceId),refs.map(r=>r.id));assert.equal(member.input.referenceResolutions[0].referenceId,refs[1].id);}
+ assert.equal(members[0].input.detailTarget.source.id,first.referenceId);assert.equal(members[1].input.detailTarget.source.id,imported.items[1].referenceId);
+ assert.equal(f.envelopes.length,0);assert.equal((await f.call(f.base)).visualDrafts.approvals.length,0);
+ await page.click('#batch-visual-back');await page.click('#visual-button');assert.equal($('#visual-functions').value,'单项未保存草稿');
+ $('#visual-functions').value='保留奖励、领取与数值100';$('#visual-width').value='320';$('#visual-height').value='180';
+ $('#visual-detail-mode').value='description';await $('#visual-detail-mode').onchange();$('#visual-detail-description').value='只加厚领取按钮边框';await fillReferences();
+ await page.click('#visual-save-input');assert.equal((await f.call(f.base)).visualDrafts.pageInputs[first.pageId].digest,members[0].input.digest,'同图在单项和批量产生完全相同的冻结输入');
+});
+
+test('批量完整设置校验失败保留编辑，返回再进入恢复草稿且排序保持成员',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');
+ $('#visual-requirements').value='水彩暖色';$('#visual-budget').value='0';
+ await page.click('#visual-settings-apply');assert.match($('#visual-status').textContent,/调用上限/);assert.equal($('#visual-budget').value,'0');assert.equal($('#visual-drafts').hidden,false);
+ $('#visual-budget').value='3';await $('#visual-budget').oninput();await page.click('#visual-back');
+ await page.click('#batch-visual-edit-shared');assert.equal($('#visual-budget').value,'3');assert.equal($('#visual-requirements').value,'水彩暖色');
+ await page.click('#visual-settings-apply');$('#batch-visual-item-b').checked=false;
+ $('#batch-visual-sort').value='name';await $('#batch-visual-sort').onchange();assert.equal($('#batch-visual-item-b').checked,false);
+ await page.click('#batch-visual-review');assert.match($('#batch-visual-review-summary').textContent,/1 张图.*总调用上限：3/);assert.equal(f.envelopes.length,0);
+});
+
+test('批量完整设置沿同一单项校验拒绝缺少细节目标，保留草稿且不写入单项输入',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#batch-import-button');await page.click('#batch-import-create-'+f.batchId);await page.click('#batch-visual-edit-shared');
+ $('#visual-style-control').value='preserve';$('#visual-layout-control').value='preserve';
+ await page.click('#visual-settings-apply');assert.equal($('#visual-drafts').hidden,false);assert.match($('#visual-status').textContent,/指定需要修改的一项或进入细节修改/);
+ assert.equal((await f.call(f.base)).visualDrafts?.input??null,null);assert.equal(f.envelopes.length,0);
 });
 
 test('批量受控返回保持候选，明确多项选用形成独立分析来源并保留备份与原图',async t=>{
@@ -86,8 +139,9 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal($('#project-title').textContent,f.project.name,'工程实际打开后再进入批次');
  await page.click('#batch-import-button');await page.click('#batch-import-create-'+batchId);
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,'','未采用的候选保持暂不选用');
- $('#batch-visual-candidate-'+choices[0].itemId).value=choices[0].candidateId;
- await page.click('#batch-visual-select');
+ await page.click('#batch-visual-result-'+choices[0].itemId);assert.equal($('#visual-choice').value,choices[0].candidateId);
+ assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].selection,undefined);assert.equal(f.envelopes.length,2);
+ await page.click('#visual-select');await page.click('#visual-back');assert.equal($('#batch-visual-creation').hidden,false);assert.equal(f.envelopes.length,2);
  const cardStatus=index=>$('#batch-visual-results').children[index].querySelectorAll('p')[0].textContent;
  assert.equal(cardStatus(0),'已采用，可供后续分析');assert.equal(cardStatus(1),'已完成，等待明确选用');
  assert.equal($('#batch-visual-next-step').textContent,'下一步：预览其余图项候选，选择后一次明确选用。');

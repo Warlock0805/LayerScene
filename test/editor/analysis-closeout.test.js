@@ -57,14 +57,18 @@ test('结束旧分析后只有再次明确点击才新建分析，不复活原�
  await delay(15);assert.equal(f.envelopes.length,2);assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'closed');
 });
 
-test('创作入口显示未知分析时间与结束操作，轮询保留已关闭反馈',async t=>{
+test('任务中心明确结束未知分析等待，取消与刷新不派发，重开保留结束事实',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
- await page.click('#reference-button');
- assert.equal(page.$('#current-analysis-feedback').hidden,false);assert.match(page.$('#current-analysis-feedback').querySelector('p').textContent,/未知|超时/);assert.match(page.$('#current-analysis-feedback').querySelector('p').textContent,/提交于/);
- const closeButton=page.$('#current-analysis-close');closeButton.focus();await page.poll();assert.equal(page.$('#current-analysis-close'),closeButton);assert.equal(page.document.activeElement,closeButton);
- await page.click('#current-analysis-close');await page.click('#analysis-close-apply');await page.poll();
- assert.match(page.$('#current-analysis-feedback').querySelector('p').textContent,/已结束/);assert.equal(page.$('#current-analysis-close'),null);
- await page.click('#reference-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
+ await page.click('#task-recovery-button');
+ const closeId='#task-recovery-close-'+f.request.requestId;
+ assert.ok(page.$(closeId),'结束等待应在任务中心可达');
+ await page.click(closeId);await page.click('#analysis-close-cancel');assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'unknown');
+ await page.click('#task-recovery-refresh');assert.equal(f.envelopes.length,1);
+ await page.click(closeId);await page.click('#analysis-close-apply');
+ assert.match(page.$('#task-recovery-status').textContent,/结束/);assert.equal(page.$(closeId),null);
+ const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(page.$('#task-recovery-list')),/结束.*等待/);
+ await page.click('#task-recovery-back');assert.equal(page.$('#workflow-panel').hidden,true);
+ await page.click('#task-recovery-button');assert.match(text(page.$('#task-recovery-list')),/结束.*等待/);assert.equal(f.envelopes.length,1);
 });
 
 test('结束等待保存阻塞如实失败，同一操作可续存且不重派',async t=>{
@@ -89,6 +93,15 @@ test('认证终态已保存但工程镜像保存失败，服务重开后仍可�
  await cold.changeProjectPresence(f.p.id,{revision:project.revision,operationId:'delete-after-repair'},true);
 });
 
+test('任务中心把结束记录补存与原结果恢复分开，保存受阻后补存同一终态',async t=>{
+ const f=await fixture(t),original=f.service.save.bind(f.service);f.service.save=async()=>{throw new Error('controlled closure persistence failure');};
+ assert.equal((await f.call(f.base+'/close-analysis',f.close)).status,503);f.service.save=original;
+ const task=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(task.actions.closeAnalysis,true);assert.equal(task.actions.restoreReturn,false);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
+ assert.equal(page.$('#task-recovery-save-'+f.request.requestId),null);await page.click('#task-recovery-close-'+f.request.requestId);await page.click('#analysis-close-apply');
+ assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'closed');assert.equal(f.envelopes.length,1);
+});
+
 test('图片制作未知记录不能通过分析结束等待入口放行',async()=>{
  const threadId='01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';let sends=0;
  const bridge=createBridge({threadId,timeoutMs:20,transport:{async submit(){sends++;return {};}},prepareRequest:input=>({context:input.context})});
@@ -96,13 +109,14 @@ test('图片制作未知记录不能通过分析结束等待入口放行',async(
  await assert.rejects(bridge.closeAnalysis('image-task',{projectId:'project',operationId:'close-image',confirmed:true}),/不属于.*组件分析/);assert.equal(sends,1);
 });
 
-test('工程删除弹窗可以确认结束旧分析，取消保留状态，再次删除走原确认',async t=>{
+test('工程删除受阻引导唯一任务中心，结束旧分析后再次明确删除',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());
  await page.click('#delete-project-'+f.p.id);await page.click('#project-delete-apply');
  assert.equal(page.$('#project-delete-close-analysis').hidden,false);
- await page.click('#project-delete-close-analysis');assert.equal(page.$('#analysis-close-confirm').hidden,false);
+ await page.click('#project-delete-close-analysis');assert.equal(page.$('#project-delete-confirm').hidden,true);assert.equal(page.$('#task-recovery').hidden,false);assert.equal(page.$('#analysis-close-confirm').hidden,true);
+ const closeId='#task-recovery-close-'+f.request.requestId;await page.click(closeId);assert.equal(page.$('#analysis-close-confirm').hidden,false);
  await page.click('#analysis-close-cancel');assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'unknown');
- await page.click('#project-delete-close-analysis');await page.click('#analysis-close-apply');
- assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'closed');assert.equal(page.$('#project-delete-confirm').hidden,false);
+ await page.click(closeId);await page.click('#analysis-close-apply');
+ assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'closed');await page.click('#home-button');await page.click('#delete-project-'+f.p.id);
  await page.click('#project-delete-apply');assert.equal((await f.call('/api/projects')).value.length,0);assert.equal(f.envelopes.length,1);
 });

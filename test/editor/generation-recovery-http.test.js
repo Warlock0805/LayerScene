@@ -30,6 +30,11 @@ import {createHash} from 'node:crypto';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {openComponentPanel} from '../../test-support/component-page.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+async function openTaskCenter(t,f){
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
+ return {page,root:page.$('#task-recovery'),elements:{get:id=>page.$('#'+id),has:id=>!!page.$('#'+id)},click:id=>page.click('#'+id)};
+}
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function queuedTask(f,{throughBridge=false}={}){
  const planning=createReferencePlanning(f.service),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -49,73 +54,64 @@ async function queuedTask(f,{throughBridge=false}={}){
  return {gen,record,op,png};
 }
 
-test('面板核对已派发未知调用不重发，显示实际额度、停止等待语义和下一安全动作，仍可返回画布',async t=>{
+test('任务中心核对未知组件调用不派发，制作区仅显示进度，原预算耗尽禁止续作',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f);await task.op('advance',{ready:{executor:'controlled-http-executor',storage_verified:true}});
- const panel=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))});
- const history=panel.elements.get('generation-history').children[0].textContent;
- assert.match(history,/剩余.*0.*次/);assert.match(history,/下一安全动作/);
- assert.match(panel.elements.get('generation-wait-note').textContent,/停止等待不代表后台取消/);
- assert.equal(panel.elements.get('generation-submit').disabled,true);await panel.click('generation-recover');assert.equal(f.submissions.length,0);
- const id=task.record.context.id;assert.equal(panel.elements.has(`generation-continue-${id}`),false);
+ const panel=await openTaskCenter(t,f),id=task.record.requestId;
+ await panel.click(`task-recovery-check-${id}`);assert.equal(f.submissions.length,0);
+ const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(panel.root),/剩余 0 次/);assert.match(text(panel.root),/原调用|未知/);
+ assert.equal(panel.elements.has(`task-recovery-continue-${id}`),false);
  const refused=await fetch(`${f.origin}/api/projects/${f.project.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:task.record.requestId,targetThreadId:task.record.targetThreadId,evidence:'受控核对原调用仍未知'})});assert.equal(refused.status,409);assert.equal(f.submissions.length,0);
- assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);await panel.click('generation-back');assert.equal(panel.back,true);
+ assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
+ await panel.page.click('#generation-button');assert.equal(panel.page.$('#generation-recover'),null);assert.equal(panel.page.$(`#generation-coordinate-${task.record.context.id}`),null);
+ assert.match(panel.page.$('#generation-wait-note').textContent,/任务中心/);await panel.page.click('#generation-back');assert.equal(panel.page.$('#workflow-panel').hidden,true);
 });
 
-test('已保存候选可查看原PNG，显式继续只向既有聊天投递一次恢复信封，重启和重复按钮保持同一任务',async t=>{
+test('任务中心恢复原候选协调只向既有聊天投递一次，原PNG与认证保持',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f),work=(await task.op('advance',{ready:{executor:'saved-candidate-http',storage_verified:true}})).work;
  const raw={image_url:`data:image/png;base64,${task.png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));
  await task.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:hash(JSON.stringify(raw)),expected_image_sha256:hash(task.png),forwarded:true});
- const panel=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))}),id=task.record.context.id;
- const candidate=panel.elements.get(`generation-candidate-${id}`);assert.ok(candidate);assert.equal(candidate.textContent,'查看原候选 PNG');
- const original=await fetch(f.origin+candidate.href,{headers:{'X-LayerScene-Token':f.token}});assert.equal(original.status,200);assert.equal(original.headers.get('content-type'),'image/png');assert.deepEqual(Buffer.from(await original.arrayBuffer()),task.png);
- await panel.click(`generation-coordinate-${id}`);assert.match(panel.elements.get('generation-status').textContent,/核对依据/);
- panel.elements.get(`generation-recovery-evidence-${id}`).value='实际核对既有绑定聊天、原请求及已保存候选';
- await panel.click(`generation-coordinate-${id}`);
- assert.equal(f.submissions.length,1);const envelope=f.submissions[0];
- assert.equal(envelope.context.kind,'component-generation-resume');assert.equal(envelope.targetThreadId,task.record.targetThreadId);
- assert.match(panel.elements.get('generation-status').textContent,/既有聊天.*新增生图调用须另经原账本授权/);
- const token=envelope.callback.token;assert.ok(token);
- const text=node=>[node.textContent??'',...(node.children??[]).map(text)].join(' ');assert.equal(text(panel.root).includes(token),false);
- assert.equal(JSON.stringify(f.service.current(f.project.id)).includes(token),false);
- const recover=async()=>{const r=await fetch(`${f.origin}/api/projects/${f.project.id}/recover-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:task.record.requestId,targetThreadId:task.record.targetThreadId,evidence:'核对同一原请求及既有聊天，继续候选审核'})});assert.equal(r.status,200);const body=await r.text();assert.equal(body.includes(token),false);const result=JSON.parse(body);assert.equal(result.dispatchGranted,false);assert.equal(result.callback,undefined);return result;};
- panel.elements.get(`generation-recovery-evidence-${id}`).value='再次核对同一原请求';await panel.click(`generation-coordinate-${id}`);
- await recover();assert.equal(f.submissions.length,1);await f.restart();await recover();assert.equal(f.submissions.length,1);
- assert.equal(f.submissions.filter(item=>item.context.kind==='component-generation').length,0);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
- const denied=await fetch(`${f.origin}/api/projects/${f.project.id}/recover-generation`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:task.record.requestId,evidence:'未认证请求'})});assert.equal(denied.status,403);
+ const preview=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))}),candidate=preview.elements.get(`generation-candidate-${task.record.context.id}`);
+ const original=await fetch(f.origin+candidate.href,{headers:{'X-LayerScene-Token':f.token}});assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),task.png);
+ const panel=await openTaskCenter(t,f),id=task.record.requestId;await panel.click(`task-recovery-check-${id}`);assert.equal(f.submissions.length,0);
+ await panel.click(`task-recovery-coordinate-${id}`);assert.match(panel.elements.get('task-recovery-status').textContent,/核对依据|实际证据/);
+ panel.elements.get(`task-recovery-evidence-${id}`).value='实际核对既有绑定聊天、原请求及已保存候选';await panel.click(`task-recovery-coordinate-${id}`);
+ assert.equal(f.submissions.length,1);const envelope=f.submissions[0];assert.equal(envelope.context.kind,'component-generation-resume');assert.equal(envelope.targetThreadId,task.record.targetThreadId);
+ assert.match(panel.elements.get('task-recovery-status').textContent,/既有聊天.*新增生图调用须另经原账本授权/);
+ const token=envelope.callback.token,text=n=>[n.textContent??'',...(n.children??[]).map(text)].join(' ');assert.ok(token);assert.equal(text(panel.root).includes(token),false);assert.equal(JSON.stringify(f.service.current(f.project.id)).includes(token),false);
+ await panel.click(`task-recovery-coordinate-${id}`);assert.equal(f.submissions.length,1);
+ const recover=async()=>{const r=await fetch(`${f.origin}/api/projects/${f.project.id}/recover-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:id,targetThreadId:task.record.targetThreadId,evidence:'核对同一原请求及既有聊天，继续候选审核'})});assert.equal(r.status,200);const body=await r.text();assert.equal(body.includes(token),false);const result=JSON.parse(body);assert.equal(result.dispatchGranted,false);assert.equal(result.callback,undefined);};
+ await f.restart();await recover();assert.equal(f.submissions.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
+ const denied=await fetch(`${f.origin}/api/projects/${f.project.id}/recover-generation`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:id,evidence:'未认证请求'})});assert.equal(denied.status,403);
 });
 
-
-for(const [delivery,label] of [['unknown','投递结果待核实'],['rejected','明确拒绝']])test(`继续请求${label}时面板保留原任务且重复操作不再投递`,async t=>{
- const f=await editorFixture(t,{delivery}),task=await queuedTask(f),panel=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))}),id=task.record.context.id;
- panel.elements.get(`generation-recovery-evidence-${id}`).value='核对原任务和既有聊天后继续';await panel.click(`generation-coordinate-${id}`);
- assert.match(panel.elements.get('generation-status').textContent,delivery==='rejected'?/明确拒绝/:/投递结果待核实/);assert.equal(f.submissions.length,1);
- panel.elements.get(`generation-recovery-evidence-${id}`).value='继续核对同一投递记录';await panel.click(`generation-coordinate-${id}`);assert.equal(f.submissions.length,1);
- assert.equal(f.submissions[0].context.kind,'component-generation-resume');assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
+for(const [delivery,label] of [['unknown','投递结果待核实'],['rejected','明确拒绝']])test(`任务中心协调请求${label}时保留原任务且重复操作不再投递`,async t=>{
+ const f=await editorFixture(t,{delivery}),task=await queuedTask(f),panel=await openTaskCenter(t,f),id=task.record.requestId;
+ await panel.click(`task-recovery-check-${id}`);panel.elements.get(`task-recovery-evidence-${id}`).value='核对原任务和既有聊天后继续';await panel.click(`task-recovery-coordinate-${id}`);
+ assert.match(panel.elements.get('task-recovery-status').textContent,delivery==='rejected'?/明确拒绝/:/投递结果待核实/);assert.equal(f.submissions.length,1);
+ await panel.click(`task-recovery-coordinate-${id}`);assert.equal(f.submissions.length,1);assert.equal(f.submissions[0].context.kind,'component-generation-resume');assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
 });
 
-test('原回写认证摘要已保存的未完成任务在重启后仍可从面板继续原聊天，已投递状态可见且不重复发送',async t=>{
- const f=await editorFixture(t),task=await queuedTask(f,{throughBridge:true}),initial=f.submissions[0];assert.equal(initial.context.kind,'component-generation');await f.restart();
- const panel=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))}),id=task.record.context.id;
+test('原回写认证已保存的任务重启后在任务中心继续原聊天，刷新与重开不重复发送',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f,{throughBridge:true}),initial=f.submissions[0];await f.restart();
+ const panel=await openTaskCenter(t,f),id=task.record.requestId;await panel.click(`task-recovery-check-${id}`);
  assert.equal(f.service.current(f.project.id).componentGeneration.tasks[0].recovery.authentication,'original_callback');
- assert.ok(panel.elements.get(`generation-coordinate-${id}`));
- panel.elements.get(`generation-recovery-evidence-${id}`).value='核对原聊天、原回写及未完成任务后继续';await panel.click(`generation-coordinate-${id}`);
- assert.equal(f.submissions.filter(e=>e.context.kind==='component-generation-resume').length,1);
- const resume=f.submissions.find(e=>e.context.kind==='component-generation-resume');assert.equal(resume.targetThreadId,initial.targetThreadId);
- const text=node=>[node.textContent??'',...(node.children??[]).map(text)].join(' ');assert.equal(text(panel.root).includes(initial.callback.token),false);assert.equal(text(panel.root).includes(resume.callback.token),false);
- await panel.click('generation-recover');assert.match(panel.elements.get(`generation-coordination-state-${id}`).textContent,/既有聊天.*继续原任务/);
- assert.ok(panel.elements.get(`generation-coordinate-${id}`));panel.elements.get(`generation-recovery-evidence-${id}`).value='再次核对原请求继续记录';await panel.click(`generation-coordinate-${id}`);
- assert.equal(f.submissions.filter(e=>e.context.kind==='component-generation-resume').length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
+ panel.elements.get(`task-recovery-evidence-${id}`).value='核对原聊天、原回写及未完成任务后继续';await panel.click(`task-recovery-coordinate-${id}`);
+ const resume=f.submissions.find(e=>e.context.kind==='component-generation-resume');assert.ok(resume);assert.equal(resume.targetThreadId,initial.targetThreadId);
+ const text=n=>[n.textContent??'',...(n.children??[]).map(text)].join(' ');assert.equal(text(panel.root).includes(initial.callback.token),false);assert.equal(text(panel.root).includes(resume.callback.token),false);
+ await panel.click('task-recovery-refresh');assert.match(panel.elements.get(`task-recovery-coordination-state-${id}`).textContent,/既有聊天/);
+ await panel.click(`task-recovery-coordinate-${id}`);assert.equal(f.submissions.filter(e=>e.context.kind==='component-generation-resume').length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
 });
 
-test('原任务尚未派发且原权威允许下一步时，可从面板使用原剩余额度续作，重复与重启只投递一次',async t=>{
- const f=await editorFixture(t),task=await queuedTask(f),id=task.record.context.id,panel=await openComponentPanel({origin:f.origin,token:f.token,project:structuredClone(f.service.current(f.project.id))});
- const button=panel.elements.get(`generation-continue-${id}`);assert.ok(button);assert.equal(button.textContent,'使用原剩余 1 次额度继续制作');
- panel.elements.get(`generation-recovery-evidence-${id}`).value='核对原批准、冻结输入和剩余1次，继续本件原任务';await panel.click(`generation-continue-${id}`);
- assert.equal(f.submissions.length,1);const envelope=f.submissions[0];assert.equal(envelope.context.kind,'component-generation-continue');assert.equal(envelope.context.canContinue,true);assert.equal(envelope.context.remainingCalls,1);
- assert.match(panel.elements.get('generation-status').textContent,/已发送原预算续作.*只有原账本新许可才会调用/);
- const text=node=>[node.textContent??'',...(node.children??[]).map(text)].join(' ');assert.equal(text(panel.root).includes(envelope.callback.token),false);
- const post=async()=>{const response=await fetch(`${f.origin}/api/projects/${f.project.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:task.record.requestId,targetThreadId:task.record.targetThreadId,evidence:'继续核对同一原任务原预算'})});assert.equal(response.status,200);const body=await response.text();assert.equal(body.includes(envelope.callback.token),false);const result=JSON.parse(body);assert.equal(result.dispatchGranted,false);assert.equal(result.callback,undefined);};
- panel.elements.get(`generation-recovery-evidence-${id}`).value='核对同一原预算续作记录';await panel.click(`generation-continue-${id}`);await post();assert.equal(f.submissions.length,1);
+test('任务中心先核对再按原预算续作，冻结身份不变且重复与重启仅投递一次',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f),id=task.record.requestId,panel=await openTaskCenter(t,f);
+ assert.equal(panel.elements.has(`task-recovery-continue-${id}`),false);await panel.click('task-recovery-refresh');assert.equal(f.submissions.length,0);
+ await panel.click(`task-recovery-check-${id}`);const button=panel.elements.get(`task-recovery-continue-${id}`);assert.ok(button);assert.equal(button.textContent,'使用原剩余 1 次额度继续制作');assert.equal(f.submissions.length,0);
+ panel.elements.get(`task-recovery-evidence-${id}`).value='核对原批准、冻结输入和剩余1次，继续本件原任务';await panel.click(`task-recovery-continue-${id}`);
+ assert.equal(f.submissions.length,1);const envelope=f.submissions[0];assert.equal(envelope.context.kind,'component-generation-continue');assert.equal(envelope.context.canContinue,true);assert.equal(envelope.context.remainingCalls,1);assert.equal(envelope.context.taskId,task.record.context.id);assert.equal(envelope.context.approvalId,task.record.context.approval.id);
+ assert.match(panel.elements.get('task-recovery-status').textContent,/原预算续作.*只有原账本新许可才会调用/);
+ const text=n=>[n.textContent??'',...(n.children??[]).map(text)].join(' ');assert.equal(text(panel.root).includes(envelope.callback.token),false);
+ await panel.click(`task-recovery-continue-${id}`);assert.equal(f.submissions.length,1);
+ const post=async()=>{const response=await fetch(`${f.origin}/api/projects/${f.project.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:id,targetThreadId:task.record.targetThreadId,evidence:'继续核对同一原任务原预算'})});assert.equal(response.status,200);const body=await response.text();assert.equal(body.includes(envelope.callback.token),false);const result=JSON.parse(body);assert.equal(result.dispatchGranted,false);assert.equal(result.callback,undefined);};
  await f.restart();await post();assert.equal(f.submissions.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
 });
 

@@ -105,7 +105,7 @@ test('创建工程和页面进入同一六功能工作台，各功能可查看�
  assert.equal($('#editor').hidden,false);assert.equal($('#workflow-panel').hidden,true);
  await page.click('#new-page-button');const create=$('#page-create-form');create.elements.name.value='奖励页';
  await create.onsubmit({preventDefault(){},target:create});await page.idle();
- const id=(await service.list()).find(p=>p.name==='统一工作台工程').id,before=await readFile(join(service.directory(id),'project.json'),'utf8');
+ const id=(await service.list()).find(p=>p.name==='统一工作台工程').id,before=await readFile(join(service.directory(id),'project.json'),'utf8'),stateBefore=structuredClone(service.current(id));
  for(const entry of ['visual-button','reference-button','generation-button','style-button','assets-button','task-recovery-button']){
   await page.click('#'+entry);assert.equal($('#workflow-panel').hidden,false,entry);
   assert.equal($('#'+entry).getAttribute('aria-expanded'),'true');
@@ -113,7 +113,7 @@ test('创建工程和页面进入同一六功能工作台，各功能可查看�
   await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement,$('#'+entry));
  }
  assert.equal(await readFile(join(service.directory(id),'project.json'),'utf8'),before);assert.equal(envelopes.length,0);
- assert.equal(service.current(id).componentGeneration.tasks.length,0);assert.equal(service.current(id).continuousCreation.analyses.length,0);
+ const readModel=p=>p.continuousCreation===undefined?{...p,continuousCreation:{analyses:[]}}:p;assert.deepEqual(readModel(service.current(id)),readModel(stateBefore));assert.deepEqual(service.current(id).componentGeneration?.tasks??[],[]);assert.deepEqual(service.current(id).continuousCreation?.analyses??[],[]);
 });
 
 test('从工程列表切换再返回保留每页选择、画布视图和创作草稿，保存重开仍归原工程',async t=>{

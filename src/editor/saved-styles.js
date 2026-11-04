@@ -96,6 +96,8 @@ export async function saveStyle(s,id,input){
  }
  if(s.current(id)!==p||JSON.stringify(p)!==signature)fail(s,'保存期间工程已变化，请核对所选界面后重试');
  const style={id:styleId,status:'saved',number:library.styles.length+1,name:input.name.trim(),rules:copy(input.rules),references,previewReferenceId:references[0].id,source,createdAt:new Date().toISOString()};style.digest=digest(style);
- p.savedStyles=library;library.styles.push(style);library.operations.push({operationId:input.operationId,inputDigest:digest(input),styleId});p.revision++;
- await s.save(id);return {style:copy(style),project:copy(p)};
+ const previous=p.savedStyles;
+ p.savedStyles={styles:[...library.styles,style],operations:[...library.operations,{operationId:input.operationId,inputDigest:digest(input),styleId}]};p.revision++;
+ try{await s.save(id);}catch(error){if(previous===undefined)delete p.savedStyles;else p.savedStyles=previous;p.revision--;throw error;}
+ return {style:copy(style),project:copy(p)};
 }

@@ -11,10 +11,10 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  const choices=el('select',null,'generation-component'),budget=el('input',null,'generation-budget');budget.type='number';budget.min='1';budget.value='1';
  const instructions=el('textarea',null,'generation-instructions');instructions.value='按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';instructions.maxLength=12000;
  const field=(text,node)=>{const n=el('label',text);n.append(node);return n;};
- const submit=button('提交 Codex 制作','generation-submit',send),recover=button('核对原请求状态','generation-recover',refresh);
- const waitNote=el('p','停止等待不代表后台取消。返回画布后原请求和候选仍保留；未知调用须先核对原记录。','generation-wait-note');
- const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('已批准组件',choices),field('本件调用上限（从批次已批准额度中分配）',budget),field('制作要求',instructions),submit,recover,list);
- let binding,projectId,busy=false,dependencyReady=null,dependencyBusy=false,options=[],session=0,focusTask=null,readOnlyTarget=false;const drafts=new Map(),recoveries=new Map();
+ const submit=button('提交 Codex 制作','generation-submit',send);
+ const waitNote=el('p','原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。','generation-wait-note');
+ const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('已批准组件',choices),field('本件调用上限（从批次已批准额度中分配）',budget),field('制作要求',instructions),submit,list);
+ let binding,projectId,busy=false,dependencyReady=null,dependencyBusy=false,options=[],session=0,focusTask=null,readOnlyTarget=false;const drafts=new Map();
  async function dependencies(prepare=false){
   if(dependencyBusy)return;const ownSession=session;dependencyBusy=true;checkDependencies.disabled=true;prepareDependencies.disabled=true;
   dependencyStatus.textContent=prepare?'正在准备组件运行依赖，完成后可继续制作。':'正在检查组件运行依赖。';
@@ -68,13 +68,13 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   return first.length>80?first.slice(0,80)+'…（完整原因见详情）':first;
  }
  function taskReason(task){if(hasQualifiedResult(task))return '';const reason=task.events?.findLast(e=>e.input?.operation==='reject-reviewed'&&!e.application?.authority?.error)?.input.arguments?.reason;return shortReason(reason)||shortReason(task.error)||(reason||task.error?'制作遇到问题，详细原因见制作记录':'');}
- function recoveryOf(task){return recoveries.get(task.id)??task.recovery;}
+ function recoveryOf(task){return task.recovery;}
  function recoveryText(task){
-  const r=recoveryOf(task);if(!r)return '';
+  const r=recoveryOf(task)??{};
   const events=(task.events??[]).filter(e=>!e.application?.authority?.error),attempts=new Set(events.map(e=>e.application?.work?.attempt_id).filter(Boolean));
   const reserved=events.flatMap(e=>{const result=e.application?.authority?.result;return [result?.reserved_calls,result?.summary?.reserved_calls];}).filter(Number.isInteger);
   const used=Math.max(attempts.size,0,...reserved),current=Number.isInteger(task.maxCalls)?Math.max(0,task.maxCalls-used):null;
-  const remaining=Number.isInteger(r.remainingCalls)?`${current===null?r.remainingCalls:Math.min(r.remainingCalls,current)} 次`:'待原账本核对';
+  const remaining=Number.isInteger(r.remainingCalls)?`${current===null?r.remainingCalls:Math.min(r.remainingCalls,current)} 次`:current===0?'0 次':'待原账本核对';
   const completed=hasQualifiedResult(task)&&!hasUnknownCall(task);
   const currentIssues=(r.issues??[]).map(issue=>typeof issue==='string'?issue:issue.message??issue.label??issue.code).filter(issue=>!completed||!/原锁|\b(?:lock|lease)\b/i.test(issue));
   if(completed&&!currentIssues.length)return `；实际剩余额度 ${remaining}`;
@@ -112,7 +112,6 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
     if(!task.candidate.previews[background])continue;
     const preview=el('a',label,`generation-preview-${background}-${task.id}`);preview.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}?background=${background}`;preview.target='_blank';preview.rel='noopener noreferrer';list.append(preview);
    }
-   if(!readOnlyTarget&&recoveryOf(task)&&!task.binding&&!task.candidateId&&!task.supplementalDeliveries?.length&&!['applied','adopted','candidate','conflict'].includes(task.status))renderCoordination(task);
    if(!readOnlyTarget&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
   selectionStatus();
   if(!options.length&&!focusTask)message('请先在“参考图与组件清单”确认当前生产范围、路线与组件调用预算。');
@@ -136,39 +135,10 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   }
   list.append(box);
  }
- function coordinationText(delivery){
-  const states={queued:'已向既有聊天排队继续原任务',submitted:'已向既有聊天发送继续原任务的请求',unknown:'既有聊天的继续请求投递结果待核实，请核对原记录',failed:'既有聊天的继续请求已被明确拒绝，请核对原记录',submitting:'既有聊天的继续请求正在投递，等待核对结果'};
-  return `${states[delivery?.status]??'原任务协调状态待核对'}。原候选与调用记录保留，新增生图调用须另经原账本授权。${delivery?.error?' '+delivery.error:''}`;
- }
- function productionText(delivery){
-  const states={queued:'已发送原预算续作请求到既有聊天',submitted:'已发送原预算续作请求到既有聊天',unknown:'原预算续作请求投递结果待核实，请核对原聊天',failed:'原预算续作请求已被明确拒绝，请核对原聊天',submitting:'原预算续作请求正在投递，等待核对结果'};
-  return `${states[delivery?.status]??'原预算续作状态待核对'}。只有原账本新许可才会调用图片工具，继续保留原任务与候选。${delivery?.error?' '+delivery.error:''}`;
- }
- function renderCoordination(task){
-  const box=el('details'),evidence=el('textarea',null,`generation-recovery-evidence-${task.id}`);box.dataset.disclosureKey='coordination:'+task.id;box.append(el('summary',`${task.row.name} · 恢复原任务协调`),el('p','核对既有聊天与原任务后，将继续审核与收尾的请求发送给原聊天；生图仍须原账本另行授权。'),field('原聊天与原请求的实际核对依据',evidence));
-  const delivery=recoveryOf(task)?.request?.coordinationDelivery??task.request?.coordinationDelivery;if(delivery)box.append(el('p',coordinationText(delivery),`generation-coordination-state-${task.id}`));
-  box.append(button('恢复原任务协调',`generation-coordinate-${task.id}`,()=>guarded(async()=>{
-   const ownSession=session,originalProjectId=projectId;
-   const result=await api(`/api/projects/${originalProjectId}/recover-generation`,{requestId:task.requestId,evidence:evidence.value});
-   if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;
-   recoveries.set(task.id,{...recoveryOf(task),request:result.request});render();message(coordinationText(result.coordination));
-  })));
-  const production=recoveryOf(task)?.request?.productionDelivery??task.request?.productionDelivery;if(production)box.append(el('p',productionText(production),`generation-production-state-${task.id}`));
-  if(recoveryOf(task)?.canContinue===true)box.append(button(`使用原剩余 ${recoveryOf(task).remainingCalls} 次额度继续制作`,`generation-continue-${task.id}`,()=>guarded(async()=>{
-   const ownSession=session,originalProjectId=projectId;
-   const result=await api(`/api/projects/${originalProjectId}/continue-generation`,{requestId:task.requestId,evidence:evidence.value});
-   if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;
-   recoveries.set(task.id,{...recoveryOf(task),...result});render();message(productionText(result.coordination));
-  })));
-  list.append(box);
- }
  async function refresh(){return guarded(async()=>{
-  const ownSession=session;let recovery,error;
-  try{recovery=await api(`/api/projects/${projectId}/generation-recovery`);}catch(e){error=e;}
-  const p=await api(`/api/projects/${projectId}`);if(ownSession!==session||getProject()?.id!==p.id||root.hidden)return;
-  if(recovery){recoveries.clear();for(const item of recovery.tasks??[])recoveries.set(item.task?.id??item.taskId,item);}
+  const ownSession=session,originalProjectId=projectId;
+  const p=await api(`/api/projects/${originalProjectId}`);if(ownSession!==session||getProject()?.id!==p.id||root.hidden)return;
   acceptProject(p);render();
-  if(error)message((selectedTask()?taskSummary(selectedTask())+'；':'')+error.message+'；已保留原请求，可返回画布继续编辑。');
  });}
  async function send(){return guarded(async()=>{
   const item=options[Number(choices.value)];if(!item)throw new Error('请先选择实际用户批准的组件');
@@ -181,5 +151,5 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const p=await api(`/api/projects/${originalProjectId}`);if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;acceptProject(p);render();message('已提交同一绑定聊天，等待实际制作。可核对原请求状态或返回画布。');
  });}
  function cache(){if(projectId&&!focusTask)drafts.set(projectId,{instructions:instructions.value,budget:budget.value});}
- return {close(){cache();session++;busy=false;root.hidden=true;},async open(target={}){cache();focusTask=target.taskId||target.requestId?target:null;session++;busy=false;dependencyBusy=false;dependencyReady=null;const ownSession=session;projectId=getProject().id;recoveries.clear();root.hidden=false;const saved=drafts.get(projectId);instructions.value=saved?.instructions??'按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';budget.value=saved?.budget??'1';binding=null;try{binding=await api('/api/component-codex/binding');}catch(e){message(e.message);}if(ownSession!==session||root.hidden)return;render();await dependencies();await refresh();},refresh};
+ return {close(){cache();session++;busy=false;root.hidden=true;},async open(target={}){cache();focusTask=target.taskId||target.requestId?target:null;session++;busy=false;dependencyBusy=false;dependencyReady=null;const ownSession=session;projectId=getProject().id;root.hidden=false;const saved=drafts.get(projectId);instructions.value=saved?.instructions??'按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';budget.value=saved?.budget??'1';binding=null;try{binding=await api('/api/component-codex/binding');}catch(e){message(e.message);}if(ownSession!==session||root.hidden)return;render();await dependencies();await refresh();},refresh};
 }

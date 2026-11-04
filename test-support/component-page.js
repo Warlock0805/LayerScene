@@ -10,5 +10,5 @@ export async function openComponentPanel({origin,token,project,onStatus}){
  const source=await(await fetch(origin+'/component-generation.js')).text();vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function initComponentGeneration','function initComponentGeneration')+'\nglobalThis.init=initComponentGeneration;',context);
  const api=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw new Error(v.error);return v;};
  const panel=context.init({root,getProject:()=>current,acceptProject:p=>{current=p;},api,onBack:()=>{back=true;}});await panel.open();
- return {elements,root,click:id=>elements.get(id).onclick(),get project(){return current;},get back(){return back;}};
+ return {elements,root,refresh:()=>panel.refresh(),click:id=>elements.get(id).onclick(),get project(){return current;},get back(){return back;}};
 }

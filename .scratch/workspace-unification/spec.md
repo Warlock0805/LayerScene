@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 
-实施状态：待实施。
+实施状态：实施中；各项完成状态与验收证据见任务索引及独立任务文件。
 
 ## Problem Statement
 

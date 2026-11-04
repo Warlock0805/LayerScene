@@ -138,16 +138,16 @@ test('切换界面等待组件读取时清空旧清单和预算并禁止操作�
   assert.equal(done.status,200);
  }
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#start-analysis');await page.click('#planning-review-production');
+ await page.click('#reference-button');await page.click('#planning-review-production');
  assert.match($('#continuous-scope').textContent,/A页底板/);assert.ok($('#continuous-member-budgets').children.length);
  await $('#page-list').children[1].onclick();await page.idle();
- const bGate=page.delayNextResponse({path:`${f.base}/continuous-state/${f.project.pages[1].id}`,method:'GET'}),openingB=page.click('#start-analysis');await bGate.arrived;
+ const bGate=page.delayNextResponse({path:`${f.base}/continuous-state/${f.project.pages[1].id}`,method:'GET'}),openingB=page.click('#reference-button');await bGate.arrived;
  assert.equal($('#continuous-member-budgets').children.length,0,'等待B页时不能显示A页预算');
  assert.equal($('#continuous-create').disabled,true);assert.equal($('#planning-result-step').hidden,true);assert.equal($('#planning-production-step').hidden,true);
  bGate.release();await openingB;await page.click('#planning-review-production');assert.match($('#continuous-scope').textContent,/B页图标/);assert.doesNotMatch($('#continuous-scope').textContent,/A页底板/);
  await $('#page-list').children[0].onclick();await page.idle();
- const aGate=page.delayNextResponse({path:`${f.base}/continuous-state/${f.project.pages[0].id}`,method:'GET'}),openingA=page.click('#start-analysis');await aGate.arrived;
- await $('#page-list').children[1].onclick();await page.idle();await page.click('#start-analysis');await page.click('#planning-review-production');
+ const aGate=page.delayNextResponse({path:`${f.base}/continuous-state/${f.project.pages[0].id}`,method:'GET'}),openingA=page.click('#reference-button');await aGate.arrived;
+ await $('#page-list').children[1].onclick();await page.idle();await page.click('#reference-button');await page.click('#planning-review-production');
  aGate.release();await openingA;
  assert.match($('#continuous-scope').textContent,/B页图标/);assert.doesNotMatch($('#continuous-scope').textContent,/A页底板/);assert.equal($('#continuous-create').disabled,false);
 });
@@ -159,7 +159,7 @@ test('收到但未通过的分析在界面列表和面板持续显示修订原�
  assert.equal(returned.status,200);assert.equal(returned.value.status,'completed');assert.equal(returned.value.application.status,'rejected');assert.match(returned.value.application.message,/奖励/);
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
  assert.match($('#page-list').children[0].textContent,/分析结果未通过/);assert.match($('#page-list').children[0].textContent,/奖励.*排除/);
- await page.click('#start-analysis');
+ await page.click('#reference-button');
  assert.match($('#current-analysis-feedback').querySelector('p').textContent,/分析结果未通过.*奖励.*排除/);
  assert.match($('#planning-status').textContent,/分析结果未通过.*奖励.*排除/);assert.equal($('#continuous-create').disabled,true);
  await page.click('#planning-recover');assert.match($('#planning-status').textContent,/分析结果未通过/);

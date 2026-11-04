@@ -13,7 +13,7 @@ async function fixture(t,{multiplePages=false,codex={}}={}){
   const root=await mkdtemp(join(tmpdir(),'ls-workbench-'));const service=new ProjectService(root);
   let project=await service.create({name:'奖励界面',width:720,height:1280});
   project=await service.addText(project.id,{content:'领取奖励'});
-  if(multiplePages){service.current(project.id).pages.push({id:randomUUID(),name:'奖励详情',width:1280,height:720,instances:[]});project=structuredClone(service.current(project.id));}
+  if(multiplePages)project=await service.createPage(project.id,{operationId:randomUUID(),name:'奖励详情',width:1280,height:720});
   await service.save(project.id);
   const requests=[];const {server}=await startTestServer(()=>createEditorServer({root,service,codex}));server.on('request',req=>requests.push({method:req.method,path:req.url}));
   t.after(async()=>{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});

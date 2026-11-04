@@ -18,10 +18,12 @@
 | 审阅和原保存身份恢复 | [恢复红灯](08-recovery-red.log)：关闭重开后勾选不存在 | [恢复绿灯](08-recovery-green.log)：同一预览与操作补存，仅一条同步记录 |
 | 已编辑目标重新审阅 | [范围红灯](08-scope-red.log)：旧范围仍提交同步 | [范围绿灯](08-scope-green.log)：提示重新预览，零同步执行请求 |
 | 冷重开历史结果跨页返回 | [历史返回红灯](08-history-return-red.log)：跨页后未提供原页面返回 | [历史返回绿灯](08-history-return-green.log)：历史定位补记当前上下文，返回与审阅／补存3项通过 |
+| 异步同步焦点 | [焦点红灯](08-preview-focus-red.log)：浏览器禁用当前预览按钮后焦点退回 body | [焦点绿灯](08-preview-focus-green.log)：同会话恢复原控件或安全可见控件；转去编辑或离开后不抢焦点 |
 
 - [范围同步核心日志](08-core-green.log)：9 项通过，覆盖准确冻结范围、认证、幂等、陈旧成员、锁定、缺图、跨页、保存受阻及跨工程迟到返回。
 - [联合回归日志](08-regression-green.log)：28 项通过，包含 `version-sync`、`component-revision-workspace`、`layers-and-history`、`pages-reuse`。同步与07共用恢复保持布局、普通文字、其他实例及原 PNG 字节。
 - 已合入 root 指定稳定基线 `3cb2c27`，保留11的风格制作包装、13逐图设置／返回及09经验上下文。[集成核心日志](08-integrated-core-green.log)16项通过；[集成上下文日志](08-integrated-context-green.log)5项通过，覆盖风格逐项制作、批次逐图草稿／迟到读取和经验返回。
+- root 固定4325实际浏览器发现预览按钮被禁用后失焦。补修仅在原焦点属于同步区域、仍是同一会话且焦点未转入其他控件时恢复；预览保留原按钮，执行后聚焦可用的预览按钮。[焦点联合回归](08-focus-regression-green.log)17项通过，覆盖预览／勾选／执行、等待期间编辑与 Escape 返回。测试辅助通过显式 `nativeFocus:true` 模拟禁用控件失焦及禁止聚焦禁用控件，不改变其他场景既有浏览器替身模式。
 - 外部图片与聊天提交均未真实调用。普通 Node 验收在 Windows 沙箱临时工程保存受阻后使用既定提升权限执行，未启动独立 Codex 环境。
 
 ## 装配接口

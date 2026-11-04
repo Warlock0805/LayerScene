@@ -47,17 +47,14 @@ test('参考图可删除恢复，原PNG与历史引用及正在使用的任务�
  assert.equal((await change(true,current.revision,'pending-ref')).status,200);assert.equal(current.referencePlanning.requests.at(-1).status,'running');
 });
 
-test('工程列表和两个上传入口提供删除、取消及恢复操作',async t=>{
+test('工程列表与统一素材管理提供删除、取消及恢复操作',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.p.id}`;
  const p=(await f.call(base+'/references',{name:'原图.png',role:'structure',png:png.toString('base64')})).value,ref=p.referencePlanning.references[0];
  const page=await openEditorPage({origin:f.origin,projectId:p.id});
- await page.click('#reference-button');assert.ok(page.$('#delete-reference-'+ref.id));
- await page.click('#delete-reference-'+ref.id);await page.click('#reference-delete-cancel');assert.equal(f.service.current(p.id).referencePlanning.references[0].deletedAt,undefined);await page.click('#delete-reference-'+ref.id);await page.click('#reference-delete-apply');assert.ok(f.service.current(p.id).referencePlanning.references[0].deletedAt);
+ await page.click('#assets-button');assert.ok(page.$('#delete-reference-'+ref.id));
+ await page.click('#delete-reference-'+ref.id);await page.click('#assets-reference-cancel-delete');assert.equal(f.service.current(p.id).referencePlanning.references[0].deletedAt,undefined);await page.click('#delete-reference-'+ref.id);await page.click('#assets-reference-confirm-delete');assert.ok(f.service.current(p.id).referencePlanning.references[0].deletedAt);
  await page.click('#restore-reference-'+ref.id);assert.equal(f.service.current(p.id).referencePlanning.references[0].deletedAt,undefined);
- await page.click('#reference-back');await page.click('#restyle-button');assert.ok(page.$('#restyle-source-delete'));
- await page.click('#restyle-source-delete');await page.click('#restyle-input-confirm-source-delete');assert.ok(f.service.current(p.id).referencePlanning.references[0].deletedAt);
- await page.click('#restyle-restore-'+ref.id);assert.equal(f.service.current(p.id).referencePlanning.references[0].deletedAt,undefined);
- await page.click('#restyle-page-back');await page.click('#home-button');
+ await page.click('#assets-back');await page.click('#home-button');
  assert.ok(page.$('#delete-project-'+p.id));await page.click('#delete-project-'+p.id);await page.click('#project-delete-cancel');assert.equal((await f.call('/api/projects')).value.length,1);
  await page.click('#delete-project-'+p.id);await page.click('#project-delete-apply');assert.equal((await f.call('/api/projects')).value.length,0);
  await page.click('#restore-project-'+p.id);assert.equal((await f.call('/api/projects')).value.length,1);
@@ -208,9 +205,9 @@ test('结果待核对的历史分析不阻止移除参考图，冻结请求与�
  current.referencePlanning.requests.push(request);
  current.continuousCreation={analyses:[{requestId:request.requestId,status:'submitting',references:[structuredClone(ref)]}]};
  const frozen=structuredClone(request),page=await openEditorPage({origin:f.origin,projectId:p.id});
- await page.click('#reference-button');await page.click('#delete-reference-'+ref.id);await page.click('#reference-delete-apply');
+ await page.click('#assets-button');await page.click('#delete-reference-'+ref.id);await page.click('#assets-reference-confirm-delete');
  assert.ok(f.service.current(p.id).referencePlanning.references[0].deletedAt,'确认后参考图应移到已删除参考图');
- assert.equal(page.$('#delete-reference-'+ref.id),null,'活动参考卡片应移除');
+ assert.equal(page.$('#assets-references').querySelector('#delete-reference-'+ref.id),null,'活动参考卡片应移除');
  assert.ok(page.$('#restore-reference-'+ref.id),'提供恢复入口');
  assert.deepEqual(current.referencePlanning.requests[0],frozen,'不得改写未知原请求');
  assert.deepEqual(await readFile(join(f.service.directory(p.id),ref.file)),png);

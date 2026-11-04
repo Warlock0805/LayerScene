@@ -112,6 +112,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       ] : planning ? [
         '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。业务归属本条消息所属既有规划聊天；executionContract存在时按临时执行者协议处理，不创建新环境。',
         '必须实际使用 view_image 查看 context.references 中每一张绝对 path，核对 sha256，按 role 区分 structure（内容/组织/布局）和 style（配色/材质/效果）。不可用功能名或通用模板补造未观察到的结构。',
+        'context.referenceBindings 与 referenceInstructions 存在时，按其 purpose、scope、notes 和 referenceResolutions 的主要关系限定各参考用途；整体主图继续由 visualBasis 指定，局部组件参考不能扩大为整屏布局依据。',
         '读取 context.workflow.skillFile 精确指向的随附 SKILL.md，并从同一规则目录读取 references/component-identification.md；核对 context.workflow.version 与 fingerprint，按该冻结版本分析。LayerScene 普通文字独立于美术底板，图片描述明确排除完整文案及动态数值；艺术字明确绑定图片组件。',
         'context.previousDraft 存在时，先核对其中已保存的用户成员、文字归属、实际观察和待核验 annotations；待核验标注只是用户划分，不是已看图证据。保留明确的拆分意图，实际查看源图后补充或纠正观察。',
         '只规划当前 page 和所述目标层。直接采用上传图时 visualBasis.mode=uploaded；explore 表示仍须后续视觉稿确认；均可先给清单草稿及 visualNotes。不调用生图，不创建生图账本或锁，不直接修改工程文件。',

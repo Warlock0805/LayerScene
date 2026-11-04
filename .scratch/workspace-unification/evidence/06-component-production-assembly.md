@@ -1,6 +1,6 @@
 # 组件制作、复用与装配验证
 
-实现提交：`93f4697`。组合基线：任务 12 已集成的 `43d48af2df7cf699444a142d0644d64168db8331`；本分支通过 `cef80e2` 合入。
+实现提交：`93f4697`。任务 12 组合基线 `43d48af2df7cf699444a142d0644d64168db8331` 通过 `cef80e2` 合入；完成前又通过 `8f0271d` 合入任务 15 集成 `0544022c309dd249ab0e0a17931e38eee5c765a4`。
 
 ## 当前操作链路
 
@@ -26,6 +26,7 @@
 - [06-regression-green.log](06-regression-green.log)：9 个相关测试文件，124/124 通过。覆盖清单修订和选择、逐件预算、独立失败、原工作流依赖、复用质量门槛、装配归属和页面摘要、迟到返回隔离、画布返回、原任务只读与恢复保存。
 - [06-workflow-final.log](06-workflow-final.log)：实际工作流审核和只读账本专项，2/2 通过。合格背景沿实际领取次数显示零剩余额度，保留原账本核对记录。
 - [06-integrated-green.log](06-integrated-green.log)：合入任务 12 后，制作、复用、只读任务、批量创作和统一工作台 7 文件组合 91/91 通过。
+- [06-final-integration.log](06-final-integration.log)：合入任务 15 后，组件制作、统一工作台、任务中心与只读制作记录 4 文件组合 65/65 通过。
 - [06-regression.log](06-regression.log) 记录首次 123/124：一项行为通过后在清理临时工程时遇到 `ENOTEMPTY`。夹具关闭服务后等待已开始的装配、候选操作与保存完成，随后取得上述 124/124 结果。
 - [06-integrated-first.log](06-integrated-first.log) 与 [06-integrated-drain.log](06-integrated-drain.log) 记录批量视觉保存失败恢复场景在清理临时工程时遇到 `ENOTEMPTY`。夹具关闭服务后等待已开始的领域操作与保存，并对临时目录的 Windows 短暂清理占用进行有界重试；[06-batch-cleanup-green.log](06-batch-cleanup-green.log) 的该场景及上述 91 项组合均通过。
 - [06-broad-partial.log](06-broad-partial.log) 是中止的宽范围诊断，未完成全套。未改动的历史引擎测试改由上述必要范围和实际工作流专项覆盖；该日志不作为全套通过依据。

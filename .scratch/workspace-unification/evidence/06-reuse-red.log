@@ -1,0 +1,28 @@
+✖ 制作唯一界面零调用复用原版并装配普通文字，冷重开保留审核且新清单独立审阅 (6110.5403ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6426.6228
+
+✖ failing tests:
+
+test at test\editor\continuous-reuse.test.js:25:1
+✖ 制作唯一界面零调用复用原版并装配普通文字，冷重开保留审核且新清单独立审阅 (6110.5403ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /尚未建立装配批次/. Input:
+  
+  '合格 1/1 · 缺件 已齐备 · 待关联文字 0 · 页面布局合格 · 布局合格'
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-06/test/editor/continuous-reuse.test.js:40:27)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '合格 1/1 · 缺件 已齐备 · 待关联文字 0 · 页面布局合格 · 布局合格',
+    expected: /尚未建立装配批次/,
+    operator: 'match',
+    diff: 'simple'
+  }

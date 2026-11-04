@@ -137,7 +137,7 @@ test('失败分析、错误摘要与迟到冲突保留当前修订，旧结果�
   assert.equal(f.envelopes.length,4);
 });
 
-test('当前原图明确分析防重复，清单修订和零预算确认各在唯一入口保存且可返回',async t=>{
+test('当前原图明确分析防重复，清单修订保存与制作审阅分别执行且可返回',async t=>{
   const f=await fixture(t);
   await f.call(`${f.base}/references`,{pageId:f.project.pages[0].id,name:'结构.png',role:'structure',png:f.png.toString('base64')});
   const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
@@ -146,13 +146,12 @@ test('当前原图明确分析防重复，清单修订和零预算确认各在�
   await Promise.all([page.click('#continuous-adopt'),page.click('#continuous-adopt')]);assert.equal(f.envelopes.length,1);
   await complete(f,f.envelopes[0]);await page.poll();
   $('#component-name-C01').value='面板实际修订底板';$('#component-name-C01').oninput();
-  await page.key('Escape');await page.click('#generation-button');await page.click('#plan-approve');
+  await page.key('Escape');await page.click('#generation-button');await page.click('#continuous-create');
   assert.match($('#planning-status').textContent,/先保存/);
   await page.key('Escape');await page.click('#reference-button');await page.click('#continuous-save');
   assert.equal((await f.call(f.base)).value.referencePlanning.draft.rows[0].name,'面板实际修订底板');
-  await page.key('Escape');await page.click('#generation-button');$('#plan-actor').value='agent-validation';$('#plan-actor').onchange();
-  await page.click('#plan-approve');const p=(await f.call(f.base)).value;
-  assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.referencePlanning.approvals[0].maxCalls,0);assert.equal(p.referencePlanning.approvals[0].productionAuthorized,false);
+  await page.key('Escape');await page.click('#generation-button');await page.poll();const p=(await f.call(f.base)).value;
+  assert.equal(p.referencePlanning.approvals.length,0);assert.equal(!!$('#plan-approve'),false);assert.equal(f.envelopes.length,1);
   await page.key('Escape');assert.equal($('#component-generation').hidden,true);assert.equal($('#editor').hidden,false);
 });
 

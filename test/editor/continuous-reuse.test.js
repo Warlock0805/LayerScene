@@ -22,6 +22,24 @@ async function fixture(t,{mixed=false}={}){
  f.draft=f.planning.state(f.id).draft;return f;
 }
 const assessment='造型沿用原完整背景；功能为背景；固定内容无文字；颜色青绿暖金；材质木纹；状态普通。';
+test('制作唯一界面零调用复用原版并装配普通文字，冷重开保留审核且新清单独立审阅',async t=>{
+ const f=await fixture(t),before=(await f.call(f.base)).value;let page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());
+ const target=()=>page.$('#page-list').children.find(n=>n.textContent.includes('重新设计目标'));
+ await target().onclick();await page.click('#generation-button');
+ assert.equal(page.$('#generation-history').children.length,0,'当前目标制作记录与其他页面分开');
+ page.$('#continuous-reuse-version-C01').value=f.binding.versionId;page.$('#continuous-reuse-version-C01').oninput();
+ await page.click('#continuous-reuse-save-C01');assert.match(page.$('#planning-status').textContent,/0次新增调用/);
+ assert.equal(page.$('#continuous-budget').value,'0');await page.click('#continuous-create');
+ const p=(await f.call(f.base)).value,b=p.sceneAssembly.batches.find(b=>b.pageId===f.target);assert.equal(b.members[0].versionId,f.binding.versionId);
+ const plan=await f.call(`${f.base}/assembly-plan`,{batchId:b.id,sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,evidence:'受控对照原版主体和普通文字',images:[{componentId:'C01',versionId:f.binding.versionId,referenceBBox:[0,0,f.reference.width,f.reference.height],placement:{x:20,y:30,width:400,height:180},z:0,restoreMissing:true,evidence:'原合格背景显示框'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'领取独立可编辑'}]});assert.equal(plan.status,200);
+ await page.poll();await page.click('#assembly-apply');page.$('#assembly-review-evidence').value='实际对照原版背景、普通文字与全屏比例，当前布局合格';await page.click('#assembly-pass');assert.match(page.$('#assembly-summary').textContent,/页面布局合格/);
+ await page.click('#generation-back');await page.click('#save-button');page.dispose();page=await openEditorPage({origin:f.origin,projectId:f.id});await target().onclick();await page.click('#generation-button');
+ assert.match(page.$('#assembly-summary').textContent,/页面布局合格/);
+ const reopened=(await f.call(f.base+'/open',{})).value;assert.deepEqual(reopened.referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(reopened.componentGeneration,before.componentGeneration);
+ assert.equal(reopened.pages.find(p=>p.id===f.target).instances.find(n=>n.type==='text').content,'领取');assert.equal(f.sent.length,0);
+ const revised=await f.call(f.base+'/plan',{...f.draft,baseDigest:f.draft.digest,rows:f.draft.rows.map(r=>({...r,description:'新版背景边界，排除领取'}))});assert.equal(revised.status,200);
+ await page.poll();assert.match(page.$('#assembly-summary').textContent,/尚未建立装配批次/);assert.equal(page.$('#assembly-pass').disabled,true);assert.equal(f.sent.length,0);
+});
 test('跨页明确选择具体合格版本后可零调用建立原装配批次，选择重开保留，原批准与任务不变',async t=>{
  const f=await fixture(t),before=(await f.call(f.base)).value;
  let state=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;

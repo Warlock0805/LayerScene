@@ -453,7 +453,7 @@ const recoveryPanel=initTaskRecovery({root:$('#task-recovery'),api,getProject:()
 $('#task-recovery-button').onclick=()=>openPanel('task-recovery',recoveryPanel,$('#task-recovery-button'));
 const singleGenerationPanel=initComponentGeneration({root:$('#component-generation'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
 $('#component-generation').querySelector('.planning-heading').after(productionReviewRoot);
-const assemblyPanel=initSceneAssembly({root:$('#component-generation'),api,getProject:()=>project,getPage:currentPage,acceptProject});
+const assemblyPanel=initSceneAssembly({root:$('#component-generation'),api,getProject:()=>project,getPage:currentPage,acceptProject,onState:()=>singleGenerationPanel.observe()});
 const generationPanel={async open(options={}){await singleGenerationPanel.open(options);if(!options.taskId&&!options.requestId)await planningPanel.openProduction(options);await assemblyPanel.open({...options,readOnly:!!(options.taskId||options.requestId)});},close(){planningPanel.closeProduction();singleGenerationPanel.close();assemblyPanel.close();}};
 const sceneVisualsPanel=initSceneVisuals({root:$('#scene-visuals'),api,getProject:()=>project,getPage:currentPage,acceptProject,previewCandidate:showCandidate,onBack:closePanel});
 const portablePanel=initPortableProject({root:$('#portable-project'),api,getProject:()=>project,onBack:closePanel,fontAvailable,save:async id=>{const saved=await api(`/api/projects/${id}/save`,{});if(project?.id===id&&project.revision===saved.revision)markDirty(false);},openOriginal:id=>run(async()=>{if(!id||!leave())return;await open(id);})});

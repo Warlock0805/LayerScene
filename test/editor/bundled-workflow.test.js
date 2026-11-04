@@ -27,16 +27,15 @@ test('产品入口可以核对随附组件规则和受验证运行依赖，结�
  assert.equal(result.value.imageCapability,'codex-builtin');
 });
 
-test('组件面板展示依赖问题和准备入口，检查失败可返回画布且保留制作要求',async t=>{
+test('组件面板展示依赖问题和准备入口，检查失败可返回画布且保留工程',async t=>{
  const f=await editor(t,{runtimeOptions:{python:'layerscene-no-python-test',runtimeDirectory:join(tmpdir(),'layerscene-no-runtime-test')}});
  const {value:project}=await f.call('/api/projects',{name:'组件准备入口',width:512,height:512});
  const panel=await openComponentPanel({...f,project});
  assert.match(panel.elements.get('generation-dependencies').textContent,/Python|运行依赖/);
  assert.ok(panel.elements.get('generation-check-dependencies'));
- panel.elements.get('generation-instructions').value='保留本件底板的雕花边框';
  await panel.click('generation-prepare-dependencies');
  assert.match(panel.elements.get('generation-dependencies').textContent,/LAYERSCENE_PYTHON/);
- assert.equal(panel.elements.get('generation-instructions').value,'保留本件底板的雕花边框');
+ assert.equal(panel.project.id,project.id);assert.equal(panel.elements.get('generation-submit'),undefined);
  await panel.click('generation-back');assert.equal(panel.back,true);
 });
 

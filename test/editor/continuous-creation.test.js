@@ -16,7 +16,7 @@ async function fixture(t) {
  async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
   const html=await(await fetch(live.origin)).text();const token=html.match(/name="editor-token" content="([^"]+)/)[1];
   return async(path,input,headers={})=>{const r=await fetch(live.origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};}
- async function stop(){live.server.closeAllConnections();await new Promise(r=>live.server.close(r));}
+ async function stop(){live.server.closeAllConnections();await new Promise(r=>live.server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);}
  let call=await start();t.after(async()=>{await stop();await rm(root,{recursive:true,force:true});});
  const p=(await call('/api/projects',{name:'连续创建',width:512,height:512})).value,base=`/api/projects/${p.id}`;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));

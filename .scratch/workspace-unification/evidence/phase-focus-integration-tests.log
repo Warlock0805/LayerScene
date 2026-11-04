@@ -1,0 +1,164 @@
+✖ 删除范围核对切换确认阶段后聚焦取消，键盘保留在弹窗并返回原入口 (55.0799ms)
+✖ delete 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (10.9547ms)
+✖ delete 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (6.0925ms)
+✖ restore 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (7.9472ms)
+✖ restore 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (9.6239ms)
+✖ purge 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (7.0604ms)
+✖ purge 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (4.7831ms)
+✖ 核对存在阻塞时聚焦取消，Tab跳过禁用确认且Escape返回原入口 (5.8509ms)
+✖ 批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作 (47.761ms)
+✖ 生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发 (13.4146ms)
+✖ 新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员 (42.9191ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 0
+ℹ fail 11
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 423.8691
+
+✖ failing tests:
+
+test at test\editor\batch-resource-deletion.test.js:29:1
+✖ 删除范围核对切换确认阶段后聚焦取消，键盘保留在弹窗并返回原入口 (55.0799ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10092
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10092
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ delete 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (10.9547ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10098
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10098
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ delete 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (6.0925ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10100
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10100
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ restore 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (7.9472ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10102
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10102
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ restore 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (9.6239ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10104
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10104
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ purge 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (7.0604ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10106
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10106
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:40:2
+✖ purge 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作 (4.7831ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10108
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10108
+    }
+  }
+
+test at test\editor\batch-resource-deletion.test.js:53:1
+✖ 核对存在阻塞时聚焦取消，Tab跳过禁用确认且Escape返回原入口 (5.8509ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10110
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10110
+    }
+  }
+
+test at test\editor\batch-visual-creation.test.js:71:1
+✖ 批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作 (47.761ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10091
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10091
+    }
+  }
+
+test at test\editor\batch-visual-creation.test.js:84:1
+✖ 生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发 (13.4146ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10096
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10096
+    }
+  }
+
+test at test\editor\batch-visual-overview.test.js:11:1
+✖ 新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员 (42.9191ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: connect EACCES 127.0.0.1:10090
+        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+      errno: -4092,
+      code: 'EACCES',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 10090
+    }
+  }

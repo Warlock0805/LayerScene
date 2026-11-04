@@ -81,6 +81,23 @@ test('批次打开及共享与单图设置应用或取消返回后聚焦可见�
  assert.equal(f.envelopes.length,0);
 });
 
+test('生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');
+ const focusTitle=id=>{assert.equal(page.document.activeElement.id,id);assert.equal(page.document.activeElement.tabIndex,-1);for(let node=page.document.activeElement;node;node=node.parentElement)assert.equal(node.hidden,false);};
+ await page.click('#batch-visual-edit-b');await page.click('#visual-settings-apply');await page.click('#batch-visual-reset-b');focusTitle('batch-visual-settings-title');
+ $('#batch-visual-item-b').checked=false;await page.click('#batch-visual-review');
+ focusTitle('batch-visual-stage-title');assert.match($('#batch-visual-stage-title').textContent,/总览确认/);
+ const frozen=(await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1);assert.deepEqual(frozen.members.map(m=>m.itemId),['a']);assert.equal(frozen.confirmedAt,undefined);assert.equal(frozen.totalMaxCalls,1);
+ assert.equal((await f.call(f.base)).visualDrafts.approvals.length,0);assert.equal(f.envelopes.length,0);
+ await page.click('#batch-visual-step-settings');focusTitle('batch-visual-settings-title');assert.equal($('#batch-visual-item-b').checked,false);
+ await page.click('#batch-visual-step-approval');focusTitle('batch-visual-stage-title');assert.equal((await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1).digest,frozen.digest);
+ await page.click('#batch-visual-approve');focusTitle('batch-visual-stage-title');assert.match($('#batch-visual-stage-title').textContent,/制作与结果/);assert.equal(f.envelopes.length,0);
+ await page.click('#batch-visual-step-execution');assert.equal(page.document.activeElement.id,'batch-visual-step-execution');
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');assert.equal(f.envelopes.length,0);
+});
+
 test('共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆盖分别生效',async t=>{
  const f=await fixture(t),files=[{id:'panel',name:'面板.png',bytes:f.png},{id:'jpg',name:'小图.jpg',bytes:await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url))},{id:'webp',name:'小图.webp',bytes:await readFile(new URL('../fixtures/import-sample.webp',import.meta.url))}];
  const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'different-sizes',sourceKind:'files',entries:files.map(file=>({id:file.id,name:file.name,relativePath:file.name,size:file.bytes.length}))});

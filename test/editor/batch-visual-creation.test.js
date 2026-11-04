@@ -65,6 +65,41 @@ test('编辑器从导入批次进入创作，总览核对覆盖与总额后一�
  assert.match($('#batch-visual-review-summary').textContent,/已确认/);
 });
 
+test('批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#visual-button');assert.equal($('#visual-range').getAttribute('aria-label'),'创作数量范围');assert.equal($('#visual-range').parentElement.getAttribute('for'),'visual-range');
+ $('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ const focusedBack=()=>{assert.equal(page.document.activeElement,$('#batch-visual-back'));for(let node=page.document.activeElement;node;node=node.parentElement)assert.equal(node.hidden,false);};
+ focusedBack();
+ for(const target of ['shared','b']){
+  await page.click('#batch-visual-edit-'+target);$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');focusedBack();
+  await page.click('#batch-visual-edit-'+target);await page.click('#visual-back');focusedBack();
+ }
+ assert.equal(f.envelopes.length,0);
+});
+
+test('共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆盖分别生效',async t=>{
+ const f=await fixture(t),files=[{id:'panel',name:'面板.png',bytes:f.png},{id:'jpg',name:'小图.jpg',bytes:await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url))},{id:'webp',name:'小图.webp',bytes:await readFile(new URL('../fixtures/import-sample.webp',import.meta.url))}];
+ const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'different-sizes',sourceKind:'files',entries:files.map(file=>({id:file.id,name:file.name,relativePath:file.name,size:file.bytes.length}))});
+ for(const file of files)await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:file.id,base64:file.bytes.toString('base64')});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
+ await page.click('#batch-import-button');await page.click('#batch-import-create-'+batch.id);await page.click('#batch-visual-edit-shared');
+ $('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');
+ let state=await f.call(f.base+'/batch-visual'),review=state.batches.find(b=>b.batchId===batch.id).reviews.at(-1);
+ assert.deepEqual(review.members.map(m=>[m.input.width,m.input.height]),[[160,96],[7,5],[7,5]]);
+ const saved=state.batches.find(b=>b.batchId===batch.id).settings;assert.equal(saved.width,undefined);assert.equal(saved.height,undefined);
+ await page.click('#batch-visual-step-settings');await page.click('#batch-visual-edit-shared');
+ assert.equal($('#visual-size-policy').value,'source');assert.equal($('#visual-width').disabled,true);assert.equal($('#visual-height').disabled,true);
+ $('#visual-size-policy').value='explicit';await $('#visual-size-policy').onchange();assert.equal($('#visual-width').disabled,false);$('#visual-width').value='320';$('#visual-height').value='180';
+ await page.click('#visual-settings-apply');await page.click('#batch-visual-step-settings');await page.click('#batch-visual-edit-jpg');$('#visual-width').value='14';$('#visual-height').value='10';await page.click('#visual-settings-apply');
+ await page.click('#batch-visual-step-settings');await page.click('#batch-visual-review');state=await f.call(f.base+'/batch-visual');review=state.batches.find(b=>b.batchId===batch.id).reviews.at(-1);
+ assert.deepEqual(review.members.map(m=>[m.input.width,m.input.height]),[[320,180],[14,10],[320,180]]);
+ await page.click('#batch-visual-step-settings');await page.click('#batch-visual-edit-shared');assert.equal($('#visual-size-policy').value,'explicit');$('#visual-size-policy').value='source';await $('#visual-size-policy').onchange();await page.click('#visual-settings-apply');
+ await page.click('#batch-visual-step-settings');await page.click('#batch-visual-review');state=await f.call(f.base+'/batch-visual');review=state.batches.find(b=>b.batchId===batch.id).reviews.at(-1);
+ assert.deepEqual(review.members.map(m=>[m.input.width,m.input.height]),[[160,96],[14,10],[7,5]],'回到原尺寸时保留独立覆盖，其他图恢复导入尺寸');
+ assert.equal(f.envelopes.length,0);assert.equal((await f.call(f.base)).visualDrafts.approvals.length,0);
+});
+
 test('单项与批量使用完整设置，尺寸细节和预算等价且编辑不覆盖单项草稿',async t=>{
  const f=await fixture(t);let refs;
  for(const name of ['暖色参考.png','木质参考.png'])refs=(await f.call(f.base+'/references',{name,role:'style',png:f.png.toString('base64')})).referencePlanning.references.filter(r=>r.role==='style');
@@ -75,7 +110,7 @@ test('单项与批量使用完整设置，尺寸细节和预算等价且编辑�
  $('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;
  await page.click('#visual-open-batch');await page.click('#batch-visual-edit-shared');
  assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-save-input').hidden,true);
- $('#visual-width').value='320';$('#visual-height').value='180';$('#visual-functions').value='保留奖励、领取与数值100';
+ $('#visual-size-policy').value='explicit';await $('#visual-size-policy').onchange();$('#visual-width').value='320';$('#visual-height').value='180';$('#visual-functions').value='保留奖励、领取与数值100';
  $('#visual-detail-mode').value='description';await $('#visual-detail-mode').onchange();$('#visual-detail-description').value='只加厚领取按钮边框';
  $('#visual-budget').value='2';$('#visual-scope').value='仅修改按钮细节';$('#visual-stop').value='返回一份后停止，失败或未知核对原请求';
  const fillReferences=async()=>{for(const [index,ref]of refs.entries()){await page.click('#visual-reference-add');$('#visual-reference-image-'+(index+1)).value=ref.id;await $('#visual-reference-image-'+(index+1)).onchange();}$('#visual-reference-conflict-0').value=refs[1].id;await $('#visual-reference-conflict-0').onchange();};

@@ -40,7 +40,7 @@ export function createBatchVisualCreation(service,visual) {
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
  const result=(id,batchId,r)=>({project:copy(service.current(id)),batch:state(id).batches.find(b=>b.batchId===batchId),...(r?{review:viewReview(id,r)}:{})});
  const effectiveSettings=(settings,override={})=>({...settings,...override,creationControls:{...settings.creationControls,...override.creationControls}});
- const memberInput=(id,item,effective)=>{const page=service.pageFor(service.current(id),item.pageId);return {pageId:page.id,width:page.width,height:page.height,functions:'实际查看原图并保留其中全部页面功能、普通文字与数值。',...effective,structureReferenceId:item.referenceId};};
+ const memberInput=(id,item,effective)=>{const page=service.pageFor(service.current(id),item.pageId);return {pageId:page.id,width:item.source.width,height:item.source.height,functions:'实际查看原图并保留其中全部页面功能、普通文字与数值。',...effective,structureReferenceId:item.referenceId};};
  async function settings(id,input) {return locked(id,async()=>{
   const importedBatch=imported(id,input.batchId),settings=checkedSettings(input.settings),overrides=input.overrides??{};
   if(!overrides||typeof overrides!=='object'||Array.isArray(overrides))fail('单图覆盖设置无效');

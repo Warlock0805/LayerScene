@@ -11,7 +11,7 @@
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
 | 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；清单制作审阅在该面板的 `continuous-production-review` 中承接 | 06、13 |
-| 组件制作 | 画布选择对象后 `codex-panel` 承接对象修改、细节范围、组件重新制作、候选比较采用与版本恢复；`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
+| 组件制作 | 画布选择对象后，制作面板内 `codex-panel` 统一承接普通文字／布局修改、选中实例修订、具体组件候选比较采用与版本恢复；整体外观结果只读定位到本区。`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
 | 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式风格创建及换风格由 11 接续 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；参考 PNG 导入、原图查看、来源、按页面保存的用途／范围／主要关系、独立 PNG／艺术字导入、具体版本库、原合格版本复用、导入素材放置、删除、恢复与永久删除均在该面板承接 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
@@ -106,6 +106,16 @@
 - `app.js` 保持 `singleGenerationPanel.open()` → `planningPanel.openProduction()` 的打开顺序，再打开装配状态；唯一可见返回导航仍为“组件制作”。实际依赖与质量门槛由随工具交付的工作流和既有领域服务执行。
 
 任务 06 的红绿、124 项相关回归、实际工作流专项与待补充浏览器项目见 [组件制作、复用与装配验证](evidence/06-component-production-assembly.md)。
+
+## 选中对象修订与组件候选接入（07 / 10）
+
+- `codex-panel` 位于 `component-generation` 内，承接选中实例的来源、具体素材版本、普通文字／布局修改、局部制作审阅、原位置比较、明确采用及恢复。右侧属性区保留直接文字和布局编辑；整体外观结果仅通过 `onCandidate({pageId,instanceId,candidateId})` 定位同一对象区。
+- `generationPanel.open({pageId,instanceId,candidateId,mode,requirements})` 先核对当前页面并选择该页已有实例，再交给 `codexPanel.open()`；不存在的对象或其他页面明确拒绝。`candidateId` 只聚焦原候选的比较按钮，不预览、采用、恢复、批准或派发。
+- `mode` 仅接受 `edit`／`image`，`requirements` 仅填修订草稿；二者使旧审阅失效，仍须明确提交修改建议，或重新审阅并确认新增图片范围。`open()`、查看、轮询及导航不会授权新图片调用。批量或整体外观调用方不能借该接口跳过新修订审批。
+- `codexPanel.readSettings()` 返回当前 `{projectId,pageId,instanceId,mode,requirements,maxCalls,stopCondition}`；`close()` 保存当前页面草稿并结束画布比较。已有聊天身份、会话令牌与原请求回写保持原契约。
+- 采用保存受阻时保留同一候选重试；恢复保存受阻时保留原 `operationId`、目标与版本，轮询及同标签页重开不新造恢复身份。真实目标冲突仍需重新比较，不自动套用旧范围。候选刷新仅恢复原候选区内的可见焦点，不抢修订输入或其他区域焦点。
+
+任务 07 的红绿、实际链路、合并回归及待主代理浏览器项目见[组件修订与候选验证](evidence/07-component-revision-candidates.md)。
 
 ## 制作经验接入（09）
 

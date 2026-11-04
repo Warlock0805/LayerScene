@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
+import { startTestServer } from '../../test-support/test-server.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { openCodexPanel } from '../../test-support/codex-page.js';
 import { until } from '../../test-support/bridge-page.js';
@@ -12,9 +12,7 @@ const threadId = '01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'layerscene-codex-'));
   const envelopes = [];
-  const server = createEditorServer({ root, codex: { threadId, timeoutMs: 50, transport: { name: '受控外部队列', async submit(value) { envelopes.push(value); return {}; } } } });
-  server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  const {server,origin} = await startTestServer(() => createEditorServer({ root, codex: { threadId, timeoutMs: 50, transport: { name: '受控外部队列', async submit(value) { envelopes.push(value); return {}; } } } }));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(root, { recursive: true, force: true }); });
   const html = await (await fetch(origin)).text(), token = html.match(/name="editor-token" content="([^"]+)"/)[1];
   const call = async (path, body, extra = {}) => {
@@ -199,9 +197,9 @@ test('处理期间撤销删除原目标时拒绝回写，原工程仍可添加�
 test('服务重启后已完成候选从持久请求恢复，面板保持候选提示且只读查询不重发',async t=>{
  const f=await fixture(t),selection={value:{project:f.project,page:f.project.pages[0],instance:f.project.pages[0].instances[0]}},page=await openCodexPanel(t,{...f,selection});
  await until(()=>!page.elements.get('codex-submit').disabled);await page.submit('改为领取');const completed=await f.complete(f.envelopes[0]);await until(()=>page.elements.get('codex-status').textContent.includes('候选已保存'));page.close();
- const restarted=createEditorServer({root:f.root,codex:{threadId,transport:{async submit(value){f.envelopes.push(value);return {};}}}});restarted.listen(0,'127.0.0.1');await once(restarted,'listening');
+ const {server:restarted,origin}=await startTestServer(()=>createEditorServer({root:f.root,codex:{threadId,transport:{async submit(value){f.envelopes.push(value);return {};}}}}));
  t.after(async()=>{restarted.closeAllConnections();await new Promise(r=>restarted.close(r));});
- const origin=`http://127.0.0.1:${restarted.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],binding=await(await fetch(origin+'/api/codex/binding')).json();
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],binding=await(await fetch(origin+'/api/codex/binding')).json();
  const queried=await fetch(origin+'/api/codex/requests/'+f.envelopes[0].requestId,{headers:{'X-LayerScene-Session':binding.sessionToken}});assert.equal(queried.status,200);const persisted=await queried.json();assert.equal(persisted.status,'completed');assert.equal(persisted.application.candidateId,completed.value.application.candidateId);assert.equal('token' in persisted,false);
  const reopened=await openCodexPanel(t,{origin,token,selection,storage:page.storage});await until(()=>reopened.elements.get('codex-status').textContent.includes('候选已保存'));
  await new Promise(r=>setTimeout(r,80));assert.doesNotMatch(reopened.elements.get('codex-status').textContent,/连接查询失败/);assert.equal(f.envelopes.length,1);
@@ -212,8 +210,8 @@ test('服务重启后已完成候选从持久请求恢复，面板保持候选�
 
 test('服务重启后持久排队请求显示待核实，轮询不回退排队且不重新派发',async t=>{
  const f=await fixture(t);await f.submit('queued-before-restart');await until(()=>f.envelopes.length===1);await new Promise(r=>setTimeout(r,10));
- const restarted=createEditorServer({root:f.root,codex:{threadId,transport:{async submit(value){f.envelopes.push(value);return {};}}}});restarted.listen(0,'127.0.0.1');await once(restarted,'listening');t.after(async()=>{restarted.closeAllConnections();await new Promise(r=>restarted.close(r));});
- const origin=`http://127.0.0.1:${restarted.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],binding=await(await fetch(origin+'/api/codex/binding')).json();
+ const {server:restarted,origin}=await startTestServer(()=>createEditorServer({root:f.root,codex:{threadId,transport:{async submit(value){f.envelopes.push(value);return {};}}}}));t.after(async()=>{restarted.closeAllConnections();await new Promise(r=>restarted.close(r));});
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],binding=await(await fetch(origin+'/api/codex/binding')).json();
  const response=await fetch(origin+'/api/codex/requests/queued-before-restart',{headers:{'X-LayerScene-Session':binding.sessionToken}}),record=await response.json();assert.equal(record.status,'unknown');assert.match(record.error,/服务已重新启动/);
  await fetch(origin+`/api/projects/${f.project.id}/open`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:'{}'});
  const selection={value:{project:f.project,page:f.project.pages[0],instance:f.project.pages[0].instances[0]}},page=await openCodexPanel(t,{origin,token,selection});await until(()=>page.elements.get('codex-status').textContent.includes('待核实'));

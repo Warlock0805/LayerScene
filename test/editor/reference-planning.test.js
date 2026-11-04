@@ -137,27 +137,25 @@ test('失败分析、错误摘要与迟到冲突保留当前修订，旧结果�
   assert.equal(f.envelopes.length,4);
 });
 
-test('面板入口上传可见、明确分析防重复、修订与0预算确认有效且可返回；损坏上传保留输入',async t=>{
-  const f=await fixture(t),html=await(await fetch(f.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
-  assert.match(html,/id="reference-button"/);
-  const {openPlanningPanel}=await import('../../test-support/reference-page.js');
-  const page=await openPlanningPanel({...f,token});
-  await page.upload({name:'结构.png',png:f.png.toString('base64'),size:f.png.length},'structure');
-  await page.upload({name:'风格.png',png:f.png.toString('base64'),size:f.png.length},'style');
-  page.elements.get('planning-instruction').value='当前完整页面，普通文字分离，先只规划';
-  await page.upload({name:'坏图.png',png:'bad',size:3},'structure');
-  assert.match(page.elements.get('planning-status').textContent,/完整、可解码/);
-  assert.equal(page.elements.get('planning-instruction').value,'当前完整页面，普通文字分离，先只规划');
-  await Promise.all([page.click('planning-analyze'),page.click('planning-analyze')]);assert.equal(f.envelopes.length,1);
-  await complete(f,f.envelopes[0]);await page.click('planning-recover');
-  const table=page.elements.get('component-plan-table'),name=table.children[1].children[0].children[1].children[0];name.value='面板实际修订底板';
-  await page.click('plan-approve');assert.match(page.elements.get('planning-status').textContent,/先保存/);
-  await page.click('plan-save');assert.equal(page.project.referencePlanning.draft.rows[0].name,'面板实际修订底板');
-  page.elements.get('plan-actor').value='agent-validation';page.elements.get('plan-actor').onchange();
-  await page.click('plan-approve');assert.equal(page.project.referencePlanning.approvals.length,1);
-  assert.equal(page.project.referencePlanning.approvals[0].maxCalls,0);assert.equal(page.project.referencePlanning.approvals[0].productionAuthorized,false);
-  await page.click('reference-back');assert.equal(page.back,true);assert.equal(page.root.hidden,true);
+test('当前原图明确分析防重复，清单修订和零预算确认各在唯一入口保存且可返回',async t=>{
+  const f=await fixture(t);
+  await f.call(`${f.base}/references`,{pageId:f.project.pages[0].id,name:'结构.png',role:'structure',png:f.png.toString('base64')});
+  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+  t.after(()=>page.dispose());await page.click('#reference-button');
+  $('#planning-instruction').value='当前完整页面，普通文字分离，先只规划';$('#planning-instruction').oninput();
+  await Promise.all([page.click('#continuous-adopt'),page.click('#continuous-adopt')]);assert.equal(f.envelopes.length,1);
+  await complete(f,f.envelopes[0]);await page.poll();
+  $('#component-name-C01').value='面板实际修订底板';$('#component-name-C01').oninput();
+  await page.key('Escape');await page.click('#generation-button');await page.click('#plan-approve');
+  assert.match($('#planning-status').textContent,/先保存/);
+  await page.key('Escape');await page.click('#reference-button');await page.click('#continuous-save');
+  assert.equal((await f.call(f.base)).value.referencePlanning.draft.rows[0].name,'面板实际修订底板');
+  await page.key('Escape');await page.click('#generation-button');$('#plan-actor').value='agent-validation';$('#plan-actor').onchange();
+  await page.click('#plan-approve');const p=(await f.call(f.base)).value;
+  assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.referencePlanning.approvals[0].maxCalls,0);assert.equal(p.referencePlanning.approvals[0].productionAuthorized,false);
+  await page.key('Escape');assert.equal($('#component-generation').hidden,true);assert.equal($('#editor').hidden,false);
 });
+
 test('并发网络重传同一分析请求只派发一次，回写凭据不会持久化',async t=>{
  const f=await fixture(t),context=await uploaded(f),binding=(await f.call('/api/planning-codex/binding')).value;
  const payload={requestId:'concurrent',targetThreadId:binding.targetThreadId,text:'只规划',context},headers={'X-LayerScene-Session':binding.sessionToken};

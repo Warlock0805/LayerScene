@@ -19,7 +19,13 @@
 
 ## 自动化结果
 
-最终回归日志及集成基线在交付前补充。已有一轮 20 项连续工作台相关场景通过，覆盖旧清单长要求复用、显式要求变化、来源变化、未知与迟到分析、跨页隔离、预算幂等、观察标注、文字归属、保存失败与重开。
+组合基线 `5803684` 含任务 01、02、03、04、16 当前实现。以下均使用独立临时工程与动态端口：
+
+- `node --test test/editor/continuous-workbench.test.js test/editor/reference-planning.test.js test/editor/component-observations.test.js test/editor/continuous-creation.test.js test/editor/continuous-reuse.test.js test/editor/workflow-workspace.test.js`：88 / 88 通过，日志 [03-integrated-regression.txt](03-integrated-regression.txt)。覆盖旧清单长要求复用、显式要求变化、来源变化、未知与迟到分析、跨页隔离、预算幂等、具体原版复用、观察标注、文字归属、保存失败与重开，以及 02 的视觉稿选用零隐式分析。
+- `node --test test/editor/planning-scheduling.test.js test/editor/batch-image-import.test.js`：14 / 14 通过，日志 [03-navigation-isolation.txt](03-navigation-isolation.txt)。保留容量等待、执行许可、迟到状态、跨页读取预算隔离与批量原图复用断言。
+- `node --check public/editor/reference-planning.js` 与 `node --check public/editor/app.js` 通过；使用 `git -c core.whitespace=cr-at-eol diff --check` 按仓库 CRLF 约定检查。
+
+任务 14 的集中恢复操作由其自身证据和集成后验证覆盖，本报告不将分析页只读提示等同于恢复操作已验收。最终集成 tip 同步后补充对应必要复验。
 
 ## 待真实产品验收
 

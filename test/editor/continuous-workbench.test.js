@@ -110,7 +110,7 @@ test('清单保存和切换制作保留明确勾选范围，制作批准只包�
 test('功能工具在所属主入口内可达，参考材料、创作与设计保留实际承接界面',async t=>{
  const {page}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  await page.click('#assets-button');assert.equal($('#assets-management').hidden,false);
- assert.ok($('#assets-reference-upload'));assert.equal(!!$('#assets-reference-upload'),false);
+ assert.ok($('#assets-reference-upload'));assert.equal(!!$('#reference-upload'),false);
  await page.key('Escape');await page.click('#visual-button');assert.equal($('#creation-tools').hidden,false);
  await page.click('#restyle-button');assert.equal($('#restyle-pages').hidden,false);assert.equal($('#editor').hidden,false);
  await page.click('#restyle-page-back');await page.click('#visual-button');
@@ -322,12 +322,12 @@ async function visualFixture(f){
 test('视觉稿选用与查看只更新选用状态，唯一开始分析后才提交且保持原预算',async t=>{
  const f=await fixture(t);await visualFixture(f);await f.page.click('#visual-button');
  await f.page.click('#visual-select');await f.page.idle();
- assert.equal(f.page.$('#reference-planning').hidden,false);
- assert.equal(f.page.$('#visual-drafts').hidden,true);
+ assert.equal(f.page.$('#reference-planning').hidden,true);
+ assert.equal(f.page.$('#visual-drafts').hidden,false);
  assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
  await f.page.poll();await f.page.key('Escape');await f.page.click('#visual-button');await f.page.click('#visual-select');await f.page.idle();
  assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
- await f.page.click('#reference-button');await f.page.click('#continuous-adopt');
+ await f.page.click('#reference-button');assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);await f.page.click('#continuous-adopt');assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,1);
  const state=f.service.current(f.project.id);assert.equal(state.visualDrafts.approvals.length,1);assert.equal(state.visualDrafts.attempts.length,1);assert.equal(state.referencePlanning.approvals.length,0);
 });
 

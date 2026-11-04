@@ -1,0 +1,35 @@
+✖ 真实编辑器脚本通过入口预览两页、勾选同步、恢复旧版并返回；保存重开保持 (5643.3865ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6494.2
+
+✖ failing tests:
+
+test at test\editor\version-sync.test.js:81:1
+✖ 真实编辑器脚本通过入口预览两页、勾选同步、恢复旧版并返回；保存重开保持 (5643.3865ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+诊断摘录：实际值为仍可到达的 version-sync-button，预期为 null。
+  +   tagName: 'BUTTON',
+  +   textContent: '',
+  +   value: ''
+  + }
+  - null
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-08/test/editor/version-sync.test.js:87:9)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [Node],
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,30 @@
+✖ 制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅 (533.232ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 690.1003
+
+✖ failing tests:
+
+test at test\editor\batch-component-production.test.js:54:1
+✖ 制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅 (533.232ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-13/test/editor/batch-component-production.test.js:56:9)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

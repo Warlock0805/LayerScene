@@ -192,6 +192,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       }
       root.hidden=false;await selectionChanged();
       if(options.candidateId){const button=candidates.querySelector?.('#preview-'+options.candidateId);if(button){button.focus();button.scrollIntoView?.({block:'nearest'});}}
+      if(options.versionId){const button=candidates.querySelector?.('#version-preview-'+options.versionId);if(button){button.focus();button.scrollIntoView?.({block:'nearest'});}}
     },
     close(){captureFields();showPreview(null);},
     readSettings(){syncScope();const selection=getSelection();return {projectId:selection?.project.id??null,pageId:selection?.page.id??null,instanceId:selection?.instance.id??null,mode:mode.value,requirements:input.value,maxCalls:Number(budget.value),stopCondition:stop.value};}

@@ -133,10 +133,10 @@ test('功能工具在所属主入口内可达，参考材料、创作与设计�
  await page.click('#assets-button');assert.equal($('#assets-management').hidden,false);
  assert.ok($('#assets-reference-upload'));assert.equal(!!$('#reference-upload'),false);
  await page.key('Escape');await page.click('#visual-button');assert.equal($('#creation-tools').hidden,false);
- await page.click('#restyle-button');assert.equal($('#restyle-pages').hidden,false);assert.equal($('#editor').hidden,false);
- await page.click('#restyle-page-back');await page.click('#visual-button');
- await page.click('#style-page-button');assert.equal($('#style-pages').hidden,false);
- await page.click('#style-page-back');await page.click('#visual-button');
+ $('#visual-creation-mode').value='style-restyle';await $('#visual-creation-mode').onchange();assert.equal($('#visual-drafts').hidden,false);assert.equal($('#editor').hidden,false);assert.equal($('#visual-formal-fields').hidden,false);
+ await page.click('#visual-back');await page.click('#visual-button');
+ $('#visual-creation-mode').value='style-new-page';await $('#visual-creation-mode').onchange();assert.equal($('#visual-drafts').hidden,false);
+ await page.click('#visual-back');await page.click('#visual-button');
  await page.click('#redesign-button');assert.equal($('#scene-redesign').hidden,false);
  await page.key('Escape');await page.click('#visual-button');await page.click('#scene-visuals-button');
  assert.equal($('#scene-visuals').hidden,false);assert.equal($('#editor').hidden,false);

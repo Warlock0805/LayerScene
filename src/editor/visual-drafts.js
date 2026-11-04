@@ -45,7 +45,7 @@ export function createVisualDrafts(service,planning) {
    if(controls.style==='preserve'&&controls.layout==='preserve'&&!value.detailTarget)fail('当前风格与布局均保留，请指定需要修改的一项或进入细节修改');
    if(value.detailTarget&&(controls.style!=='preserve'||controls.layout!=='preserve'))fail('细节修改保留整体风格与布局，请将具体变化写入目标与修改意见');
   }
-  if((!controls||controls.style==='change')&&!text(value.visualRequirements)&&!(Array.isArray(value.referenceBindings)&&value.referenceBindings.some(b=>b?.purpose==='style'&&b.scope==='整个界面')))missing.push('视觉要求（配色、材质或风格方向）');
+  if((!controls||controls.style==='change')&&!text(value.visualRequirements)&&!value.savedStyleId&&!(Array.isArray(value.referenceBindings)&&value.referenceBindings.some(b=>b?.purpose==='style'&&b.scope==='整个界面')))missing.push('视觉要求（配色、材质或风格方向）');
   if(missing.length)fail(`请补充：${missing.join('；')}`);
   const p=service.current(id),page=service.pageFor(p,value.pageId),s=state(id);
   if((page.width!==value.width||page.height!==value.height)&&page.instances.length)fail('页面已有图层，目标尺寸须与当前画布一致；请为其他尺寸新建工程');

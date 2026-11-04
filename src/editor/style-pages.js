@@ -8,6 +8,7 @@ import { pngSize } from './png.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, reviewAssembly } from './scene-assembly.js';
 import { visualPageState } from './page-state.js';
 import { requestArtifact } from './portable-project.js';
+import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
 
 const copy = value => structuredClone(value);
 const fail = message => { throw new ProjectError(message, 409); };
@@ -59,6 +60,12 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     if (![input.width, input.height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) fail('页面尺寸须为1至8192整数');
     const p = service.current(id), source = service.pageFor(p, input.sourcePageId);
     const style = await resolveStyle(id, input.styleVersionId, source.id);
+    let creationSettings;
+    if(input.creationSettings){
+      const settings=input.creationSettings,expectedMode=input.mode==='restyle'?'style-restyle':'style-new-page';
+      if(settings.mode!==expectedMode||settings.input?.pageId!==source.id||settings.range?.kind!=='single'||settings.range.pageIds?.length!==1||settings.range.pageIds[0]!==source.id||settings.input.width!==input.width||settings.input.height!==input.height)fail('统一创作设置与新页面范围不符，请重新核对');
+      creationSettings={...copy(settings),input:{...copy(settings.input),...await scopedReferenceInput(service,planning,id,settings.input)}};
+    }
     const reuseCandidates = [];
     for (const version of p.versions) {
       try { const { task } = qualifiedVersion(service, id, version.componentId, version.id); reuseCandidates.push({ componentId: version.componentId, versionId: version.id, name: p.components.find(c=>c.id===version.componentId).name, path: join(service.directory(id),'assets',`${version.id}.png`), sha256: version.sha256, width: version.width, height: version.height, sourceSpecification: copy(task.row), sourceTaskId: task.id }); } catch { /* 没有生产归属的导入图不作为合格复用候选。 */ }
@@ -77,7 +84,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       if (old) { if (!isDeepStrictEqual(old.input, input)) fail('操作标识已有其他页面范围'); return inspect(id, old.id); }
       const pageId = result.pageOperations.find(o => o.operationId === `style-${input.operationId}`).pageId;
       service.pageFor(service.current(id), pageId);
-      const body = { mode: input.mode ?? 'new-page', structure, reuseCandidates, sourcePageId: source.id, pageId, name: input.name.trim(), width: input.width, height: input.height, content: input.content.trim(), instructions: input.instructions.trim(), styleVersionId: style.id, style };
+      const body = { mode: input.mode ?? 'new-page', ...(creationSettings?{creationSettings}:{}), structure, reuseCandidates, sourcePageId: source.id, pageId, name: input.name.trim(), width: input.width, height: input.height, content: input.content.trim(), instructions: input.instructions.trim(), styleVersionId: style.id, style };
       const c = { id: randomUUID(), operationId: input.operationId, input: copy(input), ...body, digest: digest(body), analyses: [], status: 'awaiting_analysis', createdAt: new Date().toISOString() };
       state(id).creations.push(c); await save(id); return inspect(id, c.id);
     });
@@ -223,10 +230,11 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
   async function explore(id, input) {
     return service.candidateOperation(id, async () => {
       const c = creation(id, input.creationId); currentPlanPage(id, c);
-      if (c.visualApprovalId) return inspect(id, c.id);
+      if(c.visualApprovalId){const current=visualPageState(service.current(id),c.pageId),approval=current.approvals.find(a=>a.id===c.visualApprovalId);if(input.input&&(current.input?.digest!==c.visualInputDigest||['scope','maxCalls','stopCondition'].some(key=>input[key]!==approval?.[key])))fail('正式风格视觉探索的原输入或预算已变化，请恢复原输入并在原批准范围内修订');return inspect(id,c.id);}
       if (input.actor !== 'user' || !text(input.evidence) || !text(input.scope) || !text(input.stopCondition) || !Number.isInteger(input.maxCalls) || input.maxCalls < 1 || input.maxCalls > 20) fail('整体视觉探索须独立确认范围、1至20次上限与停止条件');
       await resolveStyle(id, c.styleVersionId, c.sourcePageId);
-      await visual.saveInput(id, { pageId: c.pageId, width: c.width, height: c.height, functions: c.content, visualRequirements: `${c.instructions}\n正式规则：${JSON.stringify(c.style.rules)}` });
+      if(input.input&&(input.input.functions!==c.content||input.input.width!==c.width||input.input.height!==c.height))fail('正式风格新页的冻结内容与尺寸已变化，请返回当前需求核对');
+      await visual.saveInput(id, { ...input.input, pageId: c.pageId, width: c.width, height: c.height, functions: c.content, visualRequirements: input.input?.visualRequirements??`${c.instructions}\n正式规则：${JSON.stringify(c.style.rules)}` });
       const inputState = visualPageState(service.current(id), c.pageId).input;
       await visual.approve(id, { pageId: c.pageId, inputDigest: inputState.digest, scope: input.scope, maxCalls: input.maxCalls, stopCondition: input.stopCondition, actor: 'user', purpose: 'production', authorizationEvidence: input.evidence });
       c.visualApprovalId = visual.state(id).approvals.at(-1).id; c.visualInputDigest = inputState.digest; c.status = 'exploring_visual'; await save(id); return inspect(id, c.id);
@@ -336,7 +344,9 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       if (c.structure) { await planning.image(ctx.projectId, c.structure.id); references.push(await requestArtifact(service, ctx.projectId, c.structure)); }
       if (c.visualSource) { await planning.image(ctx.projectId, c.visualSource.referenceId); references.push({ ...await requestArtifact(service, ctx.projectId, planning.state(ctx.projectId).references.find(r => r.id === c.visualSource.referenceId)), role: 'structure' }); }
       const reuseCandidates = await Promise.all(c.reuseCandidates.map(v => requestArtifact(service, ctx.projectId, v, `assets/${v.versionId}.png`)));
-      const body = { kind: 'style-page-analysis', projectId: ctx.projectId, pageId: c.pageId, creationId: c.id, creationDigest: c.digest, ...(analysis.revisionId ? { analysisRevision: { revisionId: analysis.revisionId, previousRequestId: analysis.previousRequestId, previousInputDigest: analysis.previousInputDigest, reason: analysis.reason } } : {}), visualSource: copy(c.visualSource ?? null), styleVersionId: c.styleVersionId, style: copy(c.style), reuseCandidates, requirements: { name: c.name, width: c.width, height: c.height, content: c.content, instructions: c.instructions }, references, targetVersion: digest(currentPlanPage(ctx.projectId, c)), protocol: 'style-page-plan-v1' };
+      const scoped={referenceBindings:[],referenceResolutions:copy(c.creationSettings?.input.referenceResolutions??[])};
+      for(const binding of c.creationSettings?.input.referenceBindings??[]){const reference=await checkScopedReference(service,planning,ctx.projectId,binding.reference);scoped.referenceBindings.push({...copy(binding),reference});if(!references.some(r=>r.id===reference.id))references.push(reference);}
+      const body = { kind: 'style-page-analysis', projectId: ctx.projectId, pageId: c.pageId, creationId: c.id, creationDigest: c.digest, ...(analysis.revisionId ? { analysisRevision: { revisionId: analysis.revisionId, previousRequestId: analysis.previousRequestId, previousInputDigest: analysis.previousInputDigest, reason: analysis.reason } } : {}), ...(c.creationSettings?{...scoped,referenceInstructions:scopedReferencePrompt(scoped.referenceBindings,scoped.referenceResolutions)}:{}), visualSource: copy(c.visualSource ?? null), styleVersionId: c.styleVersionId, style: copy(c.style), reuseCandidates, requirements: { name: c.name, width: c.width, height: c.height, content: c.content, instructions: c.instructions }, references, targetVersion: digest(currentPlanPage(ctx.projectId, c)), protocol: 'style-page-plan-v1' };
       analysis.inputDigest=digest(body);
       return { context: { ...body, inputDigest: digest(body), taskRef: c.mode === 'restyle' ? '.scratch/layerscene/issues/18-restyle-uploaded-scene.md' : '.scratch/layerscene/issues/17-new-scene-from-style.md' } };
     },

@@ -14,10 +14,10 @@ test at test\editor\scene-visuals.test.js:221:1
 ✖ 未确认图片范围保存后准确提示尚未制作，原按钮因禁用失焦时交接确认且保持零调用 (513.347ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
   + actual - expected
-  
+
   + undefined
   - 'scene-visuals-confirm'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-10/test/editor/scene-visuals.test.js:229:9)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

@@ -108,7 +108,10 @@
 - 批量 `onSettings` 会话仍固定 `visual-draft`，保持 `dimensionPolicy`、完整设置与返回焦点契约；正式风格独立新页不暗中纳入导入批次。
 - 已保存风格仍由 `visual-saved-style` 作为视觉方向消费；正式风格由 `visual-formal-style` 选择具体版本并经原服务即时检查材料与质量条件。提前保存风格不会开放正式组件复用门槛。
 - 正式风格新页的整体视觉探索继续在同一 `visual-draft` 设置、范围预算、候选比较与选用控件执行，批准沿 `style-page-explore` 冻结，明确选用沿 `style-page-use-visual` 保存；选用不触发分析或制作。
-- `initStylePages({unified:true,productionRoot})` 与 `initRestylePages` 保留原审阅工作流。`open({creationId,stage:'analysis'|'production'})` 将当前目标的规划、逐项内容对应、完整预览、风格与清单确认归入分析；新增预算、合格具体版本复用、装配和布局审核归入制作。分析与制作宿主不显示旧创建表单。
+- `initReferencePlanning` 同时承载普通图片与正式风格目标的完整清单和制作设置。正式目标通过 `stylePageDraft(project,pageId)` 读取 `stylePages.creations[].plan` 的同一实际状态，保留源图标注、组件卡片、五列、普通文字、增加／拆分／合并／删除与保存。`componentOrigins` 只追踪本次重编号前的实际成员；变更行须重新明确复用或新制作。
+- `/plan` 按 `pageId/baseDigest` 保存正式目标实际清单；`continuous-state`／`continuous-reuse`／`continuous-create` 在同一入口适配正式门槛。补充核验通过原认证 `style-page-analysis` 冻结 `previousDraft` 和摘要，应用前核对实际清单及目标；保存修订使当前旧确认失效，历史快照和原批准保留，相同状态保存保持有效确认。
+- `initStylePages({unified:true,productionRoot})` 与 `initRestylePages` 仅补充当前模式的完整预览、逐项内容对应、正式风格／清单确认、装配与布局审核；逐件成员、具体合格版本、逐件预算和停止条件均由共同 `continuous-production-review` 承载。新增预算和批次采用同一次保存，失败只撤销本次新增记录；原批准、已有任务和并行编辑保持。
+- `planningPanel.open(options)` 原样转发完整设置／来源／返回上下文；`requestId` 只读定位和 `analysisSettings/onSaveAnalysis` 批量设置会话沿共同模块。`generationPanel` 同样保留 `productionSettings/onSaveProduction/onReturn`、对象候选与制作经验上下文。
 
 ## 组件制作、复用与装配接入（06）
 

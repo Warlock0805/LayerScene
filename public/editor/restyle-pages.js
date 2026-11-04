@@ -61,7 +61,7 @@ export function initRestylePages({onPurge, root, unified = false, productionRoot
     if (!c.plan) contentRows.append(el('p', '等待实际规划返回；关键边界不明确时返回参考与清单修订。'));
   }
   function cache() { if (projectId) drafts.set(key(), { name: name.value, width: width.value, height: height.value, functions: functions.value, ordinary: ordinary.value, artwork: artwork.value, instructions: instructions.value, source: sources.value, style: styles.value, operation, currentId }); rememberReview(); }
-  return { close() { cache(); epoch++; shared.close(); root.hidden = true; }, async open(options = {}) {
+  return { observe(){shared.observe();renderContent();},close() { cache(); epoch++; shared.close(); root.hidden = true; }, async open(options = {}) {
     epoch++; projectId = getProject().id; sourcePageId = getPage().id; root.hidden = false; reviewKey = undefined; const draft = drafts.get(key()), p = getProject();
     renderSources(); if (draft?.source&&p.referencePlanning?.references.some(r=>r.id===draft.source&&!r.deletedAt)) sources.value = draft.source; renderSource(); styles.replaceChildren(); for (const v of p.styleLibrary?.versions ?? []) { const o = el('option', `${v.name} · 正式 v${v.number}`); o.value = v.id; styles.append(o); } styles.value = options.styleVersionId ?? draft?.style ?? p.styleLibrary?.selectedVersionId ?? p.styleLibrary?.versions.at(-1)?.id ?? ''; renderStyle();
     name.value = draft?.name ?? ''; width.value = draft?.width ?? String(getPage().width); height.value = draft?.height ?? String(getPage().height); functions.value = draft?.functions ?? ''; ordinary.value = draft?.ordinary ?? ''; artwork.value = draft?.artwork ?? ''; if (draft?.instructions) instructions.value = draft.instructions; operation = draft?.operation;

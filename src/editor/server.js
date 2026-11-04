@@ -234,11 +234,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
       if(continuousMatch&&req.method==='POST'){if(body.batchSource!==undefined)throw new ProjectError('请从批量组件入口指定批次分析来源');await prepareDispatch(continuousMatch[1],'planning',body.pageId);planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
       const continuousState=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-state\/([^/]+)$/);
-      if(continuousState&&req.method==='GET')return send(200,continuous.inspect(continuousState[1],continuousState[2]));
+      if(continuousState&&req.method==='GET'){const [_,id,pageId]=continuousState;return send(200,service.current(id).stylePages?.creations.some(c=>c.pageId===pageId)?stylePages.listState(id,pageId):continuous.inspect(id,pageId));}
       const continuousReuse=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-reuse$/);
-      if(continuousReuse&&req.method==='POST')return send(200,await continuous.selectReuse(continuousReuse[1],body));
+      if(continuousReuse&&req.method==='POST'){const id=continuousReuse[1];return send(200,await (service.current(id).stylePages?.creations.some(c=>c.pageId===body.pageId)?stylePages:continuous).selectReuse(id,body));}
       const continuousCreate=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-create$/);
-      if(continuousCreate&&req.method==='POST'){const result=await continuous.create(continuousCreate[1],body);await prepareBatch(continuousCreate[1],result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
+      if(continuousCreate&&req.method==='POST'){const id=continuousCreate[1],c=service.current(id).stylePages?.creations.find(c=>c.pageId===body.pageId),result=c?await stylePages.create(id,{...body,creationId:c.id}):await continuous.create(id,body);await prepareBatch(continuousCreate[1],result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
       const stylePageRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(style|restyle)-page-(start|analysis|preview|store-preview|confirm-content|confirm-visual|confirm-plan|explore|use-visual|create|assemble|review|state)(?:\/([^/]+))?$/);
       if(stylePageRoute){
         const [,id,kind,action,creationId]=stylePageRoute, uploaded=kind==='restyle';
@@ -345,7 +345,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='visual-images'&&assetId)return send(200,await visual.image(id,assetId),'image/png');
         if(req.method==='POST'&&action==='reference-usage')return send(200,await saveReferenceUsage(service,planning,id,body));
         if(req.method==='POST'&&action==='references')return send(200,await planning.upload(id,body));
-        if(req.method==='POST'&&action==='plan')return send(200,await planning.revise(id,body));
+        if(req.method==='POST'&&action==='plan')return send(200,service.current(id).stylePages?.creations.some(c=>c.pageId===body.pageId)?(await stylePages.revisePlan(id,body)).project:await planning.revise(id,body));
         if(req.method==='POST'&&action==='approve-plan')return send(200,await planning.approve(id,body));
         if(req.method==='GET'&&action==='references'&&assetId)return send(200,await planning.image(id,assetId),'image/png');
         if(req.method==='POST'&&action==='import')return send(200,await service.importPng(id,{name:body.name,bytes:Buffer.from(body.png||'','base64'),artworkText:body.artworkText,pageId:body.pageId}));

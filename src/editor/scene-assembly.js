@@ -37,9 +37,9 @@ function appliedLayerRanks(project,page,batch){
 }
 
 const bounds=(s,p)=>{if(!p||Object.keys(p).some(k=>!['x','y','width','height','rotation'].includes(k))||!['x','y','width','height'].every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=100000)||p.width<=0||p.height<=0||(p.rotation!==undefined&&(!Number.isFinite(p.rotation)||Math.abs(p.rotation)>100000)))fail(s,'布局需要有效的位置、显示尺寸与旋转');return {...p,rotation:p.rotation??0};};
-export async function createAssemblyBatch(service,id,input){
+export async function createAssemblyBatch(service,id,input,{persist=true}={}){
  const p=service.current(id),s=state(service,id);opId(service,input.operationId);
- const prior=s.batches.find(b=>b.operationId===input.operationId);if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'批次操作标识已有其他范围');await service.save(id);return copy(prior);}
+ const prior=s.batches.find(b=>b.operationId===input.operationId);if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'批次操作标识已有其他范围');if(persist)await service.save(id);return copy(prior);}
  const page=service.pageFor(p,input.pageId),planning=p.referencePlanning,d=planning?.versions?.find(v=>v.digest===input.listDigest);
  if(!d||d.basis.pageId!==page.id)fail(service,'批次须绑定已保存的页面清单版本');
  if(!belongsToCurrentVersion(p,page.id,d.basis)||pageDraft(p,page.id)?.digest!==d.digest)fail(service,'界面版本或清单已变化，请核对原版本后创建批次');
@@ -74,7 +74,7 @@ export async function createAssemblyBatch(service,id,input){
  const source=planning.references.find(r=>r.id===d.basis.visualBasis.referenceId);if(!source)fail(service,'整体视觉依据缺失');
  const b={id:randomUUID(),operationId:input.operationId,input:copy(input),pageId:page.id,interfaceId:d.basis.interfaceId??p.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id,interfaceVersionId:basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,pageWidth:page.width,pageHeight:page.height,listDigest:d.digest,source:copy(source),members,texts:d.ordinaryTexts.map((v,i)=>({...copy(v),textRef:`${d.digest}:T${String(i+1).padStart(3,'0')}`})),plans:[],createdAt:new Date().toISOString()};
  if(input.confirmation)b.confirmation=copy(input.confirmation);
- s.batches.push(b);p.revision++;await service.save(id);return copy(b);
+ s.batches.push(b);p.revision++;if(persist)await service.save(id);return copy(b);
 }
 export async function planAssembly(service,id,input){
  const p=service.current(id),b=batchOf(service,id,input.batchId),page=service.pageFor(p,b.pageId);

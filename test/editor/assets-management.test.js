@@ -8,6 +8,11 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
+async function chooseResource(ui,kind,mode,resourceId){
+ const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
+ await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();
+}
+
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-assets-management-')),service=new ProjectService(root),project=await service.create({name:'材料用途工程',width:720,height:1280});
  const sent=[],placements=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
@@ -119,7 +124,7 @@ test('参考用途保存受阻保留原记录与当前草稿，恢复目录后�
 test('返回画布取消当前参考删除核对，重新进入素材管理保持原材料',async t=>{
  const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
  await page.click('#assets-button');await upload(page,bytes);const ref=service.current(project.id).referencePlanning.references[0];
- await page.click('#delete-reference-'+ref.id);assert.equal($('#batch-delete-dialog').hidden,false);
+ await chooseResource(page,'reference','delete',ref.id);assert.equal($('#batch-delete-dialog').hidden,false);
  await page.click('#batch-delete-cancel');await page.click('#assets-back');await page.click('#assets-button');assert.equal($('#batch-delete-dialog').hidden,true);
  assert.equal(service.current(project.id).referencePlanning.references[0].deletedAt,undefined);assert.equal(f.sent.length,0);
 });

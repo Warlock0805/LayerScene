@@ -25,7 +25,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
   preview.hidden=reviewed;preview.disabled=working||!active.selected.size;apply.hidden=!reviewed;apply.disabled=working||active.blocked;
   sort.value=active.sortMode;sort.disabled=working;
  }
- function close(){if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;if(returnFocus?.isConnected)returnFocus.focus();else document.querySelector(own?.kind==='page'?'#delete-page-button':'#assets-button')?.focus();}
+ function close(){if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;if(returnFocus?.isConnected)returnFocus.focus();else document.querySelector(own?.kind==='page'?'#batch-delete-pages':'#assets-button')?.focus();}
  cancel.onclick=close;
  overlay.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}else if(event.key==='Tab'){const enabled=controls().filter(n=>!n.hidden&&!n.disabled),first=enabled[0],last=enabled.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}};
  all.onclick=()=>{if(working||active?.input||active?.retry)return;active.selected=new Set(active.items.map(item=>item.id));update();};

@@ -30,6 +30,8 @@ node --test test/editor/workflow-workspace.test.js test/editor/visual-drafts.tes
 
 结果：54/54 通过。覆盖来源、明确提交、预算、回写摘要、迟到返回、未知不重发、原始 PNG／JSON、历史输入恢复、目标版本保护及聊天归属。JavaScript 语法检查与 `git -c core.whitespace=cr-at-eol diff --check` 通过。
 
+合入集成 `d7cf0f4` 后，工作台与完整备份回归合计 37/37 通过；另以名称筛选复核无工程备份入口、面板导入、返回工程列表和顶部保存／撤销／恢复 4/4 通过。合并保留工程备份入口与单项创作来源控件。
+
 ## 单项设置接口
 
 `initVisualDrafts` 返回 `readSettings()`、`loadSettings(settings)`、`open(options)` 和 `close()`。设置格式：

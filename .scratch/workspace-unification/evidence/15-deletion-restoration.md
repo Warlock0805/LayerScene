@@ -46,3 +46,9 @@ node --test test/editor/batch-resource-deletion.test.js test/editor/page-sorting
 ## 产品验收
 
 固定 `http://127.0.0.1:4325/` 的真实浏览器验收由 root 执行：确认和取消、对话框焦点及 Tab／Escape、较小窗口滚动、素材已删除列表、页面选择和画布返回。永久删除仅操作临时工程。
+
+## 确认阶段焦点验证
+
+核对完成、核对受阻及核对 HTTP 失败后，焦点明确落到当前弹窗内可见且启用的“取消”；重新选择和执行失败也恢复到该安全控件。焦点切换不确认或执行删除。Tab／Shift+Tab 继续在可用控件间循环，Escape 关闭后返回原触发按钮。
+
+真实编辑器 → 临时 HTTP 红绿验证：修复前，点击核对后 activeElement 仍为隐藏的 `batch-delete-preview`；修复后聚焦 `batch-delete-cancel`。专项回归 `node --test test/editor/batch-resource-deletion.test.js` 共 30 项通过，涵盖 delete／restore／purge 的成功及 HTTP 失败、阻塞、重新选择、执行失败、原清理自动核对和键盘返回链路。真实浏览器复核由 root 在固定地址完成。

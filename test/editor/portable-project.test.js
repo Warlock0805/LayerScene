@@ -15,9 +15,9 @@ import { formalStyleFixture } from '../../test-support/formal-style-fixture.js';
 import { createStylePages } from '../../src/editor/style-pages.js';
 
 const hash=b=>createHash('sha256').update(b).digest('hex');
-async function fixture(t,{cleanup=true}={}) {
+async function fixture(t,{cleanup=true,width=512,height=512}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-portable-'));if(cleanup)t.after(()=>rm(root,{recursive:true,force:true}));
- const service=new ProjectService(join(root,'source')),p=await service.create({name:'多页面可编辑工程',width:512,height:512});
+ const service=new ProjectService(join(root,'source')),p=await service.create({name:'多页面可编辑工程',width,height});
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await service.importPng(p.id,{name:'木牌',bytes:png});await service.addText(p.id,{content:'领取',role:'ordinary'});
  await service.createPage(p.id,{operationId:'second',name:'详情',width:720,height:1280});
@@ -174,14 +174,32 @@ test('缺失与损坏依赖定位到具体素材和记录，恢复失败返回�
  assert.equal((await copy.list()).length,1);assert.equal((await service.list()).length,1);
 });
 
-test('真实编辑器脚本从备份入口下载完整包，工程列表导入副本，失败输入保留可返回',async t=>{
+test('无工程从顶部唯一备份入口导入独立副本，失败保留文件并可返回工程列表',async t=>{
+ const {service,p}=await fixture(t),archive=await service.backupProject(p.id),original=structuredClone(service.current(p.id)),envelopes=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin});t.after(()=>page.dispose());
+ assert.equal(page.$('#backup-button').disabled,false);
+ assert.equal(page.$('#home').querySelector('#project-archive-file'),null);
+ await page.click('#backup-button');assert.equal(page.$('#portable-project').hidden,false);assert.equal(page.$('#portable-home').hidden,false);
+ await page.click('#backup-button');assert.equal(page.$('#portable-home').hidden,false);assert.equal(page.$('#portable-home').querySelector('#portable-project'),page.$('#portable-project'));
+ assert.match(page.$('#portable-status').textContent,/打开工程.*备份|导入.*副本/);assert.equal(page.$('#portable-create').disabled,true);
+ const input=page.$('#project-archive-file');assert.equal(page.$('#portable-project').querySelector('#project-archive-file'),input);
+ input.files=[{text:async()=>'{broken'}];input.value='损坏.layerscene.json';await input.onchange();await page.idle();
+ assert.match(page.$('#notice').textContent,/备份|JSON/);assert.equal(input.value,'损坏.layerscene.json');assert.equal(page.$('#portable-project').hidden,false);
+ await page.click('#portable-back');assert.equal(page.$('#home').hidden,false);assert.equal(page.$('#portable-home').hidden,true);assert.equal(page.document.activeElement,page.$('#backup-button'));
+ await page.click('#backup-button');input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
+ assert.equal(page.$('#editor').hidden,false);assert.equal(page.$('#portable-home').hidden,true);assert.match(page.$('#project-title').textContent,/恢复副本/);
+ assert.deepEqual(service.current(p.id),original);assert.equal((await service.list()).length,2);assert.equal(envelopes.length,0);
+});
+
+test('真实编辑器脚本从备份入口下载完整包，统一面板导入副本，失败输入保留可返回',async t=>{
  const {service,p}=await fixture(t),{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:p.id});assert.ok(page.$('#backup-button'));
  await page.click('#backup-button');assert.equal(page.$('#portable-project').hidden,false);
  await page.click('#portable-create');assert.match(page.$('#portable-status').textContent,/备份已保存到本机备份文件夹/);assert.equal(page.$('#portable-download').hidden,false);
  await page.click('#portable-back');assert.equal(page.$('#portable-project').hidden,true);assert.equal(page.$('#editor').hidden,false);
- await page.click('#home-button');const input=page.$('#project-archive-file');
- input.files=[{text:async()=>'{broken'}];await input.onchange();await page.idle();assert.match(page.$('#notice').textContent,/备份|JSON/);assert.equal(page.$('#home').hidden,false);
+ await page.click('#home-button');await page.click('#backup-button');const input=page.$('#project-archive-file');
+ input.files=[{text:async()=>'{broken'}];await input.onchange();await page.idle();assert.match(page.$('#notice').textContent,/备份|JSON/);assert.equal(page.$('#portable-home').hidden,false);
  const archive=await service.backupProject(p.id);input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
  assert.equal(page.$('#editor').hidden,false);assert.match(page.$('#project-title').textContent,/恢复副本/);assert.match(page.$('#notice').textContent,/恢复/);
  await page.click('#add-text');await page.click('#save-button');assert.equal(page.$('#save-state').textContent,'已保存');
@@ -192,9 +210,33 @@ test('返回工程列表尚未完成时导入入口明确等待，原文件可�
  const {service,p}=await fixture(t),archive=await service.backupProject(p.id),{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:p.id});t.after(()=>page.dispose());
  const gate=page.delayNextResponse({path:'/api/projects?includeDeleted=1',method:'GET'}),returning=page.click('#home-button');await gate.arrived;
+ await page.click('#backup-button');
  const input=page.$('#project-archive-file'),file={size:JSON.stringify(archive).length,text:async()=>JSON.stringify(archive)};
  try{assert.equal(input.disabled,true);assert.match(page.$('#notice').textContent,/读取工程列表/);input.files=[file];input.value='原备份.layerscene.json';await input.onchange({target:input});assert.match(page.$('#notice').textContent,/等待.*重新选择|稍后.*重新选择/);assert.equal(input.value,'');}finally{gate.release();await returning;}
  assert.equal(input.disabled,false);input.files=[file];await input.onchange({target:input});await page.idle();assert.match(page.$('#notice').textContent,/恢复为独立副本/);assert.equal(page.$('#editor').hidden,false);await page.click('#home-button');assert.equal(page.$('#projects').children.length,2);
+});
+
+test('副本通过顶部保存撤销恢复并冷重开，页面导出保留原始PNG与独立文字布局',async t=>{
+ const {service,p,png}=await fixture(t,{width:160,height:96}),archive=await service.backupProject(p.id),original=structuredClone(service.current(p.id));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,previewPng:png.toString('base64')});t.after(()=>page.dispose());
+ const history=()=>page.$('#history-actions').querySelectorAll('button');assert.ok(history().every(b=>b.disabled));
+ for(const id of ['save-button','export-button','conversation-button'])assert.equal(page.$('#'+id).disabled,true);
+ await page.click('#backup-button');const input=page.$('#project-archive-file');input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
+ const copy=(await service.list()).find(v=>v.id!==p.id),before=(await service.open(copy.id)).pages[0].instances.length;
+ assert.ok(history().every(b=>!b.disabled));await page.click('#add-text');assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
+ await history()[0].onclick();await page.idle();assert.match(page.$('#notice').textContent,/已撤销/);assert.equal(service.current(copy.id).pages[0].instances.length,before);
+ await history()[1].onclick();await page.idle();assert.match(page.$('#notice').textContent,/已恢复/);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
+ await page.click('#save-button');assert.equal(page.$('#save-state').textContent,'已保存');await page.click('#home-button');assert.ok(history().every(b=>b.disabled));
+ const cold=await openEditorPage({origin,projectId:copy.id,previewPng:png.toString('base64')});t.after(()=>cold.dispose());
+ await cold.click('#export-button');await cold.click('#export-generate');assert.match(cold.$('#export-status').textContent,/导出已完成/);
+ const links=cold.$('#export-files').querySelectorAll('a'),layoutLink=links.find(n=>n.download==='layout.json'),pngLink=links.find(n=>n.download===original.versions[0].id+'.png');
+ const html=await(await fetch(origin)).text(),headers={'X-LayerScene-Token':html.match(/name="editor-token" content="([^"]+)"/)[1]};
+ assert.ok(layoutLink);const layoutResponse=await fetch(origin+layoutLink.href,{headers});assert.equal(layoutResponse.status,200);const layout=await layoutResponse.json();
+ assert.equal(layout.layers.filter(l=>l.type==='text').length,2);assert.ok(layout.layers.some(l=>l.type==='text'&&l.content==='领取'));
+ const componentLink=pngLink??links.find(n=>n.download.endsWith('.png')&&n.download!=='preview.png');assert.ok(componentLink);const componentResponse=await fetch(origin+componentLink.href,{headers});assert.equal(componentResponse.status,200);assert.deepEqual(Buffer.from(await componentResponse.arrayBuffer()),png);
+ await cold.click('#export-back');assert.equal(cold.$('#workflow-panel').hidden,true);assert.equal(cold.$('#editor').hidden,false);
+ assert.deepEqual(service.current(p.id),original);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
 });
 
 test('HTTP完整备份与导入要求本机写入认证；原副本分别打开，损坏包能回到工程入口',async t=>{

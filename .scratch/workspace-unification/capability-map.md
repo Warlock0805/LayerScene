@@ -71,3 +71,13 @@
 - `initTaskRecovery` 接收 `acceptProject`，操作返回按面板会话和工程身份保护；`onTask(task)` 仅只读定位原功能。`initComponentGeneration.open/refresh` 仅读取工程及运行依赖，不执行恢复核对。
 
 任务 14 的自动验证及待补充浏览器项目见 [任务中心恢复证据](evidence/14-task-center-recovery.md)。
+
+## 批量界面创作接入（12）
+
+- 批量导入继续在页面管理。界面创作 `visual-range` 选择导入图片数量范围，`visual-import-batch` 与 `visual-open-batch` 进入既有批次；批次只负责成员、统一设置／逐项覆盖摘要、冻结总览与明确选用。
+- 统一设置和逐图覆盖共用 `visualPanel.open({settings,onSettings,onReturn,settingsKey,settingsLabel})` 的完整控件；`onSettings` 接收原 `readSettings()` 格式并保存所属批次，成功返回、失败保留草稿。编辑键带工程／页面／批次／成员，不覆盖单项草稿；本票仅接入已导入图片范围。
+- `visualPanel.open({results:true,candidateId,onReturn})` 只定位该页面已有候选；恢复输入、预算内修订和明确选用继续沿单项契约。批次结果状态读取同一页面选择，导航及查看不自动分析。
+- `/batch-visual/settings` 接受完整单项的尺寸及 `detailTarget`，通过 `visual.validateInput` 与保存共用校验，不保存单项输入、不批准或派发；原 `/review`、`/approve`、`/advance`、`/select` 及冻结范围继续保留。
+- `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 和 `onAnalyze(batchId)`，新增装配回调 `onEditSettings(options)`／`onResult(options)`。13 可继续直接使用导入批次及原图／明确选中结果，不依赖其他创作模式。
+
+任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。

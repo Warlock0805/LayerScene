@@ -25,7 +25,7 @@ test('文字入口列出缺项，保存目标尺寸及功能外观；授权范�
  let p=(await f.call(f.base+'/visual-input',input)).value;assert.equal(p.visualDrafts.input.functions,input.functions);assert.equal(p.visualDrafts.approvals.length,0);
  const invalid=await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest,stopCondition:''});assert.equal(invalid.status,400);
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
- assert.equal(p.visualDrafts.approvals[0].maxCalls,1);assert.equal(p.visualDrafts.approvals[0].actor,'user');assert.equal(p.referencePlanning,undefined);
+ assert.equal(p.visualDrafts.approvals[0].maxCalls,1);assert.equal(p.visualDrafts.approvals[0].actor,'user');assert.deepEqual(p.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null},{references:[],requests:[],versions:[],approvals:[],draft:null});
  p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.input.width,512);assert.equal(p.visualDrafts.approvals[0].scope,permission.scope);
 });
 async function authorized(f,extra={}) {
@@ -121,7 +121,7 @@ test('真实返回协议按明确指针接收未知schema，原JSON及PNG保持�
  const f=await fixture(t),context=await authorized(f),r=await submit(f,context),e=r.envelope;await claim(f,e);
  const saved=await returned(f,e),done=await callback(f,e,'completed',saved.result);assert.equal(done.value.application.status,'applied');
  let p=(await f.call(f.base+'/open',{})).value,s=p.visualDrafts,c=s.candidates[0];
- assert.equal(s.attempts[0].status,'completed');assert.equal(c.status,'pending-user-review');assert.equal(s.selection,null);assert.equal(p.referencePlanning,undefined);
+ assert.equal(s.attempts[0].status,'completed');assert.equal(c.status,'pending-user-review');assert.equal(s.selection,null);assert.deepEqual(p.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null},{references:[],requests:[],versions:[],approvals:[],draft:null});
  assert.deepEqual(await readFile(c.rawResultPath),saved.raw);assert.deepEqual(await readFile(c.path),saved.png);assert.notEqual(c.width,512);
  const response=await fetch(f.origin+f.base+'/visual-images/'+c.id,{headers:{'X-LayerScene-Token':f.token}});assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),saved.png);
  p=(await f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:s.input.digest,actor:'user',confirmationEvidence:'受控测试的明确选择'})).value;

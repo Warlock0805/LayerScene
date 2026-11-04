@@ -31,6 +31,36 @@ async function plan(f,kind,mode,resourceIds,operationId='batch-'+kind+'-'+mode){
 async function apply(f,kind,mode,ids,operationId){const value=await plan(f,kind,mode,ids,operationId);const result=await f.call(f.base+'/delete-resource-batch',value.input);assert.equal(result.status,200,JSON.stringify(result.value));return value;}
 async function select(page,id){const input=page.$('#batch-delete-item-'+id);assert.ok(input);input.checked=true;input.onchange();await page.idle();}
 
+test('恢复最后一条已删页面后返回仍可见的页面操作区',async t=>{
+ const f=await fixture(t),ids=await pages(f);await apply(f,'page','delete',[ids[0]]);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});ui.$('#deleted-pages').open=true;
+ await chooseResource(ui,'page','restore',ids[0]);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ assert.equal(ui.$('#deleted-pages').hidden,true);assert.equal(ui.document.activeElement.id,'batch-delete-pages');assert.equal(ui.document.activeElement.disabled,false);
+});
+
+for(const kind of ['page','version','reference'])for(const mode of ['restore','purge']){
+ test(`${kind} ${mode} 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点`,async t=>{
+  const f=await fixture(t);let id;
+  if(kind==='page')id=(await pages(f))[0];
+  else if(kind==='version'){const p=await f.service.importPng(f.p.id,{name:'最后组件',bytes:f.png});id=p.versions[0].id;await f.service.layers(p.id,{action:'delete',pageId:p.pages[0].id,ids:p.pages[0].instances.map(i=>i.id)});}
+  else id=(await f.call(f.base+'/references',{name:'最后参考.png',role:'style',png:f.png.toString('base64')})).value.referencePlanning.references[0].id;
+  await apply(f,kind,'delete',[id]);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});if(kind!=='page')await ui.click('#assets-button');ui.$(kind==='page'?'#deleted-pages':'#assets-trash').open=true;
+  const group=kind==='page'?'pages':kind==='version'?'components':'references',entry='batch-'+(mode==='restore'?'restore':'purge')+'-'+group;
+  await chooseResource(ui,kind,mode,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-cancel');assert.equal(ui.document.activeElement.id,entry);assert.equal(ui.document.activeElement.isConnected,true);
+  await chooseResource(ui,kind,mode,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+  const expected=kind==='page'?'batch-delete-pages':kind==='reference'?'batch-delete-references':mode==='restore'?'batch-delete-components':'assets-back';
+  assert.equal(ui.$('#batch-delete-dialog').hidden,true);assert.equal(ui.document.activeElement.id,expected);assert.equal(ui.document.activeElement.isConnected,true);assert.equal(ui.document.activeElement.disabled,false);
+  for(let node=ui.document.activeElement;node;node=node.parentElement)assert.equal(!!node.hidden,false);
+  const observer=ui.$('#page-sort');observer.focus();await ui.poll();assert.equal(ui.document.activeElement,observer);
+ });
+}
+
+test('删除最后活动组件后不返回已禁用的删除入口',async t=>{
+ const f=await fixture(t),p=await f.service.importPng(f.p.id,{name:'单个组件',bytes:f.png}),ui=await openEditorPage({origin:f.origin,projectId:f.p.id});await ui.click('#assets-button');
+ await chooseResource(ui,'version','delete',p.versions[0].id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ assert.equal(ui.$('#batch-delete-components').disabled,true);assert.equal(ui.document.activeElement.id,'assets-back');
+});
+
 test('页面、组件和参考图各只有列表统一操作区，一项与多项从同一入口删除恢复',async t=>{
  const f=await fixture(t),pageIds=await pages(f),versionIds=await versions(f),referenceIds=[];
  for(const name of ['参考一.png','参考二.png']){const p=(await f.call(f.base+'/references',{name,role:'style',png:f.png.toString('base64')})).value;referenceIds.push(p.referencePlanning.references.at(-1).id);}
@@ -63,7 +93,7 @@ for(const mode of ['delete','restore','purge'])for(const stale of [false,true]){
  test(`${mode} 核对${stale?'HTTP失败':'成功'}后焦点位于安全取消，Escape返回原触发按钮且不执行操作`,async t=>{
   const f=await fixture(t),ids=await pages(f);if(mode!=='delete')await apply(f,'page','delete',[ids[0]]);
   const ui=await openEditorPage({origin:f.origin,projectId:f.p.id}),entry=mode==='delete'?'batch-delete-pages':mode==='restore'?'batch-restore-pages':'batch-purge-pages';
-  await ui.click('#'+entry);await select(ui,ids[0]);if(stale)await f.service.addText(f.p.id,{content:'核对前的新编辑'});
+  if(mode!=='delete')ui.$('#deleted-pages').open=true;await ui.click('#'+entry);await select(ui,ids[0]);if(stale)await f.service.addText(f.p.id,{content:'核对前的新编辑'});
   const before=structuredClone((await f.call(f.base)).value);await ui.click('#batch-delete-preview');
   assert.equal(ui.document.activeElement.id,'batch-delete-cancel');assert.equal(ui.document.activeElement.hidden,false);assert.equal(ui.document.activeElement.disabled,false);assert.equal(ui.$('#editor').inert,true);
   if(stale)assert.match(ui.$('#batch-delete-error').textContent,/已更新/);else assert.equal(ui.$('#batch-delete-preview').hidden,true);

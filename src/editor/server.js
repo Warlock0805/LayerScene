@@ -201,11 +201,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
-      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|recover-task-return)$/);
+      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return)$/);
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
         if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await taskRecovery(p,bridges));
+        if(req.method==='POST'&&recoveryRoute[2]==='check-generation'){
+          assertRequestExecution(service,id,body.requestId);
+          await generation.recover(id,{requestId:body.requestId});
+          return send(200,await taskRecovery(service.current(id),bridges));
+        }
         if(req.method==='POST'&&recoveryRoute[2]==='recover-task-return'){
           assertRequestExecution(service,id,body.requestId);
           const bridge=bridges[body.stage],tasks=(await taskRecovery(p,bridges)).tasks;

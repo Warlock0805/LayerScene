@@ -140,7 +140,7 @@ test('服务重启后已入画布任务从持久化终态恢复，状态核对�
   assert.match(panel.elements.get('generation-history').children[0].textContent,/合格版本已在画布使用/);
   assert.match(panel.elements.get('generation-status').textContent,/合格版本已在画布使用/);
   assert.doesNotMatch(panel.elements.get('generation-status').textContent,/不存在|重新启动|额度已用完/);
-  await panel.click('generation-recover');
+  await panel.refresh();
   assert.match(panel.elements.get('generation-status').textContent,/合格版本已在画布使用/);
 });
 

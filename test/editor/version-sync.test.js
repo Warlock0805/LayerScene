@@ -36,7 +36,7 @@ async function fixture(t) {
  return {root,service,id,pageId,componentId,sourceVersionId,targetVersionId,instances,png,reuseAdapter};
 }
 const versions=f=>({componentId:f.componentId,sourceVersionId:f.sourceVersionId,targetVersionId:f.targetVersionId});
-const bindings=p=>p.pages.flatMap(page=>page.instances.map(i=>i.versionId));
+const bindings=p=>p.pages.flatMap(page=>page.instances.filter(i=>i.type==='image').map(i=>i.versionId));
 
 test('预览冻结两页准确实例，显式选中范围同步且布局、范围外、原素材及生产记录保持',async t=>{
  const f=await fixture(t),{service,id}=f,before=structuredClone(service.current(id));
@@ -79,11 +79,15 @@ test('认证HTTP先预览再选范围；过期对象逐项冲突，重复及异�
 });
 
 test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧版并返回；保存重开保持',async t=>{
- const f=await fixture(t),{service,id}=f,original=structuredClone(service.current(id).pages);
+ const f=await fixture(t),{service,id}=f;
+ await service.addText(id,{pageId:f.pageId,content:'领取 100'});await service.save(id);
+ const original=structuredClone(service.current(id).pages);
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
- const page=await openEditorPage({origin,projectId:id}),{$}=page;
- await page.click('#version-sync-button');
+ const page=await openEditorPage({origin,projectId:id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ assert.equal($('#version-sync-button'),null);
+ assert.equal($('#version-sync').parentElement.id,'component-generation');
  assert.equal($('#version-sync').hidden,false);assert.equal($('#editor').hidden,false);
  $('#sync-source').value=f.sourceVersionId;$('#sync-target').value=f.targetVersionId;
  await page.click('#sync-preview');
@@ -96,15 +100,20 @@ test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧�
  await page.click('#sync-apply');
  assert.match($('#sync-notice').textContent,/成功 2.*冲突 0.*失败 0/);
  assert.deepEqual(bindings(service.current(id)),[f.sourceVersionId,f.targetVersionId,f.targetVersionId,f.sourceVersionId]);
- await page.click('#sync-restore-'+f.instances[2].instanceId);
- assert.match($('#sync-notice').textContent,/已恢复.*同步前版本/);
+ assert.equal($('#sync-restore-'+f.instances[2].instanceId),null);
+ await page.click('#sync-version-'+f.instances[2].instanceId);
+ assert.equal(page.document.activeElement.id,'version-preview-'+f.sourceVersionId);
+ assert.equal(bindings(service.current(id))[2],f.targetVersionId);
+ await page.click('#version-restore-'+f.sourceVersionId);
+ assert.match($('#codex-status').textContent,/已恢复并保存/);
  assert.deepEqual(bindings(service.current(id)),[f.sourceVersionId,f.targetVersionId,f.sourceVersionId,f.sourceVersionId]);
- await page.click('#sync-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'version-sync-button');
+ await page.click('#sync-return-origin');assert.match($('#page-size').textContent,/页面 1/);
+ await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'generation-button');
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.targetVersionId);
  await $('#history-actions').querySelectorAll('button')[1].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.sourceVersionId);
  await page.click('#save-button');await page.click('#home-button');await $('#projects').children[0].children[1].onclick();await page.idle();
- assert.deepEqual(service.current(id).pages,original.map(p=>({...p,instances:p.instances.map(i=>({...i,versionId:i.id===f.instances[1].instanceId?f.targetVersionId:i.versionId}))})));
- await page.click('#version-sync-button');assert.match($('#sync-results').querySelector('p').textContent,/成功 2/);
+ assert.deepEqual(service.current(id).pages,original.map(p=>({...p,instances:p.instances.map(i=>({...i,...(i.type==='image'?{versionId:i.id===f.instances[1].instanceId?f.targetVersionId:i.versionId}:{})}))})));
+ await page.click('#generation-button');assert.match($('#sync-results').querySelector('p').textContent,/成功 2/);
 });
 
 test('预览后新增实例不进入冻结范围；缺失原图逐项失败，修复后使用新操作同步，锁定对象保留',async t=>{
@@ -151,25 +160,84 @@ test('同步保存失败后并发重传恢复持久化，一次撤销恢复；�
  const stale=await next.applyVersionSync(id,{...input,operationId:'old-after-restart'});assert.equal(stale.result.items[0].status,'conflict');
 });
 
-test('实际面板显示失败和冲突且可定位对象；关闭后迟到预览不覆盖新工程',async t=>{
+test('实际面板显示失败和过期范围且可定位对象；关闭后迟到预览不覆盖新工程',async t=>{
  const f=await fixture(t),{service,id}=f;
  const other=await service.create({name:'另一个工程',width:256,height:256});
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:id}),{$}=page;
- await page.click('#version-sync-button');await page.click('#sync-preview');
+ await page.click('#generation-button');await page.click('#sync-preview');
  const checks=$('#sync-targets').querySelectorAll('input');checks[0].checked=true;checks[0].onchange();checks[2].checked=true;checks[2].onchange();
  await service.transform(id,f.instances[2].instanceId,{x:222},f.instances[2].pageId);
+ await page.click('#sync-apply');assert.match($('#sync-notice').textContent,/已变化.*重新预览/);
+ await page.click('#sync-preview');
+ for(const index of [0,2]){const check=$('#sync-targets').querySelectorAll('input')[index];check.checked=true;check.onchange();}
  await rm(join(f.root,id,'assets',f.targetVersionId+'.png'));
- await page.click('#sync-apply');assert.match($('#sync-notice').textContent,/成功 0.*冲突 1.*失败 1/);
+ await page.click('#sync-apply');assert.match($('#sync-notice').textContent,/成功 0.*冲突 0.*失败 2/);
  assert.match($('#sync-results').children[1].querySelector('p').textContent,/素材缺失/);
- await page.click('#sync-locate-'+f.instances[2].instanceId);assert.equal($('#workflow-panel').hidden,true);assert.match($('#page-size').textContent,/详情页/);assert.match($('#selected-name').textContent,/木牌/);
+ await page.click('#sync-locate-'+f.instances[2].instanceId);assert.equal($('#workflow-panel').hidden,false);assert.match($('#page-size').textContent,/详情页/);assert.match($('#selected-name').textContent,/木牌/);
  await writeFile(join(f.root,id,'assets',f.targetVersionId+'.png'),f.png);
- await page.click('#version-sync-button');const delayed=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
+ await page.click('#generation-button');const delayed=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
  const pending=page.click('#sync-preview');await delayed.arrived;
- await page.click('#sync-back');await page.click('#home-button');
+ await page.click('#generation-back');await page.click('#home-button');
  const row=$('#projects').children.find(n=>n.children[0].textContent===other.name);await row.children[1].onclick();await page.idle();
  delayed.release();await pending;
  assert.equal($('#project-title').textContent,other.name);assert.equal($('#workflow-panel').hidden,true);
- await page.click('#version-sync-button');assert.equal($('#sync-targets').children.length,0);assert.match($('#sync-notice').textContent,/尚无/);
+ await page.click('#generation-button');assert.equal($('#sync-targets').children.length,0);assert.match($('#sync-notice').textContent,/尚无/);
+});
+
+test('制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存',async t=>{
+ const f=await fixture(t),{service,id}=f,envelopes=[],requests=[],storage=new Map();
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ server.on('request',r=>requests.push({method:r.method,path:r.url}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ let page=await openEditorPage({origin,projectId:id,storage});t.after(()=>page.dispose());
+ await page.click('#generation-button');await page.click('#sync-preview');
+ let check=page.$('#sync-select-'+f.instances[2].instanceId);check.checked=true;check.onchange();
+ const previewId=service.current(id).versionSync.previews.at(-1).id;
+ await page.click('#generation-back');
+ await page.$('#page-list').children.find(n=>n.dataset.pageId===f.instances[2].pageId).onclick();await page.idle();
+ await page.click('#generation-button');assert.match(page.$('#page-size').textContent,/详情页/);
+ assert.equal(page.$('#sync-select-'+f.instances[2].instanceId)?.checked,true);
+ await page.click('#sync-return-origin');assert.match(page.$('#page-size').textContent,/页面 1/);
+ assert.equal(page.$('#sync-select-'+f.instances[2].instanceId)?.checked,true);
+ assert.equal(page.$('#sync-apply').disabled,false);
+ assert.equal(service.current(id).versionSync.previews.length,1);
+ assert.equal(service.current(id).versionSync.operations.length,0);
+ const projectFile=join(f.root,id,'project.json');await rm(projectFile);await mkdir(projectFile);
+ await page.click('#sync-apply');assert.match(page.$('#sync-notice').textContent,/保存失败/);
+ const operationId=service.current(id).versionSync.operations[0].input.operationId;
+ assert.equal(service.current(id).versionSync.operations[0].input.previewId,previewId);
+ await rm(projectFile,{recursive:true});
+ page.dispose();page=await openEditorPage({origin,projectId:id,storage});await page.click('#generation-button');
+ assert.equal(page.$('#sync-select-'+f.instances[2].instanceId).checked,true);
+ await page.click('#sync-apply');assert.match(page.$('#sync-notice').textContent,/成功 1/);
+ assert.equal(service.current(id).versionSync.operations.length,1);
+ assert.equal(service.current(id).versionSync.operations[0].input.operationId,operationId);
+ const reopened=await new ProjectService(f.root).open(id);
+ assert.deepEqual(bindings(reopened),[f.sourceVersionId,f.sourceVersionId,f.targetVersionId,f.sourceVersionId]);
+ assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/apply-version-sync')).length,2);
+ assert.equal(envelopes.length,0);
+});
+
+test('制作内同步重新核对已编辑范围，选源和浏览不派发且返回保留未选实例',async t=>{
+ const f=await fixture(t),{service,id}=f,requests=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
+ server.on('request',r=>requests.push({method:r.method,path:r.url}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:id});t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ page.$('#sync-source').value=f.sourceVersionId;page.$('#sync-source').onchange();
+ assert.equal(service.current(id).versionSync?.operations?.length??0,0);
+ await page.click('#sync-preview');
+ const check=page.$('#sync-select-'+f.instances[2].instanceId);check.checked=true;check.onchange();
+ await service.transform(id,f.instances[2].instanceId,{x:309},f.instances[2].pageId);await service.undo(id);
+ await page.click('#sync-apply');
+ assert.match(page.$('#sync-notice').textContent,/已变化.*重新预览/);
+ assert.equal(service.current(id).versionSync.operations.length,0);
+ assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/apply-version-sync')).length,0);
+ assert.equal(page.document.activeElement.id,'sync-preview');
+ await page.click('#sync-preview');
+ assert.ok(page.$('#sync-targets').querySelectorAll('input').every(n=>!n.checked));
+ assert.deepEqual(bindings(service.current(id)),Array(4).fill(f.sourceVersionId));
 });

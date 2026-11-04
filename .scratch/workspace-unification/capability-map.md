@@ -11,7 +11,7 @@
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
 | 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；清单制作审阅在该面板的 `continuous-production-review` 中承接 | 06、13 |
-| 组件制作 | 画布选择对象后，制作面板内 `codex-panel` 统一承接普通文字／布局修改、选中实例修订、具体组件候选比较采用与版本恢复；整体外观结果只读定位到本区。`production-tools` 提供 `version-sync-button` 与 `experience-button` | 07、08、09 |
+| 组件制作 | 制作面板内 `codex-panel` 承接选中对象修订、候选比较采用与版本恢复；内嵌 `version-sync` 从已有组件的具体版本审阅跨页同步范围，同步前版本定位到同一比较／恢复控件；`production-tools` 提供 `experience-button` | 07、08、09 |
 | 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式风格创建及换风格由 11 接续 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；参考 PNG 导入、原图查看、来源、按页面保存的用途／范围／主要关系、独立 PNG／艺术字导入、具体版本库、原合格版本复用、导入素材放置、删除、恢复与永久删除均在该面板承接 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |

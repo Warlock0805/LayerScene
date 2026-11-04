@@ -51,6 +51,25 @@ test('组件分析唯一导航选择导入批次直接分析原图，进入范�
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(p.componentGeneration?.tasks?.length??0,0);
  await page.click('#batch-component-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.document.activeElement,page.$('#reference-button'));
 });
+test('制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅',async t=>{
+ const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ assert.equal(page.$('#batch-component-review').disabled,true);assert.equal(page.$('#batch-component-shared-budget').disabled,true);assert.equal(page.$('#batch-component-shared-stop').disabled,true);
+ const feedback=page.$('#batch-component-prerequisites');assert.match(feedback.textContent,/组件分析.*处理范围.*同一批次/);assert.match(feedback.textContent,/a.png.*2 张/);assert.doesNotMatch(page.$('#batch-component-status').textContent,/请选择本次分析/);assert.equal(f.sent.length,0);assert.equal((await f.call(f.base+'/batch-components')).batches.length,0);
+ await page.advanceTimers(1500);assert.equal(page.$('#batch-component-review').disabled,true);assert.match(feedback.textContent,/尚无.*清单/);
+ await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});const itemB=(await f.call(f.base)).imageImport.batches[0].items.find(i=>i.id==='b');await analyzed(f,f.sent.find(e=>e.context.pageId===itemB.pageId));
+ await page.click('#batch-component-refresh');assert.equal(page.$('#batch-component-review').disabled,false);assert.equal(page.$('#batch-component-shared-budget').disabled,false);assert.match(feedback.textContent,/1 张清单就绪.*1 张/);
+ page.$('#batch-component-item-b').checked=false;page.$('#batch-component-item-b').onchange();assert.equal(page.$('#batch-component-review').disabled,true);page.$('#batch-component-item-b').checked=true;page.$('#batch-component-item-b').onchange();assert.equal(page.$('#batch-component-review').disabled,false);
+ await page.click('#batch-component-review');const review=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);assert.equal(review.members.length,2);assert.equal(review.members.filter(m=>m.input).length,1);assert.equal(review.totalMaxCalls,1);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
+});
+test('批次范围异步打开完成后聚焦可见返回，分析制作轮询均保留当前控件焦点',async t=>{
+ const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
+ for(const [feature,navigation]of [['analysis','reference'],['production','generation']]){
+  await page.click('#'+navigation+'-button');const select=page.$('#'+feature+'-scope');select.value=f.batchId;select.focus();const gate=page.delayNextResponse({path:f.base+'/batch-components',method:'GET'}),opening=select.onchange();await gate.arrived;
+  page.document.body.focus();gate.release();await opening;await page.idle();assert.equal(page.document.activeElement?.id,'batch-component-back');for(let n=page.document.activeElement;n;n=n.parentElement)assert.equal(n.hidden,false,'焦点须位于可见返回动作');
+  page.$('#batch-component-sort').focus();await page.advanceTimers(1500);assert.equal(page.document.activeElement?.id,'batch-component-sort','轮询保留用户当前焦点');await page.key('Escape');assert.equal(page.document.activeElement?.id,navigation+'-button');
+ }
+ assert.equal(f.sent.length,0);assert.equal((await f.call(f.base+'/batch-components')).batches.length,0);
+});
 
 test('两图分析尚未返回和未知时总览持续可见，自动刷新不重派，单图清单到达后独立继续',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());

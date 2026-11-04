@@ -27,7 +27,11 @@
 - `node --test test/editor/planning-scheduling.test.js test/editor/batch-image-import.test.js`：14 / 14 通过，日志 [03-navigation-isolation.txt](03-navigation-isolation.txt)。保留容量等待、执行许可、迟到状态、跨页读取预算隔离与批量原图复用断言。
 - `node --check public/editor/reference-planning.js` 与 `node --check public/editor/app.js` 通过；使用 `git -c core.whitespace=cr-at-eol diff --check` 按仓库 CRLF 约定检查。
 
-任务 14 的集中恢复操作由其自身证据和集成后验证覆盖，本报告不将分析页只读提示等同于恢复操作已验收。最终集成 tip 同步后补充对应必要复验。
+已同步稳定集成 `b40685d46f8bbda2ba377c9fefac0a4a0bd4c10c`，合并提交 `a597923`。保留 03 制作宿主、14 只读制作及原任务恢复、02 明确选用、04 单一素材管理、05 风格管理接口。
+
+稳定集成针对性复验：`node --test test/editor/continuous-workbench.test.js test/editor/assets-management.test.js test/editor/analysis-closeout.test.js test/editor/task-recovery.test.js`，51 / 51 通过，日志 [03-stable-integration.txt](03-stable-integration.txt)。覆盖共享参考用途冻结、分析页恢复动作迁出、任务中心结束等待及原请求保存恢复，以及制作可见焦点、选用不分析与清单保护。此轮复用此前仍适用的领域与排队／导入验证，不重复全部 102 项。
+
+最终 JavaScript 语法、CRLF 差异检查及集成祖先关系检查通过。全部测试只使用受控外部返回；未启动产品服务、浏览器或真实外部调用。
 
 ## 待真实产品验收
 

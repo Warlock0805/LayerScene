@@ -92,7 +92,7 @@
 - 统一设置和逐图覆盖共用 `visualPanel.open({settings,onSettings,onReturn,settingsKey,settingsLabel})` 的完整控件；`onSettings` 接收原 `readSettings()` 格式并保存所属批次，成功返回、失败保留草稿。编辑键带工程／页面／批次／成员，不覆盖单项草稿；本票仅接入已导入图片范围。
 - `visualPanel.open({results:true,candidateId,onReturn})` 只定位该页面已有候选；恢复输入、预算内修订和明确选用继续沿单项契约。批次结果状态读取同一页面选择，导航及查看不自动分析。
 - `/batch-visual/settings` 接受完整单项的尺寸及 `detailTarget`，通过 `visual.validateInput` 与保存共用校验，不保存单项输入、不批准或派发；原 `/review`、`/approve`、`/advance`、`/select` 及冻结范围继续保留。
-- `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 和 `onAnalyze(batchId)`，新增装配回调 `onEditSettings(options)`／`onResult(options)`。13 可继续直接使用导入批次及原图／明确选中结果，不依赖其他创作模式。
+- `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 与装配回调 `onEditSettings(options)`／`onResult(options)`。批量组件分析与制作从各自主导航的处理范围选择同一导入批次及原图／明确选中结果。
 
 任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。
 

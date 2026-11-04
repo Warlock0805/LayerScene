@@ -143,7 +143,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='control')return send(200,await controlProductionExperience(service,id,body));
         if(req.method==='POST'&&action==='acquire')return send(200,await acquireProductionExperience(service,id,body));
       }
-      const batchComponentsRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-components(?:\/(analyze|settings|review|approve|advance))?$/);
+      const batchComponentsRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-components(?:\/(analyze|analysis-settings|settings|review|approve|advance))?$/);
       if(batchComponentsRoute){
         const [,id,action]=batchComponentsRoute;
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});

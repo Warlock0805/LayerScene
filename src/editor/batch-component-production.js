@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
-import { visualPageState } from './page-state.js';
+import { visualPageState, analysisRecheckInstructions } from './page-state.js';
 const copy=v=>structuredClone(v),now=()=>new Date().toISOString();
 
 export function createBatchComponentProduction(service,continuous) {
@@ -28,15 +28,29 @@ export function createBatchComponentProduction(service,continuous) {
  }
  function reviewView(id,r){return {...copy(r),members:r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)};if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}return value;})};}
  function state(id){return {batches:all(id).map(b=>({...copy(b),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
+ function checkedAnalysisSettings(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['mode','intent','instructions','listDigest'].includes(k))||!['original','selected'].includes(value.mode)||!['current','recheck'].includes(value.intent)||typeof value.instructions!=='string'||value.instructions.length>12000||value.listDigest!==undefined&&typeof value.listDigest!=='string')fail('请填写有效的分析来源、方式和不超过12000字的补充要求');
+  return copy(value);
+ }
+ async function analysisSettings(id,input){return queued(id,async()=>{
+  const settings=checkedAnalysisSettings(input.settings),p=service.current(id),previous=copy(p.batchComponentProduction),revision=p.revision;
+  try{const b=batch(id,input.batchId);b.analysisSettings??={mode:'original',intent:'current',instructions:'',overrides:{}};
+   if(input.itemId){const item=imported(id,input.batchId).items.find(i=>i.id===input.itemId&&i.status==='imported');if(!item)fail('分析覆盖须属于当前批次已导入图项');if(settings.intent==='recheck'){const current=continuous.inspect(id,item.pageId),source=sourceFor(id,imported(id,input.batchId),item,settings.mode);if(!current.analysis.isCurrentDraft||current.draft?.digest!==settings.listDigest||current.source?.id!==source.referenceId)fail('当前清单或来源已变化，请重新审阅本图补充核验设置');settings.analysisRevision=randomUUID();}(b.analysisSettings.overrides??={})[input.itemId]=settings;}
+   else {if(settings.intent==='recheck'){settings.analysisRevision=randomUUID();settings.recheckDigests=Object.fromEntries(imported(id,input.batchId).items.filter(i=>i.status==='imported').map(item=>[item.id,continuous.inspect(id,item.pageId).draft?.digest??null]));}Object.assign(b.analysisSettings,settings);}
+   await save(id);return result(id,b);
+  }catch(error){p.batchComponentProduction=previous;if(p.revision===revision+1)p.revision=revision;throw error;}
+ });}
  async function analyze(id,input,submit){return queued(id,async()=>{
   if(!['original','selected'].includes(input.mode)||!Array.isArray(input.itemIds)||!input.itemIds.length||new Set(input.itemIds).size!==input.itemIds.length)fail('请选择分析来源与本次图项');
   if(input.instructions!==undefined&&(typeof input.instructions!=='string'||!input.instructions.trim()||input.instructions.length>12000))fail('分析要求须为1至12000字');
-  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');const instructions=input.overrides?.[itemId]?.instructions??input.instructions;try{return {name:item.name,source:sourceFor(id,importedBatch,item,input.mode,input.visualReviewId),instructions};}catch(error){return {name:item.name,source:{batchId:importedBatch.id,itemId,pageId:item.pageId,mode:input.mode},instructions,error:error.message,status:'blocked'};}});
+  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),overrides={...b.analysisSettings?.overrides,...input.overrides},sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');const effective={...b.analysisSettings,...overrides[itemId]},instructions=overrides[itemId]?.instructions??input.instructions??b.analysisSettings?.instructions,revision=effective.intent==='recheck'?{intent:'recheck',analysisRevision:effective.analysisRevision,expectedListDigest:overrides[itemId]?.listDigest??b.analysisSettings?.recheckDigests?.[itemId]}:{};try{return {name:item.name,...revision,source:sourceFor(id,importedBatch,item,overrides[itemId]?.mode??input.mode,input.visualReviewId),instructions};}catch(error){return {name:item.name,...revision,source:{batchId:importedBatch.id,itemId,pageId:item.pageId,mode:overrides[itemId]?.mode??input.mode},instructions,error:error.message,status:'blocked'};}});
   const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
-  if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={mode:input.mode,instructions:input.instructions??null,overrides:copy(input.overrides??{}),itemIds:copy(input.itemIds)};await save(id);
+  if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={...b.analysisSettings,mode:input.mode,instructions:input.instructions??b.analysisSettings?.instructions??null,overrides:copy(overrides),itemIds:copy(input.itemIds)};await save(id);
   for(const m of a.members){if(!m.source.referenceId)continue;try{
    const source=m.source,p=service.current(id),selection=visualPageState(p,source.pageId).selection,pageSource=p.referencePlanning.references.filter(r=>!r.deletedAt&&r.source?.kind==='page-source'&&r.source.pageId===source.pageId).at(-1);
-   const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds:[source.referenceId],visualBasis:{mode:'uploaded',referenceId:source.referenceId},...(m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null,pageSourceReferenceId:pageSource?.id??null}},v=>submit(v));
+   let referenceIds=[source.referenceId],visualBasis={mode:'uploaded',referenceId:source.referenceId};
+   if(m.intent==='recheck'){const current=continuous.inspect(id,source.pageId);if(!m.analysisKey&&(!m.analysisRevision||!m.expectedListDigest||current.draft?.digest!==m.expectedListDigest||current.source?.id!==source.referenceId||!current.analysis.isCurrentDraft))fail('补充核验需要与所选来源对应的已保存清单；请重新审阅本图分析设置');if(current.draft?.basis){referenceIds=current.draft.basis.references.map(r=>r.id);visualBasis=current.draft.basis.visualBasis;}}
+   const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds,visualBasis,...(m.intent==='recheck'?{analysisRevision:m.analysisRevision,instructions:analysisRecheckInstructions(m.instructions??'')}:m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null,pageSourceReferenceId:pageSource?.id??null}},v=>submit(v));
    m.requestId=v.requestId;m.analysisKey=v.key;m.status=v.status;delete m.error;
   }catch(e){m.error=e.message;m.status='blocked';}await save(id);}
   return result(id,b);
@@ -105,5 +119,5 @@ export function createBatchComponentProduction(service,continuous) {
   }
   return {...result(id,b),review:reviewView(id,r)};
  });}
- return {state,analyze,settings,review,approve,advance};
+ return {state,analyze,'analysis-settings':analysisSettings,settings,review,approve,advance};
 }

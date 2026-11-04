@@ -50,8 +50,9 @@
 - `openProduction(options)` / `closeProduction()` 为 06 承接现有成员选择、具体素材复用、逐件额度、路线与批准的接口；与分析共享同一清单和草稿键。普通打开与轮询不批准、不制作。原请求只读定位仍由现有制作模块承担。
 - `listState()` 返回只读副本：`projectId`、`pageId`、`listDigest`、`componentIds`、`draft`（当前修订）、`dirty`、`analysis`。06 / 13 可读取实际成员与修订状态，不直接操作内部字段或另造表格状态。
 - 13 的 `analysis-scope` / `production-scope` 位于各自主导航工具区。范围为 `single` 或导入批次 ID；批次模块 `open({batchId,feature:'analysis'|'production',onReturnToScope})` 只读取对应阶段。`workspaceNavigation.show(panelId,functionId)` 兼容原单参调用，显式功能仅接受既有六类 ID；批次关闭按当前归属恢复主导航焦点。
-- 批次逐图分析直接 `planningPanel.open({onReturn})`；逐图制作使用原 `generationPanel.open({productionSettings,onSaveProduction,onReturn})`。`productionSettings` 为 `{maxCallsPerComponent,componentIds,memberBudgets,stopCondition}` 的适用字段；同一完整制作界面在此上下文保存设置回批次，不执行 `continuous-create`。`onSaveProduction(settings,stillCurrent)` 的第二参检查原页面会话，迟到保存不抢回已切走的界面；实际批准和执行仍沿批次总览及既有连续制作服务。
-- `continuous-adopt` 是唯一开始分析动作；补充核验在默认收起的 `analysis-extra-options` 中选择方式，仍从同一动作明确开始。`component-add`、`component-merge-selected`、`continuous-save` 是卡片和五列表共用操作。五列表及 Markdown 导出保留。
+- 批次统一／逐图分析使用 `planningPanel.open({analysisSettings,onSaveAnalysis,onReturn})`；`analysisSettings` 含 `{mode,intent,instructions,scopeKey,shared,sources}`。完整源步骤在此上下文只通过 `onSaveAnalysis(settings,stillCurrent)` 保存规则；`analysis-settings` HTTP 保存统一规则或逐图覆盖，不派发。实际批次分析唯一由 `batch-component-analyze` 按当次选中范围执行，支持逐图来源及补充核验。草稿按批次范围隔离，清单修订仍保存原清单。补充接口与验证见 [批量分析提交统一](evidence/13-analysis-submission-unification.md)。
+- 批次逐图制作使用原 `generationPanel.open({productionSettings,onSaveProduction,onReturn})`。`productionSettings` 为 `{maxCallsPerComponent,componentIds,memberBudgets,stopCondition}` 的适用字段；同一完整制作界面在此上下文保存设置回批次，不执行 `continuous-create`。`onSaveProduction(settings,stillCurrent)` 的第二参检查原页面会话，迟到保存不抢回已切走的界面；实际批准和执行仍沿批次总览及既有连续制作服务。
+- 单张范围的 `continuous-adopt` 是唯一开始分析动作；补充核验在默认收起的 `analysis-extra-options` 中选择方式。批次范围的同一控件保存设置，由批次开始动作提交；两种范围共用补充核验说明与实际清单规则。`component-add`、`component-merge-selected`、`continuous-save` 是卡片和五列表共用操作。五列表及 Markdown 导出保留。
 - 分析页只显示清单下一步提示；材料维护进入素材管理，原请求操作进入任务中心。制作审核与后续批量总览分别由 06 / 13 接续统一。
 
 ## 风格选用接入

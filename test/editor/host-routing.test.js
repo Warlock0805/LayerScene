@@ -67,7 +67,7 @@ test('选择聊天项目后同步工程修订，保留表单草稿并可直接�
  await page.click('#conversation-select-project');
  assert.equal($('.instance'),node);assert.equal($('#text-form').elements.content.value,'未提交的输入');
  await page.click('#export-button');assert.equal($('#export-generate').disabled,false);assert.match($('#export-status').textContent,/可以导出/);
- await page.key('Escape');await page.click('#delete-page-button');await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
+ await page.key('Escape');await page.click('#batch-delete-pages');const pageChoice=page.$('#batch-delete-item-'+page.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);pageChoice.checked=true;pageChoice.onchange();await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');
  assert.equal(f.service.current(p.id).pages.length,1);assert.match($('#notice').textContent,/已删除 1 项并保存/);
 });
 

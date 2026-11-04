@@ -35,8 +35,8 @@ export function createBatchComponentProduction(service,continuous) {
   const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
   if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={mode:input.mode,instructions:input.instructions??null,overrides:copy(input.overrides??{}),itemIds:copy(input.itemIds)};await save(id);
   for(const m of a.members){if(!m.source.referenceId)continue;try{
-   const source=m.source,selection=visualPageState(service.current(id),source.pageId).selection;
-   const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds:[source.referenceId],visualBasis:{mode:'uploaded',referenceId:source.referenceId},...(m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null}},v=>submit(v));
+   const source=m.source,p=service.current(id),selection=visualPageState(p,source.pageId).selection,pageSource=p.referencePlanning.references.filter(r=>!r.deletedAt&&r.source?.kind==='page-source'&&r.source.pageId===source.pageId).at(-1);
+   const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds:[source.referenceId],visualBasis:{mode:'uploaded',referenceId:source.referenceId},...(m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null,pageSourceReferenceId:pageSource?.id??null}},v=>submit(v));
    m.requestId=v.requestId;m.analysisKey=v.key;m.status=v.status;delete m.error;
   }catch(e){m.error=e.message;m.status='blocked';}await save(id);}
   return result(id,b);

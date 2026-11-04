@@ -132,6 +132,10 @@ test('批量逐图清单复用标注文字修订与保存，原图分析在已�
  await page.click('#reference-back');await page.click('#batch-component-review-a');assert.equal(page.$('#component-name-C01').value,'本图底板修订');assert.equal(page.$('#plan-ordinaryTexts-0-content').value,'立即领取');assert.equal(f.sent.filter(e=>e.context.kind==='reference-analysis').length,2);
  await page.click('#reference-back');await page.click('#batch-component-review-b');assert.equal(page.$('#component-name-C01').value,'底板');assert.equal(page.$('#plan-ordinaryTexts-0-content').value,'领取');
 });
+test('明确批量原图分析沿导入来源，之后更换当前原图仍立即生效',async t=>{
+ const f=await fixture(t),item=(await f.call(f.base)).imageImport.batches[0].items[0];await f.call(f.base+'/references',{pageId:item.pageId,name:'先前上传.png',role:'structure',png:f.png.toString('base64')});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');for(const e of f.sent)await analyzed(f,e);await page.click('#batch-component-refresh');await page.click('#batch-component-review-a');assert.match(page.$('#analysis-source-summary').textContent,/当前图片：a。/);
+ page.$('#page-source-file').files=[{name:'当前上传.png',size:f.png.length,png:f.png.toString('base64')}];await page.$('#page-source-file').onchange();await page.idle();await page.poll();assert.match(page.$('#analysis-source-summary').textContent,/当前上传.png/);assert.equal(f.sent.length,2);
+});
 test('原图与已选用结果分析分别绑定实际来源，切换分析不改视觉选用或已有画布',async t=>{
  const f=await fixture(t),visuals=await selectVisuals(f),{base,batchId,call}=f;
  const target=visuals[0].source.pageId;
@@ -216,6 +220,10 @@ test('逐图制作未保存草稿在返回批次后继续，保存迟到不切�
  await batchScope(page,f.batchId,'production');await page.click('#batch-component-production-b');page.$('#continuous-member-budget-C01').value='2';await page.$('#continuous-member-budget-C01').oninput();await page.click('#generation-back');await page.click('#batch-component-production-b');assert.equal(page.$('#continuous-member-budget-C01').value,'2');
  const gate=page.delayNextResponse({path:f.base+'/batch-components/settings'}),saving=page.click('#continuous-create');await gate.arrived;await page.key('Escape');await page.click('#reference-button');gate.release();await saving;
  assert.equal(page.$('#reference-planning').hidden,false);assert.equal(page.$('#batch-component-production').hidden,true);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
+});
+test('逐图制作读取迟到不把上一图的批次设置写进当前图草稿',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ const b=(await f.call(f.base)).imageImport.batches[0].items[1],gate=page.delayNextResponse({path:f.base+'/continuous-state/'+b.pageId,method:'GET'}),opening=page.click('#batch-component-production-b');await gate.arrived;await page.click('#generation-back');await page.click('#batch-component-production-a');page.$('#continuous-member-budget-C01').value='3';await page.$('#continuous-member-budget-C01').oninput();gate.release();await opening;assert.equal(page.$('#continuous-member-budget-C01').value,'3');assert.equal(f.sent.length,2);
 });
 test('批量制作排序保持冻结成员，冷重开恢复已审阅范围预算且不批准或派发',async t=>{
  const f=await fixture(t,{naturalNames:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);const storage=new Map(),page=await editor(f,{storage});t.after(()=>page.dispose());

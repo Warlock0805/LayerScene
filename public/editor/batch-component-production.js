@@ -20,7 +20,7 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
  }
  function cache(){if(!projectId||!batchId)return;drafts.set(key(),{step:visibleStep,mode:mode.value,instructions:instructions.value,analysisOverrides:Object.fromEntries(Array.from(items.querySelectorAll('textarea'),n=>[n.dataset.itemId,n.value])),budget:sharedBudget.value,stop:sharedStop.value,itemIds:Array.from(items.querySelectorAll('input')).filter(n=>n.checked).map(n=>n.dataset.itemId)});}
  function selection(){return Array.from(items.querySelectorAll('input')).filter(n=>n.checked).map(n=>n.dataset.itemId);}
- const refresh=button('刷新各图状态 / 核对原请求','refresh',async t=>{cache();await request(null,null,t);});
+ const refresh=button('刷新各图状态','refresh',async t=>{cache();await request(null,null,t);});
  const analyze=button('批量分析所选图项 · 0次图片调用','analyze',async t=>{cache();const overrides={};for(const n of items.querySelectorAll('textarea'))if(n.value.trim())overrides[n.dataset.itemId]={instructions:n.value.trim()};await request('analyze',{mode:mode.value,itemIds:selection(),overrides,...(instructions.value.trim()?{instructions:instructions.value.trim()}:{})},t);if(own(t)){visibleStep='components';showStep();status.textContent='各图已独立分析或核对原请求。清单就绪后确认制作范围与预算。';}});
  const makeReview=button('保存逐图设置并生成制作总览','review',async t=>{
   cache();const selected=selection(),overrides=current()?.overrides??{};
@@ -28,7 +28,7 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
   await request('review',{analysisId:analysis()?.id,itemIds:selected},t);if(own(t)){visibleStep='production';showStep();status.textContent='请核对冻结总览中的实际成员、路线、逐件及总调用上限，再一次确认。';}
  });
  const approve=button('一次确认本总览成员、路线与预算','approve',async t=>{const r=review();if(!r)throw new Error('请先生成制作总览');await request('approve',{reviewId:r.id,reviewDigest:r.digest,confirmed:true},t);if(own(t))status.textContent='本总览已确认；变化或待核对项独立保留，其余可继续。';});
- const advance=button('开始已确认制作 / 核对原请求','advance',async t=>{const r=review();if(!r)throw new Error('请先生成并确认制作总览');await request('advance',{reviewId:r.id},t);if(own(t))status.textContent='已沿各界面原批次继续。未知结果先核对，已合格成员保留。';});
+ const advance=button('执行已确认制作','advance',async t=>{const r=review();if(!r)throw new Error('请先生成并确认制作总览');await request('advance',{reviewId:r.id},t);if(own(t))status.textContent='已沿各界面原批次继续。未知结果在任务中心核对，已合格成员保留。';});
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const steps=el('nav'),analysisStage=el('section',null,'analysis-stage'),componentStage=el('section',null,'components-stage'),productionStage=el('section',null,'production-stage'),stepButtons={};steps.className='visual-steps';steps.setAttribute('aria-label','批量组件步骤');
  for(const [id,text]of [['analysis','1 · 来源与分析'],['components','2 · 清单与设置'],['production','3 · 总览与进度']]){const n=button(text,'step-'+id,()=>{cache();visibleStep=id;showStep();});steps.append(n);stepButtons[id]=n;}

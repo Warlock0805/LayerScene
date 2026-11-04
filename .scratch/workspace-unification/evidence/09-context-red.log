@@ -1,0 +1,29 @@
+✖ 经验控制跨页迟到返回保留当前页面操作与反馈草稿，冷重开恢复各页草稿 (9348.9304ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9493.2208
+
+✖ failing tests:
+
+test at test\editor\production-experience-http.test.js:114:1
+✖ 经验控制跨页迟到返回保留当前页面操作与反馈草稿，冷重开恢复各页草稿 (9348.9304ms)
+  AssertionError [ERR_ASSERTION]: 另页可明确操作，不被前页等待锁住
+
+  false !== true
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-09/test/editor/production-experience-http.test.js:127:53)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

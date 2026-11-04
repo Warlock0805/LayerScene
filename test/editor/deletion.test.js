@@ -8,6 +8,11 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
+async function chooseResource(ui,kind,mode,resourceId){
+ const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
+ await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();
+}
+
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'layerscene-delete-')),service=new ProjectService(root);
  let p=await service.create({name:'删除与恢复',width:512,height:512});
@@ -64,12 +69,12 @@ test('实际界面脚本提供图层删除和组件库恢复，输入框删除�
  await page.click(`.instance[data-id="${image.id}"]`);await page.click('#delete-layer');
  assert.equal(service.current(p.id).pages[0].instances.length,1);
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();
- await page.click('#assets-button');await page.click(`#delete-library-${versionId}`);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[versionId]);
- assert.ok($('#library-trash'));assert.ok($(`#restore-library-${versionId}`));
- await page.click(`#restore-library-${versionId}`);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[]);
+ await page.click('#assets-button');await chooseResource(page,'version','delete',versionId);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[versionId]);
+ assert.ok($('#library-trash'));assert.ok($('#library-version-'+versionId));
+ await chooseResource(page,'version','restore',versionId);await page.click('#batch-delete-preview');await page.click('#batch-delete-apply');assert.deepEqual(service.current(p.id).libraryTrash,[]);
  await page.click('#assets-back');await page.click(`.instance[data-id="${p.pages[0].instances[1].id}"]`);$('#text-form').elements.content.focus();
  await page.key('Delete');assert.equal(service.current(p.id).pages[0].instances.length,2);
-  $(`#delete-library-${versionId}`).focus();await page.key('Backspace');assert.equal(service.current(p.id).pages[0].instances.length,2);
+  $('#assets-button').focus();await page.key('Backspace');assert.equal(service.current(p.id).pages[0].instances.length,2);
  await page.click(`.instance[data-id="${image.id}"]`);await page.key('Delete');
  assert.equal(service.current(p.id).pages[0].instances.length,1);assert.equal(service.current(p.id).pages[1].instances.length,1);
 });

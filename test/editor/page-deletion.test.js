@@ -8,6 +8,11 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
+async function chooseResource(ui,kind,mode,resourceId){
+ const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
+ await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();
+}
+
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'layerscene-page-delete-')),service=new ProjectService(root);
  let p=await service.create({name:'页面恢复',width:512,height:512});
@@ -43,14 +48,14 @@ test('页面删除界面先确认可取消，删除切换并可恢复，最后�
  const {service,p,root}=await fixture(t),{server}=await startTestServer(()=>createEditorServer({root,service}));
  t.after(()=>new Promise(r=>server.close(r)));
  const ui=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:p.id}),{$}=ui;
- await ui.click('#delete-page-button');assert.equal($('#batch-delete-dialog').hidden,false);
+ await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);assert.equal($('#batch-delete-dialog').hidden,false);
  assert.equal(service.current(p.id).pages.length,2);
  await ui.click('#batch-delete-cancel');assert.equal($('#batch-delete-dialog').hidden,true);
- await ui.click('#delete-page-button');await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
  assert.deepEqual(service.current(p.id).pages.map(p=>p.id),[p.pages[1].id]);
  assert.match($('#page-size').textContent,/保留页面/);assert.equal($('#deleted-pages').hidden,false);
- await ui.click('#delete-page-button');await ui.click('#batch-delete-preview');assert.equal($('#batch-delete-apply').disabled,true);assert.match($('#batch-delete-impact').children.map(n=>n.textContent).join(''),/至少保留/);await ui.click('#batch-delete-cancel');
- await ui.click(`#restore-page-${p.pages[0].id}`);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
+ await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);await ui.click('#batch-delete-preview');assert.equal($('#batch-delete-apply').disabled,true);assert.match($('#batch-delete-impact').children.map(n=>n.textContent).join(''),/至少保留/);await ui.click('#batch-delete-cancel');
+ await chooseResource(ui,'page','restore',p.pages[0].id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
  assert.deepEqual(service.current(p.id).pages,p.pages);assert.equal($('#deleted-pages').hidden,true);
  assert.match($('#page-size').textContent,/页面 1/);
 });
@@ -83,7 +88,7 @@ test('确认后新编辑保持，取消后切页；旧页面操作的保存失�
  t.after(()=>new Promise(r=>server.close(r)));
  const origin=`http://127.0.0.1:${server.address().port}`,storage=new Map();
  const ui=await openEditorPage({origin,projectId:p.id,storage});
- await ui.click('#delete-page-button');await ui.click('#batch-delete-preview');await service.addText(p.id,{content:'确认后的新文字'});
+ await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);await ui.click('#batch-delete-preview');await service.addText(p.id,{content:'确认后的新文字'});
  await ui.click('#batch-delete-apply');assert.match(ui.$('#batch-delete-error').textContent,/已更新/);
  assert.equal(service.current(p.id).pages.length,2);assert.equal(service.current(p.id).pages[0].instances.at(-1).content,'确认后的新文字');
  await ui.click('#batch-delete-cancel');await ui.$('#page-list').children.find(b=>b.dataset.pageId===p.pages[1].id).onclick();assert.equal(ui.$('#batch-delete-dialog').hidden,true);
@@ -91,6 +96,6 @@ test('确认后新编辑保持，取消后切页；旧页面操作的保存失�
  const save=service.save;service.save=async()=>{throw new Error('写入故障');};
  await assert.rejects(service.deletePage(p.id,input),/写入故障/);const revision=service.current(p.id).revision;
  service.save=save;const next=await service.deletePage(p.id,input);assert.equal(next.revision,revision);assert.equal(next.deletedPages.length,1);
- const reopened=await openEditorPage({origin,projectId:p.id,storage});assert.ok(reopened.$(`#restore-page-${p.pages[0].id}`));
- await reopened.click(`#restore-page-${p.pages[0].id}`);await reopened.click('#batch-delete-preview');await reopened.click('#batch-delete-apply');assert.equal(service.current(p.id).pages[0].instances.at(-1).content,'确认后的新文字');
+ const reopened=await openEditorPage({origin,projectId:p.id,storage});assert.ok(reopened.$('#deleted-page-'+p.pages[0].id));
+ await chooseResource(reopened,'page','restore',p.pages[0].id);await reopened.click('#batch-delete-preview');await reopened.click('#batch-delete-apply');assert.equal(service.current(p.id).pages[0].instances.at(-1).content,'确认后的新文字');
 });

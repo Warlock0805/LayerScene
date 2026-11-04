@@ -1,0 +1,11 @@
+✔ style-new-page首次明确分析实际消费并冻结可选拆分要求 (1704.0905ms)
+✔ style-restyle首次明确分析实际消费并冻结可选拆分要求 (1642.6179ms)
+✔ 正式目标首次分析校验可选要求，旧工程缺字段与空白提交均使用常规规则 (1108.6954ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4594.0253

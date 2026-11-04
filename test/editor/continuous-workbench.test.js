@@ -61,6 +61,7 @@ test('分析清单只显示制作下一步，唯一制作入口恢复原范围�
  assert.equal(!!$('#reference-planning').querySelector('#plan-approve'),false);
  assert.match($('#analysis-next-step').textContent,/组件制作/);
  await f.page.key('Escape');await f.page.click('#generation-button');
+ assert.equal(f.page.document.activeElement?.id,'generation-back');
  assert.equal($('#continuous-production-review').hidden,false);
  assert.equal($('#planning-production-step').hidden,false);
  assert.match($('#continuous-scope').textContent,/奖励底板/);

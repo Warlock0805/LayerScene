@@ -369,7 +369,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     cards.replaceChildren();ordinary.replaceChildren();sourceMap.replaceChildren();memberBudgetFields.replaceChildren();memberBudgets.clear();productionScope.textContent='';productionRoute.textContent='';routeEvidence.replaceChildren();productionBudget.value='0';productionStop.value='合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求';progress.textContent='正在读取当前界面的组件清单与制作范围…';
     route.value='list-only';budget.value='0';stop.value='完成组件清单后停止';actor.value='user';purpose.value='production';
     activeRoot=options.production?productionRoot:root;root.hidden=!!options.production;productionRoot.hidden=!options.production;
-    for(const node of [status,progress]){node.remove();if(options.production)productionRoot.append(node);else steps.before(node);}
+    for(const node of [status,progress]){node.remove();if(options.production)production.before(node);else steps.before(node);}
     message(options.production?'审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。':'沿用当前图片，点击“开始分析”即可。补充要求可留空；清单保存后从“组件制作”审阅制作。');render(p,true);
     if(options.instructions!==undefined&&!focusTask){instructions.value=options.instructions;instructionsTouched=true;cache();}
     await poll();

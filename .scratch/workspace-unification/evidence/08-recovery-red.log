@@ -1,0 +1,30 @@
+✖ 制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存 (1577.7518ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1715.85
+
+✖ failing tests:
+
+test at test\editor\version-sync.test.js:184:1
+✖ 制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存 (1577.7518ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+
+  + undefined
+  - true
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-08/test/editor/version-sync.test.js:194:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

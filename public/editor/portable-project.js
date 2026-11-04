@@ -7,7 +7,8 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
  const details=el('details'),evidence=el('pre');details.append(el('summary','查看迁移来源与依赖'),evidence);
  const importLabel=el('label','导入完整工程备份'),input=el('input',null,'project-archive-file');input.type='file';input.accept='.json,.layerscene.json,application/json';importLabel.append(input);
  root.append(el('h2','工程备份与恢复'),back,summary,create,download,status,importLabel,el('p','导入为独立副本，恢复页面、原始素材、文字、布局、版本、风格和任务来源。原工程及聊天归属保持独立。页面资源交付请使用顶部“导出”。'),issues,tasks,source,details);
- let session=0,id,url,busy=false;
+ let session=0,id,url,busy=false,focusEpoch=0;
+ document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
  const own=key=>key===session&&(!id||getProject()?.id===id)&&!root.hidden;
  const dispose=()=>{if(url)URL.revokeObjectURL(url);url=null;download.hidden=true;download.removeAttribute?.('href');};
  back.onclick=onBack;
@@ -22,7 +23,7 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
   evidence.textContent=JSON.stringify({sourceProjectId:state.sourceProjectId,sourceDirectory:state.sourceDirectory,issues:state.issues},null,2);
  }
  create.onclick=async()=>{
-  if(busy||!id)return;const key=session;busy=true;create.disabled=true;dispose();status.textContent='正在保存并保全工程…';
+  if(busy||!id)return;const key=session,focused=document.activeElement===create?focusEpoch:null;busy=true;create.disabled=true;dispose();status.textContent='正在保存并保全工程…';
   try {
    await save(id);if(!own(key))return;
    const archive=await api(`/api/projects/${id}/backup`,{});if(!own(key))return;
@@ -31,7 +32,7 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
    status.textContent=`备份已保存到本机备份文件夹，也可点击下载另存。${incomplete.length?`${incomplete.length} 个版本的合格来源待核对，已保留可恢复素材和原记录。`:''}`;
    await refresh(key);
   }catch(error){if(own(key))status.textContent=`备份失败：${error.message}。原工程与当前编辑保留，可重试或返回画布。`;}
-  finally{if(own(key)){busy=false;create.disabled=false;}}
+  finally{if(own(key)){busy=false;create.disabled=false;const active=document.activeElement;if(focused!==null&&focused===focusEpoch&&(!active||active===document.body||active===create||!active.isConnected)){let visible=true;for(let node=root;node;node=node.parentElement)if(node.hidden)visible=false;if(visible)create.focus();}}}
  };
  return {async open(options={}){id=(options.project===undefined?getProject():options.project)?.id;const key=++session;busy=false;create.disabled=!id;dispose();issues.replaceChildren();tasks.replaceChildren();source.hidden=true;details.hidden=!id;evidence.textContent='';back.textContent=id?'返回画布':'返回工程列表';summary.textContent='尚未打开工程。可选择完整备份文件，恢复为可独立编辑的新工程。';status.textContent='可导入完整工程副本；打开工程后可保存完整备份。';if(!id)return;status.textContent='正在核对恢复依赖…';try{await refresh(key);if(own(key))status.textContent='可保存完整工程备份，也可导入独立副本。';}catch(error){if(own(key))status.textContent=error.message;}},close(){session++;busy=false;dispose();}};
 }

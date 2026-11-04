@@ -27,7 +27,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   result.append(mapHint,sourceMap,listActions);
   const progress=el('p',null,'continuous-progress'),cards=el('div',null,'continuous-cards');cards.className='continuous-cards';
   const assemblyDetails=el('details',null,'continuous-assembly-details'),assemblyNotes=el('div');assemblyDetails.append(el('summary','装配待核对事项'),assemblyNotes);assemblyDetails.hidden=true;
-  const ordinaryHeading=el('h3','普通文字 · 独立可编辑层'),ordinary=el('div',null,'continuous-texts');
+  const ordinary=el('div',null,'continuous-texts');
   const visualNotes=el('p'),table=el('table');table.id='component-plan-table';table.className='plan-table';
   const visualDetails=el('details',null,'continuous-visual-details');visualDetails.append(el('summary','视觉说明与分析依据'),visualNotes);
   const head=el('thead'),header=el('tr');for(const name of ['组件编号','组件名称','组件描述','输出类型','组件英文名'])header.append(el('th',name));head.append(header);
@@ -36,7 +36,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const save=button('保存清单修订','continuous-save',saveDraft),download=el('a','导出已保存的五列组件清单','continuous-plan-export');save.className='primary';listActions.append(save);
   const draftLabel=el('p');draftLabel.className='muted';
   const advanced=el('details',null,'continuous-plan-details');advanced.append(el('summary','五列组件清单与导出'),download,wrap);
-  result.append(assemblyDetails,cards,ordinaryHeading,ordinary,textLists,visualDetails,draftLabel,advanced);
+  result.append(assemblyDetails,cards,ordinary,textLists,visualDetails,draftLabel,advanced);
   const production=el('section',null,'planning-production-step');production.className='card';production.hidden=true;production.append(el('h2','清单成员、复用与制作'));
   const productionScope=el('p',null,'continuous-scope'),productionBudget=input('0','number');productionBudget.id='continuous-budget';productionBudget.min=0;productionBudget.max=1200;
   const productionStop=area('合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求',2);productionStop.id='continuous-stop';
@@ -269,7 +269,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     const value=await api(`${target.base}/continuous-state/${target.pageId}`);if(!current(target))return;
     if(value.pageId!==target.pageId)throw new Error('组件状态与当前界面不符，请核对后重新读取');
     readingScope=false;continuousState=value;renderContinuous(value);reviewProduction();locateOriginal();
-    if(!draft){const request=getProject().referencePlanning?.requests.filter(r=>r.context?.pageId===pageId&&belongsToCurrentVersion(getProject(),pageId,r.context)).at(-1);progress.textContent=request?analysisFeedback(request):pageSourceImage(getProject(),pageId)?'当前图片已就绪，尚未开始组件分析。':'当前页面尚未绑定图片，请在主工作区选择原图后开始分析。';}
+    if(!draft){const request=getProject().referencePlanning?.requests.filter(r=>r.context?.pageId===pageId&&belongsToCurrentVersion(getProject(),pageId,r.context)).at(-1);progress.textContent=request?analysisFeedback(request):pageSourceImage(getProject(),pageId)?'当前图片已就绪，尚未开始组件分析。':'';}
   }
   function render(p,force=false){preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContent(p,force));locateOriginal(p);onState?.();}
   function renderContent(p,force=false){
@@ -284,7 +284,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     }
     const currentSource=pageSourceImage(p,pageId);
     sourceSummary.textContent=currentSource?'当前图片：'+currentSource.name+'。原图显示在主工作区，点击开始分析即可；有特殊拆分要求时再补充。':'当前页面尚未绑定图片，请在主工作区选择原图后开始分析。';
-    const styleCreation=p.stylePages?.creations.find(c=>c.pageId===pageId);if(styleCreation&&!saveAnalysis)sourceSummary.textContent=`正式风格：${styleCreation.style.name}；当前冻结内容：${styleCreation.content}。原图、完整预览及实际组件清单分别核对。`;else if(!currentSource&&!saveAnalysis)message(sourceSummary.textContent);renderBatchSource();
+    const styleCreation=p.stylePages?.creations.find(c=>c.pageId===pageId);if(styleCreation&&!saveAnalysis)sourceSummary.textContent=`正式风格：${styleCreation.style.name}；当前冻结内容：${styleCreation.content}。原图、完整预览及实际组件清单分别核对。`;renderBatchSource();
     const selectedPageDraft=stylePageDraft(p,pageId)??pageDraft(p,pageId);
     if(force||draft?.digest!==selectedPageDraft?.digest||styleCreation&&(draft?.basis.visualBasis?.referenceId!==selectedPageDraft?.basis.visualBasis?.referenceId||draft?.reviewDigest!==selectedPageDraft?.reviewDigest)){draft=selectedPageDraft??null;formKey=draft?`layerscene-plan-edit-${projectId}-${pageId}-${draft.digest}${styleCreation?'-'+(draft.basis.visualBasis?.referenceId??'pending')+'-'+(draft.reviewDigest??'draft'):''}`:null;let value=draft;try{value=JSON.parse(localStorage.getItem(formKey)||'null')??draft;}catch{}edit(value??{});
       let stored;try{stored=force?JSON.parse(localStorage.getItem(inputKey())||'null'):null;}catch{}

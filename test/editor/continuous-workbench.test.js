@@ -26,7 +26,8 @@ test('缺少当前图片时结束读取并说明选图前置条件，打开和�
  const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());
  await f.page.click('#reference-button');
  assert.match($('#analysis-source-summary').textContent,/尚未绑定图片.*主工作区/);
- assert.match($('#planning-status').textContent,/尚未绑定图片/);
+ assert.doesNotMatch($('#planning-status').textContent,/尚未绑定图片|主工作区选择原图/,'缺图原因只由当前来源提示承担');
+ assert.doesNotMatch($('#continuous-progress').textContent,/尚未绑定图片|主工作区选择原图/);
  assert.doesNotMatch($('#continuous-progress').textContent,/正在读取/);
  assert.equal($('#continuous-adopt').disabled,true);
  await f.page.poll();await f.page.key('Escape');await f.page.click('#reference-button');
@@ -35,8 +36,20 @@ test('缺少当前图片时结束读取并说明选图前置条件，打开和�
  assert.equal(f.requests.filter(r=>r.method==='POST'&&r.path.endsWith('/continuous-analysis')).length,0);
 });
 
+test('首次打开无批次制作时装配动作在异步读取前即禁用，读取后保持零提交',async t=>{
+ const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());
+ const gate=f.page.delayNextProjectRead(),opening=f.page.click('#generation-button');await gate.arrived;
+ try{for(const id of ['assembly-pause','assembly-apply','assembly-pass','assembly-revise'])assert.equal($('#'+id).disabled,true,id+'在批次未确认时禁用');}
+ finally{gate.release();await opening;}
+ assert.match($('#assembly-summary').textContent,/尚未建立装配批次/);
+ assert.match($('#planning-status').textContent,/尚无清单.*组件分析/);assert.equal($('#continuous-progress').textContent,'','制作宿主只保留一处前置原因');
+ for(const id of ['assembly-pause','assembly-apply','assembly-pass','assembly-revise'])assert.equal($('#'+id).disabled,true);
+ assert.equal(f.envelopes.length,0);assert.equal(f.requests.filter(r=>r.method==='POST'&&/advance-assembly|apply-assembly|review-assembly/.test(r.path)).length,0);
+});
+
 test('清单卡片和五列表共用新增合并保存，双向修订及重开保持相同结果',async t=>{
  const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());await analyzeFixture(f);
+ assert.equal($('#planning-result-step').querySelectorAll('h3').filter(n=>n.textContent==='普通文字 · 独立可编辑层').length,1,'普通文字仅保留一处编辑分区标题');
  assert.equal($('#plan-add-row'),null);assert.equal($('#plan-save'),null);
  assert.equal($('#planning-analyze'),null);assert.equal($('#component-recheck'),null);
  const table=$('#component-plan-table'),row=table.querySelector('tbody').children[0];

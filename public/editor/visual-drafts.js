@@ -176,6 +176,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  }
  return {readSettings,loadSettings,registerCreationMode,refreshModeFeedback:showModeFeedback,close(){cache();clearTimeout(timer);session++;busy=false;root.hidden=true;if(previewRoot)previewRoot.hidden=true;},async open(options={}){
   cache();clearTimeout(timer);resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;returnTo=options.onReturn??null;
+  heading.querySelector('button').textContent=returnTo?'返回批量总览':'返回画布';
 
   focusTask=options.requestId?options:null;focusLocated=false;for(const n of [save,approve,submit,revise,restore,select,...Object.values(stepButtons)])n.disabled=false;choice.disabled=revisionSource.disabled=false;
   settingsApply.disabled=false;session++;entryMode=options.entry??(options.settings?.source?.kind==='current-image'?'screenshot':visualPageState(getProject(),getPage().id).input?.structureReferenceId?'screenshot':'text');busy=false;projectId=getProject().id;pageId=getPage().id;root.hidden=false;active=null;candidateKey=null;sourceKey=null;
@@ -192,6 +193,6 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(options.savedStyleId){creationMode.value='visual-draft';if((getProject().savedStyles?.styles??[]).some(s=>s.id===options.savedStyleId)){savedStyle.value=options.savedStyleId;visibleStep='input';renderSavedPreview();showStep();cache();}else{message('所选风格在当前工程中不可用，请从风格管理核对。');return;}}
   if(settingsSession){settingsApply.textContent=options.settingsLabel??'应用设置并返回批次';message('在同一创作表单编辑本项设置，应用后返回批次总览审阅。');showStep();return;}
   if(options.results){if(options.candidateId&&visualPageState(getProject(),pageId).candidates.some(c=>c.id===options.candidateId)){choice.value=revisionSource.value=options.candidateId;}visibleStep='execution';showStep();}
-  message(entryMode==='screenshot'?'沿用主工作区的当前图片，填写本次风格、布局或细节修改要求。':'填写页面功能与外观，审阅整体视觉稿范围和独立预算。');await poll();
+  message(batchResult()?'比较本图候选并保存待选版本，返回批量总览后一次明确选用。':entryMode==='screenshot'?'沿用主工作区的当前图片，填写本次风格、布局或细节修改要求。':'填写页面功能与外观，审阅整体视觉稿范围和独立预算。');await poll();
  }};
 }

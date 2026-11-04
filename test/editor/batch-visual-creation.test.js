@@ -211,7 +211,11 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal($('#project-title').textContent,f.project.name,'工程实际打开后再进入批次');
  await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,'','未采用的候选保持暂不选用');
+ const candidateLabel=$('#batch-visual-candidate-'+choices[0].itemId).children[1].textContent;
+ assert.match(candidateLabel,/版本 1/);assert.doesNotMatch(candidateLabel,new RegExp(choices[0].candidateId));
+ assert.ok($('#batch-visual-results').querySelectorAll('details').some(d=>d.querySelectorAll('p').some(p=>p.textContent.includes(choices[0].candidateId))),'高级来源保留完整候选标识');
  await page.click('#batch-visual-result-'+choices[0].itemId);assert.equal($('#visual-choice').value,choices[0].candidateId);
+ assert.equal($('#visual-back').textContent,'返回批量总览');assert.match($('#visual-status').textContent,/待选.*总览/);
  assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].selection,undefined);assert.equal(f.envelopes.length,2);
  assert.equal($('#visual-restore-input').disabled,false);assert.equal($('#visual-select').disabled,false);$('#visual-revision').value='只加厚按钮边框';await $('#visual-revision').oninput();$('#visual-same-scope').checked=true;await $('#visual-same-scope').onchange();assert.equal($('#visual-revise').disabled,true);assert.match($('#visual-execution-availability').textContent,/预算已用尽/);
  await page.click('#visual-restore-input');assert.equal($('#visual-budget').value,'1','查看批次候选和恢复均沿原批准，不借另行单项批准');await page.click('#visual-step-execution');

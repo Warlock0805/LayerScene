@@ -239,6 +239,21 @@ test('副本通过顶部保存撤销恢复并冷重开，页面导出保留原�
  assert.deepEqual(service.current(p.id),original);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
 });
 
+test('完整备份完成及保存失败恢复操作焦点，主动移焦和返回后的迟到结果保持当前界面',async t=>{
+ const {service,p}=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:p.id,nativeFocus:true}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#backup-button');await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份已保存/);assert.equal($('#portable-download').hidden,false);assert.equal(page.document.activeElement?.id,'portable-create');
+ let gate=page.delayNextResponse({path:`/api/projects/${p.id}/backup`}),running=page.click('#portable-create');await gate.arrived;
+ $('#portable-back').focus();gate.release();await running;assert.equal(page.document.activeElement?.id,'portable-back');
+ gate=page.delayNextResponse({path:`/api/projects/${p.id}/backup`});running=page.click('#portable-create');await gate.arrived;await page.click('#portable-back');gate.release();await running;
+ assert.equal(page.document.activeElement?.id,'backup-button');assert.equal($('#workflow-panel').hidden,true);
+ await page.click('#backup-button');const file=join(service.directory(p.id),'project.json'),saved=file+'.focus-test-saved';await rename(file,saved);await mkdir(file);
+ try{await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份失败/);assert.equal(page.document.activeElement?.id,'portable-create');assert.equal($('#portable-create').disabled,false);}
+ finally{await rm(file,{recursive:true});await rename(saved,file);}
+ assert.equal(sent.length,0);
+});
+
 test('HTTP完整备份与导入要求本机写入认证；原副本分别打开，损坏包能回到工程入口',async t=>{
  const {root,service,p}=await fixture(t),envelopes=[];
  const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));

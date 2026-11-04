@@ -27,6 +27,18 @@ async function upload(page,bytes,name='风格.png'){
  await page.$('#assets-reference-upload').onchange();await page.idle();
 }
 
+test('原图参考卡以页面名说明归属，完整页面标识与摘要可在高级来源核对',async t=>{
+ const f=await fixture(t),{page,bytes,service,project}=f,{$}=page;
+ $('#page-source-file').files=[{name:'奖励界面原图.png',size:bytes.length,png:bytes.toString('base64')}];
+ await $('#page-source-file').onchange();await page.idle();await page.click('#assets-button');
+ const ref=service.current(project.id).referencePlanning.references[0],card=$('#reference-'+ref.id),caption=card.querySelector('p');
+ assert.match(caption.textContent,/奖励界面原图.*界面原图 · 页面 1/);
+ assert.doesNotMatch(caption.textContent,new RegExp(ref.source.pageId+'|'+ref.sha256));
+ const details=card.querySelector('details');assert.ok(details,'默认卡片可展开完整技术来源');
+ assert.match(details.querySelector('p').textContent,new RegExp(ref.source.pageId));assert.match(details.querySelector('p').textContent,new RegExp(ref.sha256));
+ assert.deepEqual(await readFile(join(f.root,project.id,ref.file)),bytes);assert.equal(f.sent.length,0);
+});
+
 test('素材管理保存同页参考用途与主要关系，原文件与重开结果保持',async t=>{
  const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
  await page.click('#assets-button');assert.ok($('#assets-reference-upload'),'素材管理提供参考导入');

@@ -1,21 +1,21 @@
 # 工作台能力归属与接入约定
 
-本清单记录任务 01 的可达承接位置与后续任务边界。六个主入口已提供统一导航；内部表单、提交、采用与恢复操作按对应任务继续统一，最终入口唯一性由任务 17 逐项核对。
+本清单记录六个唯一功能入口、页面管理、顶部工程操作与画布编辑的完整能力归属。01–16 的完成依据见各任务及证据；任务17的受影响回归、最终验收矩阵与产品复验边界见[完整工作流收口验证](evidence/17-workflow-closeout.md)及[最终验收矩阵](evidence/17-final-validation-matrix.md)。
 
 ## 能力归属
 
-| 唯一归属 | 现有能力及当前承接位置 | 内部统一任务 |
+| 唯一归属 | 现有能力及当前承接位置 | 验证任务 |
 | --- | --- | --- |
 | 界面创作 | `visual-button` 打开 `visual-drafts`；同一 `visual-creation-mode` 提供整体视觉稿、保留内容探索新布局、保留布局更新所选图片、正式风格创建与原图换风格；来源、风格／布局、参考和预算共用完整创作控件 | 02、10、11 |
 | 界面创作 | 页面列表的批量导入打开 `batch-image-import`，导入成员可继续进入 `batch-visual-creation`；保留原文件、多格式逐项反馈、统一参数与逐项覆盖、预算总览和批次结果 | 12 |
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
-| 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
+| 组件分析 | 主导航内 `analysis-scope` 选择已有导入批次，使用 `batch-component-production` 的分析阶段；统一与逐图完整设置保存回批次，总览唯一明确分析，保留单项清单核对与独立失败范围 | 13 |
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；清单制作审阅在该面板的 `continuous-production-review` 中承接 | 06、13 |
 | 组件制作 | 制作面板内 `codex-panel` 承接选中对象修订、候选比较采用与版本恢复；内嵌 `version-sync` 从已有组件的具体版本审阅跨页同步范围，同步前版本定位到同一比较／恢复控件；`production-tools` 提供 `experience-button` | 07、08、09 |
-| 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式风格创建及换风格由 11 接续 | 05、11 |
+| 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式目标的清单与逐件制作使用共享分析／制作表单 | 05、11 |
 | 素材管理 | `assets-button` 打开 `assets-management`；参考 PNG 导入、原图查看、来源、按页面保存的用途／范围／主要关系、独立 PNG／艺术字导入、具体版本库、原合格版本复用、导入素材放置、删除、恢复与永久删除均在该面板承接 | 04、15 |
 | 素材管理 | 主工作区的 `page-source-tools` 唯一选择／更换当前界面原图；保留原始文件关联、已有画布单图转参考和原图预览；页面列表统一承接单页与文件夹／多文件导入 | 04、12 |
-| 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、已知原返回恢复保存、原任务协调、原预算续作及分析结束等待在中心操作；原任务和结果按请求只读定位到所属功能，组件制作保留进度与证据摘要；分析与视觉模块的摘要收口由 03、02 接入 | 14、02、03 |
+| 任务中心 | `task-recovery-button` 打开 `task-recovery`；原请求核对、已知原返回恢复保存、原任务协调、原预算续作及分析结束等待在中心操作；原任务和结果按请求只读定位到所属功能，分析、视觉及组件制作只显示原进度与证据摘要 | 14、02、03 |
 | 页面列表 | 创建、选择、进度、自然排序、删除、恢复、永久删除与批量删除集中在左侧；新建页面只填写名称和目标尺寸 | 12、15 |
 | 顶部工程操作 | 工程列表、撤销／恢复、保存、备份与恢复、导出、项目与聊天；首页创建与打开工程，现有备份文件导入继续可用 | 16 |
 | 画布编辑 | 图层、普通文字与数值、文字效果、位置尺寸、选择、分组、锁定、可见性、拖动、撤销恢复、导出；不把画布直接编辑当作另一套创作表单 | 06、07、16、17 |
@@ -25,7 +25,7 @@
 - `public/editor/workspace-navigation.js` 的 `workspaceFunctions` 集中定义六类功能、主按钮 ID 和所属面板 ID。新增或迁移面板时更新该表的对应 `panels`；主按钮及功能 ID 保持稳定。
 - `createWorkspaceNavigation({getContext})` 读取 `{project,page,source,selectedIds}`。`show(panelId)` 更新当前功能与上下文；`close()` 返回画布状态；`refresh()` 更新目标说明；`buttonFor(panelId)` 返回该功能的主按钮，用于关闭内部工具后恢复到可见入口。
 - `public/editor/app.js` 的 `openPanel(id,panel,trigger,options)` 是现有面板打开粘合点，面板实现保留 `open(options)` 和 `close()`。打开过程只定位上下文，业务模块必须在明确提交动作中发起任务。
-- `index.html` 的 `function-tools` 为当前功能工具区，其子容器为 `creation-tools`、`analysis-tools`、`production-tools`、`style-tools`、`assets-tools`、`tasks-tools`。只显示当前组；内部工具可逐票迁入各自模块，移除对应旧工具时同步删除原事件绑定与功能映射。
+- `index.html` 的 `function-tools` 为当前功能工具区，其子容器为 `creation-tools`、`analysis-tools`、`production-tools`、`style-tools`、`assets-tools`、`tasks-tools`。只显示当前组；分析与制作范围位于各自主导航，制作经验在制作工具区；创作模式与结果操作在统一创作表单。
 - 当前稳定面板：`visual-drafts`、`reference-planning`、`component-generation`、`style-versions`、`assets-management`、`task-recovery`。其他原面板 ID 见 `workspaceFunctions`。工程级面板与页面批量导入不属于六类功能主导航。
 - 素材管理由 `initAssetsManagement` 提供 `open/close/render/referenceList/versionList`；参考材料仍读 `referencePlanning.references`，同页用途读 `referencePlanning.pageReferenceUsages[pageId]`，通过 `reference-usage` 明确保存。`place-version` 校验原合格版本，`place-imported-version` 以待审核导入身份建立独立实例；删除恢复接入两份材料列表及既有 `onPurge`／`onBatchDelete` 回调。
 - 新增浏览器模块必须同步维护 `src/editor/server.js` 的 `staticFiles` 与 `test-support/editor-page.js` 的真实模块装载顺序，测试新增接口通过实际 HTTP 验证交付。
@@ -41,7 +41,7 @@
 - `visualPanel.open({savedStyleId})` 只消费已存在的当前工程风格并保留其他创作草稿；风格管理负责明确导入。
 - `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
 
-任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。
+任务01的自动验证见[导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器、较小窗口、键盘与滚动记录以及最终业务入口映射见[最终验收矩阵](evidence/17-final-validation-matrix.md)。
 
 ## 组件分析与清单接口（03 / 06 / 13）
 
@@ -158,3 +158,21 @@
 - `redesignPanel.openStage('analysis'|'production',readOnly)` 仅装配当前设计版本的必要核对，原任务只读时不开放阶段动作。清单内容对应在 `redesign-analysis`，最终采用在 `redesign-production`；创作区保留主导航提示。
 - `redesignPanel.observeStage()` 随工程快照更新当前宿主，`observeAssembly(state)` 消费既有装配面板的权威状态。候选查看在当前设计版本只定位结果；原页核对和恢复在适用版本详情中处理。
 - 外观模式 `feedback()`、`defaultScope()` 和共同 `refreshModeFeedback()` 输出实际所选成员、总预算及待确认／未制作状态。`focusAfterSave()` 仅提供安全焦点目标；共同保存守卫核对会话及用户是否移焦后才交接。
+
+## 最终操作位置与阶段边界（17）
+
+| 操作 | 唯一位置与实际含义 | 合法定位与恢复 |
+| --- | --- | --- |
+| 文字／当前图片创作、重新设计、分层外观、正式风格新页／换风格 | `visual-creation-mode` 选择共同表单模式，保存、范围审阅及明确确认分别保留；批量外层只增加成员、统一／覆盖和总览 | 主导航、任务只读定位及原候选输入恢复均回同一表单；不隐式分析或制作 |
+| 整屏候选比较、修订与选用 | 单项在 `visual-drafts` 明确选用；批次完整本图界面只保存待选，由 `batch-visual-select` 一次明确选用各图 | `visual-back` 在批次上下文标为“返回批量总览”；沿原批次批准、请求与剩余额度，不借单项其他批准 |
+| 当前图片分析／补充核验 | 单张 `continuous-adopt` 明确分析；批次共同表单保存统一／逐图设置，`batch-component-analyze` 提交本次明确成员 | 当前原图、明确视觉结果与逐图覆盖保持各自来源；规范 `analysisSettings` 与未提交成员可冷重开 |
+| 清单新增、合并、修订与保存 | 共同 `component-add`／`component-merge-selected`／`continuous-save`；卡片、五列表、标注与普通文字共用状态 | 正式风格目标沿实际 `stylePages.creations[].plan` 适配，保留内容、预览、风格确认和质量门槛 |
+| 制作成员、具体合格版本、逐件预算、路线与停止条件 | `continuous-production-review`；单张明确执行，批次逐图保存设置后由总览审阅确认 | 正式目标也使用同一完整表单；已有批准与实际2／3次单件额度保持，布局审核独立 |
+| 组件候选比较／采用／恢复、指定范围同步 | 制作内 `codex-panel` 与 `version-sync`，同步先预览实际影响范围 | 外观结果和任务只定位同一对象区；保留原位置、尺寸、文字、其他实例、原版与恢复身份 |
+| 原任务恢复、继续及结束等待 | `task-recovery` 按原请求身份操作 | 历史与结果只读定位；核对、补存、原协调、原剩余预算续作分别表达 |
+| 材料用途、导入与放置、删除恢复 | `assets-management`；页面原图在主工作区，单图／多图页面导入在页面列表 | 参考卡默认名称与页面归属，完整UUID／SHA-256在高级来源；原字段与原字节保持 |
+| 页面／素材单项与批量删除、恢复、永久删除 | 各列表统一操作区 → 同一 `createBatchResourceDeletion` 核对器 | 同一冻结范围与操作身份；引用、摘要、修订、至少一页及中断保护保持 |
+| 制作经验、风格管理、整套规划 | 各自主导航的唯一管理位置 | 经验返回原制作上下文；提前保存方向与正式风格版本分别保持原门槛 |
+| 保存、撤销／恢复、完整备份／恢复、页面交付、项目与聊天 | 顶部统一操作；无工程时备份导入仍可达 | 完整备份建立独立可编辑副本；交付保留具体版本PNG、独立文字与布局；导出和备份异步完成仅恢复同会话且用户未移焦的原动作焦点 |
+
+六主导航固定在独立滚动页面／图层工具区之前。图层选择与清空立即刷新顶部已选数量。无批次装配动作从初始及每次读取前保持禁用，直到权威批次状态允许；缺图原因由当前来源区统一说明，实际失败仍显示原错误。

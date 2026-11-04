@@ -15,7 +15,7 @@ export function initSceneAssembly({root,getProject,getPage,acceptProject,api,onS
  const taskFor=(p,m)=>(p.componentGeneration?.tasks??[]).find(t=>t.approval.id===m.approvalId&&t.componentId===m.componentId&&!t.instance);
  const labels={asset_missing:'原素材缺失或摘要不符',not_dispatched:'待提交',queued:'等待执行',prepared:'规格已冻结',permission_consumed:'调用结果待核对',saved_pending_review:'候选待实际审核',rejected_content:'内容未通过',applied:'合格版本可用',delivered:'已审核待入库',budget_exhausted:'额度已用完',reconcile:'结果待核实',infrastructure_timeout:'超时待核对',ended_with_missing:'制作结束仍缺件',blocked_undispatched:'已核实未派发',paused:'已暂停',candidate:'候选待采用',conflict:'候选与当前编辑冲突'};
  function render(state){
-  const p=getProject(),b=p.sceneAssembly?.batches.find(b=>b.id===batchId);currentState=state;
+  const p=getProject(),b=p.sceneAssembly?.batches.find(b=>b.id===batchId);currentState=state;onState(state);
   const key=projectId+':'+getPage().id+':'+(b?.id??'');if(key!==auditKey){if(auditKey)auditDrafts.set(auditKey,audit.value);auditKey=key;audit.value=auditDrafts.get(key)??b?.review?.evidence??'';}audit.disabled=readOnly||!b;
   if(!b){summary.textContent='尚未建立装配批次';budget.textContent='请在上方清单成员与预算中明确执行，随后在此核对同一批次与布局。';members.replaceChildren();planView.replaceChildren();apply.disabled=pause.disabled=pass.disabled=revise.disabled=true;return;}
   const textPending=state.texts.filter(v=>v.status!=='placed').length;
@@ -30,7 +30,7 @@ export function initSceneAssembly({root,getProject,getPage,acceptProject,api,onS
  }
  async function refresh(schedule=true){
   clearTimeout(timer);const key=session;if(!projectId||root.hidden)return;
-  try{const p=await api(base());if(!own(key))return;acceptProject(p);onState();
+  try{const p=await api(base());if(!own(key))return;acceptProject(p);
    const d=pageDraft(p,getPage().id),batches=(p.sceneAssembly?.batches??[]).filter(b=>b.pageId===getPage()?.id&&(focusTask?b.members.some(m=>focusTask.requestId&&m.requestId===focusTask.requestId||focusTask.taskId&&m.taskId===focusTask.taskId):b.listDigest===d?.digest));choices.replaceChildren();for(const b of batches){const o=el('option',`批次 ${b.createdAt.replace('T',' ').slice(0,19)} · ${b.members.length} 件图片`);o.value=b.id;choices.append(o);}
    if(!batches.some(b=>b.id===batchId))batchId=batches.at(-1)?.id;choices.value=batchId??'';
    if(batchId){const observed=await api(`${base()}/assembly-state/${batchId}`);if(own(key))render(observed);}else render(null);

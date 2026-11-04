@@ -147,3 +147,9 @@
 - `createComponentGeneration.proposeRevision(id,input,{supplementalReferences})` 第三个参数只供已完成参考校验的服务内部调用；HTTP 两参数入口保持原契约。选中实例原图继续作为首要来源，参考摘要在原批准与请求准备阶段核对。
 - `scene-visuals` 的结果卡片只读；`onCandidate({pageId,instanceId,candidateId})` 继续定位组件制作内唯一比较、采用与恢复操作。设计版本的原页再核对、清单内容对应、完整分层门槛、原内容恢复及稳定操作标识继续沿原领域服务。
 - 已合入 root 稳定提交 `9248a72`；123 项组合验证及视觉提交／HTTP回写专项见[任务10证据](evidence/10-redesign-appearance.md)。实际浏览器布局、焦点与键盘验收由 root 在 `http://127.0.0.1:4325/` 完成。
+
+### 设计模式的阶段前置与反馈
+
+- `redesignPanel.openStage('analysis'|'production',readOnly)` 仅装配当前设计版本的必要核对，原任务只读时不开放阶段动作。清单内容对应在 `redesign-analysis`，最终采用在 `redesign-production`；创作区保留主导航提示。
+- `redesignPanel.observeStage()` 随工程快照更新当前宿主，`observeAssembly(state)` 消费既有装配面板的权威状态。候选查看在当前设计版本只定位结果；原页核对和恢复在适用版本详情中处理。
+- 外观模式 `feedback()`、`defaultScope()` 和共同 `refreshModeFeedback()` 输出实际所选成员、总预算及待确认／未制作状态。`focusAfterSave()` 仅提供安全焦点目标；共同保存守卫核对会话及用户是否移焦后才交接。

@@ -36,6 +36,8 @@ node --test --test-name-pattern='面板按原余额' test/editor/component-gener
 
 追加的只读回归确认反复打开、刷新与原任务定位后工程修订、视觉输入及请求、聊天绑定均保持；追加结束记录补存场景通过。
 
+合入集成分支 `d7cf0f4` 后，复验 `analysis-closeout.test.js`、`task-recovery.test.js`、`component-panel-state.test.js`，**28/28** 通过，工程删除保护导航与顶部工程操作继续兼容。
+
 ## 待主代理核对
 
 - 在固定 `http://127.0.0.1:4325/` 验证正常与较小窗口的任务卡、长原因、核对依据、焦点、键盘、滚动及返回。

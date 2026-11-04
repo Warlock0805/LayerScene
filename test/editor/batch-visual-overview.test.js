@@ -15,17 +15,26 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  const origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:JSON.stringify(body)});const v=await r.json();assert.ok(r.ok,v.error);return v;};
  const project=await call('/api/projects',{name:'批量总览',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const {batch}=await call(base+'/image-import-batches',{operationId:'overview',sourceKind:'files',entries:['a','b','c'].map(id=>({id,name:id+'.png',relativePath:id+'.png',size:png.length}))});
+ const names={a:'10.png',b:'2.png',c:'1.png'};
+ const {batch}=await call(base+'/image-import-batches',{operationId:'overview',sourceKind:'files',entries:['a','b','c'].map(id=>({id,name:names[id],relativePath:names[id],size:png.length}))});
  for(const item of batch.items)await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:png.toString('base64')});
  const first=await openEditorPage({origin,projectId:project.id});
  try{
-  await first.click('#batch-import-button');await first.click('#batch-import-create-'+batch.id);
+  await first.click('#batch-import-button');first.$('#batch-import-sort').value='name';await first.$('#batch-import-sort').onchange();
+  assert.deepEqual(first.$('#batch-import-overview').querySelectorAll('strong').map(n=>n.textContent),['1.png','2.png','10.png']);
+  await first.click('#batch-import-create-'+batch.id);
   assert.equal(shown(first.$('#batch-visual-review')),true);assert.equal(shown(first.$('#batch-visual-approve')),false);assert.equal(shown(first.$('#batch-visual-advance')),false);
   assert.equal(first.$('#batch-visual-approve').disabled,true);assert.equal(first.$('#batch-visual-advance').disabled,true);assert.equal(first.$('#batch-visual-select').disabled,true);
   await first.click('#batch-visual-advance');assert.equal(envelopes.length,0);
   for(const id of ['a','b','c'])assert.equal(first.$('#batch-visual-item-'+id).checked,true);
-  first.$('#batch-visual-shared-visualRequirements').value='水彩暖色';first.$('#batch-visual-item-c').checked=false;
+  first.$('#batch-visual-sort').value='name';await first.$('#batch-visual-sort').onchange();
+  assert.deepEqual(first.$('#batch-visual-items').children.map(n=>n.children[0].textContent),['1.png','2.png','10.png']);
+  await first.click('#batch-visual-edit-shared');first.$('#visual-requirements').value='水彩暖色';await first.click('#visual-settings-apply');first.$('#batch-visual-item-c').checked=false;
   await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+  const frozen=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
+  first.$('#batch-visual-sort').value='created';await first.$('#batch-visual-sort').onchange();
+  const sorted=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
+  assert.equal(sorted.digest,frozen.digest);assert.deepEqual(sorted.members.map(m=>m.itemId),frozen.members.map(m=>m.itemId));
   assert.equal(shown(first.$('#batch-visual-review')),false);assert.equal(shown(first.$('#batch-visual-approve')),true);
   assert.equal(first.$('#batch-visual-approve').disabled,false);assert.equal(first.$('#batch-visual-advance').disabled,true);
  }finally{first.dispose();}

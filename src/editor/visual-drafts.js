@@ -31,7 +31,7 @@ export function createVisualDrafts(service,planning) {
   const bytes=await planning.image(id,frozen.id),size=pngSize(bytes);
   if(service.current(id)!==project||!matches()||digest(bytes)!==frozen.sha256||size.width!==frozen.width||size.height!==frozen.height)fail('上传结构参考与冻结原图的摘要或尺寸不符，停止视觉调用',409);
  }
- async function saveInput(id,value) {
+ async function saveInput(id,value,{validateOnly=false}={}) {
   if(value.referenceBindings===undefined){const usage=planning.state(id).pageReferenceUsages?.[value.pageId];if(usage)value={...value,...usage};}
   guardRedesignInput(service,id,value);
   const missing=[];
@@ -77,6 +77,7 @@ export function createVisualDrafts(service,planning) {
   }
   if(controls?.layout==='preserve'&&!body.structureReference&&!body.sourceCandidateId&&!body.referenceBindings?.some(b=>b.purpose==='layout'&&b.scope==='整个界面'))fail('保留布局需要可读取的原界面截图或已采用视觉稿，请先选择布局依据');
   if(controls?.style==='preserve'&&!body.structureReference&&!body.sourceCandidateId&&!body.savedStyle&&!body.referenceBindings?.some(b=>b.purpose==='style'&&b.scope==='整个界面')&&!stylePageFor(p,page.id))fail('保留风格需要可读取的原界面截图、已采用视觉稿或已选风格，请先选择风格依据');
+  if(validateOnly)return clone(body);
   const previous={input:s.input,pageInput:s.pageInputs?.[page.id],width:page.width,height:page.height,revision:p.revision},nextInput={...body,digest:digest(body)};
   s.pageInputs??={};if(s.input)s.pageInputs[s.input.pageId]??=clone(s.input);
   s.input=nextInput;s.pageInputs[page.id]=clone(s.input);page.width=value.width;page.height=value.height;
@@ -265,7 +266,7 @@ export function createVisualDrafts(service,planning) {
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}
   return {context:frozen};
  }
- return {state,saveInput,approve,image,select,restoreInput,hooks};
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),approve,image,select,restoreInput,hooks};
 }
 function pointer(object,path) {
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/')))fail('请指定实际返回 PNG 的 JSON Pointer');

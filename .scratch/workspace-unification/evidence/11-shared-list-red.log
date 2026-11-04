@@ -1,0 +1,25 @@
+✖ 正式风格目标使用完整清单编辑器新增、修订、合并和普通文字，保存重开读取同一实际清单 (762.448ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 912.0388
+
+✖ failing tests:
+
+test at test\editor\style-shared-list-editing.test.js:25:1
+✖ 正式风格目标使用完整清单编辑器新增、修订、合并和普通文字，保存重开读取同一实际清单 (762.448ms)
+  AssertionError [ERR_ASSERTION]: component-add在完整清单中可达
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-11/test/editor/style-shared-list-editing.test.js:27:111)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

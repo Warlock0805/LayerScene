@@ -31,8 +31,8 @@ test('正式风格在完整创作表单明确建立独立页面，切换与重�
  assert.equal(p.pages.length,2);assert.notEqual(c.pageId,f.pageId);assert.equal(c.styleVersionId,f.formal.id);
  const identity=pageId=>p.conversationBindings.interfaces.find(i=>i.pageIds.includes(pageId));assert.notEqual(identity(c.pageId).id,identity(f.pageId).id);
  assert.deepEqual(p.pages[0],before);assert.equal(envelopes.length,0);
- await page.click('#reference-button');assert.ok($('#style-page-analyze'));assert.equal($('#style-page-start'),null);
- await page.click('#style-page-analyze');assert.equal(envelopes.length,1);
+ await page.click('#reference-button');assert.ok($('#continuous-adopt'));assert.equal($('#style-page-start'),null);
+ await page.click('#continuous-adopt');assert.equal(envelopes.length,1);
  assert.equal(envelopes[0].context.kind,'style-page-analysis');
  assert.equal(envelopes[0].context.referenceBindings[0].referenceId,f.reference.id);assert.equal(envelopes[0].context.referenceBindings[0].scope,'底部按钮外观');
  await page.click('#visual-button');await page.click('#reference-button');assert.equal(envelopes.length,1);
@@ -73,7 +73,7 @@ test('绑定原图换风格在唯一分析与制作界面逐项核对内容、�
  await page.click('#visual-button');$('#visual-creation-mode').value='style-restyle';await $('#visual-creation-mode').onchange();
  $('#visual-page-name').value='换风格奖励';$('#visual-functions').value='奖励与领取';$('#visual-ordinary-content').value='领取\n100';$('#visual-requirements').value='青绿暖金木纹';$('#visual-formal-style').value=f.formal.id;
  await page.click('#visual-save-input');let c=f.service.current(f.id).stylePages.creations[0];assert.equal(c.structure.id,source.id);assert.equal(c.mode,'restyle');assert.equal(f.envelopes.length,0);
- await page.click('#reference-button');assert.equal($('#restyle-input-start'),null);await page.click('#restyle-page-analyze');const envelope=f.envelopes[0],ctx=envelope.context;
+ await page.click('#reference-button');assert.equal($('#restyle-input-start'),null);await page.click('#continuous-adopt');const envelope=f.envelopes[0],ctx=envelope.context;
  const result={projectId:f.id,pageId:c.pageId,inputDigest:ctx.inputDigest,styleVersionId:f.formal.id,creationId:c.id,rows:[{id:'C01',name:'奖励背景',description:'奖励及领取操作的完整背景，不包含领取、100文字',outputType:'单图',englishName:'background'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'},{content:'100',classification:'variable',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],mappings:[{componentId:'C01',usage:'reuse',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment:'功能背景、圆角造型、青绿暖金、木纹材质、普通状态适用且无文字'}],layout:{evidence:'受控完整布局观察',images:[{componentId:'C01',sourceBBox:[0,0,500,250],placement:{x:0,y:0,width:500,height:250},z:0,evidence:'完整背景'}],texts:[{textIndex:0,placement:{x:20,y:20,width:100,height:30},style:{fontFamily:'sans-serif',fontSize:20,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,evidence:'独立领取文案'},{textIndex:1,placement:{x:20,y:70,width:100,height:30},style:{fontFamily:'sans-serif',fontSize:20,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,evidence:'独立数值'}]}};
  const response=await fetch(f.origin+`/api/planning-codex/callback/${envelope.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status:'completed',response:'受控规划返回',source:{host:'controlled',interface:'test planning boundary',responseId:envelope.requestId},result})});assert.equal(response.status,200,JSON.stringify(await response.json()));await page.poll();
  c=f.service.current(f.id).stylePages.creations[0];assert.ok(c.plan,JSON.stringify(c.analyses));assert.equal(c.restyleReview,undefined);
@@ -82,7 +82,7 @@ test('绑定原图换风格在唯一分析与制作界面逐项核对内容、�
  $('#restyle-input-evidence').value='已对照原图功能和两项普通文字';await page.click('#restyle-input-confirm-content');assert.ok(f.service.current(f.id).stylePages.creations[0].restyleReview);
  await page.click('#restyle-page-render-preview');assert.ok(f.service.current(f.id).stylePages.creations[0].preview);
  $('#restyle-page-content-check').checked=$('#restyle-page-style-check').checked=true;$('#restyle-page-content-evidence').value='受控确认完整内容与独立文字';$('#restyle-page-style-evidence').value='受控确认造型配色与材质';$('#restyle-page-evidence').value='受控确认当前完整预览';await page.click('#restyle-page-confirm-visual');await page.click('#restyle-page-confirm-plan');
- await page.click('#generation-button');assert.equal($('#continuous-production-review').hidden,true);assert.equal($('#restyle-page-content-check').checked,false);assert.equal($('#restyle-page-style-check').checked,false);await page.click('#restyle-page-create');await page.click('#restyle-page-assemble');
+ await page.click('#generation-button');assert.equal($('#continuous-production-review').hidden,false);assert.equal($('#restyle-page-content-check').checked,false);assert.equal($('#restyle-page-style-check').checked,false);await page.click('#continuous-create');await page.click('#restyle-page-assemble');
  $('#restyle-page-content-check').checked=$('#restyle-page-style-check').checked=true;$('#restyle-page-content-evidence').value='受控确认分层内容与独立文字';$('#restyle-page-style-evidence').value='受控确认分层外观';$('#restyle-page-evidence').value='受控完成布局核对';await page.click('#restyle-page-review');
  const p=f.service.current(f.id);c=p.stylePages.creations[0];assert.equal(c.status,'complete');assert.equal(f.envelopes.length,1);assert.deepEqual(p.pages[0],before);assert.deepEqual(p.styleLibrary.versions[0],style);assert.equal(p.pages[1].instances.filter(i=>i.type==='text').length,2);assert.equal(p.sceneAssembly.batches.at(-1).members[0].versionId,f.binding.versionId);
 });

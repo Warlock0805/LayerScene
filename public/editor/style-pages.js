@@ -59,7 +59,7 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
   const exploration=el('details');exploration.append(el('summary','新增美术：独立探索整体视觉稿'),el('p','整体视觉稿与组件制作分别批准，实际生图继续使用原聊天认证及调用领取门禁。'),field('整体视觉探索范围',visualScope),field('整体视觉最多调用次数',visualCalls),field('探索停止条件',visualStop),explore,useVisual);
   detail.append(el('summary','具体版本、原请求与执行详情'));
   if(hideStart||unified)root.append(styleGallery);
-  if(unified){root.append(back,el('h2',title),scope,status,progress,previewSection,source,target,button('refresh','刷新已保存成果',refresh),detail);productionRoot.append(production);generation.remove();}else root.append(back,el('h2',title),el('p','优先复用适用的合格具体版本，新增组件单独批准。新页具有独立内容、布局与审核。'),scope,status,field('继续已有新页任务',creations),form,progress,previewSection,exploration,production,source,target,button('refresh','核对原请求和已保存成果',refresh),detail);
+  if(unified){previewSection.replaceChildren(el('h3','正式风格预览与范围确认'),revise,renderPreview,preview,confirmationFields,visualConfirm,planConfirm);production.replaceChildren(el('h3','正式页面装配与布局确认'),assemble,review);root.append(el('h2',title),scope,status,progress,previewSection,source,target,button('refresh','核对原请求和已保存成果',refresh),detail);productionRoot.append(production);}else root.append(back,el('h2',title),el('p','优先复用适用的合格具体版本，新增组件单独批准。新页具有独立内容、布局与审核。'),scope,status,field('继续已有新页任务',creations),form,progress,previewSection,exploration,production,source,target,button('refresh','核对原请求和已保存成果',refresh),detail);
   creations.onchange=()=>{clearTimeout(polling);currentId=creations.value;loadedPlan=null;render();if(analysisPending())schedule();};
   styles.onchange=renderStyle;
   function cache(){if(projectId)drafts.set(key(),{name:name.value,width:width.value,height:height.value,content:content.value,instructions:instructions.value,style:styles.value,currentId,operation,evidence:evidence.value,contentEvidence:contentEvidence.value,styleEvidence:styleEvidence.value,contentMatches:contentCheck.checked,styleMatches:styleCheck.checked,planDigest:loadedPlan,newBudget:newBudget.value,newStop:newStop.value});}
@@ -103,9 +103,9 @@ export function initStylePages({ root, api, getProject, getPage, acceptProject, 
       if(own(turn)&&analysisPending())schedule();
     }
   }
-  return {close(){cache();epoch++;clearTimeout(polling);root.hidden=true;if(productionRoot)productionRoot.hidden=true;},async open(options={}){
+  return {observe(){if(projectId===getProject()?.id&&!root.hidden)render();},close(){cache();epoch++;clearTimeout(polling);root.hidden=true;if(productionRoot)productionRoot.hidden=true;},async open(options={}){
     reviewStage=options.stage??'analysis';returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
-    if(unified){for(const node of [confirmationFields,status,progress,source,target]){node.remove();(options.stage==='production'?production:previewSection).append(node);}productionRoot.hidden=options.stage!=='production';}
+    if(unified){for(const node of [confirmationFields,status,progress,source,target]){if(node.parentElement)node.remove();(options.stage==='production'?production:previewSection).append(node);}productionRoot.hidden=options.stage!=='production';}
     epoch++;projectId=getProject().id;sourcePageId=getPage().id;root.hidden=false;loadedPlan=null;const draft=drafts.get(key()),p=getProject();
     styles.replaceChildren();for(const v of p.styleLibrary?.versions??[]){const o=el('option',`${v.name} · 正式 v${v.number}`);o.value=v.id;styles.append(o);}styles.value=options.styleVersionId??draft?.style??p.styleLibrary?.selectedVersionId??p.styleLibrary?.versions.at(-1)?.id??'';
     name.value=draft?.name??'';width.value=draft?.width??String(getPage().width);height.value=draft?.height??String(getPage().height);content.value=draft?.content??'';instructions.value=draft?.instructions??'';evidence.value=draft?.evidence??'';contentEvidence.value=draft?.contentEvidence??'';styleEvidence.value=draft?.styleEvidence??'';operation=draft?.operation;newBudget.value=draft?.newBudget??'0';if(draft?.newStop)newStop.value=draft.newStop;

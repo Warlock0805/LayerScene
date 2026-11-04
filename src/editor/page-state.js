@@ -38,6 +38,15 @@ export function pageDraft(project,pageId) {
  return versions.find(d=>input&&d.basis.inputDigest===input)??versions[0]??(!visualPageState(project,pageId).selection?[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId):null)??(plan.draft?.basis?.pageId===pageId&&belongsToCurrentVersion(project,pageId,plan.draft.basis)?plan.draft:null);
 }
 
+// 正式页面的规划仍是同一份实际清单；完整编辑器读取其当前审阅状态。
+export function stylePageDraft(project,pageId,{review=true}={}) {
+ const c=project.stylePages?.creations?.find(c=>c.pageId===pageId),plan=c?.plan;if(!plan)return null;
+ const referenceId=c.preview?.referenceId??c.visualSource?.referenceId??c.structure?.id??null,reference=project.referencePlanning?.references.find(r=>r.id===referenceId);
+ const reviewed=review&&c.planReview?.planDigest===plan.digest?project.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest):null,sameSource=v=>(!v.sourceReferenceId||v.sourceReferenceId===referenceId)&&(!v.sourceSha256||v.sourceSha256===reference?.sha256);
+ const annotations=reviewed?[]:plan.annotations?.filter(sameSource)??(reference?plan.layout.images.filter(m=>m.sourceBBox[2]<=reference.width&&m.sourceBBox[3]<=reference.height).map(m=>({componentId:m.componentId,referenceBBox:m.sourceBBox,includes:plan.rows.find(r=>r.id===m.componentId).description,excludes:'独立普通文字及其他组件'})):[]);
+ return {...structuredClone(plan),reviewDigest:reviewed?.digest??null,version:plan.listVersion??1,observations:structuredClone((reviewed?.observations??plan.observations??[]).filter(sameSource)),annotations:structuredClone(annotations),basis:{kind:'style-page-plan',projectId:project.id,pageId,creationId:c.id,styleVersionId:c.styleVersionId,styleDigest:c.style.digest,inputDigest:plan.analysisInputDigest,references:structuredClone([...(reference?[reference]:[]),...c.style.references.filter(r=>r.id!==referenceId)]),visualBasis:{mode:'uploaded',referenceId}}};
+}
+
 export function basisVersionId(project,basis) {
  return basis?.interfaceVersionId??project.referencePlanning?.references?.find(r=>r.id===basis?.visualBasis?.referenceId)?.source?.candidateId??basis?.visualBasis?.referenceId??null;
 }

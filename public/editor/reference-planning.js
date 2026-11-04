@@ -36,7 +36,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const draftLabel=el('p');draftLabel.className='muted';
   const advanced=el('details',null,'continuous-plan-details');advanced.append(el('summary','五列组件清单与导出'),download,wrap);
   result.append(assemblyDetails,cards,ordinaryHeading,ordinary,textLists,visualDetails,draftLabel,advanced);
-  const production=el('section',null,'planning-production-step');production.className='card';production.hidden=true;production.append(el('h2','3 · 生成可编辑图层'));
+  const production=el('section',null,'planning-production-step');production.className='card';production.hidden=true;production.append(el('h2','清单成员、复用与制作'));
   const productionScope=el('p',null,'continuous-scope'),productionBudget=input('0','number');productionBudget.id='continuous-budget';productionBudget.min=0;productionBudget.max=1200;
   const productionStop=area('合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求',2);productionStop.id='continuous-stop';
   const create=button('生成可编辑图层','continuous-create',createLayers);create.className='primary';
@@ -45,18 +45,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const newBudgetField=field('逐件额度合计（包含失败及未知调用）',productionBudget),newStopField=field('新增范围停止条件',productionStop),productionConfirmation=el('p','点击下方操作即由用户确认所选新增范围、预算与停止条件；待观察组件单独等待。');
   const productionMembers=el('div',null,'continuous-production-members'),memberBudgetFields=el('div',null,'continuous-member-budgets'),memberBudgets=new Map();
   production.append(productionScope,productionMembers,productionRoute,routeDetails,memberBudgetFields,newBudgetField,newStopField,productionConfirmation,create);
-  const approval=el('section');approval.className='card';approval.append(el('h2','3 · 审阅并确认规划'));
-  const route=select([['list-only','仅规划清单（0 次图片调用）'],['transparent-first-v3','透明优先：direct → 实际失败后 solid → alpha']]);route.id='plan-route';
-  const budget=input('0','number');budget.id='plan-budget';budget.min=0;budget.max=1200;
-  const stop=area('完成组件清单后停止',2);stop.id='plan-stop';
-  const actor=select([['user','用户本人确认'],['agent-validation','代理验收操作，仅验证流程']]);actor.id='plan-actor';
-  const purpose=select([['production','当前项目制作'],['validation','验收样本']]);purpose.id='plan-purpose';
-  const estimate=el('p'),confirmation=el('p');
-  const approve=button('确认当前规划方案','plan-approve',approveDraft);approve.className='primary';
-  approval.append(el('p','在清单第一列勾选本次范围。清单修订后，旧确认仍可追溯，当前版本需要重新审阅。'),field('制作路线',route),field('最多图片调用次数（包含首轮、失败回退与超时，仍受后续契约限制）',budget),field('停止条件',stop),field('实际确认者',actor),field('用途',purpose),estimate,approve,confirmation);
   const history=el('details');history.dataset.disclosureKey='planning-history';history.className='card';history.append(el('summary','历史清单、请求与确认'));const historyList=el('div');history.append(historyList);
-  const legacy=el('details');legacy.append(el('summary','高级：单独确认规划'),approval);approval.className='';
-  production.append(legacy);
   const steps=el('nav');steps.className='visual-steps';steps.setAttribute('aria-label','组件分析步骤');
   const stepNodes={source,result},stepButtons={};let visibleStep='source';
   for(const [id,label] of [['source','1 · 当前图片与分析'],['result','2 · 组件清单']]){const b=button(label,'planning-step-'+id,()=>chooseStep(id));stepButtons[id]=b;steps.append(b);}
@@ -74,7 +63,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const freeze=()=>({session,projectId,pageId,base:base()});
   const current=target=>target.session===session&&target.projectId===getProject()?.id&&target.pageId===getPage()?.id&&!activeRoot.hidden;
   const inputKey=()=>`layerscene-plan-input-${projectId}-${pageId}`;
-  async function guarded(fn){if(loading||readingScope)return;if(focusTask){message('正在只读查看原分析，请返回画布后从正常分析入口修订。');return;}const target=freeze();if(!current(target))return;loading=true;adopt.disabled=true;save.disabled=true;approve.disabled=true;create.disabled=true;try{await fn(target);}catch(error){if(current(target))message(error.message+'。当前输入保留，可修订或返回画布。');}finally{if(target.session===session){loading=false;reviewProduction();}}}
+  async function guarded(fn){if(loading||readingScope)return;if(focusTask){message('正在只读查看原分析，请返回画布后从正常分析入口修订。');return;}const target=freeze();if(!current(target))return;loading=true;adopt.disabled=true;save.disabled=true;create.disabled=true;try{await fn(target);}catch(error){if(current(target))message(error.message+'。当前输入保留，可修订或返回画布。');}finally{if(target.session===session){loading=false;reviewProduction();}}}
   function selectedIds(){return [...checkboxes].filter(([,c])=>c.checked).map(([id])=>id);}
   const ordered=list=>structuredClone(list??[]).sort((a,b)=>a.componentId.localeCompare(b.componentId));
   function values(){return {observations:ordered(workingObservations),annotations:ordered(workingAnnotations),rows:componentFields.map((f,i)=>({id:`C${String(i+1).padStart(2,'0')}`,name:f.name.value,description:f.description.value,outputType:f.outputType.value,englishName:f.englishName.value})),...Object.fromEntries(Object.entries(recordGroups).map(([key,group])=>[key,group.values()])),visualNotes:visualNotes.textContent};}
@@ -158,7 +147,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     }
   }
   function renderOrdinary(){ordinary.replaceChildren();for(const item of values().ordinaryTexts??[])ordinary.append(el('p',`${item.content} · ${item.classification==='variable'?'独立数值':item.classification==='uncertain'?'待澄清':'固定文案'} · 独立可编辑文字层`));}
-  function cache(){if(!projectId||focusTask)return;renderOrdinary();try{if(formKey)localStorage.setItem(formKey,JSON.stringify({...values(),selectedComponentIds:selectedIds()}));const previous=JSON.parse(localStorage.getItem(inputKey())||'null'),productionDraft=scopeKey?{scopeKey,budget:productionBudget.value,stop:productionStop.value,members:Object.fromEntries([...memberBudgets].map(([id,n])=>[id,n.value]))}:previous?.productionDraft;localStorage.setItem(inputKey(),JSON.stringify({productionDraft,instructions:instructions.value,instructionsTouched,analysisIntent:analysisIntent.value,route:route.value,budget:budget.value,stop:stop.value,actor:actor.value,purpose:purpose.value,workflowStep:visibleStep,workflowDigest:draft?.digest??null}));}catch{}}
+  function cache(){if(!projectId||focusTask)return;renderOrdinary();try{if(formKey)localStorage.setItem(formKey,JSON.stringify({...values(),selectedComponentIds:selectedIds()}));const previous=JSON.parse(localStorage.getItem(inputKey())||'null'),productionDraft=scopeKey?{scopeKey,budget:productionBudget.value,stop:productionStop.value,members:Object.fromEntries([...memberBudgets].map(([id,n])=>[id,n.value]))}:previous?.productionDraft;localStorage.setItem(inputKey(),JSON.stringify({productionDraft,instructions:instructions.value,instructionsTouched,analysisIntent:analysisIntent.value,workflowStep:visibleStep,workflowDigest:draft?.digest??null}));}catch{}}
   function addComponent(row){
     const index=componentFields.length,id=`C${String(index+1).padStart(2,'0')}`,tr=el('tr'),fields={};
     const first=el('td'),choose=input('','checkbox');choose.checked=true;checkboxes.set(id,choose);choose.onchange=()=>{if(fields.cardChoice)fields.cardChoice.checked=choose.checked;if(fields.productionChoice)fields.productionChoice.checked=choose.checked;cache();review();};first.append(choose,el('span',id));
@@ -185,13 +174,12 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     const blocked=new Set((value.ambiguities??[]).flatMap(item=>item.componentIds));for(const [id,c] of checkboxes)c.checked=Array.isArray(value.selectedComponentIds)?value.selectedComponentIds.includes(id):!blocked.has(id);
     review();if(continuousState?.draft&&continuousState.draft.digest===draft?.digest)renderContinuous(continuousState);
   }
-  function review(){estimate.textContent=`当前选择 ${selectedIds().length} 件图片。首次全部通过计划调用 ${route.value==='list-only'?0:selectedIds().length} 次；预算上限 ${budget.value} 次。`;
-    const current=getProject()?.referencePlanning?.approvals?.filter(r=>r.digest===draft?.digest)??[];confirmation.textContent=current.length?`当前版本已有 ${current.length} 条确认。最近用途：${current.at(-1).purpose==='validation'?'验收样本':'项目制作'}；确认者：${current.at(-1).actor==='agent-validation'?'代理验收':'用户'}；范围：${current.at(-1).componentIds.join('、')}；路线 ${current.at(-1).route}；上限 ${current.at(-1).maxCalls} 次。`:'当前版本待确认。';reviewProduction();}
+  function review(){reviewProduction();}
   function reviewProduction(){
-    showStep();legacy.hidden=!draft;save.disabled=approve.disabled=!draft||loading||readingScope;adopt.disabled=loading||readingScope||!pageSourceImage(getProject(),pageId);
+    showStep();save.disabled=!draft||loading||readingScope;adopt.disabled=loading||readingScope||!pageSourceImage(getProject(),pageId);
     if(readingScope){create.disabled=true;return;}
     if(!draft||continuousState?.draft?.digest!==draft.digest){create.disabled=true;return;}
-    if(continuousState.analysis?.isCurrentDraft===false){create.disabled=true;create.textContent='等待新分析 · 保留已有成果';approve.disabled=true;save.disabled=true;productionScope.textContent=continuousState.analysis.message;return;}
+    if(continuousState.analysis?.isCurrentDraft===false){create.disabled=true;create.textContent='等待新分析 · 保留已有成果';save.disabled=true;productionScope.textContent=continuousState.analysis.message;return;}
     const selected=selectedIds(),scope=continuousState.scope??{},newIds=(scope.newComponentIds??[]).filter(id=>selected.includes(id)),members=(scope.members??[]).filter(m=>selected.includes(m.componentId)),blocked=new Set(scope.blockedComponentIds??[]);
     const nextKey=JSON.stringify({digest:draft.digest,newIds,members:members.map(m=>({id:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})),selected});
     if(nextKey!==scopeKey){scopeKey=nextKey;let saved;try{saved=JSON.parse(localStorage.getItem(inputKey())||'null')?.productionDraft;}catch{}productionBudget.value=saved?.scopeKey===scopeKey?saved.budget:String(newIds.length?Math.max(newIds.length,selected.length===draft.rows.length?scope.maxNewCalls??newIds.length:newIds.length):0);if(saved?.scopeKey===scopeKey)productionStop.value=saved.stop;
@@ -285,7 +273,6 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       instructionsTouched=stored?.instructionsTouched===true;
       instructions.value=!instructionsTouched&&legacyDefaultInstructions.has(stored?.instructions)?'':stored?.instructions??'';
       analysisIntent.value=stored?.analysisIntent??'current';
-      for(const [key,node]of Object.entries({route,budget,stop,actor,purpose}))if(stored?.[key]!==undefined)node.value=stored[key];
     }
     const currentSource=pageSourceImage(p,pageId);
     sourceSummary.textContent=currentSource?'当前图片：'+currentSource.name+'。原图显示在主工作区，点击开始分析即可；有特殊拆分要求时再补充。':'当前页面尚未绑定图片，请在主工作区选择原图后开始分析。';
@@ -295,7 +282,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       let stored;try{stored=force?JSON.parse(localStorage.getItem(inputKey())||'null'):null;}catch{}
       visibleStep=stored?.workflowDigest===(draft?.digest??null)&&stepNodes[stored.workflowStep]&&(draft||stored.workflowStep==='source')?stored.workflowStep:draft?'result':'source';
     }
-    approval.hidden=!draft;showStep();
+    showStep();
     if(draft){draftLabel.textContent=`页面：${p.pages.find(page=>page.id===draft.basis.pageId)?.name} · 清单版本 ${draft.version} · ${draft.rows.length} 件图片。草稿、确认与生成分别记录。`;
       const markdown=['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...draft.rows.map(row=>`| ${row.id} | ${row.name} | ${row.description} | ${row.outputType} | ${row.englishName} |`)].join('\n')+'\n';download.href='data:text/markdown;charset=utf-8,'+encodeURIComponent(markdown);download.download=`组件清单-v${draft.version}.md`;
     }
@@ -308,13 +295,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     for(const item of [...plan.approvals].reverse())historyList.append(el('p',`确认版本 ${item.version} · ${item.componentIds.join('、')} · ${item.route} · 最多 ${item.maxCalls} 次 · ${item.stopCondition} · ${item.actor==='agent-validation'?'代理验收':'用户'} / ${item.purpose==='validation'?'验收样本':'项目制作'} · ${item.digest.slice(0,16)}`));
     const latest=plan.requests.filter(r=>r.context?.pageId===pageId&&belongsToCurrentVersion(p,pageId,r.context)).at(-1);if(latest&&!['completed','failed','closed'].includes(latest.status))active=latest.requestId;
     if(analysisResultIssue(latest))message(analysisResultIssue(latest));
-    approve.disabled=!draft;review();
+    review();
   }
   async function read(path,payload,connection=binding){if(conversations)return conversations.bridge('/api/planning-codex',path,payload);const response=await fetch(`/api/planning-codex${path}`,{method:payload===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':connection.sessionToken},body:payload===undefined?undefined:JSON.stringify(payload)});const v=await response.json();if(!response.ok)throw new Error(v.error);return v;}
   function locateOriginal(p=getProject()){
     if(!focusTask)return;const plan=p.referencePlanning??{},request=plan.requests?.find(r=>r.requestId===focusTask.requestId);
     for(const node of [...Object.values(stepNodes),steps,progress])node.hidden=true;
-    for(const node of [adopt,save,approve,create])node.disabled=true;
+    for(const node of [adopt,save,create])node.disabled=true;
     currentAnalysis.hidden=false;currentAnalysis.replaceChildren(el('h2','原分析请求'),el('p',`原请求 ${focusTask.requestId} · ${request?.text??'记录待核对'}`),el('p',request?analysisFeedback(request):'原分析记录与返回待核对'));
     history.open=true;for(const version of plan.versions??[])if(version.basis?.requestId===focusTask.requestId||request?.context?.inputDigest&&version.basis?.inputDigest===request.context.inputDigest){const entry=historyList.querySelector?.('#planning-version-'+version.digest);if(entry)entry.open=true;}
     const entry=historyList.querySelector?.('#planning-request-'+focusTask.requestId);if(entry){entry.open=true;if(!focusLocated){entry.scrollIntoView?.({block:'start'});entry.focus?.();focusLocated=true;}}
@@ -353,11 +340,8 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   });}
   async function saveDraft(){return guarded(async target=>{if(continuousState?.analysis?.isCurrentDraft===false)throw new Error('新分析尚未形成适用清单，请先核对原分析');const selected=selectedIds(),ownKey=formKey,p=await api(`${target.base}/plan`,{...values(),baseDigest:draft.digest});localStorage.removeItem(ownKey);if(!current(target))return;acceptProject(p);render(p,true);for(const [id,c]of checkboxes)c.checked=selected.includes(id);cache();message('清单修订已保存。可从“组件制作”审阅实际成员、复用与预算。');await loadContinuous(target);});}
   const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
-  async function approveDraft(){return guarded(async target=>{if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的清单修订，请先保存后再确认');const p=await api(`${target.base}/approve-plan`,{digest:draft.digest,componentIds:selectedIds(),route:route.value,maxCalls:Number(budget.value),stopCondition:stop.value,actor:actor.value,purpose:purpose.value});if(!current(target))return;acceptProject(p);render(p);message('当前规划方案已确认并保存。');});}
   analysisIntent.onchange=cache;
   instructions.oninput=()=>{instructionsTouched=true;cache();};
-  for(const node of [route,budget,stop,purpose])node.onchange=()=>{review();cache();};
-  actor.onchange=()=>{if(actor.value==='agent-validation')purpose.value='validation';cache();};
   productionBudget.oninput=()=>{cache();reviewProduction();};productionStop.oninput=cache;
   return {
     listState(){return {projectId,pageId,listDigest:draft?.digest??null,componentIds:selectedIds(),draft:structuredClone(values()),dirty:!!draft&&JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))),analysis:structuredClone(continuousState?.analysis??null)};},
@@ -367,7 +351,6 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     async open(options={}){
     const p=getProject();if(!p)return;cache();returnAction=options.onReturn??null;heading.querySelector('button').textContent=returnAction?'返回批量总览':'返回画布';focusTask=options.requestId?options:null;focusLocated=false;feedbackKey=null;steps.hidden=progress.hidden=false;clearTimeout(timer);session++;projectId=p.id;pageId=getPage().id;draft=null;formKey=null;active=null;loading=false;readingScope=true;continuousState=null;scopeKey=null;continuousViewKey=null;
     cards.replaceChildren();ordinary.replaceChildren();sourceMap.replaceChildren();memberBudgetFields.replaceChildren();memberBudgets.clear();productionScope.textContent='';productionRoute.textContent='';routeEvidence.replaceChildren();productionBudget.value='0';productionStop.value='合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求';progress.textContent='正在读取当前界面的组件清单与制作范围…';
-    route.value='list-only';budget.value='0';stop.value='完成组件清单后停止';actor.value='user';purpose.value='production';
     activeRoot=options.production?productionRoot:root;root.hidden=!!options.production;productionRoot.hidden=!options.production;
     for(const node of [status,progress]){node.remove();if(options.production)production.before(node);else steps.before(node);}
     message(options.production?'审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。':'沿用当前图片，点击“开始分析”即可。补充要求可留空；清单保存后从“组件制作”审阅制作。');render(p,true);

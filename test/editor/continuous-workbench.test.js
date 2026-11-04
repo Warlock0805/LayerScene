@@ -75,6 +75,26 @@ test('分析清单只显示制作下一步，唯一制作入口恢复原范围�
  assert.equal(f.service.current(f.project.id).sceneAssembly.batches.length,1);
 });
 
+test('组件制作以同一成员预算操作执行，审核与装配区只承接记录和布局',async t=>{
+ const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());await analyzeFixture(f);
+ await f.page.key('Escape');await f.page.click('#generation-button');
+ for(const id of ['plan-approve','plan-route','generation-submit','generation-budget','generation-instructions','assembly-create','assembly-scope','assembly-advance'])assert.equal(!!$('#'+id),false,`${id}不再提供第二套制作表单`);
+ assert.match($('#continuous-scope').textContent,/奖励底板/);
+ $('#continuous-member-budget-C01').value='2';$('#continuous-member-budget-C01').oninput();
+ $('#continuous-stop').value='本件合格即停止，最多两次';$('#continuous-stop').oninput();
+ assert.equal($('#continuous-budget').value,'2');
+ await f.page.click('#continuous-create');
+ assert.match($('#planning-status').textContent,/范围与新增预算已保存/);
+ const p=(await f.call(`/api/projects/${f.project.id}/open`,{})).value;
+ assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.referencePlanning.approvals[0].maxCalls,2);
+ assert.equal(p.referencePlanning.approvals[0].stopCondition,'本件合格即停止，最多两次');
+ assert.deepEqual(p.referencePlanning.approvals[0].componentIds,['C01']);
+ assert.equal(p.sceneAssembly.batches.length,1);
+ await f.page.key('Escape');assert.equal(f.page.document.activeElement?.id,'generation-button');
+ await f.page.click('#generation-button');await f.page.poll();
+ assert.equal((await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.approvals.length,1);
+});
+
 test('首次分析等待状态与原请求一致，查看与重开不显示尚未开始或发出新请求',async t=>{
  const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));

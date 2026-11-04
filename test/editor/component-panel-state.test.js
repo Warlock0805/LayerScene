@@ -144,7 +144,7 @@ test('服务重启后已入画布任务从持久化终态恢复，状态核对�
   assert.match(panel.elements.get('generation-status').textContent,/合格版本已在画布使用/);
 });
 
-test('切换既有失败与成功组件展示各自记录，提交入口说明已存在结果且不增加任务或调用',async t=>{
+test('切换既有失败与成功组件展示各自记录，只读查看不增加任务或调用',async t=>{
   const {panel,service,id}=await reopenPanel(t,[
     {row:{name:'奖励背景'},status:'rejected_content',requestStatus:'failed',events:[{input:{operation:'reject-reviewed',arguments:{reason:'背景混入按钮'}},application:{authority:{result:{summary:{budget_exhausted:true,next_action:'stop_at_approved_limit'}}}}}]},
     {row:{name:'木质奖励牌'},status:'applied',requestStatus:'completed',binding:{versionId:'saved-version',instanceId:'saved-instance'},events:[]},
@@ -152,11 +152,11 @@ test('切换既有失败与成功组件展示各自记录，提交入口说明�
   ],{versions:[{id:'saved-version'},{id:'button-version'}],instances:[{id:'saved-instance',versionId:'saved-version'},{id:'button-instance',versionId:'button-version'}]});
   const before=structuredClone(service.current(id));
   assert.match(panel.elements.get('generation-status').textContent,/奖励背景.*已停止/);
-  assert.equal(panel.elements.get('generation-submit').disabled,true);
-  await panel.click('generation-submit');assert.match(panel.elements.get('generation-status').textContent,/已停止/);
+  assert.equal(panel.elements.get('generation-submit'),undefined);
+  await panel.refresh();assert.match(panel.elements.get('generation-status').textContent,/已停止/);
   const choice=panel.elements.get('generation-component');choice.value='1';choice.onchange();
   assert.match(panel.elements.get('generation-status').textContent,/木质奖励牌.*合格版本已在画布使用/);
-  await panel.click('generation-submit');assert.match(panel.elements.get('generation-status').textContent,/合格版本已在画布使用/);
-  assert.equal(panel.elements.get('generation-submit').disabled,true);
+  await panel.refresh();assert.match(panel.elements.get('generation-status').textContent,/合格版本已在画布使用/);
+  assert.equal(panel.elements.get('generation-submit'),undefined);
   assert.deepEqual(service.current(id),before);
 });

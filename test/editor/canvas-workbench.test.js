@@ -161,13 +161,13 @@ test('制作失败已到批准上限时明确停止，未知等待保留原请�
   await page.click('#reference-button');await page.poll();await page.click('#generation-button');
   assert.match($('#generation-history').children[0].textContent,/已停止|额度已用完/);
   assert.doesNotMatch($('#generation-history').children[0].textContent,/按原额度继续/);
-  await page.click('#generation-submit');assert.match($('#generation-status').textContent,/已有任务/);
+  assert.equal(!!$('#generation-submit'),false);await page.poll();
   assert.equal(service.current(project.id).componentGeneration.tasks.length,1);
   p.componentGeneration.tasks[0].status='queued';p.componentGeneration.tasks[0].requestStatus='unknown';p.componentGeneration.tasks[0].events=[];
   const node=$('.instance');await page.click('#reference-button');await page.poll();await page.click('#generation-button');
   assert.match($('#generation-history').children[0].textContent,/尚未领取实际生图调用/);
   assert.equal($('.instance'),node);
-  await page.click('#generation-submit');assert.equal(service.current(project.id).componentGeneration.tasks.length,1);
+  await page.poll();assert.equal(service.current(project.id).componentGeneration.tasks.length,1);
 });
 
 test('切换工程后迟到面板读取不覆盖新工程、当前选择和输入',async t=>{

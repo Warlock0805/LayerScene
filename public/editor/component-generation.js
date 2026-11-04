@@ -1,35 +1,32 @@
 import { preserveDetails } from './disclosure-state.js';
-import { pageDraft } from './page-state.js';
-export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack}){
+import { pageDraft, belongsToCurrentVersion } from './page-state.js';
+export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.onclick=action;n.type='button';return n;};
  const heading=el('div');heading.className='planning-heading';heading.append(el('h1','组件制作与审核'),button('返回画布','generation-back',()=>{root.hidden=true;onBack();}));
- const status=el('p','从当前用户批准的清单选择图片组件。','generation-status');status.setAttribute('role','status');
+ const status=el('p','核对当前组件的原制作记录与审核结果。','generation-status');status.setAttribute('role','status');
  const dependencyStatus=el('p','正在检查组件运行依赖。','generation-dependencies');dependencyStatus.setAttribute('role','status');
  const checkDependencies=button('检查组件运行依赖','generation-check-dependencies',()=>dependencies(false));
  const prepareDependencies=button('准备组件运行依赖','generation-prepare-dependencies',()=>dependencies(true));
- const choices=el('select',null,'generation-component'),budget=el('input',null,'generation-budget');budget.type='number';budget.min='1';budget.value='1';
- const instructions=el('textarea',null,'generation-instructions');instructions.value='按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';instructions.maxLength=12000;
+ const choices=el('select',null,'generation-component');
  const field=(text,node)=>{const n=el('label',text);n.append(node);return n;};
- const submit=button('提交 Codex 制作','generation-submit',send);
  const waitNote=el('p','原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。','generation-wait-note');
- const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('已批准组件',choices),field('本件调用上限（从批次已批准额度中分配）',budget),field('制作要求',instructions),submit,list);
- let binding,projectId,busy=false,dependencyReady=null,dependencyBusy=false,options=[],session=0,focusTask=null,readOnlyTarget=false;const drafts=new Map();
+ const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('查看已批准组件的制作记录',choices),list);
+ let projectId,busy=false,dependencyBusy=false,options=[],session=0,focusTask=null;
  async function dependencies(prepare=false){
   if(dependencyBusy)return;const ownSession=session;dependencyBusy=true;checkDependencies.disabled=true;prepareDependencies.disabled=true;
   dependencyStatus.textContent=prepare?'正在准备组件运行依赖，完成后可继续制作。':'正在检查组件运行依赖。';
   try{
    const result=await api('/api/component-workflow'+(prepare?'/prepare':''),...(prepare?[{}]:[]));
    if(ownSession!==session||root.hidden)return;
-   dependencyReady=result.ready===true;
-   dependencyStatus.textContent=dependencyReady?'组件运行依赖已就绪，可继续制作。':(result.issues??[]).map(issue=>`${issue.message}；${issue.action}`).join('。')||'组件运行依赖待核对，请重新检查。';
-  }catch(error){if(ownSession===session){dependencyReady=false;dependencyStatus.textContent=`组件运行依赖检查失败：${error.message}。请重新检查，已有成果可继续查看和保存。`;}}
-  finally{if(ownSession===session){dependencyBusy=false;checkDependencies.disabled=false;prepareDependencies.disabled=false;updateSubmit();}}
+   dependencyStatus.textContent=result.ready===true?'组件运行依赖已就绪，可继续制作。':(result.issues??[]).map(issue=>`${issue.message}；${issue.action}`).join('。')||'组件运行依赖待核对，请重新检查。';
+  }catch(error){if(ownSession===session)dependencyStatus.textContent=`组件运行依赖检查失败：${error.message}。请重新检查，已有成果可继续查看和保存。`;}
+  finally{if(ownSession===session){dependencyBusy=false;checkDependencies.disabled=false;prepareDependencies.disabled=!!focusTask;}}
  }
  const labels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',queued:'已排队，等待聊天处理',prepared:'规格已冻结，等待执行就绪',permission_consumed:'许可已消费，实际调用与结果待核对',saved_pending_review:'候选已保存，等待实际单件审核',rejected_content:'候选内容未通过，请核对剩余额度与停止条件',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待绑定画布',applied:'合格版本已进入画布',reconcile:'原调用或本地保存待核实',infrastructure_timeout:'工具等待超时，保留原调用与剩余额度',budget_exhausted:'已达批准调用上限，当前缺件保留',needs_targeted_review:'连续内容失败，等待针对性检查',paused:'已暂停新增调用',blocked_undispatched:'已核实未派发，原预留转为阻塞',ended_with_missing:'流程结束，当前仍有缺件'};
  const message=value=>{status.textContent=value;};
  const validTasks=()=>getProject().componentGeneration?.tasks?.filter(task=>task&&task.row&&task.approval&&Array.isArray(task.events))??[];
- async function guarded(action){if(busy)return;const ownSession=session;busy=true;submit.disabled=true;try{await action();}catch(e){if(ownSession===session)message(e.message+'。制作要求保留，可核对原请求或返回画布。');}finally{if(ownSession===session){busy=false;updateSubmit();}}}
+ async function guarded(action){if(busy)return;const ownSession=session;busy=true;try{await action();}catch(e){if(ownSession===session)message(e.message+'。制作要求保留，可核对原请求或返回画布。');}finally{if(ownSession===session){busy=false;}}}
  function atApprovedLimit(task){return task.status==='budget_exhausted'||(task.events??[]).some(event=>{const result=event.application?.authority?.result;return [result,result?.summary].some(value=>value&&(value.next_action==='stop_at_approved_limit'||value.boundary==='budget_exhausted'||value.budget_exhausted===true));});}
  function supplementalStatus(task){const delivery=task.supplementalDeliveries?.at(-1);return delivery?(task.reuseRevisions?.find(r=>r.id===delivery.revisionId)?.status??(task.binding?'applied':'qualified')):null;}
  function hasQualifiedResult(task){return !!supplementalStatus(task)||['applied','delivered','candidate','conflict','adopted'].includes(task.status);}
@@ -95,26 +92,25 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const recovery=recoveryOf(task),spec=task.identity?.visual_spec??recovery?.reference?.visual_spec??{},events=task.events??[];
   return JSON.stringify({taskId:task.id,requestId:task.requestId,pageId:task.pageId,interfaceVersionId:task.interfaceVersionId,componentId:task.componentId,approvalId:task.approval.id,status:task.status,requestStatus:task.requestStatus,error:evidenceText(task.error),contractSha256:task.contractSha256,identitySha256:task.identitySha256,sourceSha256:task.source?.sha256,listingSha256:task.listingSha256,workflow:{version:task.workflow?.version,fingerprint:task.workflow?.fingerprint},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(key=>[key,evidenceText(spec[key],1800)])),ledger:{maxCalls:task.maxCalls,remainingCalls:recovery?.remainingCalls,inFlight:task.inFlight,attemptId:task.attempt?.attempt_id,frozenInputSha256:task.attempt?.frozenInputSha256,nextAction:evidenceText(recovery?.nextAction),issues:(recovery?.issues??[]).slice(0,8).map(issue=>evidenceText(typeof issue==='string'?issue:issue.message))},review:{eventCount:events.length,recent:events.slice(-12).map(event=>({operationId:event.operationId,operation:event.input?.operation,attemptId:event.input?.arguments?.attempt_id,reason:evidenceText(event.input?.arguments?.reason),error:evidenceText(event.application?.authority?.error),imageSha256:event.input?.arguments?.expected_image_sha256}))},files:{taskDirectory:evidenceText(task.taskDirectory),listing:evidenceText(task.listing),originalReturn:evidenceText(task.attempt?.rawResultPath)},result:{candidateId:task.candidateId,versionId:task.binding?.versionId,instanceId:task.binding?.instanceId}},null,2);
  }
- function updateSubmit(){const existing=selectedTask();submit.disabled=busy||dependencyReady===false||!options.length||!binding||!!existing||!!focusTask;submit.textContent=existing?'已有制作记录':'提交 Codex 制作';}
- function selectionStatus(){const task=selectedTask();if(task)message(taskSummary(task)+(readOnlyTarget?' 历史任务只读查看，当前批准与画布保持。':''));else if(focusTask)message('原任务记录待核对，当前仅只读查看，不选择其他成员。');else if(options.length)message('当前组件尚未制作，可按已批准范围提交。');updateSubmit();}
- choices.onchange=()=>{const focused=!!focusTask;focusTask=null;readOnlyTarget=false;if(focused)render();else selectionStatus();};
+ function selectionStatus(){const task=selectedTask();if(task)message(taskSummary(task)+(focusTask?' 历史任务只读查看，当前批准与画布保持。':''));else if(focusTask)message('原任务记录待核对，当前仅只读查看，不选择其他成员。');else if(options.length)message('当前组件尚未制作，请在清单成员、复用与预算中明确执行。');}
+ choices.onchange=()=>{if(!focusTask)selectionStatus();};
  function render(){preserveDetails(root,projectId+':'+getPage().id,renderContent);const task=originalTask(),entry=task?root.querySelector?.('#generation-task-'+task.id):null;if(entry){entry.open=true;entry.scrollIntoView?.({block:'start'});entry.focus?.();}}
  function renderContent(){
   const previous=options[Number(choices.value)],p=getProject(),plan=p.referencePlanning,d=pageDraft(p,getPage().id);options=[];choices.replaceChildren();
   for(const approval of plan?.approvals??[]){if(!approval.productionAuthorized||approval.actor!=='user'||approval.purpose!=='production'||approval.digest!==d?.digest||approval.route!=='transparent-first-v3')continue;
    for(const id of approval.componentIds){const row=d.rows.find(row=>row.id===id);if(!row)continue;const option=el('option',`${row.id} · ${row.name} · ${row.outputType} · 批准 ${approval.createdAt?.replace('T',' ').slice(0,19)??approval.id.slice(0,8)} · 总上限 ${approval.maxCalls??'已记录'} 次${validTasks().some(t=>t.approval.id===approval.id&&t.componentId===row.id)?' · 已有制作记录':''}`);option.value=String(options.length);choices.append(option);options.push({approval,row});}
   }
-  choices.value=String(Math.max(0,options.findIndex(item=>item.approval.id===previous?.approval.id&&item.row.id===previous?.row.id)));submit.disabled=!options.length||!binding;
-  readOnlyTarget=false;if(focusTask){const task=originalTask();let selected=task?options.findIndex(o=>o.approval.id===task.approval.id&&o.row.id===task.componentId):-1;if(task&&selected<0){readOnlyTarget=true;selected=options.length;options.push({approval:task.approval,row:task.row});const option=el('option',`${task.row.name} · 历史任务（只读）`);option.value=String(selected);choices.append(option);}choices.value=selected<0?'':String(selected);if(task){budget.value=String(task.maxCalls);instructions.value=task.instructions??instructions.value;}else readOnlyTarget=true;}choices.disabled=readOnlyTarget;
-  list.replaceChildren();for(const [index,task] of (p.componentGeneration?.tasks??[]).entries()){if(!task?.row||!task?.approval||!Array.isArray(task.events)){list.append(el('p',`第 ${index+1} 条任务记录损坏，请核对原工程文件；其他任务保留。`));continue;}if(focusTask&&task!==originalTask())continue;const line=el('p',taskSummary(task)),details=el('details'),evidence=el('pre');details.id='generation-task-'+task.id;details.tabIndex=-1;details.dataset.disclosureKey='task:'+task.id;evidence.textContent=taskEvidence(task);details.append(el('summary','查看制作身份、冻结规格与审核摘要'),evidence,el('p','完整原返回与账本保存在原工程及任务磁盘记录中，图片数据及认证不在面板展开。'));list.append(line,details);if(task.candidate){const candidate=el('a','查看原候选 PNG',`generation-candidate-${task.id}`);candidate.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}`;candidate.target='_blank';candidate.rel='noopener noreferrer';list.append(candidate);}
+  choices.value=String(Math.max(0,options.findIndex(item=>item.approval.id===previous?.approval.id&&item.row.id===previous?.row.id)));
+  if(focusTask){const task=originalTask();let selected=task?options.findIndex(o=>o.approval.id===task.approval.id&&o.row.id===task.componentId):-1;if(task&&selected<0){selected=options.length;options.push({approval:task.approval,row:task.row});const option=el('option',`${task.row.name} · 历史任务（只读）`);option.value=String(selected);choices.append(option);}choices.value=selected<0?'':String(selected);}choices.disabled=!!focusTask;
+  list.replaceChildren();for(const [index,task] of (p.componentGeneration?.tasks??[]).entries()){if(!task?.row||!task?.approval||!Array.isArray(task.events)){list.append(el('p',`第 ${index+1} 条任务记录损坏，请核对原工程文件；其他任务保留。`));continue;}if(focusTask&&task!==originalTask())continue;if(!focusTask&&(task.pageId&&task.pageId!==getPage().id||task.interfaceVersionId&&!belongsToCurrentVersion(p,getPage().id,task)))continue;const line=el('p',taskSummary(task)),details=el('details'),evidence=el('pre');details.id='generation-task-'+task.id;details.tabIndex=-1;details.dataset.disclosureKey='task:'+task.id;evidence.textContent=taskEvidence(task);details.append(el('summary','查看制作身份、冻结规格与审核摘要'),evidence,el('p','完整原返回与账本保存在原工程及任务磁盘记录中，图片数据及认证不在面板展开。'));list.append(line,details);if(task.candidate){const candidate=el('a','查看原候选 PNG',`generation-candidate-${task.id}`);candidate.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}`;candidate.target='_blank';candidate.rel='noopener noreferrer';list.append(candidate);}
    const versionId=task.binding?.versionId??p.instanceEditing?.candidates?.find(c=>c.id===task.candidateId)?.versionId;if(versionId&&p.versions?.some(v=>v.id===versionId)){const image=el('a','查看已保存素材 PNG',`generation-result-${task.id}`);image.href=`/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(versionId)}`;image.target='_blank';image.rel='noopener noreferrer';list.append(image);}
    if(task.candidate?.previews)for(const [background,label] of [['light','查看原尺寸浅底预览'],['dark','查看原尺寸深底预览']]){
     if(!task.candidate.previews[background])continue;
     const preview=el('a',label,`generation-preview-${background}-${task.id}`);preview.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}?background=${background}`;preview.target='_blank';preview.rel='noopener noreferrer';list.append(preview);
    }
-   if(!readOnlyTarget&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
+   if(!focusTask&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
   selectionStatus();
-  if(!options.length&&!focusTask)message('请先在“参考图与组件清单”确认当前生产范围、路线与组件调用预算。');
+  if(!options.length&&!focusTask)message('当前页面尚无适用制作记录；请在上方清单审阅范围、复用、路线与预算后明确执行。');
  }
  function renderReuse(task){
   const suffix=task.id,box=el('details'),content=el('div'),existing=task.reuseRevisions?.at(-1);box.dataset.disclosureKey='reuse-task:'+task.id;box.append(el('summary',`${task.row.name} · 复核已有候选（0次新增调用）`),content);
@@ -140,16 +136,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const p=await api(`/api/projects/${originalProjectId}`);if(ownSession!==session||getProject()?.id!==p.id||root.hidden)return;
   acceptProject(p);render();
  });}
- async function send(){return guarded(async()=>{
-  const item=options[Number(choices.value)];if(!item)throw new Error('请先选择实际用户批准的组件');
-  const existing=validTasks().find(t=>t.approval.id===item.approval.id&&t.componentId===item.row.id);if(existing){message('该组件已有任务。'+taskSummary(existing)+'可查看已保存制作记录。');return;}
-  const requestId=crypto.randomUUID(),context={projectId,pageId:item.approval.pageId,approvalId:item.approval.id,componentId:item.row.id,maxCalls:Number(budget.value)};
-  const ownSession=session,originalProjectId=projectId,body={requestId,targetThreadId:binding?.targetThreadId??null,text:instructions.value,context};
-  if(conversations)await conversations.bridge('/api/component-codex','/requests',body);
-  else{const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(body)});
-  const r=await response.json();if(!response.ok)throw new Error(r.error);}
-  const p=await api(`/api/projects/${originalProjectId}`);if(ownSession!==session||root.hidden||getProject()?.id!==originalProjectId)return;acceptProject(p);render();message('已提交同一绑定聊天，等待实际制作。可核对原请求状态或返回画布。');
- });}
- function cache(){if(projectId&&!focusTask)drafts.set(projectId,{instructions:instructions.value,budget:budget.value});}
- return {close(){cache();session++;busy=false;root.hidden=true;},async open(target={}){cache();focusTask=target.taskId||target.requestId?target:null;session++;busy=false;dependencyBusy=false;dependencyReady=null;const ownSession=session;projectId=getProject().id;root.hidden=false;const saved=drafts.get(projectId);instructions.value=saved?.instructions??'按已批准的规格制作选中组件，普通文字保持独立，合格即停止。';budget.value=saved?.budget??'1';binding=null;try{binding=await api('/api/component-codex/binding');}catch(e){message(e.message);}if(ownSession!==session||root.hidden)return;render();await dependencies();await refresh();},refresh};
+ let observedTasks=null;
+ function observe(){const p=getProject(),key=JSON.stringify([p.id,getPage().id,pageDraft(p,getPage().id)?.digest,p.referencePlanning?.approvals,p.componentGeneration,p.versions,p.instanceEditing?.candidates,p.pages.map(page=>page.instances)]);if(key!==observedTasks){observedTasks=key;render();}}
+ return {close(){session++;busy=false;root.hidden=true;},observe,async open(target={}){focusTask=target.taskId||target.requestId?target:null;session++;busy=false;dependencyBusy=false;observedTasks=null;projectId=getProject().id;root.hidden=false;render();await dependencies();await refresh();},refresh};
 }

@@ -6,7 +6,7 @@
 
 | 唯一归属 | 现有能力及当前承接位置 | 内部统一任务 |
 | --- | --- | --- |
-| 界面创作 | `visual-button` 打开 `visual-drafts`；`creation-tools` 提供文字／当前原图来源、重新设计、整体外观、正式风格创建与上传换风格；视觉稿比较、选用、修订与输入版本恢复仍由原模块承接 | 02、10、11 |
+| 界面创作 | `visual-button` 打开 `visual-drafts`；同一 `visual-creation-mode` 提供整体视觉稿、保留内容探索新布局、保留布局更新所选图片、正式风格创建与原图换风格；来源、风格／布局、参考和预算共用完整创作控件 | 02、10、11 |
 | 界面创作 | 页面列表的批量导入打开 `batch-image-import`，导入成员可继续进入 `batch-visual-creation`；保留原文件、多格式逐项反馈、统一参数与逐项覆盖、预算总览和批次结果 | 12 |
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
 | 组件分析 | 批量导入及视觉批次继续到 `batch-component-production`，保留单项清单核对与独立失败范围 | 13 |
@@ -36,7 +36,7 @@
 
 任务 02 的单项创作由 `visual-drafts` 内部 `visual-source-mode` 统一选择文字／当前图片，来源工具按钮已收口。原图管理继续位于主工作区；创作只消费已保存风格和参考用途。`select-visual` 后保持创作，不调用分析回调；组件分析必须明确提交。单项设置 API 与实际验证见[单项创作证据](evidence/02-single-creation.md)。
 
-- `visualPanel.readSettings()` 返回统一的 `{source,mode,range,input,approval}`；当前模式为 `visual-draft`、范围为当前页面 `single`。
+- `visualPanel.readSettings()` 返回统一的 `{source,mode,range,input,approval}`；模式包括 `visual-draft`、`scene-redesign`、`scene-appearance` 与正式风格模式；分层模式的固定来源为 `layered-page`，范围为当前页面 `single`。
 - `visualPanel.loadSettings(settings)` 与 `open({settings})` 只填当前页面草稿，不保存、不批准、不派发；跨页面及尚未支持的模式／范围明确拒绝。任务 10、11、12 复用同一控件、设置与校验，按对应票接续模式和批量外层。
 - `visualPanel.open({savedStyleId})` 只消费已存在的当前工程风格并保留其他创作草稿；风格管理负责明确导入。
 - `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
@@ -137,3 +137,13 @@
 - 表单草稿按工程／页面存储，异步读取及控制按面板会话隔离。迟到返回不覆盖另页状态、草稿或操作。`app.js` 保留最近同工程同页面的 `generationPanel.open(options)` 上下文，经验面板“返回组件制作”恢复该上下文；Escape 返回画布并聚焦唯一制作导航。
 
 任务 09 的红绿、回归结果与待补充实际浏览器项目见 [制作经验验证](evidence/09-production-experience.md)。
+
+## 重新设计与分层界面外观模式（10）
+
+- `scene-redesign`、`scene-appearance` 通过 `visualPanel.registerCreationMode()` 接入同一 `visual-drafts`。来源、目标尺寸、冻结内容、风格、布局、用途参考、范围、总预算及停止条件沿用共同控件；保存动作位于当前模式的实际范围之后。`creation-tools` 中对应旧工具按钮和旧通用表单已归并。
+- `configure({active,root,settings})` 仅更新可见条件与当前页面会话，可读取已有状态；`layout`、`content()`、`maxBudget()` 固定分层模式的语义约束，`saveContainer()` 安排共同保存按钮，`showExecution()` 沿用同一视觉稿候选区，`poll:false` 由外观范围原轮询承担状态读取。模式切换不保存、不创建页面、不批准、不派发。
+- 重新设计保存完整 `creationSettings`，明确确认后才建立同一持续界面身份的设计版本。原页、普通文字、原素材和原批准保留。整屏候选在共同结果区比较；选用先定位本模式内容与新布局核对，明确确认后只保存视觉依据，分析和组件制作由各自唯一入口提交。
+- 整体外观保留当前尺寸、全部布局、普通文字内容／样式与未选实例，仅处理明确勾选的图片。共同总预算须等于逐件新增额度之和；已保存范围冷重开恢复共同设置、勾选和逐件额度，修改设置后须重新审阅。参考与已保存风格进入冻结的局部修订要求及参考文件清单。
+- `createComponentGeneration.proposeRevision(id,input,{supplementalReferences})` 第三个参数只供已完成参考校验的服务内部调用；HTTP 两参数入口保持原契约。选中实例原图继续作为首要来源，参考摘要在原批准与请求准备阶段核对。
+- `scene-visuals` 的结果卡片只读；`onCandidate({pageId,instanceId,candidateId})` 继续定位组件制作内唯一比较、采用与恢复操作。设计版本的原页再核对、清单内容对应、完整分层门槛、原内容恢复及稳定操作标识继续沿原领域服务。
+- 已合入 root 稳定提交 `9248a72`；123 项组合验证及视觉提交／HTTP回写专项见[任务10证据](evidence/10-redesign-appearance.md)。实际浏览器布局、焦点与键盘验收由 root 在 `http://127.0.0.1:4325/` 完成。

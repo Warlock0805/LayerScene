@@ -71,14 +71,14 @@ test('真实编辑器整体外观入口审阅当前页面、明确确认后提�
  const origin=`http://127.0.0.1:${server.address().port}`,page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
  const text=f.page.instances.find(n=>n.type==='text');await page.click(`.instance[data-id="${text.id}"]`);const node=$('.instance');
  $('#text-form').elements.content.value='保留尚未提交的领取文案';$('#text-form').oninput({target:$('#text-form').elements.content});
- await page.click('#scene-visuals-button');
+ await openCreationMode(page,'scene-appearance');
  assert.equal($('#editor').hidden,false);assert.match($('#scene-visuals').textContent??'',/.*/);
- $('#scene-visuals-requirements').value='暖色木纹';$('#scene-visuals-stop').value='每件合格即停，最多一次';
- await page.click('#scene-visuals-review');assert.equal(envelopes.length,0);
+ $('#visual-budget').value='2';$('#visual-requirements').value='暖色木纹';$('#visual-stop').value='每件合格即停，最多一次';
+ await page.click('#visual-save-input');assert.equal(envelopes.length,0);
  assert.equal($('#scene-visuals-confirm').disabled,false);
  $('#scene-visuals-calls-0').value='2';$('#scene-visuals-calls-0').oninput();
  await page.click('#scene-visuals-confirm');assert.equal(envelopes.length,0);
- $('#scene-visuals-calls-0').value='1';$('#scene-visuals-calls-0').oninput();await page.click('#scene-visuals-review');await page.click('#scene-visuals-confirm');
+ $('#scene-visuals-calls-0').value='1';$('#scene-visuals-calls-0').oninput();await page.click('#visual-save-input');await page.click('#scene-visuals-confirm');
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.instance.id,f.page.instances[0].id);
  assert.equal($('.instance'),node);
  assert.ok($('#scene-visuals').querySelectorAll('p').some(n=>n.textContent.includes('等待执行')),'已提交成员显示真实等待执行状态');
@@ -122,30 +122,30 @@ test('整体外观轮询关闭即停止，页面切换并重开后迟到读取�
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:f.p.id}),{$}=page;
  const reads=()=>requests.filter(r=>r.method==='GET'&&/^\/api\/projects\/[^/]+$/.test(r.path)).length;
  const checkPolling=async(expected,message)=>{const before=reads();await page.advanceTimers(1500);assert.equal(reads()-before,expected,message);};
- await page.click('#scene-visuals-button');await checkPolling(1,'打开面板后每轮读取一次工程状态');
- await page.click('#scene-visuals-review');assert.match($('#scene-visuals-status').textContent,/要求/);
- $('#scene-visuals-requirements').value='当前页面的新外观';const actionGate=page.delayNextProjectRead(),oldReview=page.click('#scene-visuals-review');await actionGate.arrived;
- await page.click('#scene-visuals-back');await page.click('#scene-visuals-button');const reopenedMessage=$('#scene-visuals-status').textContent;
+ await openCreationMode(page,'scene-appearance');await checkPolling(1,'打开面板后每轮读取一次工程状态');
+ $('#visual-budget').value='2';await page.click('#visual-save-input');assert.match($('#scene-visuals-status').textContent,/要求/);
+ $('#visual-budget').value='2';$('#visual-requirements').value='当前页面的新外观';const actionGate=page.delayNextProjectRead(),oldReview=page.click('#visual-save-input');await actionGate.arrived;
+ await page.click('#visual-back');await openCreationMode(page,'scene-appearance');const reopenedMessage=$('#scene-visuals-status').textContent;
  actionGate.release();await oldReview;assert.equal($('#scene-visuals-status').textContent,reopenedMessage,'旧操作的迟到提示不覆盖重开后的状态');await checkPolling(1,'旧审阅返回后只有当前面板续读');
  const reviewGate=page.delayNextProjectRead(),beforeReviewRead=page.advanceTimers(1500);await reviewGate.arrived;
- $('#scene-visuals-requirements').value='当前页面的木质要求';await page.click('#scene-visuals-review');const reviewedSummary=$('#scene-visuals-summary').textContent,reviewedChoice=$('#scene-visuals-history').value;
+ $('#visual-budget').value='2';$('#visual-requirements').value='当前页面的木质要求';await page.click('#visual-save-input');const reviewedSummary=$('#scene-visuals-summary').textContent,reviewedChoice=$('#scene-visuals-history').value;
  assert.match(reviewedSummary,/合格 0\/2/);await checkPolling(1,'审阅范围后继续读取当前状态');
  reviewGate.release();await beforeReviewRead;assert.equal($('#scene-visuals-summary').textContent,reviewedSummary);assert.equal($('#scene-visuals-history').value,reviewedChoice);await checkPolling(1,'旧读取返回不重复续读');
  const closedGate=page.delayNextProjectRead(),closingRead=page.advanceTimers(1500);await closedGate.arrived;
- await page.click('#scene-visuals-back');await checkPolling(0,'关闭面板停止状态读取');const closedSummary=$('#scene-visuals-summary').textContent;
+ await page.click('#visual-back');await checkPolling(0,'关闭面板停止状态读取');const closedSummary=$('#scene-visuals-summary').textContent;
  closedGate.release();await closingRead;assert.equal($('#scene-visuals').hidden,true);await checkPolling(0,'关闭后的迟到读取不会续读');assert.equal($('#scene-visuals-summary').textContent,closedSummary);
- await page.click('#scene-visuals-button');const switchedGate=page.delayNextProjectRead(),oldRead=page.advanceTimers(1500);await switchedGate.arrived;
+ await openCreationMode(page,'scene-appearance');const switchedGate=page.delayNextProjectRead(),oldRead=page.advanceTimers(1500);await switchedGate.arrived;
  await $('#page-list').children.find(n=>n.dataset.pageId===second.id).onclick();await page.idle();assert.equal($('#scene-visuals').hidden,true);await checkPolling(0,'切页后停止旧面板读取');
- await page.click('#scene-visuals-button');$('#scene-visuals-requirements').value='另一页面的新要求';$('#scene-visuals-requirements').oninput();
+ await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='另一页面的新要求';$('#visual-requirements').oninput();
  const newSummary=$('#scene-visuals-summary').textContent;assert.match($('#page-size').textContent,/另一页面/);await checkPolling(1,'新页面独立续读');
- switchedGate.release();await oldRead;assert.equal($('#scene-visuals').hidden,false);assert.equal($('#scene-visuals-requirements').value,'另一页面的新要求');assert.equal($('#scene-visuals-summary').textContent,newSummary);assert.match($('#page-size').textContent,/另一页面/);await checkPolling(1,'旧页面迟到读取不会重复续读');
- await page.click('#scene-visuals-back');await checkPolling(0,'返回画布停止面板读取');
- await page.click('#scene-visuals-button');const projectGate=page.delayNextProjectRead(),oldProjectRead=page.advanceTimers(1500);await projectGate.arrived;
+ switchedGate.release();await oldRead;assert.equal($('#scene-visuals').hidden,false);assert.equal($('#visual-requirements').value,'另一页面的新要求');assert.equal($('#scene-visuals-summary').textContent,newSummary);assert.match($('#page-size').textContent,/另一页面/);await checkPolling(1,'旧页面迟到读取不会重复续读');
+ await page.click('#visual-back');await checkPolling(0,'返回画布停止面板读取');
+ await openCreationMode(page,'scene-appearance');const projectGate=page.delayNextProjectRead(),oldProjectRead=page.advanceTimers(1500);await projectGate.arrived;
  await page.click('#home-button');await checkPolling(0,'返回首页停止旧工程读取');
  const row=$('#projects').children.find(n=>n.querySelector('span')?.textContent===nextProject.name);await row.querySelector('button').onclick();await page.idle();
- await page.click('#scene-visuals-button');$('#scene-visuals-requirements').value='新工程的外观要求';const projectSummary=$('#scene-visuals-summary').textContent;
- projectGate.release();await oldProjectRead;assert.equal($('#project-title').textContent,'另一工程');assert.equal($('#scene-visuals-requirements').value,'新工程的外观要求');assert.equal($('#scene-visuals-summary').textContent,projectSummary);await checkPolling(1,'旧工程迟到读取不影响当前工程续读');
- await page.click('#scene-visuals-back');await checkPolling(0,'当前工程返回画布后停止读取');
+ await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='新工程的外观要求';const projectSummary=$('#scene-visuals-summary').textContent;
+ projectGate.release();await oldProjectRead;assert.equal($('#project-title').textContent,'另一工程');assert.equal($('#visual-requirements').value,'新工程的外观要求');assert.equal($('#scene-visuals-summary').textContent,projectSummary);await checkPolling(1,'旧工程迟到读取不影响当前工程续读');
+ await page.click('#visual-back');await checkPolling(0,'当前工程返回画布后停止读取');
 });
 
 test('当前页面整体外观先冻结所选实例及内容布局，新增批准独立且重复审阅幂等',async t=>{
@@ -195,4 +195,25 @@ test('已保存提交意图缺少可核对任务时保留未知，不继续提�
  await f.visuals.advance(f.p.id,{proposalId:p.id,enabled:true},async()=>{submits++;});assert.equal(submits,1);assert.equal(f.visuals.inspect(f.p.id,p.id).members[0].status,'unknown');
  const service=new ProjectService(f.root);await service.open(f.p.id);const restored=createSceneVisuals(service,createComponentGeneration(service));
  await restored.advance(f.p.id,{proposalId:p.id,enabled:true},async()=>{submits++;});assert.equal(submits,1);
+});
+
+async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}
+
+test('整体外观模式保存完整共同设置及实际图片范围，冷重开后只提交所选实例并保护文字布局和原素材',async t=>{
+ const f=await fixture(t),before=structuredClone(f.page),sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外观范围',async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-appearance');
+ assert.equal(!!$('#scene-visuals-button'),false);assert.equal(!!$('#scene-visuals-requirements'),false);assert.equal($('#visual-layout-control').value,'preserve');
+ $('#visual-requirements').value='仅将领取底板改为暖色木纹';$('#visual-budget').value='1';$('#visual-stop').value='本件合格即停；未知核对原记录';
+ const rows=$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox');rows[1].checked=false;rows[1].onchange();
+ await page.click('#visual-save-input');assert.equal(sent.length,0);assert.match($('#scene-visuals-summary').textContent,/合格 0\/1/);
+ const saved=f.service.current(f.p.id).sceneVisuals.proposals.at(-1);assert.equal(saved.creationSettings.input.creationControls.layout,'preserve');assert.deepEqual(saved.members.map(m=>m.instanceId),[before.instances[0].id]);
+ await page.click('#visual-back');page.dispose();
+ const reopened=await openEditorPage({origin,projectId:f.p.id});await openCreationMode(reopened,'scene-appearance');
+ assert.equal(reopened.$('#visual-requirements').value,'仅将领取底板改为暖色木纹');assert.equal(reopened.$('#visual-stop').value,'本件合格即停；未知核对原记录');
+ const reopenedRows=reopened.$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox');assert.deepEqual(reopenedRows.map(n=>n.checked),[true,false]);
+ await reopened.click('#scene-visuals-confirm');assert.equal(sent.length,1);assert.equal(sent[0].context.instance.id,before.instances[0].id);
+ assert.deepEqual(f.service.current(f.p.id).pages[0],before);assert.deepEqual(await f.service.asset(f.p.id,before.instances[0].versionId),await readFile(new URL('../fixtures/panel.png',import.meta.url)));
+ await reopened.click('#visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);assert.equal(reopened.document.activeElement.id,'visual-button');
 });

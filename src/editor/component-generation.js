@@ -284,7 +284,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   await exactPath(t,candidate.candidate_path,candidate.candidate_path);
   return checkedFile(candidate.candidate_path,expected);
  }
- async function proposeRevision(id,input){return exclusive('all-generation',async()=>{
+ async function proposeRevision(id,input,{supplementalReferences=[]}={}){return exclusive('all-generation',async()=>{
   const p=service.current(id),page=p.pages.find(page=>page.id===input.pageId),instance=page?.instances.find(i=>i.id===input.instanceId);
   if(!instance||instance.type!=='image')reject('请选择图片实例');assertEditable(page,[instance],ProjectError);
   if(typeof input.requirements!=='string'||!input.requirements.trim()||input.requirements.length>12000)reject('请填写本次局部修订要求');
@@ -298,7 +298,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   row.description=row.description.replace(/\|/g,'｜').replace(/[\r\n]+/g,' ');
   if(input.maxCalls>(row.outputType==='单图'?4:6))reject('调用上限超出本件路线限制');
   const ordinaryTexts=[...(oldTask?.ordinaryTexts??pageDraft(p,page.id)?.ordinaryTexts??[])];for(const text of page.instances.filter(i=>i.type==='text'))if(!ordinaryTexts.some(t=>t.content===text.content))ordinaryTexts.push({content:text.content,classification:'fixed',owner:'独立文字层'});
-  const references=[source,...copy(oldTask?.references??p.referencePlanning?.references??[])],historyFile=`generation/revisions/${proposalId}/components.md`;
+  const references=[source,...copy(supplementalReferences),...copy(oldTask?.references??p.referencePlanning?.references??[])],historyFile=`generation/revisions/${proposalId}/components.md`;
   const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),detailTarget:layerDetailTarget(p,page,instance,frozenTargetVersion,input.requirements.trim()),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,historyFile,createdAt:new Date().toISOString()};
   proposal.digest=hash(JSON.stringify(proposal));await mkdir(join(service.directory(id),'generation','revisions',proposalId),{recursive:true});await installText(join(service.directory(id),historyFile),table([row]));
   (state(id).revisionProposals??=[]).push(proposal);p.revision++;await service.save(id);return copy(proposal);

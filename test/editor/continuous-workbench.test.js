@@ -137,8 +137,8 @@ test('功能工具在所属主入口内可达，参考材料、创作与设计�
  await page.click('#visual-back');await page.click('#visual-button');
  $('#visual-creation-mode').value='style-new-page';await $('#visual-creation-mode').onchange();assert.equal($('#visual-drafts').hidden,false);
  await page.click('#visual-back');await page.click('#visual-button');
- await page.click('#redesign-button');assert.equal($('#scene-redesign').hidden,false);
- await page.key('Escape');await page.click('#visual-button');await page.click('#scene-visuals-button');
+ $('#visual-creation-mode').value='scene-redesign';await $('#visual-creation-mode').onchange();assert.equal($('#scene-redesign').hidden,false);
+ await page.key('Escape');await page.click('#visual-button');$('#visual-creation-mode').value='scene-appearance';await $('#visual-creation-mode').onchange();
  assert.equal($('#scene-visuals').hidden,false);assert.equal($('#editor').hidden,false);
 });
 

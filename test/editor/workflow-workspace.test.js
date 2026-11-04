@@ -95,6 +95,26 @@ test('视觉预算确认保存受阻时保留待审阅输入，恢复存储后�
  assert.equal(service.current(project.id).visualDrafts.approvals.length,1);assert.equal(envelopes.length,1);
 });
 
+test('素材管理保存的同页参考进入创作统一设置，原任务只读定位后返回保持预算且不再派发',async t=>{
+ const {page,service,project,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));$('#page-source-file').files=[{name:'原界面.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ await page.click('#assets-button');
+ for(const name of ['整体木质.png','暖金按钮.png']){$('#assets-reference-upload').files=[{name,size:png.length,png:png.toString('base64')}];await $('#assets-reference-upload').onchange();await page.idle();}
+ const refs=service.current(project.id).referencePlanning.references,styleRefs=refs.slice(1);
+ for(const [index,ref]of styleRefs.entries()){await page.click('#assets-reference-add');$('#assets-reference-image-'+(index+1)).value=ref.id;$('#assets-reference-image-'+(index+1)).onchange();}
+ $('#assets-reference-conflict-0').value=styleRefs[1].id;$('#assets-reference-conflict-0').onchange();await page.click('#assets-reference-save');
+ await page.click('#visual-button');assert.equal($('#visual-reference-upload'),null);assert.equal($('#visual-source-upload'),null);assert.equal($('#visual-save-style'),null);assert.equal($('#visual-recover'),null);
+ assert.equal($('#visual-reference-image-1').value,styleRefs[0].id);assert.equal($('#visual-reference-conflict-0').value,styleRefs[1].id);
+ $('#visual-functions').value='奖励图标、领取与100';$('#visual-requirements').value='';await page.click('#visual-save-input');
+ const input=service.current(project.id).visualDrafts.input;assert.equal(input.structureReferenceId,refs[0].id);assert.equal(input.referenceBindings.length,2);assert.equal(input.referenceResolutions[0].referenceId,styleRefs[1].id);
+ await page.click('#visual-approve');const approval=structuredClone(service.current(project.id).visualDrafts.approvals.at(-1));await page.click('#visual-submit');assert.equal(envelopes.length,1);
+ assert.equal(envelopes[0].context.input.referenceResolutions[0].referenceId,styleRefs[1].id);assert.equal(envelopes[0].context.structureReference.id,refs[0].id);
+ await page.click('#task-recovery-button');await page.click('#task-recovery-open-'+envelopes[0].requestId);
+ assert.equal($('#visual-select').disabled,true);assert.equal($('#visual-submit').disabled,true);assert.match($('#visual-status').textContent,new RegExp(envelopes[0].requestId));assert.equal($('#visual-recover'),null);assert.equal(envelopes.length,1);
+ await page.click('#visual-back');await page.click('#visual-button');assert.equal($('#visual-reference-conflict-0').value,styleRefs[1].id);
+ assert.deepEqual(service.current(project.id).visualDrafts.approvals.at(-1),approval);assert.equal(service.current(project.id).visualDrafts.attempts.length,1);assert.equal(envelopes.length,1);
+});
+
 test('创建工程和页面进入同一六功能工作台，各功能可查看并返回且不提交业务请求',async t=>{
  const {page,service,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const labels=['界面创作','组件分析','组件制作','风格管理','素材管理','任务中心'];

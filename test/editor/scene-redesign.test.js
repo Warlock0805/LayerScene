@@ -304,10 +304,21 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  assert.equal(p.pages.length,2);assert.deepEqual(p.pages[0],source);assert.equal(f.service.conversationState(p.id,{pageId:p.pages[1].id}).interfaceId,f.service.conversationState(p.id,{pageId:p.pages[0].id}).interfaceId);
  assert.equal(v.creationSettings.input.creationControls.layoutRequirements,'卡片横排，标题和领取区域分别保留');
  assert.equal(sent.length,0);assert.equal(p.visualDrafts.approvals.length,1);
+ await page.click('#visual-submit');assert.equal(sent.length,1);const envelope=sent[0];
+ assert.equal(envelope.context.input.creationControls.layoutRequirements,'卡片横排，标题和领取区域分别保留');assert.equal(envelope.context.pageId,v.pageId);
+ const callback=async(status,result)=>{const response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控视觉稿返回',source:{host:'controlled',interface:'真实HTTP验收',responseId:envelope.requestId},result})});const body=await response.json();assert.ok(response.ok,JSON.stringify(body));return body;};
+ await callback('running',{operation:'claim-dispatch',attemptId:envelope.context.attemptId,inputDigest:envelope.context.inputDigest,parameters:envelope.context.parameters});
+ const raw=Buffer.from(JSON.stringify({fixture:f.png.toString('base64')}));await writeFile(envelope.context.storage.rawResultPath,raw,{flag:'wx'});
+ await callback('completed',{projectId:p.id,pageId:v.pageId,inputDigest:envelope.context.inputDigest,requestDigest:envelope.context.requestDigest,attemptId:envelope.context.attemptId,rawResultPath:envelope.context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/fixture',encoding:'base64',sha256:hash(f.png)}});await page.poll();
+ const candidate=f.service.current(p.id).visualDrafts.candidates.at(-1);$('#visual-choice').value=candidate.id;await $('#visual-choice').onchange();await page.click('#visual-select');
+ assert.equal(page.document.activeElement.id,'redesign-layout');assert.equal(f.service.current(p.id).visualDrafts.selection,null);
+ for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
+ $('#redesign-layout').checked=true;$('#redesign-evidence').value='实际查看完整功能、普通文字与横排新布局';await page.click('#redesign-confirm-visual');
+ assert.equal(f.service.current(p.id).visualDrafts.selection.candidateId,candidate.id);assert.equal(sent.length,1);assert.equal(f.service.current(p.id).continuousCreation?.analyses.length??0,0);assert.deepEqual(f.service.current(p.id).pages[0],source);
  await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');
  const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.click('#visual-button');
  reopened.$('#visual-creation-mode').value='scene-redesign';await reopened.$('#visual-creation-mode').onchange();await reopened.idle();
- assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,0);
+ assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,1);
 });
 
 async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}

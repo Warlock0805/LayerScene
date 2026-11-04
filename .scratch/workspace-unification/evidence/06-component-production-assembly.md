@@ -38,6 +38,9 @@
 - `initSceneAssembly` 新增可选 `onState()`，在读取并接收工程快照后通知制作记录视图。实际装配继续调用既有 `assembly-state`、`advance-assembly`、`apply-assembly` 和 `review-assembly`；其中 `advance-assembly` 在本面板仅用于明确暂停。
 - `app.js` 的必要装配只有该状态通知；打开顺序保持 `singleGenerationPanel.open()` → `planningPanel.openProduction()` → `assemblyPanel.open()`。服务静态路由与模块装载顺序保持现有实现。
 
-## 待主代理实际浏览器验收
 
-固定 `http://127.0.0.1:4325/` 下检查普通与较小窗口的制作范围、逐件预算、原路线详情、运行依赖、制作证据、装配审核的布局与滚动；核对键盘访问、关闭后可见导航焦点及任务中心只读定位。自动化 DOM 不提供浏览器排版证据，本票暂不填写 `Resolution: completed`。
+## root 实际产品界面
+
+基于fd886da，固定4325地址，独立验收副本、1024×768：唯一制作界面显示清单前置条件、只读制作记录及装配审核；缺少清单时不出现第二套制作提交，依赖和未完成原因可辨。首次焦点在可见返回画布，Escape返回制作导航。非空实际批准、原工作流审核、零调用复用和装配重开由上文受控外部返回的真实UI/HTTP测试证明，浏览器未发起真实外部任务。
+
+[制作界面](screenshots/06-production-1024.png)

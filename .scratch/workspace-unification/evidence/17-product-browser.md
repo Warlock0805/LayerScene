@@ -32,3 +32,11 @@
 - 无批次装配首次读取前后禁用，以及失败、主动移焦、关闭和迟到返回的焦点保护，沿最终集成3项真实模块／HTTP专项验证；产品观察不冒充这些瞬时／失败分支。
 
 截图：[来源名称](screenshots/17-final-reference-page-name-normal.png)、[普通文字](screenshots/17-final-shared-text-normal.png)、[候选返回1024](screenshots/17-final-batch-candidate-1024.png)、[批量勾选1024](screenshots/17-final-batch-checkbox-1024.png)、[缺图引导1024](screenshots/17-final-missing-source-1024.png)、[导出焦点](screenshots/17-final-export-focus-normal.png)、[备份焦点](screenshots/17-final-backup-focus-normal.png)。
+
+## 最终审查修正与同址产品更新
+
+稳定 `7672024` 已加载到固定4325后端。首次正式分析补充要求的缺口完成红2／绿13及最终核心3项验证，原两轴定向复核结束，未解决项0；见[最终代码审查](final-code-review.md)。原代码基线的177项、正式4项、首轮集成3项、实际窗口及文件交付证据按各自范围保持，不合计为一次全仓库运行。
+
+root实际打开既有正式目标，来源与可选要求、原清单／预览确认均可见；未点击开始分析，Escape回唯一分析导航。随后在已有原图的工程检查直接分析，页面名称、原图、可选要求与开始按钮可达，未重复上传或新增任务。此次对原工程仅查看导航与图片，未修改其内容。
+
+截图：[最终正式分析可选字段](screenshots/17-final-formal-analysis-options-normal.png)、[最终统一工作台](screenshots/17-final-workspace-normal.png)。

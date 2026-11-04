@@ -181,7 +181,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     selectionChanged,
     async open(options={}){
       const selection=getSelection();
-      if(options.instanceId&&options.instanceId!==selection?.instance.id||options.pageId&&options.pageId!==selection?.page.id)throw new Error('修订目标与当前选中对象不一致');
+      if(options.instanceId&&options.instanceId!==selection?.instance.id||options.pageId&&options.pageId!==getContext()?.page.id)throw new Error('修订目标与当前选中对象不一致');
       syncScope();
       if(options.mode!==undefined||options.requirements!==undefined){
         if(options.mode!==undefined&&!['edit','image'].includes(options.mode))throw new Error('不支持的对象修订方式');

@@ -1,0 +1,27 @@
+✔ 组件候选在唯一制作位置比较采用及恢复，保护布局、文字、其他实例并保存重开 (1500.576ms)
+✔ 恢复版本保存失败后沿原操作重试，轮询及重开保持同一恢复身份 (1484.2802ms)
+✖ 组件制作内查看当前清单匹配与原任务采用，启停回退只改变后续任务并可返回原制作上下文 (27174.8628ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 2
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27462.2301
+
+✖ failing tests:
+
+test at test\editor\production-experience-http.test.js:330:1
+✖ 组件制作内查看当前清单匹配与原任务采用，启停回退只改变后续任务并可返回原制作上下文 (27174.8628ms)
+  Error: 修订目标与当前选中对象不一致
+      at Object.open (codex-panel.js:183:133)
+      at Object.open (app.js:429:375)
+      at openPanel (app.js:399:61)
+      at onTask (app.js:423:569)
+      at Node.onclick (task-recovery.js:41:148)
+      at Object.click (file:///E:/LayerScene/.scratch/worktrees/unification-07/test-support/editor-page.js:62:1006)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-07/test/editor/production-experience-http.test.js:356:44)
+      at async Test.run (node:internal/test_runner/test:1409:7)

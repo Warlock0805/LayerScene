@@ -180,6 +180,7 @@ test('实际面板显示失败和过期范围且可定位对象；关闭后迟�
  await page.click('#sync-apply');assert.match($('#sync-notice').textContent,/成功 0.*冲突 0.*失败 2/);
  assert.match($('#sync-results').children[1].querySelector('p').textContent,/素材缺失/);
  await page.click('#sync-locate-'+f.instances[2].instanceId);assert.equal($('#workflow-panel').hidden,false);assert.match($('#page-size').textContent,/详情页/);assert.match($('#selected-name').textContent,/木牌/);
+ assert.match($('#workspace-context').textContent,/范围同步.*详情页.*已选 1 个对象/);
  await writeFile(join(f.root,id,'assets',f.targetVersionId+'.png'),f.png);
  await page.click('#generation-button');const delayed=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
  const pending=page.click('#sync-preview');await delayed.arrived;

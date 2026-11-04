@@ -157,17 +157,17 @@ test('可以明确修订已有候选；新候选保留原版本，输入变化�
  assert.equal((await submit(f,{...context,inputDigest:p.visualDrafts.input.digest},'stale-authority')).result.status,400);
  const undoText=await f.call(f.base+'/text',{content:'独立普通文字'});assert.equal(undoText.status,200);assert.equal((await f.call(f.base+'/undo',{})).value.visualDrafts.candidates.length,2);
 });
-test('文字创作面板可填写、确认和明确提交，失败保留输入；查看选择候选后可进入清单并返回画布',async t=>{
+test('文字创作面板可填写、确认和明确提交，失败保留输入；查看选择候选后保持创作并返回画布',async t=>{
  const f=await fixture(t);assert.match(f.html,/id="visual-button"/);
  const {openVisualPanel}=await import('../../test-support/visual-page.js');const page=await openVisualPanel(f),n=id=>page.elements.get(id);
  await page.click('visual-save-input');assert.match(n('visual-status').textContent,/功能内容.*视觉要求/);
  n('visual-functions').value=input.functions;n('visual-requirements').value=input.visualRequirements;await page.click('visual-save-input');
  n('visual-scope').value=permission.scope;await page.click('visual-approve');
  await Promise.all([page.click('visual-submit'),page.click('visual-submit')]);assert.equal(f.envelopes.length,1);
- const e=f.envelopes[0];await claim(f,e);const saved=await returned(f,e);await callback(f,e,'completed',saved.result);await page.click('visual-recover');
+ const e=f.envelopes[0];await claim(f,e);const saved=await returned(f,e);await callback(f,e,'completed',saved.result);await page.poll();
  const candidate=page.project.visualDrafts.candidates[0];assert.ok(n('visual-candidates').children.length);n('visual-choice').value=candidate.id;
  await page.click('visual-select');assert.equal(page.project.visualDrafts.selection.candidateId,candidate.id);
- await page.click('visual-to-plan');assert.equal(page.planning.referenceId,page.project.visualDrafts.selection.referenceId);
+ assert.equal(page.planning,null);assert.equal(page.elements.has('visual-to-plan'),false);
  n('visual-revision').value='木牌边框更厚';await page.click('visual-revise');assert.match(n('visual-status').textContent,/预算/);assert.equal(n('visual-revision').value,'木牌边框更厚');assert.equal(f.envelopes.length,1);
  await page.click('visual-back');assert.equal(page.back,true);assert.equal(page.root.hidden,true);
 });
@@ -182,7 +182,7 @@ test('服务重启后保留冻结输入、已领取调用及原结果；恢复�
  for(const requestId of ['visual-1','after-restart']){const result=await call('/api/visual-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'生成当前已确认范围的整体视觉稿',context},{'X-LayerScene-Session':binding.sessionToken});if(requestId==='visual-1'){assert.equal(result.status,200);assert.equal(result.value.context.attemptId,r.envelope.context.attemptId);}else assert.ok([400,409].includes(result.status));}
  assert.equal(f.envelopes.length,1);
 });
-test('两窗口同时采用同一视觉稿只建立一个视觉依据，后续自动分析复用同一业务身份',async t=>{
+test('两窗口同时采用同一视觉稿只建立一个视觉依据，明确分析复用同一业务身份',async t=>{
  const f=await fixture(t),context=await authorized(f),r=await submit(f,context);await claim(f,r.envelope);const saved=await returned(f,r.envelope);await callback(f,r.envelope,'completed',saved.result);
  const p=(await f.call(f.base)).value,c=p.visualDrafts.candidates[0],selection={candidateId:c.id,inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'实际查看后明确采用'};
  const [a,b]=await Promise.all([f.call(f.base+'/select-visual',selection),f.call(f.base+'/select-visual',selection)]);assert.equal(a.status,200);assert.equal(b.status,200);
@@ -228,7 +228,7 @@ test('视觉稿面板恢复所选历史版本时同步需求表单，轮询继�
  assert.equal(page.elements.get('visual-functions').value,'恢复等待期间的新输入');
  assert.equal(page.project.visualDrafts.selection,null);
  page.elements.get('visual-functions').value='恢复后的未保存修改';
- await page.click('visual-recover');
+ await page.poll();
  assert.equal(page.elements.get('visual-functions').value,'恢复后的未保存修改');
  assert.equal(f.envelopes.length,1);
 });
@@ -297,7 +297,7 @@ test('恢复截图候选同时恢复原图冻结记录与截图创作表单，�
  const request=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals[0].id});await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
  p=(await f.call(f.base+'/visual-input',{...input,visualRequirements:'之后的文字创作方向'})).value;
  const {openVisualPanel}=await import('../../test-support/visual-page.js'),page=await openVisualPanel({...f,project:p});assert.equal(page.elements.get('visual-source').hidden,true);
- await page.click('visual-restore-input');assert.equal(page.elements.get('visual-source').hidden,false);assert.equal(page.elements.get('visual-source-reference').value,ref.id);
+ await page.click('visual-restore-input');assert.equal(page.elements.get('visual-source').hidden,false);assert.ok(page.elements.get('visual-source-summary').textContent.includes(ref.name));assert.equal(page.project.visualDrafts.input.structureReferenceId,ref.id);
  assert.deepEqual(page.project.visualDrafts.input.structureReference,request.envelope.context.input.structureReference);assert.equal(page.elements.get('visual-requirements').value,input.visualRequirements);assert.equal(f.envelopes.length,1);
 });
 

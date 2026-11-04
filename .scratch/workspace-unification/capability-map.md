@@ -33,4 +33,11 @@
 
 ## 验收归属
 
+任务 02 的单项创作由 `visual-drafts` 内部 `visual-source-mode` 统一选择文字／当前图片，来源工具按钮已收口。原图管理继续位于主工作区；创作只消费已保存风格和参考用途。`select-visual` 后保持创作，不调用分析回调；组件分析必须明确提交。单项设置 API 与实际验证见[单项创作证据](evidence/02-single-creation.md)。
+
+- `visualPanel.readSettings()` 返回统一的 `{source,mode,range,input,approval}`；当前模式为 `visual-draft`、范围为当前页面 `single`。
+- `visualPanel.loadSettings(settings)` 与 `open({settings})` 只填当前页面草稿，不保存、不批准、不派发；跨页面及尚未支持的模式／范围明确拒绝。任务 10、11、12 复用同一控件、设置与校验，按对应票接续模式和批量外层。
+- `visualPanel.open({savedStyleId})` 只消费已存在的当前工程风格并保留其他创作草稿；风格管理负责明确导入。
+- `initScopedReferences({selectionOnly:true})` 保留用途、范围与主参考选择；未显式设置参考绑定时读取 `referencePlanning.pageReferenceUsages[pageId]`，已有草稿和历史输入的显式绑定优先。
+
 任务 01 的自动验证见 [导航与上下文证据](evidence/01-navigation-context.md)。固定 `http://127.0.0.1:4325/` 的实际浏览器布局、较小窗口、键盘与滚动由主代理核对。最终业务入口收口、分析与制作拆分、视觉稿选用后明确分析等分别由后续任务验证。

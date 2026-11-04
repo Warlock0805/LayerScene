@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -18,6 +18,82 @@ async function fixture(t){
  const page=await openEditorPage({origin,projectId:project.id});
  return {page,project,service,origin,envelopes};
 }
+
+async function changeSource(page,value){page.$('#visual-source-mode').value=value;await page.$('#visual-source-mode').onchange();await page.idle();}
+
+async function completeVisual(origin,envelope){
+ const post=async(status,result)=>{const response=await fetch(origin+`/api/visual-codex/callback/${envelope.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控外部返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
+ await post('running',{operation:'claim-dispatch',attemptId:envelope.context.attemptId,inputDigest:envelope.context.inputDigest,parameters:envelope.context.parameters});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=Buffer.from(JSON.stringify({output:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ await writeFile(envelope.context.storage.rawResultPath,raw,{flag:'wx'});
+ return post('completed',{projectId:envelope.context.projectId,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,requestDigest:envelope.context.requestDigest,attemptId:envelope.context.attemptId,rawResultPath:envelope.context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256:hash(png)}});
+}
+
+test('选用整屏视觉稿只保存选择，查看、切换与重开不分析，明确开始后才提交一次分析',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-functions').value='奖励图标与领取按钮';$('#visual-requirements').value='暖色木质';
+ await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
+ assert.equal(envelopes.length,1);await completeVisual(origin,envelopes[0]);await page.poll();
+ const candidate=service.current(project.id).visualDrafts.candidates[0];$('#visual-choice').value=candidate.id;await $('#visual-choice').onchange();
+ await page.click('#visual-select');
+ assert.equal($('#visual-drafts').hidden,false);assert.equal($('#reference-planning').hidden,true);
+ assert.match($('#visual-status').textContent,/已.*保存/);assert.equal(envelopes.length,1);
+ assert.equal(service.current(project.id).visualDrafts.selection.candidateId,candidate.id);
+ assert.equal(service.current(project.id).continuousCreation?.analyses.length??0,0);
+ assert.equal($('#visual-to-plan'),null);assert.equal($('#visual-save-style'),null);assert.equal($('#visual-recover'),null);
+ await page.click('#reference-button');assert.equal(envelopes.length,1);await page.click('#visual-button');assert.equal(envelopes.length,1);
+ await page.click('#visual-back');await page.click('#save-button');
+ const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');assert.equal(reopened.$('#visual-choice').value,candidate.id);assert.equal(envelopes.length,1);
+ await reopened.click('#reference-button');assert.equal(envelopes.length,1);await reopened.click('#continuous-adopt');
+ assert.equal(envelopes.length,2);assert.equal(envelopes[1].context.kind,'reference-analysis');
+ assert.equal(envelopes[1].context.visualBasis.referenceId,service.current(project.id).visualDrafts.selection.referenceId);
+});
+
+test('单项创作在同一来源控件切换文字与当前图片，保留独立风格布局、尺寸和页面草稿',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));$('#page-source-file').files=[{name:'当前奖励页.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ await page.click('#visual-button');assert.equal($('#visual-source-mode').value,'screenshot');
+ assert.equal($('#visual-source-upload'),null);assert.equal($('#start-text'),null);assert.equal($('#start-screenshot'),null);
+ assert.match($('#visual-source-summary').textContent,/当前奖励页/);
+ $('#visual-functions').value='保留奖励、领取和100';$('#visual-functions').oninput();$('#visual-style-control').value='preserve';await $('#visual-style-control').onchange();
+ $('#visual-layout-control').value='change';await $('#visual-layout-control').onchange();$('#visual-layout-requirements').value='奖励图标移到左侧';$('#visual-layout-requirements').oninput();
+ await page.click('#visual-save-input');let input=service.current(project.id).visualDrafts.input;
+ assert.equal(input.structureReferenceId,service.current(project.id).referencePlanning.references[0].id);assert.equal(input.width,720);assert.equal(input.height,1280);
+ assert.deepEqual(input.creationControls,{style:'preserve',layout:'change',layoutRequirements:'奖励图标移到左侧'});
+ assert.match($('#visual-input-review').textContent,/当前奖励页.*720.*1280.*风格：保留.*布局：调整/);
+ await page.click('#visual-step-input');$('#visual-source-mode').value='text';await $('#visual-source-mode').onchange();await page.idle();
+ assert.equal($('#visual-functions').value,'保留奖励、领取和100');assert.equal($('#visual-style-control').value,'preserve');assert.equal($('#visual-layout-requirements').value,'奖励图标移到左侧');
+ $('#visual-style-control').value='change';await $('#visual-style-control').onchange();$('#visual-requirements').value='暖色木质';$('#visual-requirements').oninput();await page.click('#visual-save-input');
+ input=service.current(project.id).visualDrafts.input;assert.equal(input.structureReferenceId,undefined);assert.equal(input.creationControls.layout,'change');
+ await page.click('#reference-button');await page.click('#visual-button');assert.equal($('#visual-source-mode').value,'text');assert.equal($('#visual-functions').value,'保留奖励、领取和100');
+ await page.click('#visual-back');await page.click('#save-button');const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');assert.equal(reopened.$('#visual-source-mode').value,'text');assert.equal(reopened.$('#visual-width').value,'720');assert.equal(reopened.$('#visual-layout-requirements').value,'奖励图标移到左侧');
+ assert.equal(service.current(project.id).referencePlanning.references.length,1);assert.equal(envelopes.length,0);
+});
+
+test('恢复视觉稿输入期间保留新的细节目标，原候选及原预算保持且不新增调用',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-functions').value='奖励与领取';$('#visual-requirements').value='暖色木质';await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
+ await completeVisual(origin,envelopes[0]);await page.poll();
+ const candidate=service.current(project.id).visualDrafts.candidates[0],delayed=page.delayNextResponse({path:`/api/projects/${project.id}/restore-visual-input`}),restoring=page.click('#visual-restore-input');await delayed.arrived;
+ $('#visual-detail-mode').value='description';$('#visual-detail-mode').onchange();$('#visual-detail-description').value='恢复等待期间新填写的领取按钮边框修改';$('#visual-detail-description').oninput();
+ delayed.release();await restoring;await page.idle();
+ assert.equal($('#visual-detail-mode').value,'description');assert.equal($('#visual-detail-description').value,'恢复等待期间新填写的领取按钮边框修改');
+ assert.equal(service.current(project.id).visualDrafts.candidates[0].id,candidate.id);assert.equal(service.current(project.id).visualDrafts.approvals.length,1);assert.equal(envelopes.length,1);
+ await page.click('#reference-button');await page.click('#visual-button');assert.equal($('#visual-detail-description').value,'恢复等待期间新填写的领取按钮边框修改');
+});
+
+test('视觉预算确认保存受阻时保留待审阅输入，恢复存储后明确确认才允许提交',async t=>{
+ const {page,service,project,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-functions').value='奖励与领取';$('#visual-requirements').value='暖色木质';await page.click('#visual-save-input');
+ const save=service.save;service.save=async()=>{throw new Error('受控预算确认保存失败');};
+ try{await page.click('#visual-approve');}finally{service.save=save;}
+ assert.match($('#visual-status').textContent,/失败/);assert.equal($('#visual-approval-step').hidden,false);assert.equal($('#visual-functions').value,'奖励与领取');
+ assert.equal(service.current(project.id).visualDrafts.approvals.length,0);assert.equal(envelopes.length,0);
+ await page.click('#visual-submit');assert.equal(envelopes.length,0);await page.click('#visual-approve');await page.click('#visual-submit');
+ assert.equal(service.current(project.id).visualDrafts.approvals.length,1);assert.equal(envelopes.length,1);
+});
 
 test('创建工程和页面进入同一六功能工作台，各功能可查看并返回且不提交业务请求',async t=>{
  const {page,service,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
@@ -77,12 +153,12 @@ test('已有原图页面选择文字来源后，切换功能及重开仍恢复�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  $('#page-source-file').files=[{name:'已有原图.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
  const browser=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>browser.dispose());
- await browser.click('#visual-button');await browser.click('#start-text');
+ await browser.click('#visual-button');await changeSource(browser,'text');
  browser.$('#visual-functions').value='由文字描述另一视觉方向';browser.$('#visual-functions').oninput();
  await browser.click('#reference-button');await browser.click('#visual-button');
- assert.equal(browser.$('#start-text').getAttribute('aria-expanded'),'true');assert.equal(browser.$('#visual-functions').value,'由文字描述另一视觉方向');
+ assert.equal(browser.$('#visual-source-mode').value,'text');assert.equal(browser.$('#visual-functions').value,'由文字描述另一视觉方向');
  await browser.key('Escape');const reopened=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>reopened.dispose());
- await reopened.click('#visual-button');assert.equal(reopened.$('#start-text').getAttribute('aria-expanded'),'true');assert.equal(envelopes.length,0);
+ await reopened.click('#visual-button');assert.equal(reopened.$('#visual-source-mode').value,'text');assert.equal(envelopes.length,0);
 });
 
 test('同一创作入口承接文字及原图模式，缺少原图时保留设置与选图指引',async t=>{
@@ -95,18 +171,18 @@ test('同一创作入口承接文字及原图模式，缺少原图时保留设�
  await page.click('#reference-button');assert.equal($('#reference-planning').hidden,false);
  assert.equal($('#page-source-tools').hidden,false);assert.match($('#workspace-context').textContent,/尚未选择原图/);
  await page.click('#visual-button');assert.equal($('#visual-functions').value,'奖励展示与领取按钮');
- await page.click('#visual-button');await page.click('#start-screenshot');assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-source').hidden,true);
+ await page.click('#visual-button');await changeSource(page,'screenshot');assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-source').hidden,false);
  assert.match($('#notice').textContent,/主工作区选择图片/);
  await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'visual-button');
 });
 
 test('空白工程从截图上传后按原图和明确需求提交视觉稿，实际请求携带可核对的原图',async t=>{
  const {page,service,project,envelopes,origin}=await fixture(t),{$}=page;
- await page.click('#visual-button');await page.click('#start-screenshot');
+ await page.click('#visual-button');await changeSource(page,'screenshot');
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  $('#page-source-file').files=[{name:'奖励截图.png',size:png.length,png:png.toString('base64')}];
  await $('#page-source-file').onchange();await page.idle();
- assert.equal($('#visual-source').hidden,true);assert.ok($('#page-source-preview'));
+ assert.equal($('#visual-source').hidden,false);assert.ok($('#page-source-preview'));
  $('#visual-requirements').value='保留功能内容，改为暖色木质';
  await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
  assert.equal(envelopes.length,1);
@@ -146,8 +222,8 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  await page.click('#continuous-adopt');
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.visualBasis.referenceId,reference.id);
  assert.match(envelopes[0].context.instructions,/识别图片组件与独立普通文字/);
- await page.click('#visual-button');await page.click('#start-screenshot');
- assert.equal($('#visual-source').hidden,true);assert.equal($('#visual-source-reference').value,reference.id);
+ await page.click('#visual-button');await changeSource(page,'screenshot');
+ assert.equal($('#visual-source').hidden,false);assert.match($('#visual-source-summary').textContent,new RegExp(reference.name));
  $('#visual-requirements').value='改为暖木风格';await page.click('#visual-save-input');
  assert.equal(service.current(project.id).visualDrafts.pageInputs[project.pages[0].id].structureReferenceId,reference.id);
  assert.equal(service.current(project.id).referencePlanning.references.length,1);assert.equal(envelopes.length,1);
@@ -162,9 +238,9 @@ test('已有单张画布图片可直接作为修改原图，读取期间保护�
  const imported=await service.importPng(project.id,{name:'已导入截图',bytes:png,pageId:project.pages[0].id});
  await service.createPage(project.id,{operationId:'another-page',name:'另一页',width:720,height:1280});
  const page=await openEditorPage({origin,projectId:project.id}),{$}=page;t.after(()=>page.dispose());
- await page.click('#visual-button');await page.click('#start-screenshot');
+ await page.click('#visual-button');await changeSource(page,'screenshot');
  const current=service.current(project.id),ref=current.referencePlanning.references.at(-1);
- assert.equal(ref.source.versionId,imported.versions.at(-1).id);assert.equal($('#visual-source-reference').value,ref.id);assert.equal($('#visual-source').hidden,true);
+ assert.equal(ref.source.versionId,imported.versions.at(-1).id);assert.match($('#visual-source-summary').textContent,new RegExp(ref.name));assert.equal($('#visual-source').hidden,false);
  assert.equal(ref.sha256,createHash('sha256').update(png).digest('hex'));
  const delayed=page.delayNextFileRead();$('#page-source-file').files=[{name:'稍后读取.png',size:png.length,png:png.toString('base64')}];const reading=$('#page-source-file').onchange();await delayed.arrived;
  await $('#page-list').children[1].onclick();assert.equal($('#page-list').children[0].getAttribute('aria-current'),'true');delayed.release();await reading;await page.idle();

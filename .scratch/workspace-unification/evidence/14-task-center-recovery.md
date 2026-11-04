@@ -38,6 +38,18 @@ node --test --test-name-pattern='面板按原余额' test/editor/component-gener
 
 合入集成分支 `d7cf0f4` 后，复验 `analysis-closeout.test.js`、`task-recovery.test.js`、`component-panel-state.test.js`，**28/28** 通过，工程删除保护导航与顶部工程操作继续兼容。
 
+### 首波组合核对
+
+在精确集成提交 `b40685d46f8bbda2ba377c9fefac0a4a0bd4c10c` 上，同三组场景再次 **28/28** 通过：
+
+```text
+node --test test/editor/task-recovery.test.js test/editor/analysis-closeout.test.js test/editor/component-panel-state.test.js
+```
+
+本轮静态差异确认任务中心实现、组件制作只读摘要及任务只读模型与前次结果相同；恢复核对、协调、续作与保存路由保留原契约。新增材料、风格模块的真实装配随本轮编辑器测试一起执行。原 87 项证据保留其已验证的恢复、预算、认证、并发及归属范围；本轮实际重跑为上述 28 项。
+
+历史视觉候选的适配通过真实候选卡检查 `candidateId`、原图片、版本号、原请求、未采用与只读状态；轮询后仍定位原候选，当前较新视觉选择与分析清单保持。视觉稿的恢复操作已由 02 迁出，组件制作仅读进度；分析区域的重复核对与结束等待仍按 03 的交付边界等待组合核对。
+
 ## 待主代理核对
 
 - 在固定 `http://127.0.0.1:4325/` 验证正常与较小窗口的任务卡、长原因、核对依据、焦点、键盘、滚动及返回。

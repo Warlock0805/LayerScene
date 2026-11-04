@@ -5,15 +5,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
+import { ProjectService } from '../../src/editor/project-service.js';
 import { openEditorPage } from '../../test-support/editor-page.js';
 import { startTestServer } from '../../test-support/test-server.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{timeoutMs=120000}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
- const create=()=>createEditorServer({root,codex:{timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
+ let service;
+ const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
  let {server,origin}=await startTestServer(create);
- t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);};
+ t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
  let token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
  const project=await call('/api/projects',{name:'批量创作',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -21,7 +24,7 @@ async function fixture(t,{timeoutMs=120000}={}) {
  for(const item of imported.batch.items)await call(base+'/image-import-items',{batchId:imported.batch.id,itemId:item.id,base64:png.toString('base64')});
  const batchId=imported.batch.id;
  const settings={functions:'实际查看原图，保留全部功能与普通文字',visualRequirements:'水彩暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'各生成一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回即停止'};
- const restart=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));({server,origin}=await startTestServer(create));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];await call(base+'/open',{});};
+ const restart=async()=>{await stop();({server,origin}=await startTestServer(create));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];await call(base+'/open',{});};
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart};
 }
 

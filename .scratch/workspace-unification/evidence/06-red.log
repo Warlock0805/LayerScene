@@ -1,0 +1,30 @@
+✖ 组件制作以同一成员预算操作执行，审核与装配区只承接记录和布局 (911.675ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1065.8703
+
+✖ failing tests:
+
+test at test\editor\continuous-workbench.test.js:78:1
+✖ 组件制作以同一成员预算操作执行，审核与装配区只承接记录和布局 (911.675ms)
+  AssertionError [ERR_ASSERTION]: plan-approve不再提供第二套制作表单
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/unification-06/test/editor/continuous-workbench.test.js:81:175)
+      at runNextTicks (node:internal/process/task_queues:65:5)
+      at process.processTimers (node:internal/timers:615:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

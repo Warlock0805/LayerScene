@@ -81,3 +81,12 @@
 - `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 和 `onAnalyze(batchId)`，新增装配回调 `onEditSettings(options)`／`onResult(options)`。13 可继续直接使用导入批次及原图／明确选中结果，不依赖其他创作模式。
 
 任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。
+
+## 组件制作、复用与装配接入（06）
+
+- `continuous-production-review` 通过 03 的 `openProduction()`、`closeProduction()` 和 `listState()` 承接同一清单状态；实际成员、具体合格版本、逐件额度、合计预算、原路线与停止条件统一由 `continuous-create` 明确执行。查看、轮询和重开保持原批准、批次、请求与预算。
+- `initComponentGeneration` 承接当前页面与界面版本的制作记录、依赖检查、候选原图和审核证据；`open({taskId,requestId})` 仅读取定位原任务。新增 `observe()` 消费已接收快照，状态变化时更新可见记录，相同状态保留当前输入。
+- `initSceneAssembly({onState})` 在接收快照后通知制作记录；正常装配仅显示当前清单的批次，任务中心的只读定位沿原请求显示历史批次。保留暂停后续提交、布局采用与人工布局审核；原服务继续保护具体版本、普通文字归属、当前页面摘要和人工编辑。
+- `app.js` 保持 `singleGenerationPanel.open()` → `planningPanel.openProduction()` 的打开顺序，再打开装配状态；唯一可见返回导航仍为“组件制作”。实际依赖与质量门槛由随工具交付的工作流和既有领域服务执行。
+
+任务 06 的红绿、124 项相关回归、实际工作流专项与待补充浏览器项目见 [组件制作、复用与装配验证](evidence/06-component-production-assembly.md)。

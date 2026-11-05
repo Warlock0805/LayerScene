@@ -2,7 +2,7 @@
 
 ## 适用范围
 
-修复源码提交：`0071aad`、`f434a9d`、`3e0d919`。本地回滚恢复补修合入最终验收夹具后的交接基线：`17db5f0cbbdbdc256d3cbefed4c2dd016bd0aa77`。
+修复源码提交：`0071aad`、`f434a9d`、`3e0d919`、`445783f`。最终恢复分类与原请求核对界面的交接基线：`445783f744c4bd438125d38a9e1e72558356c928`，包含集成基线 `e7f2517`。
 
 验证使用真实编辑器界面模块、临时 HTTP 服务与独立工程持久文件。测试服务使用 `listen(0)`；外部 Codex 返回只在既定宿主/投递边界受控替代。没有启动产品服务、独立 Codex、真实聊天、真实消息或图片调用。
 
@@ -65,3 +65,19 @@ node --test test/editor/style-shared-list-editing.test.js test/editor/pending-dr
 ```
 
 该结果覆盖原风格完整文件、本地素材复用、批量制作、原请求认证兼容和草稿安全边界。此前主代理的完整 935 项运行结果为 931 通过、3 失败、1 取消；本次补修未重复该完整轮次，各验收夹具后续复验由对应证据单独记录。
+
+## 恢复浮层与原请求核对
+
+`445783f` 将恢复浮层和原功能的开始动作统一为同一结果分类与缓存更新。已持久的 `rejected` 原记录，包括另一标签已完成拒绝后返回的 `reused:true`，均显示原本地失败结果并保留原制作表单，关闭及清除旧开始入口，使旧按钮句柄失效。下一次由用户在原功能明确开始才形成新草稿；旧提交意图继续只核对。未知原记录同样不能进入成功回调。
+
+两项真实界面红绿测试分别复现“本地回滚后浮层仍显示”和“原记录已拒绝但旧浮层提示已提交”。修复后均通过，验证了原预算 `C01=2`、`C02=3`、停止条件、失败原意图及零重复投递；重开后的原记录仅提供核对，提交成功提示保持准确。既有跨工程、离开界面及晚到返回保护同时通过。
+
+在途重复点击的原连续用例也取得独立红绿依据：去重得到原提交记录后，旧实现进入审阅并切换到草稿工作台，停止原分析面板轮询。修复后在原功能核对原请求，保留输入、未保存清单及轮询；在途或未知结果不新建草稿、不重投，也不标记为未派发。已经持久为 `submitted` 且无外部请求引用的本地范围复用，按实际草稿终态继续读取原业务范围，避免将统一查询中的“无引用”提示误作未知投递。
+
+最终七文件联合检查 **113/113 通过，0 失败、0 取消、0 跳过**，耗时约 49.86 秒，包括 `continuous-workbench.test.js` 完整 30 项及 `style-shared-list-editing.test.js` 完整 7 项。原连续用例的业务断言保持不变。
+
+```text
+node --test test/editor/continuous-workbench.test.js test/editor/style-shared-list-editing.test.js test/editor/pending-drafts.test.js test/editor/continuous-reuse.test.js test/editor/batch-local-qualified.test.js test/editor/routed-request-compatibility.test.js test/editor/batch-component-production.test.js
+```
+
+原始结果保留于实施工作树的 `.scratch/review-floating-final-regression.log`，由验收证据维护者复制归档。此前六文件 81 项及恢复浮层补充后的 83 项通过属于对应阶段结果；最终适用的联合结论为上述 113 项，不替代此前完整 935 项运行的历史结果。

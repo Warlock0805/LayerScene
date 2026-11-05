@@ -19,6 +19,11 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
  }
  async function assertScope(b){
   const s=service.conversationState(b.projectId);
+  for(const item of b.items.filter(i=>i.action!=='reuse')){
+   const slot=s.interfaces.find(v=>v.id===item.interfaceId)?.editing;
+   if(!slot||slot.creations.some(c=>['creating','unknown'].includes(c.status)&&c.operationId!==item.operationId))fail('当前界面原操作已变化，请重新核对批量目标');
+   if(slot.current&&!slot.creations.some(c=>c.operationId===item.operationId&&c.binding?.id===slot.current.id)&&!(slot.associations??[]).some(c=>c.operationId===item.operationId&&c.bindingId===slot.current.id))fail('当前界面聊天已变化，请重新核对批量目标');
+  }
   if(b.items.some(i=>i.action==='reuse'&&s.interfaces.find(v=>v.id===i.interfaceId)?.editing.current?.id!==i.frozenBindingId))fail('复用聊天已变化，请重新核对批量目标');
   if(hash(s.codexProject)!==hash(b.codexProject)||String(s.generation??0)!==String(b.bindingGeneration)||String(await getConnectionGeneration())!==String(b.connectionGeneration)||hash(snapshot(b.projectId,b.pageIds))!==hash(b.snapshot))fail('工程、页面来源、版本、成员或连接归属已变化，请重新核对批量范围');
  }

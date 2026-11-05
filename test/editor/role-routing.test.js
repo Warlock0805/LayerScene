@@ -47,7 +47,7 @@ test('准备能力未知准确阻止对应业务，公开检查本身不调用�
  const f=await fixture(t,{capabilities:false});await bind(f,'planning');await bind(f,'editing',editing);
  const r=await f.call(`/api/projects/${f.p.id}/conversations/preflight`,{role:'editing',pageId:f.p.pages[0].id,imageGeneration:true,imageRead:true});assert.equal(r.value.ready,false);assert.equal(r.value.conversationWait.reason,'capability-required');assert.deepEqual(r.value.checks.map(c=>c.status),['unverified','unverified','unverified','unverified','unverified','unverified']);assert.equal(f.envelopes.length,0);
 });
-test('局部修改只向实际编辑角色派发，重开和页面改名复用且不消耗图片预算',async t=>{
+test('局部修改只向实际编辑角色派发，冷重开复用且不消耗图片预算',async t=>{
  const f=await fixture(t);await bind(f,'planning');await bind(f,'editing',editing);const p=f.service.current(f.p.id),page=p.pages[0],instance=page.instances[0];
  const binding=await f.call('/api/codex/binding'),input={requestId:'role-edit',text:'改为立即领取',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}};
  const r=await f.call('/api/codex/requests',input,{'x-layerscene-session':binding.value.sessionToken});assert.equal(r.status,202);await new Promise(r=>setImmediate(r));assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].targetThreadId,editing);assert.equal(f.envelopes[0].conversation.role,'editing');assert.equal(f.envelopes[0].conversation.codexProjectId,'codex-project');assert.equal(f.service.current(p.id).referencePlanning?.approvals.length??0,0);

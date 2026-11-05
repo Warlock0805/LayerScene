@@ -88,7 +88,7 @@ async function verifyMigration(fs,root,target,migration,privateDirectory){
  if((await snapshot(fs,root)).digest!==migration.sourceDigest)fail('原目录在复制后已有变化，请保存工程并重新核对迁移；继续使用原位置。');
  if((await snapshot(fs,join(privateDirectory,'.host-operations'),{optional:true})).digest!==migration.privateDigest)fail('原请求记录在复制后已有变化，请核对原请求并重新迁移。');
  if((await snapshot(fs,target)).digest!==migration.sourceDigest)fail('目标复制校验不符，请保留原目录并核对目标未完成状态。');
- const marker=JSON.parse(await fs.readFile(join(target,markerName),'utf8'));
+ await noLinks(fs,join(target,markerName));const marker=JSON.parse(await fs.readFile(join(target,markerName),'utf8'));
  if(marker.id!==migration.id||marker.status!=='verified')fail('目标迁移状态尚未完成，请保留原目录并核对。');
 }
 
@@ -218,7 +218,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    if(source==='environment')fail('当前目录由启动设置指定，请先调整启动设置后重新启动。');
    if(!input?.confirmed||!inspection||input.inspectionId!==inspection.inspectionId||resolve(input.directory??'')!==inspection.directory)fail('请先核对迁移范围、容量和权限，再明确确认迁移。');
    if(selecting||migrating)fail('正在处理数据位置，请等待当前操作完成。');
-   const plan=inspection,target=plan.directory;let marker;
+   const plan=inspection,target=plan.directory;let marker,markerOwned=false;
    if(activeWrites)fail('工程或原请求正在处理，请等待完成后重新核对。');
    migrating=true;selecting=true;
    try{
@@ -237,7 +237,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     }
     const priorIndex=await readMigrationIndex();
     marker={schemaVersion:1,sourceAliases:priorIndex?[priorIndex.sourceDirectory,...(priorIndex.sourceAliases??[])]:[],id:plan.recoveryId??randomUUID(),status:'copying',sourceDirectory:root,targetDirectory:target,sourceDigest:plan.inventory.digest,privateDigest,files:plan.inventory.files,directories:plan.inventory.directories};
-    await fs.writeFile(join(target,markerName),JSON.stringify(marker),{flag:plan.recoveryId?'w':'wx',mode:0o600});
+    await fs.writeFile(join(target,markerName),JSON.stringify(marker),{flag:plan.recoveryId?'w':'wx',mode:0o600});markerOwned=true;
     for(const directory of plan.inventory.directories)await fs.mkdir(join(target,directory),{recursive:true});
     for(const file of plan.inventory.files){
      if(copied?.files.some(f=>f.path===file.path))continue;
@@ -251,7 +251,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     await save(value);config=value;pendingDirectory=target;
     return {...state(),message:'工程与素材已复制并校验，将在下次启动再次核对后启用。当前服务继续使用原位置；原目录保留。'};
    }catch(error){
-    if(marker){marker.status='failed';marker.message=error.message;await fs.writeFile(join(target,markerName),JSON.stringify(marker)).catch(()=>{});}
+    if(markerOwned){marker.status='failed';marker.message=error.message;await fs.writeFile(join(target,markerName),JSON.stringify(marker)).catch(()=>{});}
     if(error.status)throw error;fail('迁移未完成：复制、校验或保存失败。原目录和原配置保持有效，请检查目标目录容量、权限及未完成记录。',500);
    }finally{migrating=false;selecting=false;inspection=null;}
   },

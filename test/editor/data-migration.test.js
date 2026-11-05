@@ -205,3 +205,11 @@ test('连续两次迁移保留已校验路径来源，源目录离线仍能保�
  const marker=join(two,'.layerscene-migration.json');await fs.appendFile(marker,' ');
  const damaged=await latest.request(`/api/projects/${p.id}/visual-input`,body);assert.equal(damaged.status,409);assert.match((await damaged.json()).error,/迁移索引/);
 });
+
+test('确认后目标出现同名用户记录时排他创建失败，已有记录原字节保持',async t=>{
+ const f=await setup(t),first=await f.start();await first.request('/api/projects',{name:'排他目标',width:512,height:512});
+ const target=join(f.temporary,'竞争目标'),marker=join(target,'.layerscene-migration.json');let raced=false;
+ const controlled=await f.start({fs:{...fs,async writeFile(path,bytes,options){if(path===marker&&options?.flag==='wx'&&!raced){raced=true;await fs.writeFile(path,'用户已有记录');}return fs.writeFile(path,bytes,options);}}});
+ assert.equal((await migrate(controlled,target)).status,500);assert.equal(await fs.readFile(marker,'utf8'),'用户已有记录');
+ assert.equal((await f.start()).location.root,first.location.root);
+});

@@ -20,7 +20,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -139,6 +139,8 @@ export function createHostOperations({service,transport,checkCapabilities,verify
    const t=await validateThread(r,result);
    if(!await availableThread(r.workspaceId,r.role,r.interfaceId,t.hostId,t.threadId))fail('该聊天已归属其他工程、界面、角色或副本历史来源');
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
+   const candidateAvailability=await availability?.verifyBinding(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined},binding);
+   if(!candidateAvailability?.ready)fail(candidateAvailability?.availability.message??'候选聊天当前可用性待核对，原结果已保留');
    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
    const s=selection(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined});r.binding=s.slot.current;r.state='bound';
@@ -236,6 +238,8 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   managementBinding(id);
   const current=service.conversationState(id),selected=current.codexProject;
   for(const binding of [current.planning.current,...current.interfaces.map(i=>i.editing.current)].filter(b=>b&&b.host===selected.host&&b.projectId===selected.projectId&&uuid(b.threadId))){
+   const verified=await availability?.check(id,{role:binding.role,interfaceId:binding.interfaceId??undefined});
+   if(!verified?.ready)continue;
    let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],management:true})??{};}catch{}
    if(['identity','messageDelivery','callback'].every(k=>evidence[k]?.status==='verified'))return binding;
   }
@@ -253,8 +257,10 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   const checks=requirements.map(capability=>({capability,status:['verified','unavailable'].includes(evidence[capability]?.status)?evidence[capability].status:'unverified',message:evidence[capability]?.message??null}));
   const artifacts=await checkArtifacts?.({id,input,binding:clone(s.slot.current)});
   if(artifacts?.checks)checks.push(...artifacts.checks);
-  const ready=checks.every(c=>c.status==='verified'||c.ready===true);
-  return {ready,checks,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:'capability-required'},message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
+  const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
+  const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
+  const ready=capabilitiesReady&&verified.ready;
+  return {ready,checks,availability:verified.availability,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:capabilitiesReady?'chat-availability-required':'capability-required'},message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
  }
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);

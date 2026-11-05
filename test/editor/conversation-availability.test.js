@@ -9,17 +9,17 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 async function fixture(t,verifyAvailability){
- const root=await mkdtemp(join(tmpdir(),'ls-chat-availability-')),service=new ProjectService(root),p=await service.create({name:'持续编辑',width:64,height:64});
+ const root=await mkdtemp(join(tmpdir(),'ls-chat-availability-')),service=new ProjectService(root),p=await service.create({name:'持续编辑',width:64,height:64}),envelopes=[],proofs=new Map();
  await service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
  await service.bindConversation(p.id,{actor:'user',role:'planning',operationId:'initial',evidence:'受控真实宿主',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000061',title:'规划'}});
  const start=async(active=service,connectionGeneration='generation-1')=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:active,codex:{routing:true,verifyAvailability,connectionGeneration},bindingOptions:{privateDirectory:join(root,'.private')}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:active,codex:{routing:true,verifyAvailability,connectionGeneration,transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}]))},bindingOptions:{privateDirectory:join(root,'.private'),verifyIdentity:async({proof})=>proofs.get(proof)}}));
   t.after(()=>new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);}));
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};
   return {...running,call};
  };
- t.after(()=>rm(root,{recursive:true,force:true}));return {root,service,p,start,path:`/api/projects/${p.id}/conversations/availability`};
+ t.after(()=>rm(root,{recursive:true,force:true}));return {root,service,p,start,envelopes,proofs,path:`/api/projects/${p.id}/conversations/availability`};
 }
 
 test('已保存绑定待真实核验，明确删除证据独立持久化并在重开后重新核验',async t=>{
@@ -45,4 +45,38 @@ test('核验入口显示失效原因和时间，核对原连接单及返回画�
  await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/已归档.*最后核验：\d{4}-/);
  await page.click('#conversation-binding-check');assert.match(page.$('#conversation-planning-availability').textContent,/已归档/);
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(page.$('#codex-instruction').value,'保留的局部修改');
+});
+
+test('失效规划聊天经本工程有效编辑聊天明确接续，旧任务保留且准备不派发新业务',async t=>{
+ const old='00000000-0000-0000-0000-000000000061',replacement='00000000-0000-0000-0000-000000000063',editor='00000000-0000-0000-0000-000000000062';
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:binding.threadId===old?'deleted':'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`,pageId=f.p.pages[0].id;
+ await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',pageId,operationId:'editing',evidence:'受控有效编辑',binding:{host:'local',projectId:'native-project',threadId:editor,title:'编辑'}});
+ const original=f.service.conversationState(f.p.id).planning.current,editingBefore=f.service.conversationState(f.p.id,{pageId}).editing;
+ f.service.current(f.p.id).instanceEditing={requests:[{requestId:'historical',targetThreadId:old,status:'unknown',approval:{maxCalls:2},review:{accepted:true}}]};await f.service.save(f.p.id);const historical=structuredClone(f.service.current(f.p.id).instanceEditing);
+ const blocked=await s.call(base+'/preflight',{role:'planning'});assert.equal(blocked.ready,false);assert.equal(blocked.availability.status,'deleted');assert.equal(blocked.conversationWait.reason,'chat-availability-required');
+ assert.equal((await s.call(base+'/continue',{role:'planning',operationId:'recover-planning',previousBindingId:original.id,confirmed:true})).status,200);await new Promise(resolve=>setImmediate(resolve));assert.equal(f.envelopes.length,1);const envelope=f.envelopes[0];assert.equal(envelope.targetThreadId,editor);
+ const headers={authorization:'Bearer '+envelope.management.token,'content-type':'application/json'},send=async(action,body)=>{const response=await fetch(s.origin+envelope.management.url+'/'+action,{method:'POST',headers,body:JSON.stringify({inputDigest:envelope.management.inputDigest,...body})});return {status:response.status,...await response.json()};};
+ const claim=await send('claim',{});assert.equal((await send('begin-create',{claimId:claim.claimId})).execute,true);
+ f.proofs.set('native-replacement',{operationId:'recover-planning',digest:envelope.management.inputDigest,host:'local',projectId:'native-project',threadId:replacement});
+ const result={thread:{threadId:replacement,hostId:'local',projectId:'native-project',title:'规划接续',role:'planning',workspaceId:f.p.id,interfaceId:null},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:replacement,hostId:'local'},proof:'native-replacement'};
+ assert.equal((await send('result',{claimId:claim.claimId,status:'completed',result})).state,'bound');assert.equal((await send('result',{claimId:claim.claimId,status:'completed',result})).state,'bound');
+ const state=f.service.conversationState(f.p.id,{pageId});assert.equal(state.planning.current.threadId,replacement);assert.deepEqual(state.planning.history,[original]);assert.deepEqual(state.editing,editingBefore);assert.deepEqual(f.service.current(f.p.id).instanceEditing,historical);assert.equal(f.envelopes.length,1);
+ assert.equal((await s.call(base+'/preflight',{role:'planning'})).ready,true);assert.equal(f.envelopes.length,1);
+});
+
+test('缺少具体聊天元数据时能力汇总已验证仍安全等待，不取得新的创建登记',async t=>{
+ const f=await fixture(t),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`;
+ const r=await s.call(base+'/preflight',{role:'planning'});assert.equal(r.ready,false);assert.equal(r.availability.status,'unknown');
+ assert.equal((await s.call(base+'/ensure',{role:'editing',pageId:f.p.pages[0].id,confirmed:true,operationId:'untrusted-manager'})).status,503);assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(f.p.id,{pageId:f.p.pages[0].id}).editing.creations.length,0);
+});
+
+test('关联候选已归档时保留原绑定与原结果，恢复后核对同一操作才保存',async t=>{
+ let archived=true;const candidate='00000000-0000-0000-0000-000000000064';
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:binding.threadId===candidate&&archived?'archived':'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`,previous=f.service.conversationState(f.p.id).planning.current;
+ await s.call(base+'/associate',{operationId:'associate-candidate',role:'planning',threadId:candidate,previousBindingId:previous.id});await new Promise(resolve=>setImmediate(resolve));const envelope=f.envelopes[0],headers={authorization:'Bearer '+envelope.management.token,'content-type':'application/json'};
+ const send=async(action,body)=>{const response=await fetch(s.origin+envelope.management.url+'/'+action,{method:'POST',headers,body:JSON.stringify({inputDigest:envelope.management.inputDigest,...body})});return {status:response.status,...await response.json()};};
+ const claim=await send('claim',{});f.proofs.set('native-candidate',{operationId:'associate-candidate',digest:envelope.management.inputDigest,host:'local',projectId:'native-project',threadId:candidate});
+ const result={thread:{threadId:candidate,hostId:'local',projectId:'native-project',title:'候选规划',role:'planning',workspaceId:f.p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'},proof:'native-candidate'};
+ const rejected=await send('result',{claimId:claim.claimId,status:'completed',result});assert.equal(rejected.status,409);assert.equal(f.service.conversationState(f.p.id).planning.current.id,previous.id);
+ archived=false;const recovered=await s.call(envelope.management.url);assert.equal(recovered.state,'bound');assert.equal(recovered.binding.threadId,candidate);assert.equal(f.envelopes.length,1);assert.deepEqual(f.service.conversationState(f.p.id).planning.history,[previous]);
 });

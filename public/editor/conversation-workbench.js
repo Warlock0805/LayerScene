@@ -1,4 +1,4 @@
-// 管理操作与业务请求分开：等待只查询原操作，绑定保存后才提交冻结的业务输入。
+// 连接准备与业务请求分开，首次绑定后由用户单独开始。
 export function createConversationWorkbench({root,summary,api,getProject,getPage,onBack,onMetadata=()=>{},isActive=()=>true}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>act(action);return n;};
@@ -21,10 +21,25 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const scope=el('p',null,'conversation-scope'),status=el('p',null,'conversation-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const projectLabel=el('p',null,'conversation-project'),projects=el('select',null,'conversation-projects');
  const projectActions=el('section');projectActions.className='card';projectActions.append(el('h3','Codex项目'),projectLabel,projects,button('刷新项目列表','conversation-refresh-projects',refreshProjects),button('选择此项目','conversation-select-project',selectProject),el('p','可先在Codex建立本机项目，再刷新选择。项目名称用于展示，实际归属由宿主核对。'));
+ const bindingSection=el('section'),bindingStatus=el('p',null,'conversation-binding-status');let bindingConfirmedFor=null;
+ bindingSection.className='card';bindingStatus.setAttribute('role','status');bindingStatus.setAttribute('aria-live','polite');
+ const bindButton=button('绑定项目','conversation-bind-project',async()=>{
+  const id=getProject()?.id;if(!id)return;
+  if(bindingConfirmedFor!==id){bindingConfirmedFor=id;bindingStatus.textContent='尚未绑定聊天。再次点击后将打开Codex并填入连接说明，请在Codex选择项目后手动发送。';return;}
+  const value=await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true});acceptBinding(id,value);
+ });
+ function acceptBinding(id,value){
+  if(getProject()?.id!==id)return;onMetadata(id,value);
+  if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
+  const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
+  bindingStatus.textContent=(value.operation?.expired&&!value.bound?'连接单已过期，请停止原单后重新明确绑定。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.bound)bindingStatus.textContent+=' 返回原功能后请单独点击开始。';
+ }
+ async function checkBinding(){const id=getProject()?.id;if(id)acceptBinding(id,await api(`/api/projects/${id}/manual-binding`));}
+ bindingSection.append(el('h3','工程项目绑定'),el('p','在Codex选择项目并手动发送连接说明；核验并保存后返回原功能，输入与预算保留。'),bindButton,bindingStatus,button('核对原连接单','conversation-binding-check',checkBinding),button('保存原绑定结果','conversation-binding-save',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/retry`,{}));}),button('停止本连接单','conversation-binding-cancel',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));bindingConfirmedFor=null;}));
  const roles=el('div'),details=el('details'),data=el('pre');details.append(el('summary','高级归属与交接记录'),data);
  const cancel=button('取消等待中的业务提交','conversation-cancel-wait',()=>{for(const entry of pending)if(sameScope(entry))entry.cancelled=true;say('已取消等待中的业务提交，原创建记录仍可核对；输入保留。');});
  projects.onchange=()=>{if(getProject())projectChoices.set(getProject().id,projects.value);};
- root.append(heading,scope,status,projectActions,roles,cancel,details);
+ root.append(heading,scope,status,bindingSection,projectActions,roles,cancel,details);
  const projectPrompt=el('div',null,'codex-project-required'),promptCard=el('section'),promptTitle=el('h2','先选择 Codex 项目','codex-project-title'),promptScope=el('p'),createHelp=el('p','请前往 Codex 客户端创建本机项目，完成后回到这里刷新列表；也可以直接选择已有项目。','codex-project-create-help'),promptOptions=el('select',null,'codex-project-options'),promptStatus=el('p',null,'codex-project-status'),promptRefresh=el('button','刷新项目列表','codex-project-refresh'),promptContinue=el('button','选择项目并继续','codex-project-continue'),promptCancel=el('button','取消本次提交','codex-project-cancel');
  projectPrompt.className='resource-purge-overlay';projectPrompt.hidden=true;projectPrompt.setAttribute('role','dialog');projectPrompt.setAttribute('aria-modal','true');projectPrompt.setAttribute('aria-labelledby',promptTitle.id);promptCard.className='card';promptStatus.setAttribute('role','status');promptStatus.setAttribute('aria-live','polite');const promptLabel=el('label','已有 Codex 项目');promptLabel.append(promptOptions);promptCard.append(promptTitle,promptScope,createHelp,promptRefresh,promptLabel,promptStatus,el('p','选择并保存项目后继续刚才的操作，原输入与已确认预算保留。'),promptContinue,promptCancel);projectPrompt.append(promptCard);document.body.append(projectPrompt);
  let promptState=null;
@@ -43,13 +58,14 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function paint(){
   const p=getProject(),page=getPage();if(!p){closeProjectPrompt(false);return;}
   const value=p.conversationBindings,selected=value?.codexProject;
+  projectActions.hidden=!selected;roles.hidden=!selected;bindButton.disabled=!!value?.planning?.current;
   const waiting=[...pending].some(sameScope);
   const editing=value?.interfaces?.find(i=>i.pageIds.includes(page?.id))?.editing;
-  const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'首次提交后创建');
+  const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'按需准备');
   summary.textContent=`Codex项目：${selected?.name??'待选择'} · 规划：${label(value?.planning)} · 当前界面：${label(editing)}${waiting?' · 原请求等待聊天就绪，可在项目与聊天核对':''}`;
   scope.textContent=`作用工程：${p.name} · 当前页面版本：${page?.name??''}。整体视觉稿、分析和整套规划交给项目规划；素材制作、装配和局部修改交回当前界面。`;
-  projectLabel.textContent=selected?`已选项目：${selected.name}`:'首次实际提交前请选择Codex项目。';
-  status.textContent=messages.get(scopeKey(currentScope()))||'打开、上传和手动编辑保持原工程。首次实际提交时建立对应聊天。';
+  projectLabel.textContent=selected?`已选项目：${selected.name}`:'请点击绑定项目，在Codex选择项目并手动发送连接说明。';
+  status.textContent=messages.get(scopeKey(currentScope()))||'打开、上传和手动编辑保持可用。绑定完成后返回原功能，单独点击开始。';
   cancel.hidden=!waiting;
   if(choiceProject!==p.id){choiceProject=p.id;projects.value=projectChoices.get(p.id)??selected?.projectId??'';}
   const signature=JSON.stringify([p.id,page?.id,value]);
@@ -96,6 +112,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const frozen=structuredClone(context),entry={projectId:frozen.projectId,pageId:frozen.pageId,origin:structuredClone(origin),cancelled:false};pending.add(entry);paint();
   try{
    let value=await readState(frozen.projectId,frozen.pageId);
+   if(!value.codexProject){say('请从顶部“绑定项目”完成连接，返回原功能后单独点击开始。原输入与预算保留。',entry);throw Object.assign(new Error('请先绑定项目，完成后单独点击开始；原输入与预算保留'),{cancelled:true,preparationRequired:true});}
    while(!value.codexProject){if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});entry.needsProject=true;say('原请求等待选择Codex项目，请在弹窗中选择已有项目，或在客户端创建后刷新。',entry);await pause();value=await readState(frozen.projectId,frozen.pageId);}
    if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});entry.needsProject=false;paint();
    const slot=role==='planning'?value.planning:value.editing;
@@ -135,7 +152,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function watch(){clearTimeout(timer);const turn=epoch;timer=setTimeout(async()=>{
   if(turn!==epoch||root.hidden)return;
   for(const [id,previous]of operations){try{const next=await api(`/api/host/operations/${encodeURIComponent(id)}`);operations.set(id,{...previous,result:next});if(JSON.stringify(next)!==JSON.stringify(previous.result))say(next.state==='bound'?'聊天绑定已保存，后续新请求使用当前聊天。':next.state==='completed'?'宿主已确认完成打开聊天。':next.state==='failed'?next.operation.message??'宿主操作失败，请恢复连接并核对原操作。':next.state==='unknown'?'原宿主操作待核对，保留原操作与请求。':'宿主仍在处理管理操作，请等待真实结果。',previous.scope);if(['bound','completed','failed'].includes(next.state))operations.delete(id);}catch(e){say(e.message+'；原宿主操作保留。',previous.scope);}}
-  if(turn!==epoch||root.hidden)return;await refresh();watch();
+  if(turn!==epoch||root.hidden)return;await refresh();await checkBinding();watch();
  },1200);}
- return {bridge,request,resume,refresh,render:paint,close(){epoch++;clearTimeout(timer);root.hidden=true;},async open(){const scope=currentScope();epoch++;root.hidden=false;viewKey='';paint();await refresh();try{await catalog();}catch(e){say(e.message,scope);}watch();}};
+ return {bridge,request,resume,refresh,render:paint,close(){epoch++;clearTimeout(timer);root.hidden=true;},async open(){const scope=currentScope();epoch++;root.hidden=false;viewKey='';paint();await refresh();try{await checkBinding();if(getProject()?.conversationBindings?.codexProject)await catalog();}catch(e){say(e.message,scope);}watch();}};
 }

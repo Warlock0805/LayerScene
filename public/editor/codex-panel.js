@@ -161,7 +161,8 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     saved.push(view.current); persist(); view.submitting = true; render();
     try { remember(await read('/requests', submitted)); }
     catch (error) {
-      if (error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
+      if(error.preparationRequired){saved=saved.filter(r=>r!==submitted);owner.current=null;feedback(error.message,owner);}
+      else if (error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
       else Object.assign(submitted, { status: 'unknown', connectionError: `提交结果待核实：${error.message}。请恢复连接核对原请求。` });
       persist();
     }

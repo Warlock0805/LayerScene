@@ -147,7 +147,11 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '收到唯一名额后，由实际执行者在开始处理冻结输入时回写status="running",result={operation:"execution-start",executorId:原实际执行者标识,coordinatorThreadId:原targetThreadId,evidence:"实际开始处理的输入、动作及宿主依据"}；只有此回写形成实际开始时间。随后执行本信封业务。视觉仍须原claim-dispatch唯一许可；图片预算与冻结参数完全保持。',
         '完成或明确失败由同一实际执行者回写原completed/failed，服务记录结束时间与原来源；unknown不释放名额。任何队列接收、名额预留或人为等待区间均不能充当实际工作重叠证据；真实验收须核对两个独立执行者实际工具工作及开始/结束区间。凭据仅交本任务临时执行者，不写工程或用户输出。',
       ]:[];
-      let message=[...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      const artifactInstructions=(envelope.context?.artifactManifest||envelope.conversation?.handoff?.artifacts||envelope.management)?[
+        '本次资料以 context.artifactManifest 或 conversation.handoff.artifacts（管理初始化为单内 initialization.artifacts）为准；只按 files 中的绝对 path 读取必要规则、协议与素材，核对原字节 SHA-256、version及manifest.digest。正文中的 docs/... 均指该清单的 relativePath，不从聊天当前工作目录解析，也不使用其他项目同名规则。',
+        '资料缺失、摘要不符或访问权限不能确认时停止受影响执行，报告具体路径与恢复动作；不得扫描无关目录、改写项目规则或扩大授权。manifest.project.file 是可变工程位置提示；实际任务依据为本信封冻结上下文，历史交接及批准保持原路径和指纹。',
+      ]:[];
+      let message=[...artifactInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');

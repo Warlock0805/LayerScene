@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ProjectError } from './project-service.js';
@@ -20,13 +20,13 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
  const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
- const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
+ const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
  const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':r.state==='pending-save'?'pending-save':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
  async function prepare(operationId,request){
   if(!text(operationId))fail('请提供稳定宿主操作标识',400);
@@ -35,7 +35,7 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   const managementTarget=await checkedManagementBinding(request.workspaceId);
   if(!transport)fail('消息投递能力尚未核实，工程与输入已保留',503);
   const token=randomBytes(32).toString('hex');
-  const record={operationId,...clone(request),inputDigest,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
+  const record={operationId,...clone(request),inputDigest,connectionGeneration:managementTarget.connectionGeneration,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
   await save(record);
   // 投递意图先持久化；即使进程在 queue 返回前中断，也不能自动重投管理操作。
   record.delivery={status:'submitting'};await save(record);
@@ -127,6 +127,7 @@ export function createHostOperations({service,transport,checkCapabilities,verify
  }
  async function finalize(r){
   if(!r.result||r.state==='bound'||r.state==='completed')return r;
+  if(r.workspaceId&&availability&&(r.connectionGeneration===undefined||r.connectionGeneration!==await availability.getConnectionGeneration()))fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');
   const result=r.result;
   if(r.kind==='projects.list'){
    validateProjects(result);
@@ -139,12 +140,13 @@ export function createHostOperations({service,transport,checkCapabilities,verify
    const t=r.resultVerified?result.thread:await validateThread(r,result);
    if(!await availableThread(r.workspaceId,r.role,r.interfaceId,t.hostId,t.threadId))fail('该聊天已归属其他工程、界面、角色或副本历史来源');
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
-   const project=service.current(r.workspaceId),before=clone(project.conversationBindings),revision=project.revision;
+   if(!r.availabilityVerified){const candidateAvailability=await availability?.verifyBinding(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined},binding);
+   if(!candidateAvailability?.ready)fail(candidateAvailability?.availability.message??'候选聊天当前可用性待核对，原结果已保留');r.availabilityVerified=true;await save(r);}
+   const beforePublish=()=>{if(r.connectionGeneration===undefined||r.connectionGeneration!==knownConnectionGeneration?.())fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');};
    try{
-    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
-    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding},{beforePublish});
+    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding},{beforePublish});
    }catch(error){
-    project.conversationBindings=before;project.revision=revision;
     if(error.status!==500)throw error;
     r.state='pending-save';r.message='真实结果已保全，绑定尚未保存；请仅核对并保存原操作结果：'+error.message;await save(r);return r;
    }
@@ -166,13 +168,15 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   if(slot.current&&!continuation){await service.save(id);return {state:'bound',binding:slot.current,operation:null};}
   if(input.confirmed!==true)fail('请明确确认工程、项目、界面和角色后创建聊天');
   await checkedManagementBinding(id);
+  const materials=await checkArtifacts?.({id,input:{kind:'manual-binding',role:input.role},binding:clone(managementBinding(id))});
+  if(materials?.checks.some(c=>!c.ready&&c.status!=='verified'))fail(materials.checks.filter(c=>!c.ready).map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path).join('；')+'；'+(c.action??'重新检查')).join('。'));
   const creation=await service.beginConversationCreation(id,{role:input.role,interfaceId:interfaceId??undefined,operationId:input.operationId,...(continuation?{previousBindingId:input.previousBindingId}:{})});
   if(creation.binding)return {state:'bound',binding:creation.binding,operation:null};
   const key=creation.creation.operationId,prior=await read(key);
   if(prior)return state(await finalize(prior));
   const project=service.current(id);
   const title=input.role==='planning'?`${project.name} · 项目规划`:`${project.name} · ${project.pages.find(p=>service.conversationState(id,{pageId:p.id}).interfaceId===interfaceId)?.name??'界面'} · 界面编辑`;
-  const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,...(creation.creation.previousBindingId?{previousBindingId:creation.creation.previousBindingId}:{}),projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available?.path??null,title:continuation?`${title} · 接续`:title,initialization:{imageCalls:0,projectFile:join(service.directory(id),'project.json'),documents:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
+  const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,...(creation.creation.previousBindingId?{previousBindingId:creation.creation.previousBindingId}:{}),projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available?.path??null,title:continuation?`${title} · 接续`:title,initialization:{...(materials?.manifest?{artifacts:materials.manifest}:{}),imageCalls:0,projectFile:join(service.directory(id),'project.json'),documents:materials?.manifest?.files.filter(f=>f.source==='installation').map(f=>f.path)??['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
   return state(r);
  });}
  async function associate(id,input){return serial(async()=>{
@@ -197,6 +201,17 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   original.reconciledOperationId=reconciliationId;await save(original);
   return state(await prepare(reconciliationId,{kind:'threads.reconcile',creationOperationId:original.operationId,creationId:original.creationId,workspaceId:id,role:original.role,interfaceId,projectId:original.projectId,expectedHostId:original.expectedHostId,initialization:original.initialization,environment:'local'}));
  });}
+ async function history(workspaceId){
+  service.current(workspaceId);let names;
+  try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return {operations:[]};throw error;}
+  const operations=[];
+  for(const name of names.filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+   let record;try{record=JSON.parse(await readFile(join(directory,name),'utf8'));}catch{fail('宿主管理记录损坏，请核对原操作');}
+   if(record.workspaceId===workspaceId&&typeof record.kind==='string')operations.push(view(record));
+  }
+  operations.sort((a,b)=>Date.parse(b.updatedAt??b.createdAt)-Date.parse(a.updatedAt??a.createdAt));
+  return {operations};
+ }
  async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
   const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
@@ -247,8 +262,10 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   managementBinding(id);
   const current=service.conversationState(id),selected=current.codexProject;
   for(const binding of [current.planning.current,...current.interfaces.map(i=>i.editing.current)].filter(b=>b&&b.host===selected.host&&b.projectId===selected.projectId&&uuid(b.threadId))){
-   let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],management:true})??{};}catch{}
-   if(['identity','messageDelivery','callback'].every(k=>evidence[k]?.status==='verified'))return binding;
+   const verified=await availability?.check(id,{role:binding.role,interfaceId:binding.interfaceId??undefined});
+   if(!verified?.ready)continue;
+   let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],connectionGeneration:await availability?.getConnectionGeneration(),management:true})??{};}catch{}
+   if(['identity','messageDelivery','callback'].every(k=>evidence[k]?.status==='verified'))return {...binding,connectionGeneration:verified.availability.connectionGeneration};
   }
   fail('本工程工作聊天身份或管理投递能力尚未核实，请先核对连接；原操作与输入保留',503);
  }
@@ -261,22 +278,25 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   const target=service.current(id).pages.find(p=>p.id===input.pageId)?.instances.find(i=>i.id===input.instanceId);
   if(input.imageRead||input.targetSnapshot?.type==='image'||target?.type==='image'||input.referenceIds?.length||['reference-analysis','component-generation','visual-draft'].includes(input.kind))requirements.push('imageRead');
   if(input.imageGeneration||['component-generation','visual-draft'].includes(input.kind))requirements.push('imageGeneration');
-  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements)})??{};}catch{}
+  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements),connectionGeneration:await availability?.getConnectionGeneration()})??{};}catch{}
   const checks=requirements.map(capability=>({capability,status:['verified','unavailable'].includes(evidence[capability]?.status)?evidence[capability].status:'unverified',message:evidence[capability]?.message??null}));
   const artifacts=await checkArtifacts?.({id,input,binding:clone(s.slot.current)});
   if(artifacts?.checks)checks.push(...artifacts.checks);
-  const ready=checks.every(c=>c.status==='verified'||c.ready===true);
-  return {ready,checks,bindingGeneration:s.current.generation??0,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:'capability-required'},message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
+  const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
+  const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
+  const latest=selection(id,input),stable=latest.slot.current?.id===s.slot.current.id&&(latest.current.generation??0)===(s.current.generation??0);
+  const ready=stable&&capabilitiesReady&&verified.ready;
+  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
  }
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);
   const readiness=await preflight(id,{...input.context,role});
-  if(!readiness.ready){const error=new ProjectError(readiness.message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;throw error;}
+  if(!readiness.ready){const blocked=readiness.checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):readiness.message;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight=readiness;throw error;}
   const s=selection(id,{role,pageId:input.context?.pageId}),binding=s.slot.current;
   if(!binding||binding.id!==readiness.binding.id||binding.host!==readiness.binding.host||binding.projectId!==readiness.binding.projectId||(s.current.generation??0)!==readiness.bindingGeneration){const error=new ProjectError('工程或角色绑定已变化，请重新核对后单独开始',409);error.conversationWait={projectId:id,role,pageId:input.context?.pageId??null,reason:'binding-changed',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}
   const project=service.current(id),pageId=input.context?.pageId??null;
   const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
   return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
  }
- return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,receive,resolveTarget,preflight,candidates,refreshCandidates};
+ return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,history,receive,resolveTarget,preflight,candidates,refreshCandidates};
 }

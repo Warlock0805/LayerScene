@@ -9,6 +9,7 @@ import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleS
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
 import { mkdir, readFile, writeFile, rename, readdir, stat } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -64,15 +65,15 @@ export class ProjectService {
   conversationState(id,input) { return conversationState(this,id,input); }
   selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
   beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }
-  finishConversationCreation(id,input) { return finishConversationCreation(this,id,input); }
-  bindConversation(id,input) { return bindConversation(this,id,input); }
+  finishConversationCreation(id,input,options) { return finishConversationCreation(this,id,input,options); }
+  bindConversation(id,input,options) { return bindConversation(this,id,input,options); }
   saveSuiteScope(id,input) { return this.candidateOperation(id,()=>saveSuiteScope(this,id,input)); }
   confirmSuiteScope(id,input) { return this.candidateOperation(id,()=>confirmSuiteScope(this,id,input)); }
   suiteState(id) { return suiteState(this,id); }
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
   suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
-  constructor(root, { styleAdapter, reuseAdapter } = {}) { this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  constructor(root, { styleAdapter, reuseAdapter, projectFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }
   recoveryStatus(id) { return recoveryStatus(this,id); }
@@ -336,22 +337,31 @@ export class ProjectService {
     try { return await readFile(join(this.directory(id),'assets',`${version.id}.png`)); }
     catch { throw new ProjectError(`素材缺失：${version.id}.png。请恢复工程 assets 目录中的原图。`,404); }
   }
-  async save(id) {
+  async save(id, bindingChange) {
     const prior=this.saving.get(id)??Promise.resolve();
-    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id));
+    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id,bindingChange));
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }
-  async writeProject(id) {
-    const p = this.current(id);
+  async writeProject(id,bindingChange) {
+    const current=this.current(id),revision=current.revision;
+    const p=bindingChange?{...copy(current),conversationBindings:copy(bindingChange.conversationBindings),revision:revision+1}:current;
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
     try {
-      await writeFile(temp, JSON.stringify(p, null, 2));
+      await this.projectFileIO.writeFile(temp, JSON.stringify(p, null, 2));
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
-        try{await rename(temp,destination);break;}
+        try{
+          if(bindingChange){
+            bindingChange.validate?.();
+            if(this.current(id)!==current||current.revision!==revision)throw new ProjectError('工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
+            // 校验、原子替换与绑定发布在同一同步窗口，读取方不会看到待保存绑定。
+            renameSync(temp,destination);current.conversationBindings=p.conversationBindings;current.revision=p.revision;
+          }else await rename(temp,destination);
+          break;
+        }
         catch(error){
           // Windows 短暂读占用会拒绝替换；始终重试同一原子 rename，不删除原工程。
           if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;
@@ -361,7 +371,7 @@ export class ProjectService {
         }
       }
     }
-    catch (error) { throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500); }
+    catch (error) { if(error instanceof ProjectError)throw error;throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500); }
     return copy(p);
   }
 }

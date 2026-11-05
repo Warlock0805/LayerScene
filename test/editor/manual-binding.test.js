@@ -26,7 +26,7 @@ async function setup(t,options={}){
 
 function trustedBoundary(){
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
- return {verifyIdentity:async({proof,challenge})=>{if(!proof||!verify(null,Buffer.from(JSON.stringify(proof.context)),publicKey,Buffer.from(proof.signature,'base64')))throw new Error('原生签名无效');if(proof.context.operationId!==challenge.operationId||proof.context.digest!==challenge.digest)throw new Error('签名不属于原操作');return proof.context;},proof:order=>{const context={operationId:order.id,digest:order.digest,host:'controlled-native-host',projectId:'actual-project',projectName:'实际项目',threadId:'actual-planning-chat',threadTitle:'实际规划聊天'};return {context,signature:sign(null,Buffer.from(JSON.stringify(context)),privateKey).toString('base64')};}};
+ return {verifyIdentity:async({proof,challenge})=>{if(!proof||!verify(null,Buffer.from(JSON.stringify(proof.context)),publicKey,Buffer.from(proof.signature,'base64')))throw new Error('原生签名无效');if(proof.context.operationId!==challenge.operationId||proof.context.digest!==challenge.digest)throw new Error('签名不属于原操作');return proof.context;},proof:(order,overrides={})=>{const context={operationId:order.id,digest:order.digest,host:'controlled-native-host',projectId:'actual-project',projectName:'实际项目',threadId:'actual-planning-chat',threadTitle:'实际规划聊天',...overrides};return {context,signature:sign(null,Buffer.from(JSON.stringify(context)),privateKey).toString('base64')};}};
 }
 async function receiver(f,s,overrides={}){
  const state=await s.call(f.path),order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',state.operation.id+'.json'),'utf8'));
@@ -43,6 +43,8 @@ test('绑定入口先说明，再次点击保存连接单并只打开一次预�
  assert.equal(f.opened.length,1);const url=new URL(f.opened[0]);assert.equal(url.protocol,'codex:');assert.equal(url.pathname,'/new');
  assert.match(url.searchParams.get('prompt'),/连接单.*SHA-256/);assert.doesNotMatch(f.opened[0],/Bearer|callbackToken/);
  const first=await s.call(f.path);assert.equal(first.operation.state,'awaiting-return');assert.equal(first.bound,false);
+ const order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',first.operation.id+'.json'),'utf8'));
+ assert.equal(order.summary.artifacts.schema,'layerscene-scoped-artifacts-v1');assert.equal(order.summary.artifacts.locations.project,f.service.directory(f.project.id));assert.ok(order.summary.artifacts.files.some(file=>file.relativePath==='AGENTS.md'&&file.path.endsWith('AGENTS.md')));
  await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);
  const next=await f.start(),recovered=await next.call(f.path);assert.equal(recovered.operation.id,first.operation.id);
  assert.deepEqual(f.service.conversationState(f.project.id).codexProject,null);
@@ -60,6 +62,22 @@ test('实际接收侧受控签名核验后原子绑定项目与规划聊天，�
  assert.equal(editor.$('#codex-instruction').value,'保留的修改要求');assert.equal(editor.$('#conversation-workbench').hidden,true);
  const cold=new ProjectService(f.root);await cold.open(f.project.id);assert.equal(cold.conversationState(f.project.id).planning.current.threadId,'actual-planning-chat');
  assert.equal(f.service.current(f.project.id).instanceEditing,undefined);
+});
+
+test('失效规划聊天可两次点击手动接续，原绑定历史及业务记录保持',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});
+ const initial=await receiver(f,s);initial.payload.proof=native.proof(initial.order);await initial.send();
+ const previous=f.service.conversationState(f.project.id).planning.current;
+ const editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());editor.$('#codex-instruction').value='接续后的新工作';
+ await editor.click('#conversation-button');await editor.click('#conversation-planning-manual');assert.equal(f.opened.length,1);
+ await editor.click('#conversation-planning-manual');assert.equal(f.opened.length,2);
+ const next=await receiver(f,s);next.payload.proof=native.proof(next.order,{threadId:'replacement-planning'});
+ assert.notEqual(next.order.id,initial.order.id);assert.equal(next.order.previousBindingId,previous.id);
+ assert.equal(f.service.conversationState(f.project.id).planning.current.id,previous.id);
+ const recovered=await next.send();assert.equal(recovered.status,200);assert.equal(recovered.bound,true);
+ const slot=f.service.conversationState(f.project.id).planning;assert.equal(slot.current.threadId,'replacement-planning');assert.equal(slot.current.previousBindingId,previous.id);assert.deepEqual(slot.history,[previous]);
+ assert.equal(f.service.current(f.project.id).instanceEditing,undefined);
+ await editor.click('#conversation-back');assert.equal(editor.$('#codex-instruction').value,'接续后的新工作');
 });
 
 test('只有回写凭据和正文自报身份时拒绝绑定，提示可靠身份证据缺口',async t=>{

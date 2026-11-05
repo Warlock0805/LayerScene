@@ -122,7 +122,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    const bound=await ensure({...frozen.context,...({'/api/planning-codex':{kind:'reference-analysis'},'/api/visual-codex':{kind:'visual-draft'},'/api/component-codex':{kind:'component-generation'}}[prefix]??{})},['/api/planning-codex','/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',origin);frozen.targetThreadId=bound.threadId;
   }
   beforeSend();const response=await fetch(prefix+path,{method:frozen===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':connection.sessionToken},body:frozen===undefined?undefined:JSON.stringify(frozen)});
-  const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error),{status:response.status});return value;
+  const value=await response.json();if(!response.ok){if(value.conversationWait)await onPrepare(value.conversationWait);throw Object.assign(new Error(value.error),{status:response.status,...(value.conversationWait?{conversationWait:value.conversationWait,preparationRequired:true,cancelled:true}:{})});}return value;
  }
  async function bridge(prefix,path,body){return sendBridge(prefix,path,body);}
  async function request(path,body){

@@ -6,7 +6,13 @@ import {tmpdir} from 'node:os';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 async function chooseResource(ui,kind,mode,resourceId){
  const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
  await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();

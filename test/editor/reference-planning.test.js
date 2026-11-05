@@ -8,7 +8,7 @@ import { createEditorServer } from '../../src/editor/server.js';
 import { createQueueTransport } from '../../src/bridge/queue-transport.js';
 async function fixture(t,{componentOptions={},transport}={}) {
   const root=await mkdtemp(join(tmpdir(),'layerscene-planning-')), envelopes=[];
-  const {server,origin}=await startTestServer(()=>createEditorServer({root,componentOptions,codex:{transport:{name:'受控外部分析队列',async submit(envelope){envelopes.push(envelope);return transport?transport.submit(envelope):{};}}}}));
+  const {server,origin}=await startTestServer(()=>createEditorServer({root,componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部分析队列',async submit(envelope){envelopes.push(envelope);return transport?transport.submit(envelope):{};}}}}));
   t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
   const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   async function call(path,body,headers={}) { const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()}; }

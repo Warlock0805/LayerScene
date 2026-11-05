@@ -17,7 +17,7 @@ function withSeries(png,series){
 }
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-component-queue-')),service=new ProjectService(root),envelopes=[],deliveries=new EventEmitter();
- const server=createEditorServer({root,service,codex:{timeoutMs:600000,transport:{name:'受控外部Codex',async submit(envelope){envelopes.push(envelope);if(envelope.context.kind==='component-generation-continue')deliveries.emit(envelope.context.originalRequestId,envelope);return {receipt:'受控消息接收'};}}}});
+ const server=createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{name:'受控外部Codex',async submit(envelope){envelopes.push(envelope);if(envelope.context.kind==='component-generation-continue')deliveries.emit(envelope.context.originalRequestId,envelope);return {receipt:'受控消息接收'};}}}});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];

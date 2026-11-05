@@ -95,7 +95,7 @@ test('HTTP批次在原请求失败后自动推进下一批准件，重放不重�
  await planning.revise(f.p.id,{...d,baseDigest:d.digest,rows:[...d.rows,{id:'C02',name:'图标',description:'独立图标',outputType:'透明PNG',englishName:'icon'}]});
  const updated=planning.state(f.p.id).draft;await planning.approve(f.p.id,{digest:updated.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:2,stopCondition:'各件合格停止',actor:'user',purpose:'production'});
  const a=planning.state(f.p.id).approvals.at(-1),sent=[];
- const {server}=await startTestServer(()=>createEditorServer({root:f.service.root,service:f.service,codex:{transport:{name:'受控聊天边界',async submit(v){sent.push(v);return {reasonCode:'busy'};}}}}));
+ const {server}=await startTestServer(()=>createEditorServer({root:f.service.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控聊天边界',async submit(v){sent.push(v);return {reasonCode:'busy'};}}}}));
  f.beforeRemove(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1];
  const post=async(action,input)=>{const response=await fetch(`${origin}/api/projects/${f.p.id}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(input)});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
@@ -123,7 +123,13 @@ test('显式关联已采用的局部合格版本，沿用原组件归属并保�
  const plan=await f.service.planAssembly(f.p.id,input),result=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'retain-local'});
  assert.deepEqual(result.project.pages[0].instances.find(n=>n.id===instanceId),current);assert.equal(result.state.members[0].versionId,current.versionId);assert.equal(result.state.members[0].production,'qualified');assert.equal(result.project.componentGeneration.tasks.length,2);
 });
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 test('编辑器整批入口显示批准与复用预算、可采用布局并返回画布继续编辑',async t=>{
  const f=await fixture(t),q=await qualified(f),b=await batch(f),input=layout(f,b);
  input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(0,0,500,250),z:0,evidence:'明确全图映射',placeExisting:true}];

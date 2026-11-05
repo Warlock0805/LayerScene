@@ -8,7 +8,13 @@ import { createReferencePlanning } from '../../src/editor/reference-planning.js'
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function fixture(t) {
  const root=await mkdtemp(join(tmpdir(),'ls-sync-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -193,7 +199,7 @@ test('实际面板显示失败和过期范围且可定位对象；关闭后迟�
 
 test('制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存',async t=>{
  const f=await fixture(t),{service,id}=f,envelopes=[],requests=[],storage=new Map();
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
  server.on('request',r=>requests.push({method:r.method,path:r.url}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  let page=await openEditorPage({origin,projectId:id,storage});t.after(()=>page.dispose());

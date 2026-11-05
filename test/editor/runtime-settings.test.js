@@ -6,7 +6,13 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openDataLocation} from '../../src/editor/data-location.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function fixture(t,{runProcess=async()=>{throw Object.assign(new Error('解释器不存在'),{code:'ENOENT'});},useDataLocation=false,...options}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-runtime-settings-'));

@@ -9,7 +9,7 @@ import { createEditorServer } from '../../src/editor/server.js';
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'layerscene-scoped-')),sent=[];
- const {server}=await startTestServer(()=>createEditorServer({root,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ const {server}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,extra={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...extra},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};

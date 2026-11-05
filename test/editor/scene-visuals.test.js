@@ -8,7 +8,13 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {createSceneVisuals} from '../../src/editor/scene-visuals.js';
 import {createEditorServer} from '../../src/editor/server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import {createHash,randomUUID} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 
@@ -66,7 +72,7 @@ test('当前页面限定所选图片范围，禁止文字及跨页成员；未�
 });
 
 test('真实编辑器整体外观入口审阅当前页面、明确确认后提交，返回画布保留草稿和选择',async t=>{
- const f=await fixture(t),envelopes=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));
+ const f=await fixture(t),envelopes=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
  const text=f.page.instances.find(n=>n.type==='text');await page.click(`.instance[data-id="${text.id}"]`);const node=$('.instance');
@@ -201,7 +207,7 @@ async function openCreationMode(page,mode){await page.click('#visual-button');co
 
 test('整体外观模式保存完整共同设置及实际图片范围，冷重开后只提交所选实例并保护文字布局和原素材',async t=>{
  const f=await fixture(t),before=structuredClone(f.page),sent=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外观范围',async submit(e){sent.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外观范围',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-appearance');
  assert.equal(!!$('#scene-visuals-button'),false);assert.equal(!!$('#scene-visuals-requirements'),false);assert.equal($('#visual-layout-control').value,'preserve');
@@ -219,7 +225,7 @@ test('整体外观模式保存完整共同设置及实际图片范围，冷重�
 });
 
 test('未确认图片范围保存后准确提示尚未制作，原按钮因禁用失焦时交接确认且保持零调用',async t=>{
- const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-appearance');
  $('#visual-requirements').value='只更新第一件图片的暖色木质外观';$('#visual-budget').value='1';
@@ -234,7 +240,7 @@ test('未确认图片范围保存后准确提示尚未制作，原按钮因禁�
 });
 
 test('图片范围保存期间用户移焦或离开会话时迟到完成保持当前焦点与零派发',async t=>{
- const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='保留布局，改变所选图片材质';$('#visual-budget').value='2';
  const save=$('#visual-save-input');let disabled=save.disabled;Object.defineProperty(save,'disabled',{get:()=>disabled,set:value=>{disabled=value;if(value&&page.document.activeElement===save)page.document.activeElement=page.document.body;}});
  const gate=page.delayNextResponse({path:`/api/projects/${f.p.id}/scene-visuals-proposal`}),saving=page.click('#visual-save-input');await gate.arrived;$('#visual-requirements').focus();page.document.body.focus();gate.release();await saving;assert.equal(page.document.activeElement,page.document.body,'用户移焦后不因完成保存重新抢焦');

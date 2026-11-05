@@ -6,14 +6,20 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
 import { ProjectService } from '../../src/editor/project-service.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import { startTestServer } from '../../test-support/test-server.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{timeoutMs=120000}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
- const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
+ const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
  let {server,origin}=await startTestServer(create);
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);};
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});

@@ -5,13 +5,20 @@ import {tmpdir} from 'node:os';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
 import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
+import {startTestServer} from '../../test-support/test-server.js';
 
 async function fixture(t,{bindingOptions={}}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-client-settings-')),privateDirectory=join(root,'private'),executable=join(root,'Codex.exe');
  let version='1.2.3',identity='signed-openai-codex',discovered=true,reachable=true,compatible=true,openStatus='verified',versionSource='application';const servers=[],opened=[];
  const clientOptions={privateDirectory,discover:async()=>discovered?executable:null,inspectProgram:async path=>({executable:path,version,versionSource,identity,reachable,compatible,capabilities:{open:{status:openStatus,detail:'系统注册已核对'}}})};
- async function start(){const server=createEditorServer({root:join(root,'projects'),clientOptions,bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},...bindingOptions}});servers.push(server);await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];return {origin,async call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};}};}
+ async function start(){const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),clientOptions,bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},...bindingOptions}}));servers.push(server);const html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];return {origin,async call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};}};}
  t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true});});
  return {root,privateDirectory,executable,start,opened,set(value){if(value.version)version=value.version;if(value.versionSource)versionSource=value.versionSource;if(value.identity)identity=value.identity;if('discovered'in value)discovered=value.discovered;if('reachable'in value)reachable=value.reachable;if('compatible'in value)compatible=value.compatible;if(value.openStatus)openStatus=value.openStatus;},...await start()};
 }

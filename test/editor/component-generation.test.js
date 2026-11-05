@@ -7,7 +7,13 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration, createSkillAdapter } from '../../src/editor/component-generation.js';
 import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
 import {openTaskCenterPage} from '../../test-support/task-center-page.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 test('生成入口拒绝0预算代理验收清单，不创建生产任务或账本',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-components-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -35,7 +41,7 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  const a=planning.state(p.id).approvals[0],gen=createComponentGeneration(service,generationOptions),input={requestId:'generate',text:'生成所选底板',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:a.id,componentId:'C01',maxCalls}};
  if(targeted){await service.importPng(p.id,{name:'已有底板',bytes:png});const target=service.current(p.id).pages[0].instances[0];await service.transform(p.id,target.id,{x:14,y:20,width:80,height:48});await service.importPng(p.id,{name:'其他底板',bytes:png});input.context.instanceId=target.id;const proposal=await gen.proposeRevision(p.id,{pageId:p.pages[0].id,instanceId:target.id,requirements:input.text,maxCalls,stopCondition:'本次局部合格即停止'});const local=await gen.approveRevision(p.id,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控测试明确批准本次局部修订'});input.context.approvalId=local.id;}
  if(!prepare)return {root,service,p:structuredClone(service.current(p.id)),gen,input,png};
- const record={...input,targetThreadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...await gen.hooks.prepareRequest(input),status:'queued'};await gen.hooks.onRecordChange(record);
+ const record={...input,targetThreadId:'00000000-0000-0000-0000-000000000001',...await gen.hooks.prepareRequest(input),status:'queued'};await gen.hooks.onRecordChange(record);
  let n=0;
  const op=(operation,args={})=>gen.hooks.progressRequest(record,{result:{taskId:record.context.id,operationId:`op-${++n}`,operation,arguments:args}});
  const reference=await op('reference',{box:[0,0,png.readUInt32BE(16),png.readUInt32BE(20)]});
@@ -129,7 +135,7 @@ test('当前版本就绪而旧清单缺失或不兼容时，编辑器明确阻�
  const before=structuredClone(f.gen.state(f.p.id).tasks[0]),manifestPath=join(previous,'manifest.json'),manifest=await readFile(manifestPath,'utf8'),newVersion='controlled-current-2026-11-03';
  await writeFile(join(current,'manifest.json'),JSON.stringify({...JSON.parse(manifest),version:newVersion}));
  const runtime=createWorkflowRuntime({currentVersion:newVersion,releases:[{version:before.workflow.version,fingerprint:before.workflow.fingerprint,root:previous},{version:newVersion,fingerprint:before.workflow.fingerprint,root:current}]}),envelopes=[];
- const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{runtime},codex:{transport:{name:'受控外部聊天边界',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{runtime},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部聊天边界',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],headers={'X-LayerScene-Token':token,'Content-Type':'application/json'};
  const panel=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),center=await openTaskCenterPage({origin,token,projectId:f.p.id});t.after(()=>center.dispose());
  for(const mode of ['missing','incompatible']){
@@ -221,7 +227,7 @@ test('零调用复核拒绝未知在途、错误归属摘要、未经授权与�
 });
 test('零调用复核入口可完成授权和实际观察登记，认证失败拒绝且不派发新聊天',async t=>{
  const f=await failedReuseFixture(t),envelopes=[];
- const server=createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const server=createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const denied=await fetch(origin+`/api/projects/${f.p.id}/reuse-proposal`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f.reuseInput)});assert.equal(denied.status,403);
  const page=await openComponentPanel({origin,token,project:structuredClone(f.service.current(f.p.id))}),suffix=f.record.context.id;
@@ -397,7 +403,7 @@ test('透明审核预览拒绝错误候选摘要、损坏预览和跨任务路�
 });
 test('统一制作入口串联原批准、真实工作流审核入库、布局审核与保存重开，重复执行不增加请求',async t=>{
  const f=await generationFixture(t,1,'透明PNG',false,false,{observed:true}),envelopes=[];
- const server=createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const server=createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];assert.match(html,/id="generation-button"/);
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());await page.click('#generation-button');
  await Promise.all([page.click('#continuous-create'),page.click('#continuous-create')]);await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);
@@ -651,7 +657,7 @@ test('原实际审核交付事务已成功但回执丢失，重启后从原审�
 
 test('组件原请求跨服务重启以原凭据回写，完整请求可读且同标识重提不再次排队',async t=>{
  const f=await generationFixture(t,1,'透明PNG',false),envelopes=[];
- const start=async(service)=>{const server=createEditorServer({root:f.root,service,codex:{transport:{name:'受控恢复队列',async submit(e){envelopes.push(e);return {reasonCode:'busy',id:'original-receipt'};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');return {server,origin:`http://127.0.0.1:${server.address().port}`};};
+ const start=async(service)=>{const server=createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控恢复队列',async submit(e){envelopes.push(e);return {reasonCode:'busy',id:'original-receipt'};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');return {server,origin:`http://127.0.0.1:${server.address().port}`};};
  const first=await start(f.service),binding=await(await fetch(first.origin+'/api/component-codex/binding')).json(),input={...f.input,targetThreadId:binding.targetThreadId};
  let response=await fetch(first.origin+'/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(input)});assert.equal(response.status,202);const original=await response.json();
  await new Promise(r=>setTimeout(r,20));assert.equal(envelopes.length,1);const callback=envelopes[0].callback;first.server.closeAllConnections();await new Promise(r=>first.server.close(r));
@@ -703,7 +709,7 @@ test('面板按原余额接续经实际队列脚本取得原skill唯一许可，
  await post({status:'unknown',error:'受控许可已领取，实际工具结果待核实；不重发'});
  await writeFile(process.argv[2],JSON.stringify({deliveryId:e.requestId,kind:e.context.kind,firstGrant:first.application.dispatchGranted,replayGrant:replay.application.dispatchGranted,attemptId:first.application.work.attempt_id,replayAttemptId:replay.application.work.attempt_id}));
  process.stdout.write('controlled continuation accepted');`);
- const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openTaskCenterPage({origin,token,projectId:f.p.id}),id=f.record.requestId;t.after(()=>page.dispose());await page.click(`task-recovery-check-${id}`);
  assert.equal(page.project.componentGeneration.tasks[0].recovery.canContinue,true);assert.match(page.elements.get(`task-recovery-continue-${id}`).textContent,/原剩余 1 次/);
  page.elements.get(`task-recovery-evidence-${id}`).value='核对原批准和原契约prepared，未领取任何调用，明确使用原剩余一次';await page.click(`task-recovery-continue-${id}`);
@@ -715,7 +721,7 @@ test('面板按原余额接续经实际队列脚本取得原skill唯一许可，
 
 test('原失败及零调用补充交付经恢复信封后的running和completed仍保留原失败与单份成果',async t=>{
  const f=await failedReuseFixture(t),proposal=await f.gen.proposeReuse(f.p.id,f.reuseInput);await f.gen.approveReuse(f.p.id,{revisionId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控用户明确批准零调用新范围'});await f.gen.reviewReuse(f.p.id,{revisionId:proposal.id,taskId:proposal.input.taskId,attemptId:proposal.input.attemptId,candidateSha256:proposal.input.candidateSha256,review:f.reuseReview});
- const before=structuredClone(f.gen.state(f.p.id).tasks[0]),envelopes=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const before=structuredClone(f.gen.state(f.p.id).tasks[0]),envelopes=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  let response=await fetch(`${origin}/api/projects/${f.p.id}/recover-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({requestId:f.record.requestId,targetThreadId:f.record.targetThreadId,evidence:'核对原失败和独立零调用补充交付，原调用不重发'})});assert.equal(response.status,200);assert.equal(envelopes.length,1);const envelope=envelopes[0];
  const post=event=>fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:f.record.requestId,targetThreadId:f.record.targetThreadId,...event})});
  response=await post({status:'running',result:{taskId:before.id,operationId:'terminal-inspect',operation:'inspect',arguments:{}}});assert.equal(response.status,200);assert.equal((await response.json()).status,'failed');
@@ -738,7 +744,7 @@ test('原solid交付后的再次中断可经新权威检查点显式续alpha，�
  if(work.phase==='solid'){const raw={image_url:'data:image/png;base64,'+config.png};await writeFile(work.rawResultPath,JSON.stringify(raw));await op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(Buffer.from(config.png,'base64')),forwarded:true});await op('commit-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,review_note:config.review});}
  else if(work.phase==='alpha')await post({status:'unknown',error:'受控alpha许可已领取，真实工具结果待核实，禁止重发'});else throw new Error('unexpected phase');
  await appendFile(process.argv[3],JSON.stringify({checkpoint:e.context.checkpoint,deliveryId:e.requestId,phase:work.phase,attemptId:work.attempt_id,firstGrant:dispatch.dispatchGranted,replayGrant:replay.dispatchGranted,referenceSha256:work.frozen_input.reference_sha256})+'\\n');process.stdout.write('controlled episode accepted');`);
- const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,config,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openTaskCenterPage({origin,token,projectId:f.p.id}),id=f.record.requestId;t.after(()=>page.dispose());await page.click(`task-recovery-check-${id}`);
+ const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:createQueueTransport({executable:process.execPath,prefixArgs:[script,config,log],commandTimeoutMs:20000})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],page=await openTaskCenterPage({origin,token,projectId:f.p.id}),id=f.record.requestId;t.after(()=>page.dispose());await page.click(`task-recovery-check-${id}`);
  const initial=page.project.componentGeneration.tasks[0].recovery;assert.equal(initial.canContinue,true,JSON.stringify({initial,status:page.project.componentGeneration.tasks[0].status,ref:page.project.componentGeneration.tasks[0].events.find(e=>e.input.operation==='reference')?.application.authority,root:page.project.componentGeneration.tasks[0].taskDirectory,native:(await f.op('inspect')).authority.status?.next_action}));page.elements.get(`task-recovery-evidence-${id}`).value='原direct已实际内容失败，明确原预算接续solid';await page.click(`task-recovery-continue-${id}`);
  await page.click(`task-recovery-check-${id}`);let state=page.project.componentGeneration.tasks[0].recovery;assert.equal(state.canContinue,true);assert.notEqual(state.checkpoint,initial.checkpoint);const solidCheckpoint=state.checkpoint;
  await f.op('resume',{executor_ended:true,evidence:'受控solid执行者已结束，原交付核对后仅续租原锁'});await page.click(`task-recovery-check-${id}`);assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);await page.click(`task-recovery-check-${id}`);assert.equal(page.project.componentGeneration.tasks[0].recovery.checkpoint,solidCheckpoint);

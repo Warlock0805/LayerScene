@@ -7,7 +7,13 @@ import { createStylePages } from '../../src/editor/style-pages.js';
 import { createRestylePages, guardRestyleContent } from '../../src/editor/restyle-pages.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -79,7 +85,7 @@ test('实际清单包含未确认文案或关键歧义时保持待修订，不�
 async function openRestyleAnalysis(page,f){const button=Array.from(page.$('#page-list').children).find(n=>n.dataset.pageId===f.c.pageId);await button.onclick();await page.idle();await page.click('#reference-button');}
 test('真实前端从素材管理选用结构图并冻结新页，同聊天分析失败准确返回且迟到读取不串页', async t => {
   const f = await fixture(t), queued = [];
-  const { server, origin } = await startTestServer(() => createEditorServer({ root: f.root, service: f.service, codex: { transport: { async submit(value) { queued.push(value); return { messageId: 'controlled-restyle' }; } } } }));
+  const { server, origin } = await startTestServer(() => createEditorServer({ root: f.root, service: f.service, codex: {routing:false,threadId:'00000000-0000-0000-0000-000000000001', transport: { async submit(value) { queued.push(value); return { messageId: 'controlled-restyle' }; } } } }));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const page = await openEditorPage({ origin, projectId: f.id }), { $ } = page; await page.click('.instance'); const selection = $('#selected-name').textContent;
   await page.click('#visual-button');$('#visual-creation-mode').value='style-restyle';await $('#visual-creation-mode').onchange();

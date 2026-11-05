@@ -32,7 +32,7 @@ async function feedbackPanel(tasks,deliveryState={}){
   Object.assign(project,deliveryState);
   const context=vm.createContext({document});
   vm.runInContext((await readFile(new URL('../../public/editor/disclosure-state.js',import.meta.url),'utf8')).replace(/export function /g,'function '),context);
-  vm.runInContext((await readFile(new URL('../../src/editor/page-state.js',import.meta.url),'utf8')).replace(/export function /g,'function '),context);
+  vm.runInContext((await readFile(new URL('../../src/editor/page-state.js',import.meta.url),'utf8')).replace(/export function /g,'function ').replace(/export const /g,'const '),context);
   vm.runInContext((await readFile(new URL('../../public/editor/component-generation.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function initComponentGeneration','function initComponentGeneration')+'\nglobalThis.init=initComponentGeneration;',context);
   const panel=context.init({root:node('main'),getProject:()=>project,acceptProject(){},api:async path=>path.endsWith('/binding')?{targetThreadId:'existing-thread'}:path.endsWith('/generation-recovery')?{tasks:tasks.map(task=>({task,...task.recovery}))}:project,onBack(){}});
   await panel.open();return {elements,panel};

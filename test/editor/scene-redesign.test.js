@@ -11,7 +11,13 @@ import { createVisualDrafts } from '../../src/editor/visual-drafts.js';
 import { createSceneRedesign } from '../../src/editor/scene-redesign.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function fixture(t) {
  const root=await mkdtemp(join(tmpdir(),'ls-redesign-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -90,7 +96,7 @@ test('显式再核对保留当前文字效果和布局，零调用继续原返�
 test('真实面板再核对当前原页并明确保留编辑，陈旧审阅拒绝，继续同一已有视觉稿且无派发',async t=>{
  const f=await fixture(t),v=await approved(f),c=await returnedVisual(f,v),sent=[];
  await f.service.updateText(f.p.id,v.content[1].id,{style:{fontWeight:700}},v.sourcePage.id);await f.service.save(f.p.id);
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控零调用边界',async submit(e){sent.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控零调用边界',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
  await page.click('#redesign-explore');assert.ok($('#redesign-review-source'));assert.equal($('#redesign-confirm-source').disabled,true);
@@ -191,7 +197,7 @@ test('新分层版本经逐件与整屏验收才可采用，文字独立编辑�
  await assert.rejects(f.service.reviewAssembly(f.p.id,{batchId:b.id,pageDigest:f.service.assemblyState(f.p.id,b.id).pageDigest,status:'pass',reviewer:'受控整屏观察',evidence:'必须发现缺失'}),/普通文字.*领取/);
  await f.service.updateText(f.p.id,temporary.id,{content:temporary.content},v.pageId);
  await f.service.reviewAssembly(f.p.id,{batchId:b.id,pageDigest:f.service.assemblyState(f.p.id,b.id).pageDigest,status:'pass',reviewer:'受控整屏观察',evidence:'逐件合格与新布局对照'});
- const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const ui=await openEditorPage({origin,projectId:f.p.id});await ui.$('#page-list').children.find(n=>n.dataset.pageId===v.pageId).onclick();await ui.click('#generation-button');
  assert.equal(ui.$('#redesign-adopt').disabled,false);ui.$('#redesign-adoption-evidence').value='受控用户确认新布局与全部分层内容';await ui.click('#redesign-adopt');assert.equal(sent.length,0);
  const adopted={project:f.service.current(f.p.id),pageId:v.pageId};
@@ -218,7 +224,7 @@ test('重复视觉稿完成回写只归档同一候选；切换原版本保留�
 });
 
 test('真实编辑器入口冻结当前页，范围表单改变使确认失效，HTTP守卫保护内容，返回原页面可继续编辑',async t=>{
- const f=await fixture(t);const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控未调用队列',async submit(){throw new Error('此测试不派发生图');}}}}));
+ const f=await fixture(t);const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控未调用队列',async submit(){throw new Error('此测试不派发生图');}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
  assert.equal(!!$('#redesign-button'),false);
@@ -244,7 +250,7 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
 });
 
 test('受控HTTP返回未知或失败保留原请求和已用额度，预算耗尽不派发新调用，面板显示可恢复状态',async t=>{
- const f=await fixture(t),v=await approved(f),sent=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控队列',async submit(e){sent.push(e);return {};}}}}));
+ const f=await fixture(t),v=await approved(f),sent=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控队列',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
@@ -288,10 +294,10 @@ test('重新设计面板的迟到版本响应不能改变另一个工程的当�
 
 test('重新设计使用同一创作模式和完整设置，切换只填草稿，明确保存及确认形成同一界面设计版本',async t=>{
  const f=await fixture(t),source=structuredClone(f.service.current(f.p.id).pages[0]),sent=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{name:'受控创作边界',async submit(e){sent.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控创作边界',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;
  await page.click('#visual-button');
  assert.ok($('#visual-creation-mode'),'同一创作表单提供设计模式');
  $('#visual-creation-mode').value='scene-redesign';await $('#visual-creation-mode').onchange();await page.idle();
@@ -327,9 +333,9 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
 async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}
 
 test('重新设计无版本时只允许设置与保存，分析制作核对各归唯一主导航宿主',async t=>{
- const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;await openCreationMode(page,'scene-redesign');
  assert.equal(!!$('#redesign-open-plan'),false);assert.equal(!!$('#redesign-generate'),false);
  for(const id of ['redesign-approve','redesign-explore','redesign-confirm-visual','redesign-review-source','redesign-confirm-source','redesign-source','redesign-draft','redesign-restore'])assert.equal($('#'+id).disabled,true,id);
  for(const id of ['redesign-approve','redesign-explore','redesign-restore'])await page.click('#'+id);
@@ -345,8 +351,8 @@ test('首次保存重新设计草稿在尚无设计页面与清单时成功反�
  for(const withSourcePlan of [false,true]){
   const f=await fixture(t),source=structuredClone(f.service.current(f.p.id).pages[0]);let sourceDigest=null;
   if(withSourcePlan){await f.planning.upload(f.p.id,{name:'源页完整截图.png',role:'structure',png:f.png.toString('base64')});const reference=f.planning.state(f.p.id).references.at(-1),{context}=await f.planning.hooks.prepareRequest({text:'受控源页清单',context:{projectId:f.p.id,pageId:source.id,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}});const returned=await f.planning.hooks.completeRequest({context},{result:{projectId:f.p.id,pageId:source.id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'源页领取底板',description:'源页的完整底板，排除领取、100普通文字',outputType:'透明PNG',englishName:'source-base'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'},{content:'100',classification:'variable',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});assert.equal(returned.status,'applied',JSON.stringify(returned));sourceDigest=f.planning.state(f.p.id).draft.digest;}
-  await f.service.save(f.p.id);const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
-  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+  await f.service.save(f.p.id);const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;await openCreationMode(page,'scene-redesign');
   $('#visual-requirements').value='保留领取100与全部底板内容，探索新的左右组织布局';$('#visual-layout-requirements').value='仅审阅布局探索草稿，原页面与普通文字保持';
   await page.click('#visual-save-input');
   assert.doesNotMatch($('#visual-status').textContent,/Cannot read|读取.*失败|输入保留/);assert.match($('#visual-status').textContent,/已保存.*明确确认/);assert.match($('#redesign-status').textContent,/已冻结/);

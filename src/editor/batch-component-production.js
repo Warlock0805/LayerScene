@@ -128,7 +128,7 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
  });}
  async function advance(id,input,advanceOne){return queued(id,async()=>{
   const {b,r}=reviewFor(id,input);if(!r.confirmedAt)fail('请先一次确认本总览');
-  for(const m of r.members.filter(m=>m.assemblyBatchId)){
+  for(const m of r.members.filter(m=>m.assemblyBatchId&&(!input.readyPageIds||input.readyPageIds.includes(m.source.pageId)))){
    try{await advanceOne(m.assemblyBatchId);delete m.advanceError;}catch(e){if(e.conversationWait)throw e;m.advanceError=e.message;}
    await save(id);
   }

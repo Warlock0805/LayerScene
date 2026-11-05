@@ -85,7 +85,7 @@ export function createBatchVisualCreation(service,visual) {
  });}
  async function advance(id,input,submit) {return locked(id,async()=>{
   const r=reviewFor(id,input);if(!r.confirmedAt)fail('请先在总览一次确认本批次范围与预算',409);
-  for(const m of r.members){
+  for(const m of r.members.filter(m=>!input.readyPageIds||input.readyPageIds.includes(m.source.pageId))){
    const s=service.current(id).visualDrafts;
    // 已有原请求（含失败或未知）只核对；恢复不另起调用。
    if(s.requests.some(q=>q.requestId===m.requestId)||s.attempts.some(a=>a.requestId===m.requestId))continue;

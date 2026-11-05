@@ -72,18 +72,18 @@ test('原请求再派发前核对同一冻结资料，协议变化不能用当�
  const result=await checker.verifyFrozen({...f,manifest:frozen});assert.equal(result.checks[0].ready,false);assert.match(result.checks[0].files[0].message,/摘要/);assert.deepEqual(frozen,original);
 });
 test('公开预检和实际界面显示必要资料及恢复动作；待授权保留原输入，核实后单独提交一次',async t=>{
- const f=await setup(t),sent=[];let access=false;
+ const f=await setup(t),sent=[];let access=false,confirmDispatch;const delivered=new Promise(resolve=>confirmDispatch=resolve);
  const planning=createReferencePlanning(f.service);await planning.upload(f.id,{name:'另一个页面的参考.png',role:'structure',png:(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64')});await rm(planning.state(f.id).references[0].path);
  await f.service.addText(f.id,{content:'领取'});await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});
  for(const role of ['planning','editing'])await f.service.bindConversation(f.id,{actor:'user',role,pageId:f.project.pages[0].id,operationId:'bind-'+role,evidence:'受控宿主身份',binding:{host:'host-1',projectId:'other-project',threadId:role==='planning'?'00000000-0000-0000-0000-000000000031':'00000000-0000-0000-0000-000000000032',title:role}});
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{transport:{async submit(e){sent.push(e);return {receipt:'受控接收'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead','imageGeneration'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>access?allowed(value):{status:'denied',message:'当前宿主待授权工具目录'}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{transport:{async submit(e){sent.push(e);confirmDispatch();return {receipt:'受控接收'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead','imageGeneration'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>access?allowed(value):{status:'denied',message:'当前宿主待授权工具目录'}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const response=await fetch(origin+`/api/projects/${f.id}/conversations/preflight`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({role:'editing',pageId:f.project.pages[0].id})}),preflight=await response.json();assert.equal(preflight.ready,false);assert.equal(preflight.checks.at(-1).status,'denied');
  const page=await openEditorPage({origin,projectId:f.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='保留中文修改';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(sent.length,0);assert.equal(page.$('#codex-instruction').value,'保留中文修改');
  await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/AGENTS\.md/);assert.match(page.$('#conversation-status').textContent,/授权.*重新检查/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留中文修改');assert.equal(sent.length,0);
- access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();for(let n=0;n<100&&!sent.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
+ access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await delivered;assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
 });
 test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天工作目录',async t=>{
  const f=await setup(t),manifest=(await createScopedArtifacts({service:f.service,installationRoot:f.install,verifyHostAccess:allowed}).check(f)).manifest;

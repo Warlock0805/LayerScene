@@ -1,0 +1,16 @@
+// 引导选择属于本工程；绑定真实性由完整手动绑定边界核对。
+export function createProjectOnboarding({service,manualBinding}){
+ async function inspect(id){
+  const binding=await manualBinding.inspect(id),deferred=service.current(id).onboarding?.deferred===true;
+  return {projectId:id,deferred,shouldPrompt:!binding.bound&&!deferred,bindingStatus:binding.bindingStatus,message:binding.message};
+ }
+ return {inspect,async defer(id,input){
+  if(input?.deferred!==true)throw service.editError('请明确选择稍后绑定，先本地编辑');
+  return service.candidateOperation(id,async()=>{
+   const p=service.current(id),before=p.onboarding,revision=p.revision;
+   p.onboarding={deferred:true,deferredAt:new Date().toISOString()};p.revision++;
+   try{await service.save(id);}catch(error){if(before===undefined)delete p.onboarding;else p.onboarding=before;p.revision=revision;throw error;}
+   return inspect(id);
+  });
+ }};
+}

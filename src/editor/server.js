@@ -21,6 +21,7 @@ import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
 import {createManualBinding} from './manual-binding.js';
+import {createProjectOnboarding} from './project-onboarding.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
@@ -32,6 +33,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const token=randomBytes(32).toString('hex');
   const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions});
+  const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
@@ -170,6 +172,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
+      const onboardingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/onboarding$/);
+      if(onboardingAction){const id=onboardingAction[1];if(req.method==='GET')return send(200,await onboarding.inspect(id));if(req.method==='POST')return send(200,await onboarding.defer(id,body));}
       const bindingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/manual-binding(?:\/(begin|retry|cancel))?$/);
       if(bindingAction){const [,id,action]=bindingAction;if(req.method==='GET'&&!action)return send(200,await manualBinding.inspect(id));if(req.method==='POST'&&action)return send(200,await manualBinding[action](id,body));}
       const experienceImage=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience\/([^/]+)\/evidence\/([^/]+)\/(source|result)$/);

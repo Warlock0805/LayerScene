@@ -30,7 +30,12 @@ async function inspectDirectory(fs,directory,{existing=false,writable=false}={})
 
 async function assertSafe(fs,directory,service,privateDirectory){
  if(service?.saving.size||service?.candidateLocks.size)fail('工程正在保存或处理，请等待当前操作完成后重试。');
+ for(const p of service?.projects.values()??[]){
+  if(p.editorDirty)fail('工程有未保存的修改，请先保存工程。');
+  if(pendingResourceWork(p).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
+ }
  const {projects}=directory?await inspectDirectory(fs,directory):{projects:[]};
+ for(const p of service?.projects.values()??[])if(!projects.some(saved=>saved.id===p.id))fail('已加载工程的原目录或工程文件缺失，无法核对保存状态；请恢复原位置并保存工程、核对原请求后重试。');
  for(const saved of projects){const p=service?.projects.get(saved.id)??saved;
   if(p.editorDirty||p.revision!==saved.revision)fail('工程有未保存的修改，请先保存工程。');
   if(pendingResourceWork(p).length||pendingResourceWork(saved).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');

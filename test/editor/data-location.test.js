@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,mkdir,writeFile,realpath,readFile,stat} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,writeFile,realpath,readFile,stat,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {openDataLocation} from '../../src/editor/data-location.js';
@@ -148,6 +148,48 @@ test('只读源的私有未决操作与不可核对的源分别阻止选择和�
  const unreadableSource=await f.start({fs});assert.equal(unreadableSource.location.root,first.location.root);assert.match(unreadableSource.location.state().message,/未切换/);
  assert.equal((await unreadableSource.request('/api/data-location/existing',{directory:target})).status,409);assert.equal(await readFile(first.location.configFile,'utf8'),pending);
  assert.equal(JSON.parse(await readFile(original,'utf8')).record.operationId,'private-original');
+});
+
+test('源根缺失时另一标签选择目录仍保护已加载工程的未保存修改',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'恢复目标');await mkdir(target);
+ const other=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await other.request('/api/projects',{name:'目标工程',width:512,height:512});
+ const p=await(await first.request('/api/projects',{name:'已加载工程',width:512,height:512})).json();
+ const page=await openEditorPage({origin:first.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#add-text');
+ assert.equal((await(await first.request(`/api/projects/${p.id}`)).json()).editorDirty,true);
+ const configuration=await readFile(first.location.configFile,'utf8'),retained=join(f.temporary,'暂存原根');await rename(first.location.root,retained);
+ const selected=await first.request('/api/data-location/existing',{directory:target});assert.equal(selected.status,409);
+ assert.equal(await readFile(first.location.configFile,'utf8'),configuration);assert.equal(first.location.state().pendingDirectory,null);
+ await rename(retained,first.location.root);const current=await(await first.request(`/api/projects/${p.id}`)).json();
+ assert.equal(current.editorDirty,true);assert.equal(current.pages[0].instances.length,1);assert.equal(current.id,p.id);
+});
+
+for(const missing of ['源根','工程子目录'])for(const state of ['未知请求','已保存工程','未保存修改']){
+ if(missing==='源根'&&state==='未保存修改')continue;
+ test(`${missing}缺失时目录选择保护已加载的${state}，恢复盘副本前不发布待启用位置`,async t=>{
+  const f=await setup(t),first=await f.start(),target=join(f.temporary,'既有目标');await mkdir(target);
+  const other=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await other.request('/api/projects',{name:'目标',width:512,height:512});
+  const p=await(await first.request('/api/projects',{name:'内存原工程',width:512,height:512})).json(),projectDirectory=join(first.location.root,p.id),file=join(projectDirectory,'project.json');
+  if(state==='未知请求'){
+   const disk=JSON.parse(await readFile(file,'utf8'));disk.visualDrafts={requests:[{requestId:'cached-original',status:'unknown'}]};await writeFile(file,JSON.stringify(disk));
+   assert.equal((await first.request(`/api/projects/${p.id}/open`,{})).status,200);
+  }
+  if(state==='未保存修改')assert.equal((await first.request(`/api/projects/${p.id}/text`,{content:'待保存文字'})).status,200);
+  const currentBefore=await(await first.request(`/api/projects/${p.id}`)).json(),configuration=await readFile(first.location.configFile,'utf8');
+  const original=missing==='源根'?first.location.root:projectDirectory,retained=join(f.temporary,'暂存盘副本');await rename(original,retained);
+  const response=await first.request('/api/data-location/existing',{directory:target});assert.equal(response.status,409);
+  assert.match((await response.json()).error,state==='未知请求'?/原请求/:/已加载工程.*缺失/);
+  assert.equal(first.location.state().pendingDirectory,null);assert.equal(await readFile(first.location.configFile,'utf8'),configuration);
+  await rename(retained,original);const after=await(await first.request(`/api/projects/${p.id}`)).json();assert.deepEqual(after,currentBefore);
+ });
+}
+
+test('未加载工程的缺失源根可以明确选择既有目录并在冷重开后恢复',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'合法恢复目标');await mkdir(target);
+ const other=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}}),p=await(await other.request('/api/projects',{name:'待恢复工程',width:512,height:512})).json();
+ await rename(first.location.root,join(f.temporary,'原空目录'));
+ assert.equal((await first.request('/api/data-location/existing',{directory:target})).status,200);
+ const reopened=await f.start();assert.equal(reopened.location.root,target);assert.equal(reopened.location.state().pendingDirectory,null);
+ assert.deepEqual((await(await reopened.request('/api/projects')).json()).map(project=>project.id),[p.id]);
 });
 
 test('设置可从首页进入，接入中文空格既有目录仅待重启生效，返回后仍使用原工程',async t=>{

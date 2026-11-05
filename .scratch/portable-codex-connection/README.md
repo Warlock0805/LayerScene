@@ -10,11 +10,11 @@ Status: ready-for-agent
 
 [任务拆分决策](ticket-plan.md)记录已确认的14项划分；原01–12编号保持，新增13承接工程开始引导，14承接批量聊天准备。每项正式验收与依赖由下列独立任务维护，执行按依赖图推进。[任务复核记录](ticket-revision.md)保存已确认的职责与依赖调整，正式定义以当前任务文件为准。
 
-实施状态：01–07、09、13、14的产品实现与受控验证已集成，12正在完成统一回归、独立联合验收与最终审查。08、10、11保留既有适用完成记录。真实客户端打开、选项目后的预填、手动发送及可信接收身份回写分别待验证；生产在身份适配未配置时保持未绑定。14项任务的标签与完成记录分别维护，本阶段没有新增真实聊天或图片调用额度。
+实施状态：01–07、09、13、14的产品实现与受控验证已集成，12已汇总独立联合验收、全仓回归及补修后的适用复验。双轴审查发现已补修并复核。08、10、11保留既有适用完成记录。真实客户端打开、选项目后的预填、手动发送及可信接收身份回写分别待验证；生产在身份适配未配置时保持未绑定。14项任务的标签与完成记录分别维护，本阶段没有新增真实聊天或图片调用额度。
 
 集成分支：`codex/portable-codex-connection`。本阶段实现使用真实编辑器模块、临时 HTTP 服务和持久文件验证，外部客户端与宿主返回受控替代。[验证矩阵](evidence/execution-validation-matrix.md)汇总本轮适用证据与限制。既有运行依赖、数据位置及迁移的完成证据继续适用；历史87项回归与[规范审查](evidence/review-standards.md)、[规格审查](evidence/review-spec.md)只覆盖当时版本，不替代新流程的最终审查。
 
-当前收尾前沿是[12独立联合验收](issues/12-independent-use-validation-docs.md)及最终审查；[01手动绑定](issues/01-client-interface-feasibility.md)的真实接收身份契约仍是端到端验收缺口。已有[客户端接入研究](evidence/01-native-client-bridge-findings.md)与[身份契约核对](evidence/01-receiver-identity-contract.md)保留真实与静态证据，[最小真实验证计划](evidence/01-real-client-validation-plan.md)区分打开预填和手动发送。未执行环节不写成完成，当前整体规格保持开放。
+当前验收缺口是[01手动绑定](issues/01-client-interface-feasibility.md)的真实接收身份契约，以及[12独立联合验收](issues/12-independent-use-validation-docs.md)的完整现场路径。固定产品地址已实测引导、首次绑定说明、客户端设置和返回原画布；真实绑定成功及其他管理、批量现场路径仍待验证。已有[客户端接入研究](evidence/01-native-client-bridge-findings.md)与[身份契约核对](evidence/01-receiver-identity-contract.md)保留真实与静态证据，[最小真实验证计划](evidence/01-real-client-validation-plan.md)区分打开预填和手动发送。未执行环节不写成完成，当前整体规格保持开放。
 
 产品基线及既有入口组织见[产品规格](../layerscene/spec.md)与[唯一入口与统一界面规格](../workspace-unification/spec.md)。本目录维护连接与独立使用增量的唯一正文。
 

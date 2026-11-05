@@ -80,4 +80,4 @@ node --test test/editor/style-shared-list-editing.test.js test/editor/pending-dr
 node --test test/editor/continuous-workbench.test.js test/editor/style-shared-list-editing.test.js test/editor/pending-drafts.test.js test/editor/continuous-reuse.test.js test/editor/batch-local-qualified.test.js test/editor/routed-request-compatibility.test.js test/editor/batch-component-production.test.js
 ```
 
-原始结果保留于实施工作树的 `.scratch/review-floating-final-regression.log`，由验收证据维护者复制归档。此前六文件 81 项及恢复浮层补充后的 83 项通过属于对应阶段结果；最终适用的联合结论为上述 113 项，不替代此前完整 935 项运行的历史结果。
+原始结果已按SHA-256一致性核对并归档为[七文件联合原始输出](03-fixture-regression-final-linked.txt)。此前六文件81项及恢复浮层补充后的83项通过属于对应阶段结果；最终适用的联合结论为上述113项，不替代此前完整935项运行的历史结果。

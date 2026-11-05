@@ -16,7 +16,7 @@ async function fixture(t,root,transportFactory){
  root??=await mkdtemp(join(tmpdir(),'ls-host-routing-'));
  const service=new ProjectService(root),envelopes=[];
  const transport=transportFactory?transportFactory(root):{async submit(e){envelopes.push(e);return {receipt:'queued'};}};
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:true,controlThreadId:control,transport}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'})},codex:{routing:true,controlThreadId:control,transport}}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});return {status:r.status,value:await r.json()};};
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
@@ -55,34 +55,28 @@ async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
  assert.equal(r.status,200);return r.value.binding;
 }
 
-test('未选Codex项目的明确提交弹窗可选择已有项目并沿原输入继续一次',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'尚未关联',width:512,height:512});await f.service.addText(p.id,{content:'购买'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';const before=f.envelopes.length,sending=page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- assert.ok(page.$('#codex-project-required'),'未选择项目时显示明确弹窗');assert.equal(page.$('#codex-project-required').hidden,false);assert.match(page.$('#codex-project-create-help').textContent,/Codex.*客户端.*创建/);assert.equal(f.envelopes.length,before);assert.equal(page.$('#codex-project-options').children[1].textContent,'游戏UI');page.$('#codex-project-options').value='real-project';page.$('#codex-project-options').onchange();await page.click('#codex-project-continue');assert.equal(page.$('#codex-project-required').hidden,true);await page.poll();const e=f.envelopes.at(-1);assert.equal(e.context.kind,'host-operation');const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});await page.poll();await sending;
- const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].text,'改为立即领取');assert.match(page.$('.instance').className,/selected/);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
+test('未绑定工程点击业务只提示绑定并保留输入，可以在准备完成后单独开始',async t=>{
+ const f=await fixture(t),p=await f.service.create({name:'等待绑定',width:512,height:512});await f.service.addText(p.id,{content:'购买'});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
+ await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
+ assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/绑定项目/);
+ await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
+ await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });
 
-test('项目提示取消保留原输入且不派发，重新提交可在客户端创建提示后刷新列表',async t=>{
- const f=await fixture(t),p=await f.service.create({name:'等待项目',width:512,height:512});await f.service.addText(p.id,{content:'购买'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='保留这条输入';let sending=page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(page.$('#codex-project-required')?.hidden,false);await page.click('#codex-project-cancel');await page.poll();await sending;assert.equal(f.envelopes.length,0);assert.equal(page.$('#codex-instruction').value,'保留这条输入');assert.notEqual(page.$('#editor').inert,true);
- await page.click('#codex-new');page.$('#codex-instruction').value='保留这条输入';sending=page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(page.$('#codex-project-required').hidden,false);const refreshing=page.click('#codex-project-refresh');await page.idle();const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal(c.request.kind,'projects.list');await result(f,e,c,{projects:[{projectId:'new-project',hostId:'local',projectKind:'local',label:'客户端新建项目',path:'E:\\LayerScene'}]});await page.poll();await refreshing;assert.equal(page.$('#codex-project-options').children[1].textContent,'客户端新建项目');assert.equal(f.service.conversationState(p.id).codexProject,null);await page.click('#codex-project-cancel');await page.poll();await sending;assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
-});
-
-test('单张与批量组件分析未选项目均弹窗，取消前不创建分析或占用图片预算',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'未选项目的分析',width:160,height:96}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));await f.call(base+'/references',{pageId:p.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#reference-button');let sending=page.click('#continuous-adopt');await page.idle();assert.equal(page.$('#codex-project-required').hidden,false);assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);await page.click('#codex-project-cancel');await page.poll();await sending;
- const started=(await f.call(base+'/image-import-batches',{operationId:'batch-no-project',sourceKind:'files',entries:[{id:'one',name:'批量原图.png',relativePath:'批量原图.png',size:png.length}]})).value,result=(await f.call(base+'/image-import-items',{batchId:started.batch.id,itemId:'one',base64:png.toString('base64')})).value;await page.poll();await page.click('#reference-button');page.$('#analysis-scope').value='batch';await page.$('#analysis-scope').onchange();for(const n of page.$('#batch-component-items').querySelectorAll('input'))n.checked=n.dataset.itemId===result.item.pageId;sending=page.click('#batch-component-analyze');await page.idle();assert.equal(page.$('#codex-project-required').hidden,false);assert.equal(f.service.current(p.id).batchComponentProduction?.batches?.length??0,0);assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);await page.click('#codex-project-cancel');await page.poll();await sending;assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal(f.service.current(p.id).referencePlanning.approvals.length,0);
-});
-
-test('弹窗选择保存返回期间取消仅取消业务，迟到绑定不创建聊天或提交原请求',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'绑定中取消',width:512,height:512});await f.service.addText(p.id,{content:'原文'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='保留输入';const sending=page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();page.$('#codex-project-options').value='real-project';page.$('#codex-project-options').onchange();const gate=page.delayNextResponse({path:`/api/projects/${p.id}/conversations/project`}),selecting=page.click('#codex-project-continue');await gate.arrived;await page.click('#codex-project-cancel');gate.release();await selecting;await page.poll();await sending;assert.equal(f.envelopes.length,1);assert.equal(f.service.conversationState(p.id).codexProject.projectId,'real-project');assert.equal(f.service.conversationState(p.id,{pageId:p.pages[0].id}).editing.creations.length,0);assert.equal(page.$('#codex-instruction').value,'保留输入');assert.equal(page.$('#codex-project-required').hidden,true);
-});
-
-test('弹窗项目保存失败保留选择和输入，Escape取消恢复可见焦点且不创建聊天',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'项目保存失败',width:512,height:512});await f.service.addText(p.id,{content:'购买'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');await page.click('#generation-button');page.$('#codex-instruction').value='原输入';page.$('#codex-submit').focus();const sending=page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();page.$('#codex-project-options').value='real-project';page.$('#codex-project-options').onchange();const original=f.service.selectCodexProject;f.service.selectCodexProject=async()=>{throw f.service.editError('受控保存失败',500);};try{await page.click('#codex-project-continue');assert.equal(page.$('#codex-project-required').hidden,false);assert.match(page.$('#codex-project-status').textContent,/受控保存失败/);assert.equal(page.$('#codex-project-options').value,'real-project');assert.equal(page.$('#codex-project-continue').disabled,false);}finally{f.service.selectCodexProject=original;}
- page.$('#codex-project-required').onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});await page.poll();await sending;assert.equal(page.$('#codex-project-required').hidden,true);assert.notEqual(page.$('#editor').inert,true);assert.equal(page.document.activeElement.id,'codex-instruction');assert.equal(page.$('#codex-instruction').value,'原输入');assert.equal(f.envelopes.length,1);
+test('单张与批量组件分析未绑定时保留来源且不创建分析或占用图片预算',async t=>{
+ const f=await fixture(t),p=await f.service.create({name:'未绑定分析',width:160,height:96}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.call(base+'/references',{pageId:p.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#reference-button');await page.click('#continuous-adopt');
+ assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);
+ const started=(await f.call(base+'/image-import-batches',{operationId:'batch-no-project',sourceKind:'files',entries:[{id:'one',name:'批量原图.png',relativePath:'批量原图.png',size:png.length}]})).value,result=(await f.call(base+'/image-import-items',{batchId:started.batch.id,itemId:'one',base64:png.toString('base64')})).value;
+ await page.poll();await page.click('#reference-button');page.$('#analysis-scope').value='batch';await page.$('#analysis-scope').onchange();for(const n of page.$('#batch-component-items').querySelectorAll('input'))n.checked=n.dataset.itemId===result.item.pageId;await page.click('#batch-component-analyze');
+ assert.equal(f.service.current(p.id).batchComponentProduction?.batches?.length??0,0);assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);assert.equal(f.envelopes.length,0);assert.equal(f.service.current(p.id).referencePlanning.approvals.length,0);
 });
 
 test('选择聊天项目后同步工程修订，保留表单草稿并可直接导出和删除页面',async t=>{
  const f=await fixture(t);await selected(f);
- const p=await f.service.create({name:'聊天设置后的编辑',width:512,height:512});
+ const p=await f.service.create({name:'聊天设置后的编辑',width:512,height:512});await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'});
  await f.service.addText(p.id,{content:'原文'});
  await f.service.createPage(p.id,{operationId:'second-page',name:'第二页',width:512,height:512});
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
@@ -116,6 +110,7 @@ test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不�
  const f=await fixture(t);await selected(f);
  const p=await f.service.create({name:'原工程',width:512,height:512}),other=await f.service.create({name:'当前工程',width:512,height:512});
  await f.service.addText(other.id,{content:'原文'});
+ for(const q of [p,other])await f.call(`/api/projects/${q.id}/conversations/project`,{host:'local',projectId:'real-project'});
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
  await page.click('#conversation-button');$('#conversation-projects').value='real-project';
  const gate=page.delayNextResponse({path:`/api/projects/${p.id}/conversations/project`}),selecting=page.click('#conversation-select-project');await gate.arrived;
@@ -123,7 +118,7 @@ test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不�
  await page.click('#conversation-button');$('#conversation-projects').value='real-project';$('#conversation-projects').onchange();
  gate.release();await selecting;
  assert.match($('#conversation-scope').textContent,/当前工程/);assert.doesNotMatch($('#conversation-status').textContent,/Codex项目已保存/);assert.equal($('#conversation-projects').value,'real-project');
- assert.equal(f.service.conversationState(other.id).codexProject,null);
+ assert.equal(f.service.conversationState(other.id).codexProject.projectId,'real-project');
  const catalogGate=page.delayNextResponse({path:'/api/host/projects',method:'GET'}),opening=page.click('#conversation-button');await catalogGate.arrived;
  $('#conversation-projects').value='';$('#conversation-projects').onchange();catalogGate.release();await opening;assert.equal($('#conversation-projects').value,'');
  await page.key('Escape');await page.click('.instance');
@@ -200,11 +195,11 @@ test('切工程后取消当前等待保留原工程在途请求，迟到成功�
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-status').textContent,/宿主|正在建立/);
  await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新工程取消等待';
- const second=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');await page.click('#conversation-cancel-wait');await page.poll();await second;await page.key('Escape');
+ const second=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);await page.poll();await second;await page.key('Escape');
  const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原工程编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
  await page.poll();await first;
- assert.match($('#conversation-status').textContent,/已取消/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,1);
+ assert.match($('#conversation-status').textContent,/绑定项目/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
  assert.equal(f.service.conversationState(other.id).codexProject,null);
  const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
@@ -213,7 +208,7 @@ test('切工程后取消当前等待保留原工程在途请求，迟到成功�
  storage.delete('layerscene-codex-editor-drafts');storage.set('layerscene-conversation-waiting',JSON.stringify([{id:'unknown-sending',kind:'bridge',prefix:'/api/codex',path:'/requests',body:{requestId:business[0].requestId,context:{projectId:p.id,pageId:p.pages[0].id}},projectId:p.id,phase:'sending'}]));
  const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});await reopened.click('.instance');await reopened.poll();
  assert.equal(reopened.$('#codex-instruction').value,'原工程等待');assert.equal(reopened.$('#codex-records').children.length,1);assert.equal(reopened.$('#codex-submit').disabled,true);
- assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);assert.equal(JSON.parse(storage.get('layerscene-conversation-waiting'))[0].phase,'sending');assert.equal(JSON.parse(storage.get('layerscene-codex-editor-requests')).length,2);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);assert.equal(JSON.parse(storage.get('layerscene-conversation-waiting'))[0].phase,'sending');assert.equal(JSON.parse(storage.get('layerscene-codex-editor-requests')).length,1);
 });
 
 test('单次创建可用精确新聊天的原生项目归属回执核对，错误回执与关联已有聊天拒绝此回退',async t=>{
@@ -304,7 +299,7 @@ test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求
 });
 
 test('工作台按真实名称选择项目及候选聊天，核对关联并打开后返回原画布，不手填技术标识',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'第二工程',width:512,height:512});await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
+ const f=await fixture(t);await selected(f);const p=await f.service.create({name:'第二工程',width:512,height:512});await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'});await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;await page.click('.instance');const node=$('.instance');
  $('#text-form').elements.content.value='保留草稿';await page.click('#conversation-button');assert.equal($('#workflow-panel').hidden,false);
  assert.equal($('#conversation-projects').children[1].textContent,'游戏UI');$('#conversation-projects').value='real-project';await page.click('#conversation-select-project');assert.match($('#conversation-summary').textContent,/游戏UI/);

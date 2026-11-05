@@ -55,7 +55,7 @@ async function assertSafe(fs,directory,service,privateDirectory){
   }
  };
  if(directory)for(const name of ['.host-operations','.routed-requests','.component-requests','.planning-requests'])await inspectRecords(join(directory,name));
- if(privateDirectory)await inspectRecords(join(privateDirectory,'.host-operations'));
+ if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'));await inspectRecords(join(privateDirectory,'.connection-orders'));}
 }
 
 const markerName='.layerscene-migration.json';

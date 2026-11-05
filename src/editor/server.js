@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import { join } from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import { ProjectService, ProjectError } from './project-service.js';
 import { createBridge } from '../bridge/server.js';
 import { createCodexEditing } from './codex-editing.js';
@@ -105,6 +106,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const tasks=service.current(id).componentGeneration?.tasks??[];
     if(batch.members.some(m=>m.kind!=='qualified-version'&&!m.dispatchError&&!tasks.some(t=>t.requestId===m.requestId)))await prepareDispatch(id,'editing',batch.pageId);
   };
+  const localCreation=async(id,action)=>{
+    const project=service.current(id),before=structuredClone(project);
+    try{return await action();}catch(error){
+      // 此边界尚未进入 prepareBatch/advance；仅完整回滚的本地事务可证明未派发。
+      if(service.current(id)===project&&isDeepStrictEqual(project,before))error.notDispatched=true;
+      throw error;
+    }
+  };
   const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',generation.hooks),async completeRequest(record,event){
@@ -150,9 +159,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
-      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok)throw new ProjectError(value.error,response.status);return value;
+      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched')error.notDispatched=true;throw error;}return value;
     },
-    lookup:async draft=>{const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}return {requestId:draft.requestId,requests,status:requests.length?draft.stage:'unknown',message:requests.length?'已核对原请求记录':'提交意图已登记；没有可确认的原请求结果，不会重投'};}
+    lookup:async draft=>{const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}return {requestId:draft.requestId,requests,status:draft.stage==='rejected'?'rejected':requests.length?draft.stage:'unknown',message:draft.stage==='rejected'?'本地准备失败，业务尚未派发；原记录保留，请返回原功能再次明确开始。':requests.length?'已核对原请求记录':'提交意图已登记；没有可确认的原请求结果，不会重投'};}
   });
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
@@ -374,7 +383,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const continuousReuse=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-reuse$/);
       if(continuousReuse&&req.method==='POST'){const id=continuousReuse[1];return send(200,await (service.current(id).stylePages?.creations.some(c=>c.pageId===body.pageId)?stylePages:continuous).selectReuse(id,body));}
       const continuousCreate=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-create$/);
-      if(continuousCreate&&req.method==='POST'){const id=continuousCreate[1],c=service.current(id).stylePages?.creations.find(c=>c.pageId===body.pageId),result=c?await stylePages.create(id,{...body,creationId:c.id}):await continuous.create(id,body);await prepareBatch(continuousCreate[1],result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
+      if(continuousCreate&&req.method==='POST'){const id=continuousCreate[1],c=service.current(id).stylePages?.creations.find(c=>c.pageId===body.pageId),result=await localCreation(id,()=>c?stylePages.create(id,{...body,creationId:c.id}):continuous.create(id,body));await prepareBatch(continuousCreate[1],result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(continuousCreate[1],{batchId:result.batch.id});result.project=structuredClone(service.current(continuousCreate[1]));return send(200,result);}
       const stylePageRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(style|restyle)-page-(start|analysis|preview|store-preview|confirm-content|confirm-visual|confirm-plan|explore|use-visual|create|assemble|review|state)(?:\/([^/]+))?$/);
       if(stylePageRoute){
         const [,id,kind,action,creationId]=stylePageRoute, uploaded=kind==='restyle';
@@ -385,7 +394,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(uploaded&&action==='confirm-content')return send(200,await restylePages.confirmContent(id,body));
           if(action==='analysis'){await prepareDispatch(id,'planning',service.current(id).stylePages?.creations.find(c=>c.id===body.creationId)?.pageId);planningBridge.setOrigin(`http://${host}`);return send(200,await stylePages.analyze(id,body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
           const methods={'start':'start','preview':'preview','store-preview':'storePreview','confirm-visual':'confirmVisual','confirm-plan':'confirmPlan','explore':'explore','use-visual':'useGeneratedVisual','create':'create','assemble':'assemble','review':'review'};
-          if(methods[action]){const result=await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){await prepareBatch(id,result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
+          if(methods[action]){const result=action==='create'?await localCreation(id,()=>stylePages.create(id,body)):await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){await prepareBatch(id,result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
         }
       }
       const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
@@ -495,7 +504,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});

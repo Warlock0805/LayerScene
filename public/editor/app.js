@@ -452,7 +452,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();return layerCommand({action:'delete',ids:[...selectedIds]});
   }
 });
-conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);}});
+conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onPrepare:()=>openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);}});
 $('#conversation-button').onclick=()=>openPanel('conversation-workbench',conversations,$('#conversation-button'));
 const revisionRoot=document.createElement('section');revisionRoot.id='codex-panel';
 const codexPanel=initCodexPanel({root:revisionRoot,api,conversations,getContext:()=>project&&!$('#editor').hidden?{project,page:currentPage()}:null,previewCandidate:showCandidate,getSelection:()=>{if(!project||$('#editor').hidden)return null;const page=currentPage(),instance=page.instances.find(value=>value.id===selectedId);return instance?{project,page,instance}:null;},acceptProject});

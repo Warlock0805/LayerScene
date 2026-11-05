@@ -44,4 +44,8 @@
 
 已集成专项证据：[04管理恢复](04-management-recovery-implementation.md)、[05项目更换](05-project-change-implementation.md)、[06可用性接续](06-chat-availability-implementation.md)、[07持久草稿](07-pending-drafts-implementation.md)、[09资料访问](09-scoped-access-implementation.md)、[13工程引导](13-project-onboarding-implementation.md)。
 
-旧业务测试已迁移为显式受控目标，保留生产默认的工程角色、身份和能力门禁。首轮完整测试用于定位兼容及真实产品问题；最终统一版本的完整回归结果、审查及补修将在本表追加适用提交与计数。
+旧业务测试已迁移为显式受控目标，保留生产默认的工程角色、身份和能力门禁。首轮完整测试用于定位兼容及真实产品问题。
+
+新增产品链在 `e8e5440` 对应生产代码完成119项联合回归，全部通过，见[12完整日志](12-product-chain-tests.log)。包括88张真实PNG导入、仅规划分析、零编辑聊天预建、草稿跨重开与换项目后的重新审阅及双标签唯一提交。此结果是最终审查补修前的适用证据，不代替补修后的统一复验。
+
+最终独立双轴审查在 `e88c946` 发现：规范轴1项草稿异步跨工程输入保护问题；规格轴3项工程绑定代次、本地合格素材复用门禁及原功能恢复问题。分别见[规范审查](review-final-standards.md)及[规格审查](review-final-spec.md)。由同一新实施代理集中补修，最终统一版本的完整回归与独立复核结果随后追加。

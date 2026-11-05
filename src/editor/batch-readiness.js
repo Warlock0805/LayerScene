@@ -19,6 +19,7 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
  }
  async function assertScope(b){
   const s=service.conversationState(b.projectId);
+  if(b.items.some(i=>i.action==='reuse'&&s.interfaces.find(v=>v.id===i.interfaceId)?.editing.current?.id!==i.binding?.id))fail('复用聊天已变化，请重新核对批量目标');
   if(hash(s.codexProject)!==hash(b.codexProject)||String(s.generation??0)!==String(b.bindingGeneration)||String(await getConnectionGeneration())!==String(b.connectionGeneration)||hash(snapshot(b.projectId,b.pageIds))!==hash(b.snapshot))fail('工程、页面来源、版本、成员或连接归属已变化，请重新核对批量范围');
  }
  function view(b){const items=b.items;return {batch:copy({...b,counts:{create:items.filter(i=>i.action==='create').length,associate:items.filter(i=>i.action==='associate').length,reuse:items.filter(i=>i.action==='reuse').length,ready:items.filter(i=>i.ready).length}})};}
@@ -44,7 +45,9 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
   }
   const connectionGeneration=await getConnectionGeneration(),identity={projectId,pageIds,snapshot:frozen,codexProject:s.codexProject,bindingGeneration:s.generation??0,connectionGeneration,choices:items.map(i=>[i.interfaceId,i.action,i.threadId,i.binding?.id??null,i.operationId])};
   const digest=hash(identity),prior=(await list(projectId)).batches.find(b=>b.digest===digest);
-  if(prior)return view(prior);
+  if(prior&&!input.retryFailed)return view(prior);
+  if(input.retryFailed&&items.some(i=>i.action==='recover'))fail('未知或处理中项只能核对原操作');
+  if(input.retryFailed&&prior?.items.some(i=>['unknown','pending-save','processing'].includes(i.state)))fail('未知或待保存项只能核对原操作');
   const b={id:randomUUID(),...identity,digest,items,confirmedAt:null,businessScope:null,createdAt:new Date().toISOString()};
   for(const item of items)if(!item.operationId&&['create','associate'].includes(item.action))item.operationId='batch-'+hash([b.id,item.interfaceId]).slice(0,48);
   await save(b);return view(b);
@@ -70,10 +73,10 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
  async function get(projectId,id){return serial(async()=>{const b=await read(projectId,id);return update(b);});}
  async function confirm(projectId,id,input){return serial(async()=>{
   const b=await read(projectId,id);if(input.confirmed!==true||input.digest!==b.digest)fail('请一次明确确认当前总览及创建和关联数量');await assertScope(b);
-  if(b.confirmedAt)return update(b);
-  b.confirmedAt=new Date().toISOString();await save(b);
+  if(!b.confirmedAt){b.confirmedAt=new Date().toISOString();await save(b);}
   for(const item of b.items){
-   if(!['create','associate'].includes(item.action))continue;
+   if(!['create','associate'].includes(item.action)||!['pending','processing'].includes(item.state))continue;
+   await assertScope(b);
    // 每项意图和稳定原操作先落盘，跨标签重试只能恢复该原操作。
    item.state='processing';await save(b);
    try{const r=await hostOperations[item.action==='create'?'ensure':'associate'](projectId,{operationId:item.operationId,role:'editing',pageId:item.pageId,confirmed:true,...(item.action==='associate'?{threadId:item.threadId}:{})});item.operationId=r.operation?.operationId??item.operationId;item.operation=r.operation;item.state=r.state;}catch(e){item.state='failed';item.message=e.message;}

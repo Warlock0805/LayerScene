@@ -78,3 +78,8 @@ test('结果待保存不算就绪，冷重开仅保存原结果且未知核对�
  await rm(file,{recursive:true});await rename(held,file);const cold=new ProjectService(f.root);await cold.open(f.p.id);const reopened=await f.start(cold);assert.equal((await reopened.call(path)).batch.counts.ready,1);assert.equal(f.envelopes.length,2);
  await complete(f,second,146,{status:'unknown'});const query=await f.call(path+'/reconcile',{reconcile:true});assert.equal(query.batch.items[1].state,'processing');const originalCount=f.envelopes.length;await f.call(path+'/reconcile',{reconcile:true});assert.equal(f.envelopes.length,originalCount);assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
 });
+test('明确重新核对确定失败项才可形成新准备，成功绑定复用且未知不能重建',async t=>{
+ const f=await fixture(t),r=await f.call(f.base,{pageIds:[f.p.pages[0].id]}),path=f.base+'/'+r.batch.id;await f.call(path+'/confirm',{confirmed:true,digest:r.batch.digest});await complete(f,f.envelopes[0],147,{status:'failed'});await f.call(path);
+ const next=await f.call(f.base,{pageIds:r.batch.pageIds,retryFailed:true});assert.notEqual(next.batch.id,r.batch.id);assert.equal(f.envelopes.length,1);await f.call(f.base+'/'+next.batch.id+'/confirm',{confirmed:true,digest:next.batch.digest});assert.equal(f.envelopes.length,2);await complete(f,f.envelopes[1],148,{status:'unknown'});await f.call(f.base+'/'+next.batch.id);
+ assert.equal((await f.call(f.base,{pageIds:r.batch.pageIds,retryFailed:true})).status,409);assert.equal(f.envelopes.length,2);
+});

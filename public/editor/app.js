@@ -3,6 +3,7 @@ import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { initBatchImageImport } from './batch-image-import.js';
+import { initClientSettings } from './client-settings.js';
 import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
@@ -50,6 +51,8 @@ const layerControls=createLayerControls({getProject:()=>project,getPage:currentP
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
 async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks});return data;}
 async function api(path,body){return conversations?conversations.request(path,body):rawApi(path,body);}
+const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
+$('#client-settings-button').onclick=()=>clientSettings.open();
 const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
 const openRuntimeSettings=()=>runtimeSettings.open();
 $('#runtime-settings-button').onclick=openRuntimeSettings;

@@ -143,6 +143,10 @@ function select(id,additive=false){
   document.querySelectorAll('.instance').forEach(n=>{const layer=page.instances.find(l=>l.id===n.dataset.id);n.classList.toggle('selected',selectedIds.has(n.dataset.id)||selectedIds.has(layer?.groupId));});
   layerControls.sync();properties();codexPanel.selectionChanged();conversations?.render();flushProject();workspaceNavigation?.refresh();
 }
+function selectPageSource(source){const own={projectId:project.id,pageId:currentPage().id};return run(async()=>{
+ const result=await api(`/api/projects/${own.projectId}/place-page-source`,{pageId:own.pageId,referenceId:source.id,sourceSha256:source.sha256});
+ if(project?.id!==own.projectId)return;project=result.project;markDirty(true);render();if(currentPage().id===own.pageId)select(result.instanceId);notice('已选中原图，可移动、缩放和旋转；原始文件保留，请保存工程。','success');
+});}
 async function layerCommand(command,message){return run(async()=>{
   if(!command)throw new Error(message);
   if(command.action==='delete'&&inlineEditor)throw new Error('请先完成或取消当前文字编辑');
@@ -175,7 +179,7 @@ function properties(){
     const version=project.versions.find(v=>v.id===layer.versionId), component=project.components.find(c=>c.id===layer.componentId);
     $('#original-size').textContent=version?`原始图片 ${version.width} × ${version.height} 像素`:'素材版本缺失；布局仍可编辑';
     const text=component?.textTreatment;
-    $('#version-info').textContent=`${text?.kind==='artwork'?`艺术字由图片承载：${text.content}。`:'底板或图案；普通文案由独立文字层承载。'}组件 ${layer.componentId}；版本 ${layer.versionId}；原图 ${version?.originalFile??'待恢复'}${layer.reuse?`；复用依据：${layer.reuse.assessment}`:''}`;
+    $('#version-info').textContent=`${layer.sourceImage?'整张界面原图；原始文件保留，组件与文字可继续分析制作。':text?.kind==='artwork'?`艺术字由图片承载：${text.content}。`:'底板或图案；普通文案由独立文字层承载。'}组件 ${layer.componentId}；版本 ${layer.versionId}；原图 ${version?.originalFile??'待恢复'}${layer.reuse?`；复用依据：${layer.reuse.assessment}`:''}`;
   }
   const draft=drafts.get(draftKey());if(draft)for(const [id,values]of Object.entries(draft))for(const [name,value]of Object.entries(values))$('#'+id).elements[name].value=value;
 }
@@ -292,7 +296,7 @@ function render(){
   $('#page-source-choose').textContent=source?'更换原图':'选择图片';
 
   if(!page.instances.length){
-    if(source){const image=document.createElement('img');image.id='page-source-preview';image.alt='当前界面原图：'+source.name;image.src=`${base()}/${source.kind==='reference'?'references':'assets'}/${source.id}`;image.draggable=false;const owner=project.id;image.onerror=()=>{if(project?.id===owner&&currentPage().id===page.id)notice('当前原图无法显示，请核对工程原文件，或使用“更换原图”重新选择。','error');};stage.append(image);}
+    if(source){const image=document.createElement('img');image.id='page-source-preview';image.alt='当前界面原图：'+source.name;image.src=`${base()}/${source.kind==='reference'?'references':'assets'}/${source.id}`;image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','选择原图：'+source.name);image.onclick=event=>{event.stopPropagation();return selectPageSource(source);};image.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();return selectPageSource(source);}};const owner=project.id;image.onerror=()=>{if(project?.id===owner&&currentPage().id===page.id)notice('当前原图无法显示，请核对工程原文件，或使用“更换原图”重新选择。','error');};stage.append(image);}
     else{const empty=document.createElement('div');empty.id='empty-stage';empty.textContent=choosing?'点击上方“选择图片”开始':'添加文字或导入 PNG 图片';stage.append(empty);}
   }
   for(const layer of page.instances){
@@ -307,7 +311,7 @@ function render(){
   }
   for(const id of selectedIds)if(!targetFor(page,id))selectedIds.delete(id);
   if(selectedId&&!selectedIds.size&&targetFor(page,selectedId))selectedIds.add(selectedId);
-  layerControls.render();layerControls.sync();
+  layerControls.render();if(source&&!page.instances.length){const row=document.createElement('button');row.className='layer-row';row.id='page-source-layer';row.textContent='原图 · '+source.name;row.onclick=()=>selectPageSource(source);$('#layer-list').append(row);}layerControls.sync();
   document.querySelectorAll('.instance').forEach(n=>{const layer=page.instances.find(l=>l.id===n.dataset.id);n.classList.toggle('selected',selectedIds.has(n.dataset.id)||selectedIds.has(layer?.groupId));});
   workspaceNavigation?.refresh();selectedId=[...selectedIds].at(-1)||null;properties();fontWarnings();codexPanel.selectionChanged();conversations?.render();if(candidatePreview)showCandidate(candidatePreview);
 }

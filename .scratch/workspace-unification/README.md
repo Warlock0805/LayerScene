@@ -10,7 +10,7 @@ Status: ready-for-agent
 
 ## 任务索引
 
-01–19 已完成，完成依据以各任务的 Resolution 和验收证据为准。20等待明确导入图片的选择及编辑用途；标签用于分诊，不代表完成状态。[最终双轴代码审查](evidence/final-code-review.md)的1项修正已复核闭合。当前工程界面的批量组件范围见[任务18验证](evidence/18-current-page-scope.md)，快速范围选择见[任务19验证](evidence/19-quick-page-selection.md)。
+01–20 已完成，完成依据以各任务的 Resolution 和验收证据为准；标签用于分诊，不代表完成状态。[最终双轴代码审查](evidence/final-code-review.md)的1项修正已复核闭合。当前工程界面的批量组件范围见[任务18验证](evidence/18-current-page-scope.md)，快速范围选择见[任务19验证](evidence/19-quick-page-selection.md)，导入图片编辑见[任务20验证](evidence/20-imported-source-layer.md)。
 
 | 任务 | 前置任务 | 用户故事 | 验收场景 |
 | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ Status: ready-for-agent
 | [17 完整工作流与旧入口收口验收](issues/17-workflow-integration-entry-closeout.md) | 02、03、04、05、06、07、08、09、10、11、12、13、14、15、16 | 1–64 | U01–U16 |
 | [18 按当前界面选择组件处理范围](issues/18-current-page-component-scope.md) | 13 | 单张与批量规则、页面管理及排序 | U03、U06、U07、U08、U09、U14 |
 | [19 批量组件处理快速选择界面](issues/19-quick-page-selection.md) | 18 | 快速选择与范围恢复 | U03、U06、U08、U14 |
-| [20 导入界面图片选择](issues/20-imported-image-selection.md) | 待明确编辑用途 | 原图及图层选择 | 待明确 |
+| [20 导入界面图片选择](issues/20-imported-image-selection.md) | 12 | 原图及图层选择与编辑 | U04、U06、U14、U16 |
 
 ## 实施顺序与完成规则
 

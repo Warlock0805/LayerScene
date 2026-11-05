@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, rename, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, rename, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
@@ -33,6 +33,21 @@ test('批量图片公开入口建立独立界面、保留原图并幂等重传',
  assert.equal(second.project.pages[0].id,project.pages[0].id);
  const again=await call(base+'/image-import-batches',input);assert.equal(again.batch.id,started.batch.id);
  const opened=await call(base+'/open',{});assert.equal(opened.imageImport.batches[0].items[0].pageId,first.item.pageId);
+});
+
+test('导入原图点击后沿普通图片图层移动缩放旋转，撤销恢复保存重开保持原文件与来源',async t=>{
+ const f=await fixture(t),started=await f.call(f.base+'/image-import-batches',{operationId:'source-layer',sourceKind:'folder',entries:[{id:'source',name:'奖励.png',relativePath:'界面/奖励.png',size:f.png.length}]}),result=await f.call(f.base+'/image-import-items',{batchId:started.batch.id,itemId:'source',base64:f.png.toString('base64')}),source=result.project.referencePlanning.references.find(r=>r.id===result.item.referenceId),storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>page.dispose());
+ await page.$('#page-list').children.find(n=>n.dataset.pageId===result.item.pageId).onclick();await page.idle();assert.ok(page.$('#page-source-layer'));await page.click('#page-source-preview');assert.match(page.$('#workspace-context').textContent,/已选 1 个对象/);assert.equal(page.$('#properties-form').hidden,false);let p=await f.call(f.base),layer=p.pages.find(n=>n.id===result.item.pageId).instances[0];assert.equal(layer.type,'image');assert.equal(layer.sourceImage.referenceId,source.id);assert.deepEqual(await f.call(f.base+'/assets/'+layer.versionId),f.png);
+ const input={pageId:result.item.pageId,referenceId:source.id,sourceSha256:source.sha256},again=await f.call(f.base+'/place-page-source',input);assert.equal(again.instanceId,layer.id);assert.equal(again.reused,true);assert.equal(again.project.versions.length,1);assert.equal(again.project.referencePlanning.approvals.length,0);
+ await page.$('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();assert.ok(page.$('#page-source-preview'));await page.$('#history-actions').querySelectorAll('button')[1].onclick();await page.idle();await page.click('.instance');const node=page.$('.instance');node.onpointerdown({button:0,clientX:0,clientY:0,pointerId:1,preventDefault(){}});node.onpointermove({clientX:20,clientY:30});node.onpointerup();await page.idle();assert.equal((await f.call(f.base)).pages.find(n=>n.id===result.item.pageId).instances[0].x,20);
+ const form=page.$('#properties-form');for(const [k,v]of Object.entries({x:12,y:18,width:80,height:48,rotation:15}))form.elements[k].value=String(v);await form.onsubmit({preventDefault(){},target:form});await page.idle();await page.click('#save-button');p=await f.call(f.base+'/open',{});layer=p.pages.find(n=>n.id===result.item.pageId).instances[0];assert.deepEqual(Object.fromEntries(['x','y','width','height','rotation'].map(k=>[k,layer[k]])),{x:12,y:18,width:80,height:48,rotation:15});assert.equal(p.pages[0].instances.length,0);assert.deepEqual(p.imageImport.batches[0],result.batch);assert.deepEqual(await f.call(f.base+'/image-import-source/'+started.batch.id+'?itemId=source'),f.png);assert.deepEqual(await f.call(f.base+'/references/'+source.id),f.png);
+ const replay=await f.call(f.base+'/place-page-source',input);assert.equal(replay.project.versions.length,1);assert.equal(replay.project.pages.find(n=>n.id===result.item.pageId).instances[0].rotation,15);page.dispose();const cold=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>cold.dispose());await cold.click('.instance');assert.equal(Number(cold.$('#properties-form').elements.width.value),80);await cold.click('#reference-button');assert.match(cold.$('#analysis-source-summary').textContent,/当前图片：奖励/);
+});
+
+test('旧工程原图从图层列表可选择，准备失败与过期来源保留预览及原数据',async t=>{
+ const f=await fixture(t),started=await f.call(f.base+'/image-import-batches',{operationId:'source-errors',sourceKind:'files',entries:[{id:'source',name:'旧图.png',relativePath:'旧图.png',size:f.png.length}]}),result=await f.call(f.base+'/image-import-items',{batchId:started.batch.id,itemId:'source',base64:f.png.toString('base64')}),source=result.project.referencePlanning.references.find(r=>r.id===result.item.referenceId),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.$('#page-list').children.find(n=>n.dataset.pageId===result.item.pageId).onclick();await page.idle();
+ const assets=join(f.root,f.project.id,'assets'),saved=assets+'.saved';await mkdir(assets,{recursive:true});await rename(assets,saved);await writeFile(assets,'controlled-file');try{await page.click('#page-source-layer');assert.ok(page.$('#page-source-preview'));assert.equal((await f.call(f.base)).pages.find(n=>n.id===result.item.pageId).instances.length,0);assert.match(page.$('#notice').textContent,/工程操作失败.*目录权限/);}finally{await rm(assets);await rename(saved,assets);}
+ await page.click('#page-source-layer');assert.match(page.$('#workspace-context').textContent,/已选 1 个对象/);assert.equal(page.$('#page-source-preview'),null);await page.$('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();await f.call(f.base+'/references',{pageId:result.item.pageId,name:'更新原图.png',role:'structure',png:f.png.toString('base64')});await assert.rejects(f.call(f.base+'/place-page-source',{pageId:result.item.pageId,referenceId:source.id,sourceSha256:source.sha256}),/已变化/);assert.equal((await f.call(f.base)).pages.find(n=>n.id===result.item.pageId).instances.length,0);
 });
 
 test('解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层',async t=>{

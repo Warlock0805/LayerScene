@@ -159,7 +159,7 @@ test('88张真实PNG导入后仅分析全部发往规划聊天，本地工作与
  assert.equal((await s.call(base+'/save',{})).status,200);assert.equal(f.envelopes.length,0);assert.equal(f.opened.length,1);
  const input={batchId:started.batch.id,mode:'original',itemIds:entries.map(entry=>entry.id)};
  const analyzed=await s.call(base+'/batch-components/analyze',input);assert.equal(analyzed.status,200,analyzed.error);
- const members=analyzed.batch.analyses.at(-1).members;assert.equal(members.length,88);assert.ok(members.every(member=>member.requestId&&!member.error),JSON.stringify(members.filter(member=>member.error).slice(0,2).map(member=>({name:member.name,error:member.error}))));
+ const members=analyzed.batch.analyses.at(-1).members;assert.equal(members.length,88);assert.ok(members.every(member=>member.requestId&&['submitting','queued','running','unknown'].includes(member.status)),JSON.stringify(members.filter(member=>!member.requestId||member.status==='failed').slice(0,2).map(member=>({name:member.name,status:member.status,error:member.error}))));
  await f.waitForDispatch(88);
  assert.equal(f.envelopes.length,88);
  assert.ok(f.envelopes.every(envelope=>!envelope.management&&envelope.targetThreadId===originalPlanning&&envelope.conversation.role==='planning'&&envelope.context.kind==='reference-analysis'));

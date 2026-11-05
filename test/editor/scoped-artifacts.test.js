@@ -7,6 +7,10 @@ import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createScopedArtifacts} from '../../src/editor/scoped-artifacts.js';
 import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {createQueueTransport} from '../../src/bridge/queue-transport.js';
 
 async function setup(t){
  const root=await mkdtemp(join(tmpdir(),'叠境 资料-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -59,4 +63,28 @@ test('独立恢复副本的新交接使用校验后的当前素材，原参考�
  const current=await createScopedArtifacts({service:copy,installationRoot:f.install,verifyHostAccess:allowed}).check({id:project.id,input:{kind:'editing',references:[reference]},binding:f.binding});
  assert.ok(current.checks.every(c=>c.ready),JSON.stringify(current.checks));assert.ok(current.manifest.files.some(file=>file.path===join(copy.directory(project.id),version.originalFile)));assert.equal(reference.path,oldPath);assert.deepEqual(oldManifest,original);
  const index=join(copy.directory(project.id),'.portable/index.json');await writeFile(index,'tampered');const corrupted=await createScopedArtifacts({service:copy,installationRoot:f.install,verifyHostAccess:allowed}).check({id:project.id,input:{kind:'editing',references:[reference]},binding:f.binding});assert.equal(corrupted.checks[0].ready,false);assert.match(corrupted.checks[0].files[0].message,/索引/);
+});
+test('原请求再派发前核对同一冻结资料，协议变化不能用当前版本改写原合同',async t=>{
+ const f=await setup(t),checker=createScopedArtifacts({service:f.service,installationRoot:f.install,verifyHostAccess:allowed}),frozen=(await checker.check(f)).manifest,original=structuredClone(frozen);
+ await writeFile(join(f.install,'docs/codex-editing.md'),'当前协议二');
+ const result=await checker.verifyFrozen({...f,manifest:frozen});assert.equal(result.checks[0].ready,false);assert.match(result.checks[0].files[0].message,/摘要/);assert.deepEqual(frozen,original);
+});
+test('公开预检和实际界面显示必要资料及恢复动作；待授权保留原输入，核实后单独提交一次',async t=>{
+ const f=await setup(t),sent=[];let access=false;
+ await f.service.addText(f.id,{content:'领取'});await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});
+ for(const role of ['planning','editing'])await f.service.bindConversation(f.id,{actor:'user',role,pageId:f.project.pages[0].id,operationId:'bind-'+role,evidence:'受控宿主身份',binding:{host:'host-1',projectId:'other-project',threadId:role==='planning'?'00000000-0000-0000-0000-000000000031':'00000000-0000-0000-0000-000000000032',title:role}});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{transport:{async submit(e){sent.push(e);return {receipt:'受控接收'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead','imageGeneration'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>access?allowed(value):{status:'denied',message:'当前宿主待授权工具目录'}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const response=await fetch(origin+`/api/projects/${f.id}/conversations/preflight`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({role:'editing',pageId:f.project.pages[0].id})}),preflight=await response.json();assert.equal(preflight.ready,false);assert.equal(preflight.checks.at(-1).status,'denied');
+ const page=await openEditorPage({origin,projectId:f.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='保留中文修改';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(sent.length,0);assert.equal(page.$('#codex-instruction').value,'保留中文修改');
+ await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/AGENTS\.md/);assert.match(page.$('#conversation-status').textContent,/授权.*重新检查/);
+ await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留中文修改');assert.equal(sent.length,0);
+ access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();for(let n=0;n<100&&!sent.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
+});
+test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天工作目录',async t=>{
+ const f=await setup(t),manifest=(await createScopedArtifacts({service:f.service,installationRoot:f.install,verifyHostAccess:allowed}).check(f)).manifest;
+ const peer=join(f.root,'接收消息.mjs'),log=join(f.root,'received.txt');await writeFile(peer,`import {writeFile} from 'node:fs/promises';await writeFile(process.argv[2],process.argv[process.argv.indexOf('--message')+1]);`);
+ await createQueueTransport({executable:process.execPath,prefixArgs:[peer,log]}).submit({requestId:'scoped-message',targetThreadId:'00000000-0000-0000-0000-000000000032',text:'修改文字',context:{kind:'editing',artifactManifest:manifest},callback:{url:'http://127.0.0.1:1/result',token:'controlled-secret'}});
+ const message=await readFile(log,'utf8');assert.match(message,/artifactManifest.*绝对/);assert.match(message,/当前工作目录/);assert.match(message,/摘要.*停止/);
 });

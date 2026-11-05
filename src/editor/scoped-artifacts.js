@@ -14,6 +14,21 @@ const issue=(id,name,status,detail,action,files=[])=>({id,name,ready:status==='r
 // 仅从发布目录和当前工程的显式输入解析；不使用Codex聊天的工作目录查找规则。
 export function createScopedArtifacts({service,installationRoot=installation,verifyHostAccess,workflowRuntime}={}){
  const root=resolve(installationRoot);
+ async function hostCheck({id,input={},binding,manifest}){
+  let access;
+  if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest)});}catch(error){access={status:'unverified',message:error.message};}
+  const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&manifest.files.every(file=>access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
+  return issue('artifact-access','宿主资料访问',verified?'ready':access?.status==='denied'?'denied':'unverified',verified?'当前工作聊天宿主的必要资料访问已核验':access?.message??'当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读',verified?null:'在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查',verified?[]:manifest.files.map(f=>({path:f.path,sha256:f.sha256,source:f.source})));
+ }
+ // 只接受服务保存的原请求manifest；不得从HTTP正文选择此分支或替换历史位置。
+ async function verifyFrozen({id,input={},binding,manifest}){
+  const errors=[],{digest,...frozen}=manifest??{};
+  if(manifest?.schema!=='layerscene-scoped-artifacts-v1'||manifest.project?.id!==id||hash(JSON.stringify(frozen))!==digest)errors.push({path:service.directory(id),message:'原资料交接记录缺失或摘要不符',action:'核对原请求的资料交接记录'});
+  else for(const file of manifest.files){try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('资料摘要与原冻结依据不符');}catch(error){errors.push({path:file.path,message:error.code==='ENOENT'?'原冻结资料缺失':error.message,action:'恢复原冻结路径及对应版本后核对原操作'});}}
+  const checks=[issue('artifacts','原任务资料',errors.length?'blocked':'ready',errors.length?'原冻结资料待恢复':'原冻结资料已核对',errors.length?'恢复原冻结位置及指纹后重新检查':null,errors)];
+  if(!errors.length)checks.push(await hostCheck({id,input,binding,manifest}));
+  return {checks,manifest};
+ }
  async function check({id,input={},binding}){
   const files=[],errors=[],project=service.current(id),projectRoot=resolve(service.directory(id));
   async function add(path,source,relativePath,expected,version){
@@ -48,11 +63,8 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   manifest.digest=hash(JSON.stringify(manifest));
   const checks=[issue('artifacts','任务资料',errors.length?'blocked':'ready',errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对',errors.length?'恢复下列资料后重新检查':null,errors)];
   if(errors.length)return {checks,manifest};
-  let access;
-  if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest)});}catch(error){access={status:'unverified',message:error.message};}
-  const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&files.every(file=>access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
-  checks.push(issue('artifact-access','宿主资料访问',verified?'ready':access?.status==='denied'?'denied':'unverified',verified?'当前工作聊天宿主的必要资料访问已核验':access?.message??'当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读','在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查',verified?[]:files.map(f=>({path:f.path,sha256:f.sha256,source:f.source}))));
+  checks.push(await hostCheck({id,input,binding,manifest}));
   return {checks,manifest};
  }
- return {check};
+ return {check,verifyFrozen};
 }

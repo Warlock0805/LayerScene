@@ -1,0 +1,2132 @@
+TAP version 13
+# Subtest: 桥重启后读取并恢复原请求凭据，原聊天可完成且恢复不派发
+ok 1 - 桥重启后读取并恢复原请求凭据，原聊天可完成且恢复不派发
+  ---
+  duration_ms: 182.8192
+  type: 'test'
+  ...
+# Subtest: 重启后直接重提原请求沿用完整完成记录，相同完成幂等且冲突拒绝
+ok 2 - 重启后直接重提原请求沿用完整完成记录，相同完成幂等且冲突拒绝
+  ---
+  duration_ms: 64.6516
+  type: 'test'
+  ...
+# Subtest: 历史请求经显式证据恢复协调凭据，保存后可回写且始终没有新增派发
+ok 3 - 历史请求经显式证据恢复协调凭据，保存后可回写且始终没有新增派发
+  ---
+  duration_ms: 43.7951
+  type: 'test'
+  ...
+# Subtest: 首次保存受阻时等待保存结果，保存失败不会向聊天派发
+ok 4 - 首次保存受阻时等待保存结果，保存失败不会向聊天派发
+  ---
+  duration_ms: 11.6065
+  type: 'test'
+  ...
+# Subtest: 完成记录保存失败及其相同重传均报告保存阻塞，不重复应用完成结果
+ok 5 - 完成记录保存失败及其相同重传均报告保存阻塞，不重复应用完成结果
+  ---
+  duration_ms: 28.5128
+  type: 'test'
+  ...
+# Subtest: 终态请求重启后保全认证迟到返回，重复由保全钩子核对且原完成结果保持
+ok 6 - 终态请求重启后保全认证迟到返回，重复由保全钩子核对且原完成结果保持
+  ---
+  duration_ms: 121.871
+  type: 'test'
+  ...
+# Subtest: 终态迟到返回保存失败报告503并保留原完成证据
+ok 7 - 终态迟到返回保存失败报告503并保留原完成证据
+  ---
+  duration_ms: 67.9009
+  type: 'test'
+  ...
+# Subtest: 继续协调只向原聊天发送一次专用信封，未知及重启后重复沿用稳定投递且页面不暴露凭据
+ok 8 - 继续协调只向原聊天发送一次专用信封，未知及重启后重复沿用稳定投递且页面不暴露凭据
+  ---
+  duration_ms: 52.21
+  type: 'test'
+  ...
+# Subtest: 继续信封采用服务端最新核对索引并保持原冻结context，过滤回执中的回写凭据
+ok 9 - 继续信封采用服务端最新核对索引并保持原冻结context，过滤回执中的回写凭据
+  ---
+  duration_ms: 38.3447
+  type: 'test'
+  ...
+# Subtest: 重启后显式继续保留原Bearer，新旧凭据再次重启均可回写且页面隐藏全部摘要
+ok 10 - 重启后显式继续保留原Bearer，新旧凭据再次重启均可回写且页面隐藏全部摘要
+  ---
+  duration_ms: 147.5536
+  type: 'test'
+  ...
+# Subtest: 原任务制作接续与只读协调分开投递，未知及重启后分别沿用原投递
+ok 11 - 原任务制作接续与只读协调分开投递，未知及重启后分别沿用原投递
+  ---
+  duration_ms: 64.6861
+  type: 'test'
+  ...
+# Subtest: 并发只读协调与制作接续都持久保留，重复及重启不重投且所有原回写凭据有效
+ok 12 - 并发只读协调与制作接续都持久保留，重复及重启不重投且所有原回写凭据有效
+  ---
+  duration_ms: 203.2622
+  type: 'test'
+  ...
+# Subtest: 只读协调按原权威检查点保存多次继续记录，旧新记录重启均不重投
+ok 13 - 只读协调按原权威检查点保存多次继续记录，旧新记录重启均不重投
+  ---
+  duration_ms: 90.4117
+  type: 'test'
+  ...
+# Subtest: 制作接续按原权威检查点保存多次继续记录，旧新记录重启均不重投
+ok 14 - 制作接续按原权威检查点保存多次继续记录，旧新记录重启均不重投
+  ---
+  duration_ms: 74.0117
+  type: 'test'
+  ...
+# Subtest: 中文提交检查允许技术标识并拦截英文标题、前缀和正文
+ok 15 - 中文提交检查允许技术标识并拦截英文标题、前缀和正文
+  ---
+  duration_ms: 3.4307
+  type: 'test'
+  ...
+# Subtest: 实际Git提交拒绝英文、接受中文，配置仅作用于临时仓库
+ok 16 - 实际Git提交拒绝英文、接受中文，配置仅作用于临时仓库
+  ---
+  duration_ms: 2796.416
+  type: 'test'
+  ...
+# Subtest: 安装时保留已有自定义钩子和配置
+ok 17 - 安装时保留已有自定义钩子和配置
+  ---
+  duration_ms: 351.9387
+  type: 'test'
+  ...
+# Subtest: 实际队列进程收到组件只读协调专用指令并回写原请求，重复继续只执行一次
+ok 18 - 实际队列进程收到组件只读协调专用指令并回写原请求，重复继续只执行一次
+  ---
+  duration_ms: 368.6369
+  type: 'test'
+  ...
+# Subtest: 实际队列进程收到组件制作接续专用指令并回写原请求，重复继续只执行一次
+ok 19 - 实际队列进程收到组件制作接续专用指令并回写原请求，重复继续只执行一次
+  ---
+  duration_ms: 384.888
+  type: 'test'
+  ...
+# Subtest: 未知分析明确结束等待，保留证据、重复幂等、冷重开可删除且迟到结果不应用
+ok 20 - 未知分析明确结束等待，保留证据、重复幂等、冷重开可删除且迟到结果不应用
+  ---
+  duration_ms: 554.6126
+  type: 'test'
+  ...
+# Subtest: 结束等待拒绝未确认、其他工程、仍排队或仍执行的请求
+ok 21 - 结束等待拒绝未确认、其他工程、仍排队或仍执行的请求
+  ---
+  duration_ms: 219.4382
+  type: 'test'
+  ...
+# Subtest: 结束旧分析后只有再次明确点击才新建分析，不复活原请求
+ok 22 - 结束旧分析后只有再次明确点击才新建分析，不复活原请求
+  ---
+  duration_ms: 321.5017
+  type: 'test'
+  ...
+# Subtest: 任务中心明确结束未知分析等待，取消与刷新不派发，重开保留结束事实
+ok 23 - 任务中心明确结束未知分析等待，取消与刷新不派发，重开保留结束事实
+  ---
+  duration_ms: 1383.9566
+  type: 'test'
+  ...
+# Subtest: 结束等待保存阻塞如实失败，同一操作可续存且不重派
+ok 24 - 结束等待保存阻塞如实失败，同一操作可续存且不重派
+  ---
+  duration_ms: 188.845
+  type: 'test'
+  ...
+# Subtest: 认证终态已保存但工程镜像保存失败，服务重开后仍可补存并解除占用
+ok 25 - 认证终态已保存但工程镜像保存失败，服务重开后仍可补存并解除占用
+  ---
+  duration_ms: 216.5485
+  type: 'test'
+  ...
+# Subtest: 任务中心把结束记录补存与原结果恢复分开，保存受阻后补存同一终态
+ok 26 - 任务中心把结束记录补存与原结果恢复分开，保存受阻后补存同一终态
+  ---
+  duration_ms: 695.633
+  type: 'test'
+  ...
+# Subtest: 图片制作未知记录不能通过分析结束等待入口放行
+ok 27 - 图片制作未知记录不能通过分析结束等待入口放行
+  ---
+  duration_ms: 55.4763
+  type: 'test'
+  ...
+# Subtest: 工程删除受阻引导唯一任务中心，结束旧分析后再次明确删除
+ok 28 - 工程删除受阻引导唯一任务中心，结束旧分析后再次明确删除
+  ---
+  duration_ms: 1109.2309
+  type: 'test'
+  ...
+# Subtest: 原图参考卡以页面名说明归属，完整页面标识与摘要可在高级来源核对
+ok 29 - 原图参考卡以页面名说明归属，完整页面标识与摘要可在高级来源核对
+  ---
+  duration_ms: 743.8788
+  type: 'test'
+  ...
+# Subtest: 素材管理保存同页参考用途与主要关系，原文件与重开结果保持
+ok 30 - 素材管理保存同页参考用途与主要关系，原文件与重开结果保持
+  ---
+  duration_ms: 1401.5264
+  type: 'test'
+  ...
+# Subtest: 独立PNG与艺术字保持材料身份，放置导入版本形成独立实例且损坏时明确阻止
+ok 31 - 独立PNG与艺术字保持材料身份，放置导入版本形成独立实例且损坏时明确阻止
+  ---
+  duration_ms: 659.4335
+  type: 'test'
+  ...
+# Subtest: 材料格式、读取损坏与缺失依赖保留原用途，切页期间的导入不写入新页面
+ok 32 - 材料格式、读取损坏与缺失依赖保留原用途，切页期间的导入不写入新页面
+  ---
+  duration_ms: 1147.7037
+  type: 'test'
+  ...
+# Subtest: 分析明确提交使用已保存的参考用途，重复打开不派发且冻结来源与主图分别保留
+ok 33 - 分析明确提交使用已保存的参考用途，重复打开不派发且冻结来源与主图分别保留
+  ---
+  duration_ms: 1209.9598
+  type: 'test'
+  ...
+# Subtest: 参考用途保存受阻保留原记录与当前草稿，恢复目录后明确保存同一材料
+ok 34 - 参考用途保存受阻保留原记录与当前草稿，恢复目录后明确保存同一材料
+  ---
+  duration_ms: 753.7727
+  type: 'test'
+  ...
+# Subtest: 返回画布取消当前参考删除核对，重新进入素材管理保持原材料
+ok 35 - 返回画布取消当前参考删除核对，重新进入素材管理保持原材料
+  ---
+  duration_ms: 836.0517
+  type: 'test'
+  ...
+# Subtest: 导入素材放置保存失败保护内存画布和重开，恢复后同一操作重试只创建一个实例
+ok 36 - 导入素材放置保存失败保护内存画布和重开，恢复后同一操作重试只创建一个实例
+  ---
+  duration_ms: 754.794
+  type: 'test'
+  ...
+# Subtest: 批量组件处理从紧凑界面选择器全选清空并确认范围，取消及切换功能保留各自选择
+ok 37 - 批量组件处理从紧凑界面选择器全选清空并确认范围，取消及切换功能保留各自选择
+  ---
+  duration_ms: 2397.47
+  type: 'test'
+  ...
+# Subtest: 快速界面选择同步删页与新增页，取消和Escape恢复焦点且不改变原范围
+ok 38 - 快速界面选择同步删页与新增页，取消和Escape恢复焦点且不改变原范围
+  ---
+  duration_ms: 770.8342
+  type: 'test'
+  ...
+# Subtest: 组件处理范围按当前页面选择，删除的导入页排除且新建页可以跨导入范围分析制作
+not ok 39 - 组件处理范围按当前页面选择，删除的导入页排除且新建页可以跨导入范围分析制作
+  ---
+  duration_ms: 1593.562
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-component-production.test.js:48:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-component-production.test.js:61:174)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: 无导入记录的已有单张清单可直接批量制作，删页刷新保留勾选并阻止执行旧范围
+ok 40 - 无导入记录的已有单张清单可直接批量制作，删页刷新保留勾选并阻止执行旧范围
+  ---
+  duration_ms: 1529.0702
+  type: 'test'
+  ...
+# Subtest: 批次成员源步骤只保存完整分析覆盖，所选范围从批次唯一提交，普通单张仍明确分析
+ok 41 - 批次成员源步骤只保存完整分析覆盖，所选范围从批次唯一提交，普通单张仍明确分析
+  ---
+  duration_ms: 1753.213
+  type: 'test'
+  ...
+# Subtest: 批次统一设置和逐图来源覆盖使用完整分析表单，设置不派发且明确开始保留实际来源
+ok 42 - 批次统一设置和逐图来源覆盖使用完整分析表单，设置不派发且明确开始保留实际来源
+  ---
+  duration_ms: 1536.4434
+  type: 'test'
+  ...
+# Subtest: 批次补充核验保存原清单修订与标注规则，唯一开始创建可追溯修订且重复开始复用原请求
+ok 43 - 批次补充核验保存原清单修订与标注规则，唯一开始创建可追溯修订且重复开始复用原请求
+  ---
+  duration_ms: 1525.0385
+  type: 'test'
+  ...
+# Subtest: 完整批次分析草稿跨图隔离，迟到保存不抢当前图，保存受阻保留输入和原覆盖
+ok 44 - 完整批次分析草稿跨图隔离，迟到保存不抢当前图，保存受阻保留输入和原覆盖
+  ---
+  duration_ms: 3501.8405
+  type: 'test'
+  ...
+# Subtest: 统一补充核验逐图冻结适用清单，无清单图项暂停且其他独立图继续
+ok 45 - 统一补充核验逐图冻结适用清单，无清单图项暂停且其他独立图继续
+  ---
+  duration_ms: 1004.6718
+  type: 'test'
+  ...
+# Subtest: 分析总览逐图展示生效来源方式与要求摘要，明确统一和覆盖且保持零派发
+ok 46 - 分析总览逐图展示生效来源方式与要求摘要，明确统一和覆盖且保持零派发
+  ---
+  duration_ms: 953.8961
+  type: 'test'
+  ...
+# Subtest: 全新模块与服务冷重开恢复已保存选用结果分析设置，逐图原图覆盖独立且明确开始来源正确
+ok 47 - 全新模块与服务冷重开恢复已保存选用结果分析设置，逐图原图覆盖独立且明确开始来源正确
+  ---
+  duration_ms: 2075.3874
+  type: 'test'
+  ...
+# Subtest: 补充核验统一规则冷重开保留方式要求和修订身份，逐图原图覆盖及原请求保持独立
+ok 48 - 补充核验统一规则冷重开保留方式要求和修订身份，逐图原图覆盖及原请求保持独立
+  ---
+  duration_ms: 2665.8919
+  type: 'test'
+  ...
+# Subtest: 未提交范围与排序按功能在新模块恢复，较新服务冻结成员优先于旧本地草稿
+ok 49 - 未提交范围与排序按功能在新模块恢复，较新服务冻结成员优先于旧本地草稿
+  ---
+  duration_ms: 1815.7419
+  type: 'test'
+  ...
+# Subtest: 组件分析唯一导航选择导入批次直接分析原图，进入范围不派发且返回恢复主导航焦点
+ok 50 - 组件分析唯一导航选择导入批次直接分析原图，进入范围不派发且返回恢复主导航焦点
+  ---
+  duration_ms: 878.371
+  type: 'test'
+  ...
+# Subtest: 制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅
+ok 51 - 制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅
+  ---
+  duration_ms: 1067.3532
+  type: 'test'
+  ...
+# Subtest: 批次范围异步打开完成后聚焦可见返回，分析制作轮询均保留当前控件焦点
+ok 52 - 批次范围异步打开完成后聚焦可见返回，分析制作轮询均保留当前控件焦点
+  ---
+  duration_ms: 1289.0824
+  type: 'test'
+  ...
+# Subtest: 两图分析尚未返回和未知时总览持续可见，自动刷新不重派，单图清单到达后独立继续
+ok 53 - 两图分析尚未返回和未知时总览持续可见，自动刷新不重派，单图清单到达后独立继续
+  ---
+  duration_ms: 996.53
+  type: 'test'
+  ...
+# Subtest: 同名目录图片在来源选择和分析卡片显示真实相对路径，文件名及独立归属保持
+ok 54 - 同名目录图片在来源选择和分析卡片显示真实相对路径，文件名及独立归属保持
+  ---
+  duration_ms: 643.3428
+  type: 'test'
+  ...
+# Subtest: 从在途文件夹批次切到四图视觉批次时显示新来源与选用模式，保留两条原分析且不自动提交
+ok 55 - 从在途文件夹批次切到四图视觉批次时显示新来源与选用模式，保留两条原分析且不自动提交
+  ---
+  duration_ms: 1082.8293
+  type: 'test'
+  ...
+# Subtest: 分析完成后的待确认总览显示当前完成状态，待观察和待澄清组件使用中文说明
+ok 56 - 分析完成后的待确认总览显示当前完成状态，待观察和待澄清组件使用中文说明
+  ---
+  duration_ms: 1289.6512
+  type: 'test'
+  ...
+# Subtest: 批量选用结果分析隔离未选用项，已选用图仍独立提交并保留其来源
+ok 57 - 批量选用结果分析隔离未选用项，已选用图仍独立提交并保留其来源
+  ---
+  duration_ms: 936.1319
+  type: 'test'
+  ...
+# Subtest: 批量逐图清单复用标注文字修订与保存，原图分析在已选视觉稿后仍使用实际分析来源
+not ok 58 - 批量逐图清单复用标注文字修订与保存，原图分析在已选视觉稿后仍使用实际分析来源
+  ---
+  duration_ms: 15909.2512
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-component-production.test.js:234:1'
+  failureType: 'testCodeFailure'
+  error: '编辑器测试等待失败：操作入口 #batch-component-review-a（http://127.0.0.1:6916）；页面提示：草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    waitFor (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test-support/editor-page.js:63:182)
+    async Object.click (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test-support/editor-page.js:66:922)
+    async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-component-production.test.js:236:72)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: 明确批量原图分析沿导入来源，之后更换当前原图仍立即生效
+ok 59 - 明确批量原图分析沿导入来源，之后更换当前原图仍立即生效
+  ---
+  duration_ms: 1072.9255
+  type: 'test'
+  ...
+# Subtest: 原图与已选用结果分析分别绑定实际来源，切换分析不改视觉选用或已有画布
+ok 60 - 原图与已选用结果分析分别绑定实际来源，切换分析不改视觉选用或已有画布
+  ---
+  duration_ms: 1325.8379
+  type: 'test'
+  ...
+# Subtest: 总览冻结逐件额度并一次确认独立制作，单页修订仅暂停该页，重开重传保留原批准与请求
+ok 61 - 总览冻结逐件额度并一次确认独立制作，单页修订仅暂停该页，重开重传保留原批准与请求
+  ---
+  duration_ms: 996.5684
+  type: 'test'
+  ...
+# Subtest: 编辑器逐图审阅及逐件预算总览后一次确认，后台进度和清单修订均能返回批次
+ok 62 - 编辑器逐图审阅及逐件预算总览后一次确认，后台进度和清单修订均能返回批次
+  ---
+  duration_ms: 2942.7358
+  type: 'test'
+  ...
+# Subtest: 批量制作逐图使用完整单项成员预算界面，保存设置不批准，分析与制作按唯一导航分开
+ok 63 - 批量制作逐图使用完整单项成员预算界面，保存设置不批准，分析与制作按唯一导航分开
+  ---
+  duration_ms: 5343.3602
+  type: 'test'
+  ...
+# Subtest: 逐图制作未保存草稿在返回批次后继续，保存迟到不切回已离开的图项
+ok 64 - 逐图制作未保存草稿在返回批次后继续，保存迟到不切回已离开的图项
+  ---
+  duration_ms: 3723.5574
+  type: 'test'
+  ...
+# Subtest: 逐图制作读取迟到不把上一图的批次设置写进当前图草稿
+ok 65 - 逐图制作读取迟到不把上一图的批次设置写进当前图草稿
+  ---
+  duration_ms: 3369.435
+  type: 'test'
+  ...
+# Subtest: 批量制作排序保持冻结成员，冷重开恢复已审阅范围预算且不批准或派发
+ok 66 - 批量制作排序保持冻结成员，冷重开恢复已审阅范围预算且不批准或派发
+  ---
+  duration_ms: 1601.4235
+  type: 'test'
+  ...
+# Subtest: JPG原字节与工作副本分别绑定；独立图项在未知后继续，冷重开及迟到合格交付保留旧版本归属
+ok 67 - JPG原字节与工作副本分别绑定；独立图项在未知后继续，冷重开及迟到合格交付保留旧版本归属
+  ---
+  duration_ms: 3196.3821
+  type: 'test'
+  ...
+# Subtest: 单图明确失败保留原请求与额度，其他独立图完成制作及装配，失败项重复推进不再派发
+ok 68 - 单图明确失败保留原请求与额度，其他独立图完成制作及装配，失败项重复推进不再派发
+  ---
+  duration_ms: 2963.8426
+  type: 'test'
+  ...
+# Subtest: 总览保留已完成与具体合格版本复用，零新增调用沿原装配交付独立PNG和文字布局并可返回
+ok 69 - 总览保留已完成与具体合格版本复用，零新增调用沿原装配交付独立PNG和文字布局并可返回
+  ---
+  duration_ms: 4602.0704
+  type: 'test'
+  ...
+# Subtest: 批量图片公开入口建立独立界面、保留原图并幂等重传
+ok 70 - 批量图片公开入口建立独立界面、保留原图并幂等重传
+  ---
+  duration_ms: 186.802
+  type: 'test'
+  ...
+# Subtest: 导入原图点击后沿普通图片图层移动缩放旋转，撤销恢复保存重开保持原文件与来源
+ok 71 - 导入原图点击后沿普通图片图层移动缩放旋转，撤销恢复保存重开保持原文件与来源
+  ---
+  duration_ms: 1253.8734
+  type: 'test'
+  ...
+# Subtest: 旧工程原图从图层列表可选择，准备失败与过期来源保留预览及原数据
+ok 72 - 旧工程原图从图层列表可选择，准备失败与过期来源保留预览及原数据
+  ---
+  duration_ms: 566.0368
+  type: 'test'
+  ...
+# Subtest: 解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层
+ok 73 - 解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层
+  ---
+  duration_ms: 375.912
+  type: 'test'
+  ...
+# Subtest: 解码依赖缺失时明确反馈且PNG继续，准备入口与导入独立于组件规则目录
+ok 74 - 解码依赖缺失时明确反馈且PNG继续，准备入口与导入独立于组件规则目录
+  ---
+  duration_ms: 691.0245
+  type: 'test'
+  ...
+# Subtest: 落盘失败不发布界面，恢复存储后同项重试保持幂等并隔离后续失败
+ok 75 - 落盘失败不发布界面，恢复存储后同项重试保持幂等并隔离后续失败
+  ---
+  duration_ms: 76.3903
+  type: 'test'
+  ...
+# Subtest: 编辑器批量入口保留选择、逐项反馈与源图预览，并能往返对应界面
+ok 76 - 编辑器批量入口保留选择、逐项反馈与源图预览，并能往返对应界面
+  ---
+  duration_ms: 1941.2535
+  type: 'test'
+  ...
+# Subtest: 文件夹多格式原字节、PNG工作副本和坏图分别保存并随工程备份恢复
+ok 77 - 文件夹多格式原字节、PNG工作副本和坏图分别保存并随工程备份恢复
+  ---
+  duration_ms: 1572.1124
+  type: 'test'
+  ...
+# Subtest: 批量总览只覆盖所选持续界面，去重页面版本且确认前零管理与业务
+ok 78 - 批量总览只覆盖所选持续界面，去重页面版本且确认前零管理与业务
+  ---
+  duration_ms: 223.1348
+  type: 'test'
+  ...
+# Subtest: 十项中八项完成保留，失败和未知不进入显式范围，晚到不扩大且重开不重建
+ok 79 - 十项中八项完成保留，失败和未知不进入显式范围，晚到不扩大且重开不重建
+  ---
+  duration_ms: 4210.7138
+  type: 'test'
+  ...
+# Subtest: 范围版本变化后确认和就绪范围都要求重新核对，不能跨工程读取
+ok 80 - 范围版本变化后确认和就绪范围都要求重新核对，不能跨工程读取
+  ---
+  duration_ms: 54.8066
+  type: 'test'
+  ...
+# Subtest: 混合复用、关联与创建数量准确，候选排他且已有创建仅核对原操作
+ok 81 - 混合复用、关联与创建数量准确，候选排他且已有创建仅核对原操作
+  ---
+  duration_ms: 722.5037
+  type: 'test'
+  ...
+# Subtest: 结果待保存不算就绪，冷重开仅保存原结果且未知核对不领取新创建许可
+ok 82 - 结果待保存不算就绪，冷重开仅保存原结果且未知核对不领取新创建许可
+  ---
+  duration_ms: 342.0633
+  type: 'test'
+  ...
+# Subtest: 明确重新核对确定失败项才可形成新准备，成功绑定复用且未知不能重建
+ok 83 - 明确重新核对确定失败项才可形成新准备，成功绑定复用且未知不能重建
+  ---
+  duration_ms: 209.9592
+  type: 'test'
+  ...
+# Subtest: 真实界面批量草稿进入统一总览，手动选择就绪范围后返回并单独开始
+ok 84 - 真实界面批量草稿进入统一总览，手动选择就绪范围后返回并单独开始
+  ---
+  duration_ms: 1959.6741
+  type: 'test'
+  ...
+# Subtest: 总览停止和到期结束前台等待，重开核对同一总览并保留输入与焦点
+ok 85 - 总览停止和到期结束前台等待，重开核对同一总览并保留输入与焦点
+  ---
+  duration_ms: 1514.4813
+  type: 'test'
+  ...
+# Subtest: 总览查询不会把变化后的聊天变成原确认目标，业务范围必须重新核对
+ok 86 - 总览查询不会把变化后的聊天变成原确认目标，业务范围必须重新核对
+  ---
+  duration_ms: 185.8635
+  type: 'test'
+  ...
+# Subtest: 核对就绪范围期间来源变化时拒绝发布该范围
+ok 87 - 核对就绪范围期间来源变化时拒绝发布该范围
+  ---
+  duration_ms: 234.2364
+  type: 'test'
+  ...
+# Subtest: 停止旧总览等待后重新核对，迟到页面响应不能替换新总览
+ok 88 - 停止旧总览等待后重新核对，迟到页面响应不能替换新总览
+  ---
+  duration_ms: 1630.3618
+  type: 'test'
+  ...
+# Subtest: 正式批量制作HTTP必须经过独立总览与显式就绪范围，界面入口先准备不业务
+ok 89 - 正式批量制作HTTP必须经过独立总览与显式就绪范围，界面入口先准备不业务
+  ---
+  duration_ms: 3773.5931
+  type: 'test'
+  ...
+# Subtest: 批量分析仅使用规划聊天，不要求准备编辑聊天且不建立批量准备总览
+ok 90 - 批量分析仅使用规划聊天，不要求准备编辑聊天且不建立批量准备总览
+  ---
+  duration_ms: 844.3826
+  type: 'test'
+  ...
+# Subtest: 确认前单项准备改变同一界面目标时要求重审，不把新创建许可转给既有原操作
+ok 91 - 确认前单项准备改变同一界面目标时要求重审，不把新创建许可转给既有原操作
+  ---
+  duration_ms: 94.0642
+  type: 'test'
+  ...
+# Subtest: 恢复最后一条已删页面后返回仍可见的页面操作区
+ok 92 - 恢复最后一条已删页面后返回仍可见的页面操作区
+  ---
+  duration_ms: 829.5193
+  type: 'test'
+  ...
+# Subtest: page restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 93 - page restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 1009.2442
+  type: 'test'
+  ...
+# Subtest: page purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 94 - page purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 934.3255
+  type: 'test'
+  ...
+# Subtest: version restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 95 - version restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 1050.9603
+  type: 'test'
+  ...
+# Subtest: version purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 96 - version purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 1085.7913
+  type: 'test'
+  ...
+# Subtest: reference restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 97 - reference restore 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 1052.1207
+  type: 'test'
+  ...
+# Subtest: reference purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+ok 98 - reference purge 最后一条后回退到可见控件，取消返回原入口且轮询保持焦点
+  ---
+  duration_ms: 998.9194
+  type: 'test'
+  ...
+# Subtest: 删除最后活动组件后不返回已禁用的删除入口
+ok 99 - 删除最后活动组件后不返回已禁用的删除入口
+  ---
+  duration_ms: 622.8576
+  type: 'test'
+  ...
+# Subtest: 页面、组件和参考图各只有列表统一操作区，一项与多项从同一入口删除恢复
+ok 100 - 页面、组件和参考图各只有列表统一操作区，一项与多项从同一入口删除恢复
+  ---
+  duration_ms: 4988.1395
+  type: 'test'
+  ...
+# Subtest: 删除范围核对切换确认阶段后聚焦取消，键盘保留在弹窗并返回原入口
+ok 101 - 删除范围核对切换确认阶段后聚焦取消，键盘保留在弹窗并返回原入口
+  ---
+  duration_ms: 519.4692
+  type: 'test'
+  ...
+# Subtest: delete 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 102 - delete 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 424.2163
+  type: 'test'
+  ...
+# Subtest: delete 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 103 - delete 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 433.4867
+  type: 'test'
+  ...
+# Subtest: restore 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 104 - restore 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 408.508
+  type: 'test'
+  ...
+# Subtest: restore 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 105 - restore 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 449.4047
+  type: 'test'
+  ...
+# Subtest: purge 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 106 - purge 核对成功后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 421.9605
+  type: 'test'
+  ...
+# Subtest: purge 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+ok 107 - purge 核对HTTP失败后焦点位于安全取消，Escape返回原触发按钮且不执行操作
+  ---
+  duration_ms: 434.163
+  type: 'test'
+  ...
+# Subtest: 核对存在阻塞时聚焦取消，Tab跳过禁用确认且Escape返回原入口
+ok 108 - 核对存在阻塞时聚焦取消，Tab跳过禁用确认且Escape返回原入口
+  ---
+  duration_ms: 428.5522
+  type: 'test'
+  ...
+# Subtest: 单项组件与页面使用同一范围核对，取消保留数据，删除与恢复均保存
+ok 109 - 单项组件与页面使用同一范围核对，取消保留数据，删除与恢复均保存
+  ---
+  duration_ms: 1929.6428
+  type: 'test'
+  ...
+# Subtest: 参考图与组件共用已删除素材列表和范围核对，冻结原图保留，恢复保存失败可重试
+ok 110 - 参考图与组件共用已删除素材列表和范围核对，冻结原图保留，恢复保存失败可重试
+  ---
+  duration_ms: 1991.2118
+  type: 'test'
+  ...
+# Subtest: 统一永久删除核对可继续旧单项清理的原操作，保持原摘要与成员
+ok 111 - 统一永久删除核对可继续旧单项清理的原操作，保持原摘要与成员
+  ---
+  duration_ms: 542.5987
+  type: 'test'
+  ...
+# Subtest: 参考图批量永久删除核对全部引用，排序后范围冻结，中断重开仅继续原成员
+ok 112 - 参考图批量永久删除核对全部引用，排序后范围冻结，中断重开仅继续原成员
+  ---
+  duration_ms: 1487.3188
+  type: 'test'
+  ...
+# Subtest: 永久清理中断后撤销不能恢复正在清理的组件，同一原范围可继续
+ok 113 - 永久清理中断后撤销不能恢复正在清理的组件，同一原范围可继续
+  ---
+  duration_ms: 646.9802
+  type: 'test'
+  ...
+# Subtest: 页面、组件与参考图的批量恢复经过同一核对并保存全部所选成员
+ok 114 - 页面、组件与参考图的批量恢复经过同一核对并保存全部所选成员
+  ---
+  duration_ms: 1371.7444
+  type: 'test'
+  ...
+# Subtest: 页面批量入口可多选、全选、清空、取消，一次确认后切回剩余页面并可整批撤销
+ok 115 - 页面批量入口可多选、全选、清空、取消，一次确认后切回剩余页面并可整批撤销
+  ---
+  duration_ms: 1280.2137
+  type: 'test'
+  ...
+# Subtest: 页面任务保护、修订变化、确认与认证失败均不影响任何选中项
+ok 116 - 页面任务保护、修订变化、确认与认证失败均不影响任何选中项
+  ---
+  duration_ms: 28.2402
+  type: 'test'
+  ...
+# Subtest: 组件批量删除保留所有页面实例与原 PNG，重复提交稳定且可整批撤销
+ok 117 - 组件批量删除保留所有页面实例与原 PNG，重复提交稳定且可整批撤销
+  ---
+  duration_ms: 29.3436
+  type: 'test'
+  ...
+# Subtest: 四个批量入口可达，组件保护显示具体引用，取消后返回原列表
+ok 118 - 四个批量入口可达，组件保护显示具体引用，取消后返回原列表
+  ---
+  duration_ms: 1556.0068
+  type: 'test'
+  ...
+# Subtest: 组件永久删除先核对整批引用和文件摘要，任一阻塞均不清理其他素材
+ok 119 - 组件永久删除先核对整批引用和文件摘要，任一阻塞均不清理其他素材
+  ---
+  duration_ms: 59.4654
+  type: 'test'
+  ...
+# Subtest: 批量可恢复删除保存失败时恢复页面与撤销栈
+ok 120 - 批量可恢复删除保存失败时恢复页面与撤销栈
+  ---
+  duration_ms: 23.4122
+  type: 'test'
+  ...
+# Subtest: 永久删除终态保存失败可冷启动恢复同一范围，禁止扩大范围及单项交叉删除
+ok 121 - 永久删除终态保存失败可冷启动恢复同一范围，禁止扩大范围及单项交叉删除
+  ---
+  duration_ms: 84.5811
+  type: 'test'
+  ...
+# Subtest: 批量永久删除重试界面锁定原成员，成功后撤销不能复活素材
+ok 122 - 批量永久删除重试界面锁定原成员，成功后撤销不能复活素材
+  ---
+  duration_ms: 408.5372
+  type: 'test'
+  ...
+# Subtest: 确认期间其他编辑使整批请求失效，选择范围不自动加入新页面
+ok 123 - 确认期间其他编辑使整批请求失效，选择范围不自动加入新页面
+  ---
+  duration_ms: 590.9119
+  type: 'test'
+  ...
+# Subtest: 永久删除原范围记录保存失败时不触及文件，同一确认恢复后并发重试仅完成一次
+ok 124 - 永久删除原范围记录保存失败时不触及文件，同一确认恢复后并发重试仅完成一次
+  ---
+  duration_ms: 88.2753
+  type: 'test'
+  ...
+# Subtest: 恢复清理前发现原文件被替换则保留新文件，原范围不可借重试接管
+ok 125 - 恢复清理前发现原文件被替换则保留新文件，原范围不可借重试接管
+  ---
+  duration_ms: 61.4699
+  type: 'test'
+  ...
+# Subtest: page/delete 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+not ok 126 - page/delete 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+  ---
+  duration_ms: 379.5285
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-resource-deletion.test.js:298:2'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      {
+        components: [],
+        conversationBindings: {
+          codexProject: null,
+          interfaces: [
+    ...
+        name: '批量删除验收',
+    +   onboarding: {
+    +     deferred: true,
+    +     deferredAt: '2026-11-05T11:09:42.617Z'
+    +   },
+        pageOperations: [
+          {
+            input: {
+              height: 512,
+              name: '页面 2',
+    ...
+        ],
+    +   revision: 3,
+    -   revision: 2,
+        schemaVersion: 1,
+        versions: []
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    schemaVersion: 1
+    id: '1a833438-54fc-4fb6-91ee-0d5357a899e1'
+    name: '批量删除验收'
+    revision: 2
+    pages:
+      0:
+        id: 'd332b138-b1a2-4e04-b40f-d2a3de640eec'
+        name: '10-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T03:00:00Z'
+      1:
+        id: '5014725e-8726-440e-92cd-44709164d2bb'
+        name: '2-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T01:00:00Z'
+      2:
+        id: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+        name: '1-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T02:00:00Z'
+    components:
+    versions:
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'bfaf774a-095f-44e2-84f2-fadb504b87b4'
+          pageIds:
+            0: 'd332b138-b1a2-4e04-b40f-d2a3de640eec'
+          editing:
+            current: ~
+            history:
+            creations:
+        1:
+          id: '93d42405-0dfb-4112-9f71-d86f0625c7b0'
+          pageIds:
+            0: '5014725e-8726-440e-92cd-44709164d2bb'
+          editing:
+            current: ~
+            history:
+            creations:
+        2:
+          id: 'd0ba6832-5fc9-412e-8f98-45aaa983e878'
+          pageIds:
+            0: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    pageOperations:
+      0:
+        operationId: 'page-2'
+        input:
+          operationId: 'page-2'
+          name: '页面 2'
+          width: 512
+          height: 512
+        pageId: '5014725e-8726-440e-92cd-44709164d2bb'
+      1:
+        operationId: 'page-3'
+        input:
+          operationId: 'page-3'
+          name: '页面 3'
+          width: 512
+          height: 512
+        pageId: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+  actual:
+    schemaVersion: 1
+    id: '1a833438-54fc-4fb6-91ee-0d5357a899e1'
+    name: '批量删除验收'
+    revision: 3
+    pages:
+      0:
+        id: 'd332b138-b1a2-4e04-b40f-d2a3de640eec'
+        name: '10-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T03:00:00Z'
+      1:
+        id: '5014725e-8726-440e-92cd-44709164d2bb'
+        name: '2-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T01:00:00Z'
+      2:
+        id: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+        name: '1-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T02:00:00Z'
+    components:
+    versions:
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'bfaf774a-095f-44e2-84f2-fadb504b87b4'
+          pageIds:
+            0: 'd332b138-b1a2-4e04-b40f-d2a3de640eec'
+          editing:
+            current: ~
+            history:
+            creations:
+        1:
+          id: '93d42405-0dfb-4112-9f71-d86f0625c7b0'
+          pageIds:
+            0: '5014725e-8726-440e-92cd-44709164d2bb'
+          editing:
+            current: ~
+            history:
+            creations:
+        2:
+          id: 'd0ba6832-5fc9-412e-8f98-45aaa983e878'
+          pageIds:
+            0: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    pageOperations:
+      0:
+        operationId: 'page-2'
+        input:
+          operationId: 'page-2'
+          name: '页面 2'
+          width: 512
+          height: 512
+        pageId: '5014725e-8726-440e-92cd-44709164d2bb'
+      1:
+        operationId: 'page-3'
+        input:
+          operationId: 'page-3'
+          name: '页面 3'
+          width: 512
+          height: 512
+        pageId: '82f55ba1-7417-4c37-8d70-fb4e18028311'
+    onboarding:
+      deferred: true
+      deferredAt: '2026-11-05T11:09:42.617Z'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-resource-deletion.test.js:310:219)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: page/purge 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+not ok 127 - page/purge 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+  ---
+  duration_ms: 338.0375
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-resource-deletion.test.js:298:2'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      {
+        components: [],
+        conversationBindings: {
+          codexProject: null,
+          interfaces: [
+    ...
+        name: '批量删除验收',
+    +   onboarding: {
+    +     deferred: true,
+    +     deferredAt: '2026-11-05T11:09:42.957Z'
+    +   },
+        pageOperations: [
+          {
+            input: {
+              height: 512,
+              name: '页面 2',
+    ...
+        ],
+    +   revision: 4,
+    -   revision: 3,
+        schemaVersion: 1,
+        versions: []
+      }
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    schemaVersion: 1
+    id: '6f3759c8-b743-46fe-81cf-ad10502ac1d2'
+    name: '批量删除验收'
+    revision: 3
+    pages:
+      0:
+        id: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+        name: '1-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T02:00:00Z'
+    components:
+    versions:
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'e176aa49-4a89-45e8-8e87-20953521793c'
+          pageIds:
+            0: '40444a7a-7093-4273-b1d1-578ca0be991f'
+          editing:
+            current: ~
+            history:
+            creations:
+        1:
+          id: '908905e4-ab45-472a-8375-a08e662bc0e6'
+          pageIds:
+            0: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          editing:
+            current: ~
+            history:
+            creations:
+        2:
+          id: '066f3a12-e3e2-40ba-92eb-ad237bc7f205'
+          pageIds:
+            0: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    pageOperations:
+      0:
+        operationId: 'page-2'
+        input:
+          operationId: 'page-2'
+          name: '页面 2'
+          width: 512
+          height: 512
+        pageId: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+      1:
+        operationId: 'page-3'
+        input:
+          operationId: 'page-3'
+          name: '页面 3'
+          width: 512
+          height: 512
+        pageId: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+    deletedPages:
+      0:
+        page:
+          id: '40444a7a-7093-4273-b1d1-578ca0be991f'
+          name: '10-界面'
+          width: 512
+          height: 512
+          instances:
+          createdAt: '2026-11-04T03:00:00Z'
+        index: 0
+        deletedAt: '2026-11-05T11:09:42.877Z'
+      1:
+        page:
+          id: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          name: '2-界面'
+          width: 512
+          height: 512
+          instances:
+          createdAt: '2026-11-04T01:00:00Z'
+        index: 1
+        deletedAt: '2026-11-05T11:09:42.877Z'
+    resourceBatchOperations:
+      0:
+        operationId: 'batch-page-delete'
+        input:
+          kind: 'page'
+          mode: 'delete'
+          resourceIds:
+            0: '40444a7a-7093-4273-b1d1-578ca0be991f'
+            1: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          operationId: 'batch-page-delete'
+          revision: 2
+          previewDigest: 'dc3b10ef548436b798e869b94417e8a5ca0be59fd43e34a9df602aaad182207f'
+          confirmed: true
+        members:
+          0:
+            resourceId: '40444a7a-7093-4273-b1d1-578ca0be991f'
+            name: '10-界面'
+            itemDigest: 'a8f3ffae3582c1c4606ced530bf2b352c1dd79be71c801a4d0ed9b92a1da1a29'
+          1:
+            resourceId: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+            name: '2-界面'
+            itemDigest: '2c77827df5bc39f038e031abf4c563c46eada07aea4c80fa1421a5fc2d47256e'
+        files:
+        state: 'completed'
+  actual:
+    schemaVersion: 1
+    id: '6f3759c8-b743-46fe-81cf-ad10502ac1d2'
+    name: '批量删除验收'
+    revision: 4
+    pages:
+      0:
+        id: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+        name: '1-界面'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-04T02:00:00Z'
+    components:
+    versions:
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'e176aa49-4a89-45e8-8e87-20953521793c'
+          pageIds:
+            0: '40444a7a-7093-4273-b1d1-578ca0be991f'
+          editing:
+            current: ~
+            history:
+            creations:
+        1:
+          id: '908905e4-ab45-472a-8375-a08e662bc0e6'
+          pageIds:
+            0: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          editing:
+            current: ~
+            history:
+            creations:
+        2:
+          id: '066f3a12-e3e2-40ba-92eb-ad237bc7f205'
+          pageIds:
+            0: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    pageOperations:
+      0:
+        operationId: 'page-2'
+        input:
+          operationId: 'page-2'
+          name: '页面 2'
+          width: 512
+          height: 512
+        pageId: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+      1:
+        operationId: 'page-3'
+        input:
+          operationId: 'page-3'
+          name: '页面 3'
+          width: 512
+          height: 512
+        pageId: 'e7fd3463-9b3a-47be-8e43-fff80f6f8532'
+    deletedPages:
+      0:
+        page:
+          id: '40444a7a-7093-4273-b1d1-578ca0be991f'
+          name: '10-界面'
+          width: 512
+          height: 512
+          instances:
+          createdAt: '2026-11-04T03:00:00Z'
+        index: 0
+        deletedAt: '2026-11-05T11:09:42.877Z'
+      1:
+        page:
+          id: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          name: '2-界面'
+          width: 512
+          height: 512
+          instances:
+          createdAt: '2026-11-04T01:00:00Z'
+        index: 1
+        deletedAt: '2026-11-05T11:09:42.877Z'
+    resourceBatchOperations:
+      0:
+        operationId: 'batch-page-delete'
+        input:
+          kind: 'page'
+          mode: 'delete'
+          resourceIds:
+            0: '40444a7a-7093-4273-b1d1-578ca0be991f'
+            1: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+          operationId: 'batch-page-delete'
+          revision: 2
+          previewDigest: 'dc3b10ef548436b798e869b94417e8a5ca0be59fd43e34a9df602aaad182207f'
+          confirmed: true
+        members:
+          0:
+            resourceId: '40444a7a-7093-4273-b1d1-578ca0be991f'
+            name: '10-界面'
+            itemDigest: 'a8f3ffae3582c1c4606ced530bf2b352c1dd79be71c801a4d0ed9b92a1da1a29'
+          1:
+            resourceId: 'b0e4660e-39fc-4d7d-900d-e4417d525ede'
+            name: '2-界面'
+            itemDigest: '2c77827df5bc39f038e031abf4c563c46eada07aea4c80fa1421a5fc2d47256e'
+        files:
+        state: 'completed'
+    onboarding:
+      deferred: true
+      deferredAt: '2026-11-05T11:09:42.957Z'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-resource-deletion.test.js:310:219)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: version/delete 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+not ok 128 - version/delete 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+  ---
+  duration_ms: 368.7345
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-resource-deletion.test.js:298:2'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      {
+        components: [
+          {
+            id: '44ea6397-1a6d-4564-aa73-59984981086b',
+            name: '10-组件'
+    ...
+        name: '批量删除验收',
+    +   onboarding: {
+    +     deferred: true,
+    +     deferredAt: '2026-11-05T11:09:43.328Z'
+    +   },
+        pages: [
+          {
+            createdAt: '2026-11-05T11:09:43.209Z',
+            height: 512,
+            id: '19e6c731-1f2e-4ca2-895d-b53aafb7395a',
+    ...
+        ],
+    +   revision: 4,
+    -   revision: 3,
+        schemaVersion: 1,
+        versions: [
+          {
+            componentId: '44ea6397-1a6d-4564-aa73-59984981086b',
+            createdAt: '2026-11-04T03:00:00Z',
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    schemaVersion: 1
+    id: 'ee25785c-45dc-4346-9815-3a21b1c8f7bd'
+    name: '批量删除验收'
+    revision: 3
+    pages:
+      0:
+        id: '19e6c731-1f2e-4ca2-895d-b53aafb7395a'
+        name: '页面 1'
+        width: 512
+        height: 512
+        instances:
+          0:
+            id: '3f2a2bdd-ece6-4974-b2d4-4aae4a2ff4c3'
+            type: 'image'
+            name: '素材 1'
+            componentId: '44ea6397-1a6d-4564-aa73-59984981086b'
+            versionId: '94720d54-a60d-4d63-b57a-a9c13f644269'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+          1:
+            id: '53887fd2-f74d-4ea3-9750-865302cbb4cf'
+            type: 'image'
+            name: '素材 2'
+            componentId: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+            versionId: '9b0d3988-237d-4be2-bbfc-28a0866a43b1'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+          2:
+            id: '28119f62-83fd-4091-a155-a60eda5683d5'
+            type: 'image'
+            name: '素材 3'
+            componentId: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+            versionId: '5aa67701-9fff-4b55-b1c9-4c7fa8481c0a'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+        createdAt: '2026-11-05T11:09:43.209Z'
+    components:
+      0:
+        id: '44ea6397-1a6d-4564-aa73-59984981086b'
+        name: '10-组件'
+      1:
+        id: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+        name: '2-组件'
+      2:
+        id: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+        name: '1-组件'
+    versions:
+      0:
+        id: '94720d54-a60d-4d63-b57a-a9c13f644269'
+        componentId: '44ea6397-1a6d-4564-aa73-59984981086b'
+        createdAt: '2026-11-04T03:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/94720d54-a60d-4d63-b57a-a9c13f644269.png'
+      1:
+        id: '9b0d3988-237d-4be2-bbfc-28a0866a43b1'
+        componentId: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+        createdAt: '2026-11-04T01:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/9b0d3988-237d-4be2-bbfc-28a0866a43b1.png'
+      2:
+        id: '5aa67701-9fff-4b55-b1c9-4c7fa8481c0a'
+        componentId: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+        createdAt: '2026-11-04T02:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/5aa67701-9fff-4b55-b1c9-4c7fa8481c0a.png'
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'ac31b62e-2179-4d68-a24a-794131134c83'
+          pageIds:
+            0: '19e6c731-1f2e-4ca2-895d-b53aafb7395a'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+  actual:
+    schemaVersion: 1
+    id: 'ee25785c-45dc-4346-9815-3a21b1c8f7bd'
+    name: '批量删除验收'
+    revision: 4
+    pages:
+      0:
+        id: '19e6c731-1f2e-4ca2-895d-b53aafb7395a'
+        name: '页面 1'
+        width: 512
+        height: 512
+        instances:
+          0:
+            id: '3f2a2bdd-ece6-4974-b2d4-4aae4a2ff4c3'
+            type: 'image'
+            name: '素材 1'
+            componentId: '44ea6397-1a6d-4564-aa73-59984981086b'
+            versionId: '94720d54-a60d-4d63-b57a-a9c13f644269'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+          1:
+            id: '53887fd2-f74d-4ea3-9750-865302cbb4cf'
+            type: 'image'
+            name: '素材 2'
+            componentId: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+            versionId: '9b0d3988-237d-4be2-bbfc-28a0866a43b1'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+          2:
+            id: '28119f62-83fd-4091-a155-a60eda5683d5'
+            type: 'image'
+            name: '素材 3'
+            componentId: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+            versionId: '5aa67701-9fff-4b55-b1c9-4c7fa8481c0a'
+            x: 0
+            y: 0
+            width: 160
+            height: 96
+            rotation: 0
+        createdAt: '2026-11-05T11:09:43.209Z'
+    components:
+      0:
+        id: '44ea6397-1a6d-4564-aa73-59984981086b'
+        name: '10-组件'
+      1:
+        id: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+        name: '2-组件'
+      2:
+        id: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+        name: '1-组件'
+    versions:
+      0:
+        id: '94720d54-a60d-4d63-b57a-a9c13f644269'
+        componentId: '44ea6397-1a6d-4564-aa73-59984981086b'
+        createdAt: '2026-11-04T03:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/94720d54-a60d-4d63-b57a-a9c13f644269.png'
+      1:
+        id: '9b0d3988-237d-4be2-bbfc-28a0866a43b1'
+        componentId: 'cfb1c17b-7ca0-4277-8724-380c27d9385a'
+        createdAt: '2026-11-04T01:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/9b0d3988-237d-4be2-bbfc-28a0866a43b1.png'
+      2:
+        id: '5aa67701-9fff-4b55-b1c9-4c7fa8481c0a'
+        componentId: 'd3b3ba05-1044-4213-a3d6-d71b6d82dd21'
+        createdAt: '2026-11-04T02:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/5aa67701-9fff-4b55-b1c9-4c7fa8481c0a.png'
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: 'ac31b62e-2179-4d68-a24a-794131134c83'
+          pageIds:
+            0: '19e6c731-1f2e-4ca2-895d-b53aafb7395a'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    onboarding:
+      deferred: true
+      deferredAt: '2026-11-05T11:09:43.328Z'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-resource-deletion.test.js:310:219)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: version/purge 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+not ok 129 - version/purge 批量界面可切换排序，勾选及确认身份保持，提交只处理原成员
+  ---
+  duration_ms: 357.1934
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\batch-resource-deletion.test.js:298:2'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    ... Skipped lines
+    
+      {
+        components: [
+          {
+            id: '0ef2e5cb-2059-48cb-9af9-6d3e509d6710',
+            name: '10-组件'
+    ...
+        name: '批量删除验收',
+    +   onboarding: {
+    +     deferred: true,
+    +     deferredAt: '2026-11-05T11:09:43.685Z'
+    +   },
+        pages: [
+          {
+            createdAt: '2026-11-05T11:09:43.574Z',
+            height: 512,
+            id: 'd3758f02-8b13-4650-9abc-9b3896307639',
+    ...
+        ],
+    +   revision: 6,
+    -   revision: 5,
+        schemaVersion: 1,
+        targetVersions: {
+          '3a06d8e9-dfc3-4089-8cfb-3464e9f951ef': 1,
+          '555d2672-875b-443d-a547-50d6abf046fe': 1,
+          'b6595969-3275-4916-b184-42659d9bd5f8': 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    schemaVersion: 1
+    id: 'c7d37c34-b53b-4af1-b3a3-926da6993728'
+    name: '批量删除验收'
+    revision: 5
+    pages:
+      0:
+        id: 'd3758f02-8b13-4650-9abc-9b3896307639'
+        name: '页面 1'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-05T11:09:43.574Z'
+    components:
+      0:
+        id: '0ef2e5cb-2059-48cb-9af9-6d3e509d6710'
+        name: '10-组件'
+      1:
+        id: '7798ee4c-c22e-4c79-80ef-58bb5c361787'
+        name: '2-组件'
+      2:
+        id: '512e3fdc-70be-4f4c-aef4-de81d16c1a94'
+        name: '1-组件'
+    versions:
+      0:
+        id: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+        componentId: '0ef2e5cb-2059-48cb-9af9-6d3e509d6710'
+        createdAt: '2026-11-04T03:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/dc1f4bcf-de55-44dd-8871-45fa642c6f42.png'
+      1:
+        id: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+        componentId: '7798ee4c-c22e-4c79-80ef-58bb5c361787'
+        createdAt: '2026-11-04T01:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd.png'
+      2:
+        id: '72aae8b0-a2bf-41ec-8f54-9e3c8e18602c'
+        componentId: '512e3fdc-70be-4f4c-aef4-de81d16c1a94'
+        createdAt: '2026-11-04T02:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/72aae8b0-a2bf-41ec-8f54-9e3c8e18602c.png'
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: '0fdb4c75-8463-4961-9658-0f9253aee354'
+          pageIds:
+            0: 'd3758f02-8b13-4650-9abc-9b3896307639'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    targetVersions:
+      555d2672-875b-443d-a547-50d6abf046fe: 1
+      3a06d8e9-dfc3-4089-8cfb-3464e9f951ef: 1
+      b6595969-3275-4916-b184-42659d9bd5f8: 1
+    libraryTrash:
+      0: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+      1: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+    resourceBatchOperations:
+      0:
+        operationId: 'batch-version-delete'
+        input:
+          kind: 'version'
+          mode: 'delete'
+          resourceIds:
+            0: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+            1: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+          operationId: 'batch-version-delete'
+          revision: 4
+          previewDigest: '9f1017a9f4fb974491097b9166191ff0f439487e494829c337a0adfef067b80f'
+          confirmed: true
+        members:
+          0:
+            resourceId: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+            name: '10-组件 · 版本 1'
+            itemDigest: 'bdc524067ceb6b1695d5a066ad7556f089abb957c43897e32c0f2bfc61703957'
+          1:
+            resourceId: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+            name: '2-组件 · 版本 1'
+            itemDigest: '7a98bdc5b12acf36af6f411c62a977993805f6097266fb794a92a6ee7002b6b1'
+        files:
+        state: 'completed'
+  actual:
+    schemaVersion: 1
+    id: 'c7d37c34-b53b-4af1-b3a3-926da6993728'
+    name: '批量删除验收'
+    revision: 6
+    pages:
+      0:
+        id: 'd3758f02-8b13-4650-9abc-9b3896307639'
+        name: '页面 1'
+        width: 512
+        height: 512
+        instances:
+        createdAt: '2026-11-05T11:09:43.574Z'
+    components:
+      0:
+        id: '0ef2e5cb-2059-48cb-9af9-6d3e509d6710'
+        name: '10-组件'
+      1:
+        id: '7798ee4c-c22e-4c79-80ef-58bb5c361787'
+        name: '2-组件'
+      2:
+        id: '512e3fdc-70be-4f4c-aef4-de81d16c1a94'
+        name: '1-组件'
+    versions:
+      0:
+        id: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+        componentId: '0ef2e5cb-2059-48cb-9af9-6d3e509d6710'
+        createdAt: '2026-11-04T03:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/dc1f4bcf-de55-44dd-8871-45fa642c6f42.png'
+      1:
+        id: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+        componentId: '7798ee4c-c22e-4c79-80ef-58bb5c361787'
+        createdAt: '2026-11-04T01:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd.png'
+      2:
+        id: '72aae8b0-a2bf-41ec-8f54-9e3c8e18602c'
+        componentId: '512e3fdc-70be-4f4c-aef4-de81d16c1a94'
+        createdAt: '2026-11-04T02:00:00Z'
+        mime: 'image/png'
+        sha256: 'ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4'
+        width: 160
+        height: 96
+        originalFile: 'assets/72aae8b0-a2bf-41ec-8f54-9e3c8e18602c.png'
+    conversationBindings:
+      schemaVersion: 1
+      codexProject: ~
+      planning:
+        current: ~
+        history:
+        creations:
+      interfaces:
+        0:
+          id: '0fdb4c75-8463-4961-9658-0f9253aee354'
+          pageIds:
+            0: 'd3758f02-8b13-4650-9abc-9b3896307639'
+          editing:
+            current: ~
+            history:
+            creations:
+      sources:
+    targetVersions:
+      555d2672-875b-443d-a547-50d6abf046fe: 1
+      3a06d8e9-dfc3-4089-8cfb-3464e9f951ef: 1
+      b6595969-3275-4916-b184-42659d9bd5f8: 1
+    libraryTrash:
+      0: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+      1: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+    resourceBatchOperations:
+      0:
+        operationId: 'batch-version-delete'
+        input:
+          kind: 'version'
+          mode: 'delete'
+          resourceIds:
+            0: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+            1: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+          operationId: 'batch-version-delete'
+          revision: 4
+          previewDigest: '9f1017a9f4fb974491097b9166191ff0f439487e494829c337a0adfef067b80f'
+          confirmed: true
+        members:
+          0:
+            resourceId: 'dc1f4bcf-de55-44dd-8871-45fa642c6f42'
+            name: '10-组件 · 版本 1'
+            itemDigest: 'bdc524067ceb6b1695d5a066ad7556f089abb957c43897e32c0f2bfc61703957'
+          1:
+            resourceId: '8cc0bc82-d8ea-463a-a7a7-b4d7e43491fd'
+            name: '2-组件 · 版本 1'
+            itemDigest: '7a98bdc5b12acf36af6f411c62a977993805f6097266fb794a92a6ee7002b6b1'
+        files:
+        state: 'completed'
+    onboarding:
+      deferred: true
+      deferredAt: '2026-11-05T11:09:43.685Z'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/batch-resource-deletion.test.js:310:219)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+# Subtest: 批量排序继承当前页面排序，各工程和操作类型分别记忆，取消保留选择范围外的数据
+ok 130 - 批量排序继承当前页面排序，各工程和操作类型分别记忆，取消保留选择范围外的数据
+  ---
+  duration_ms: 1086.4483
+  type: 'test'
+  ...
+# Subtest: 批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求
+ok 131 - 批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求
+  ---
+  duration_ms: 289.6515
+  type: 'test'
+  ...
+# Subtest: 编辑器从导入批次进入创作，总览核对覆盖与总额后一次确认并可返回画布
+ok 132 - 编辑器从导入批次进入创作，总览核对覆盖与总额后一次确认并可返回画布
+  ---
+  duration_ms: 1901.965
+  type: 'test'
+  ...
+# Subtest: 批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作
+ok 133 - 批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作
+  ---
+  duration_ms: 1348.4766
+  type: 'test'
+  ...
+# Subtest: 生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发
+ok 134 - 生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发
+  ---
+  duration_ms: 1525.1522
+  type: 'test'
+  ...
+# Subtest: 未批准且无候选的总览明确说明前置条件，候选查看与单项结果动作均不可执行
+ok 135 - 未批准且无候选的总览明确说明前置条件，候选查看与单项结果动作均不可执行
+  ---
+  duration_ms: 1106.1766
+  type: 'test'
+  ...
+# Subtest: 共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆盖分别生效
+ok 136 - 共享设置默认沿用各图原尺寸，显式统一尺寸与单图覆盖分别生效
+  ---
+  duration_ms: 3172.7714
+  type: 'test'
+  ...
+# Subtest: 单项与批量使用完整设置，尺寸细节和预算等价且编辑不覆盖单项草稿
+ok 137 - 单项与批量使用完整设置，尺寸细节和预算等价且编辑不覆盖单项草稿
+  ---
+  duration_ms: 1866.6663
+  type: 'test'
+  ...
+# Subtest: 批量完整设置校验失败保留编辑，返回再进入恢复草稿且排序保持成员
+ok 138 - 批量完整设置校验失败保留编辑，返回再进入恢复草稿且排序保持成员
+  ---
+  duration_ms: 1070.6905
+  type: 'test'
+  ...
+# Subtest: 批量完整设置沿同一单项校验拒绝缺少细节目标，保留草稿且不写入单项输入
+ok 139 - 批量完整设置沿同一单项校验拒绝缺少细节目标，保留草稿且不写入单项输入
+  ---
+  duration_ms: 640.4763
+  type: 'test'
+  ...
+# Subtest: 批量受控返回保持候选，明确多项选用形成独立分析来源并保留备份与原图
+ok 140 - 批量受控返回保持候选，明确多项选用形成独立分析来源并保留备份与原图
+  ---
+  duration_ms: 2762.2016
+  type: 'test'
+  ...
+# Subtest: 未知图项冷重开只核对原请求，设置可编辑且新总览等待核对
+ok 141 - 未知图项冷重开只核对原请求，设置可编辑且新总览等待核对
+  ---
+  duration_ms: 165.2341
+  type: 'test'
+  ...
+# Subtest: 超时未知的原图项恢复执行后显示当前状态，保留历史错误且完成不重派或重分额度
+ok 142 - 超时未知的原图项恢复执行后显示当前状态，保留历史错误且完成不重派或重分额度
+  ---
+  duration_ms: 393.8065
+  type: 'test'
+  ...
+# Subtest: 总览批准保存失败不允许后续提交，恢复存储后可确认同一总览
+ok 143 - 总览批准保存失败不允许后续提交，恢复存储后可确认同一总览
+  ---
+  duration_ms: 256.0155
+  type: 'test'
+  ...
+# Subtest: 派发前保存失败的图项保留失败提示且不领取图片调用
+ok 144 - 派发前保存失败的图项保留失败提示且不领取图片调用
+  ---
+  duration_ms: 76.9948
+  type: 'test'
+  ...
+# Subtest: 批次候选待选迟到返回不覆盖其他批次，总览草稿按冻结范围隔离并可冷重开
+ok 145 - 批次候选待选迟到返回不覆盖其他批次，总览草稿按冻结范围隔离并可冷重开
+  ---
+  duration_ms: 1883.775
+  type: 'test'
+  ...
+# Subtest: 新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员
+ok 146 - 新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员
+  ---
+  duration_ms: 2118.8998
+  type: 'test'
+  ...
+# Subtest: 产品入口可以核对随附组件规则和受验证运行依赖，结果给出固定版本及指纹
+ok 147 - 产品入口可以核对随附组件规则和受验证运行依赖，结果给出固定版本及指纹
+  ---
+  duration_ms: 310.3526
+  type: 'test'
+  ...
+# Subtest: 组件面板展示依赖问题和准备入口，检查失败可返回画布且保留工程
+ok 148 - 组件面板展示依赖问题和准备入口，检查失败可返回画布且保留工程
+  ---
+  duration_ms: 78.7661
+  type: 'test'
+  ...
+# Subtest: 依赖不可用时产品入口给出具体处理路径，工具准备失败保留可读工程与成果
+ok 149 - 依赖不可用时产品入口给出具体处理路径，工具准备失败保留可读工程与成果
+  ---
+  duration_ms: 62.0615
+  type: 'test'
+  ...
+# Subtest: 工具准备固定 Pillow 到独立运行目录，受控外部安装完成后产品检查可继续
+ok 150 - 工具准备固定 Pillow 到独立运行目录，受控外部安装完成后产品检查可继续
+  ---
+  duration_ms: 41.0505
+  type: 'test'
+  ...
+# Subtest: 更新的 Pillow 通过所需能力自检即可复用，工具不替换用户的兼容环境
+ok 151 - 更新的 Pillow 通过所需能力自检即可复用，工具不替换用户的兼容环境
+  ---
+  duration_ms: 41.822
+  type: 'test'
+  ...
+# Subtest: 打开和键盘关闭创作面板保留常驻画布、对象、视图、属性草稿和焦点
+ok 152 - 打开和键盘关闭创作面板保留常驻画布、对象、视图、属性草稿和焦点
+  ---
+  duration_ms: 803.2581
+  type: 'test'
+  ...
+# Subtest: 面板记住宽视图，关闭重开保留原画布及输入
+ok 153 - 面板记住宽视图，关闭重开保留原画布及输入
+  ---
+  duration_ms: 782.3956
+  type: 'test'
+  ...
+# Subtest: 同一创作功能的模式共用宽视图选择，刷新后恢复且不修改工程
+ok 154 - 同一创作功能的模式共用宽视图选择，刷新后恢复且不修改工程
+  ---
+  duration_ms: 1457.2733
+  type: 'test'
+  ...
+# Subtest: 切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本
+ok 155 - 切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本
+  ---
+  duration_ms: 751.3739
+  type: 'test'
+  ...
+# Subtest: 当前页视觉需求保留自己的目标尺寸，页面切换后面板关闭且各页草稿分别恢复
+ok 156 - 当前页视觉需求保留自己的目标尺寸，页面切换后面板关闭且各页草稿分别恢复
+  ---
+  duration_ms: 655.6148
+  type: 'test'
+  ...
+# Subtest: 较新修订保留属性草稿，拖动期间轮询不重建对象，提交后沿用同一撤销历史
+ok 157 - 较新修订保留属性草稿，拖动期间轮询不重建对象，提交后沿用同一撤销历史
+  ---
+  duration_ms: 853.1883
+  type: 'test'
+  ...
+# Subtest: 双击普通文字就地提交、取消与锁定保护，撤销恢复和保存重开一致
+ok 158 - 双击普通文字就地提交、取消与锁定保护，撤销恢复和保存重开一致
+  ---
+  duration_ms: 663.3699
+  type: 'test'
+  ...
+# Subtest: 组件库展示可读取的真实版本原图，空库反馈准确
+ok 159 - 组件库展示可读取的真实版本原图，空库反馈准确
+  ---
+  duration_ms: 372.9581
+  type: 'test'
+  ...
+# Subtest: 制作失败已到批准上限时明确停止，未知等待保留原请求且不能重复制作
+ok 160 - 制作失败已到批准上限时明确停止，未知等待保留原请求且不能重复制作
+  ---
+  duration_ms: 1336.2338
+  type: 'test'
+  ...
+# Subtest: 切换工程后迟到面板读取不覆盖新工程、当前选择和输入
+ok 161 - 切换工程后迟到面板读取不覆盖新工程、当前选择和输入
+  ---
+  duration_ms: 2012.665
+  type: 'test'
+  ...
+# Subtest: 选中对象真实脚本与HTTP回写先候选，原位置预览可比较返回，采用与撤销恢复共用画布历史
+ok 162 - 选中对象真实脚本与HTTP回写先候选，原位置预览可比较返回，采用与撤销恢复共用画布历史
+  ---
+  duration_ms: 1009.933
+  type: 'test'
+  ...
+# Subtest: 选中图片可先审阅具体新增范围，受控明确确认后只提交冻结当前PNG的独立批准
+ok 163 - 选中图片可先审阅具体新增范围，受控明确确认后只提交冻结当前PNG的独立批准
+  ---
+  duration_ms: 761.7355
+  type: 'test'
+  ...
+# Subtest: 局部审阅后修改上限、停止条件或要求会阻止旧批准，重新审阅按新冻结值提交
+ok 164 - 局部审阅后修改上限、停止条件或要求会阻止旧批准，重新审阅按新冻结值提交
+  ---
+  duration_ms: 2962.3527
+  type: 'test'
+  ...
+# Subtest: 图片版本比较返回时顶部提示与画布一致，初始选择不产生返回提示
+ok 165 - 图片版本比较返回时顶部提示与画布一致，初始选择不产生返回提示
+  ---
+  duration_ms: 508.3925
+  type: 'test'
+  ...
+# Subtest: 保存期间的较早轮询先显示未保存，同修订号的保存完成通知恢复准确标记并保留草稿与拖动
+ok 166 - 保存期间的较早轮询先显示未保存，同修订号的保存完成通知恢复准确标记并保留草稿与拖动
+  ---
+  duration_ms: 608.2299
+  type: 'test'
+  ...
+# Subtest: 同修订号保存通知保留就地编辑内容、焦点和画布对象
+ok 167 - 同修订号保存通知保留就地编辑内容、焦点和画布对象
+  ---
+  duration_ms: 922.4515
+  type: 'test'
+  ...
+# Subtest: 候选采用通知缺少保存状态时保留现有标记，明确布尔轮询后更新
+ok 168 - 候选采用通知缺少保存状态时保留现有标记，明确布尔轮询后更新
+  ---
+  duration_ms: 731.4407
+  type: 'test'
+  ...
+# Subtest: 连接设置展示已核实程序与分项能力，保存重开重新核验且可返回本地工程
+ok 169 - 连接设置展示已核实程序与分项能力，保存重开重新核验且可返回本地工程
+  ---
+  duration_ms: 798.7244
+  type: 'test'
+  ...
+# Subtest: 发现失败可手动选择，拒绝不兼容或不可达程序并保全已保存选择
+ok 170 - 发现失败可手动选择，拒绝不兼容或不可达程序并保全已保存选择
+  ---
+  duration_ms: 422.005
+  type: 'test'
+  ...
+# Subtest: 普通复查与暂时能力未知保留连接代次，可信身份改变才发布新代次，私有配置不进入网页
+ok 171 - 普通复查与暂时能力未知保留连接代次，可信身份改变才发布新代次，私有配置不进入网页
+  ---
+  duration_ms: 22.4604
+  type: 'test'
+  ...
+# Subtest: 保存失败保全旧文件与选择，恢复权限后重开仍核验原程序
+ok 172 - 保存失败保全旧文件与选择，恢复权限后重开仍核验原程序
+  ---
+  duration_ms: 22.8128
+  type: 'test'
+  ...
+# Subtest: 连接弹窗隔离背景并返回焦点，重新检查保留待保存路径且检查本身不触发外部业务
+ok 173 - 连接弹窗隔离背景并返回焦点，重新检查保留待保存路径且检查本身不触发外部业务
+  ---
+  duration_ms: 266.5156
+  type: 'test'
+  ...
+# Subtest: 工程备份与独立恢复只携带创作内容，另一用户服务不继承本机连接
+ok 174 - 工程备份与独立恢复只携带创作内容，另一用户服务不继承本机连接
+  ---
+  duration_ms: 53.4037
+  type: 'test'
+  ...
+# Subtest: 配置版本无法识别时重复检查均保留原文件与失败状态
+ok 175 - 配置版本无法识别时重复检查均保留原文件与失败状态
+  ---
+  duration_ms: 22.1754
+  type: 'test'
+  ...
+# Subtest: 已保存的程序须与有效系统打开目标一致，能力失败保留原连接单且修复检查不自动重开
+ok 176 - 已保存的程序须与有效系统打开目标一致，能力失败保留原连接单且修复检查不自动重开
+  ---
+  duration_ms: 1016.1296
+  type: 'test'
+  ...
+# Subtest: 连接身份代次变化后旧单可信回写仍拒绝绑定，原单保留且不重开
+ok 177 - 连接身份代次变化后旧单可信回写仍拒绝绑定，原单保留且不重开
+  ---
+  duration_ms: 48.0262
+  type: 'test'
+  ...
+# Subtest: 真实设置界面保存后沿01完整受控回写绑定，普通版本复查可继续，身份改变保留记录待核对
+ok 178 - 真实设置界面保存后沿01完整受控回写绑定，普通版本复查可继续，身份改变保留记录待核对
+  ---
+  duration_ms: 890.2967
+  type: 'test'
+  ...
+# Subtest: 程序文件版本与应用版本分源展示，文件版本不表示应用兼容性已核验
+ok 179 - 程序文件版本与应用版本分源展示，文件版本不表示应用兼容性已核验
+  ---
+  duration_ms: 265.0656
+  type: 'test'
+  ...
+# Subtest: 选中文字提交到绑定聊天，受控回写更新同一工程并可保存重开，重复回写只应用一次
+ok 180 - 选中文字提交到绑定聊天，受控回写更新同一工程并可保存重开，重复回写只应用一次
+  ---
+  duration_ms: 132.7338
+  type: 'test'
+  ...
+# Subtest: 选中图片的局部制作审阅自动冻结对象、素材版本和外围边界，保存重开保持原绑定
+ok 181 - 选中图片的局部制作审阅自动冻结对象、素材版本和外围边界，保存重开保持原绑定
+  ---
+  duration_ms: 41.5019
+  type: 'test'
+  ...
+# Subtest: 编辑器面板重复点击只派发一次，断连刷新保留目标与原文字，恢复后只查询并显示迟到结果
+ok 182 - 编辑器面板重复点击只派发一次，断连刷新保留目标与原文字，恢复后只查询并显示迟到结果
+  ---
+  duration_ms: 152.8873
+  type: 'test'
+  ...
+# Subtest: 编辑器面板明确展示提交前目标过期的拒绝原因，并保留新建请求入口
+ok 183 - 编辑器面板明确展示提交前目标过期的拒绝原因，并保留新建请求入口
+  ---
+  duration_ms: 54.633
+  type: 'test'
+  ...
+# Subtest: 结果待核实后切换其他工程，合法迟到结果仍只修改原工程；图片布局保留原素材
+ok 184 - 结果待核实后切换其他工程，合法迟到结果仍只修改原工程；图片布局保留原素材
+  ---
+  duration_ms: 138.2267
+  type: 'test'
+  ...
+# Subtest: 错误回写目标、非法结果及错误凭据保护当前工程，并允许明确新请求恢复
+ok 185 - 错误回写目标、非法结果及错误凭据保护当前工程，并允许明确新请求恢复
+  ---
+  duration_ms: 111.8075
+  type: 'test'
+  ...
+# Subtest: 目标修改后恢复原值仍保留候选，期间新增的其他对象不阻塞原目标回写
+ok 186 - 目标修改后恢复原值仍保留候选，期间新增的其他对象不阻塞原目标回写
+  ---
+  duration_ms: 79.4326
+  type: 'test'
+  ...
+# Subtest: 组锁定、显隐与组移动经撤销恢复后仍保护组员，非目标组员文案编辑不阻塞
+ok 187 - 组锁定、显隐与组移动经撤销恢复后仍保护组员，非目标组员文案编辑不阻塞
+  ---
+  duration_ms: 140.9225
+  type: 'test'
+  ...
+# Subtest: 处理期间撤销删除原目标时拒绝回写，原工程仍可添加新对象并恢复编辑
+ok 188 - 处理期间撤销删除原目标时拒绝回写，原工程仍可添加新对象并恢复编辑
+  ---
+  duration_ms: 45.9464
+  type: 'test'
+  ...
+# Subtest: 服务重启后已完成候选从持久请求恢复，面板保持候选提示且只读查询不重发
+ok 189 - 服务重启后已完成候选从持久请求恢复，面板保持候选提示且只读查询不重发
+  ---
+  duration_ms: 238.0837
+  type: 'test'
+  ...
+# Subtest: 服务重启后持久排队请求显示待核实，轮询不回退排队且不重新派发
+not ok 190 - 服务重启后持久排队请求显示待核实，轮询不回退排队且不重新派发
+  ---
+  duration_ms: 46.7695
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\portable-fixture-current\\test\\editor\\codex-editing.test.js:211:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'queued'
+    - 'unknown'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'unknown'
+  actual: 'queued'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/portable-fixture-current/test/editor/codex-editing.test.js:215:173)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...

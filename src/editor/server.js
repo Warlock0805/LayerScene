@@ -149,6 +149,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,id,action]=batchComponentsRoute;
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});
         if(req.method==='POST'&&action){
+          if(action==='analyze'&&hostOperations&&!service.conversationState(id).codexProject)await prepareDispatch(id,'planning');
           if(action==='advance')return send(200,await batchComponents.advance(id,body,async batchId=>{await prepareBatch(id,service.current(id).sceneAssembly.batches.find(b=>b.id===batchId));componentBridge.setOrigin(`http://${host}`);await advance(id,{batchId});await continuous.assemble(id,batchId);}));
           planningBridge.setOrigin(`http://${host}`);return send(200,await batchComponents[action](id,body,async v=>{await prepareDispatch(id,'planning',v.context.pageId);return planningBridge.submit({...v,targetThreadId:componentThreadId});}));
         }

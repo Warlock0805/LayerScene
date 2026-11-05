@@ -1,5 +1,5 @@
 // 管理操作与业务请求分开：等待只查询原操作，绑定保存后才提交冻结的业务输入。
-export function createConversationWorkbench({root,summary,api,getProject,getPage,onBack,onMetadata=()=>{}}){
+export function createConversationWorkbench({root,summary,api,getProject,getPage,onBack,onMetadata=()=>{},isActive=()=>true}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>act(action);return n;};
  const pause=()=>new Promise(resolve=>setTimeout(resolve,700));
@@ -25,13 +25,23 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const cancel=button('取消等待中的业务提交','conversation-cancel-wait',()=>{for(const entry of pending)if(sameScope(entry))entry.cancelled=true;say('已取消等待中的业务提交，原创建记录仍可核对；输入保留。');});
  projects.onchange=()=>{if(getProject())projectChoices.set(getProject().id,projects.value);};
  root.append(heading,scope,status,projectActions,roles,cancel,details);
+ const projectPrompt=el('div',null,'codex-project-required'),promptCard=el('section'),promptTitle=el('h2','先选择 Codex 项目','codex-project-title'),promptScope=el('p'),createHelp=el('p','请前往 Codex 客户端创建本机项目，完成后回到这里刷新列表；也可以直接选择已有项目。','codex-project-create-help'),promptOptions=el('select',null,'codex-project-options'),promptStatus=el('p',null,'codex-project-status'),promptRefresh=el('button','刷新项目列表','codex-project-refresh'),promptContinue=el('button','选择项目并继续','codex-project-continue'),promptCancel=el('button','取消本次提交','codex-project-cancel');
+ projectPrompt.className='resource-purge-overlay';projectPrompt.hidden=true;projectPrompt.setAttribute('role','dialog');projectPrompt.setAttribute('aria-modal','true');projectPrompt.setAttribute('aria-labelledby',promptTitle.id);promptCard.className='card';promptStatus.setAttribute('role','status');promptStatus.setAttribute('aria-live','polite');const promptLabel=el('label','已有 Codex 项目');promptLabel.append(promptOptions);promptCard.append(promptTitle,promptScope,createHelp,promptRefresh,promptLabel,promptStatus,el('p','选择并保存项目后继续刚才的操作，原输入与已确认预算保留。'),promptContinue,promptCancel);projectPrompt.append(promptCard);document.body.append(projectPrompt);
+ let promptState=null;
+ function closeProjectPrompt(restore=true){const own=promptState;if(!own)return;own.cancelled=true;promptState=null;projectPrompt.hidden=true;for(const [node,inert]of own.inert)node.inert=inert;if(restore&&sameScope(own.scope)&&isActive()){const visible=n=>{if(!n?.isConnected||n.disabled)return false;for(let p=n;p;p=p.parentElement)if(p.hidden||p.inert||p.tagName==='DETAILS'&&!p.open&&n!==p.querySelector('summary'))return false;return true;};[own.returnFocus,document.querySelector('#codex-instruction'),document.querySelector('#reference-button'),document.querySelector('#conversation-button')].find(visible)?.focus();}}
+ function updateProjectPrompt(){if(!promptState)return;promptOptions.disabled=promptRefresh.disabled=promptState.busy;promptContinue.disabled=promptState.busy||!promptOptions.value;}
+ async function promptAction(fn){const own=promptState;if(!own||own.busy)return;own.busy=true;updateProjectPrompt();try{await fn(own);}catch(e){if(promptState===own&&!e.cancelled)promptStatus.textContent=e.message+'。原输入保留，可刷新列表或取消本次提交。';}finally{if(promptState===own){own.busy=false;updateProjectPrompt();}}}
+ async function promptCatalog(own,refresh=false){if(refresh){const r=await api('/api/host/projects',{operationId:crypto.randomUUID()});await waitOperation({state:'pending',...r},own);}const value=await api('/api/host/projects');if(promptState!==own||!sameScope(own.scope))return;const selected=promptOptions.value||projectChoices.get(own.projectId)||'';promptOptions.replaceChildren();const empty=el('option','请选择已有的本机 Codex 项目');empty.value='';promptOptions.append(empty);for(const p of value.projects.filter(p=>p.projectKind==='local'&&p.hostId&&p.path)){const option=el('option',p.label);option.value=p.projectId;option.dataset.host=p.hostId;promptOptions.append(option);}promptOptions.value=[...promptOptions.children].some(o=>o.value===selected)?selected:'';promptStatus.textContent=promptOptions.children.length>1?'请选择项目，然后继续原操作。':'还没有可选的本机项目。请在 Codex 客户端创建后刷新列表。';}
+ function syncProjectPrompt(){const p=getProject(),entry=[...pending].find(e=>e.projectId===p?.id&&e.needsProject&&!e.cancelled&&sameScope(e.origin));if(!p||!isActive()||p.conversationBindings?.codexProject||!entry){closeProjectPrompt();return;}if(promptState&&sameScope(promptState.scope))return;closeProjectPrompt(false);promptState={projectId:p.id,pageId:entry.pageId,scope:currentScope(),returnFocus:document.activeElement,cancelled:false,busy:false,inert:new Map([...document.body.children].filter(n=>n!==projectPrompt).map(n=>[n,n.inert]))};promptScope.textContent=`工程“${p.name}”的这次操作需要提交到 Codex，请先选择对应项目。`;promptOptions.replaceChildren();promptOptions.value='';promptStatus.textContent='正在读取已有项目…';projectPrompt.hidden=false;for(const node of promptState.inert.keys())node.inert=true;promptCancel.focus();void promptAction(own=>promptCatalog(own));}
+ promptOptions.onchange=()=>updateProjectPrompt();promptRefresh.onclick=()=>promptAction(own=>promptCatalog(own,true));promptContinue.onclick=()=>promptAction(own=>selectProjectFrom(promptOptions,{projectId:own.projectId,pageId:own.pageId}));promptCancel.onclick=()=>{const own=promptState;if(!own)return;for(const entry of pending)if(sameScope(entry.origin)&&entry.needsProject)entry.cancelled=true;closeProjectPrompt();say('已取消本次业务提交，原输入与已确认预算保留。',own.scope);};
+ projectPrompt.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();promptCancel.onclick();}else if(event.key==='Tab'){const controls=[promptRefresh,promptOptions,promptContinue,promptCancel].filter(n=>!n.disabled),first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}};
  const base=id=>`/api/projects/${encodeURIComponent(id)}/conversations`;
  const roleName=role=>role==='planning'?'项目规划聊天':'界面编辑聊天';
  function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);paint();}
  async function readState(id,pageId){const value=await api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`);metadata(id,value);return value;}
  async function act(fn){const scope=currentScope();try{await fn();}catch(e){say(e.message+'。工程与输入保留，可返回画布。',scope);}finally{paint();}}
  function paint(){
-  const p=getProject(),page=getPage();if(!p)return;
+  const p=getProject(),page=getPage();if(!p){closeProjectPrompt(false);return;}
   const value=p.conversationBindings,selected=value?.codexProject;
   const waiting=[...pending].some(sameScope);
   const editing=value?.interfaces?.find(i=>i.pageIds.includes(page?.id))?.editing;
@@ -55,6 +65,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    }
   }
   data.textContent=JSON.stringify({projectId:p.id,pageId:page?.id,conversationBindings:value},null,2);
+  syncProjectPrompt();
  }
  async function catalog(){const result=await api('/api/host/projects'),p=getProject();const selected=projectChoices.get(p?.id)??p?.conversationBindings?.codexProject?.projectId??'';projects.replaceChildren();const empty=el('option','请选择本机Codex项目');empty.value='';projects.append(empty);for(const p of result.projects.filter(p=>p.projectKind==='local'&&p.hostId&&p.path)){const o=el('option',p.label);o.value=p.projectId;o.dataset.host=p.hostId;projects.append(o);}projects.value=[...projects.children].some(o=>o.value===selected)?selected:'';choiceProject=p?.id;return result;}
  async function waitOperation(result,entry){
@@ -63,13 +74,14 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    if(entry?.cancelled)throw Object.assign(new Error('已取消等待中的业务提交，输入保留'),{cancelled:true});
    const op=value.operation;if(!op)throw new Error('原宿主操作待核对，请恢复连接');
    say(op.state==='unknown'?'原创建结果未知，业务尚未提交；请核对原创建。':op.state==='creating'?'宿主正在建立聊天，等待真实结果与绑定落盘。':'宿主管理已排队，等待真实处理结果。',entry);
-   await pause();value=await api(`/api/host/operations/${encodeURIComponent(op.operationId)}`);
+   if(entry===promptState)promptStatus.textContent=messages.get(scopeKey(entry))??'正在刷新项目列表…';await pause();value=await api(`/api/host/operations/${encodeURIComponent(op.operationId)}`);
   }
   if(value.state==='failed')throw new Error(value.operation?.message??'宿主操作失败，请恢复连接');
   return value;
  }
  async function refreshProjects(){const scope=currentScope(),r=await api('/api/host/projects',{operationId:crypto.randomUUID()});await waitOperation({state:'pending',...r},scope);await catalog();say('项目列表已从实际宿主刷新，请按名称选择。',scope);}
- async function selectProject(){const option=[...projects.children].find(o=>o.value===projects.value);if(!projects.value||!option?.dataset.host)throw new Error('请选择实际本机Codex项目');const scope=currentScope();projectChoices.set(scope.projectId,projects.value);await api(base(scope.projectId)+'/project',{host:option.dataset.host,projectId:projects.value});await readState(scope.projectId,scope.pageId);say('Codex项目已保存，等待中的原请求将继续预检。',scope);}
+ async function selectProjectFrom(select,scope){const option=[...select.children].find(o=>o.value===select.value);if(!select.value||!option?.dataset.host)throw new Error('请选择实际本机Codex项目');projectChoices.set(scope.projectId,select.value);await api(base(scope.projectId)+'/project',{host:option.dataset.host,projectId:select.value});await readState(scope.projectId,scope.pageId);say('Codex项目已保存，等待中的原请求将继续预检。',scope);}
+ async function selectProject(){return selectProjectFrom(projects,currentScope());}
  async function manage(id,action,input){const scope={projectId:id,pageId:getPage()?.id},result=await api(base(id)+'/'+action,{operationId:crypto.randomUUID(),...input});say(result.state==='bound'?'聊天绑定已保存。':'宿主管理操作已保存；可返回画布，恢复连接时查询原操作。',scope);if(result.operation){operations.set(result.operation.operationId,{result,scope});watch();}await readState(id,scope.pageId);}
  async function loadCandidates(id,input,box,previousBindingId){
   const scope={projectId:id,pageId:getPage()?.id},refreshed=await api(base(id)+'/candidates',{operationId:crypto.randomUUID(),...input});await waitOperation({state:'pending',...refreshed},scope);
@@ -80,11 +92,12 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const target=roles.children[input.role==='planning'?0:1];target.append(choices,button('关联所选聊天',`conversation-${input.role}-associate`,async()=>{if(!choices.value)throw new Error('当前没有可关联聊天，请在Codex核对后刷新');await manage(id,'associate',{...input,threadId:choices.value,...(previousBindingId?{previousBindingId}:{})});}));
   say(value.threads.length?'请选择真实聊天，宿主核对归属后保存关联。':'当前项目没有可关联聊天，可在Codex核对后刷新。',scope);
  }
- async function ensure(context,role){
-  const frozen=structuredClone(context),entry={projectId:frozen.projectId,pageId:frozen.pageId,cancelled:false};pending.add(entry);paint();
+ async function ensure(context,role,origin={projectId:context.projectId,pageId:context.pageId??getPage()?.id}){
+  const frozen=structuredClone(context),entry={projectId:frozen.projectId,pageId:frozen.pageId,origin:structuredClone(origin),cancelled:false};pending.add(entry);paint();
   try{
    let value=await readState(frozen.projectId,frozen.pageId);
-   while(!value.codexProject){if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});say('原请求等待选择Codex项目；打开“项目与聊天”按名称选择后自动继续。',entry);await pause();value=await readState(frozen.projectId,frozen.pageId);}
+   while(!value.codexProject){if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});entry.needsProject=true;say('原请求等待选择Codex项目，请在弹窗中选择已有项目，或在客户端创建后刷新。',entry);await pause();value=await readState(frozen.projectId,frozen.pageId);}
+   if(entry.cancelled)throw Object.assign(new Error('已取消等待中的业务提交'),{cancelled:true});entry.needsProject=false;paint();
    const slot=role==='planning'?value.planning:value.editing;
    const result=await api(base(frozen.projectId)+'/ensure',{operationId:slot?.creations?.findLast(c=>['creating','unknown'].includes(c.status))?.operationId??crypto.randomUUID(),role,...(frozen.pageId?{pageId:frozen.pageId}:{})});
    await readState(frozen.projectId,frozen.pageId);
@@ -92,30 +105,30 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    await readState(frozen.projectId,frozen.pageId);say(`${roleName(role)}已保存绑定；业务进度请在原请求中查看。`,entry);return bound.binding;
   }finally{pending.delete(entry);paint();}
  }
- async function sendBridge(prefix,path,body,beforeSend=()=>{}){
+ async function sendBridge(prefix,path,body,beforeSend=()=>{},origin){
   const frozen=body===undefined?undefined:structuredClone(body),connection=await api(prefix+'/binding');
   if(frozen&&path==='/requests'&&connection.routing==='project-conversations'){
-   const bound=await ensure(frozen.context,['/api/planning-codex','/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing');frozen.targetThreadId=bound.threadId;
+   const bound=await ensure(frozen.context,['/api/planning-codex','/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',origin);frozen.targetThreadId=bound.threadId;
   }
   beforeSend();const response=await fetch(prefix+path,{method:frozen===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':connection.sessionToken},body:frozen===undefined?undefined:JSON.stringify(frozen)});
   const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error),{status:response.status});return value;
  }
  async function bridge(prefix,path,body){
   if(body===undefined||path!=='/requests')return sendBridge(prefix,path,body);
-  const job=jobs.find(j=>j.kind==='bridge'&&j.prefix===prefix&&j.body.requestId===body.requestId)??{id:crypto.randomUUID(),kind:'bridge',prefix,path,body:structuredClone(body),phase:'waiting',projectId:body.context.projectId};
+  const job=jobs.find(j=>j.kind==='bridge'&&j.prefix===prefix&&j.body.requestId===body.requestId)??{id:crypto.randomUUID(),kind:'bridge',prefix,path,body:structuredClone(body),phase:'waiting',projectId:body.context.projectId,origin:currentScope()};
   if(job.phase==='sending'&&!inflight.has(job.id))throw new Error('原请求提交结果待核对，请查询原请求；不会重新派发');
-  return runJob(job,mark=>sendBridge(prefix,path,job.body,mark));
+  return runJob(job,mark=>sendBridge(prefix,path,job.body,mark,job.origin));
  }
  async function request(path,body){
-  const frozen=body===undefined?undefined:structuredClone(body);
+  const frozen=body===undefined?undefined:structuredClone(body),origin=currentScope();
   try{return await api(path,frozen);}catch(e){
    if(!e.conversationWait)throw e;
-   const job=jobs.find(j=>j.kind==='application'&&j.path===path&&JSON.stringify(j.body)===JSON.stringify(frozen)&&j.phase==='waiting')??{id:crypto.randomUUID(),kind:'application',path,body:frozen,phase:'waiting',projectId:e.conversationWait.projectId,wait:e.conversationWait};
-   return runJob(job,async mark=>{for(;;){await ensure(job.wait,job.wait.role);mark();try{return await api(path,job.body);}catch(error){if(!error.conversationWait)throw error;job.phase='waiting';job.wait=error.conversationWait;persist();}}});
+   const job=jobs.find(j=>j.kind==='application'&&j.path===path&&JSON.stringify(j.body)===JSON.stringify(frozen)&&j.phase==='waiting')??{id:crypto.randomUUID(),kind:'application',path,body:frozen,phase:'waiting',projectId:e.conversationWait.projectId,wait:e.conversationWait,origin};
+   return runJob(job,async mark=>{for(;;){await ensure(job.wait,job.wait.role,job.origin);mark();try{return await api(path,job.body);}catch(error){if(!error.conversationWait)throw error;job.phase='waiting';job.wait=error.conversationWait;persist();}}});
   }
  }
  async function resume(projectId){for(const job of [...jobs])if(job.projectId===projectId&&job.phase==='waiting'&&!inflight.has(job.id)){
-  const work=job.kind==='bridge'?bridge(job.prefix,job.path,job.body):runJob(job,async mark=>{await ensure(job.wait,job.wait.role);mark();return api(job.path,job.body);});
+  const work=job.kind==='bridge'?bridge(job.prefix,job.path,job.body):runJob(job,async mark=>{await ensure(job.wait,job.wait.role,job.origin);mark();return api(job.path,job.body);});
   void work.catch(e=>say(e.message,{projectId:job.projectId,pageId:job.body?.context?.pageId??job.wait?.pageId}));
  }}
  async function refresh(){if(!getProject())return;const id=getProject().id,pageId=getPage()?.id;try{await readState(id,pageId);}catch(e){say(e.message,{projectId:id,pageId});}}

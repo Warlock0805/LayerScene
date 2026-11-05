@@ -58,9 +58,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return codex.transport.submit(envelope);
   }}:undefined;
   const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{transport:businessTransport,...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
-    const context=prepared.context??input.context,readiness=await hostOperations.preflight(context.projectId,{...context,role});
-    if(!readiness.ready||readiness.binding.id!==target.conversation.bindingGeneration){const error=new ProjectError(readiness.message??'工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait=readiness.conversationWait;error.preflight=readiness;throw error;}
-    return {context:{...context,artifactManifest:readiness.artifacts},conversation:{...target.conversation,handoff:{...target.conversation.handoff,artifacts:readiness.artifacts,rulesDocuments:readiness.artifacts.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
+    const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
+    if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
+    return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
   }}:{}),...hooks,beginMutation});
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;

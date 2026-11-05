@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -11,9 +11,11 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {createQueueTransport} from '../../src/bridge/queue-transport.js';
+import {createReferencePlanning} from '../../src/editor/reference-planning.js';
+import {openDataLocation} from '../../src/editor/data-location.js';
 
 async function setup(t){
- const root=await mkdtemp(join(tmpdir(),'叠境 资料-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const root=await realpath(await mkdtemp(join(tmpdir(),'叠境 资料-')));t.after(()=>rm(root,{recursive:true,force:true}));
  const install=join(root,'工具 安装'),data=join(root,'本机 数据');
  await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
  const service=new ProjectService(data),project=await service.create({name:'奖励弹窗',width:100,height:100});
@@ -71,6 +73,7 @@ test('原请求再派发前核对同一冻结资料，协议变化不能用当�
 });
 test('公开预检和实际界面显示必要资料及恢复动作；待授权保留原输入，核实后单独提交一次',async t=>{
  const f=await setup(t),sent=[];let access=false;
+ const planning=createReferencePlanning(f.service);await planning.upload(f.id,{name:'另一个页面的参考.png',role:'structure',png:(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64')});await rm(planning.state(f.id).references[0].path);
  await f.service.addText(f.id,{content:'领取'});await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});
  for(const role of ['planning','editing'])await f.service.bindConversation(f.id,{actor:'user',role,pageId:f.project.pages[0].id,operationId:'bind-'+role,evidence:'受控宿主身份',binding:{host:'host-1',projectId:'other-project',threadId:role==='planning'?'00000000-0000-0000-0000-000000000031':'00000000-0000-0000-0000-000000000032',title:role}});
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{transport:{async submit(e){sent.push(e);return {receipt:'受控接收'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead','imageGeneration'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>access?allowed(value):{status:'denied',message:'当前宿主待授权工具目录'}}}));
@@ -87,4 +90,21 @@ test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天
  const peer=join(f.root,'接收消息.mjs'),log=join(f.root,'received.txt');await writeFile(peer,`import {writeFile} from 'node:fs/promises';await writeFile(process.argv[2],process.argv[process.argv.indexOf('--message')+1]);`);
  await createQueueTransport({executable:process.execPath,prefixArgs:[peer,log]}).submit({requestId:'scoped-message',targetThreadId:'00000000-0000-0000-0000-000000000032',text:'修改文字',context:{kind:'editing',artifactManifest:manifest},callback:{url:'http://127.0.0.1:1/result',token:'controlled-secret'}});
  const message=await readFile(log,'utf8');assert.match(message,/artifactManifest.*绝对/);assert.match(message,/当前工作目录/);assert.match(message,/摘要.*停止/);
+});
+test('发送前宿主核验期间协议发生变化时保全原请求并阻止外部投递',async t=>{
+ const f=await setup(t),sent=[];await f.service.addText(f.id,{content:'领取'});await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});
+ for(const role of ['planning','editing'])await f.service.bindConversation(f.id,{actor:'user',role,pageId:f.project.pages[0].id,operationId:'bind-'+role,evidence:'受控宿主身份',binding:{host:'host-1',projectId:'other-project',threadId:role==='planning'?'00000000-0000-0000-0000-000000000031':'00000000-0000-0000-0000-000000000032',title:role}});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{transport:{async submit(e){sent.push(e);return {}; }},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>{if(value.input?.artifactManifest)await writeFile(join(f.install,'docs/codex-editing.md'),'changed during host access');return allowed(value);}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],headers={'Content-Type':'application/json','X-LayerScene-Token':token},binding=await(await fetch(origin+'/api/codex/binding',{headers})).json();headers['X-LayerScene-Session']=binding.sessionToken;
+ const p=f.service.current(f.id),response=await fetch(origin+'/api/codex/requests',{method:'POST',headers,body:JSON.stringify({requestId:'protocol-race',text:'改成马上领取',context:{projectId:f.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,inputRevision:p.revision,targetSnapshot:p.pages[0].instances[0]}})});assert.equal(response.status,202);
+ let record;for(let n=0;n<100;n++){record=await(await fetch(origin+'/api/codex/requests/protocol-race',{headers})).json();if(record.status!=='submitting')break;await new Promise(r=>setTimeout(r,10));}
+ assert.equal(record.status,'failed');assert.match(record.error,/摘要/);assert.equal(sent.length,0);assert.equal(record.context.artifactManifest.files.find(file=>file.relativePath==='docs/codex-editing.md').sha256,createHash('sha256').update('docs/codex-editing.md 版本一').digest('hex'));
+});
+test('稳定数据目录迁移启用后按受验证索引定位新任务，旧素材记录保持原路径',async t=>{
+ const f=await setup(t),options={env:{LOCALAPPDATA:join(f.root,'本机 用户')},platform:'win32',userHome:f.root,installationRoot:f.install},location=await openDataLocation(options),service=new ProjectService(location.root),p=await service.create({name:'迁移工程',width:512,height:512}),planning=createReferencePlanning(service);
+ await planning.upload(p.id,{name:'参考原图.png',role:'structure',png:(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64')});const reference=structuredClone(planning.state(p.id).references[0]),target=join(f.root,'迁移后的 数据');
+ const plan=await location.inspectMigration({directory:target},service);await location.migrate({directory:target,inspectionId:plan.inspectionId,confirmed:true},service);
+ const active=await openDataLocation(options),next=new ProjectService(active.root);next.resolveDataArtifact=active.resolveArtifact;await next.open(p.id);await rm(location.root,{recursive:true,force:true});
+ const result=await createScopedArtifacts({service:next,installationRoot:f.install,verifyHostAccess:allowed}).check({id:p.id,input:{kind:'editing',referenceIds:[reference.id]},binding:f.binding});
+ assert.ok(result.checks.every(c=>c.ready),JSON.stringify(result.checks));assert.ok(result.manifest.files.some(file=>file.path===join(target,p.id,reference.file)));assert.equal(next.current(p.id).referencePlanning.references[0].path,reference.path);
 });

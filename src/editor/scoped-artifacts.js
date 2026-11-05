@@ -26,7 +26,11 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   if(manifest?.schema!=='layerscene-scoped-artifacts-v1'||manifest.project?.id!==id||hash(JSON.stringify(frozen))!==digest)errors.push({path:service.directory(id),message:'原资料交接记录缺失或摘要不符',action:'核对原请求的资料交接记录'});
   else for(const file of manifest.files){try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('资料摘要与原冻结依据不符');}catch(error){errors.push({path:file.path,message:error.code==='ENOENT'?'原冻结资料缺失':error.message,action:'恢复原冻结路径及对应版本后核对原操作'});}}
   const checks=[issue('artifacts','原任务资料',errors.length?'blocked':'ready',errors.length?'原冻结资料待恢复':'原冻结资料已核对',errors.length?'恢复原冻结位置及指纹后重新检查':null,errors)];
-  if(!errors.length)checks.push(await hostCheck({id,input,binding,manifest}));
+  if(!errors.length){
+   checks.push(await hostCheck({id,input,binding,manifest}));
+   for(const file of manifest.files)try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('宿主核验期间资料摘要已变化');}catch(error){errors.push({path:file.path,message:error.code==='ENOENT'?'宿主核验期间资料缺失':error.message,action:'恢复原冻结资料后核对原请求'});}
+   if(errors.length)checks[0]=issue('artifacts','原任务资料','blocked','宿主核验期间原冻结资料已变化','恢复原冻结资料后核对原请求',errors);
+  }
   return {checks,manifest};
  }
  async function check({id,input={},binding}){

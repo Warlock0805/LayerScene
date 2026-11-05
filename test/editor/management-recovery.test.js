@@ -54,7 +54,7 @@ async function hostFixture(t,{projectFileIO}={}){
  await service.bindConversation(project.id,{actor:'user',role:'planning',operationId:'seed',evidence:'受控宿主边界',binding:{host:'local',projectId:'native-project',threadId:control,title:'规划'}});
  const servers=[];let verifications=0,generation=0;
  const start=async(activeService=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,controlThreadId:control,connectionGeneration:()=>generation,verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,connectionGeneration,checkedAt:new Date().toISOString(),status:'available'}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,controlThreadId:control,connectionGeneration:()=>generation,knownConnectionGeneration:()=>generation,verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,connectionGeneration,checkedAt:new Date().toISOString(),status:'available'}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};return {...running,call};
  };
@@ -147,4 +147,14 @@ test('原结果待保存期间客户端代次改变，冷重开保留原结果�
  const pending=await f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);assert.equal(pending.operation.state,'pending-save');assert.equal(pending.operation.connectionGeneration,0);
  await rm(path,{recursive:true});await rename(held,path);const verified=f.verifications();f.setGeneration(1);
  const coldService=new ProjectService(f.root);await coldService.open(f.project.id);const cold=await f.start(coldService),restored=await cold.call(r.e.management.url);assert.equal(restored.status,409);assert.match(restored.error,/连接.*代次/);assert.equal(coldService.conversationState(f.project.id,{pageId:f.project.pages[0].id}).editing.current,null);assert.equal(f.envelopes.length,before);assert.equal(f.verifications(),verified);
+});
+
+
+test('创建结果工程写入期间连接代次改变，提交前拒绝发布并保留原绑定',async t=>{
+ const gate=await controlledProjectWrite(),f=await hostFixture(t,{projectFileIO:gate.io}),r=await creating(f),before=f.envelopes.length;
+ gate.arm();const saving=f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);
+ let deadline;try{await Promise.race([gate.arrived,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(new Error('未到达受控工程写入边界')),5000);})]);}finally{clearTimeout(deadline);}
+ f.setGeneration(1);gate.release();const result=await saving;
+ assert.equal(result.status,409);assert.match(result.error,/连接.*代次/);assert.equal(f.service.conversationState(f.project.id,{pageId:f.project.pages[0].id}).editing.current,null);assert.equal(f.envelopes.length,before);
+ const cold=new ProjectService(f.root);await cold.open(f.project.id);assert.equal(cold.conversationState(f.project.id,{pageId:f.project.pages[0].id}).editing.current,null);
 });

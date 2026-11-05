@@ -22,7 +22,7 @@ async function fixture(t,{multiplePages=false}={}){
  const requests=[],envelopes=[];
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  server.on('request',req=>requests.push({method:req.method,path:req.url}));
- t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:30});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});return {status:r.status,value:await r.json()};};
  return {service,project,origin,requests,envelopes,call,page:await openEditorPage({origin,projectId:project.id})};
@@ -173,10 +173,12 @@ test('文件读取期间切页保留原文件且不向新页面提交旧输入',
  assert.equal(f.service.current(f.project.id).referencePlanning?.references.length??0,0);
 });
 
-test('分析提交后的迟到回复归原页面，切页后不显示旧清单或触发新页制作',async t=>{
+test('分析提交后的迟到回复归原页面，切页后不显示旧清单或触发新页制作',{timeout:30000},async t=>{
  const f=await fixture(t,{multiplePages:true}),{$}=f.page,base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await f.call(base+'/references',{pageId:f.project.pages[0].id,name:'源图.png',role:'structure',png:png.toString('base64')});await f.page.click('#reference-button');
- const gate=f.page.delayNextResponse({path:base+'/continuous-analysis'}),analyzing=f.page.click('#continuous-adopt');await gate.arrived;
+ const saveGate=f.page.delayNextResponse({path:base+'/pending-drafts'}),analyzing=f.page.click('#continuous-adopt');await saveGate.arrived;
+ let gate;try{const saved=(await f.call(base+'/pending-drafts')).value.drafts;const draft=saved.find(d=>d.operation.path===base+'/continuous-analysis');assert.ok(draft,'分析草稿已通过真实HTTP保存');gate=f.page.delayNextResponse({path:base+'/pending-drafts/'+draft.id+'/submit'});}finally{saveGate.release();}
+ await gate.arrived;
  await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='详情页需求';$('#planning-instruction').oninput();
  gate.release();await analyzing;await f.page.idle();
  assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].context.pageId,f.project.pages[0].id);

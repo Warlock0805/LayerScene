@@ -657,7 +657,7 @@ test('原实际审核交付事务已成功但回执丢失，重启后从原审�
 
 test('组件原请求跨服务重启以原凭据回写，完整请求可读且同标识重提不再次排队',async t=>{
  const f=await generationFixture(t,1,'透明PNG',false),envelopes=[];
- const start=async(service)=>{const server=createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控恢复队列',async submit(e){envelopes.push(e);return {reasonCode:'busy',id:'original-receipt'};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');return {server,origin:`http://127.0.0.1:${server.address().port}`};};
+ const start=async(service)=>startTestServer(()=>createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控恢复队列',async submit(e){envelopes.push(e);return {reasonCode:'busy',id:'original-receipt'};}}}}));
  const first=await start(f.service),binding=await(await fetch(first.origin+'/api/component-codex/binding')).json(),input={...f.input,targetThreadId:binding.targetThreadId};
  let response=await fetch(first.origin+'/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(input)});assert.equal(response.status,202);const original=await response.json();
  await new Promise(r=>setTimeout(r,20));assert.equal(envelopes.length,1);const callback=envelopes[0].callback;first.server.closeAllConnections();await new Promise(r=>first.server.close(r));

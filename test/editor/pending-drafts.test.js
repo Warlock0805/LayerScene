@@ -52,3 +52,49 @@ test('两个标签同时开始同一草稿只派发一次，重启核对原请�
  const both=await Promise.all([s.call(f.base+'/draft-once/submit',body),s.call(f.base+'/draft-once/submit',body)]);assert.equal(both[0].status,200);assert.equal(both[1].status,200);assert.equal(envelopes.length,1);assert.equal(envelopes[0].requestId,'original-request-77');
  const reopened=await f.start(new ProjectService(f.root)),again=await reopened.call(f.base+'/draft-once/submit',body);assert.equal(again.reused,true);assert.equal(envelopes.length,1);assert.equal(again.draft.requestId,'original-request-77');assert.equal(again.request.requests[0].requestId,'original-request-77');
 });
+
+test('提交意图登记后进程中断，重开立即显示原请求未知且绝不重投',async t=>{
+ const {writeFile}=await import('node:fs/promises'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
+ await s.call(f.base,{id:'interrupted',operation:{path:`/api/projects/${p.id}/continuous-analysis`,input:{pageId:p.pages[0].id}}});
+ await writeFile(join(f.service.directory(p.id),'.pending-drafts','interrupted.intent'),JSON.stringify({requestId:'original-interrupted-request',registeredAt:'2026-11-05T00:00:00.000Z'}));
+ const reopened=await f.start(new ProjectService(f.root)),listed=await reopened.call(f.base);assert.equal(listed.drafts[0].stage,'unknown');assert.equal(listed.drafts[0].requestId,'original-interrupted-request');
+ const result=await reopened.call(f.base+'/interrupted/submit',{confirmed:true});assert.equal(result.reused,true);assert.equal(result.request.requestId,'original-interrupted-request');assert.equal(envelopes.length,0);
+});
+
+test('草稿持久化失败准确提示并阻止业务，凭据不能复制到草稿',async t=>{
+ const {writeFile}=await import('node:fs/promises'),f=await setup(t),s=await f.start(),p=f.project;
+ const body={operation:{path:`/api/projects/${p.id}/continuous-analysis`,input:{pageId:p.pages[0].id}}};
+ const credential=await s.call(f.base,{...body,id:'credential',operation:{...body.operation,input:{...body.operation.input,sessionToken:'private-credential'}}});assert.equal(credential.status,400);assert.match(credential.error,/凭据/);
+ await writeFile(join(f.service.directory(p.id),'.pending-drafts'),'受控文件系统失败');const failed=await s.call(f.base,{...body,id:'failed-save'});assert.equal(failed.status,500);assert.match(failed.error,/草稿保存失败/);
+ assert.equal(f.service.current(p.id).referencePlanning?.requests?.length??0,0);
+});
+
+test('批量草稿原选成员与明确就绪范围独立保存，绑定晚到不扩展范围',async t=>{
+ const f=await setup(t),s=await f.start(),p=f.project;await f.service.createPage(p.id,{operationId:'scope-second',name:'第二个界面',width:256,height:256});const ids=f.service.current(p.id).pages.map(p=>p.id);
+ const saved=await s.call(f.base,{id:'batch-scope',role:'planning',operation:{path:`/api/projects/${p.id}/batch-components/analyze`,input:{batchId:'current-pages',operationId:'batch-origin',mode:'original',itemIds:ids,instructions:'原选两个成员'}},scope:{pageIds:ids,selectedPageIds:ids,readyPageIds:[ids[0]]}});assert.equal(saved.status,200);assert.deepEqual(saved.draft.scope.members.map(m=>m.pageId),ids);
+ await f.service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'controlled',name:'受控项目'});await f.service.bindConversation(p.id,{actor:'user',role:'editing',pageId:ids[1],operationId:'late-binding',evidence:'受控晚到结果',binding:{host:'local',projectId:'controlled',threadId:'00000000-0000-0000-0000-000000000078',title:'第二页晚到'}});
+ const review=await s.call(f.base+'/batch-scope/review',{});assert.deepEqual(review.draft.scope.selectedPageIds,ids);assert.deepEqual(review.draft.scope.readyPageIds,[ids[0]]);assert.match(review.changes.join('；'),/绑定代次/);
+ const expansion=await s.call(f.base+'/batch-scope/review',{confirmed:true,readyPageIds:[...ids,'outside-original']});assert.equal(expansion.status,409);
+});
+
+test('批量草稿只开始明确就绪项，未选就绪成员不派发且原批准额度保留',async t=>{
+ const {readFile}=await import('node:fs/promises'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project,base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const imported=await s.call(base+'/image-import-batches',{operationId:'partial-source',sourceKind:'files',entries:['one','two'].map(id=>({id,name:id+'.png',relativePath:id+'.png',size:png.length}))}),batchId=imported.batch.id;
+ for(const item of imported.batch.items)assert.equal((await s.call(base+'/image-import-items',{batchId,itemId:item.id,base64:png.toString('base64')})).status,200);
+ const settings={functions:'保留全部功能',visualRequirements:'水彩暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'各生成一份',maxCalls:1,stopCondition:'取得一份返回即停止'};
+ assert.equal((await s.call(base+'/batch-visual/settings',{batchId,settings,overrides:{}})).status,200);
+ const review=(await s.call(base+'/batch-visual/review',{batchId,itemIds:['one','two']})).review;
+ assert.equal((await s.call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控测试两项各一次，仅验证请求不生图'})).status,200);
+ const ids=review.members.map(m=>m.source.pageId),saved=await s.call(f.base,{id:'partial-ready',role:'planning',operation:{path:base+'/batch-visual/advance',input:{batchId,reviewId:review.id}},scope:{pageIds:ids,selectedPageIds:ids,readyPageIds:[ids[0]]}});assert.equal(saved.status,200);
+ const before=f.service.current(p.id).visualDrafts.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));const checked=await s.call(f.base+'/partial-ready/review',{confirmed:true}),submitted=await s.call(f.base+'/partial-ready/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(submitted.status,200);assert.equal(submitted.draft.stage,'submitted');
+ await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.pageId,ids[0]);assert.deepEqual(f.service.current(p.id).visualDrafts.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls})),before);
+ await s.call(f.base+'/partial-ready/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(envelopes.length,1);
+});
+
+test('两个真实编辑器标签继续同一草稿，审阅返回后单独开始且只派发一次',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;await f.service.addText(p.id,{content:'原文字'});const current=f.service.current(p.id),page=current.pages[0],instance=page.instances[0];
+ await s.call(f.base,{id:'two-real-tabs',role:'editing',operation:{path:'/api/codex/requests',input:{requestId:'original-real-tabs',targetThreadId:threadId,text:'两个标签保留原修改',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:current.revision,targetSnapshot:instance}}}});
+ const first=await openEditorPage({origin:s.origin,projectId:p.id}),second=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>{first.dispose();second.dispose();});
+ for(const editor of [first,second]){await editor.click('#conversation-button');await editor.click('#pending-draft-continue-two-real-tabs');await editor.click('#pending-draft-review-two-real-tabs');assert.equal(editor.$('#codex-instruction').value,'两个标签保留原修改');}
+ assert.equal(envelopes.length,0);await Promise.all([first.click('#pending-draft-start-two-real-tabs'),second.click('#pending-draft-start-two-real-tabs')]);assert.equal(envelopes.length,1);assert.equal(envelopes[0].requestId,'original-real-tabs');assert.equal((await s.call(f.base+'/two-real-tabs')).draft.requestRefs[0].requestId,'original-real-tabs');
+});

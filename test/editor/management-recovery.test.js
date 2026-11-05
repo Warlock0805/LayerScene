@@ -1,0 +1,120 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+
+async function fixture(t,options={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-management-recovery-')),service=new ProjectService(join(root,'projects')),project=await service.create({name:'恢复工程',width:512,height:512}),opened=[];
+ let checks=0,reachable=true;
+ const clientOptions={privateDirectory:root,discover:async()=>join(root,'Codex.exe'),inspectProgram:async executable=>{checks++;return {executable,version:'1.0.0',identity:'受控本机客户端',reachable,capabilities:{open:{status:'verified',detail:'受控系统注册'}}};}};
+ const running=await startTestServer(()=>createEditorServer({root:service.root,service,clientOptions,bindingOptions:{privateDirectory:root,openClient:async url=>{opened.push(url);return {status:'unknown'};},...options}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
+ const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};
+ return {...running,root,service,project,opened,call,checks:()=>checks,setReachable:value=>{reachable=value;},path:`/api/projects/${project.id}/manual-binding`};
+}
+
+test('未知预填有限等待后可返回画布，核对与冷重开沿用原连接单且不再打开',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ page.$('#codex-instruction').value='保留输入与原预算';await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');
+ const first=await f.call(f.path);assert.equal(first.operation.state,'open-unknown');assert.equal(f.opened.length,1);
+ await page.advanceTimers(30000);assert.match(page.$('#conversation-status').textContent,/前台等待已到期.*待核对/);assert.match(page.$('#conversation-binding-status').textContent,/打开结果未知/);
+ await page.click('#conversation-binding-check');assert.equal((await f.call(f.path)).operation.id,first.operation.id);assert.equal(f.opened.length,1);
+ await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留输入与原预算');assert.equal(page.$('#conversation-workbench').hidden,true);
+ const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());await reopened.click('#conversation-button');await reopened.click('#conversation-binding-check');assert.equal((await f.call(f.path)).operation.id,first.operation.id);assert.equal(f.opened.length,1);
+});
+
+test('停止等待释放在途页面等待，迟到返回仍归原单且原输入保留',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#conversation-bind-project');page.$('#codex-instruction').value='等待期间的输入';
+ const gate=page.delayNextResponse({path:f.path+'/begin'});let settled=false;
+ const pending=page.click('#conversation-bind-project').then(()=>{settled=true;});await gate.arrived;
+ await page.click('#conversation-stop-wait');await new Promise(r=>setTimeout(r,30));assert.equal(settled,true);assert.match(page.$('#conversation-status').textContent,/已停止当前页面等待.*原操作仍可核对/);
+ const original=await f.call(f.path);assert.equal(original.operation.state,'open-unknown');
+ gate.release();await pending;await page.idle();await page.click('#conversation-binding-check');assert.equal((await f.call(f.path)).operation.id,original.operation.id);assert.equal(f.opened.length,1);
+ await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'等待期间的输入');
+});
+
+test('连接单查询保留冻结摘要、代次和最后更新时间，停止等待不结束原单',async t=>{
+ const f=await fixture(t);const initial=await f.call(f.path+'/begin',{confirmed:true}),record=initial.operation;
+ assert.equal(typeof record.bindingGeneration,'string');assert.equal(record.inputDigest,record.digest);assert.equal(typeof record.updatedAt,'number');assert.equal(record.resultReceived,false);assert.equal(record.bindingSaved,false);
+ const coldService=new ProjectService(f.service.root);await coldService.open(f.project.id);
+ const inspected=await f.call(f.path);assert.equal(inspected.operation.bindingGeneration,record.bindingGeneration);assert.equal(inspected.operation.inputDigest,record.inputDigest);assert.equal(inspected.operation.id,record.id);
+});
+
+async function hostFixture(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-host-recovery-')),service=new ProjectService(root),project=await service.create({name:'管理恢复',width:512,height:512}),envelopes=[];
+ const control='00000000-0000-0000-0000-000000000081';
+ await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'本机项目'});
+ await service.bindConversation(project.id,{actor:'user',role:'planning',operationId:'seed',evidence:'受控宿主边界',binding:{host:'local',projectId:'native-project',threadId:control,title:'规划'}});
+ const servers=[];let verifications=0;
+ const start=async(activeService=service)=>{
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
+  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const call=async(path,body,headers={})=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};return {...running,call};
+ };
+ t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true});});
+ const s=await start(),catalog=await s.call('/api/host/projects',{operationId:'catalog',workspaceId:project.id}),e=envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},c=await s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth);
+ await s.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'native-project',hostId:'local',projectKind:'local',label:'本机项目',path:'E:/controlled'}]}},auth);
+ return {root,service,project,envelopes,start,s,verifications:()=>verifications,path:`/api/projects/${project.id}/conversations`};
+}
+async function creating(f){
+ const initial=await f.s.call(f.path+'/ensure',{operationId:'original-create',role:'editing',pageId:f.project.pages[0].id,confirmed:true});assert.equal(initial.status,200);
+ const e=f.envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},claim=await f.s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth),body={claimId:claim.claimId,inputDigest:e.management.inputDigest};
+ assert.equal((await f.s.call(e.management.url+'/begin-create',body,auth)).execute,true);
+ const result={thread:{threadId:'00000000-0000-0000-0000-000000000082',hostId:'local',projectId:'native-project',title:'原创建界面聊天',role:'editing',workspaceId:f.project.id,interfaceId:claim.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:'00000000-0000-0000-0000-000000000082',hostId:'local'},proof:'controlled-proof'};
+ return {e,auth,body,result};
+}
+
+test('真实创建结果保存失败明确待保存，冷重开只保存原结果且许可与预算保持',async t=>{
+ const f=await hostFixture(t),r=await creating(f),count=f.envelopes.length;
+ const {rename,mkdir}=await import('node:fs/promises'),path=join(f.service.directory(f.project.id),'project.json'),held=path+'.held';await rename(path,held);await mkdir(path);
+ const failed=await f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);
+ assert.equal(failed.status,200);assert.equal(failed.operation.state,'pending-save');assert.equal(failed.operation.resultReceived,true);assert.equal(failed.operation.bindingSaved,false);assert.equal(f.service.conversationState(f.project.id,{pageId:f.project.pages[0].id}).editing.current,null);
+ await rm(path,{recursive:true});await rename(held,path);
+ const verified=f.verifications(),coldService=new ProjectService(f.root);await coldService.open(f.project.id);const cold=await f.start(coldService),saved=await cold.call(r.e.management.url);
+ assert.equal(saved.state,'bound');assert.equal(saved.operation.bindingSaved,true);assert.equal(saved.operation.operationId,'original-create');assert.equal(saved.binding.threadId,r.result.thread.threadId);assert.equal(f.envelopes.length,count);assert.equal(f.verifications(),verified);
+ assert.equal((await cold.call(r.e.management.url+'/begin-create',r.body,r.auth)).execute,false);assert.equal((await cold.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth)).state,'bound');
+ assert.equal((await cold.call(r.e.management.url+'/result',{...r.body,status:'completed',result:{...r.result,thread:{...r.result.thread,title:'冲突结果'}}},r.auth)).status,409);assert.equal(f.envelopes.length,count);assert.equal(coldService.current(f.project.id).componentGeneration?.tasks?.length??0,0);assert.equal(coldService.current(f.project.id).referencePlanning?.approvals?.length??0,0);
+});
+
+test('未知创建重复核对只复用原核对操作，迟到成功归原创建且不再取得创建许可',async t=>{
+ const f=await hostFixture(t),r=await creating(f),before=f.envelopes.length;
+ await f.s.call(r.e.management.url+'/result',{...r.body,status:'unknown',error:'创建回执丢失'},r.auth);
+ const body={role:'editing',pageId:f.project.pages[0].id,creationOperationId:'original-create'};
+ const first=await f.s.call(f.path+'/reconcile',{...body,operationId:'first-check'}),second=await f.s.call(f.path+'/reconcile',{...body,operationId:'second-check'});
+ assert.equal(first.status,200);assert.equal(second.operation.operationId,first.operation.operationId);assert.equal(f.envelopes.length,before+1);
+ const query=f.envelopes.at(-1),auth={Authorization:'Bearer '+query.management.token},claim=await f.s.call(query.management.url+'/claim',{inputDigest:query.management.inputDigest},auth);
+ assert.equal((await f.s.call(query.management.url+'/begin-create',{claimId:claim.claimId,inputDigest:query.management.inputDigest},auth)).status,409);
+ const late=await f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);assert.equal(late.state,'bound');
+ const again=await f.s.call(f.path+'/reconcile',{...body,operationId:'third-check'});assert.equal(again.operation.operationId,'original-create');assert.equal(again.binding.threadId,r.result.thread.threadId);assert.equal(f.envelopes.length,before+1);assert.equal((await f.s.call(r.e.management.url+'/begin-create',r.body,r.auth)).execute,false);
+});
+
+test('尚未取得单次许可的未知创建也只能核对，不能补领外部创建许可',async t=>{
+ const f=await hostFixture(t);await f.s.call(f.path+'/ensure',{operationId:'unreceipted',role:'editing',pageId:f.project.pages[0].id,confirmed:true});
+ const e=f.envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},claim=await f.s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth),body={claimId:claim.claimId,inputDigest:e.management.inputDigest};
+ await f.s.call(e.management.url+'/result',{...body,status:'unknown',error:'外部效果未知'},auth);
+ assert.equal((await f.s.call(e.management.url+'/begin-create',body,auth)).execute,false);
+});
+
+test('停止页面等待后可信迟到回写保存原结果，返回画布仍需单独开始业务',async t=>{
+ let verified=0;const f=await fixture(t,{verifyIdentity:async({proof,challenge})=>{verified++;assert.equal(proof,'controlled-native-proof');return {...challenge,host:'controlled-host',projectId:'controlled-project',projectName:'受控项目',threadId:'00000000-0000-0000-0000-000000000083',threadTitle:'原规划聊天'};}});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());page.$('#codex-instruction').value='明确开始前保留';await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');
+ const original=(await f.call(f.path)).operation;await page.click('#conversation-stop-wait');
+ const {readFile}=await import('node:fs/promises'),order=JSON.parse(await readFile(join(f.root,'.connection-orders',original.id+'.json'),'utf8'));
+ const payload={projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'controlled-native-proof'},response=await fetch(f.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify(payload)});assert.equal(response.status,200);
+ const saved=await f.call(f.path);assert.equal(saved.bound,true);assert.equal(saved.operation.id,original.id);assert.equal(saved.operation.bindingSaved,true);assert.equal(f.opened.length,1);assert.equal(verified,1);
+ await page.click('#conversation-binding-check');assert.match(page.$('#conversation-binding-status').textContent,/绑定已保存.*单独点击开始/);await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'明确开始前保留');assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
+});
+
+test('重新连接只检查02客户端能力，保留原连接单和预算并显示实际失败原因',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');const original=(await f.call(f.path)).operation;
+ const count=f.checks();await page.click('#conversation-reconnect');assert.equal(f.checks(),count+1);assert.match(page.$('#conversation-status').textContent,/客户端接入已重新检查/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);
+ f.setReachable(false);await page.click('#conversation-reconnect');assert.match(page.$('#conversation-status').textContent,/客户端程序不可达/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
+});

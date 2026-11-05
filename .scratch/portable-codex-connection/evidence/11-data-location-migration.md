@@ -57,4 +57,8 @@
 
 截图：[设置与迁移入口](11-data-migration-product.png)、[底部迁移控件](11-data-migration-controls-product.png)。
 
-三项新增迁移边界问题仍待补修及双轴复核，本票保持开放。
+## 最终集成复验
+
+`8288fbf` 保留同根配置及索引，在各自认证成功后进入写入保护，并回填核对后的规范路径。迁移、数据位置、桥接恢复与宿主路由87项通过，见[补修回归](review-recovery-fixes.md)；[规范审查](review-standards.md)与[规格审查](review-spec.md)均确认原发现闭合，无新增发现。
+
+主代理保存工程后在相同地址更新至该版本，复验上述环境来源、迁移控件、Tab与Escape。返回后原工程已保存，原组件分析批量范围仍为9/9；没有提交分析或制作。最终界面见[迁移设置](11-data-migration-final-product.png)。真实用户目录与素材保持原位，本票适用验收完成。

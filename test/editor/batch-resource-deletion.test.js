@@ -304,7 +304,7 @@ for(const [kind,mode,entry] of [['page','delete','batch-delete-pages'],['page','
    if(kind==='version')await f.service.layers(p.id,{action:'delete',ids:p.pages[0].instances.map(i=>i.id),pageId:p.pages[0].id});
    await apply(f,kind,'delete',ids.slice(0,2));
   }
-  const before=structuredClone(f.service.current(p.id)),page=await openEditorPage({origin:f.origin,projectId:p.id}),sort=()=>page.$('#batch-delete-sort'),order=()=>page.$('#batch-delete-items').querySelectorAll('input').map(n=>n.value);
+  const page=await openEditorPage({origin:f.origin,projectId:p.id}),before=structuredClone(f.service.current(p.id)),sort=()=>page.$('#batch-delete-sort'),order=()=>page.$('#batch-delete-items').querySelectorAll('input').map(n=>n.value);
   await page.click('#'+entry);assert.equal(sort().value,'created');assert.deepEqual(order(),mode==='purge'?[ids[1],ids[0]]:[ids[1],ids[2],ids[0]]);
   await select(page,ids[0]);page.$('#batch-delete-items').scrollTop=99;sort().value='name';await sort().onchange();assert.equal(page.$('#batch-delete-items').scrollTop,0);
   assert.deepEqual(order(),mode==='purge'?[ids[1],ids[0]]:[ids[2],ids[1],ids[0]]);assert.equal(page.$('#batch-delete-item-'+ids[0]).checked,true);assert.equal(page.$('#batch-delete-item-'+ids[1]).checked,false);assert.deepEqual(f.service.current(p.id),before);

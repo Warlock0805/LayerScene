@@ -10,7 +10,7 @@ const clean=(v,max)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():null;
 const key=b=>`${b?.purpose}:${typeof b?.scope==='string'?b.scope.replace(/\s/g,'').toLowerCase():''}`;
 
 export async function checkScopedReference(service,planning,id,reference){
- const project=service.current(id),matches=()=>{const current=planning.state(id).references.find(r=>r.id===reference.id&&!r.deletedAt);return service.current(id)===project&&current&&['id','sha256','file','role','width','height'].every(k=>current[k]===reference[k])&&(project.portableRecovery||current.path===reference.path);};
+ const project=service.current(id),matches=()=>{const current=planning.state(id).references.find(r=>r.id===reference.id&&!r.deletedAt);return service.current(id)===project&&current&&['id','sha256','file','role','width','height'].every(k=>current[k]===reference[k])&&(project.portableRecovery||service.dataMigration||current.path===reference.path);};
  if(!matches())fail('参考图与冻结记录不符，请恢复原图后核对',409);
  let local,bytes;try{local=await requestArtifact(service,id,reference);bytes=await planning.image(id,reference.id);}catch(error){if(error.code==='ENOENT')fail('参考原图缺失：'+reference.name+'，请恢复原文件或重新导入',409);throw error;}const size=pngSize(bytes);
  if(!matches()||!isAbsolute(local.path)||resolve(service.directory(id),reference.file)!==resolve(local.path)||digest(bytes)!==reference.sha256||size.width!==reference.width||size.height!==reference.height)fail('参考图摘要、尺寸或归属路径已变化，请恢复原图后核对',409);

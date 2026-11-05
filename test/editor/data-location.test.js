@@ -143,6 +143,9 @@ test('设置对话框打开后接收焦点，键盘在框内循环，Escape恢�
  const dialog=page.$('#data-location-settings');
  const key=(key,shiftKey=false)=>{let prevented=false;dialog.onkeydown({key,shiftKey,preventDefault(){prevented=true;},stopPropagation(){}});assert.equal(prevented,true);};
  key('Tab');assert.equal(page.document.activeElement?.id,'data-location-select');
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-migration-directory');
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-migration-inspect');
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-migration-check');
  key('Tab');assert.equal(page.document.activeElement?.id,'data-location-back');
  key('Tab');assert.equal(page.document.activeElement?.id,'data-existing-directory');
  key('Tab',true);assert.equal(page.document.activeElement?.id,'data-location-back');

@@ -1,3 +1,4 @@
+import { requestArtifact } from './portable-project.js';
 import { scopedReferenceInput, scopedReferencePrompt } from './scoped-references.js';
 import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -42,7 +43,7 @@ export function createReferencePlanning(service) {
   const freshReference=(id,reference)=>{
     const result=clone(reference);
     if(service.current(id).portableRecovery&&typeof result.file==='string')result.path=resolve(service.directory(id),result.file);
-    return result;
+    return requestArtifact(service,id,result);
   };
   const state = id => {
     const p = service.current(id);
@@ -120,7 +121,7 @@ export function createReferencePlanning(service) {
       if(input.componentIds.some(id=>blocked.includes(id)))fail('所选范围含待澄清组件，请先排除受影响项或修订清单');
     }
     for(const ref of draft.basis.references)if(digest(await image(id,ref.id))!==ref.sha256)fail('参考图与当前清单的冻结摘要不符，请重新分析');
-    const receipt={id:randomUUID(),digest:draft.digest,version:draft.version,pageId:draft.basis.pageId,interfaceId:draft.basis.interfaceId??service.current(id).conversationBindings.interfaces.find(i=>i.pageIds.includes(draft.basis.pageId))?.id,interfaceVersionId:basisVersionId(service.current(id),draft.basis),requestId:draft.basis.requestId??null,listFile:draft.listFile,historyFile:draft.historyFile,inputDigest:draft.basis.inputDigest,references:draft.basis.references.map(ref=>freshReference(id,ref)),componentIds:clone(input.componentIds),route:input.route,maxCalls:input.maxCalls,stopCondition:input.stopCondition,actor:input.actor,purpose:input.purpose,source:'local-editor-explicit-confirmation',productionAuthorized:input.actor==='user'&&input.purpose==='production'&&input.route!=='list-only',createdAt:new Date().toISOString()};
+    const receipt={id:randomUUID(),digest:draft.digest,version:draft.version,pageId:draft.basis.pageId,interfaceId:draft.basis.interfaceId??service.current(id).conversationBindings.interfaces.find(i=>i.pageIds.includes(draft.basis.pageId))?.id,interfaceVersionId:basisVersionId(service.current(id),draft.basis),requestId:draft.basis.requestId??null,listFile:draft.listFile,historyFile:draft.historyFile,inputDigest:draft.basis.inputDigest,references:await Promise.all(draft.basis.references.map(ref=>freshReference(id,ref))),componentIds:clone(input.componentIds),route:input.route,maxCalls:input.maxCalls,stopCondition:input.stopCondition,actor:input.actor,purpose:input.purpose,source:'local-editor-explicit-confirmation',productionAuthorized:input.actor==='user'&&input.purpose==='production'&&input.route!=='list-only',createdAt:new Date().toISOString()};
     if(input.memberBudgets)receipt.memberBudgets=clone(input.memberBudgets);
     plan.approvals.push(receipt);service.current(id).revision++;if(persist)await service.save(id);return clone(service.current(id));
   }
@@ -133,7 +134,7 @@ export function createReferencePlanning(service) {
       if(!page)fail('目标页面不存在');
       const usage=await scopedReferenceInput(service,{state,image},project.id,c.referenceBindings===undefined?plan.pageReferenceUsages?.[page.id]??{}:c);
       const referenceIds=[...new Set([...c.referenceIds,...(usage.referenceBindings??[]).map(b=>b.referenceId)])];
-      const references=referenceIds.map(id=>{const r=plan.references.find(value=>value.id===id);if(!r||r.deletedAt)fail('选中的参考图已删除，请先恢复或重新选择');return freshReference(project.id,r);});
+      const references=await Promise.all(referenceIds.map(id=>{const r=plan.references.find(value=>value.id===id);if(!r||r.deletedAt)fail('选中的参考图已删除，请先恢复或重新选择');return freshReference(project.id,r);}));
       for(const ref of references)await image(project.id,ref.id);
       if(!['uploaded','explore'].includes(c.visualBasis?.mode))fail('请明确直接采用上传图或先探索视觉稿');
       if(c.visualBasis.mode==='uploaded'&&!references.some(r=>r.id===c.visualBasis.referenceId))fail('请从选中参考中指定整体视觉依据');

@@ -1,0 +1,207 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openDataLocation} from '../../src/editor/data-location.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+
+async function setup(t){
+ const temporary=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'ls-migration-')));
+ const servers=[];t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await fs.rm(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
+ const options={env:{LOCALAPPDATA:join(temporary,'用户')},platform:'win32',userHome:temporary,installationRoot:join(temporary,'程序')};
+ async function start(extra={}){
+  const location=await openDataLocation({...options,...extra});
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,...extra.serverOptions}));
+  servers.push(server);
+  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const request=(path,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  return {location,origin,request};
+ }
+ return {temporary,options,start};
+}
+async function inspect(first,directory){const response=await first.request('/api/data-location/migration/inspect',{directory});assert.equal(response.status,200,await response.clone().text());return response.json();}
+async function migrate(first,directory){const plan=await inspect(first,directory);return first.request('/api/data-location/migrate',{directory,inspectionId:plan.inspectionId,confirmed:true});}
+
+test('迁移核对工程范围容量权限，确认后真实复制，当前服务保持原根，冷启动后可继续保存和备份',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'迁移 中文 目录');
+ const p=await(await first.request('/api/projects',{name:'同一工程',width:512,height:512})).json();
+ const asset=join(first.location.root,p.id,'assets','原始.png');await fs.mkdir(join(first.location.root,p.id,'assets'));await fs.writeFile(asset,Buffer.from([7,8,9]));
+ const plan=await inspect(first,target);assert.equal(plan.projects[0].id,p.id);assert.ok(plan.requiredBytes>3);assert.ok(plan.availableBytes>=plan.requiredBytes);assert.equal(plan.writable,true);
+ assert.equal((await first.request('/api/data-location/migrate',{directory:target,inspectionId:plan.inspectionId})).status,409);
+ const migrated=await first.request('/api/data-location/migrate',{directory:target,inspectionId:plan.inspectionId,confirmed:true});assert.equal(migrated.status,200,await migrated.clone().text());
+ assert.equal(first.location.root,join(first.location.privateDirectory,'projects'));
+ assert.deepEqual(await fs.readFile(join(target,p.id,'assets','原始.png')),Buffer.from([7,8,9]));
+ assert.deepEqual(await fs.readFile(asset),Buffer.from([7,8,9]));
+ const reopened=await f.start();assert.equal(reopened.location.root,target);
+ assert.equal((await(await reopened.request('/api/projects')).json())[0].id,p.id);
+ assert.equal((await reopened.request(`/api/projects/${p.id}/open`,{})).status,200);
+ assert.equal((await reopened.request(`/api/projects/${p.id}/text`,{content:'迁移后文字',x:10,y:10})).status,200);
+ assert.equal((await reopened.request(`/api/projects/${p.id}/save`,{})).status,200);
+ assert.equal((await reopened.request(`/api/projects/${p.id}/backup`,{})).status,200);
+ assert.equal((await(await reopened.request('/api/data-location')).json()).pendingDirectory,null);
+});
+
+test('复制期间的新编辑被明确阻止，复制完成后的未保存编辑使待启用迁移失效，重开保持源根',async t=>{
+ const f=await setup(t),first=await f.start();
+ const p=await(await first.request('/api/projects',{name:'并发保护',width:512,height:512})).json();
+ let copied,release;const arrived=new Promise(r=>copied=r),gate=new Promise(r=>release=r);
+ const controlled=await f.start({fs:{...fs,async copyFile(...args){copied();await gate;return fs.copyFile(...args);}}});
+ await controlled.request(`/api/projects/${p.id}/open`,{});
+ const target=join(f.temporary,'并发目标'),plan=await inspect(controlled,target);
+ const copying=controlled.request('/api/data-location/migrate',{directory:target,inspectionId:plan.inspectionId,confirmed:true});await arrived;
+ try{const edit=await controlled.request(`/api/projects/${p.id}/text`,{content:'复制窗口修改'});assert.equal(edit.status,409,await edit.clone().text());}
+ finally{release();}
+ assert.equal((await copying).status,200);
+ assert.equal((await controlled.request(`/api/projects/${p.id}/text`,{content:'复制后修改'})).status,200);
+ const reopened=await f.start();assert.equal(reopened.location.root,first.location.root);
+ assert.match((await(await reopened.request('/api/data-location')).json()).message,/未切换|已有变化/);
+ const pending=JSON.parse(await fs.readFile(first.location.configFile,'utf8'));assert.equal(pending.directory,first.location.root);
+});
+
+test('配置发布失败保留源配置与目标未完成记录，核对后仅补齐缺失文件并可重试同一迁移',async t=>{
+ const f=await setup(t),first=await f.start();
+ const p=await(await first.request('/api/projects',{name:'失败恢复',width:512,height:512})).json();
+ const before=await fs.readFile(first.location.configFile,'utf8'),target=join(f.temporary,'恢复目标');let denied=true;
+ const controlled=await f.start({fs:{...fs,async rename(from,to){if(denied&&to===first.location.configFile)throw Object.assign(new Error('config denied'),{code:'EACCES'});return fs.rename(from,to);}}});
+ const failed=await migrate(controlled,target);assert.equal(failed.status,500);
+ assert.equal(await fs.readFile(first.location.configFile,'utf8'),before);
+ assert.equal(JSON.parse(await fs.readFile(join(target,'.layerscene-migration.json'),'utf8')).status,'failed');
+ assert.equal((await(await controlled.request('/api/projects')).json())[0].id,p.id);
+ const report=await controlled.request('/api/data-location/migration/check',{directory:target});assert.equal(report.status,200,await report.clone().text());
+ const checked=await report.json();assert.equal(checked.canResume,true);assert.ok(checked.verifiedFiles>0);
+ denied=false;assert.equal((await controlled.request('/api/data-location/migrate',{directory:target,inspectionId:checked.inspectionId,confirmed:true})).status,200);
+ assert.equal((await f.start()).location.root,target);
+});
+
+test('设置中的迁移核对展示完整范围，取消保留输入；确认复制成功与失败均可返回原工程',async t=>{
+ const f=await setup(t),first=await f.start(),p=await(await first.request('/api/projects',{name:'设置迁移工程',width:512,height:512})).json();
+ const page=await openEditorPage({origin:first.origin,projectId:p.id,nativeFocus:true});t.after(()=>page.dispose());
+ await page.click('#settings-button');assert.equal(page.$('#data-location-settings').hidden,false);
+ const target=join(f.temporary,'设置 目标');page.$('#data-migration-directory').value=target;
+ await page.click('#data-migration-inspect');assert.match(page.$('#data-migration-summary').textContent,/设置迁移工程/);assert.match(page.$('#data-migration-summary').textContent,/可用空间|可用容量/);
+ await page.click('#data-migration-cancel');assert.equal(page.$('#data-migration-directory').value,target);assert.equal(page.$('#data-migration-confirm').hidden,true);
+ await page.click('#data-migration-inspect');await page.click('#data-migration-confirm');assert.match(page.$('#data-location-feedback').textContent,/下次启动/);assert.equal(page.$('#data-current-directory').textContent,first.location.root);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);assert.equal(page.document.activeElement.id,'settings-button');
+ await page.click('#settings-button');page.$('#data-migration-directory').value=target;await page.click('#data-migration-inspect');assert.match(page.$('#data-location-feedback').textContent,/已有内容/);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+});
+
+test('复制后源文件变化或私有原请求晚到待保存时不启用旧快照，也不能通过既有目录入口绕过核对',async t=>{
+ const f=await setup(t),first=await f.start(),p=await(await first.request('/api/projects',{name:'源变化保护',width:512,height:512})).json(),target=join(f.temporary,'变化 目标');
+ assert.equal((await migrate(first,target)).status,200);
+ const saved=join(first.location.root,p.id,'project.json'),value=JSON.parse(await fs.readFile(saved,'utf8'));value.name='复制后已保存修改';await fs.writeFile(saved,JSON.stringify(value));
+ const reopened=await f.start();assert.equal(reopened.location.root,first.location.root);assert.match((await(await reopened.request('/api/data-location')).json()).message,/已有变化/);
+ assert.equal((await reopened.request('/api/data-location/existing',{directory:target})).status,409);
+ const privateRecords=join(first.location.privateDirectory,'.host-operations');await fs.mkdir(privateRecords,{recursive:true});
+ await fs.writeFile(join(privateRecords,'late.json'),JSON.stringify({record:{status:'completed',pendingReturn:{event:{status:'completed'}}}}));
+ assert.equal((await reopened.request('/api/data-location/migration/check',{directory:target})).status,409);
+ assert.equal((await f.start()).location.root,first.location.root);
+});
+
+test('复制中断保留可核对目标，恢复只补齐缺失文件；冲突、权限与空间不足保持源数据',async t=>{
+ const f=await setup(t),first=await f.start(),p=await(await first.request('/api/projects',{name:'中断保护',width:512,height:512})).json();
+ const source=first.location.root,target=join(f.temporary,'中断目标'),before=await fs.readFile(first.location.configFile,'utf8');let copies=0;
+ const interrupted=await f.start({fs:{...fs,async copyFile(...args){if(++copies===2)throw Object.assign(new Error('disk full'),{code:'ENOSPC'});return fs.copyFile(...args);}}});
+ assert.equal((await migrate(interrupted,target)).status,500);assert.equal(await fs.readFile(first.location.configFile,'utf8'),before);
+ assert.equal(JSON.parse(await fs.readFile(join(target,'.layerscene-migration.json'),'utf8')).status,'failed');
+ const healthy=await f.start(),checked=await(await healthy.request('/api/data-location/migration/check',{directory:target})).json();
+ assert.ok(checked.missingFiles>0);assert.ok(checked.verifiedFiles>0);
+ assert.equal((await healthy.request('/api/data-location/migrate',{directory:target,inspectionId:checked.inspectionId,confirmed:true})).status,200);
+ await fs.writeFile(join(target,'用户已有文件.txt'),'用户数据');
+ assert.equal((await healthy.request('/api/data-location/migration/check',{directory:target})).status,409);
+ assert.equal((await f.start()).location.root,source);assert.equal(await fs.readFile(join(target,'用户已有文件.txt'),'utf8'),'用户数据');
+ const conflict=join(f.temporary,'已有内容');await fs.mkdir(conflict);await fs.writeFile(join(conflict,'资料.txt'),'原内容');
+ assert.equal((await healthy.request('/api/data-location/migration/inspect',{directory:conflict})).status,409);assert.equal(await fs.readFile(join(conflict,'资料.txt'),'utf8'),'原内容');
+ const noSpace=await f.start({fs:{...fs,async statfs(){return {bsize:4096,bavail:0};}}});
+ const insufficient=await noSpace.request('/api/data-location/migration/inspect',{directory:join(f.temporary,'空间不足')});assert.equal(insufficient.status,409);assert.match((await insufficient.json()).error,/空间不足/);
+ const denied=await f.start({fs:{...fs,async writeFile(path,...args){if(path.startsWith(f.temporary)&&!path.startsWith(first.location.privateDirectory)&&path.includes('.layerscene-check-'))throw Object.assign(new Error('denied'),{code:'EACCES'});return fs.writeFile(path,...args);}}});
+ assert.equal((await denied.request('/api/data-location/migration/inspect',{directory:join(f.temporary,'权限失败')})).status,409);
+ assert.equal((await denied.request('/api/data-location/migration/inspect',{directory:join(source,'子目录')})).status,409);
+ assert.equal(JSON.parse(await fs.readFile(join(source,p.id,'project.json'),'utf8')).id,p.id);
+});
+
+test('未保存工程、未打开工程中的活跃或未知请求及服务私有待回写均阻止准备迁移，显式根不能保存迁移',async t=>{
+ const f=await setup(t),first=await f.start(),p=await(await first.request('/api/projects',{name:'所有工程核对',width:512,height:512})).json(),target=join(f.temporary,'待核对目标');
+ await first.request(`/api/projects/${p.id}/text`,{content:'未保存'});
+ const dirty=await first.request('/api/data-location/migration/inspect',{directory:target});assert.equal(dirty.status,409);assert.match((await dirty.json()).error,/未保存/);
+ await first.request(`/api/projects/${p.id}/save`,{});
+ const path=join(first.location.root,p.id,'project.json'),project=JSON.parse(await fs.readFile(path,'utf8'));
+ for(const status of ['running','unknown']){
+  project.visualDrafts={requests:[{requestId:'same-original',status}]};await fs.writeFile(path,JSON.stringify(project));
+  const unopened=await f.start();const response=await unopened.request('/api/data-location/migration/inspect',{directory:target});assert.equal(response.status,409);assert.match((await response.json()).error,/在途|未确认/);
+ }
+ project.visualDrafts.requests[0].status='completed';await fs.writeFile(path,JSON.stringify(project));
+ const privateDirectory=join(first.location.privateDirectory,'.host-operations');await fs.mkdir(privateDirectory,{recursive:true});await fs.writeFile(join(privateDirectory,'original.json'),JSON.stringify({record:{status:'completed',pendingReturn:{status:'completed'}}}));
+ const reopened=await f.start();assert.equal((await reopened.request('/api/data-location/migration/inspect',{directory:target})).status,409);
+ const explicit=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:first.location.root}});
+ assert.equal((await explicit.request('/api/data-location/migration/inspect',{directory:target})).status,409);assert.equal((await explicit.request('/api/data-location/migrate',{directory:target,confirmed:true})).status,409);
+ const page=await openEditorPage({origin:explicit.origin,nativeFocus:true});t.after(()=>page.dispose());await page.click('#settings-button');assert.equal(page.$('#data-migration-inspect').disabled,true);assert.equal(page.$('#data-migration-directory').disabled,true);assert.equal(page.document.activeElement.id,'data-location-back');
+});
+
+test('迁移启用后新任务只使用新目录中的参考原图，旧请求冻结路径和契约保持，迁移本身不新增投递',async t=>{
+ const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
+ let p=await(await first.request('/api/projects',{name:'迁移资料归属',width:512,height:512})).json();
+ const png=await fs.readFile(new URL('../fixtures/panel.png',import.meta.url));
+ p=await(await first.request(`/api/projects/${p.id}/references`,{name:'风格原图.png',role:'style',png:png.toString('base64')})).json();
+ const reference=p.referencePlanning.references[0],history={requestId:'original-history',status:'completed',context:{source:reference.path,contract:{maxCalls:1,requestId:'original-history',storage:join(first.location.root,p.id,'original-output')}}};
+ p.referencePlanning.requests.push(history);const sourceJson=JSON.stringify(p);await fs.writeFile(join(first.location.root,p.id,'project.json'),sourceJson);
+ const contractBytes=Buffer.from('{ "maxCalls": 1, "requestId": "original-history" }\n');await fs.mkdir(join(first.location.root,p.id,'generation'));await fs.writeFile(join(first.location.root,p.id,'generation','history-contract.json'),contractBytes);
+ const fresh=await f.start(),target=join(f.temporary,'资料 目标');assert.equal((await migrate(fresh,target)).status,200);assert.equal(sent.length,0);
+ const reopened=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
+ assert.equal(await fs.readFile(join(target,p.id,'project.json'),'utf8'),sourceJson);assert.deepEqual(await fs.readFile(join(target,p.id,'generation','history-contract.json')),contractBytes);
+ await fs.rename(first.location.root,first.location.root+'-保留');
+ await reopened.request(`/api/projects/${p.id}/open`,{});
+ const input=await reopened.request(`/api/projects/${p.id}/visual-input`,{pageId:p.pages[0].id,width:512,height:512,functions:'奖励界面',visualRequirements:'暖色木质',referenceBindings:[{referenceId:reference.id,purpose:'style',scope:'整个界面'}]});assert.equal(input.status,200,await input.clone().text());
+ let value=await input.json();
+ value=await(await reopened.request(`/api/projects/${p.id}/approve-visual`,{inputDigest:value.visualDrafts.input.digest,scope:'奖励界面',maxCalls:1,stopCondition:'取得一份返回即停',actor:'user',purpose:'validation',authorizationEvidence:'受控测试'})).json();
+ const binding=await(await reopened.request('/api/visual-codex/binding')).json();
+ const response=await fetch(reopened.origin+'/api/visual-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify({requestId:'migrated-new-request',targetThreadId:binding.targetThreadId,text:'受控新任务',context:{projectId:p.id,pageId:p.pages[0].id,inputDigest:value.visualDrafts.input.digest,approvalId:value.visualDrafts.approvals.at(-1).id}})});
+ assert.equal(response.status,202,await response.clone().text());await new Promise(r=>setImmediate(r));
+ assert.equal(sent.length,1);assert.deepEqual(sent[0].context.parameters.referenced_image_paths,[join(target,p.id,reference.file)]);
+ assert.deepEqual((await(await reopened.request(`/api/projects/${p.id}`)).json()).referencePlanning.requests.find(r=>r.requestId==='original-history'),history);
+ assert.deepEqual(await fs.readFile(join(target,p.id,reference.file)),png);
+ const planning=await(await reopened.request('/api/planning-codex/binding')).json();
+ const analysis=await fetch(reopened.origin+'/api/planning-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':planning.sessionToken},body:JSON.stringify({requestId:'migrated-analysis',targetThreadId:planning.targetThreadId,text:'仅分析清单',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}})});
+ assert.equal(analysis.status,202,await analysis.clone().text());await new Promise(r=>setImmediate(r));
+ assert.deepEqual(sent[1].context.references.map(r=>r.path),[join(target,p.id,reference.file)]);
+ await fetch(reopened.origin+'/api/planning-codex/requests/migrated-analysis',{headers:{'X-LayerScene-Session':planning.sessionToken}});
+
+});
+
+test('同一管理原请求未知时阻止迁移，已完成原结果在复制后晚到只保存原操作并撤销待切换资格',async t=>{
+ const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
+ await first.request('/api/projects',{name:'原请求归属',width:512,height:512});await first.request('/api/host/projects',{operationId:'original-before-migration'});
+ const target=join(f.temporary,'原回写 目标');assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
+ const e=envelopes[0],receive=(action,body)=>fetch(first.origin+e.management.url+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+e.management.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const claim=await(await receive('claim',{inputDigest:e.management.inputDigest})).json();
+ const result={claimId:claim.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'same-project',hostId:'same-host',projectKind:'local',label:'原归属',path:first.location.root}]}};
+ assert.equal((await receive('result',result)).status,200);assert.equal((await migrate(first,target)).status,200);
+ assert.equal((await receive('result',result)).status,200);assert.equal(envelopes.length,1);
+ const operation=await(await first.request('/api/host/operations/original-before-migration')).json();assert.equal(operation.operation.operationId,'original-before-migration');
+ const restarted=await f.start();assert.equal(restarted.location.root,first.location.root);assert.match((await(await restarted.request('/api/data-location')).json()).message,/未切换|新操作/);
+});
+
+test('冷启动发布配置失败与目标校验损坏均保持原根和pending原字节',async t=>{
+ const f=await setup(t),first=await f.start(),p=await(await first.request('/api/projects',{name:'冷启动恢复',width:512,height:512})).json(),target=join(f.temporary,'冷启动目标');
+ assert.equal((await migrate(first,target)).status,200);const pending=await fs.readFile(first.location.configFile,'utf8');
+ const failed=await f.start({fs:{...fs,async rename(from,to){if(to===first.location.configFile)throw Object.assign(new Error('denied'),{code:'EACCES'});return fs.rename(from,to);}}});
+ assert.equal(failed.location.root,first.location.root);assert.equal(await fs.readFile(first.location.configFile,'utf8'),pending);
+ await fs.writeFile(join(target,p.id,'project.json'),'corrupt');
+ const corrupt=await f.start();assert.equal(corrupt.location.root,first.location.root);assert.equal(await fs.readFile(first.location.configFile,'utf8'),pending);
+ assert.match((await(await corrupt.request('/api/data-location')).json()).message,/未切换/);
+});
+
+test('连续两次迁移保留已校验路径来源，源目录离线仍能保存新输入；索引损坏时拒绝读取旧位置',async t=>{
+ const f=await setup(t),first=await f.start();let p=await(await first.request('/api/projects',{name:'连续迁移',width:512,height:512})).json();
+ const png=await fs.readFile(new URL('../fixtures/panel.png',import.meta.url));p=await(await first.request(`/api/projects/${p.id}/references`,{name:'结构.png',role:'structure',png:png.toString('base64')})).json();
+ const original=first.location.root,ref=p.referencePlanning.references[0],one=join(f.temporary,'第一次'),two=join(f.temporary,'第二次');
+ assert.equal((await migrate(first,one)).status,200);const middle=await f.start();assert.equal((await migrate(middle,two)).status,200);const latest=await f.start();
+ await fs.rename(original,original+'-保留');await fs.rename(one,one+'-保留');await latest.request(`/api/projects/${p.id}/open`,{});
+ const body={pageId:p.pages[0].id,width:512,height:512,functions:'奖励界面',visualRequirements:'木质',structureReferenceId:ref.id};
+ const saved=await latest.request(`/api/projects/${p.id}/visual-input`,body);assert.equal(saved.status,200,await saved.clone().text());
+ const marker=join(two,'.layerscene-migration.json');await fs.appendFile(marker,' ');
+ const damaged=await latest.request(`/api/projects/${p.id}/visual-input`,body);assert.equal(damaged.status,409);assert.match((await damaged.json()).error,/迁移索引/);
+});

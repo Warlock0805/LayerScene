@@ -1,8 +1,8 @@
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join,resolve,isAbsolute} from 'node:path';
+import {join,resolve,isAbsolute,dirname,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {ProjectError} from './project-service.js';
 import {pendingResourceWork} from './resource-presence.js';
 
@@ -53,6 +53,40 @@ async function assertSafe(fs,directory,service,privateDirectory){
  if(privateDirectory)await inspectRecords(join(privateDirectory,'.host-operations'));
 }
 
+const markerName='.layerscene-migration.json';
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const inside=(parent,child)=>{const part=relative(parent,child);return !part||(!part.startsWith('..'+sep)&&part!=='..'&&!isAbsolute(part));};
+async function noLinks(fs,path){
+ for(let current=resolve(path);;current=dirname(current)){
+  try{if((await fs.lstat(current)).isSymbolicLink())fail('迁移位置包含链接，请选择独立的普通目录。');}catch(error){if(error.code!=='ENOENT')throw error;}
+  if(dirname(current)===current)break;
+ }
+}
+async function snapshot(fs,directory,{optional=false}={}){
+ const files=[],directories=[];
+ async function walk(path,prefix=''){
+  let entries;try{entries=await fs.readdir(path,{withFileTypes:true});}catch(error){if(optional&&error.code==='ENOENT'&&!prefix)return;throw error;}
+  for(const entry of entries.sort((a,b)=>a.name.localeCompare(b.name))){
+   const name=prefix+entry.name;if(!prefix&&entry.name===markerName)continue;
+   const file=join(path,entry.name);await noLinks(fs,file);
+   if(entry.isDirectory()){directories.push(name);await walk(file,name+'/');}
+   else if(entry.isFile()){const bytes=await fs.readFile(file);files.push({path:name,size:bytes.length,sha256:hash(bytes)});}
+   else fail('数据目录包含无法安全复制的特殊文件：'+name);
+  }
+ }
+ await noLinks(fs,directory);await walk(directory);
+ return {files,directories,digest:hash(JSON.stringify({files,directories}))};
+}
+async function verifyMigration(fs,root,target,migration,privateDirectory){
+ if(migration.invalidated)fail('迁移复制后已发生新操作，请先保存工程并重新迁移。');
+ await assertSafe(fs,root,undefined,privateDirectory);
+ if((await snapshot(fs,root)).digest!==migration.sourceDigest)fail('原目录在复制后已有变化，请保存工程并重新核对迁移；继续使用原位置。');
+ if((await snapshot(fs,join(privateDirectory,'.host-operations'),{optional:true})).digest!==migration.privateDigest)fail('原请求记录在复制后已有变化，请核对原请求并重新迁移。');
+ if((await snapshot(fs,target)).digest!==migration.sourceDigest)fail('目标复制校验不符，请保留原目录并核对目标未完成状态。');
+ const marker=JSON.parse(await fs.readFile(join(target,markerName),'utf8'));
+ if(marker.id!==migration.id||marker.status!=='verified')fail('目标迁移状态尚未完成，请保留原目录并核对。');
+}
+
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
 export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
  const privateDirectory=platform==='win32'?join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene'):platform==='darwin'?join(userHome,'Library','Application Support','LayerScene'):join(env.XDG_DATA_HOME||join(userHome,'.local','share'),'LayerScene');
@@ -79,15 +113,136 @@ export async function openDataLocation({env=process.env,platform=process.platfor
   if(status==='ready')await inspectDirectory(fs,root,{existing:source!=='environment',writable:true});
  }catch(error){status='unavailable';message=error.status?error.message:'已配置的工程目录不可用，请在设置中检查目录是否存在及访问权限；原配置已保留。';}
  if(pendingDirectory)try{
+  if(config?.migration)await verifyMigration(fs,root,pendingDirectory,config.migration,privateDirectory);
   // 冷启动重新核对原位置；保存选择以后新增的未决工作也不能被遗留。
   await assertSafe(fs,status==='ready'?root:null,undefined,privateDirectory);
   const target=await inspectDirectory(fs,pendingDirectory,{existing:true,writable:true});await assertSafe(fs,target.directory);
-  await save({schemaVersion:1,directory:target.directory});root=target.directory;pendingDirectory=null;status='ready';message='';
+  const activated={schemaVersion:1,directory:target.directory,...(config?.migration?{migrationIndex:{id:config.migration.id,sha256:hash(await fs.readFile(join(target.directory,markerName)))}}:{})};
+  await save(activated);config=activated;root=target.directory;pendingDirectory=null;status='ready';message='';
  }catch(error){message='待启用目录尚未切换：'+(error.status?error.message:'请检查目标目录、权限及原任务状态。');}
- const state=()=>({status,message,source,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory});
- let selecting=false;
+ const state=()=>({status,message,source,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory,migration:migrationState()});
+ let selecting=false,inspection=null,migrating=false,activeWrites=0;
+ async function readMigrationIndex(){
+  if(!config?.migrationIndex)return null;
+  await noLinks(fs,join(root,markerName));const bytes=await fs.readFile(join(root,markerName));
+  if(hash(bytes)!==config.migrationIndex.sha256)fail('迁移索引摘要不符，请恢复本机迁移记录。');
+  const index=JSON.parse(bytes);if(index.id!==config.migrationIndex.id||index.targetDirectory!==root||index.status!=='verified')fail('迁移索引归属不符，请恢复迁移记录。');
+  return index;
+ }
+ const migrationState=()=>({targetDirectory:pendingDirectory,status:config?.migration?'verified':null});
  return {root,privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,state,
   async assertAvailable(){if(status!=='ready')fail(message,503);try{await fs.readdir(root);}catch{fail('已配置的工程目录不可达，请打开设置核对；原配置已保留。',503);}},
+  hasMigration:!!config?.migrationIndex,
+  async resolveArtifact(id,artifact,file){
+   const index=await readMigrationIndex();if(!index)return structuredClone(artifact);
+   const result=structuredClone(artifact),prefixes=[index.sourceDirectory,...(index.sourceAliases??[])];
+   let local=file;
+   if(!local&&typeof artifact.path==='string')for(const prefix of prefixes){const project=join(prefix,id);if(inside(project,artifact.path)){local=relative(project,artifact.path).split(sep).join('/');break;}}
+   if(!local)return result;
+   if(typeof local!=='string'||! /^(assets|references|visual-drafts)\//.test(local)||local.split('/').some(n=>!n||n==='.'||n==='..')||local.includes('\\')||isAbsolute(local))fail('新任务素材不属于当前工程图片目录。');
+   const destination=resolve(root,id,local);
+   if(artifact.path&&resolve(artifact.path)!==destination&&!prefixes.some(prefix=>resolve(artifact.path)===resolve(prefix,id,local)))fail('素材路径与迁移索引不符，请核对原图归属。');
+   const migrated=index.files.find(f=>f.path===id+'/'+local);
+   if(artifact.path&&resolve(artifact.path)!==destination&&(!migrated||migrated.sha256!==artifact.sha256))fail('素材与迁移索引摘要不符。');
+   await noLinks(fs,destination);if(!artifact.sha256||hash(await fs.readFile(destination))!==artifact.sha256)fail('当前工程素材摘要不符，请恢复原图。');
+   return {...result,path:destination};
+  },
+  async beginMutation(){
+   if(migrating)fail('数据正在复制校验，请等待完成后再编辑或核对原请求。');
+   activeWrites++;
+   try{
+    if(config?.migration&&pendingDirectory&&!config.migration.invalidated){
+     const value={...config,migration:{...config.migration,invalidated:true}};await save(value);config=value;
+     message='迁移复制后已有新操作；请保存工程并重新迁移，当前服务继续使用原目录。';
+    }
+   }catch(error){activeWrites--;throw error;}
+   return ()=>{activeWrites--;};
+  },
+  async inspectMigration(input,service){
+   if(source==='environment')fail('当前目录由启动设置指定，请先调整启动设置后重新启动。');
+   if(status!=='ready')fail('当前数据目录不可用，请先恢复原工程目录。');
+   if(selecting||migrating)fail('正在处理数据位置，请等待当前操作完成。');
+   if(typeof input?.directory!=='string'||!isAbsolute(input.directory))fail('请输入目标目录的完整绝对路径。',400);
+   try{
+    const target=resolve(input.directory);await noLinks(fs,target);
+    if(inside(root,target)||inside(target,root)||inside(privateDirectory,target)||inside(target,privateDirectory))fail('迁移目标必须独立于当前数据目录和本机私有配置目录。');
+    await assertSafe(fs,root,service,privateDirectory);
+    const entries=await fs.readdir(target).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+    if(entries.length)fail('目标目录已有内容，请选择新的空目录；已有文件保持原样。');
+    const parent=await fs.stat(target).then(()=>target,error=>{if(error.code==='ENOENT')return dirname(target);throw error;});
+    const probe=join(parent,'.layerscene-check-'+randomUUID()+'.tmp');
+    try{await fs.writeFile(probe,'check',{flag:'wx',mode:0o600});}finally{await fs.rm(probe,{force:true}).catch(()=>{});}
+    const inventory=await snapshot(fs,root),requiredBytes=inventory.files.reduce((sum,f)=>sum+f.size,0),capacity=await fs.statfs(parent);
+    const availableBytes=Number(capacity.bavail)*Number(capacity.bsize);
+    if(availableBytes<requiredBytes+65536)fail('目标磁盘可用空间不足，请选择空间充足的位置。');
+    const {projects}=await inspectDirectory(fs,root);
+    inspection={inspectionId:randomUUID(),directory:target,inventory,requiredBytes,availableBytes,writable:true,projects:projects.map(p=>({id:p.id,name:p.name}))};
+    const {inventory:_,...view}=inspection;return {...view,sourceDirectory:root};
+   }catch(error){if(error.status)throw error;fail('迁移目录无法核对，请检查源和目标目录的容量及读写权限。');}
+  },
+  async checkMigration(input,service){
+   if(source==='environment'||status!=='ready')fail('请先恢复可用的本机数据位置，再核对迁移。');
+   if(selecting||migrating)fail('正在处理数据位置，请等待完成。');
+   if(typeof input?.directory!=='string'||!isAbsolute(input.directory))fail('请输入未完成迁移目标的完整绝对路径。',400);
+   try{
+    const target=resolve(input.directory);await noLinks(fs,target);
+    if(inside(root,target)||inside(target,root)||inside(privateDirectory,target)||inside(target,privateDirectory))fail('迁移目标必须使用独立目录。');
+    await assertSafe(fs,root,service,privateDirectory);
+    const marker=JSON.parse(await fs.readFile(join(target,markerName),'utf8')),inventory=await snapshot(fs,root),copied=await snapshot(fs,target);
+    if(marker.schemaVersion!==1||marker.sourceDirectory!==root||marker.targetDirectory!==target||marker.sourceDigest!==inventory.digest)fail('未完成记录与当前源目录不符，请保留目标并选择新的空目录重新迁移。');
+    const expected=new Map(inventory.files.map(f=>[f.path,f]));
+    for(const file of copied.files)if(!expected.has(file.path)||expected.get(file.path).sha256!==file.sha256)fail('目标含冲突或校验不符的文件，请保留目标并选择新的空目录。');
+    if(copied.directories.some(d=>!inventory.directories.includes(d)))fail('目标含额外目录，请保留目标并选择新的空目录。');
+    const requiredBytes=inventory.files.reduce((n,f)=>n+f.size,0),capacity=await fs.statfs(target),availableBytes=Number(capacity.bavail)*Number(capacity.bsize);
+    const copiedPaths=new Set(copied.files.map(f=>f.path)),remainingBytes=inventory.files.filter(f=>!copiedPaths.has(f.path)).reduce((n,f)=>n+f.size,0);
+    if(availableBytes<remainingBytes+65536)fail('目标磁盘可用空间不足，请释放空间后再次核对。');
+    const probe=join(target,'.layerscene-check-'+randomUUID()+'.tmp');try{await fs.writeFile(probe,'check',{flag:'wx'});}finally{await fs.rm(probe,{force:true}).catch(()=>{});}
+    const {projects}=await inspectDirectory(fs,root);
+    inspection={inspectionId:randomUUID(),directory:target,inventory,requiredBytes,availableBytes,writable:true,projects:projects.map(p=>({id:p.id,name:p.name})),recoveryId:marker.id};
+    return {...inspection,inventory:undefined,sourceDirectory:root,canResume:true,verifiedFiles:copied.files.length,missingFiles:inventory.files.length-copied.files.length};
+   }catch(error){if(error.status)throw error;fail('未完成迁移无法核对，请检查目标记录和权限；原目录保持有效。');}
+  },
+  async migrate(input,service){
+   if(source==='environment')fail('当前目录由启动设置指定，请先调整启动设置后重新启动。');
+   if(!input?.confirmed||!inspection||input.inspectionId!==inspection.inspectionId||resolve(input.directory??'')!==inspection.directory)fail('请先核对迁移范围、容量和权限，再明确确认迁移。');
+   if(selecting||migrating)fail('正在处理数据位置，请等待当前操作完成。');
+   const plan=inspection,target=plan.directory;let marker;
+   if(activeWrites)fail('工程或原请求正在处理，请等待完成后重新核对。');
+   migrating=true;selecting=true;
+   try{
+    await assertSafe(fs,root,service,privateDirectory);
+    if((await snapshot(fs,root)).digest!==plan.inventory.digest)fail('源目录在核对后已有变化，请重新核对迁移范围。');
+    const privateDigest=(await snapshot(fs,join(privateDirectory,'.host-operations'),{optional:true})).digest;
+    await fs.mkdir(target,{recursive:false}).catch(error=>{if(error.code!=='EEXIST')throw error;});
+    await noLinks(fs,target);
+    const copied=plan.recoveryId?await snapshot(fs,target):null;
+    if(!plan.recoveryId&&(await fs.readdir(target)).length)fail('目标目录已有内容，迁移停止；请重新选择空目录。');
+    if(plan.recoveryId){
+     const prior=JSON.parse(await fs.readFile(join(target,markerName),'utf8'));
+     if(prior.id!==plan.recoveryId||prior.sourceDigest!==plan.inventory.digest)fail('目标恢复记录已变化，请重新核对。');
+     for(const file of copied.files)if(!plan.inventory.files.some(f=>f.path===file.path&&f.sha256===file.sha256))fail('目标文件在核对后发生冲突，请保留目标。');
+     if(copied.directories.some(d=>!plan.inventory.directories.includes(d)))fail('目标目录在核对后已有冲突。');
+    }
+    const priorIndex=await readMigrationIndex();
+    marker={schemaVersion:1,sourceAliases:priorIndex?[priorIndex.sourceDirectory,...(priorIndex.sourceAliases??[])]:[],id:plan.recoveryId??randomUUID(),status:'copying',sourceDirectory:root,targetDirectory:target,sourceDigest:plan.inventory.digest,privateDigest,files:plan.inventory.files,directories:plan.inventory.directories};
+    await fs.writeFile(join(target,markerName),JSON.stringify(marker),{flag:plan.recoveryId?'w':'wx',mode:0o600});
+    for(const directory of plan.inventory.directories)await fs.mkdir(join(target,directory),{recursive:true});
+    for(const file of plan.inventory.files){
+     if(copied?.files.some(f=>f.path===file.path))continue;
+     const destination=join(target,file.path);await noLinks(fs,destination);
+     await fs.copyFile(join(root,file.path),destination,1);
+    }
+    await assertSafe(fs,root,service,privateDirectory);
+    marker.status='verified';await fs.writeFile(join(target,markerName),JSON.stringify(marker));
+    await verifyMigration(fs,root,target,marker,privateDirectory);
+    const value={schemaVersion:1,directory:root,pendingDirectory:target,...(config?.migrationIndex?{migrationIndex:config.migrationIndex}:{}),migration:{id:marker.id,sourceDigest:marker.sourceDigest,privateDigest}};
+    await save(value);config=value;pendingDirectory=target;
+    return {...state(),message:'工程与素材已复制并校验，将在下次启动再次核对后启用。当前服务继续使用原位置；原目录保留。'};
+   }catch(error){
+    if(marker){marker.status='failed';marker.message=error.message;await fs.writeFile(join(target,markerName),JSON.stringify(marker)).catch(()=>{});}
+    if(error.status)throw error;fail('迁移未完成：复制、校验或保存失败。原目录和原配置保持有效，请检查目标目录容量、权限及未完成记录。',500);
+   }finally{migrating=false;selecting=false;inspection=null;}
+  },
   async selectExisting(input,service){
    if(source==='environment')fail('当前目录由 LAYERSCENE_EDITOR_ROOT 启动配置指定，请先调整该配置；保存的目录不能覆盖它。');
    if(selecting)fail('正在保存数据位置，请等待当前操作完成。');
@@ -95,9 +250,10 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    selecting=true;
    try{
     const target=await inspectDirectory(fs,input.directory,{existing:true,writable:true});
+    if(target.directory!==root&&await fs.stat(join(target.directory,markerName)).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))fail('所选位置包含迁移记录，请通过“核对未完成迁移”核对源与目标，不能直接接入迁移快照。');
     await assertSafe(fs,status==='ready'?root:null,service,privateDirectory);
     await assertSafe(fs,target.directory);
-    await save({schemaVersion:1,directory:root,pendingDirectory:target.directory});
+    const selected={schemaVersion:1,directory:root,pendingDirectory:target.directory};await save(selected);config=selected;
     pendingDirectory=target.directory;return {...state(),message:'数据位置已保存，将在下次启动时核对并启用。当前服务继续使用原位置，请先保存工程并完成任务核对。'};
    }catch(error){if(error.status)throw error;fail('既有目录不可读取、格式不符或无法写入，请检查所选目录及权限；原配置已保留。');}
    finally{selecting=false;}

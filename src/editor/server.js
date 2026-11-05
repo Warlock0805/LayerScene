@@ -28,6 +28,7 @@ import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation } = {}) {
+  if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const token=randomBytes(32).toString('hex');
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
@@ -87,6 +88,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
+      if(req.method==='POST'&&!url.pathname.startsWith('/api/data-location/')){
+        const release=await dataLocation?.beginMutation();
+        if(release){let released=false;const finish=()=>{if(!released){released=true;release();}};res.once('finish',finish);res.once('close',finish);}
+      }
       hostOperations?.setOrigin(`http://${host}`);
       const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
       if(hostResult&&req.method==='POST'){
@@ -134,6 +139,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
       }
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
+      if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
+        if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
+        return send(200,await dataLocation.inspectMigration(body,service));
+      }
+      if(url.pathname==='/api/data-location/migration/check'&&req.method==='POST'){
+        if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
+        return send(200,await dataLocation.checkMigration(body,service));
+      }
+      if(url.pathname==='/api/data-location/migrate'&&req.method==='POST'){
+        if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
+        return send(200,await dataLocation.migrate(body,service));
+      }
       if(url.pathname==='/api/data-location/existing'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
         return send(200,await dataLocation.selectExisting(body,service));

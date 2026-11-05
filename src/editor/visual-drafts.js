@@ -26,7 +26,7 @@ export function createVisualDrafts(service,planning) {
  const changed=async id=>{service.current(id).revision++;await service.save(id);return clone(service.current(id));};
  async function checkedStructureReference(id, frozen) {
   const project=service.current(id),fields=['id','role','sha256','width','height','file'],local=await requestArtifact(service,id,frozen);
-  const matches=()=>{const ref=planning.state(id).references.find(r=>r.id===frozen?.id);return ref&&frozen.role==='structure'&&fields.every(k=>ref[k]===frozen[k])&&(project.portableRecovery||ref.path===frozen.path)&&isAbsolute(local.path)&&resolve(service.directory(id),frozen.file)===resolve(local.path);};
+  const matches=()=>{const ref=planning.state(id).references.find(r=>r.id===frozen?.id);return ref&&frozen.role==='structure'&&fields.every(k=>ref[k]===frozen[k])&&(project.portableRecovery||service.dataMigration||ref.path===frozen.path)&&isAbsolute(local.path)&&resolve(service.directory(id),frozen.file)===resolve(local.path);};
   if(!matches())fail('上传结构参考的角色、摘要、尺寸或原图路径已变化，请恢复原输入后核对',409);
   const bytes=await planning.image(id,frozen.id),size=pngSize(bytes);
   if(service.current(id)!==project||!matches()||digest(bytes)!==frozen.sha256||size.width!==frozen.width||size.height!==frozen.height)fail('上传结构参考与冻结原图的摘要或尺寸不符，停止视觉调用',409);

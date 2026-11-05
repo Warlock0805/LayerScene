@@ -81,7 +81,7 @@ export async function archivedBytes(s,id,path,expected) {
 }
 // 仅用于新请求的可读输入；正式快照、旧 creation 与原执行契约保持原字节。
 export async function requestArtifact(s,id,artifact,file=artifact.file) {
- const result=clone(artifact);if(!portable(s,id))return result;
+ const result=clone(artifact);if(!portable(s,id))return s.resolveDataArtifact?s.resolveDataArtifact(id,result,file):result;
  if(!file){
   const index=await archiveIndex(s,id),key=typeof artifact.path==='string'?pathKey(artifact.path):null;
   const matches=index.files.filter(f=>key&&f.sha256===artifact.sha256&&f.aliases?.some(a=>pathKey(a)===key));

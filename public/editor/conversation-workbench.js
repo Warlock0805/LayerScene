@@ -46,11 +46,13 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const changeButton=button('更换Codex项目','conversation-change-project',async()=>{
   const id=getProject()?.id;if(!id)return;
   if(changeConfirmedFor!==id){changeConfirmedFor=id;changeStatus.textContent='再次点击后将打开Codex并填入连接说明，请选择目标项目后手动发送。候选核验完成后再核对影响并确认更换。';return;}
-  acceptChange(id,await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true,kind:'project-change'}));
+  startForeground();const ownGeneration=waitGeneration,value=await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true,kind:'project-change'});acceptChange(id,value,ownGeneration===waitGeneration);if(ownGeneration===waitGeneration)watch();
  });
- function acceptChange(id,value){
+ function acceptChange(id,value,startWaiting=true){
   if(getProject()?.id!==id)return;onMetadata(id,value);
   if(value.operation?.kind!=='project-change')return;
+  if(observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
+  if(['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state)){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   changeStatus.textContent=value.operation.message??'等待用户手动发送连接说明与可信回写。';
   changePreview=null;changeConfirm.hidden=true;changeImpact.textContent='';
   if(value.change&&value.operation.state!=='bound'){
@@ -69,9 +71,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  root.append(heading,scope,status,button('停止等待','conversation-stop-wait',()=>stopForeground()),button('重新连接','conversation-reconnect',async()=>{const own=currentScope(),value=await api('/api/client-connection');say((['unavailable','unconfigured'].includes(value.status)?value.message:'客户端接入已重新检查：'+value.message)+' 原管理操作请单独核对。',own);}),bindingSection,changeSection,projectActions,roles,cancel,details);
  const base=id=>`/api/projects/${encodeURIComponent(id)}/conversations`;
  const roleName=role=>role==='planning'?'项目规划聊天':'界面编辑聊天';
- function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);
-  if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
-  if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}paint();}
+ function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);paint();}
  async function readState(id,pageId){const value=await api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`);metadata(id,value);return value;}
  async function act(fn){
   const scope=currentScope();let timeout,stop;

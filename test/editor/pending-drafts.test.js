@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {createPendingDrafts} from '../../src/editor/pending-drafts.js';
 
 async function setup(t,codexOptions={}){
  const root=await mkdtemp(join(tmpdir(),'ls-pending-drafts-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -162,4 +163,19 @@ test('批量视觉草稿恢复到原批次总览并保留预算及原选范围',
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-batch-return');await editor.click('#pending-draft-review-batch-return');
  assert.equal(editor.$('#batch-visual-creation').hidden,false);assert.match(editor.$('#batch-visual-review-summary').textContent,/1 张图.*2/);assert.ok(editor.$('#batch-visual-item-one'));assert.equal(editor.$('#batch-visual-item-one').checked,true);assert.equal(editor.$('#pending-draft-restored').hidden,false);
  const original=await s.call(f.base+'/batch-return');assert.deepEqual(original.draft.operation.input,input);assert.deepEqual(original.draft.scope.selectedPageIds,review.members.map(m=>m.source.pageId));assert.equal(original.draft.requestId,undefined);
+});
+
+test('原业务接收后草稿原子保存短暂忙只重试同一文件，最终结果可查且只派发原请求一次',{skip:process.platform!=='win32'},async t=>{
+ const {rename}=await import('node:fs/promises'),f=await setup(t);let busy=0,dispatches=0;const attempts=[];
+ const drafts=createPendingDrafts({service:f.service,renameFile:async(from,to)=>{if(busy){busy--;attempts.push(from);throw Object.assign(new Error('受控短暂读占用'),{code:'EPERM'});}if(attempts.length)attempts.push(from);return rename(from,to);},dispatch:async draft=>{dispatches++;await drafts.registerRequest(f.project.id,draft.id,'planning','accepted-original-request');busy=1;return {accepted:true};}});
+ const saved=(await drafts.save(f.project.id,{id:'busy-final-save',operation:{path:`/api/projects/${f.project.id}/continuous-analysis`,input:{pageId:f.project.pages[0].id,requestId:'accepted-original-request'}}})).draft,checked=await drafts.review(f.project.id,saved.id,{confirmed:true}),submitted=await drafts.submit(f.project.id,saved.id,{confirmed:true,revision:checked.draft.revision});
+ assert.equal(submitted.error,undefined);assert.equal(submitted.draft.stage,'submitted');assert.equal(dispatches,1);assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);const persisted=await drafts.inspect(f.project.id,saved.id);assert.equal(persisted.draft.stage,'submitted');assert.deepEqual(persisted.draft.requestRefs,[{namespace:'planning',requestId:'accepted-original-request'}]);assert.equal((await drafts.submit(f.project.id,saved.id,{confirmed:true,revision:checked.draft.revision})).reused,true);assert.equal(dispatches,1);
+});
+
+test('业务已接收但草稿保存持续失败时保全原意图和原请求，重开只核对不重投',async t=>{
+ const {rename}=await import('node:fs/promises'),f=await setup(t);let blocked=false,dispatches=0;
+ const drafts=createPendingDrafts({service:f.service,renameFile:async(from,to)=>{if(blocked)throw Object.assign(new Error('受控持续保存失败'),{code:'EACCES'});return rename(from,to);},dispatch:async draft=>{dispatches++;await drafts.registerRequest(f.project.id,draft.id,'planning','accepted-before-save-failure');blocked=true;return {accepted:true};}});
+ await drafts.save(f.project.id,{id:'failed-final-save',operation:{path:`/api/projects/${f.project.id}/continuous-analysis`,input:{pageId:f.project.pages[0].id,requestId:'accepted-before-save-failure'}}});const checked=await drafts.review(f.project.id,'failed-final-save',{confirmed:true});
+ await assert.rejects(drafts.submit(f.project.id,'failed-final-save',{confirmed:true,revision:checked.draft.revision}),error=>error.status===500&&error.cause?.code==='EACCES');
+ const cold=createPendingDrafts({service:new ProjectService(f.root),dispatch:async()=>{dispatches++;throw new Error('禁止重新派发');}}),original=await cold.inspect(f.project.id,'failed-final-save');assert.equal(original.draft.stage,'unknown');assert.equal(original.draft.requestId,'accepted-before-save-failure');assert.deepEqual(original.draft.requestRefs,[{namespace:'planning',requestId:'accepted-before-save-failure'}]);assert.equal((await cold.submit(f.project.id,'failed-final-save',{confirmed:true})).reused,true);assert.equal(dispatches,1);
 });

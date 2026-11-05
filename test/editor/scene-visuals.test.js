@@ -205,6 +205,15 @@ test('已保存提交意图缺少可核对任务时保留未知，不继续提�
 
 async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}
 
+test('整体外观草稿恢复原提案与原选图片，较新提案不替换其要求和预算',async t=>{
+ const f=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:f.p.id});t.after(()=>page.dispose());await openCreationMode(page,'scene-appearance');const rows=page.$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox');rows[1].checked=false;rows[1].onchange();page.$('#visual-requirements').value='原提案暖木要求';page.$('#visual-budget').value='1';page.$('#visual-stop').value='原提案一份即停';await page.click('#visual-save-input');const original=f.service.current(f.p.id).sceneVisuals.proposals.at(-1);
+ rows[0].checked=false;rows[1].checked=true;rows[1].onchange();page.$('#visual-requirements').value='新提案冰晶要求';await page.click('#visual-save-input');assert.notEqual(f.service.current(f.p.id).sceneVisuals.proposals.at(-1).id,original.id);
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],base=`/api/projects/${f.p.id}/pending-drafts`,response=await fetch(origin+base,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({id:'appearance-return',role:'editing',operation:{path:`/api/projects/${f.p.id}/advance-scene-visuals`,input:{proposalId:original.id,enabled:true}}})});assert.equal(response.status,200);
+ await page.click('#conversation-button');await page.click('#pending-draft-continue-appearance-return');await page.click('#pending-draft-review-appearance-return');
+ assert.equal(page.$('#visual-drafts').hidden,false);assert.equal(page.$('#visual-creation-mode').value,'scene-appearance');assert.equal(page.$('#scene-visuals').hidden,false);assert.equal(page.$('#scene-visuals-history').value,original.id);assert.equal(page.$('#visual-requirements').value,'原提案暖木要求');assert.equal(page.$('#visual-budget').value,'1');assert.equal(page.$('#visual-stop').value,'原提案一份即停');assert.deepEqual(page.$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox').map(n=>n.checked),[true,false]);assert.equal(page.$('#pending-draft-restored').hidden,false);assert.equal(sent.length,0);
+});
+
 test('整体外观模式保存完整共同设置及实际图片范围，冷重开后只提交所选实例并保护文字布局和原素材',async t=>{
  const f=await fixture(t),before=structuredClone(f.page),sent=[];
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外观范围',async submit(e){sent.push(e);return {};}}}}));

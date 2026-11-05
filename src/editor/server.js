@@ -76,7 +76,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
      const a=routed.record,b=original.record,tokens=[routed.tokenDigest,...(routed.tokenDigests??[])];
      if(a.requestId!==b.requestId||a.targetThreadId!==b.targetThreadId||a.context.projectId!==b.context.projectId||a.context.inputDigest!==b.context.inputDigest||!tokens.includes(original.tokenDigest))throw new ProjectError('原请求认证存储身份冲突，请核对原请求',409);
     }
-    return routed??original;
+    const saved=routed??original;
+    if(namespace==='editing'&&saved&&!['completed','failed','closed'].includes(saved.record.status)){
+     const known=await hooks.lookupRequest?.(id);
+     if(known?.reasonCode==='service-restarted')return {...saved,record:{...saved.record,status:known.status,lastConfirmedStatus:known.lastConfirmedStatus,reasonCode:known.reasonCode,error:known.error}};
+    }
+    return saved;
    };
    return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
     const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
@@ -133,6 +138,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       return qualified(ids.map(id=>state.scope.members.find(m=>m.componentId===id)));
     }
     if(/\/advance-assembly$/.test(path)){const batch=p.sceneAssembly?.batches.find(b=>b.id===input.batchId);return batch?qualified(batch.members):false;}
+    if(/\/batch-components\/advance$/.test(path))return batchComponents.localExecution(p.id,{...input,readyPageIds:draft.scope.readyPageIds});
     return false;
   };
   const pendingDrafts=createPendingDrafts({service,
@@ -215,7 +221,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel))?)?$/);
-      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET')return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action)return send(200,await pendingDrafts[action](id,draftId,body));}}
+      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET')return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action](id,draftId,body);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
@@ -263,7 +269,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});
         if(req.method==='POST'&&action){
           if(action==='analyze')await prepareDispatch(id,'planning',undefined,'reference-analysis');
-          if(action==='advance'&&hostOperations){
+            if(action==='advance'&&hostOperations&&!await batchComponents.localExecution(id,body)){
             const review=service.current(id).batchComponentProduction?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId),selectedPageIds=[...new Set((review?.members??[]).map(m=>m.source.pageId))];
             if(selectedPageIds.length>1){if(!body.submissionMetadata?.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(id,body.submissionMetadata.batchReadinessId,body.readyPageIds??[],selectedPageIds);}
           }

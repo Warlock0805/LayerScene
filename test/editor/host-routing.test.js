@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, rename, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,19 +18,44 @@ async function openEditorPage(options){
 import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 
+async function verifyHostAccess({binding,manifest}){
+ const {digest,...content}=manifest;
+ const files=await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})));
+ return {status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:createHash('sha256').update(JSON.stringify(content)).digest('hex'),files};
+}
+
 const identityProofs=new Map();
 const thread='00000000-0000-0000-0000-000000000031';
 async function fixture(t,root,transportFactory){
  root??=await mkdtemp(join(tmpdir(),'ls-host-routing-'));
  const service=new ProjectService(root),envelopes=[],capabilities={status:'verified'},proofs=identityProofs.get(root)??new Map();identityProofs.set(root,proofs);
  const transport=transportFactory?transportFactory(root):{async submit(e){envelopes.push(e);return {receipt:'queued'};}};
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyHostAccess,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});return {status:r.status,value:await r.json()};};
+ const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});const output={status:r.status,value:await r.json()};if(value&&((r.status===202&&/^\/api\/[^/]*codex\/requests$/.test(path))||(r.status===200&&path.endsWith('/continuous-analysis')))&&output.value.requestId)await dispatched({envelopes,call},output.value.requestId);return output;};
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
- t.after(async()=>{await stop();await rm(root,{recursive:true,force:true});});
+ t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:30});});
  return {root,service,envelopes,call,stop,origin,proofs,capabilities};
 }
+async function dispatched(f,requestId){
+ const deadline=Date.now()+10000;
+ while(Date.now()<deadline){
+  const envelope=f.envelopes.find(e=>e.requestId===requestId);
+  if(envelope){
+   const prefix=new URL(envelope.callback.url).pathname.split('/callback/')[0],binding=(await f.call(prefix+'/binding')).value;
+   const current=await f.call(prefix+'/requests/'+encodeURIComponent(requestId),undefined,{'x-layerscene-session':binding.sessionToken});
+   if(current.value.status!=='submitting')return envelope;
+  }
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.fail('受控宿主未收到原请求：'+requestId);
+}
+async function dispatchedText(f,text){
+ const deadline=Date.now()+10000;
+ while(Date.now()<deadline){const envelope=f.envelopes.find(e=>e.context.kind!=='host-operation'&&e.text===text);if(envelope)return dispatched(f,envelope.requestId);await new Promise(resolve=>setTimeout(resolve,10));}
+ assert.fail('受控宿主未收到明确开始的原输入：'+text);
+}
+
 async function claimed(f,e){
  const result=await f.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  assert.equal(result.status,200);return result.value;
@@ -69,7 +94,7 @@ test('未绑定工程点击业务只提示绑定并保留输入，可以在准�
  const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
  await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
- assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/绑定项目/);
+ assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#workflow-panel').hidden,false);assert.ok(page.$('#conversation-bind-project'));
  await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });
@@ -183,7 +208,7 @@ test('离开当前页面的准备保留其他页面原输入，绑定晚到后�
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal($('#codex-instruction').value,'新页保留请求');
  await page.click('#conversation-button');await page.click('#conversation-back');await page.click('#export-button');assert.equal($('#export-generate').disabled,false);await page.key('Escape');
  await $('#page-list').children[0].onclick();await page.click('.instance');assert.equal($('#codex-instruction').value,'原页等待请求');
- await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.pageId,pageId);assert.equal(business[0].text,'原页等待请求');
+ await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await dispatchedText(f,'原页等待请求');const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.pageId,pageId);assert.equal(business[0].text,'原页等待请求');
 });
 
 test('切工程后退出当前准备保留原工程在途请求，迟到成功不改变当前工程输入',async t=>{
@@ -199,11 +224,11 @@ test('切工程后退出当前准备保留原工程在途请求，迟到成功�
  const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原工程编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
  await page.advanceTimers(1200);await first;
- assert.match($('#conversation-status').textContent,/绑定项目/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
+ assert.match($('#conversation-project').textContent,/绑定项目/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
  assert.equal(f.service.conversationState(other.id).codexProject,null);
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
- assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-submit').disabled,false);await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
+ assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-submit').disabled,false);await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await dispatchedText(f,'原工程等待');const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
  // 旧版仅保存请求数组；提交结果未知的记录仍按原作用域恢复且只读查询。
  storage.delete('layerscene-codex-editor-drafts');storage.set('layerscene-conversation-waiting',JSON.stringify([{id:'unknown-sending',kind:'bridge',prefix:'/api/codex',path:'/requests',body:{requestId:business[0].requestId,context:{projectId:p.id,pageId:p.pages[0].id}},projectId:p.id,phase:'sending'}]));
  const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});await reopened.click('.instance');await reopened.advanceTimers(1200);
@@ -260,7 +285,7 @@ test('编辑器明确准备聊天后单独开始原输入，画布选择缩放�
  assert.equal((await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,true);
  assert.equal((await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励 · 界面编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}})).status,200);
  await page.advanceTimers(1200);await sending;await page.idle();assert.equal(f.envelopes.length,2);await page.click('#conversation-back');await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- assert.equal(f.envelopes.length,3);assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).text,'改成立即购买');
+ await dispatchedText(f,'改成立即购买');assert.equal(f.envelopes.length,3);assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).text,'改成立即购买');
  assert.equal($('.instance'),node);assert.match(node.className,/selected/);assert.equal($('#stage').style.transform,scale);assert.equal($('#text-form').elements.content.value,'待保存文案');
  assert.match($('#conversation-summary').textContent,/奖励 · 界面编辑/);
 });
@@ -333,7 +358,7 @@ test('刷新编辑器保留准备前输入，绑定落盘及重开不派发，�
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
  await reopened.advanceTimers(1200);await reopened.idle();assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal(reopened.$('#codex-instruction').value,'刷新前的原修改');
- await reopened.click('.instance');await reopened.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await reopened.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].text,'刷新前的原修改');
+ await reopened.click('.instance');await reopened.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await reopened.idle();await dispatchedText(f,'刷新前的原修改');const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].text,'刷新前的原修改');
  const saved=JSON.parse(storage.get('layerscene-codex-editor-requests'))[0];assert.equal(business[0].requestId,saved.requestId);await reopened.advanceTimers(1200);assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
 });
 

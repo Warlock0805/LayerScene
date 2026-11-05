@@ -316,6 +316,7 @@ export class ProjectService {
     if(before.continuousCreation)p.continuousCreation=copy(before.continuousCreation);
     if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
     if(before.conversationBindings)p.conversationBindings=before.conversationBindings;
+    if(before.onboarding)p.onboarding=before.onboarding;
     if(before.stylePages)p.stylePages=before.stylePages;
     if(before.componentGeneration){
       p.componentGeneration=before.componentGeneration;

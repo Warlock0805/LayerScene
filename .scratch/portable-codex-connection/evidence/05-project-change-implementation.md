@@ -1,6 +1,6 @@
 # 更换工程Codex项目实现与受控验证
 
-日期：2026-11-05。实现基于01连接单基础，并已合入客户端设置及角色预检集成 `a5353e639b1bb784a179482747aea5986cc59f16`。
+日期：2026-11-05。实现基于01连接单基础，已合入客户端设置及角色预检集成 `a5353e639b1bb784a179482747aea5986cc59f16`，并合入包含工程引导与管理等待保护的 `01051d881c9338c3def89caa0dacbf4025aef0b5`。
 
 ## 交付行为
 
@@ -32,13 +32,21 @@
 
 TDD失败证据包括：原入口拒绝更换、真实编辑器缺少入口、候选被另一工程占用后仍发布、候选写盘窗口缺少隔离、客户端身份在写盘期间改变仍发布。对应实现后验证通过。
 
-最终相关命令：
+项目更换、连接、角色与保存相关命令：
 
 ```text
 node --test test/editor/project-change.test.js test/editor/manual-binding.test.js test/editor/role-routing.test.js test/editor/client-settings.test.js test/editor/conversation-bindings.test.js test/editor/project-service.test.js
 ```
 
-56项通过，其中项目更换专项13项。覆盖成功、失败提示与返回、取消、真实候选影响确认、原图字节与非空素材版本保留、冷重开、保存失败仅保存同一结果、写盘窗口GET保持原绑定、并发本地编辑保全、跨工程排他、客户端代次变化及首次绑定共用原子发布。
+56项通过。合入工程引导与管理等待保护后，包含 `management-recovery.test.js` 和 `project-onboarding.test.js` 的组合80项通过。追加项目更换停止等待保护并完成界面适配后，以下36项通过，其中项目更换专项14项：
+
+```text
+node --test test/editor/project-change.test.js test/editor/management-recovery.test.js test/editor/project-onboarding.test.js
+```
+
+覆盖成功、失败提示与返回、取消、真实候选影响确认、原图字节与非空素材版本保留、冷重开、保存失败仅保存同一结果、写盘窗口GET保持原绑定、并发本地编辑保全、跨工程排他、客户端代次变化及首次绑定共用原子发布。
+
+项目更换等待使用04的有限前台等待与代次隔离。停止等待后的迟到打开响应仅更新原候选，不恢复已停止的页面等待；输入、原项目与可返回原界面的能力保留。
 
 跨项目原请求联合链路已验证：原编辑请求派发后转未知；更换预览列出原请求；确认新项目不新增业务；新项目编辑预检要求明确准备；本地继续编辑并保存、冷重开；旧Bearer回写仍接受原聊天、项目与绑定身份，仅保存冲突候选，不能覆盖新编辑；重复提交原请求不重发；明确关联新编辑角色后，用户单独开始的新业务只投递新项目与新绑定。
 

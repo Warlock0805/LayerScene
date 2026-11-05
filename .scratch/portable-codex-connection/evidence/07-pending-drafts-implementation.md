@@ -37,5 +37,3 @@ node --test test/editor/pending-drafts.test.js test/editor/scoped-artifacts.test
 ## 验证边界
 
 本票没有启动产品服务，尚未在统一产品地址 `http://127.0.0.1:4325/` 做实际浏览器视觉验收；真实客户端打开、真实开聊、发送和生图均未执行。05真实更换工程项目与14总览联动由对应任务及12串联；本票已有公开服务及持久状态验证绑定与原选范围变化。上述未验证项不填写完成Resolution。
-
-

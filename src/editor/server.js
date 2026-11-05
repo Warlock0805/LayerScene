@@ -7,6 +7,7 @@ import { createSceneVisuals } from './scene-visuals.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import { join } from 'node:path';
 import { ProjectService, ProjectError } from './project-service.js';
 import { createBridge } from '../bridge/server.js';
@@ -23,7 +24,9 @@ import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
 import { createConversationAvailability } from './conversation-availability.js';
 import {createManualBinding,openCodexDraft} from './manual-binding.js';
+import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
+import {createPendingDrafts} from './pending-drafts.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
@@ -31,12 +34,14 @@ import { createBatchComponentProduction } from './batch-component-production.js'
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={} } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={} } = {}) {
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
   const conversationAvailability=createConversationAvailability({service,verifyAvailability:codex.verifyAvailability,checkCapabilities:codex.checkCapabilities,connectionGeneration:codex.connectionGeneration??clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.conversation-availability')}:{})});
-  const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
+  const draftContext=new AsyncLocalStorage();
+  const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:codex.verifyHostAccess,...artifactOptions});
+  const manualBinding=createManualBinding({service,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
@@ -52,8 +57,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const hostOperations=codex.routing!==false?createHostOperations({service,availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities:codex.checkCapabilities,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
-  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role)}:{}),...hooks,beginMutation});
+  const hostOperations=codex.routing!==false?createHostOperations({service,availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities:codex.checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const businessTransport=codex.transport?{async submit(envelope){
+    const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
+    const result=await scopedArtifacts.verifyFrozen({id:envelope.context?.projectId,binding:c?{id:c.bindingGeneration,host:c.hostId,projectId:c.codexProjectId,threadId:c.targetThreadId,role:c.role}:null,manifest,input:envelope.context});
+    const invalid=result.checks.filter(check=>!check.ready);if(invalid.length)throw Object.assign(new ProjectError(invalid.map(check=>check.detail+'；'+check.files.map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(check.action??'重新检查')).join('。'),409),{delivery:'rejected',reasonCode:'scoped-artifacts-unavailable'});
+    return codex.transport.submit(envelope);
+  }}:undefined;
+  const routing=(role,namespace,hooks)=>{const store=routedRequestStore(service,namespace);return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
+    const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
+    if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
+    return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
+  }}:{}),...hooks,async saveRequest(record,authentication){if(hostOperations||draftContext.getStore())await store.saveRequest(record,authentication);const context=draftContext.getStore();if(context)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);},restoreRequest:store.restoreRequest,beginMutation});};
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
   const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
@@ -89,6 +104,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       void advance(record.context.projectId,{batchId:batch.id,automatic:true}).then(()=>continuous.assemble(record.context.projectId,batch.id)).catch(error=>{batch.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
     }
   }});
+  const pendingDrafts=createPendingDrafts({service,
+    preflight:async draft=>{if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
+    dispatch:async draft=>{
+      const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
+      if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
+      const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id};
+      if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
+      if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
+      if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
+      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok)throw new ProjectError(value.error,response.status);return value;
+    },
+    lookup:async draft=>{const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}return {requestId:draft.requestId,requests,status:requests.length?draft.stage:'unknown',message:requests.length?'已核对原请求记录':'提交意图已登记；没有可确认的原请求结果，不会重投'};}
+  });
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
     let releaseMutation;
@@ -98,6 +126,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
+      if(req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-token']))draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
       manualBinding.setOrigin(`http://${host}`);
       const bindingReturn=url.pathname.match(/^\/api\/manual-binding\/([0-9a-f-]{36})\/result$/);
       if(bindingReturn&&req.method==='POST'){
@@ -139,6 +168,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/detail-target.js')return send(200,await readFile(new URL('../../public/editor/detail-target.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/runtime-settings.js')return send(200,await readFile(new URL('../../public/editor/runtime-settings.js',import.meta.url)),'text/javascript; charset=utf-8');
+      if(req.method==='GET'&&url.pathname==='/pending-drafts.js')return send(200,await readFile(new URL('../../public/editor/pending-drafts.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-visual-creation.js')return send(200,await readFile(new URL('../../public/editor/batch-visual-creation.js',import.meta.url)),'text/javascript; charset=utf-8');
       const staticFiles={'/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
@@ -153,6 +183,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
+      const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel))?)?$/);
+      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET')return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action)return send(200,await pendingDrafts[action](id,draftId,body));}}
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
@@ -413,7 +445,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});

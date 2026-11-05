@@ -43,6 +43,8 @@ test('绑定入口先说明，再次点击保存连接单并只打开一次预�
  assert.equal(f.opened.length,1);const url=new URL(f.opened[0]);assert.equal(url.protocol,'codex:');assert.equal(url.pathname,'/new');
  assert.match(url.searchParams.get('prompt'),/连接单.*SHA-256/);assert.doesNotMatch(f.opened[0],/Bearer|callbackToken/);
  const first=await s.call(f.path);assert.equal(first.operation.state,'awaiting-return');assert.equal(first.bound,false);
+ const order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',first.operation.id+'.json'),'utf8'));
+ assert.equal(order.summary.artifacts.schema,'layerscene-scoped-artifacts-v1');assert.equal(order.summary.artifacts.locations.project,f.service.directory(f.project.id));assert.ok(order.summary.artifacts.files.some(file=>file.relativePath==='AGENTS.md'&&file.path.endsWith('AGENTS.md')));
  await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);
  const next=await f.start(),recovered=await next.call(f.path);assert.equal(recovered.operation.id,first.operation.id);
  assert.deepEqual(f.service.conversationState(f.project.id).codexProject,null);

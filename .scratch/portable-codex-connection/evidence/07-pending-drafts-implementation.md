@@ -21,15 +21,15 @@
 
 2026-11-05，在独立临时HTTP服务、临时持久工程以及执行全部真实编辑器模块的页面测试边界中验证，外部Codex消息与图片返回均由受控边界替代。
 
-- 草稿专项9项通过：服务重开、页面来源/版本及绑定变化、删除页面、取消、持久化失败、凭据保护、跨标签唯一提交、登记中断、原请求核对、批量原选与就绪范围及预算保护。
+- 草稿专项10项通过：服务重开、页面来源/版本及绑定变化、删除页面、取消、持久化失败、凭据保护、跨标签唯一提交、登记中断、异步预检期间来源变化、原请求核对、批量原选与就绪范围及预算保护。
 - 两个真实编辑器模块标签分别继续同一草稿，审阅后返回原功能且恢复原修改意见；单独开始只产生一次受控外部投递。
-- 01手动绑定、02设置、03路由、04有限等待与07草稿组合49项通过。
+- 01手动绑定、02设置、03路由、04有限等待、07草稿、09资料访问与13工程引导组合74项通过。资料门禁保留默认待核实行为，受控成功场景显式提供宿主访问证据。
 - 先验证缺少草稿HTTP接口与UI接入的失败，再分别实现持久保存与真实UI恢复链路；后续迭代验证中断及范围保护。
 
 运行命令：
 
 ```text
-node --test test/editor/pending-drafts.test.js test/editor/role-routing.test.js test/editor/manual-binding.test.js test/editor/client-settings.test.js test/editor/management-recovery.test.js
+node --test test/editor/pending-drafts.test.js test/editor/scoped-artifacts.test.js test/editor/role-routing.test.js test/editor/manual-binding.test.js test/editor/client-settings.test.js test/editor/management-recovery.test.js test/editor/project-onboarding.test.js
 ```
 
 另一次包含旧批量业务fixture的扩展检查为51/87通过、36项失败，主要在已有fixture未声明受控直连时被03默认绑定门禁阻止。已在不含07的03工作树复验两项同类失败，均为相同409；旧fixture适配交由对应回归任务，不能把该次检查写为全部通过。
@@ -37,3 +37,5 @@ node --test test/editor/pending-drafts.test.js test/editor/role-routing.test.js 
 ## 验证边界
 
 本票没有启动产品服务，尚未在统一产品地址 `http://127.0.0.1:4325/` 做实际浏览器视觉验收；真实客户端打开、真实开聊、发送和生图均未执行。05真实更换工程项目与14总览联动由对应任务及12串联；本票已有公开服务及持久状态验证绑定与原选范围变化。上述未验证项不填写完成Resolution。
+
+

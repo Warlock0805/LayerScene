@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ProjectError } from './project-service.js';
 import { layerDetailTarget } from './detail-target.js';
+import { requestArtifact } from './portable-project.js';
 
 const clone = value => structuredClone(value);
 function canonical(value) {
@@ -35,16 +36,18 @@ export function createCodexEditing(service) {
       if(['completed','failed'].includes(record.status))return {...clone(record),persisted:true};
       return {...clone(record),persisted:true,status:'unknown',lastConfirmedStatus:record.lastConfirmedStatus??record.status,reasonCode:'service-restarted',error:'服务已重新启动，原请求执行结果待核实。请核对原聊天与请求记录，不重新派发。'};
     },
-    prepareRequest(input) {
+    async prepareRequest(input) {
       const context = input.context;
       if (!object(context) || !Number.isInteger(context.inputRevision) || !object(context.targetSnapshot)) throw new ProjectError('提交须包含工程、页面、目标快照与输入版本');
       const { project, page, instance } = target(context);
       if(project.instanceEditing?.requests.some(r=>r.requestId===input.requestId))throw new ProjectError('原请求已持久化，请查看候选与历史，不重新派发',409);
       if (context.inputRevision > project.revision || fingerprint(context.targetSnapshot) !== fingerprint(instance)) throw new ProjectError('选中目标已经变化，请刷新目标后重新提交', 409);
+      const version=project.versions.find(value=>value.id===instance.versionId),assetVersion=version?await requestArtifact(service,project.id,{...version,path:join(service.directory(project.id),version.originalFile)},version.originalFile):null;
+      const references=await Promise.all((context.referenceIds??[]).map(id=>{const ref=project.referencePlanning?.references.find(r=>r.id===id&&!r.deletedAt);if(!ref)throw new ProjectError('本次选择的参考已缺失，请重新选择',409);return requestArtifact(service,project.id,ref);}));
       return { context: clone({ projectId: project.id, pageId: page.id, instanceId: instance.id, inputRevision: project.revision, targetVersion: service.targetVersion(project.id,instance), targetSnapshot: instance,
         project: { id: project.id, name: project.name, revision: project.revision }, page: { id: page.id, name: page.name, width: page.width, height: page.height },
-        component: project.components.find(value => value.id === instance.componentId) ?? null, assetVersion: project.versions.find(value => value.id === instance.versionId) ?? null,
-        references: project.referencePlanning?.references ?? [], detailTarget:layerDetailTarget(project,page,instance,service.targetVersion(project.id,instance),input.text), taskRef: '.scratch/layerscene/issues/12-instance-regeneration-history.md' }) };
+        component: project.components.find(value => value.id === instance.componentId) ?? null, assetVersion,
+        references, detailTarget:layerDetailTarget(project,page,instance,service.targetVersion(project.id,instance),input.text), taskRef: '.scratch/layerscene/issues/12-instance-regeneration-history.md' }) };
     },
     async onRecordChange(record) {
       const p=service.current(record.context.projectId),state=p.instanceEditing??={candidates:[],operations:[],requests:[]};

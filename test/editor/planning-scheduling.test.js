@@ -9,7 +9,7 @@ import { openEditorPage } from '../../test-support/editor-page.js';
 
 async function fixture(t) {
  const root=await mkdtemp(join(tmpdir(),'ls-scheduling-')),envelopes=[];
- const create=()=>createEditorServer({root,codex:{executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
+ const create=()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
  let {server,origin}=await startTestServer(create);
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  let token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];

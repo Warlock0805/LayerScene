@@ -12,7 +12,7 @@ function png(){const chunk=(name,bytes)=>{const b=Buffer.concat([Buffer.from(nam
 const visible=n=>{for(;n;n=n.parentElement)if(n.hidden)return false;return true;};
 async function fixture(t,mode='new-page',generated=false){
  const f=await formalStyleFixture(t),formal=(await f.service.finalizeStyle(f.id,f.input)).version,envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],base=`/api/projects/${f.id}`;
  const call=async(path,body,headers={},status=200)=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)}),value=await response.json();assert.equal(response.status,status,JSON.stringify(value.error??{status:response.status}));return value;};
  let structure;if(mode==='restyle'){const p=await call(base+'/references',{name:'结构原图.png',role:'structure',png:f.png.toString('base64'),pageId:f.pageId});structure=p.referencePlanning.references.at(-1);}

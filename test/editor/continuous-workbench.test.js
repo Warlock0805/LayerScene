@@ -14,7 +14,7 @@ async function fixture(t,{multiplePages=false}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-continuous-ui-')),service=new ProjectService(root);let project=await service.create({name:'奖励界面',width:720,height:1280});
  if(multiplePages)project=await service.createPage(project.id,{operationId:randomUUID(),name:'奖励详情',width:512,height:512});
  const requests=[],envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  server.on('request',req=>requests.push({method:req.method,path:req.url}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];

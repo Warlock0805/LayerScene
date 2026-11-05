@@ -193,7 +193,7 @@ test('实际面板显示失败和过期范围且可定位对象；关闭后迟�
 
 test('制作内同步审阅跨页返回及同标签重开保持实际勾选，保存受阻沿原操作补存',async t=>{
  const f=await fixture(t),{service,id}=f,envelopes=[],requests=[],storage=new Map();
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
  server.on('request',r=>requests.push({method:r.method,path:r.url}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  let page=await openEditorPage({origin,projectId:id,storage});t.after(()=>page.dispose());

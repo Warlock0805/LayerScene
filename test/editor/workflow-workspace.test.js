@@ -13,7 +13,7 @@ async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-workflow-workspace-')),service=new ProjectService(root);
  const project=await service.create({name:'创作工作区',width:720,height:1280});
  const envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const page=await openEditorPage({origin,projectId:project.id});
  return {page,project,service,origin,envelopes};

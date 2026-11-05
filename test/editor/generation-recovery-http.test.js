@@ -10,7 +10,7 @@ async function editorFixture(t,{delivery}={}){
  const root=await mkdtemp(join(process.cwd(),'.scratch','ls-recovery-http-')),service=new ProjectService(root),project=await service.create({name:'恢复原制作',width:512,height:512}),submissions=[];
  let server;const f={root,service,project,submissions};
  async function start(){
-  ({server}=await startTestServer(()=>createEditorServer({root,service:f.service,codex:{transport:{async submit(envelope){submissions.push(envelope);if(delivery)throw Object.assign(new Error('受控消息通道故障'),{delivery});return {};}}}})));
+  ({server}=await startTestServer(()=>createEditorServer({root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){submissions.push(envelope);if(delivery)throw Object.assign(new Error('受控消息通道故障'),{delivery});return {};}}}})));
   f.origin=`http://127.0.0.1:${server.address().port}`;const html=await(await fetch(f.origin)).text();f.token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  }
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};

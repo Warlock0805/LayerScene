@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {openDataLocation} from '../../src/editor/data-location.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import * as filesystem from 'node:fs/promises';
@@ -12,17 +13,22 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 
+async function managed(first,p){
+ await first.service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'controlled-project',name:'受控工程项目'});
+ await first.service.bindConversation(p.id,{actor:'user',role:'planning',operationId:'controlled-binding-'+p.id,evidence:'受控已核验初次绑定',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000001',title:'当前工程规划'}});
+}
+
 async function setup(t){
  const temporary=await realpath(await mkdtemp(join(tmpdir(),'ls-data-location-')));
  t.after(()=>rm(temporary,{recursive:true,force:true}));
  const options={env:{LOCALAPPDATA:join(temporary,'本机 用户')},platform:'win32',userHome:temporary,installationRoot:join(temporary,'程序 一')};
  return {temporary,options,async start({serverOptions={},...extra}={}){
-  const location=await openDataLocation({...options,...extra});
-  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,...serverOptions}));
+  const location=await openDataLocation({...options,...extra}),service=new ProjectService(location.root);
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,service,...serverOptions}));
   t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
   const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   const request=(path,body,headers={})=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
-  return {location,server,origin,request};
+  return {location,server,origin,request,service};
  }};
 }
 
@@ -331,24 +337,24 @@ test('原服务端口仍占用时重复正常启动不提前提交待启用目�
 
 test('显式目录重开保留同一管理原操作；本机配置接入其他目录仍只读取当前用户管理身份',async t=>{
  const f=await setup(t),target=join(f.temporary,'来源 用户目录');await mkdir(target);
- const envelopes=[],serverOptions={codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}}};
+ const envelopes=[],serverOptions={codex:{routing:true,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}}};
  const env={...f.options.env,LAYERSCENE_EDITOR_ROOT:target},legacy=await f.start({env,serverOptions});
- await legacy.request('/api/projects',{name:'来源工程',width:512,height:512});
- await legacy.request('/api/host/projects',{operationId:'source-original'});
+ const sourceProject=await(await legacy.request('/api/projects',{name:'来源工程',width:512,height:512})).json();await managed(legacy,sourceProject);
+ await legacy.request('/api/host/projects',{operationId:'source-original',workspaceId:sourceProject.id});
  const e=envelopes.at(-1),headers={Authorization:'Bearer '+e.management.token};
  const claim=await(await legacy.request(e.management.url+'/claim',{inputDigest:e.management.inputDigest},headers)).json();
  const reopened=await f.start({env,serverOptions});
  assert.equal((await(await reopened.request('/api/host/operations/source-original')).json()).operation.operationId,'source-original');
  assert.equal((await reopened.request(e.management.url+'/result',{claimId:claim.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'foreign-project',hostId:'foreign-host',projectKind:'local',label:'来源项目',path:target}]}},headers)).status,200);
- const local=await f.start({serverOptions});
+ const local=await f.start({serverOptions}),localProject=await(await local.request('/api/projects',{name:'本机工程',width:512,height:512})).json();await managed(local,localProject);
  assert.deepEqual((await(await local.request('/api/host/projects')).json()).projects,[]);
- await local.request('/api/host/projects',{operationId:'local-original'});
+ await local.request('/api/host/projects',{operationId:'local-original',workspaceId:localProject.id});
  assert.equal((await local.request('/api/data-location/existing',{directory:target})).status,409);
  const current=envelopes.at(-1),auth={Authorization:'Bearer '+current.management.token};
  const c=await(await local.request(current.management.url+'/claim',{inputDigest:current.management.inputDigest},auth)).json();
  await local.request(current.management.url+'/result',{claimId:c.claimId,inputDigest:current.management.inputDigest,status:'completed',result:{projects:[{projectId:'mine',hostId:'mine',projectKind:'local',label:'本机项目',path:local.location.root}]}},auth);
  assert.equal((await local.request('/api/data-location/existing',{directory:target})).status,200);
  const switched=await f.start({serverOptions});
- assert.deepEqual((await(await switched.request('/api/host/projects')).json()).projects.map(p=>p.label),['本机项目']);
+ await switched.request(`/api/projects/${sourceProject.id}/open`,{});assert.deepEqual((await(await switched.request('/api/host/projects?workspaceId='+sourceProject.id)).json()).projects,[]);assert.equal((await(await switched.request('/api/host/operations/local-original')).json()).operation.operationId,'local-original');
  assert.equal(envelopes.length,2);
 });

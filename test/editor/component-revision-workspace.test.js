@@ -19,7 +19,7 @@ async function fixture(t){
  p=await service.addText(p.id,{content:'领取 100'});p=await service.transform(p.id,instance.id,{x:32,y:48,width:240,height:144});
  p=await service.createPage(p.id,{operationId:randomUUID(),name:'其他页面',width:512,height:512});
  const target=service.current(p.id).pages[0].instances[0],candidate=await service.stageCandidate(p.id,{requestId:'controlled-qualified',pageId:p.pages[0].id,instanceId:instance.id,targetSnapshot:structuredClone(target),targetVersion:service.targetVersion(p.id,target),versionId,requirements:'加厚底板边框',source:{host:'controlled',interface:'saved fixture'}});
- const envelopes=[],requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));server.on('request',r=>requests.push({method:r.method,path:r.url}));
+ const envelopes=[],requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));server.on('request',r=>requests.push({method:r.method,path:r.url}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const storage=new Map(),page=await openEditorPage({origin,projectId:p.id,storage});t.after(()=>page.dispose());
  return {root,service,project:p,instance:structuredClone(target),versionId,candidate,envelopes,requests,origin,page,storage};

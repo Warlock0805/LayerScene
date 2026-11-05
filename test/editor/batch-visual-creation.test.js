@@ -13,7 +13,7 @@ const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{timeoutMs=120000}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
- const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
+ const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
  let {server,origin}=await startTestServer(create);
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);};
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});

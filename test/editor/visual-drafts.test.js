@@ -12,7 +12,7 @@ const input={width:512,height:512,functions:'奖励展示；一个完整背景�
 const permission={scope:'当前奖励展示页面的一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回后停止；失败或未知停止核对',actor:'user',purpose:'validation',authorizationEvidence:'受控测试用户授权；非真实生图证据'};
 async function fixture(t,options={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-visual-')),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root,componentOptions:options.componentOptions,codex:{timeoutMs:options.timeoutMs??120000,transport:options.transport??{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,componentOptions:options.componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:options.timeoutMs??120000,transport:options.transport??{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
@@ -173,7 +173,7 @@ test('文字创作面板可填写、确认和明确提交，失败保留输入�
 });
 test('服务重启后保留冻结输入、已领取调用及原结果；恢复只读取，不重新派发旧或新请求',async t=>{
  const f=await fixture(t),context=await authorized(f),r=await submit(f,context);await claim(f,r.envelope);
- const {server:restored,origin}=await startTestServer(()=>createEditorServer({root:f.root,codex:{transport:{async submit(){throw new Error('不得触发');}}}}));
+ const {server:restored,origin}=await startTestServer(()=>createEditorServer({root:f.root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){throw new Error('不得触发');}}}}));
  t.after(async()=>{restored.closeAllConnections();await new Promise(r=>restored.close(r));});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const res=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,value:await res.json()};};

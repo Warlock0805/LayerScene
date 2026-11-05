@@ -176,7 +176,7 @@ test('缺失与损坏依赖定位到具体素材和记录，恢复失败返回�
 
 test('无工程从顶部唯一备份入口导入独立副本，失败保留文件并可返回工程列表',async t=>{
  const {service,p}=await fixture(t),archive=await service.backupProject(p.id),original=structuredClone(service.current(p.id)),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin});t.after(()=>page.dispose());
  assert.equal(page.$('#backup-button').disabled,false);
  assert.equal(page.$('#home').querySelector('#project-archive-file'),null);
@@ -240,7 +240,7 @@ test('副本通过顶部保存撤销恢复并冷重开，页面导出保留原�
 });
 
 test('完整备份完成及保存失败恢复操作焦点，主动移焦和返回后的迟到结果保持当前界面',async t=>{
- const {service,p}=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ const {service,p}=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:p.id,nativeFocus:true}),{$}=page;t.after(()=>page.dispose());
  await page.click('#backup-button');await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份已保存/);assert.equal($('#portable-download').hidden,false);assert.equal(page.document.activeElement?.id,'portable-create');
@@ -256,7 +256,7 @@ test('完整备份完成及保存失败恢复操作焦点，主动移焦和返�
 
 test('HTTP完整备份与导入要求本机写入认证；原副本分别打开，损坏包能回到工程入口',async t=>{
  const {root,service,p}=await fixture(t),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],headers={'Content-Type':'application/json','X-LayerScene-Token':token};
  assert.equal((await fetch(origin+`/api/projects/${p.id}/backup`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
  const exported=await fetch(origin+`/api/projects/${p.id}/backup`,{method:'POST',headers,body:'{}'});assert.equal(exported.status,200);const archive=await exported.json();
@@ -273,7 +273,7 @@ test('独立副本任务恢复按原冻结页面显示视觉稿和分析归属�
  const visual={requestId:'portable-visual',status:'unknown',context:{projectId:p.id,pageId,inputDigest:'frozen-visual-input',interfaceVersionId:'frozen-visual-version'},targetThreadId:'original-visual-thread'},analysis={requestId:'portable-analysis',status:'completed',context:{projectId:p.id,pageId,inputDigest:'frozen-analysis-input',interfaceVersionId:'frozen-visual-version'},targetThreadId:'original-analysis-thread'};
  live.visualDrafts={requests:[visual],attempts:[{id:'portable-attempt',requestId:visual.requestId,context:visual.context}],approvals:[],candidates:[]};live.referencePlanning={requests:[analysis],references:[],approvals:[],versions:[]};await service.save(p.id);
  const archive=await service.backupProject(p.id),{project}=await service.importProject({archive}),before=structuredClone(service.current(project.id)),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],headers={'X-LayerScene-Token':token};
  const value=await(await fetch(`${origin}/api/projects/${project.id}/task-recovery`,{headers})).json();
  for(const task of value.tasks){assert.equal(task.pageId,pageId);assert.equal(task.interfaceVersionId,'frozen-visual-version');assert.equal(task.targetThreadId,task.stage==='visual'?visual.targetThreadId:analysis.targetThreadId);}
@@ -320,7 +320,7 @@ test('HTTP统一门禁拦截stylePages旧分析请求，新副本明确的新分
  const {root,service,p,png}=await fixture(t,{cleanup:false}),planning=createReferencePlanning(service),uploaded=await planning.upload(p.id,{name:'structure.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references[0];
  service.current(p.id).stylePages={creations:[{id:randomUUID(),analyses:[{requestId:'old-style-page-analysis',status:'reserved'}]}]};
  const archive=await service.backupProject(p.id),migrated=new ProjectService(join(root,'destination')),{project}=await migrated.importProject({archive}),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{timeoutMs:300,transport:{name:'受控队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{await new Promise(r=>{server.closeAllConnections();server.close(r);});await rm(root,{recursive:true,force:true});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:300,transport:{name:'受控队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{await new Promise(r=>{server.closeAllConnections();server.close(r);});await rm(root,{recursive:true,force:true});});
  const binding=await(await fetch(origin+'/api/planning-codex/binding')).json(),headers={'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken};
  const body={requestId:'old-style-page-analysis',targetThreadId:binding.targetThreadId,text:'分析现有结构',context:{projectId:project.id,pageId:project.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}};
  const denied=await fetch(origin+'/api/planning-codex/requests',{method:'POST',headers,body:JSON.stringify(body)}),deniedBody=await denied.json();assert.equal(denied.status,409,JSON.stringify(deniedBody));assert.match(deniedBody.error,/历史请求|原工程/);assert.equal(envelopes.length,0);
@@ -374,7 +374,7 @@ test('原目录不可访问时认证HTTP新16与17/18分析冻结副本可读同
  const archive=await f.service.backupProject(f.id),migrated=new ProjectService(join(f.root,'copies')),{project}=await migrated.importProject({archive}),id=project.id,envelopes=[];
  const originalStyle=structuredClone(project.styleLibrary),originalTasks=structuredClone(project.componentGeneration),originalApprovals=structuredClone(project.referencePlanning.approvals);
  await rename(f.service.directory(f.id),f.service.directory(f.id)+'-unavailable');
- const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{timeoutMs:60000,transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:60000,transport:{async submit(e){envelopes.push(e);return {};}}}}));
  t.after(async()=>{await new Promise(r=>{server.closeAllConnections();server.close(r);});await rm(f.root,{recursive:true,force:true});});
  const binding=await(await fetch(origin+'/api/planning-codex/binding')).json(),html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1],headers={'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken,'X-LayerScene-Token':token};
  async function post(action,body){const response=await fetch(`${origin}/api/projects/${id}/${action}`,{method:'POST',headers,body:JSON.stringify(body)}),result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;}

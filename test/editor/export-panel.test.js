@@ -11,7 +11,7 @@ import { openEditorPage } from '../../test-support/editor-page.js';
 test('顶部导出面板显示当前页面、范围及质量，返回保留选择、视图与未提交文字',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-export-panel-')),service=new ProjectService(root);
  let p=await service.create({name:'导出面板',width:720,height:1280});p=await service.addText(p.id,{content:'领取奖励'});await service.save(p.id);
- const {server}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(){return {};}}}}));
+ const {server}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){return {};}}}}));
  t.after(async()=>{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:p.id}),{$}=page;
  await page.click('.instance');const node=$('.instance');$('#text-form').elements.content.value='尚未应用的文字';$('#text-form').oninput({target:$('#text-form').elements.content});$('#viewport').scrollTop=77;
@@ -25,7 +25,7 @@ test('顶部导出面板显示当前页面、范围及质量，返回保留选�
 test('导出完成或失败恢复原操作焦点，主动移焦与已关闭会话不被迟到结果抢回',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-export-focus-')),service=new ProjectService(root);
  const p=await service.create({name:'交付焦点',width:160,height:96});await service.addText(p.id,{content:'领取 100'});await service.save(p.id);
- const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),page=await openEditorPage({origin,projectId:p.id,previewPng:png.toString('base64'),nativeFocus:true}),{$}=page;t.after(()=>page.dispose());
  await page.click('#export-button');await page.click('#export-generate');assert.match($('#export-status').textContent,/导出已完成/);assert.equal(page.document.activeElement?.id,'export-generate');

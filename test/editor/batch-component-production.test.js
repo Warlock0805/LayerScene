@@ -13,7 +13,7 @@ const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-components-')),sent=[];
  let delivery,service;const adapter=async r=>{assert.equal(r.operation,'delivery');return delivery;};
- const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{transport:{async submit(e){sent.push(e);return {};}}}});
+ const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}});
  let live=await startTestServer(create),token;
  const connect=async()=>{token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];};await connect();
  const stop=async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await new Promise(r=>setImmediate(r));await Promise.all([...service.assemblyAdvances?.values()??[]]);await Promise.all(service.saving.values());};

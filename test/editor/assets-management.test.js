@@ -15,7 +15,7 @@ async function chooseResource(ui,kind,mode,resourceId){
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-assets-management-')),service=new ProjectService(root),project=await service.create({name:'材料用途工程',width:720,height:1280});
- const sent=[],placements=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){sent.push(e);return {};}}}}));
+ const sent=[],placements=[],{server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  server.on('request',req=>{if(req.method==='POST'&&req.url.endsWith('/place-imported-version')){let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>placements.push(JSON.parse(body)));}});
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const page=await openEditorPage({origin,projectId:project.id});t.after(()=>page.dispose());

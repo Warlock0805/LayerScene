@@ -194,7 +194,7 @@ test('损坏素材、缺失字体与缺件保留准确状态，失败保护已�
 });
 
 test('HTTP导出入口校验凭据，迟到预览不覆盖新编辑，交付文件只能读取固定清单',async t=>{
- const {service,p,png}=await fixture(t);const {server}=await startTestServer(()=>createEditorServer({service,codex:{transport:{async submit(){return {};}}}}));
+ const {service,p,png}=await fixture(t);const {server}=await startTestServer(()=>createEditorServer({service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){return {};}}}}));
  t.after(()=>new Promise(r=>server.close(r)));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const post=(path,body,authorized=true)=>fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json',...(authorized?{'X-LayerScene-Token':token}:{})},body:JSON.stringify(body)});

@@ -18,7 +18,7 @@ const checks=['subject','geometry','appearance','details','exclusions','completi
 async function fixture(t){
  const root=await mkdtemp(join(process.cwd(),'.scratch','ls-experience-'));let service=new ProjectService(root);
  const project=await service.create({name:'经验公开业务验收',width:512,height:512});let server,origin,token;const submissions=[];
- async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){submissions.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
+ async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){submissions.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
  async function close(){server.closeAllConnections();await new Promise(r=>server.close(r));}
  await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true});});
  const f={root,project,submissions,get service(){return service;},get origin(){return origin;},get token(){return token;},async restart(){await close();service=new ProjectService(root);await service.open(project.id);await start();},async request(action,body){const response=await fetch(`${origin}/api/projects/${project.id}/production-experience${action?'/'+action:''}`,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,body:await response.json()};}};

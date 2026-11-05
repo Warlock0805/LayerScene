@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, rename, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,23 +12,25 @@ import { openEditorPage } from '../../test-support/editor-page.js';
 import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 
-const control='01a18b5e-80fa-7bb1-8a3f-2d5ebe268797', thread='00000000-0000-0000-0000-000000000031';
+const identityProofs=new Map();
+const thread='00000000-0000-0000-0000-000000000031';
 async function fixture(t,root,transportFactory){
  root??=await mkdtemp(join(tmpdir(),'ls-host-routing-'));
- const service=new ProjectService(root),envelopes=[];
+ const service=new ProjectService(root),envelopes=[],capabilities={status:'verified'},proofs=identityProofs.get(root)??new Map();identityProofs.set(root,proofs);
  const transport=transportFactory?transportFactory(root):{async submit(e){envelopes.push(e);return {receipt:'queued'};}};
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'})},codex:{routing:true,controlThreadId:control,transport}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,transport,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});return {status:r.status,value:await r.json()};};
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true});});
- return {root,service,envelopes,call,stop,origin};
+ return {root,service,envelopes,call,stop,origin,proofs,capabilities};
 }
 async function claimed(f,e){
  const result=await f.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  assert.equal(result.status,200);return result.value;
 }
 async function result(f,e,c,result,status='completed'){
+ if(result?.thread){const proof=randomUUID();f.proofs.set(proof,{operationId:c.request.operationId,digest:c.inputDigest,host:result.thread.hostId,projectId:result.thread.projectId,threadId:result.thread.threadId});result={...result,proof};}
  return f.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:e.management.inputDigest,status,result},{authorization:`Bearer ${e.management.token}`});
 }
 async function startPlanning(f,e){
@@ -36,23 +39,23 @@ async function startPlanning(f,e){
   assert.equal(r.status,200);
  }
 }
-async function selected(f){
- const p=(await f.call('/api/projects',{name:'奖励',width:512,height:512})).value;
- const refresh=await f.call('/api/host/projects',{operationId:'list-projects'});
- assert.equal(refresh.status,202);
- const e=f.envelopes[0],c=await claimed(f,e);
- assert.equal(e.context.kind,'host-operation');assert.equal(e.targetThreadId,control);
+async function preparedProject(f,p){
+ await f.service.selectCodexProject(p.id,{host:'local',projectId:'real-project',name:'游戏UI',actor:'user'});
+ await f.service.bindConversation(p.id,{role:'planning',operationId:'seed-'+p.id,actor:'user',evidence:'受控已核验初次绑定',binding:{host:'local',projectId:'real-project',threadId:randomUUID(),title:'工程规划'}});
+ const refresh=await f.call('/api/host/projects',{operationId:'list-'+p.id,workspaceId:p.id});assert.equal(refresh.status,202);
+ const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal(e.context.kind,'host-operation');assert.equal(e.targetThreadId,f.service.conversationState(p.id).planning.current.threadId);
  assert.equal((await result(f,e,c,{projects:[{projectId:'real-project',hostId:'local',projectKind:'local',label:'游戏UI',path:'E:\\LayerScene'}]})).status,200);
- assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'})).status,200);
  return p;
 }
+async function selected(f){return preparedProject(f,(await f.call('/api/projects',{name:'奖励',width:512,height:512})).value);}
 async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
- const pending=await f.call(`/api/projects/${p.id}/conversations/ensure`,{operationId:`${p.id}-${role}-${threadId}`,role,pageId});
- assert.equal(pending.status,200);
+ const state=f.service.conversationState(p.id,{pageId}),existing=role==='planning'?state.planning.current:state.editing.current;
+ const pending=await f.call(`/api/projects/${p.id}/conversations/${existing?'associate':'ensure'}`,{operationId:`${p.id}-${role}-${threadId}`,role,pageId,confirmed:true,...(existing?{threadId,previousBindingId:existing.id}:{})});
+ assert.equal(pending.status,200,JSON.stringify(pending.value));
  const e=f.envelopes.at(-1),c=await claimed(f,e);
- assert.equal((await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,true);
- const r=await result(f,e,c,{thread:{threadId,hostId:'local',projectId:'real-project',title:'奖励编辑',role,workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId,hostId:'local'}});
- assert.equal(r.status,200);return r.value.binding;
+ if(!existing)assert.equal((await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,true);
+ const r=await result(f,e,c,{thread:{threadId,hostId:'local',projectId:'real-project',title:role==='planning'?'项目规划':'奖励编辑',role,workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:existing?'list_threads':'create_thread',environment:'local'},...(!existing?{toolResult:{threadId,hostId:'local'}}:{})});
+ assert.equal(r.status,200,JSON.stringify(r.value));return r.value.binding;
 }
 
 test('未绑定工程点击业务只提示绑定并保留输入，可以在准备完成后单独开始',async t=>{
@@ -76,7 +79,7 @@ test('单张与批量组件分析未绑定时保留来源且不创建分析或�
 
 test('选择聊天项目后同步工程修订，保留表单草稿并可直接导出和删除页面',async t=>{
  const f=await fixture(t);await selected(f);
- const p=await f.service.create({name:'聊天设置后的编辑',width:512,height:512});await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'});
+ const p=await f.service.create({name:'聊天设置后的编辑',width:512,height:512});await preparedProject(f,p);
  await f.service.addText(p.id,{content:'原文'});
  await f.service.createPage(p.id,{operationId:'second-page',name:'第二页',width:512,height:512});
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
@@ -110,7 +113,7 @@ test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不�
  const f=await fixture(t);await selected(f);
  const p=await f.service.create({name:'原工程',width:512,height:512}),other=await f.service.create({name:'当前工程',width:512,height:512});
  await f.service.addText(other.id,{content:'原文'});
- for(const q of [p,other])await f.call(`/api/projects/${q.id}/conversations/project`,{host:'local',projectId:'real-project'});
+ for(const q of [p,other])await preparedProject(f,q);
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
  await page.click('#conversation-button');$('#conversation-projects').value='real-project';
  const gate=page.delayNextResponse({path:`/api/projects/${p.id}/conversations/project`}),selecting=page.click('#conversation-select-project');await gate.arrived;
@@ -119,7 +122,7 @@ test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不�
  gate.release();await selecting;
  assert.match($('#conversation-scope').textContent,/当前工程/);assert.doesNotMatch($('#conversation-status').textContent,/Codex项目已保存/);assert.equal($('#conversation-projects').value,'real-project');
  assert.equal(f.service.conversationState(other.id).codexProject.projectId,'real-project');
- const catalogGate=page.delayNextResponse({path:'/api/host/projects',method:'GET'}),opening=page.click('#conversation-button');await catalogGate.arrived;
+ const catalogGate=page.delayNextResponse({path:'/api/host/projects?workspaceId='+other.id,method:'GET'}),opening=page.click('#conversation-button');await catalogGate.arrived;
  $('#conversation-projects').value='';$('#conversation-projects').onchange();catalogGate.release();await opening;assert.equal($('#conversation-projects').value,'');
  await page.key('Escape');await page.click('.instance');
  const snapshotGate=page.delayNextResponse({path:`/api/projects/${other.id}/conversations?editorContext=1&pageId=${other.pages[0].id}`,method:'GET'}),reading=page.click('#conversation-button');await snapshotGate.arrived;
@@ -160,30 +163,21 @@ test('对象请求和未提交草稿按工程页面恢复，旧工程在途请�
  assert.equal(reopened.$('#codex-instruction').value,'A未提交草稿');assert.equal(reopened.$('#codex-records').children.length,0);
 });
 
-test('取消仅影响当前页面等待，其他页面的原请求在绑定后继续一次',async t=>{
+test('离开当前页面的准备保留其他页面原输入，绑定晚到后仍须在原页面单独开始',async t=>{
  const f=await fixture(t),p=await selected(f),pageId=p.pages[0].id;
- await f.service.addText(p.id,{content:'原页'});
- await f.service.createPage(p.id,{operationId:'waiting-other-page',name:'另一页面',width:512,height:512});
+ await f.service.addText(p.id,{content:'原页'});await f.service.createPage(p.id,{operationId:'waiting-other-page',name:'另一页面',width:512,height:512});
  const second=f.service.current(p.id).pages[1];await f.service.addText(p.id,{pageId:second.id,content:'新页'});
  const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
- await page.click('.instance');$('#codex-instruction').value='原页等待请求';
- const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- const e=f.envelopes.at(-1);assert.equal(e.context.kind,'host-operation');
- await $('#page-list').children[1].onclick();await page.click('#conversation-button');
- assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-summary').textContent,/原请求等待/);
- await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新页取消请求';
- const cancelled=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,false);
- await page.click('#conversation-cancel-wait');await page.poll();await cancelled;
- await page.key('Escape');
- assert.equal(JSON.parse(storage.get('layerscene-conversation-waiting')).filter(j=>j.phase==='waiting').length,1);
- const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
- await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原页编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
- await page.poll();await first;
- const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.pageId,pageId);assert.equal(business[0].text,'原页等待请求');
- assert.match($('#conversation-status').textContent,/已取消/);assert.doesNotMatch($('#conversation-status').textContent,/正在提交原请求/);assert.equal($('#codex-instruction').value,'新页取消请求');
- await page.click('#export-button');assert.equal($('#export-generate').disabled,false);await page.key('Escape');
- await $('#page-list').children[0].onclick();await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/已保存绑定/);assert.equal($('#codex-instruction').value,'原页等待请求');
+ await page.click('.instance');$('#codex-instruction').value='原页等待请求';await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.equal(f.envelopes.length,1);await page.click('#conversation-button');await page.click('#conversation-editing-create');const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
+ await $('#page-list').children[1].onclick();await page.click('.instance');$('#codex-instruction').value='新页保留请求';await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-back');
+ assert.equal(f.envelopes.length,2);assert.equal($('#codex-instruction').value,'新页保留请求');
+ await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原页编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});await page.poll();
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal($('#codex-instruction').value,'新页保留请求');
+ await page.click('#conversation-button');await page.click('#conversation-back');await page.click('#export-button');assert.equal($('#export-generate').disabled,false);await page.key('Escape');
+ await $('#page-list').children[0].onclick();await page.click('.instance');assert.equal($('#codex-instruction').value,'原页等待请求');
+ await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.pageId,pageId);assert.equal(business[0].text,'原页等待请求');
 });
 
 test('切工程后取消当前等待保留原工程在途请求，迟到成功不改变当前工程输入',async t=>{
@@ -191,7 +185,7 @@ test('切工程后取消当前等待保留原工程在途请求，迟到成功�
  const other=await f.service.create({name:'新工程',width:512,height:512});await f.service.addText(other.id,{content:'新工程文字'});
  const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
  await page.click('.instance');$('#codex-instruction').value='原工程等待';
- const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const e=f.envelopes.at(-1);
+ const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');await page.click('#conversation-editing-create');const e=f.envelopes.at(-1);
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-status').textContent,/宿主|正在建立/);
  await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新工程取消等待';
@@ -201,9 +195,9 @@ test('切工程后取消当前等待保留原工程在途请求，迟到成功�
  await page.poll();await first;
  assert.match($('#conversation-status').textContent,/绑定项目/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
  assert.equal(f.service.conversationState(other.id).codexProject,null);
- const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
- assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
+ assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-submit').disabled,false);await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
  // 旧版仅保存请求数组；提交结果未知的记录仍按原作用域恢复且只读查询。
  storage.delete('layerscene-codex-editor-drafts');storage.set('layerscene-conversation-waiting',JSON.stringify([{id:'unknown-sending',kind:'bridge',prefix:'/api/codex',path:'/requests',body:{requestId:business[0].requestId,context:{projectId:p.id,pageId:p.pages[0].id}},projectId:p.id,phase:'sending'}]));
  const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});await reopened.click('.instance');await reopened.poll();
@@ -213,21 +207,21 @@ test('切工程后取消当前等待保留原工程在途请求，迟到成功�
 
 test('单次创建可用精确新聊天的原生项目归属回执核对，错误回执与关联已有聊天拒绝此回退',async t=>{
  const f=await fixture(t),p=await selected(f),operationId='native-assignment-create',base=`/api/projects/${p.id}/conversations`;
- await f.call(base+'/ensure',{operationId,role:'planning'});const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await f.call(base+'/ensure',{confirmed:true,operationId,role:'editing',pageId:p.pages[0].id});const e=f.envelopes.at(-1),c=await claimed(f,e);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  const raw=value=>({content:[{type:'text',text:JSON.stringify(value)}],isError:false});
  const identity={source:'codex',threadId:thread,hostId:'local',projectId:'real-project'};
- const body={thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'项目规划',role:'planning',workspaceId:p.id,interfaceId:null},toolResult:raw({threadId:thread,hostId:'local'}),evidence:{tool:'create_thread',environment:'local',projectAssignment:{tool:'move_thread_to_project',operationId,toolResult:raw(identity)}}};
+ const body={thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'项目规划',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},toolResult:raw({threadId:thread,hostId:'local'}),evidence:{tool:'create_thread',environment:'local',projectAssignment:{tool:'move_thread_to_project',operationId,toolResult:raw(identity)}}};
  for(const change of [{projectId:'wrong-project'},{threadId:'00000000-0000-0000-0000-000000000099'},{hostId:'other-host'}]){
   const bad=structuredClone(body);bad.evidence.projectAssignment.toolResult=raw({...identity,...change});assert.equal((await result(f,e,c,bad)).status,409);
  }
  for(const change of [{operationId:'other-operation'},{tool:'list_threads'},{toolResult:{...raw(identity),isError:true}}]){
   const bad=structuredClone(body);Object.assign(bad.evidence.projectAssignment,change);assert.equal((await result(f,e,c,bad)).status,409);
  }
- assert.equal((await result(f,e,c,body)).value.state,'bound');assert.equal((await f.call(base)).value.planning.current.threadId,thread);assert.equal(f.envelopes.length,2);
+ assert.equal((await result(f,e,c,body)).value.state,'bound');assert.equal((await f.call(base+'?pageId='+p.pages[0].id)).value.editing.current.threadId,thread);assert.equal(f.envelopes.length,2);
  const projection=(await f.call(e.management.url)).value;assert.ok(!JSON.stringify(projection).includes('projectAssignment'));
- await f.call(base+'/associate',{operationId:'inspect-native-assignment',role:'editing',pageId:p.pages[0].id,threadId:thread});const inspect=f.envelopes.at(-1),claim=await claimed(f,inspect);
- const association={...body,thread:{...body.thread,role:'editing',interfaceId:claim.request.interfaceId},evidence:{...body.evidence,tool:'list_threads',projectAssignment:{...body.evidence.projectAssignment,operationId:claim.request.operationId}}};
+ await f.call(base+'/associate',{operationId:'inspect-native-assignment',role:'planning',threadId:thread,previousBindingId:f.service.conversationState(p.id).planning.current.id});const inspect=f.envelopes.at(-1),claim=await claimed(f,inspect);
+ const association={...body,thread:{...body.thread,role:'planning',interfaceId:null},evidence:{...body.evidence,tool:'list_threads',projectAssignment:{...body.evidence.projectAssignment,operationId:claim.request.operationId}}};
  assert.equal((await result(f,inspect,claim,association)).status,409);
 });
 
@@ -239,43 +233,41 @@ test('HTTP编辑器入口可加载全部模块依赖，聊天工作台在真实�
 
 test('真实完整项目目录允许ChatGPT项目无本机host，错误目录可以原操作纠正而只选择local项目',async t=>{
  const f=await fixture(t),p=(await f.call('/api/projects',{name:'目录',width:512,height:512})).value;
- await f.call('/api/host/projects',{operationId:'mixed-catalog'});const e=f.envelopes.at(-1),c=await claimed(f,e);
+ await preparedProject(f,p);await f.call('/api/host/projects',{operationId:'mixed-catalog',workspaceId:p.id});const e=f.envelopes.at(-1),c=await claimed(f,e);
  assert.equal((await result(f,e,c,{projects:[{projectId:'broken',projectKind:'local',label:'损坏'}]})).status,400);
- const catalog={projects:[{projectId:'local-project',hostId:'local',projectKind:'local',label:'本机游戏',path:'E:\\LayerScene'},{projectId:'chatgpt-project',hostId:null,projectKind:'chatgpt',label:'资料'}]};
+ const catalog={projects:[{projectId:'real-project',hostId:'local',projectKind:'local',label:'本机游戏',path:'E:\\LayerScene'},{projectId:'chatgpt-project',hostId:null,projectKind:'chatgpt',label:'资料'}]};
  assert.equal((await result(f,e,c,catalog)).status,200);
- assert.equal((await f.call('/api/host/projects')).value.projects.length,2);
+ assert.equal((await f.call('/api/host/projects?workspaceId='+p.id)).value.projects.length,2);
  assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:null,projectId:'chatgpt-project'})).status,409);
- assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'local-project'})).status,200);
+ assert.equal((await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'})).status,200);
 });
 
-test('编辑器首次明确提交等待聊天真实绑定后自动提交原请求，画布选择缩放与草稿保留',async t=>{
+test('编辑器明确准备聊天后单独开始原输入，画布选择缩放与草稿保留',async t=>{
  const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
  assert.equal(f.envelopes.length,1);assert.match($('#conversation-summary').textContent,/游戏UI|首次提交后创建/);
  await page.click('.instance');const node=$('.instance');await page.click('#zoom-in');const scale=$('#stage').style.transform;
  $('#text-form').elements.content.value='待保存文案';$('#text-form').oninput({target:$('#text-form').elements.content});$('#codex-instruction').value='改成立即购买';
  const sending=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- assert.equal(f.envelopes.length,2);assert.equal(f.envelopes.at(-1).context.kind,'host-operation');
+ assert.equal(f.envelopes.length,1);await page.click('#conversation-button');await page.click('#conversation-editing-create');assert.equal(f.envelopes.length,2);assert.equal(f.envelopes.at(-1).context.kind,'host-operation');
  const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal(c.request.role,'editing');
  assert.equal((await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,true);
  assert.equal((await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励 · 界面编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}})).status,200);
- await page.poll();await sending;await page.idle();
+ await page.poll();await sending;await page.idle();assert.equal(f.envelopes.length,2);await page.click('#conversation-back');await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,3);assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).text,'改成立即购买');
  assert.equal($('.instance'),node);assert.match(node.className,/selected/);assert.equal($('#stage').style.transform,scale);assert.equal($('#text-form').elements.content.value,'待保存文案');
  assert.match($('#conversation-summary').textContent,/奖励 · 界面编辑/);
 });
 
 test('内部连续分析首提在进入工程事务前返回待连接，绑定后同输入只派发一次规划且无图片额度',async t=>{
- const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
+ const f=await fixture(t),p=await f.service.create({name:'待绑定分析',width:512,height:512}),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=(await f.call(base+'/references',{name:'original.png',role:'structure',png:png.toString('base64')})).value;
  const reference=uploaded.referencePlanning.references[0],input={pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}};
  const waiting=await f.call(base+'/continuous-analysis',input);
  assert.equal(waiting.status,409);assert.equal(waiting.value.conversationWait.role,'planning');
  assert.equal((await f.call(base)).value.continuousCreation?.analyses.length??0,0);
- const e=f.envelopes.at(-1),c=await claimed(f,e);
- await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
- await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'项目规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
+ assert.equal(f.envelopes.length,0);await preparedProject(f,p);await created(f,p,'planning');
  const submitted=await f.call(base+'/continuous-analysis',input);assert.equal(submitted.status,200);assert.equal(submitted.value.status,'submitting');
  const count=f.envelopes.length,requestId=submitted.value.requestId;
  const repeated=await f.call(base+'/continuous-analysis',input);assert.equal(repeated.value.requestId,requestId);assert.equal(f.envelopes.length,count);
@@ -299,7 +291,7 @@ test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求
 });
 
 test('工作台按真实名称选择项目及候选聊天，核对关联并打开后返回原画布，不手填技术标识',async t=>{
- const f=await fixture(t);await selected(f);const p=await f.service.create({name:'第二工程',width:512,height:512});await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'});await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
+ const f=await fixture(t);await selected(f);const p=await f.service.create({name:'第二工程',width:512,height:512});await preparedProject(f,p);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;await page.click('.instance');const node=$('.instance');
  $('#text-form').elements.content.value='保留草稿';await page.click('#conversation-button');assert.equal($('#workflow-panel').hidden,false);
  assert.equal($('#conversation-projects').children[1].textContent,'游戏UI');$('#conversation-projects').value='real-project';await page.click('#conversation-select-project');assert.match($('#conversation-summary').textContent,/游戏UI/);
@@ -317,44 +309,43 @@ test('工作台按真实名称选择项目及候选聊天，核对关联并打�
 test('创建未知时取消等待保留原创建与输入，打开恢复只核对原操作且不重新派发业务',async t=>{
  const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;await page.click('.instance');const node=$('.instance');$('#codex-instruction').value='尚未提交的修改';
- const sending=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const e=f.envelopes.at(-1),c=await claimed(f,e);
+ const sending=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');await page.click('#conversation-editing-create');const e=f.envelopes.at(-1),c=await claimed(f,e);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});await result(f,e,c,{},'unknown');await page.poll();
  await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/未知|核对/);const count=f.envelopes.length;
  await page.click('#conversation-editing-recover');assert.equal(f.envelopes.length,count);
- await page.click('#conversation-cancel-wait');await page.poll();await sending;
+ assert.equal($('#conversation-cancel-wait').hidden,true);await page.click('#conversation-back');await page.poll();await sending;
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal($('#codex-instruction').value,'尚未提交的修改');
  assert.equal((await f.call(`/api/projects/${p.id}/conversations?pageId=${p.pages[0].id}`)).value.editing.creations.length,1);
  await page.click('#conversation-back');assert.equal($('.instance'),node);assert.match(node.className,/selected/);
 });
 
-test('刷新编辑器保留等待绑定的原业务标识，绑定落盘后只自动提交一次',async t=>{
+test('刷新编辑器保留准备前输入，绑定落盘及重开不派发，单独开始只提交一次',async t=>{
  const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.save(p.id);const storage=new Map();
- const first=await openEditorPage({origin:f.origin,projectId:p.id,storage});await first.click('.instance');first.$('#codex-instruction').value='刷新前的原修改';
- void first.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await first.idle();first.dispose();
- const saved=JSON.parse(storage.get('layerscene-codex-editor-requests'))[0],e=f.envelopes.at(-1),c=await claimed(f,e);
- const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});assert.equal(f.envelopes.length,2);
+ const first=await openEditorPage({origin:f.origin,projectId:p.id,storage});await first.click('.instance');first.$('#codex-instruction').value='刷新前的原修改';first.$('#codex-instruction').oninput();
+ await first.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await first.idle();await first.click('#conversation-button');await first.click('#conversation-editing-create');const e=f.envelopes.at(-1),c=await claimed(f,e);first.dispose();
+ const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>reopened.dispose());assert.equal(f.envelopes.length,2);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
- await reopened.poll();await reopened.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');
- assert.equal(business.length,1);assert.equal(business[0].requestId,saved.requestId);assert.equal(business[0].text,'刷新前的原修改');
- await reopened.poll();assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
+ await reopened.poll();await reopened.idle();assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);assert.equal(reopened.$('#codex-instruction').value,'刷新前的原修改');
+ await reopened.click('.instance');await reopened.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await reopened.idle();const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].text,'刷新前的原修改');
+ const saved=JSON.parse(storage.get('layerscene-codex-editor-requests'))[0];assert.equal(business[0].requestId,saved.requestId);await reopened.poll();assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
 });
 
 test('明确建立接续在真实结果落盘前保留当前聊天，成功后仅切换新请求并保留历史',async t=>{
  const f=await fixture(t),p=await selected(f),previous=await created(f,p,'editing'),base=`/api/projects/${p.id}/conversations`,pageId=p.pages[0].id;
- const input={operationId:'explicit-continuation',role:'editing',pageId,previousBindingId:previous.id};
- assert.equal((await f.call(base+'/continue',{...input,previousBindingId:'stale'})).status,409);
+ const input={confirmed:true,operationId:'explicit-continuation',role:'editing',pageId,previousBindingId:previous.id};
+ assert.equal((await f.call(base+'/continue',{confirmed:true,...input,previousBindingId:'stale'})).status,409);
  const pending=await f.call(base+'/continue',input);assert.equal(pending.status,200);assert.equal(pending.value.state,'pending');
  assert.equal((await f.call(base+`?pageId=${pageId}`)).value.editing.current.id,previous.id);
- assert.equal((await f.call(base+'/ensure',{operationId:'new-business',role:'editing',pageId})).value.binding.id,previous.id);
+ assert.equal((await f.call(base+'/ensure',{confirmed:true,operationId:'new-business',role:'editing',pageId})).value.binding.id,previous.id);
  const e=f.envelopes.at(-1),c=await claimed(f,e),count=f.envelopes.length;
  assert.equal(c.request.previousBindingId,previous.id);assert.equal(c.request.initialization.imageCalls,0);
- assert.equal((await f.call(base+'/continue',{...input,operationId:'double-click'})).value.operation.operationId,input.operationId);
+ assert.equal((await f.call(base+'/continue',{confirmed:true,...input,operationId:'double-click'})).value.operation.operationId,input.operationId);
  assert.equal((await f.call(base+'/associate',{operationId:'bypass',role:'editing',pageId,threadId:thread,previousBindingId:previous.id})).status,409);
  assert.equal(f.envelopes.length,count);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{},'unknown');
- assert.equal((await f.call(base+'/continue',{...input,operationId:'unknown-retry'})).value.state,'unknown');
+ assert.equal((await f.call(base+'/continue',{confirmed:true,...input,operationId:'unknown-retry'})).value.state,'unknown');
  const check=await f.call(base+'/reconcile',{operationId:'check-continuation',creationOperationId:input.operationId,role:'editing',pageId});assert.equal(check.status,200);
  const re=f.envelopes.at(-1),rc=await claimed(f,re),next='00000000-0000-0000-0000-000000000034';
  const r=await result(f,re,rc,{thread:{threadId:next,hostId:'local',projectId:'real-project',title:'奖励 · 界面编辑接续',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'list_threads',environment:'local',originalOperationId:input.operationId,registration:{operationId:input.operationId,workspaceId:p.id,role:'editing',interfaceId:c.request.interfaceId},projectContext:{threadId:next,projectId:'real-project',hostId:'local'}}});
@@ -367,7 +358,7 @@ test('明确建立接续在真实结果落盘前保留当前聊天，成功后�
 
 test('宿主项目来自认证结果，网页令牌不能伪造结果，首次创建许可持久且仅领取一次',async t=>{
  const f=await fixture(t),p=await selected(f),path=`/api/projects/${p.id}/conversations/ensure`;
- const both=await Promise.all(['first','second'].map(operationId=>f.call(path,{operationId,role:'editing',pageId:p.pages[0].id})));
+ const both=await Promise.all(['first','second'].map(operationId=>f.call(path,{confirmed:true,operationId,role:'editing',pageId:p.pages[0].id})));
  assert.equal(both[0].value.operation.operationId,both[1].value.operation.operationId);
  assert.equal(f.envelopes.length,2);
  const e=f.envelopes[1];
@@ -375,14 +366,14 @@ test('宿主项目来自认证结果，网页令牌不能伪造结果，首次�
  const c=await claimed(f,e);
  const begin=()=>f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  assert.equal((await begin()).value.execute,true);assert.equal((await begin()).value.execute,false);
- assert.equal((await f.call(path,{operationId:'after-unknown',role:'editing',pageId:p.pages[0].id})).value.state,'unknown');
+ assert.equal((await f.call(path,{confirmed:true,operationId:'after-unknown',role:'editing',pageId:p.pages[0].id})).value.state,'unknown');
  assert.equal(f.envelopes.length,2);
  const body={thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}};
  const bound=await result(f,e,c,body);
  assert.equal(bound.status,200);assert.equal(bound.value.state,'bound');
- assert.equal((await f.call(path,{operationId:'reuse',role:'editing',pageId:p.pages[0].id})).value.binding.threadId,thread);
+ assert.equal((await f.call(path,{confirmed:true,operationId:'reuse',role:'editing',pageId:p.pages[0].id})).value.binding.threadId,thread);
  const state=(await f.call(`/api/projects/${p.id}/conversations?pageId=${p.pages[0].id}`)).value;
- assert.equal(state.editing.creations.length,1);assert.equal(state.planning.current,null);
+ assert.equal(state.editing.creations.length,1);assert.ok(state.planning.current);assert.notEqual(state.planning.current.threadId,thread);
 });
 
 test('对象业务从持续界面解析聊天，换绑及服务重开后原回写仍按原目标认证',async t=>{
@@ -412,16 +403,16 @@ test('对象业务从持续界面解析聊天，换绑及服务重开后原回�
 
 test('聊天候选限定已选项目，两个工程并发关联同一聊天仅一方绑定',async t=>{
  const f=await fixture(t),p=await selected(f),other=(await f.call('/api/projects',{name:'第二工程',width:512,height:512})).value;
- await f.call(`/api/projects/${other.id}/conversations/project`,{host:'local',projectId:'real-project'});
+ await preparedProject(f,other);
  const path=`/api/projects/${p.id}/conversations/candidates`;
- assert.equal((await f.call(path,{operationId:'candidate-list',role:'planning'})).status,202);
+ assert.equal((await f.call(path,{confirmed:true,operationId:'candidate-list',role:'planning'})).status,202);
  const le=f.envelopes.at(-1),lc=await claimed(f,le);
  assert.equal((await result(f,le,lc,{threads:[{threadId:thread,hostId:'local',projectId:'real-project',title:'规划'},{threadId:'00000000-0000-0000-0000-000000000099',hostId:'local',projectId:'other-project',title:'其他项目'}]})).status,200);
  const list=(await f.call(path+'?role=planning')).value;
  assert.deepEqual(list.threads.map(t=>t.threadId),[thread]);
  const attempts=[];
  for(const project of [p,other]){
-  const r=await f.call(`/api/projects/${project.id}/conversations/associate`,{operationId:`associate-${project.id}`,role:'planning',threadId:thread});assert.equal(r.status,200);
+  const r=await f.call(`/api/projects/${project.id}/conversations/associate`,{operationId:`associate-${project.id}`,role:'planning',threadId:thread,previousBindingId:f.service.conversationState(project.id).planning.current.id});assert.equal(r.status,200);
   const e=f.envelopes.at(-1),c=await claimed(f,e);attempts.push({project,e,c});
  }
  const results=await Promise.all(attempts.map(({project,e,c})=>result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'规划',role:'planning',workspaceId:project.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}})));
@@ -431,26 +422,26 @@ test('聊天候选限定已选项目，两个工程并发关联同一聊天仅�
 
 test('创建结果未知冷重开只核对原创建，凭真实项目与初始化登记恢复同一聊天',async t=>{
  const f=await fixture(t),p=await selected(f),path=`/api/projects/${p.id}/conversations`;
- await f.call(path+'/ensure',{operationId:'original-create',role:'planning'});
+ await f.call(path+'/ensure',{confirmed:true,operationId:'original-create',role:'editing',pageId:p.pages[0].id});
  const e=f.envelopes.at(-1),c=await claimed(f,e);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{clientThreadId:'pending-client'},'unknown');
  const cold=await fixture(t,f.root);await cold.service.open(p.id);
- assert.equal((await cold.call(path+'/ensure',{operationId:'do-not-recreate',role:'planning'})).value.state,'unknown');
+ assert.equal((await cold.call(path+'/ensure',{confirmed:true,operationId:'do-not-recreate',role:'editing',pageId:p.pages[0].id})).value.state,'unknown');
  assert.equal(cold.envelopes.length,0);
- const pending=await cold.call(path+'/reconcile',{operationId:'check-original',creationOperationId:'original-create',role:'planning'});
+ const pending=await cold.call(path+'/reconcile',{operationId:'check-original',creationOperationId:'original-create',role:'editing',pageId:p.pages[0].id});
  assert.equal(pending.status,200);
  const re=cold.envelopes.at(-1),rc=await claimed(cold,re);
  assert.equal(rc.request.kind,'threads.reconcile');
  assert.equal((await cold.call(re.management.url+'/begin-create',{claimId:rc.claimId,inputDigest:re.management.inputDigest},{authorization:`Bearer ${re.management.token}`})).status,409);
- assert.equal((await result(cold,re,rc,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local',originalOperationId:'original-create',registration:{operationId:'original-create',workspaceId:p.id,role:'planning',interfaceId:null},projectContext:{threadId:thread,projectId:'real-project',hostId:'local'}}})).value.state,'bound');
- assert.equal((await cold.call(path)).value.planning.current.threadId,thread);
+ assert.equal((await result(cold,re,rc,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'规划',role:'editing',pageId:p.pages[0].id,workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'list_threads',environment:'local',originalOperationId:'original-create',registration:{operationId:'original-create',workspaceId:p.id,role:'editing',pageId:p.pages[0].id,interfaceId:c.request.interfaceId},projectContext:{threadId:thread,projectId:'real-project',hostId:'local'}}})).value.state,'bound');
+ assert.equal((await cold.call(path+'?pageId='+p.pages[0].id)).value.editing.current.threadId,thread);
  assert.equal(cold.envelopes.length,1);
 });
 
 test('完整MCP创建返回在绑定保存中断后冷恢复，clientThreadId不能充当正式聊天',async t=>{
  const f=await fixture(t),p=await selected(f),path=`/api/projects/${p.id}/conversations`;
- await f.call(path+'/ensure',{operationId:'save-interrupted',role:'editing',pageId:p.pages[0].id});
+ await f.call(path+'/ensure',{confirmed:true,operationId:'save-interrupted',role:'editing',pageId:p.pages[0].id});
  const e=f.envelopes.at(-1),c=await claimed(f,e);
  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  const threadResult={thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'奖励编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{content:[{type:'text',text:JSON.stringify({clientThreadId:'pending-client'})}]}};
@@ -460,7 +451,7 @@ test('完整MCP创建返回在绑定保存中断后冷恢复，clientThreadId不
  await rename(target,held);await mkdir(target);
  try{
   assert.equal((await result(f,e,c,actual)).status,500);
-  assert.equal((await f.call(path+'/ensure',{operationId:'do-not-dispatch',role:'editing',pageId:p.pages[0].id})).status,500);
+  assert.equal((await f.call(path+'/ensure',{confirmed:true,operationId:'do-not-dispatch',role:'editing',pageId:p.pages[0].id})).status,500);
   assert.equal(f.envelopes.length,2);
  }finally{await rm(target,{recursive:true});await rename(held,target);}
  const cold=await fixture(t,f.root);await cold.service.open(p.id);
@@ -470,33 +461,30 @@ test('完整MCP创建返回在绑定保存中断后冷恢复，clientThreadId不
 });
 
 test('五类入口按固定角色等待绑定，打开与手动编辑不建聊，等待不创建业务任务或消费预算',async t=>{
- const f=await fixture(t),p=await selected(f),pageId=p.pages[0].id;
+ const f=await fixture(t),p=await f.service.create({name:'入口预检',width:512,height:512}),pageId=p.pages[0].id;
  const entries=[['codex','editing'],['planning-codex','planning'],['visual-codex','planning'],['suite-codex','planning'],['component-codex','editing']];
  const bindings=[];
  for(const [prefix] of entries)bindings.push((await f.call(`/api/${prefix}/binding`)).value);
  await f.call(`/api/projects/${p.id}/text`,{pageId,content:'手动文字'});
  await f.call(`/api/projects/${p.id}`);
- assert.equal(f.envelopes.length,1);
+ assert.equal(f.envelopes.length,0);
  for(const [index,[prefix]] of entries.entries()){
   const r=await f.call(`/api/${prefix}/requests`,{requestId:`first-${prefix}`,targetThreadId:null,text:'明确业务请求',context:{projectId:p.id,pageId}},{'x-layerscene-session':bindings[index].sessionToken});
   assert.equal(r.status,409);assert.match(r.value.error,/聊天/);
  }
- assert.equal(f.envelopes.length,3);
+ assert.equal(f.envelopes.length,0);
  const pending=(await f.call(`/api/projects/${p.id}/conversations?pageId=${pageId}`)).value;
- assert.equal(pending.planning.creations.length,1);assert.equal(pending.editing.creations.length,1);
+ assert.equal(pending.planning.creations.length,0);assert.equal(pending.editing.creations.length,0);
  const current=(await f.call(`/api/projects/${p.id}`)).value;
  assert.equal(current.componentGeneration?.tasks?.length??0,0);assert.equal(current.visualDrafts?.attempts?.length??0,0);
- for(const e of f.envelopes.slice(1)){
-  const c=await claimed(f,e),planning=c.request.role==='planning',target=planning?'00000000-0000-0000-0000-000000000033':thread;
-  await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
-  assert.equal((await result(f,e,c,{thread:{threadId:target,hostId:'local',projectId:'real-project',title:planning?'规划':'奖励编辑',role:c.request.role,workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{structuredContent:{threadId:target,hostId:'local'}}})).status,200);
- }
+ await preparedProject(f,p);await created(f,p,'editing');await created(f,p,'planning','00000000-0000-0000-0000-000000000033');
+ const preparedCount=f.envelopes.length;
  for(const [index,[prefix,role]] of entries.entries()){
   const wrong=role==='planning'?thread:'00000000-0000-0000-0000-000000000033';
   const r=await f.call(`/api/${prefix}/requests`,{requestId:`wrong-${prefix}`,targetThreadId:wrong,text:'明确业务请求',context:{projectId:p.id,pageId}},{'x-layerscene-session':bindings[index].sessionToken});
   assert.equal(r.status,409);assert.match(r.value.error,/工程聊天/);
  }
- assert.equal(f.envelopes.length,3);
+ assert.equal(f.envelopes.length,preparedCount);
 });
 
 test('工程副本的历史来源聊天即使原工程不在本机也不能关联为当前聊天',async t=>{
@@ -507,11 +495,11 @@ test('工程副本的历史来源聊天即使原工程不在本机也不能关�
  await source.bindConversation(original.id,{role:'planning',operationId:'source-binding',actor:'user',evidence:'原工程真实核对',binding:{host:'local',projectId:'real-project',threadId:thread,title:'原工程规划'}});
  const archive=await source.backupProject(original.id);await rm(sourceRoot,{recursive:true,force:true});
  const {project:p}=await f.service.importProject({archive});
- await f.call(`/api/projects/${p.id}/conversations/project`,{host:'local',projectId:'real-project'});
- await f.call(`/api/projects/${p.id}/conversations/associate`,{operationId:'source-associate',role:'planning',threadId:thread});
+ await preparedProject(f,p);
+ await f.call(`/api/projects/${p.id}/conversations/associate`,{operationId:'source-associate',role:'planning',threadId:thread,previousBindingId:f.service.conversationState(p.id).planning.current.id});
  const e=f.envelopes.at(-1),c=await claimed(f,e);
  assert.equal((await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原工程规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}})).status,409);
- assert.equal((await f.call(`/api/projects/${p.id}/conversations`)).value.planning.current,null);
+ assert.notEqual((await f.call(`/api/projects/${p.id}/conversations`)).value.planning.current.threadId,thread);
 });
 
 test('组件原任务在换绑后恢复与接续仍投递原聊天，原批准和分配预算不变',async t=>{
@@ -555,7 +543,7 @@ test('组件原任务在换绑后恢复与接续仍投递原聊天，原批准�
 
 test('控制宿主可在queue回执前领取并认证完成，管理原消息指针及摘要可核对且不公开',async t=>{
  const f=await fixture(t,undefined,root=>createQueueTransport({executable:process.execPath,prefixArgs:[new URL('../../test-support/host-queue-peer.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/i,'$1')],messageDirectory:join(root,'.component-requests','queue-messages')}));
- assert.equal((await f.call('/api/host/projects',{operationId:'queue-peer-operation'})).status,202);
+ const p=await f.service.create({name:'受控队列工程',width:512,height:512});await f.service.selectCodexProject(p.id,{host:'local',projectId:'controlled-project',name:'受控项目',actor:'user'});await f.service.bindConversation(p.id,{role:'planning',actor:'user',operationId:'seed-queue',evidence:'受控初次绑定',binding:{host:'local',projectId:'controlled-project',threadId:thread,title:'受控规划'}});assert.equal((await f.call('/api/host/projects',{operationId:'queue-peer-operation',workspaceId:p.id})).status,202);
  let operation;
  // 使用真实队列命令的正常期限；子进程还须完成两次认证 HTTP 回写与文件保存。
  const deadline=Date.now()+20000;
@@ -594,7 +582,7 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
  const second=(await f.call(base+'/pages',{operationId:'second-interface',name:'页面 1',width:512,height:512})).value.pages.at(-1);
  const other=(await f.call('/api/projects',{name:'奖励',width:512,height:512})).value,otherBase=`/api/projects/${other.id}`;
- await f.call(otherBase+'/conversations/project',{host:'local',projectId:'real-project'});
+ await preparedProject(f,other);
  const planningThread='00000000-0000-0000-0000-000000000041',secondThread='00000000-0000-0000-0000-000000000042',otherPlanning='00000000-0000-0000-0000-000000000043',otherEditing='00000000-0000-0000-0000-000000000044';
  const mainBinding=await created(f,p,'editing');await created(f,p,'planning',planningThread);
  await created(f,p,'editing',secondThread,second.id);await created(f,other,'planning',otherPlanning);await created(f,other,'editing',otherEditing);
@@ -657,7 +645,7 @@ test('同界面另存设计版本及显示名称迁移冷重开仍取得原编�
  const approved=await f.call(base+'/approve-redesign',{redesignId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控隔离测试版本建立'});assert.equal(approved.status,200);
  const alternative=approved.value.pageId;
  const sibling=(await f.call(base+'/pages',{operationId:'same-title-independent',name:p.pages[0].name,width:512,height:512})).value.pages.at(-1);
- const reused=await f.call(base+'/conversations/ensure',{operationId:'version-edit',role:'editing',pageId:alternative});
+ const reused=await f.call(base+'/conversations/ensure',{confirmed:true,operationId:'version-edit',role:'editing',pageId:alternative});
  assert.equal(reused.value.binding.id,binding.id);assert.equal(reused.value.binding.threadId,thread);
  assert.equal((await f.call(base+`/conversations?pageId=${alternative}`)).value.interfaceId,original.interfaceId);
  assert.notEqual((await f.call(base+`/conversations?pageId=${sibling.id}`)).value.interfaceId,original.interfaceId);
@@ -668,24 +656,24 @@ test('同界面另存设计版本及显示名称迁移冷重开仍取得原编�
  const cold=await fixture(t,f.root);assert.equal((await cold.call(base+'/open',{})).status,200);
  const renamed=(await cold.call(base+`/conversations?pageId=${pageId}`)).value,version=(await cold.call(base+`/conversations?pageId=${alternative}`)).value;
  assert.equal(renamed.interfaceId,original.interfaceId);assert.equal(version.interfaceId,original.interfaceId);
- assert.equal((await cold.call(base+'/conversations/ensure',{operationId:'renamed-edit',role:'editing',pageId:alternative})).value.binding.id,binding.id);
+ assert.equal((await cold.call(base+'/conversations/ensure',{confirmed:true,operationId:'renamed-edit',role:'editing',pageId:alternative})).value.binding.id,binding.id);
  assert.equal(renamed.editing.creations.length,1);assert.equal(f.envelopes.length,count);assert.equal(cold.envelopes.length,0);
  assert.equal((await cold.call(base)).value.visualDrafts.attempts.length,0);
 });
 
-test('已选Codex项目暂时不可用时保留绑定与原输入，恢复目录后原请求只投递原聊天一次',async t=>{
+test('已绑定聊天能力暂时不可用时保留绑定与原输入，恢复核验后原请求只投递原聊天一次',async t=>{
  const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
  const binding=await created(f,p,'editing'),project=(await f.call(base+'/text',{pageId,content:'领取'})).value,target=project.pages[0].instances[0];
  const session=(await f.call('/api/codex/binding')).value.sessionToken,request={requestId:'after-project-restored',targetThreadId:null,text:'把领取改为立即领取',context:{projectId:p.id,pageId,instanceId:target.id,inputRevision:project.revision,targetSnapshot:target}};
- await f.call('/api/host/projects',{operationId:'project-unavailable'});const missing=f.envelopes.at(-1),missingClaim=await claimed(f,missing);
- assert.equal((await result(f,missing,missingClaim,{projects:[]})).status,200);const count=f.envelopes.length;
+ await f.call('/api/host/projects',{operationId:'project-unavailable',workspaceId:p.id});const missing=f.envelopes.at(-1),missingClaim=await claimed(f,missing);
+ assert.equal((await result(f,missing,missingClaim,{projects:[]})).status,200);f.capabilities.status='unavailable';const count=f.envelopes.length;
  const unavailable=await f.call('/api/codex/requests',request,{'x-layerscene-session':session});
- assert.equal(unavailable.status,409);assert.match(unavailable.value.error,/项目不可用.*刷新/);
+ assert.equal(unavailable.status,409);assert.match(unavailable.value.error,/能力.*核实/);
  assert.equal((await f.call(base+`/conversations?pageId=${pageId}`)).value.editing.current.id,binding.id);
  assert.equal((await f.call(base)).value.pages[0].instances[0].content,'领取');assert.equal(f.envelopes.length,count);
- await f.call('/api/host/projects',{operationId:'project-restored'});const restored=f.envelopes.at(-1),restoredClaim=await claimed(f,restored);
+ await f.call('/api/host/projects',{operationId:'project-restored',workspaceId:p.id});const restored=f.envelopes.at(-1),restoredClaim=await claimed(f,restored);
  await result(f,restored,restoredClaim,{projects:[{projectId:'real-project',hostId:'local',projectKind:'local',label:'游戏UI',path:'E:\\LayerScene'}]});
- const submitted=await f.call('/api/codex/requests',request,{'x-layerscene-session':session});assert.equal(submitted.status,202);await new Promise(r=>setImmediate(r));
+ f.capabilities.status='verified';const submitted=await f.call('/api/codex/requests',request,{'x-layerscene-session':session});assert.equal(submitted.status,202);await new Promise(r=>setImmediate(r));
  const e=f.envelopes.at(-1);assert.equal(e.requestId,'after-project-restored');assert.equal(e.targetThreadId,thread);assert.equal(e.text,'把领取改为立即领取');assert.equal(e.conversation.bindingGeneration,binding.id);
  assert.equal((await f.call('/api/codex/requests',request,{'x-layerscene-session':session})).status,200);
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);

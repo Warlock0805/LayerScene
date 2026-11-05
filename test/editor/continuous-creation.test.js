@@ -13,7 +13,7 @@ import { createReferencePlanning } from '../../src/editor/reference-planning.js'
 async function fixture(t) {
  const root=await mkdtemp(join(tmpdir(),'ls-continuous-')),sent=[];
  let live,service=new ProjectService(root),deliveryRef;
- async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
+ async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
   const html=await(await fetch(live.origin)).text();const token=html.match(/name="editor-token" content="([^"]+)/)[1];
   return async(path,input,headers={})=>{const r=await fetch(live.origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};}
  async function stop(){live.server.closeAllConnections();await new Promise(r=>live.server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);}

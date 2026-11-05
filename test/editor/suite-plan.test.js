@@ -71,7 +71,7 @@ test('明确页面列表可保存修订、确认冻结和重开，规划与画�
  assert.equal(f.service.current(f.id).suitePlanning.versions.length,0);
 });
 async function network(t,f,{timeoutMs=120000,transport}={}) {
- const envelopes=[]; const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{timeoutMs,transport:transport??{name:'受控整套规划外部队列',async submit(e){envelopes.push(e);return {};}}}}));
+ const envelopes=[]; const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,transport:transport??{name:'受控整套规划外部队列',async submit(e){envelopes.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)/)[1];
  const call=async(path,body,headers={})=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};};

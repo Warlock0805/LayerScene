@@ -3,6 +3,7 @@ import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { initBatchImageImport } from './batch-image-import.js';
+import { initClientSettings } from './client-settings.js';
 import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
@@ -54,6 +55,8 @@ async function api(path,body){
  if(body!==undefined&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path))return pendingDraftWorkbench.submit(path,body,{role:/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning'});
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
+const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
+$('#client-settings-button').onclick=()=>clientSettings.open();
 const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
 const openRuntimeSettings=()=>runtimeSettings.open();
 $('#runtime-settings-button').onclick=openRuntimeSettings;
@@ -456,7 +459,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();return layerCommand({action:'delete',ids:[...selectedIds]});
   }
 });
-conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);}});
+conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onPrepare:()=>openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);}});
 pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-workbench'),api:rawApi,getProject:()=>project,getPage:currentPage,
  onPending:()=>{notice('草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。');void openPanel('conversation-workbench',conversations,$('#conversation-button'));},
  onReturn:draft=>{const pageId=draft.operation.input.context?.pageId??draft.operation.input.pageId??draft.scope.pageIds[0];if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=draft.operation.input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}closePanel();if(draft.operation.path==='/api/codex/requests'){$('#generation-button').onclick();$('#codex-instruction').value=draft.operation.input.text;}else if(draft.role==='editing')$('#generation-button').onclick();else if(/visual/.test(draft.operation.path))$('#visual-button').onclick();else $('#reference-button').onclick();},

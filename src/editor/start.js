@@ -13,6 +13,6 @@ try{await new Promise((accept,reject)=>{
  socket.setTimeout(2000,()=>{socket.destroy();reject(new Error('核对编辑器端口超时，数据位置配置保持不变。'));});
 });}catch(error){console.error(error.message);process.exit(1);}
 const dataLocation=await openDataLocation(),root=dataLocation.root;
-const server=createEditorServer({root,dataLocation,componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,controlThreadId:process.env.LAYERSCENE_CONTROL_THREAD_ID||process.env.LAYERSCENE_THREAD_ID||'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory:join(root,'.component-requests','queue-messages')})}});
+const server=createEditorServer({root,dataLocation,componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory:join(root,'.component-requests','queue-messages')})}});
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
 server.listen(port,'127.0.0.1',()=>console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`));

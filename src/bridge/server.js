@@ -24,7 +24,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -86,6 +86,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     const target=resolveTarget?await resolveTarget(input):{targetThreadId:threadId};
     if(!validTarget(target)||(resolveTarget&&input.targetThreadId!=null&&input.targetThreadId!==target.targetThreadId))throw bad(409,'提交目标与工程聊天不匹配。');
     const prepared = prepareRequest ? await prepareRequest({...input,targetThreadId:target.targetThreadId}) : {};
+    if(verifyPreparedRequest)Object.assign(prepared,await verifyPreparedRequest({input,prepared,target}));
     const concurrent = requests.get(input.requestId);
     if (concurrent) {
       if (!matchingInput(concurrent,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');

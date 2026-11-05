@@ -7,7 +7,13 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration, createSkillAdapter } from '../../src/editor/component-generation.js';
 import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
 import {openTaskCenterPage} from '../../test-support/task-center-page.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 test('生成入口拒绝0预算代理验收清单，不创建生产任务或账本',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-components-'));t.after(()=>rm(root,{recursive:true,force:true}));

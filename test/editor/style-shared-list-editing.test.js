@@ -6,7 +6,13 @@ import {deflateSync} from 'node:zlib';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 function png(){const chunk=(name,bytes)=>{const b=Buffer.concat([Buffer.from(name),bytes]),out=Buffer.alloc(bytes.length+12);let c=0xffffffff;for(const v of b){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}out.writeUInt32BE(bytes.length);b.copy(out,4);out.writeUInt32BE((c^0xffffffff)>>>0,out.length-4);return out;};const h=Buffer.alloc(13);h.writeUInt32BE(500);h.writeUInt32BE(250,4);h[8]=8;h[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',h),chunk('IDAT',deflateSync(Buffer.alloc((500*4+1)*250))),chunk('IEND',Buffer.alloc(0))]).toString('base64');}
 const visible=n=>{for(;n;n=n.parentElement)if(n.hidden)return false;return true;};

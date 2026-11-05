@@ -6,7 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 test('顶部导出面板显示当前页面、范围及质量，返回保留选择、视图与未提交文字',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-export-panel-')),service=new ProjectService(root);

@@ -9,7 +9,13 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function http(t, f) {
   const {server}=await startTestServer(()=>createEditorServer({ root: f.root, service: f.service }));

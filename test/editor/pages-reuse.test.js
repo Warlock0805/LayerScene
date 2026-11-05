@@ -9,7 +9,13 @@ import { createReferencePlanning } from '../../src/editor/reference-planning.js'
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import { createVisualDrafts } from '../../src/editor/visual-drafts.js';
 import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
 

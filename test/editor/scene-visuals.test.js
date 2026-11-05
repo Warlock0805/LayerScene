@@ -8,7 +8,13 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {createSceneVisuals} from '../../src/editor/scene-visuals.js';
 import {createEditorServer} from '../../src/editor/server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import {createHash,randomUUID} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 

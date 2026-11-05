@@ -4,7 +4,13 @@ import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import {writeFile,rename,mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 

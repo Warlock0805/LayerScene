@@ -7,7 +7,13 @@ import { createStylePages } from '../../src/editor/style-pages.js';
 import { createRestylePages, guardRestyleContent } from '../../src/editor/restyle-pages.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 

@@ -30,7 +30,13 @@ import {createHash} from 'node:crypto';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {openComponentPanel} from '../../test-support/component-page.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 async function openTaskCenter(t,f){
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
  return {page,root:page.$('#task-recovery'),elements:{get:id=>page.$('#'+id),has:id=>!!page.$('#'+id)},click:id=>page.click('#'+id)};

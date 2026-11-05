@@ -6,7 +6,13 @@ import { join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const input={width:512,height:512,functions:'奖励与领取',visualRequirements:'暖色木质'};
 const permission={scope:'当前界面一次视觉稿',maxCalls:1,stopCondition:'返回即停止',actor:'user',purpose:'validation',authorizationEvidence:'受控测试边界'};

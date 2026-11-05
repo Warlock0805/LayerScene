@@ -123,7 +123,13 @@ test('显式关联已采用的局部合格版本，沿用原组件归属并保�
  const plan=await f.service.planAssembly(f.p.id,input),result=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'retain-local'});
  assert.deepEqual(result.project.pages[0].instances.find(n=>n.id===instanceId),current);assert.equal(result.state.members[0].versionId,current.versionId);assert.equal(result.state.members[0].production,'qualified');assert.equal(result.project.componentGeneration.tasks.length,2);
 });
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 test('编辑器整批入口显示批准与复用预算、可采用布局并返回画布继续编辑',async t=>{
  const f=await fixture(t),q=await qualified(f),b=await batch(f),input=layout(f,b);
  input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(0,0,500,250),z:0,evidence:'明确全图映射',placeExisting:true}];

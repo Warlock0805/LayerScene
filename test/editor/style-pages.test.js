@@ -72,7 +72,13 @@ test('内容或风格不符保留全部合格成果，可返回修订；人工�
 
 import { startTestServer } from '../../test-support/test-server.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 async function openStyleAnalysis(page,f){const button=Array.from(page.$('#page-list').children).find(n=>n.dataset.pageId===f.c.pageId);await button.onclick();await page.idle();await page.click('#reference-button');}
 test('实际工作台从定稿页到同风格入口，明确缺项，创建新页并通过原认证队列分析，可返回原选择',async t=>{
  const f=await fixture(t),queued=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(v){queued.push(v);return {messageId:'controlled-style-page'};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));

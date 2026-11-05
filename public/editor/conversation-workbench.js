@@ -31,10 +31,32 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  }
  async function checkBinding(){const id=getProject()?.id;if(id)acceptBinding(id,await api(`/api/projects/${id}/manual-binding`));}
  bindingSection.append(el('h3','工程项目绑定'),el('p','在Codex选择项目并手动发送连接说明；核验并保存后返回原功能，输入与预算保留。'),bindButton,bindingStatus,button('核对原连接单','conversation-binding-check',checkBinding),button('保存原绑定结果','conversation-binding-save',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/retry`,{}));}),button('停止本连接单','conversation-binding-cancel',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));bindingConfirmedFor=null;}));
+ const changeSection=el('section'),changeStatus=el('p',null,'conversation-change-status'),changeImpact=el('pre',null,'conversation-change-impact');let changeConfirmedFor=null,changePreview=null,changeProject=null;
+ changeSection.className='card';changeStatus.setAttribute('role','status');changeStatus.setAttribute('aria-live','polite');
+ const changeButton=button('更换Codex项目','conversation-change-project',async()=>{
+  const id=getProject()?.id;if(!id)return;
+  if(changeConfirmedFor!==id){changeConfirmedFor=id;changeStatus.textContent='再次点击后将打开Codex并填入连接说明，请选择目标项目后手动发送。候选核验完成后再核对影响并确认更换。';return;}
+  acceptChange(id,await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true,kind:'project-change'}));
+ });
+ function acceptChange(id,value){
+  if(getProject()?.id!==id)return;onMetadata(id,value);
+  if(value.operation?.kind!=='project-change')return;
+  changeStatus.textContent=value.operation.message??'等待用户手动发送连接说明与可信回写。';
+  changePreview=null;changeConfirm.hidden=true;changeImpact.textContent='';
+  if(value.change&&value.operation.state!=='bound'){
+   changePreview=value.change;const c=value.change;
+   changeImpact.textContent=`原项目：${c.original?.name??'待核对'}\n候选项目：${c.candidate?.projectName??'待核对'}\n候选规划聊天：${c.candidate?.threadTitle??'待核对'}\n原聊天：\n${c.roles.map(r=>(r.role==='planning'?'项目规划':'界面编辑')+'：'+(r.binding?.title??'未绑定')).join('\n')}\n在途及未知请求：${c.inFlight.length} 项\n${c.inFlight.map(r=>[r.kind,r.requestId,r.reason].filter(Boolean).join(' · ')).join('\n')}\n确认后新请求使用候选规划聊天，界面编辑聊天按需明确准备。原请求按原聊天核对，本地页面、素材、版本及预算保留。`;
+   changeConfirm.hidden=false;
+  }
+  if(value.operation.state==='bound')changeStatus.textContent+=' 返回原功能后请单独点击开始。';
+ }
+ async function checkChange(){const id=getProject()?.id;if(!id)return;const value=await api(`/api/projects/${id}/manual-binding`);if(value.operation?.kind==='project-change'&&['awaiting-confirmation','pending-save'].includes(value.operation.state))acceptChange(id,await api(`/api/projects/${id}/manual-binding/preview`));else acceptChange(id,value);}
+ const changeConfirm=button('确认更换为候选项目','conversation-change-confirm',async()=>{const id=getProject()?.id,c=changePreview;if(!c||changeProject!==id)return;acceptChange(id,await api(`/api/projects/${id}/manual-binding/confirm`,{confirmed:true,orderId:c.orderId,confirmationDigest:c.confirmationDigest}));await readState(id,getPage()?.id);});changeConfirm.hidden=true;
+ changeSection.append(el('h3','更换工程项目'),changeButton,changeStatus,button('核对候选与影响','conversation-change-check',checkChange),changeImpact,changeConfirm,button('取消本次项目更换','conversation-change-cancel',async()=>{const id=getProject()?.id;acceptChange(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));changeConfirmedFor=null;}));
  const roles=el('div'),details=el('details'),data=el('pre');details.append(el('summary','高级归属与交接记录'),data);
  const cancel=button('取消等待中的业务提交','conversation-cancel-wait',()=>{for(const entry of pending)if(sameScope(entry))entry.cancelled=true;say('已取消等待中的业务提交，原创建记录仍可核对；输入保留。');});
  projects.onchange=()=>{if(getProject())projectChoices.set(getProject().id,projects.value);};
- root.append(heading,scope,status,bindingSection,projectActions,roles,cancel,details);
+ root.append(heading,scope,status,bindingSection,changeSection,projectActions,roles,cancel,details);
  const base=id=>`/api/projects/${encodeURIComponent(id)}/conversations`;
  const roleName=role=>role==='planning'?'项目规划聊天':'界面编辑聊天';
  function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);paint();}
@@ -43,7 +65,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function paint(){
   const p=getProject(),page=getPage();if(!p){return;}
   const value=p.conversationBindings,selected=value?.codexProject;
-  projectActions.hidden=!selected;roles.hidden=!selected;bindButton.disabled=!!value?.planning?.current;
+  if(changeProject!==p.id){changeProject=p.id;changeConfirmedFor=null;changePreview=null;changeStatus.textContent='通过新的连接单准备候选项目，核对影响后确认更换。';changeImpact.textContent='';changeConfirm.hidden=true;}
+  changeSection.hidden=!selected;changeButton.hidden=!selected;projectActions.hidden=!selected;roles.hidden=!selected;bindButton.disabled=!!value?.planning?.current;
   const waiting=[...pending].some(sameScope);
   const editing=value?.interfaces?.find(i=>i.pageIds.includes(page?.id))?.editing;
   const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'按需准备');
@@ -135,7 +158,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function watch(){clearTimeout(timer);const turn=epoch;timer=setTimeout(async()=>{
   if(turn!==epoch||root.hidden)return;
   for(const [id,previous]of operations){try{const next=await api(`/api/host/operations/${encodeURIComponent(id)}`);operations.set(id,{...previous,result:next});if(JSON.stringify(next)!==JSON.stringify(previous.result))say(next.state==='bound'?'聊天绑定已保存，后续新请求使用当前聊天。':next.state==='completed'?'宿主已确认完成打开聊天。':next.state==='failed'?next.operation.message??'宿主操作失败，请恢复连接并核对原操作。':next.state==='unknown'?'原宿主操作待核对，保留原操作与请求。':'宿主仍在处理管理操作，请等待真实结果。',previous.scope);if(['bound','completed','failed'].includes(next.state))operations.delete(id);}catch(e){say(e.message+'；原宿主操作保留。',previous.scope);}}
-  if(turn!==epoch||root.hidden)return;await refresh();await checkBinding();watch();
+  if(turn!==epoch||root.hidden)return;await refresh();await checkBinding();await checkChange();watch();
  },1200);}
- return {bridge,request,resume,refresh,render:paint,close(){epoch++;clearTimeout(timer);root.hidden=true;},async open(){const scope=currentScope();epoch++;root.hidden=false;viewKey='';paint();await refresh();try{await checkBinding();if(getProject()?.conversationBindings?.codexProject)await catalog();}catch(e){say(e.message,scope);}watch();}};
+ return {bridge,request,resume,refresh,render:paint,close(){epoch++;clearTimeout(timer);root.hidden=true;},async open(){const scope=currentScope();epoch++;root.hidden=false;viewKey='';paint();await refresh();try{await checkBinding();await checkChange();if(getProject()?.conversationBindings?.codexProject)await catalog();}catch(e){say(e.message,scope);}watch();}};
 }

@@ -5,20 +5,32 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openDataLocation} from '../../src/editor/data-location.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
+
+async function managed(first,p){
+ await first.service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'controlled-project',name:'受控工程项目'});
+ await first.service.bindConversation(p.id,{actor:'user',role:'planning',operationId:'controlled-binding-'+p.id,evidence:'受控已核验初次绑定',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000001',title:'当前工程规划'}});
+}
 
 async function setup(t){
  const temporary=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'ls-migration-')));
  const servers=[];t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await fs.rm(temporary,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
  const options={env:{LOCALAPPDATA:join(temporary,'用户')},platform:'win32',userHome:temporary,installationRoot:join(temporary,'程序')};
  async function start(extra={}){
-  const location=await openDataLocation({...options,...extra});
-  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,...extra.serverOptions}));
+  const location=await openDataLocation({...options,...extra}),service=new ProjectService(location.root);
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,service,...extra.serverOptions}));
   servers.push(server);
   const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const request=(path,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  return {location,origin,request};
+  return {location,origin,request,service};
  }
  return {temporary,options,start};
 }
@@ -62,7 +74,7 @@ test('复制期间的新编辑被明确阻止，复制完成后的未保存编�
 });
 
 test('未授权或失效凭据的编辑器、桥接和宿主POST不改变已验证迁移，已认证编辑仍使快照失效',async t=>{
- const f=await setup(t),first=await f.start({serverOptions:{codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){assert.fail('认证失败不能派发');}}}}});
+ const f=await setup(t),first=await f.start({serverOptions:{codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(){assert.fail('认证失败不能派发');}}}}});
  const p=await(await first.request('/api/projects',{name:'认证保护',width:512,height:512})).json(),target=join(f.temporary,'认证目标');assert.equal((await migrate(first,target)).status,200);
  const configuration=await fs.readFile(first.location.configFile,'utf8');
  const rejected=async(path,headers={})=>{
@@ -83,7 +95,7 @@ test('未授权或失效凭据的编辑器、桥接和宿主POST不改变已验�
 });
 
 test('桥接会话与已完成原回写分别认证，伪造回写保持迁移配置，有效会话与晚回写仍撤销快照',async t=>{
- const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {receipt:'controlled'};}}}}});
+ const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){sent.push(envelope);return {receipt:'controlled'};}}}}});
  let p=await(await first.request('/api/projects',{name:'桥接认证',width:512,height:512})).json();p=await(await first.request(`/api/projects/${p.id}/text`,{content:'原文字'})).json();await first.request(`/api/projects/${p.id}/save`,{});
  const binding=await(await first.request('/api/codex/binding')).json(),submit=async requestId=>{
   const current=await(await first.request(`/api/projects/${p.id}`)).json();
@@ -193,7 +205,7 @@ test('未保存工程、未打开工程中的活跃或未知请求及服务私�
 });
 
 test('迁移启用后新任务只使用新目录中的参考原图，旧请求冻结路径和契约保持，迁移本身不新增投递',async t=>{
- const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
+ const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
  let p=await(await first.request('/api/projects',{name:'迁移资料归属',width:512,height:512})).json();
  const png=await fs.readFile(new URL('../fixtures/panel.png',import.meta.url));
  p=await(await first.request(`/api/projects/${p.id}/references`,{name:'风格原图.png',role:'style',png:png.toString('base64')})).json();
@@ -201,7 +213,7 @@ test('迁移启用后新任务只使用新目录中的参考原图，旧请求�
  p.referencePlanning.requests.push(history);const sourceJson=JSON.stringify(p);await fs.writeFile(join(first.location.root,p.id,'project.json'),sourceJson);
  const contractBytes=Buffer.from('{ "maxCalls": 1, "requestId": "original-history" }\n');await fs.mkdir(join(first.location.root,p.id,'generation'));await fs.writeFile(join(first.location.root,p.id,'generation','history-contract.json'),contractBytes);
  const fresh=await f.start(),target=join(f.temporary,'资料 目标');assert.equal((await migrate(fresh,target)).status,200);assert.equal(sent.length,0);
- const reopened=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
+ const reopened=await f.start({serverOptions:{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){sent.push(envelope);return {};}}}}});
  assert.equal(await fs.readFile(join(target,p.id,'project.json'),'utf8'),sourceJson);assert.deepEqual(await fs.readFile(join(target,p.id,'generation','history-contract.json')),contractBytes);
  await fs.rename(first.location.root,first.location.root+'-保留');
  await reopened.request(`/api/projects/${p.id}/open`,{});
@@ -241,8 +253,8 @@ test('迁移源离线后再次选择当前根保留完整索引，新输入和�
 });
 
 test('同一管理原请求未知时阻止迁移，已完成原结果在复制后晚到只保存原操作并撤销待切换资格',async t=>{
- const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
- await first.request('/api/projects',{name:'原请求归属',width:512,height:512});await first.request('/api/host/projects',{operationId:'original-before-migration'});
+ const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
+ const p=await(await first.request('/api/projects',{name:'原请求归属',width:512,height:512})).json();await managed(first,p);await first.request('/api/host/projects',{operationId:'original-before-migration',workspaceId:p.id});
  const target=join(f.temporary,'原回写 目标');assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
  const e=envelopes[0],receive=(action,body)=>fetch(first.origin+e.management.url+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+e.management.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
  const claim=await(await receive('claim',{inputDigest:e.management.inputDigest})).json();

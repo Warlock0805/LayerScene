@@ -4,7 +4,13 @@ import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import {writeFile,rename,mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 
@@ -14,7 +20,7 @@ async function fixture(t,{mixed=false}={}){
  f.target=added.pages.at(-1).id;f.planning=createReferencePlanning(f.service);
  const {context}=await f.planning.hooks.prepareRequest({text:'重新分析',context:{projectId:f.id,pageId:f.target,referenceIds:[f.reference.id],visualBasis:{mode:'uploaded',referenceId:f.reference.id}}});
  await f.planning.hooks.completeRequest({context},{result:{projectId:f.id,pageId:f.target,inputDigest:context.inputDigest,rows:[{id:'C01',name:'新的页面背景',description:'同一完整背景，排除普通文字领取',outputType:'单图',englishName:'new-background'},...(mixed?[{id:'C02',name:'新图标',description:'新增独立图标，不包含领取',outputType:'透明PNG',englishName:'new-icon'}]:[])],observations:mixed?[{componentId:'C02',sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,referenceBBox:[0,0,40,40],includes:'图标',excludes:'领取',evidence:'受控实际看图观察',observationMethod:'actual-image-review',status:'observed'}]:[],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
- const live=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{adapter:f.adapter},codex:{transport:{async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
+ const live=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{adapter:f.adapter},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
  t.after(async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await Promise.all([...f.service.assemblyAdvances?.values()??[]]);await Promise.all(f.service.saving.values());await cleanup();});
  const token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)/)[1];
  f.base=`/api/projects/${f.id}`;f.origin=live.origin;f.sent=sent;

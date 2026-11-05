@@ -7,12 +7,18 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import {createBridge} from '../../src/bridge/server.js';
 
 async function fixture(t,{timeoutMs=40}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-analysis-closeout-')),envelopes=[],service=new ProjectService(root);
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{timeoutMs,transport:{async submit(e){envelopes.push(e);return {receipt:'queued-original',acceptedAt:new Date().toISOString()};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,transport:{async submit(e){envelopes.push(e);return {receipt:'queued-original',acceptedAt:new Date().toISOString()};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};

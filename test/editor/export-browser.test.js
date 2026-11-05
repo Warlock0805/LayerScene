@@ -42,12 +42,14 @@ test('真实浏览器从顶部导出，预览按独立像素预期显示透明�
  p=await service.importPng(p.id,{name:'旋转蓝图',bytes:blue});const second=p.pages[0].instances[1];await service.transform(p.id,second.id,{x:30,y:30,width:40,height:20,rotation:90});
  p=await service.addText(p.id,{name:'独立文字',content:'iiii'});const text=p.pages[0].instances[2];await service.transform(p.id,text.id,{x:80,y:10,width:70,height:40});await service.updateText(p.id,text.id,{style:{fontFamily:'monospace',fontSize:20,color:'#00ff00'}});
  p=await service.importPng(p.id,{name:'隐藏图片',bytes:blue});const hidden=p.pages[0].instances[3];await service.transform(p.id,hidden.id,{width:160,height:96});await service.layers(p.id,{action:'visibility',ids:[hidden.id],visible:false});await service.save(p.id);
- const {server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{transport:{async submit(){return {};}}}}));t.after(()=>new Promise(r=>server.close(r)));
+ const {server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){return {};}}}}));t.after(()=>new Promise(r=>server.close(r)));
  const origin=`http://127.0.0.1:${server.address().port}`;browserPage=await browser(t,root);
  await browserPage.call('Page.navigate',{url:origin});
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`!!document.querySelector('#create-form')`))break;await delay(30);}
  await browserPage.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-button')?.disabled===false`))break;await delay(30);}
+ await browserPage.evaluate(`if(!document.querySelector('#project-onboarding').hidden)document.querySelector('#project-onboarding-later').click()`);
+ for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`))break;await delay(30);}
  await browserPage.evaluate(`document.querySelector('.instance').click();document.querySelector('#export-button').click();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-generate')?.disabled===false`))break;await delay(30);}
  assert.match(await browserPage.evaluate(`document.querySelector('#export-scope').textContent`),/页面 1/);

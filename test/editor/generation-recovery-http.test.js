@@ -10,7 +10,7 @@ async function editorFixture(t,{delivery}={}){
  const root=await mkdtemp(join(process.cwd(),'.scratch','ls-recovery-http-')),service=new ProjectService(root),project=await service.create({name:'恢复原制作',width:512,height:512}),submissions=[];
  let server;const f={root,service,project,submissions};
  async function start(){
-  ({server}=await startTestServer(()=>createEditorServer({root,service:f.service,codex:{transport:{async submit(envelope){submissions.push(envelope);if(delivery)throw Object.assign(new Error('受控消息通道故障'),{delivery});return {};}}}})));
+  ({server}=await startTestServer(()=>createEditorServer({root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){submissions.push(envelope);if(delivery)throw Object.assign(new Error('受控消息通道故障'),{delivery});return {};}}}})));
   f.origin=`http://127.0.0.1:${server.address().port}`;const html=await(await fetch(f.origin)).text();f.token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  }
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
@@ -30,7 +30,13 @@ import {createHash} from 'node:crypto';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {openComponentPanel} from '../../test-support/component-page.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 async function openTaskCenter(t,f){
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
  return {page,root:page.$('#task-recovery'),elements:{get:id=>page.$('#'+id),has:id=>!!page.$('#'+id)},click:id=>page.click('#'+id)};
@@ -42,7 +48,7 @@ async function queuedTask(f,{throughBridge=false}={}){
  const {context}=await planning.hooks.prepareRequest({text:'受控清单',context:{projectId:f.project.id,pageId:f.project.pages[0].id,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}});
  await planning.hooks.completeRequest({context},{result:{projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'完整底板，排除普通文字领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
  const draft=planning.state(f.project.id).draft;await planning.approve(f.project.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格即停，批准上限停止',actor:'user',purpose:'production'});
- const gen=createComponentGeneration(f.service),record={requestId:'original-recovery',targetThreadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',text:'制作奖励底板',context:{projectId:f.project.id,pageId:f.project.pages[0].id,approvalId:planning.state(f.project.id).approvals[0].id,componentId:'C01',maxCalls:1}};
+ const gen=createComponentGeneration(f.service),record={requestId:'original-recovery',targetThreadId:'00000000-0000-0000-0000-000000000001',text:'制作奖励底板',context:{projectId:f.project.id,pageId:f.project.pages[0].id,approvalId:planning.state(f.project.id).approvals[0].id,componentId:'C01',maxCalls:1}};
  if(throughBridge){
   const binding=await(await fetch(f.origin+'/api/component-codex/binding')).json();
   const response=await fetch(f.origin+'/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(record)});assert.equal(response.status,202);Object.assign(record,await response.json());

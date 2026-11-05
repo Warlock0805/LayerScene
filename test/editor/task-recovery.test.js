@@ -10,7 +10,7 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-task-recovery-')),envelopes=[];let server,origin,token;
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
- async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
+ async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
  await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true});});
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
  const project=(await call('/api/projects',{name:'中断恢复',width:512,height:512})).value,base=`/api/projects/${project.id}`;

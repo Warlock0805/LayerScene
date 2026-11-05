@@ -7,7 +7,13 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
-import {openEditorPage} from '../../test-support/editor-page.js';
+import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function fixture(t,{multiplePages=false,codex={}}={}){
   const root=await mkdtemp(join(tmpdir(),'ls-workbench-'));const service=new ProjectService(root);
@@ -179,7 +185,7 @@ test('切换工程后迟到面板读取不覆盖新工程、当前选择和输�
 });
 
 test('选中对象真实脚本与HTTP回写先候选，原位置预览可比较返回，采用与撤销恢复共用画布历史',async t=>{
- const envelopes=[],f=await fixture(t,{codex:{transport:{async submit(value){envelopes.push(value);return {};}}}}),{page,service,project}=f,{$}=page;
+ const envelopes=[],f=await fixture(t,{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelopes.push(value);return {};}}}}),{page,service,project}=f,{$}=page;
  await page.click('.instance');$('#codex-instruction').value='把领取奖励改成立即领取，保留布局';
  await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(envelopes.length,1);
  const e=envelopes[0],c=e.context,result=Object.fromEntries(['projectId','pageId','instanceId','inputRevision','targetVersion'].map(k=>[k,c[k]]));result.commands=[{type:'updateText',changes:{content:'立即领取'}}];
@@ -196,7 +202,7 @@ test('选中对象真实脚本与HTTP回写先候选，原位置预览可比较�
 });
 
 test('选中图片可先审阅具体新增范围，受控明确确认后只提交冻结当前PNG的独立批准',async t=>{
- const envelopes=[],f=await fixture(t,{codex:{transport:{async submit(value){envelopes.push(value);return {};}}}}),{page,service,project}=f,{$}=page;
+ const envelopes=[],f=await fixture(t,{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelopes.push(value);return {};}}}}),{page,service,project}=f,{$}=page;
  const bytes=await readFile(new URL('../fixtures/panel.png',import.meta.url));await service.importPng(project.id,{name:'木牌',bytes});await service.save(project.id);
  // 保存重开使用实际工程入口，加载已有图片。
  const fresh=await openEditorPage({origin:f.origin,projectId:project.id});await fresh.click(`.instance[data-id="${service.current(project.id).pages[0].instances[1].id}"]`);
@@ -210,7 +216,7 @@ test('选中图片可先审阅具体新增范围，受控明确确认后只提�
 
 test('局部审阅后修改上限、停止条件或要求会阻止旧批准，重新审阅按新冻结值提交',async t=>{
  for(const changed of ['budget','stop','requirements']){
-  const envelopes=[],f=await fixture(t,{codex:{transport:{async submit(value){envelopes.push(value);return {};}}}}),{service,project}=f;
+  const envelopes=[],f=await fixture(t,{codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelopes.push(value);return {};}}}}),{service,project}=f;
   const bytes=await readFile(new URL('../fixtures/panel.png',import.meta.url));await service.importPng(project.id,{name:'木牌',bytes});await service.save(project.id);
   const page=await openEditorPage({origin:f.origin,projectId:project.id});await page.click(`.instance[data-id="${service.current(project.id).pages[0].instances[1].id}"]`);
   const {$}=page;$('#codex-mode').value='image';$('#codex-mode').onchange();$('#codex-instruction').value='木牌深色一版';$('#revision-budget').value='6';$('#revision-stop').value='合格即停止，最多六次';

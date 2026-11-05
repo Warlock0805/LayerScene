@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { formalStyleFixture } from '../../test-support/formal-style-fixture.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 import { deflateSync } from 'node:zlib';
 import { ProjectService } from '../../src/editor/project-service.js';
 
@@ -11,7 +17,7 @@ function previewPng(){const chunk=(name,bytes)=>{const b=Buffer.concat([Buffer.f
 
 async function fixture(t) {
  const f=await formalStyleFixture(t);f.formal=(await f.service.finalizeStyle(f.id,f.input)).version;
- const envelopes=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ const envelopes=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
  let running=true;const stop=async()=>{if(!running)return;running=false;server.closeAllConnections();await new Promise(r=>server.close(r));};t.after(stop);
  const page=await openEditorPage({origin,projectId:f.id,previewPng:previewPng()});t.after(()=>page.dispose());return {...f,page,origin,envelopes,stop};
 }
@@ -23,7 +29,7 @@ async function http(origin){
 
 async function coldReopen(t,f,pageId){
  f.page.dispose();await f.stop();const service=new ProjectService(f.root,{styleAdapter:f.adapter,reuseAdapter:f.adapter});await service.open(f.id);
- const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{transport:{async submit(e){f.envelopes.push(e);return {};}}}}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){f.envelopes.push(e);return {};}}}}));t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
  const page=await openEditorPage({origin,projectId:f.id});t.after(()=>page.dispose());await [...page.$('#page-list').children].find(n=>n.dataset.pageId===pageId).onclick();await page.idle();return {page,call:await http(origin),origin};
 }
 

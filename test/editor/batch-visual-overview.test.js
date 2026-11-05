@@ -4,12 +4,18 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 const shown=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
 
 test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅选择该总览成员',async t=>{
- const root=await mkdtemp(join(tmpdir(),'ls-batch-overview-')),envelopes=[],server=createEditorServer({root,codex:{transport:{async submit(e){envelopes.push(e);return {};}}}});
+ const root=await mkdtemp(join(tmpdir(),'ls-batch-overview-')),envelopes=[],server=createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];

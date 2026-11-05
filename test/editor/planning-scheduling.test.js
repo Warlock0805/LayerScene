@@ -5,11 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
-import { openEditorPage } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+
+async function openEditorPage(options){
+ const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
+ if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
+ return page;
+}
 
 async function fixture(t) {
  const root=await mkdtemp(join(tmpdir(),'ls-scheduling-')),envelopes=[];
- const create=()=>createEditorServer({root,codex:{executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
+ const create=()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
  let {server,origin}=await startTestServer(create);
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  let token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];

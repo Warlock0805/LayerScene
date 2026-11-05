@@ -25,9 +25,9 @@ export function createHostOperations({service,transport,checkCapabilities,verify
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
- const save=async record=>{await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
- const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
- const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
+ const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
+ const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
+ const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':r.state==='pending-save'?'pending-save':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
  async function prepare(operationId,request){
   if(!text(operationId))fail('请提供稳定宿主操作标识',400);
   const old=await read(operationId),inputDigest=hash(request);
@@ -35,7 +35,7 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   const managementTarget=await checkedManagementBinding(request.workspaceId);
   if(!transport)fail('消息投递能力尚未核实，工程与输入已保留',503);
   const token=randomBytes(32).toString('hex');
-  const record={operationId,...clone(request),inputDigest,managementBinding:clone(managementTarget),state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
+  const record={operationId,...clone(request),inputDigest,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
   await save(record);
   // 投递意图先持久化；即使进程在 queue 返回前中断，也不能自动重投管理操作。
   record.delivery={status:'submitting'};await save(record);
@@ -136,11 +136,18 @@ export function createHostOperations({service,transport,checkCapabilities,verify
    const threads=result.threads.filter(t=>t.projectId===r.projectId&&t.hostId===r.expectedHostId).map(t=>({threadId:t.threadId,hostId:t.hostId,projectId:t.projectId,title:t.title}));
    await save({operationId:candidateKey({host:r.expectedHostId,projectId:r.projectId}),threads,operation:view({...r,state:'completed'})});r.state='completed';
   }else if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind)){
-   const t=await validateThread(r,result);
+   const t=r.resultVerified?result.thread:await validateThread(r,result);
    if(!await availableThread(r.workspaceId,r.role,r.interfaceId,t.hostId,t.threadId))fail('该聊天已归属其他工程、界面、角色或副本历史来源');
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
-   if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
-   else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+   const project=service.current(r.workspaceId),before=clone(project.conversationBindings),revision=project.revision;
+   try{
+    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
+    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+   }catch(error){
+    project.conversationBindings=before;project.revision=revision;
+    if(error.status!==500)throw error;
+    r.state='pending-save';r.message='真实结果已保全，绑定尚未保存；请仅核对并保存原操作结果：'+error.message;await save(r);return r;
+   }
    const s=selection(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined});r.binding=s.slot.current;r.state='bound';
    if(r.kind==='threads.reconcile'){
     const original=await read(r.creationOperationId);original.state='bound';original.binding=clone(r.binding);original.reconciledOperationId=r.operationId;await save(original);
@@ -185,7 +192,10 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   if(!original||original.kind!=='threads.create'||original.workspaceId!==id||original.role!==input.role||original.interfaceId!==interfaceId)fail('请核对同一工程与角色的原创建操作');
   if(original.result||original.state==='bound')return state(await finalize(original));
   if(slot.current&&slot.current.id!==original.previousBindingId)fail('已有当前聊天，请核对原绑定');
-  return state(await prepare(input.operationId,{kind:'threads.reconcile',creationOperationId:original.operationId,creationId:original.creationId,workspaceId:id,role:original.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,initialization:original.initialization,environment:'local'}));
+  if(selected.projectId!==original.projectId||selected.host!==original.expectedHostId)fail('原创建归属已变化，请核对原操作，不能转投当前项目');
+  const reconciliationId=original.reconciledOperationId??`reconcile-${hash(original.operationId).slice(0,48)}`;
+  original.reconciledOperationId=reconciliationId;await save(original);
+  return state(await prepare(reconciliationId,{kind:'threads.reconcile',creationOperationId:original.operationId,creationId:original.creationId,workspaceId:id,role:original.role,interfaceId,projectId:original.projectId,expectedHostId:original.expectedHostId,initialization:original.initialization,environment:'local'}));
  });}
  async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
@@ -198,12 +208,12 @@ export function createHostOperations({service,transport,checkCapabilities,verify
   const releaseMutation=await beginMutation?.();
   try{
   if(action==='claim'){
-   if(!r.claimId){r.claimId=randomUUID();r.state='claimed';await save(r);}
+   if(!r.claimId){r.claimId=randomUUID();if(r.state==='prepared')r.state='claimed';await save(r);}
    return {claimId:r.claimId,inputDigest:r.inputDigest,request:clone(Object.fromEntries(Object.entries(r).filter(([key])=>!['tokenDigest','claimId','result'].includes(key)))),operation:view(r)};
   }
   if(action==='begin-create'){
    if(r.kind!=='threads.create')fail('此操作不能创建聊天');
-   if(r.createStarted||r.result||r.state==='failed')return {execute:false,operation:view(r)};
+   if(r.createStarted||r.result||['failed','unknown','pending-save','bound'].includes(r.state))return {execute:false,operation:view(r)};
    r.createStarted=true;r.state='creating';await save(r);return {execute:true,operation:view(r)};
   }
   if(action!=='result')fail('宿主管理接口不存在',404);
@@ -216,12 +226,13 @@ export function createHostOperations({service,transport,checkCapabilities,verify
    await save(r);return state(r);
   }
   const resultDigest=hash(input.result);
+  if(r.resultDigest){if(r.resultDigest!==resultDigest)fail('宿主操作已有不同结果');return state(await finalize(r));}
   if(r.kind==='projects.list')validateProjects(input.result);
   if(r.kind==='threads.list')validateThreads(input.result);
   if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind))await validateThread(r,input.result);
   if(r.resultDigest&&r.resultDigest!==resultDigest)fail('宿主操作已有不同结果');
   // 先保全原工具结果；绑定落盘失败只能恢复同一结果，不能再次创建。
-  r.result=clone(input.result);r.resultDigest=resultDigest;r.state='result-received';await save(r);
+  r.result=clone(input.result);r.resultDigest=resultDigest;r.resultVerified=true;r.state='result-received';await save(r);
   return state(await finalize(r));
   }finally{releaseMutation?.();}
  });}

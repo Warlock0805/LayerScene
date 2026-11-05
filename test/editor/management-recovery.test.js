@@ -111,3 +111,10 @@ test('停止页面等待后可信迟到回写保存原结果，返回画布仍�
  const saved=await f.call(f.path);assert.equal(saved.bound,true);assert.equal(saved.operation.id,original.id);assert.equal(saved.operation.bindingSaved,true);assert.equal(f.opened.length,1);assert.equal(verified,1);
  await page.click('#conversation-binding-check');assert.match(page.$('#conversation-binding-status').textContent,/绑定已保存.*单独点击开始/);await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'明确开始前保留');assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
 });
+
+test('重新连接只检查02客户端能力，保留原连接单和预算并显示实际失败原因',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');const original=(await f.call(f.path)).operation;
+ const count=f.checks();await page.click('#conversation-reconnect');assert.equal(f.checks(),count+1);assert.match(page.$('#conversation-status').textContent,/客户端接入已重新检查/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);
+ f.setReachable(false);await page.click('#conversation-reconnect');assert.match(page.$('#conversation-status').textContent,/客户端程序不可达/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
+});

@@ -1,0 +1,95 @@
+{
+  "核实日期": "2026-11-05",
+  "记录时间UTC": "2026-11-05T04:05:37Z",
+  "基线": "d3538f2426e4187cd5268aa63d030c0170df9955",
+  "工作区": "E:\\LayerScene\\.scratch\\worktrees\\portable-01",
+  "分支": "codex/portable-01",
+  "目标聊天标识": null,
+  "客户端文件": {
+    "发现方式": "Get-Command codex -All",
+    "路径": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe",
+    "字节数": 341312816,
+    "SHA256": "F6DBF48CB70F62649C645F26C87DC9BF84CC36986202DFAD8E12FB5B8CA70312",
+    "FileVersion": null,
+    "ProductVersion": null,
+    "ProductName": null,
+    "CompanyName": null,
+    "签名验证": "未执行，不能从命令路径推断发行身份"
+  },
+  "真实命令检查": [
+    {
+      "参数": ["--version"],
+      "次数": 1,
+      "标准输出": "codex-cli 0.163.0-alpha.10.2",
+      "独立退出码": null
+    },
+    {
+      "参数": ["--help"],
+      "次数": 1,
+      "标准输出摘录": [
+        "agents: Browse all agent sessions on the shared local app-server daemon",
+        "app-server: [experimental] Run the app server or related tooling",
+        "remote-control: [experimental] Manage the app-server daemon with remote control enabled",
+        "queue: Queue a message for an existing session",
+        "--remote <ADDR>: Connect the TUI to a remote app server endpoint."
+      ],
+      "独立退出码": null
+    }
+  ],
+  "两次命令均出现的警告": {
+    "清理临时目录": "WARNING: failed to clean up stale arg0 temp dirs: 拒绝访问。 (os error 5)",
+    "PATH别名": "WARNING: proceeding, even though we could not create PATH aliases: 拒绝访问。 (os error 5)",
+    "目录": "C:\\Users\\Administrator\\.codex\\tmp\\arg0-windows\\",
+    "脱敏说明": "省略随机临时子目录后缀；未记录凭据或聊天内容",
+    "后续处理": "停止进一步客户端命令探测，未更改权限或配置"
+  },
+  "执行环境": {
+    "显式CODEX_HOME": false,
+    "定点配置": "C:\\Users\\Administrator\\.codex\\config.toml",
+    "读取字段": "windows.sandbox",
+    "字段值": "elevated",
+    "当前宿主身份": null,
+    "当前账号身份": null,
+    "桌面应用版本": null
+  },
+  "受限检查": [
+    {
+      "方式": "Get-Process 后按 Codex/ChatGPT 名称过滤",
+      "结果": "当前可见范围无匹配",
+      "结论": "不用于判断桌面应用是否正在运行"
+    },
+    {
+      "方式": "Get-CimInstance Win32_Process",
+      "结果": "无法从客户端中访问 CIM 资源。",
+      "结论": "宿主进程与监听参数未核实"
+    },
+    {
+      "方式": "Get-AppxPackage -Name '*Codex*'",
+      "结果": "拒绝访问。",
+      "结论": "桌面包元数据未核实，不能据此判断未安装"
+    }
+  ],
+  "目标项目读取": {
+    "状态": "未发起",
+    "原因": "未取得外部服务可调用且受支持的桌面项目管理端点及授权契约",
+    "请求": null,
+    "返回": null,
+    "门槛通过": false
+  },
+  "操作计数": {
+    "外部管理连接": 0,
+    "真实项目目录请求": 0,
+    "真实聊天元数据请求": 0,
+    "队列消息": 0,
+    "新增聊天": 0,
+    "新增项目": 0,
+    "生图": 0,
+    "独立环境启动": 0,
+    "AppServer启动": 0,
+    "daemon启动": 0,
+    "沙箱初始化": 0,
+    "客户端数据库读取或写入": 0,
+    "凭据读取或复制": 0,
+    "配置修改": 0
+  }
+}

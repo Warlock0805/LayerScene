@@ -71,6 +71,25 @@ test('选择完整兼容的个人环境优先复用，旧工具环境存在时�
  assert.equal((await f.call('/api/image-runtime/prepare',{})).value.ready,true);assert.equal(installs,0);assert.equal(await readFile(managed,'utf8'),'原工具解释器');
 });
 
+for(const damaged of ['无法启动','版本过旧'])test(`旧工具解释器${damaged}时选择裸Python后可重试准备，失败保留配置且不修改个人环境`,async t=>{
+ let f,managed,installed=false,attempts=0;
+ f=await fixture(t,{runProcess:async(command,args)=>{
+  if(args.includes('venv')){assert.equal(command,personal);assert.equal(args.at(-1),f.runtimeOptions.runtimeDirectory);attempts++;return '';}
+  if(args.includes('pip')){assert.equal(command,managed);if(attempts===1)throw new Error('network download failed');installed=true;await writeFile(managed,'已准备的工具解释器');return '';}
+  if(command===managed&&!installed){if(damaged==='无法启动')throw new Error('损坏的工具解释器无法启动');return JSON.stringify({python:[3,9,0],executable:command,pillow:null,capabilities:false,jpeg:false,webp:false});}
+  const ready=command===managed&&installed;return JSON.stringify({python:[3,12,8],executable:command,pillow:ready?'10.3.0':null,capabilities:ready,jpeg:ready,webp:ready});
+ }});
+ managed=join(f.runtimeOptions.runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');await mkdir(join(managed,'..'),{recursive:true});await writeFile(managed,'原工具解释器');
+ const personal=join(f.root,'个人 Python','python.exe');await mkdir(join(personal,'..'),{recursive:true});await writeFile(personal,'个人解释器原字节');
+ const page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());await page.click('#runtime-settings-button');page.$('#runtime-python-path').value=personal;await page.click('#runtime-python-select');
+ const configured=await readFile(f.runtimeOptions.configFile,'utf8');assert.equal(JSON.parse(configured).python,personal);
+ await page.click('#runtime-settings-prepare');assert.equal(attempts,1);assert.match(page.$('#runtime-settings-status').textContent,/网络下载失败.*重试/);assert.equal(await readFile(f.runtimeOptions.configFile,'utf8'),configured);
+ await page.click('#runtime-settings-prepare');assert.equal(attempts,2);assert.match(page.$('#runtime-settings-status').textContent,/已就绪/);
+ const restarted=await f.start(),status=await restarted.call('/api/image-runtime');assert.equal(status.value.ready,true);assert.equal(status.value.selectedPython,personal);assert.equal(status.value.dependencies.python.executable,managed);
+ assert.equal(await readFile(personal,'utf8'),'个人解释器原字节');assert.equal(await readFile(f.runtimeOptions.configFile,'utf8'),configured);
+ await page.click('#runtime-settings-back');assert.equal(page.$('#home').hidden,false);
+});
+
 test('运行目录权限不足和解码能力缺失分别反馈，规则缺失不阻止图片依赖检查',async t=>{
  const f=await fixture(t,{runProcess:async(command,args)=>{if(args.includes('venv'))throw new Error('EACCES 目录只读');return JSON.stringify({python:[3,12,0],executable:command,pillow:null,capabilities:false,jpeg:false,webp:false});}});
  const prepared=await f.call('/api/image-runtime/prepare',{});assert.equal(prepared.value.ready,false);assert.match(prepared.value.operation.message,/目录权限不足.*重试/);
@@ -107,6 +126,25 @@ test('工程数据位置暂不可用时仍可独立进入本机依赖设置并�
  const f=await fixture(t,{useDataLocation:true});await rm(f.dataLocation.root,{recursive:true,force:true});assert.equal((await f.call('/api/projects')).status,503);
  assert.equal((await f.call('/api/image-runtime')).status,200);
  const page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());await page.click('#runtime-settings-button');assert.match(page.$('#runtime-settings-checks').children.map(n=>n.textContent).join(' '),/基础 Python/);await page.click('#runtime-settings-back');assert.equal(page.$('#home').hidden,false);
+});
+
+test('运行依赖弹窗隔离背景并恢复原inert状态，初始焦点与双向Tab和Escape只作用于弹窗',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,nativeFocus:true});t.after(()=>page.dispose());
+ const header=page.$('header'),home=page.$('#home'),retained=page.$('#portable-home');header.inert=home.inert=false;retained.inert=true;
+ await page.click('#runtime-settings-button');assert.equal(header.inert,true);assert.equal(home.inert,true);assert.equal(retained.inert,true);assert.equal(page.document.activeElement.id,'runtime-settings-back');
+ const press=(key,shiftKey=false)=>{let prevented=false;page.$('#runtime-settings').onkeydown({key,shiftKey,preventDefault(){prevented=true;},stopPropagation(){}});return prevented;};
+ assert.equal(press('Tab',true),true);assert.equal(page.document.activeElement.id,'runtime-settings-prepare');assert.equal(press('Tab'),true);assert.equal(page.document.activeElement.id,'runtime-settings-back');
+ assert.equal(press('Tab'),true);assert.equal(page.document.activeElement.id,'runtime-python-download');press('Escape');
+ assert.equal(page.$('#runtime-settings').hidden,true);assert.equal(header.inert,false);assert.equal(home.inert,false);assert.equal(retained.inert,true);assert.equal(page.document.activeElement.id,'runtime-settings-button');
+});
+
+test('验证失败后恢复被禁用控件的焦点，等待期间主动编辑输入则保留当前焦点和内容',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,nativeFocus:true});t.after(()=>page.dispose());await page.click('#runtime-settings-button');page.$('#runtime-python-path').value='not-a-path';
+ const validation=page.delayNextResponse({path:'/api/image-runtime/python'}),validating=page.click('#runtime-python-select');await validation.arrived;assert.equal(page.$('#runtime-python-select').disabled,true);validation.release();await validating;
+ assert.equal(page.$('#runtime-python-select').disabled,false);assert.equal(page.document.activeElement.id,'runtime-python-select');assert.equal(page.$('#runtime-python-path').value,'not-a-path');
+ await page.click('#runtime-settings-check');assert.equal(page.$('#runtime-settings-check').disabled,false);assert.equal(page.document.activeElement.id,'runtime-settings-check');
+ const checking=page.delayNextResponse({path:'/api/image-runtime',method:'GET'}),pending=page.click('#runtime-settings-check');await checking.arrived;page.$('#runtime-python-path').focus();page.$('#runtime-python-path').value='继续编辑的解释器路径';checking.release();await pending;
+ assert.equal(page.document.activeElement.id,'runtime-python-path');assert.equal(page.$('#runtime-python-path').value,'继续编辑的解释器路径');await page.click('#runtime-settings-back');assert.equal(page.document.activeElement.id,'runtime-settings-button');
 });
 
 test('从缺失环境选择已有真实解释器后恢复JPEG和WebP导入、透明处理并保持原始图片字节',async t=>{

@@ -34,18 +34,26 @@
 
 ## 自动化验证
 
-`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/data-location.test.js`：39 项通过。
+`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/data-location.test.js`：44 项通过。
 
-其中统一设置包含 10 项联合测试，覆盖：基础 Python 缺失、版本不兼容、个人环境复用、解释器选择持久化、并发选择和保存失败保护、自动发现完整路径与未保存输入保护、并发准备与进度、网络失败后重试、目录权限不足、解码能力缺失、规则缺失、相关面板往返、工程数据目录失效时本机设置仍独立可达、真实图片处理及原字节保护。
+其中统一设置包含 12 项联合测试，覆盖：基础 Python 缺失、版本不兼容、个人环境复用、解释器选择持久化、并发选择和保存失败保护、自动发现完整路径与未保存输入保护、并发准备与进度、网络失败后重试、目录权限不足、解码能力缺失、规则缺失、相关面板往返、工程数据目录失效时本机设置仍独立可达、弹窗背景隔离和焦点恢复、真实图片处理及原字节保护。
 
-扩展回归：`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/component-generation.test.js test/editor/component-skill-resume.test.js test/editor/portable-project.test.js`：114 项通过，耗时约 571.6 秒。该轮已验证旧规则版本与指纹、缺失清单、未安装个人 skill 的单件链、原预算、同一返回保全、服务重启恢复、备份迁入副本及原字节档案；后续解释器并发和输入保护增量由上述最终 39 项回归覆盖。
+扩展回归：`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/component-generation.test.js test/editor/component-skill-resume.test.js test/editor/portable-project.test.js`：114 项通过，耗时约 571.6 秒。该轮已验证旧规则版本与指纹、缺失清单、未安装个人 skill 的单件链、原预算、同一返回保全、服务重启恢复、备份迁入副本及原字节档案；后续解释器并发、输入和焦点保护增量由上述最终 44 项回归覆盖。
 
 ## 官方安装来源
 
 2026-11-05 已只读浏览核实 [Python 官方下载页](https://www.python.org/downloads/)、[Python 官方 Windows 安装说明](https://docs.python.org/3/using/windows.html) 与 [Python 3.12.10 安装资源页](https://www.python.org/downloads/release/python-31210/)。产品引导使用当前官方安装管理器，通过 `pymanager install 3.12` 安装兼容版本，`pymanager list --format=exe 3.12` 查出解释器路径；工具管理环境固定 Pillow 10.3.0，完整且通过能力检查的较新个人环境可以直接复用。
 
-合并基线：已同步集成提交 `5a6babf`，保留正式启动传入的稳定 `runtimeDirectory` 与 `configFile`。共享界面与服务接线经上述 39 项回归验证。
+合并基线：已同步集成提交 `7ce09af`，保留正式启动传入的稳定 `runtimeDirectory` 与 `configFile`。共享界面与服务接线经上述 44 项回归验证。
 
 ## 产品界面验收
 
-主代理在统一产品地址 `http://127.0.0.1:4325/` 集成后验收：顶部入口、导入与组件入口、安装指引、验证选择、成功与失败展示、准备时返回、返回原面板及保留输入。该项尚未进行，本任务保留待验收状态。
+主代理已在统一产品地址 `http://127.0.0.1:4325/` 核实：顶部入口可见，Python 3.11.3 / Pillow 10.3.0 检测成功，输入 `not-a-path` 得到准确失败提示且输入保留；该轮未保存配置、下载依赖或调用图片。
+
+根据真实界面检查补充弹窗键盘保护：打开时保存背景各节点的原 `inert` 状态并隔离背景，关闭时恢复；初始焦点在返回按钮，双向 Tab 在可用控件中循环，Escape 返回原入口。检查或验证完成后，若禁用控件导致焦点落到 BODY，恢复原控件；等待期间主动移到输入框的焦点和内容保持。
+
+公开界面模块联合测试先复现背景未隔离及验证后焦点停在 BODY，再验证上述完整行为，最终相关回归 44 项通过。补修后的真实产品界面待主代理复验，本任务保留待验收状态。
+
+2026-11-05，主代理在统一产品地址使用 `7043fc3` 对应公共界面模块复验通过：Python 3.11.3 / Pillow 10.3.0、JPEG/WebP、透明处理及随附规则全部就绪；`not-a-path` 验证失败反馈准确、输入保留，焦点恢复验证按钮；重新检查后焦点恢复检查按钮；初始返回按钮、双向 Tab 循环、背景 `inert` 及 Escape 返回原工程均符合预期。未保存解释器配置，未安装或下载依赖，未调用图片。截图由主代理保存为 [就绪界面](08-runtime-ready-product.png) 和 [无效路径反馈](08-runtime-invalid-product.png)。
+
+损坏与过旧工具环境的显式准备恢复已另做红绿修复，相关联合回归 48 项通过，见 [恢复回归证据](review-recovery-fixes.md)。本票等待当前集成最终复核。

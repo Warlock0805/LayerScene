@@ -1,0 +1,58 @@
+import {readFile,lstat} from 'node:fs/promises';
+import {resolve,relative,isAbsolute,dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {requestArtifact} from './portable-project.js';
+
+const installation=fileURLToPath(new URL('../../',import.meta.url));
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const protocols={'editing':'codex-editing','reference-analysis':'reference-planning','style-page-analysis':'style-pages','suite-plan':'suite-plan','visual-draft':'visual-drafts','component-generation':'component-generation','component-generation-continue':'component-generation','component-generation-resume':'component-generation'};
+const contained=(root,path)=>{const r=relative(root,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..\\')&&!r.startsWith('../');};
+async function regular(path){for(let p=resolve(path);;p=dirname(p)){if((await lstat(p)).isSymbolicLink())throw new Error('资料路径包含重解析链接');if(dirname(p)===p)break;}if(!(await lstat(path)).isFile())throw new Error('资料不是普通文件');}
+const issue=(id,name,status,detail,action,files=[])=>({id,name,ready:status==='ready',status,detail,...(action?{action}:{}),files});
+
+// 仅从发布目录和当前工程的显式输入解析；不使用Codex聊天的工作目录查找规则。
+export function createScopedArtifacts({service,installationRoot=installation,verifyHostAccess,workflowRuntime}={}){
+ const root=resolve(installationRoot);
+ async function check({id,input={},binding}){
+  const files=[],errors=[],project=service.current(id),projectRoot=resolve(service.directory(id));
+  async function add(path,source,relativePath,expected,version){
+   try{await regular(path);const bytes=await readFile(path),sha256=hash(bytes);if(expected&&expected!==sha256)throw new Error('资料摘要与冻结依据不符');if(!files.some(f=>f.path===path))files.push({path,source,relativePath,sha256,bytes:bytes.length,version:version??sha256});}
+   catch(error){errors.push({path,source,message:error.code==='ENOENT'?'资料缺失':error.message,action:source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
+  }
+  const kind=input.kind??input.context?.kind??'editing',protocol=protocols[kind];
+  for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
+  const context=input.context??input,materials=[],seen=new Set();
+  let workflow;
+  if(context.workflow||kind==='reference-analysis'||kind.startsWith('component-generation')){
+   try{
+    const runtime=workflowRuntime??service.workflowRuntime;if(!runtime)throw new Error('随附组件规则验证器不可用');
+    workflow=await runtime.requireWorkflow(context.workflow);
+    const release=JSON.parse(await readFile(join(workflow.root,'manifest.json'),'utf8'));
+    await add(join(workflow.root,'manifest.json'),'workflow','manifest.json',undefined,workflow.version);
+    for(const [path,expected]of Object.entries(release.files)){if(!contained(workflow.root,resolve(workflow.root,path)))throw new Error('随附规则路径越界');await add(resolve(workflow.root,path),'workflow',path,expected,workflow.version);}
+   }catch(error){errors.push({path:context.workflow?.skillFile??root,source:'workflow',message:error.message,action:'恢复原任务对应版本的 LayerScene 随附组件规则后重新检查'});}
+  }
+  const collect=value=>{if(!value||typeof value!=='object'||seen.has(value))return;seen.add(value);if(typeof value.path==='string'&&typeof value.sha256==='string')materials.push(value);for(const [key,item]of Object.entries(value))if(!['artifacts','artifactManifest','handoff','conversation'].includes(key))collect(item);};
+  collect(context);
+  for(const refId of context.referenceIds??input.referenceIds??[]){const ref=project.referencePlanning?.references?.find(r=>r.id===refId&&!r.deletedAt);if(ref)materials.push(ref);else errors.push({path:refId,source:'project',message:'选定参考已缺失',action:'重新选择当前工程参考后重新检查'});}
+  for(const material of materials){
+   try{
+    // 素材只能通过已验证迁移索引或当前工程位置解析，不读取正文任意绝对路径。
+    const local=await requestArtifact(service,id,material),path=resolve(local.path??'');
+    if(!isAbsolute(local.path??'')||!contained(projectRoot,path))throw new Error('资料不属于当前工程的受验证位置');
+    await add(path,'project',relative(projectRoot,path).replaceAll('\\','/'),material.sha256);
+   }catch(error){errors.push({path:material.path,source:'project',message:error.message,action:'恢复原素材或重新选择当前工程资料后重新检查'});}
+  }
+  const manifest={schema:'layerscene-scoped-artifacts-v1',kind,locations:{installation:root,data:resolve(service.root),project:projectRoot,codexWorkspace:{host:binding?.host??null,projectId:binding?.projectId??null,directory:binding?.cwd??binding?.workingDirectory??null}},project:{id,file:join(projectRoot,'project.json'),revision:project.revision,mutable:true},...(workflow?{workflow}:{}),files};
+  manifest.digest=hash(JSON.stringify(manifest));
+  const checks=[issue('artifacts','任务资料',errors.length?'blocked':'ready',errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对',errors.length?'恢复下列资料后重新检查':null,errors)];
+  if(errors.length)return {checks,manifest};
+  let access;
+  if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest)});}catch(error){access={status:'unverified',message:error.message};}
+  const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&files.every(file=>access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
+  checks.push(issue('artifact-access','宿主资料访问',verified?'ready':access?.status==='denied'?'denied':'unverified',verified?'当前工作聊天宿主的必要资料访问已核验':access?.message??'当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读','在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查',verified?[]:files.map(f=>({path:f.path,sha256:f.sha256,source:f.source}))));
+  return {checks,manifest};
+ }
+ return {check};
+}

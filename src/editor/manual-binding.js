@@ -5,6 +5,7 @@ import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {ProjectError} from './project-service.js';
+import {createScopedArtifacts} from './scoped-artifacts.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
@@ -20,7 +21,7 @@ export async function openCodexDraft(url){
 }
 
 // verifyIdentity 是宿主信任边界：只允许本机服务适配器提供，HTTP正文不能选择验证器或信任根。
-export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,now=()=>Date.now(),ttlMs=30*60*1000}={}){
+export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,checkArtifacts=createScopedArtifacts({service}).check,now=()=>Date.now(),ttlMs=30*60*1000}={}){
  const directory=join(privateDirectory,'.connection-orders');let origin='';let serial=Promise.resolve();
  const lock=fn=>{const p=serial.catch(()=>{}).then(fn);serial=p;return p;};
  const file=id=>{if(!/^[0-9a-f-]{36}$/.test(id))fail('连接单标识无效',400);return join(directory,id+'.json');};
@@ -39,7 +40,9 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
   let order=(await orders(projectId))[0];
   if(order&&!['cancelled','rejected','expired'].includes(order.state))return inspect(projectId);
   if(p.conversationBindings.planning.current)fail('已有规划聊天，请核对当前绑定；更换项目须使用明确的更换流程');
-  const createdAt=now(),frozen={projectId,projectName:p.name,role:'planning',operationId:randomUUID(),dataRoot:resolve(service.root),generation:stamp(p),expectedProject:structuredClone(p.conversationBindings.codexProject),materialDigest:hash({pages:p.pages,versions:p.versions,components:p.components}),createdAt,expiresAt:createdAt+ttlMs};
+  const materials=await checkArtifacts({id:projectId,input:{kind:'manual-binding'}}),invalid=materials.checks.find(c=>c.id==='artifacts'&&!c.ready);
+  if(invalid)fail(invalid.detail+'：'+invalid.files.map(f=>f.path+' '+f.message+'；'+f.action).join('。'),409);
+  const createdAt=now(),frozen={projectId,projectName:p.name,role:'planning',operationId:randomUUID(),dataRoot:resolve(service.root),generation:stamp(p),expectedProject:structuredClone(p.conversationBindings.codexProject),artifacts:materials.manifest,materialDigest:hash({pages:p.pages,versions:p.versions,components:p.components}),createdAt,expiresAt:createdAt+ttlMs};
   order={schemaVersion:1,kind:'manual-binding',id:frozen.operationId,...frozen,summary:frozen,state:'opening',callbackToken:randomBytes(32).toString('hex'),callbackUrl:origin+'/api/manual-binding/'+frozen.operationId+'/result'};
   order.digest=hash(frozen);
   order.instructions={scope:'仅连接初始化，读取本连接单；核对SHA-256(UTF-8 JSON.stringify(summary))等于预填摘要，并核对工程、有效期和原操作。不得分析、制作或生成图片。',identity:'只使用实际接收聊天的宿主上下文及可核验原生结果证明宿主、项目、聊天及原操作身份；正文自报ID、用户确认和连接单凭据均不构成可信身份。缺少契约时不要猜测proof或身份。',callback:{method:'POST',authorization:'Bearer '+order.callbackToken,body:{projectId,operationId:order.id,digest:order.digest,proof:'当前受支持宿主契约产生的可核验原生证明'}}};await save(order);

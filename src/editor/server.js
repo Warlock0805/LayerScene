@@ -1,3 +1,4 @@
+import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
@@ -35,6 +36,7 @@ import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={} } = {}) {
+  root=service.root;
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
@@ -57,7 +59,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const hostOperations=codex.routing!==false?createHostOperations({service,availability:conversationAvailability,transport:codex.transport,checkCapabilities:codex.checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const hostOperations=codex.routing!==false?createHostOperations({service,availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities:codex.checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope){
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
     const result=await scopedArtifacts.verifyFrozen({id:envelope.context?.projectId,binding:c?{id:c.bindingGeneration,host:c.hostId,projectId:c.codexProjectId,threadId:c.targetThreadId,role:c.role}:null,manifest,input:envelope.context});
@@ -105,11 +108,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }});
   const pendingDrafts=createPendingDrafts({service,
-    preflight:async draft=>{if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
+    preflight:async draft=>{if(hostOperations&&draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
-      const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id};
+      const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id,...(draft.batchReadinessId?{submissionMetadata:{batchReadinessId:draft.batchReadinessId}}:{})};
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
@@ -171,7 +174,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&url.pathname==='/pending-drafts.js')return send(200,await readFile(new URL('../../public/editor/pending-drafts.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-visual-creation.js')return send(200,await readFile(new URL('../../public/editor/batch-visual-creation.js',import.meta.url)),'text/javascript; charset=utf-8');
-      const staticFiles={'/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
+      const staticFiles={'/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -232,6 +235,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});
         if(req.method==='POST'&&action){
           if(action==='analyze')await prepareDispatch(id,'planning',undefined,'reference-analysis');
+          if(action==='advance'&&hostOperations){
+            const review=service.current(id).batchComponentProduction?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId),selectedPageIds=[...new Set((review?.members??[]).map(m=>m.source.pageId))];
+            if(selectedPageIds.length>1){if(!body.submissionMetadata?.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(id,body.submissionMetadata.batchReadinessId,body.readyPageIds??[],selectedPageIds);}
+          }
           if(action==='advance')return send(200,await batchComponents.advance(id,body,async batchId=>{await prepareBatch(id,service.current(id).sceneAssembly.batches.find(b=>b.id===batchId));componentBridge.setOrigin(`http://${host}`);await advance(id,{batchId});await continuous.assemble(id,batchId);}));
           planningBridge.setOrigin(`http://${host}`);return send(200,await batchComponents[action](id,body,async v=>{await prepareDispatch(id,'planning',v.context.pageId);return planningBridge.submit({...v,targetThreadId:componentThreadId});}));
         }
@@ -264,11 +271,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const availabilityRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/availability$/);
       if(availabilityRoute&&['GET','POST'].includes(req.method))return send(200,await conversationAvailability[req.method==='POST'?'check':'inspect'](availabilityRoute[1],req.method==='POST'?body:{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
+      const batchReadinessRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-readiness(?:\/([^/]+))?(?:\/(confirm|reconcile|scope))?$/);
+      if(batchReadinessRoute){
+        if(!batchReadiness)throw new ProjectError('工程角色准备尚未启用',409);
+        const [,id,batchId,action]=batchReadinessRoute;
+        if(req.method==='GET')return send(200,batchId?await batchReadiness.get(id,batchId):await batchReadiness.list(id));
+        if(req.method==='POST')return send(200,action?await batchReadiness[action](id,batchId,body):await batchReadiness.preview(id,body));
+      }
       if(hostOperations){
         if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects(url.searchParams.get('workspaceId')));
         if(url.pathname==='/api/host/projects'&&req.method==='POST')return send(202,{operation:await hostOperations.refresh(body)});
         const operation=url.pathname.match(/^\/api\/host\/operations\/([^/]+)$/);
         if(operation&&req.method==='GET')return send(200,await hostOperations.inspect(decodeURIComponent(operation[1])));
+        const managementHistory=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/operations$/);
+        if(managementHistory&&req.method==='GET')return send(200,await hostOperations.history(managementHistory[1]));
         const candidates=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/candidates$/);
         if(candidates&&req.method==='GET')return send(200,await hostOperations.candidates(candidates[1],{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
         if(candidates&&req.method==='POST')return send(202,{operation:await hostOperations.refreshCandidates(candidates[1],body)});

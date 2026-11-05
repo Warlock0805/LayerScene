@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ProjectError } from './project-service.js';
@@ -20,7 +20,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -142,9 +142,10 @@ export function createHostOperations({service,availability,transport,checkCapabi
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
    if(!r.availabilityVerified){const candidateAvailability=await availability?.verifyBinding(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined},binding);
    if(!candidateAvailability?.ready)fail(candidateAvailability?.availability.message??'候选聊天当前可用性待核对，原结果已保留');r.availabilityVerified=true;await save(r);}
+   const beforePublish=()=>{if(r.connectionGeneration===undefined||r.connectionGeneration!==knownConnectionGeneration?.())fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');};
    try{
-    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
-    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding},{beforePublish});
+    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding},{beforePublish});
    }catch(error){
     if(error.status!==500)throw error;
     r.state='pending-save';r.message='真实结果已保全，绑定尚未保存；请仅核对并保存原操作结果：'+error.message;await save(r);return r;
@@ -200,6 +201,17 @@ export function createHostOperations({service,availability,transport,checkCapabi
   original.reconciledOperationId=reconciliationId;await save(original);
   return state(await prepare(reconciliationId,{kind:'threads.reconcile',creationOperationId:original.operationId,creationId:original.creationId,workspaceId:id,role:original.role,interfaceId,projectId:original.projectId,expectedHostId:original.expectedHostId,initialization:original.initialization,environment:'local'}));
  });}
+ async function history(workspaceId){
+  service.current(workspaceId);let names;
+  try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return {operations:[]};throw error;}
+  const operations=[];
+  for(const name of names.filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
+   let record;try{record=JSON.parse(await readFile(join(directory,name),'utf8'));}catch{fail('宿主管理记录损坏，请核对原操作');}
+   if(record.workspaceId===workspaceId&&typeof record.kind==='string')operations.push(view(record));
+  }
+  operations.sort((a,b)=>Date.parse(b.updatedAt??b.createdAt)-Date.parse(a.updatedAt??a.createdAt));
+  return {operations};
+ }
  async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
   const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
@@ -286,5 +298,5 @@ export function createHostOperations({service,availability,transport,checkCapabi
   const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
   return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
  }
- return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,receive,resolveTarget,preflight,candidates,refreshCandidates};
+ return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,history,receive,resolveTarget,preflight,candidates,refreshCandidates};
 }

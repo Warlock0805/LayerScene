@@ -1,5 +1,5 @@
 // 工程开始提示只读取准备状态；实际绑定统一进入项目与聊天工作台。
-export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,onBind,summary}){
+export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,onBind,onMetadata=()=>{},summary}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const overlay=el('div',null,'project-onboarding'),card=el('section'),title=el('h2','开始工程创作','project-onboarding-title');
  const scope=el('p'),status=el('p',null,'project-onboarding-status'),bind=el('button','前往绑定项目','project-onboarding-bind'),later=el('button','稍后绑定，先本地编辑','project-onboarding-later'),retry=el('button','重新核对引导状态','project-onboarding-retry');
@@ -26,7 +26,7 @@ export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,
  }
  later.onclick=async()=>{
   const own=context;if(!own||own.busy)return;own.busy=true;later.disabled=bind.disabled=retry.disabled=true;
-  try{const value=await api(`/api/projects/${own.projectId}/onboarding`,{deferred:true});if(current(own)){paint(value);close();}}
+  try{const value=await api(`/api/projects/${own.projectId}/onboarding`,{deferred:true});if(own.projectId===getProject()?.id&&isActive())onMetadata(value.projectMetadata);if(current(own)){paint(value);close();}}
   catch(error){if(current(own))status.textContent='稍后选择保存失败：'+error.message+'。原状态和输入保留，请重试。';}
   finally{own.busy=false;if(!context||context===own)later.disabled=bind.disabled=retry.disabled=false;}
  };

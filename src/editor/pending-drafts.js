@@ -9,7 +9,7 @@ import {componentPageItems} from './page-state.js';
 const clone=value=>structuredClone(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const checked=value=>{if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(value))throw new ProjectError('草稿标识无效');return value;};
-const terminal=new Set(['submitted','unknown','cancelled']);
+const terminal=new Set(['submitted','unknown','cancelled','rejected']);
 const credentials=/^(?:authorization|token|bearer|bearerToken|callbackToken|sessionToken|tokenDigest|tokenDigests|password|apiKey|accessToken|refreshToken)$/i;
 export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path)||/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path);
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
@@ -68,7 +68,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   // 排他文件是跨标签和服务重启后的派发资格；即使登记后中断，也不重投。
   await mkdir(directory(id),{recursive:true});let claim;try{claim=await open(join(directory(id),checked(draftId)+'.intent'),'wx',0o600);await claim.writeFile(JSON.stringify(value.intent));await claim.sync();}catch(error){if(error.code==='EEXIST'){const original=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));value.requestId=original.requestId;value.intent=original;await write(id,value);return {draft:value,reused:true};}throw new ProjectError('草稿提交意图保存失败；业务尚未发送',500);}finally{await claim?.close();}
   await write(id,value);
-  try{const result=await dispatch(clone(value));value.stage='submitted';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};}
+  try{const result=await dispatch(clone(value));value.stage='submitted';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};}value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};}
  });}
  return {list,save,review,cancel,inspect,submit,registerRequest};
 }

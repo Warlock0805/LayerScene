@@ -71,6 +71,19 @@ async function creating(f){
  return {e,auth,body,result};
 }
 
+test('关联结果等待中同Codex项目更换规划绑定，旧代次结果只保留原操作',async t=>{
+ const {createManualBinding}=await import('../../src/editor/manual-binding.js'),{readFile}=await import('node:fs/promises'),f=await hostFixture(t),threadId='00000000-0000-0000-0000-000000000082';
+ const pending=await f.s.call(f.path+'/associate',{operationId:'old-generation-association',role:'editing',pageId:f.project.pages[0].id,threadId});assert.equal(pending.status,200);
+ const e=f.envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},claim=await f.s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth),body={claimId:claim.claimId,inputDigest:e.management.inputDigest},count=f.envelopes.length;
+ const manual=createManualBinding({service:f.service,privateDirectory:join(f.root,'.manual-generation'),openClient:async()=>({status:'opened'}),verifyIdentity:async({challenge})=>({operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',projectName:'本机项目',threadId:'00000000-0000-0000-0000-000000000083',threadTitle:'新规划聊天'})});
+ const begun=await manual.begin(f.project.id,{kind:'project-change',confirmed:true}),order=JSON.parse(await readFile(join(f.root,'.manual-generation','.connection-orders',begun.operation.id+'.json'),'utf8'));
+ await manual.receive(order.id,order.callbackToken,{projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'controlled-manual'});const impact=await manual.preview(f.project.id);assert.equal((await manual.confirm(f.project.id,{confirmed:true,orderId:order.id,confirmationDigest:impact.change.confirmationDigest})).bound,true);
+ const result={thread:{threadId,hostId:'local',projectId:'native-project',title:'旧代次候选',role:'editing',workspaceId:f.project.id,interfaceId:claim.request.interfaceId},evidence:{tool:'list_threads',environment:'local'},proof:'controlled-proof'};
+ const late=await f.s.call(e.management.url+'/result',{...body,status:'completed',result},auth);assert.equal(late.status,409);assert.match(late.error,/工程绑定代次/);
+ const state=await f.s.call(f.path+`?pageId=${f.project.pages[0].id}`);assert.equal(state.editing.current,null);assert.equal(state.planning.current.threadId,'00000000-0000-0000-0000-000000000083');
+ const history=await f.s.call(f.path+'/operations'),original=history.operations.find(o=>o.operationId==='old-generation-association');assert.equal(original.resultReceived,true);assert.equal(original.bindingSaved,false);assert.equal((await f.s.call(e.management.url)).status,409);assert.equal(f.envelopes.length,count);
+});
+
 test('真实创建结果保存失败明确待保存，冷重开只保存原结果且许可与预算保持',async t=>{
  const f=await hostFixture(t),r=await creating(f),count=f.envelopes.length;
  const {rename,mkdir}=await import('node:fs/promises'),path=join(f.service.directory(f.project.id),'project.json'),held=path+'.held';await rename(path,held);await mkdir(path);

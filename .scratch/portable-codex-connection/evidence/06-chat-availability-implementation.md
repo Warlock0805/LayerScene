@@ -40,6 +40,14 @@ node --test test/editor/conversation-availability.test.js test/editor/conversati
 9. 同界面重新设计与恢复保持持续界面身份；独立工程副本不接管来源聊天。
 10. 结合04验证未知创建仅核对原操作、原单次许可、待保存结果及晚到回写；结合05验证项目候选确认与历史任务保护。
 
+## 统一集成复验
+
+已合入统一集成 `06a8fba51513dce0a884df90cf014e47bbe172e6`，保留草稿恢复、资料访问以及对应受控宿主边界。同步发布保护在统一版本中再次验证，70项相关测试全部通过：
+
+```text
+node --test test/editor/conversation-availability.test.js test/editor/conversation-bindings.test.js test/editor/manual-binding.test.js test/editor/management-recovery.test.js test/editor/role-routing.test.js test/editor/pending-drafts.test.js test/editor/scoped-artifacts.test.js
+```
+
 ## 真实接入与剩余验证
 
 未打开、创建、删除或发送真实 Codex 聊天，未调用图片工具，未启动独立 Codex 环境或产品服务。

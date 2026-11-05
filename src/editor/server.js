@@ -107,11 +107,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }});
   const pendingDrafts=createPendingDrafts({service,
-    preflight:async draft=>{if(hostOperations&&draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds);}if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
+    preflight:async draft=>{if(hostOperations&&draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
-      const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id};
+      const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id,...(draft.batchReadinessId?{submissionMetadata:{batchReadinessId:draft.batchReadinessId}}:{})};
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
@@ -234,6 +234,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});
         if(req.method==='POST'&&action){
           if(action==='analyze')await prepareDispatch(id,'planning',undefined,'reference-analysis');
+          if(action==='advance'&&hostOperations){
+            const review=service.current(id).batchComponentProduction?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId),selectedPageIds=[...new Set((review?.members??[]).map(m=>m.source.pageId))];
+            if(selectedPageIds.length>1){if(!body.submissionMetadata?.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(id,body.submissionMetadata.batchReadinessId,body.readyPageIds??[],selectedPageIds);}
+          }
           if(action==='advance')return send(200,await batchComponents.advance(id,body,async batchId=>{await prepareBatch(id,service.current(id).sceneAssembly.batches.find(b=>b.id===batchId));componentBridge.setOrigin(`http://${host}`);await advance(id,{batchId});await continuous.assemble(id,batchId);}));
           planningBridge.setOrigin(`http://${host}`);return send(200,await batchComponents[action](id,body,async v=>{await prepareDispatch(id,'planning',v.context.pageId);return planningBridge.submit({...v,targetThreadId:componentThreadId});}));
         }

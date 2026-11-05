@@ -468,6 +468,7 @@ async function prepareBatchDraft(draft){
  return batchReadinessWorkbench.open(draft.scope.selectedPageIds,{batchId:draft.batchReadinessId??prior?.id,onScope:async(scope,batch)=>{
   await rawApi(`/api/projects/${projectId}/pending-drafts/${draft.id}/review`,{confirmed:true,readyPageIds:scope.readyPageIds,batchReadinessId:batch.id});
   await pendingDraftWorkbench.review(draft.id);
+  return document.querySelector('#pending-draft-review-'+draft.id);
  }});
 }
 async function submitPreparedBusiness(path,input,options){

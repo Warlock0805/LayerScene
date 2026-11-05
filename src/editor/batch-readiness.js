@@ -85,12 +85,12 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
  });}
  async function reconcile(projectId,id,input={}){return serial(async()=>{const b=await read(projectId,id);if(!b.confirmedAt)fail('请先明确确认准备范围');return update(b,{reconcile:input.reconcile===true});});}
  async function scope(projectId,id,input){return serial(async()=>{
-  const b=await read(projectId,id);await assertScope(b);await update(b);
+  const b=await read(projectId,id);await assertScope(b);await update(b);await assertScope(b);
   const selected=[...new Set(input.readyPageIds??[])];
   if(input.confirmed!==true||!selected.length||selected.some(id=>!b.pageIds.includes(id)||!b.items.some(i=>i.pageIds.includes(id)&&i.ready)))fail('请明确选择当前已就绪的原选页面版本');
   const frozen={pageIds:copy(b.pageIds),selectedPageIds:copy(b.pageIds),readyPageIds:selected,snapshot:b.snapshot.filter(p=>selected.includes(p.pageId)),bindings:b.items.filter(i=>i.pageIds.some(id=>selected.includes(id))).map(i=>({interfaceId:i.interfaceId,bindingId:i.binding.id})),confirmedAt:new Date().toISOString()};
   b.businessScope=frozen;await save(b);return view(b);
  });}
- async function validateScope(projectId,id,pageIds){const b=await read(projectId,id);await assertScope(b);if(!b.businessScope||hash(pageIds)!==hash(b.businessScope.readyPageIds))fail('请先明确选择批量已就绪业务范围');await update(b);for(const item of b.businessScope.bindings)if(!b.items.some(i=>i.interfaceId===item.interfaceId&&i.ready&&i.binding?.id===item.bindingId))fail('已选业务聊天已变化，请重新核对范围');return copy(b.businessScope);}
+ async function validateScope(projectId,id,pageIds,selectedPageIds){const b=await read(projectId,id);if(selectedPageIds&&hash([...selectedPageIds].sort())!==hash([...b.pageIds].sort()))fail('业务原选成员与批量总览不同，请重新核对范围');await assertScope(b);if(!b.businessScope||hash(pageIds)!==hash(b.businessScope.readyPageIds))fail('请先明确选择批量已就绪业务范围');await update(b);await assertScope(b);for(const item of b.businessScope.bindings)if(!b.items.some(i=>i.interfaceId===item.interfaceId&&i.ready&&i.binding?.id===item.bindingId))fail('已选业务聊天已变化，请重新核对范围');return copy(b.businessScope);}
  return {list,preview,get,confirm,reconcile,scope,validateScope};
 }

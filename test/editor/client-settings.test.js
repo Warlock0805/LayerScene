@@ -58,3 +58,8 @@ test('工程备份与独立恢复只携带创作内容，另一用户服务不�
  const f=await fixture(t);await f.call('/api/client-connection/program',{executable:f.executable});const {value:project}=await f.call('/api/projects',{name:'分享素材工程',width:128,height:128});const archive=await f.call(`/api/projects/${project.id}/backup`,{});assert.equal(archive.status,200);assert.equal(JSON.stringify(archive.value).includes('client-connection.json'),false);assert.equal(JSON.stringify(archive.value).includes(f.executable),false);
  const other=await fixture(t);other.set({discovered:false});const restored=await other.call('/api/project-import',{archive:archive.value});assert.equal(restored.status,201);const status=await other.call('/api/client-connection');assert.equal(status.value.saved,false);assert.equal(status.value.generation,0);assert.equal(status.value.status,'unconfigured');
 });
+
+test('配置版本无法识别时重复检查均保留原文件与失败状态',async t=>{
+ const f=await fixture(t);await f.call('/api/client-connection/program',{executable:f.executable});const file=join(f.privateDirectory,'client-connection.json'),future=JSON.stringify({schemaVersion:9,executable:f.executable,generation:42,identity:'future-identity'});await writeFile(file,future);const restarted=await f.start();
+ for(let i=0;i<2;i++){const state=await restarted.call('/api/client-connection');assert.equal(state.value.status,'unavailable');assert.match(state.value.message,/配置/);assert.equal(await readFile(file,'utf8'),future);}
+});

@@ -27,7 +27,7 @@ export function createClientConnection({privateDirectory=join(process.env.LOCALA
  const configFile=join(privateDirectory,'client-connection.json');let configuration,lastResult,busy=false;
  const fingerprint=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
  const unknown=()=>Object.fromEntries(Object.keys(clientCapabilityNames).map(id=>[id,{status:'unknown',detail:'尚未取得当前客户端的适用证据。'}]));
- async function load(){if(configuration!==undefined)return;try{configuration=JSON.parse(await readFile(configFile,'utf8'));if(configuration.schemaVersion!==1||!isAbsolute(configuration.executable)||!Number.isInteger(configuration.generation))throw new Error('format');}catch(error){if(error.code!=='ENOENT')fail('本机连接配置无法读取，请核对配置目录权限并重新选择程序；原文件已保留。',503);configuration=null;}}
+ async function load(){if(configuration!==undefined)return;try{const candidate=JSON.parse(await readFile(configFile,'utf8'));if(candidate.schemaVersion!==1||!isAbsolute(candidate.executable)||!Number.isInteger(candidate.generation))throw new Error('format');configuration=candidate;}catch(error){if(error.code!=='ENOENT')fail('本机连接配置无法读取，请核对配置目录权限及配置版本；原文件已保留。',503);configuration=null;}}
  async function save(value){const temporary=configFile+'.'+randomUUID()+'.tmp';try{await mkdir(privateDirectory,{recursive:true,mode:0o700});await writeFile(temporary,JSON.stringify(value),{flag:'wx',mode:0o600});await rename(temporary,configFile);}catch{await rm(temporary,{force:true}).catch(()=>{});fail('连接设置未保存，请检查本机配置目录权限及磁盘空间；原有效配置保持不变。',503);}}
  async function check(executable,shouldSave=false){
   if(busy)fail('连接检查或保存正在进行，请稍后核对原操作。',409);busy=true;

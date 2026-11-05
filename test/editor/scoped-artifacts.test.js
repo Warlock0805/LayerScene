@@ -15,7 +15,7 @@ import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {openDataLocation} from '../../src/editor/data-location.js';
 
 async function setup(t){
- const root=await realpath(await mkdtemp(join(tmpdir(),'叠境 资料-')));t.after(()=>rm(root,{recursive:true,force:true}));
+ const root=await realpath(await mkdtemp(join(tmpdir(),'叠境 资料-')));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const install=join(root,'工具 安装'),data=join(root,'本机 数据');
  await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
  const service=new ProjectService(data),project=await service.create({name:'奖励弹窗',width:100,height:100});
@@ -84,6 +84,7 @@ test('公开预检和实际界面显示必要资料及恢复动作；待授权�
  await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/AGENTS\.md/);assert.match(page.$('#conversation-status').textContent,/授权.*重新检查/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留中文修改');assert.equal(sent.length,0);
  access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await delivered;assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
+ const connection=await(await fetch(origin+'/api/codex/binding',{headers:{'X-LayerScene-Token':token}})).json(),persisted=await(await fetch(origin+'/api/codex/requests/'+sent[0].requestId,{headers:{'X-LayerScene-Session':connection.sessionToken}})).json();assert.equal(persisted.status,'queued');
 });
 test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天工作目录',async t=>{
  const f=await setup(t),manifest=(await createScopedArtifacts({service:f.service,installationRoot:f.install,verifyHostAccess:allowed}).check(f)).manifest;

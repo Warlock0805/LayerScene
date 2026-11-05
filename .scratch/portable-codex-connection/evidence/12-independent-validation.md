@@ -18,11 +18,11 @@
 | B02 | `test/editor/client-settings.test.js`；[客户端设置](02-client-settings-implementation.md) | 定位、兼容、私有配置、代次与绑定联动 |
 | B03 | `test/editor/role-routing.test.js`；[角色路由](03-role-routing-implementation.md) | 统一预检、明确准备、角色目标及单独开始 |
 | B04 | `test/editor/management-recovery.test.js`；[原结果恢复](04-management-recovery-implementation.md) | 有限等待、停止、重连、原核对与待保存恢复 |
-| B05 | 任务05公开界面、HTTP及持久化测试与证据 | 项目更换、影响确认、旧请求及新归属 |
-| B06 | 任务06公开界面、HTTP及持久化测试与证据 | 聊天状态、失效恢复、接续及历史身份 |
-| B07 | 任务07公开界面、HTTP及持久化测试与证据 | 草稿重开、重新审阅、原子领取及原请求恢复 |
+| B05 | `test/editor/project-change.test.js`；[项目更换](05-project-change-implementation.md) | 项目更换、影响确认、旧请求及新归属 |
+| B06 | `test/editor/conversation-availability.test.js`；[聊天可用性](06-chat-availability-implementation.md) | 聊天状态、失效恢复、接续及历史身份 |
+| B07 | `test/editor/pending-drafts.test.js`；[待提交草稿](07-pending-drafts-implementation.md) | 草稿重开、重新审阅、原子领取及原请求恢复 |
 | B08 | `test/editor/runtime-settings.test.js`、`component-runtime.test.js`；[运行环境](08-image-runtime.md) | 依赖检测与准备、失败恢复、真实图片处理 |
-| B09 | 任务09公开界面、HTTP及临时资料测试与证据 | 安装资源、工程资料、摘要与宿主访问条件 |
+| B09 | `test/editor/scoped-artifacts.test.js`；[资料访问](09-scoped-access-implementation.md) | 安装资源、工程资料、摘要与宿主访问条件 |
 | B10 | `test/editor/data-location.test.js`；[稳定位置](10-stable-data-location.md) | 稳定位置、旧目录接入、失效保护及重开 |
 | B11 | `test/editor/data-migration.test.js`、`portable-project.test.js`；[迁移](11-data-location-migration.md) | 复制校验、失败恢复、来源字节及独立副本 |
 | B13 | `test/editor/project-onboarding.test.js`；[工程引导](13-project-onboarding-implementation.md) | 首次引导、稍后记忆、独立副本与本地工作 |
@@ -123,5 +123,19 @@
 | C21 | 10项8成功2未就绪、保存失败、重开与明确范围 | B04、B06、B07、B14 | 待批量最终集成复验 |
 
 ## 最终联合运行记录
+
+新增 `test/editor/independent-connection.test.js` 的联合预期来自正式任务12明确要求的02与05、07联动及新连接单迁移和副本保护，沿用已确认的公开测试边界：
+
+1. 真实设置界面保存客户端，经两次点击打开受控连接，生产缺少可信身份适配时回写503且工程保持未绑定；待回写连接单使迁移核对409。完整备份恢复副本保留PNG原字节，不携带客户端配置或连接单凭据，重新展示引导。停止原单后通过真实设置界面核对、确认复制及校验，升级安装位置后冷启动启用临时目标；原工程稍后选择与副本首次引导分别保持，无额外打开、消息或图片批准。
+2. 真实设置界面保存，经01受控签名回写建立规划绑定，再明确准备原编辑聊天；保存业务草稿。普通客户端版本复查保持连接代次，05真实界面经两次点击、候选回写、影响核对及确认更换到新项目。原草稿因归属或绑定代次变化不能直接开始。明确准备新编辑聊天后，安装位置升级冷重开，两个真实界面模块标签各自继续及审阅，单独开始只派发一次原请求，目标为新项目编辑聊天，原文与请求标识保持，图片批准为零。
+3. 已有受控可信规划绑定时，经真实HTTP导入88张PNG形成89页，全部持续界面编辑聊天为空且创建数为零；本地添加文字、保存不产生消息。批量分析88项逐一发往规划聊天，覆盖88个独立页面；全部编辑创建仍为零、图片批准为零。重复分析同一批次不新增投递，首尾原图原字节保持。正常回写期限为120秒，等待受控外部接收信号后统计次数；未执行真实图片读取或生成。
+
+红绿记录：`01051d881c9338c3def89caa0dacbf4025aef0b5` 加本票测试时，首项通过，第二项在公开 `pending-drafts` 保存入口返回404而预期200。合入主代理通知的 `06a8fba51513dce0a884df90cf014e47bbe172e6` 后，`node --test test/editor/independent-connection.test.js` 为2/2通过。没有为通过测试修改生产源、既有fixture或恢复全局默认聊天。
+
+补充C20后，同一命令3/3通过，耗时约60.6秒，其中88图专项约55.8秒。首次专项沿用局部故障测试10毫秒期限导致合法未知状态，改用正常期限；另一次最后异步投递尚未到达时计数87/88，改为等待受控外部接收信号。两项均为测试组织调整，不改生产行为。最终联合运行不得以30秒单例限制截断88图专项。
+
+此前以 `b47598c` 当前生产代码执行连接设置、手动绑定、角色路由、管理恢复、聊天可用性、项目更换和工程引导七组，75/75通过。此为阶段证据，最终14集成后仍需复验本次适用组合。
+
+普通Windows沙箱首次运行因127.0.0.1连接 `EACCES` 未执行到行为断言；上述有效运行由平台批准的普通Node进程完成，未启动Codex或另一套Windows沙箱环境。
 
 最终集成版本及联合测试结果待主代理通知可验收版本后填写。未执行真实Codex开聊、手动发送、队列消息、生图、用户数据迁移或独立Codex/Windows沙箱启动。固定产品地址与用户原工程目录由主代理维护。

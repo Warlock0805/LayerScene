@@ -21,6 +21,7 @@ import { PORTABLE_LIMIT, portableHooks, assertRequestExecution } from './portabl
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
+import {createManualBinding} from './manual-binding.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
@@ -28,10 +29,11 @@ import { createBatchComponentProduction } from './batch-component-production.js'
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {} } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={} } = {}) {
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
+  const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
@@ -92,6 +94,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
+      manualBinding.setOrigin(`http://${host}`);
+      const bindingReturn=url.pathname.match(/^\/api\/manual-binding\/([0-9a-f-]{36})\/result$/);
+      if(bindingReturn&&req.method==='POST'){
+        const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('连接回写过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('连接回写格式无效');}
+        await manualBinding.authenticate(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1]);releaseMutation=await beginMutation();
+        return send(200,await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input));
+      }
       hostOperations?.setOrigin(`http://${host}`);
       const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
       if(hostResult&&req.method==='POST'){
@@ -164,6 +174,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
+      const bindingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/manual-binding(?:\/(begin|retry|cancel))?$/);
+      if(bindingAction){const [,id,action]=bindingAction;if(req.method==='GET'&&!action)return send(200,await manualBinding.inspect(id));if(req.method==='POST'&&action)return send(200,await manualBinding[action](id,body));}
       const experienceImage=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience\/([^/]+)\/evidence\/([^/]+)\/(source|result)$/);
       if(experienceImage&&req.method==='GET'){const [,id,experienceId,taskId,kind]=experienceImage;return send(200,await productionExperienceImage(service,id,{experienceId,taskId,kind}),'image/png');}
       const experienceRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience(?:\/(feedback|verify|prepare|control|acquire))?$/);

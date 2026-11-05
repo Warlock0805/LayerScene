@@ -1,0 +1,143 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,mkdir,rename} from 'node:fs/promises';
+import {generateKeyPairSync,sign,verify} from 'node:crypto';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {openDataLocation} from '../../src/editor/data-location.js';
+
+async function setup(t,options={}){
+ const base=await mkdtemp(join(tmpdir(),'ls-manual-binding-')),root=join(base,'projects'),privateDirectory=join(base,'private');
+ const service=new ProjectService(root),project=await service.create({name:'绑定工程',width:512,height:512}),opened=[];
+ const start=async(activeService=service)=>{
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},...options}}));
+  t.after(()=>new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);}));
+  const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+  const call=async(path,body)=>{const response=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,...await response.json()};};
+  return {...running,call};
+ };
+ t.after(()=>rm(base,{recursive:true,force:true}));
+ return {base,root,privateDirectory,service,project,opened,start,path:`/api/projects/${project.id}/manual-binding`};
+}
+
+function trustedBoundary(){
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ return {verifyIdentity:async({proof,challenge})=>{if(!proof||!verify(null,Buffer.from(JSON.stringify(proof.context)),publicKey,Buffer.from(proof.signature,'base64')))throw new Error('原生签名无效');if(proof.context.operationId!==challenge.operationId||proof.context.digest!==challenge.digest)throw new Error('签名不属于原操作');return proof.context;},proof:order=>{const context={operationId:order.id,digest:order.digest,host:'controlled-native-host',projectId:'actual-project',projectName:'实际项目',threadId:'actual-planning-chat',threadTitle:'实际规划聊天'};return {context,signature:sign(null,Buffer.from(JSON.stringify(context)),privateKey).toString('base64')};}};
+}
+async function receiver(f,s,overrides={}){
+ const state=await s.call(f.path),order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',state.operation.id+'.json'),'utf8'));
+ const payload={projectId:f.project.id,operationId:order.id,digest:order.digest,...overrides};
+ return {order,payload,async send(body=payload){const response=await fetch(s.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify(body)});return {status:response.status,...await response.json()};}};
+}
+
+test('绑定入口先说明，再次点击保存连接单并只打开一次预填草稿，重开仍查询原单',async t=>{
+ const f=await setup(t),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');
+ assert.match(editor.$('#conversation-binding-status').textContent,/再次点击.*手动发送/);assert.equal(f.opened.length,0);
+ await editor.poll();assert.match(editor.$('#conversation-binding-status').textContent,/再次点击.*手动发送/);
+ await editor.click('#conversation-bind-project');
+ assert.equal(f.opened.length,1);const url=new URL(f.opened[0]);assert.equal(url.protocol,'codex:');assert.equal(url.pathname,'/new');
+ assert.match(url.searchParams.get('prompt'),/连接单.*SHA-256/);assert.doesNotMatch(f.opened[0],/Bearer|callbackToken/);
+ const first=await s.call(f.path);assert.equal(first.operation.state,'awaiting-return');assert.equal(first.bound,false);
+ await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);
+ const next=await f.start(),recovered=await next.call(f.path);assert.equal(recovered.operation.id,first.operation.id);
+ assert.deepEqual(f.service.conversationState(f.project.id).codexProject,null);
+});
+
+test('实际接收侧受控签名核验后原子绑定项目与规划聊天，重复回写和返回不派发业务',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();
+ const editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ editor.$('#codex-instruction').value='保留的修改要求';
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const r=await receiver(f,s);r.payload.proof=native.proof(r.order);const bound=await r.send();
+ assert.equal(bound.status,200);assert.equal(bound.bound,true);assert.equal(bound.project.conversationBindings.codexProject.name,'实际项目');assert.equal(bound.project.conversationBindings.planning.current.threadId,'actual-planning-chat');
+ assert.equal((await r.send()).operation.id,r.order.id);assert.equal(f.opened.length,1);
+ await editor.click('#conversation-binding-check');await editor.click('#conversation-back');
+ assert.equal(editor.$('#codex-instruction').value,'保留的修改要求');assert.equal(editor.$('#conversation-workbench').hidden,true);
+ const cold=new ProjectService(f.root);await cold.open(f.project.id);assert.equal(cold.conversationState(f.project.id).planning.current.threadId,'actual-planning-chat');
+ assert.equal(f.service.current(f.project.id).instanceEditing,undefined);
+});
+
+test('只有回写凭据和正文自报身份时拒绝绑定，提示可靠身份证据缺口',async t=>{
+ const f=await setup(t),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});
+ const r=await receiver(f,s,{host:'claimed-host',projectId:f.project.id,threadId:'claimed-thread',proof:{trusted:true}}),result=await r.send();
+ assert.equal(result.status,503);assert.match(result.error,/可信.*核验契约/);
+ const state=await s.call(f.path);assert.equal(state.bound,false);assert.equal(state.operation.state,'identity-unavailable');assert.equal(state.project.conversationBindings.codexProject,null);
+});
+
+test('停止连接单后晚到可信回写只保留原结果而不能绑定',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
+ await s.call(f.path+'/cancel',{});const result=await r.send();assert.equal(result.status,409);assert.equal((await s.call(f.path)).bound,false);
+});
+
+test('工程保存失败保全已核验结果，冷重开仅保存原结果且不再打开或核验外部',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
+ const path=join(f.service.directory(f.project.id),'project.json'),saved=path+'.saved';await rename(path,saved);await mkdir(path);
+ const result=await r.send();assert.equal(result.status,200);assert.equal(result.operation.state,'pending-save');assert.equal(result.bound,false);assert.equal(result.project.conversationBindings.codexProject,null);
+ await rm(path,{recursive:true});await rename(saved,path);
+ const cold=new ProjectService(f.root);await cold.open(f.project.id);const next=await f.start(cold),retry=await next.call(f.path+'/retry',{});
+ assert.equal(retry.bound,true);assert.equal(retry.operation.id,r.order.id);assert.equal(retry.project.conversationBindings.planning.current.threadId,'actual-planning-chat');assert.equal(f.opened.length,1);
+ assert.equal((await next.call(f.path+'/retry',{})).operation.state,'bound');
+});
+
+test('跨工程、过期、旧绑定代次及变更后的重复回写均拒绝覆盖当前归属',async t=>{
+ const native=trustedBoundary();let now=1000;const f=await setup(t,{verifyIdentity:native.verifyIdentity,now:()=>now,ttlMs:100}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
+ const other=await f.service.create({name:'另一个工程',width:64,height:64});assert.equal((await r.send({...r.payload,projectId:other.id})).status,409);assert.equal((await s.call(f.path)).bound,false);
+ now=1101;assert.equal((await r.send()).status,409);assert.equal((await s.call(f.path)).operation.state,'expired');
+ now=1200;await s.call(f.path+'/begin',{confirmed:true});const next=await receiver(f,s);next.payload.proof=native.proof(next.order);
+ await f.service.selectCodexProject(f.project.id,{host:'different-host',projectId:'changed-project',name:'变更归属',actor:'user'});
+ assert.equal((await next.send()).status,409);assert.equal(f.service.conversationState(f.project.id).codexProject.name,'变更归属');assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+});
+
+test('待保存结果不能被停止或新连接单替换',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
+ const path=join(f.service.directory(f.project.id),'project.json'),saved=path+'.saved';await rename(path,saved);await mkdir(path);await r.send();
+ assert.equal((await s.call(f.path+'/cancel',{})).status,409);
+ assert.equal((await s.call(f.path+'/begin',{confirmed:true})).operation.id,r.order.id);
+ await rm(path,{recursive:true});await rename(saved,path);assert.equal((await s.call(f.path+'/retry',{})).bound,true);assert.equal(f.opened.length,1);
+});
+
+test('待回写连接单阻止数据目录迁移，停止后可核对迁移且工程副本没有连接单',async t=>{
+ const base=await mkdtemp(join(tmpdir(),'ls-binding-migration-'));t.after(()=>rm(base,{recursive:true,force:true}));
+ const location=await openDataLocation({env:{LOCALAPPDATA:base},platform:'win32',userHome:base,installationRoot:join(base,'程序')});
+ const service=new ProjectService(location.root),project=await service.create({name:'迁移保护',width:64,height:64});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,service,dataLocation:location,bindingOptions:{openClient:async()=>({status:'opened'})}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],call=async(path,body)=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,...await response.json()};};
+ const path=`/api/projects/${project.id}/manual-binding`,target=join(base,'目标');await call(path+'/begin',{confirmed:true});
+ assert.equal((await call('/api/data-location/migration/inspect',{directory:target})).status,409);
+ const archive=await service.backupProject(project.id),destination=new ProjectService(join(base,'副本'));const {project:copy}=await destination.importProject({archive});
+ assert.equal(destination.conversationState(copy.id).planning.current,null);assert.equal(JSON.stringify(archive).includes('callbackToken'),false);assert.equal(JSON.stringify(archive).includes('.connection-orders'),false);
+ await call(path+'/cancel',{});assert.equal((await call('/api/data-location/migration/inspect',{directory:target})).status,200);
+});
+
+test('独立副本保留历史来源但不能接管来源规划聊天',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);await r.send();
+ const archive=await f.service.backupProject(f.project.id),destination=new ProjectService(join(f.base,'copy')),{project}=await destination.importProject({archive});
+ const next=await f.start(destination),path=`/api/projects/${project.id}/manual-binding`;await next.call(path+'/begin',{confirmed:true});
+ const state=await next.call(path),order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',state.operation.id+'.json'),'utf8'));
+ const result=await fetch(next.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:project.id,operationId:order.id,digest:order.digest,proof:native.proof(order)})});
+ assert.equal(result.status,409);assert.equal((await next.call(path)).bound,false);
+});
+
+test('客户端打开结果未知只核对同一连接单，不宣称预填成功或循环打开',async t=>{
+ let calls=0;const f=await setup(t,{openClient:async()=>{calls++;return {status:'unknown'};}}),s=await f.start();const first=await s.call(f.path+'/begin',{confirmed:true});
+ assert.equal(first.operation.state,'open-unknown');assert.equal(first.bound,false);assert.match(first.operation.message,/未知/);
+ assert.equal((await s.call(f.path+'/begin',{confirmed:true})).operation.id,first.operation.id);assert.equal(calls,1);
+});
+
+test('回写签名篡改、错误凭据及冲突结果不能产生或覆盖绑定',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
+ const forged=structuredClone(r.payload);forged.proof.context.threadId='message-claimed-thread';assert.equal((await r.send(forged)).status,403);assert.equal((await s.call(f.path)).bound,false);
+ const response=await fetch(s.origin+`/api/manual-binding/${r.order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer wrong-token'},body:JSON.stringify(r.payload)});assert.equal(response.status,403);
+ assert.equal((await r.send()).bound,true);assert.equal((await r.send({...r.payload,extra:'conflicting-return'})).status,409);assert.equal((await s.call(f.path)).project.conversationBindings.planning.current.threadId,'actual-planning-chat');
+});
+
+test('已有规划聊天记录独立显示待核对，不能代替本次可信绑定核验',async t=>{
+ const f=await setup(t),s=await f.start();await f.service.selectCodexProject(f.project.id,{host:'local',projectId:'legacy-project',name:'已有项目',actor:'user'});
+ await f.service.bindConversation(f.project.id,{role:'planning',operationId:'legacy-binding',actor:'user',evidence:'已有记录',binding:{host:'local',projectId:'legacy-project',threadId:'legacy-thread',title:'原规划聊天'}});
+ const state=await s.call(f.path);assert.equal(state.bound,false);assert.equal(state.savedBinding,true);assert.equal(state.bindingStatus,'saved-unverified');assert.match(state.message,/已保存.*待核对/);
+});

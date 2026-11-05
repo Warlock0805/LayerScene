@@ -15,17 +15,18 @@ export function createConversationAvailability({service,verifyAvailability,check
  const locate=(id,input)=>{const s=service.conversationState(id,input);if(!['planning','editing'].includes(input.role))throw new ProjectError('聊天角色无效',400);const slot=input.role==='planning'?s.planning:s.editing;if(!slot)throw new ProjectError('未找到持续界面身份',404);return {state:s,binding:slot.current,interfaceId:input.role==='editing'?s.interfaceId:null};};
  async function read(id,binding){if(!binding)return null;try{return JSON.parse(await readFile(file(id,binding.id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('聊天可用性记录无法读取，请重新核对',409);}}
  async function save(id,binding,value){await mkdir(directory,{recursive:true});const destination=file(id,binding.id),temporary=destination+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(value),{mode:0o600});await rename(temporary,destination);}
- function view(binding,r){
+ async function view(binding,r){
+  const activeGeneration=await generation();
   if(!binding)return {status:'unbound',bindingId:null,checkedAt:null,message:messages.unbound};
-  const fresh=r&&r.session===session&&r.connectionGeneration===generation()&&now()-r.checkedMs<ttlMs;
+  const fresh=r&&r.session===session&&r.connectionGeneration===activeGeneration&&now()-r.checkedMs<ttlMs;
   const status=fresh?r.status:'unknown';
-  return {status,bindingId:binding.id,checkedAt:r?.checkedAt??null,lastKnownStatus:r?.status??null,connectionGeneration:generation(),needsVerification:!fresh||status!=='available',message:fresh?r.message:messages.unknown};
+  return {status,bindingId:binding.id,checkedAt:r?.checkedAt??null,lastKnownStatus:r?.status??null,connectionGeneration:activeGeneration,needsVerification:!fresh||status!=='available',message:fresh?r.message:messages.unknown};
  }
- async function inspect(id,input){const {binding}=locate(id,input),availability=view(binding,await read(id,binding));return {ready:availability.status==='available',availability};}
+ async function inspect(id,input){const {binding}=locate(id,input),availability=await view(binding,await read(id,binding));return {ready:availability.status==='available',availability};}
  async function check(id,input){return lock(async()=>{
   const {binding,interfaceId,state}=locate(id,input);if(!binding)return inspect(id,input);
   let result;
-  const context={workspaceId:id,role:input.role,interfaceId,binding:structuredClone(binding),connectionGeneration:generation()};
+  const context={workspaceId:id,role:input.role,interfaceId,binding:structuredClone(binding),connectionGeneration:await generation()};
   try{
    if(verifyAvailability)result=await verifyAvailability(context);
    else if(checkCapabilities){const capability=(await checkCapabilities({...context,requirements:['identity']}))?.identity;if(capability?.status==='verified'&&capability.metadata)result={...capability.metadata,status:capability.metadata.availability??'available'};}
@@ -42,7 +43,7 @@ export function createConversationAvailability({service,verifyAvailability,check
   await save(id,binding,record);return inspect(id,input);
  });}
  async function decorate(id,state){
-  const attach=async(slot)=>{if(slot)slot.availability=view(slot.current,await read(id,slot.current));};
+  const attach=async(slot)=>{if(slot)slot.availability=await view(slot.current,await read(id,slot.current));};
   await attach(state.planning);for(const item of state.interfaces??[])await attach(item.editing);if(state.editing){const item=state.interfaces.find(i=>i.id===state.interfaceId);state.editing.availability=item?.editing.availability;}
   return state;
  }

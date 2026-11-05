@@ -43,9 +43,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  root.append(heading,scope,status,button('停止等待','conversation-stop-wait',()=>stopForeground()),button('重新连接','conversation-reconnect',async()=>{const own=currentScope(),value=await api('/api/client-connection');say((['unavailable','unconfigured'].includes(value.status)?value.message:'客户端接入已重新检查：'+value.message)+' 原管理操作请单独核对。',own);}),bindingSection,projectActions,roles,cancel,details);
  const base=id=>`/api/projects/${encodeURIComponent(id)}/conversations`;
  const roleName=role=>role==='planning'?'项目规划聊天':'界面编辑聊天';
- function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);
-  if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
-  if(value.bound&&!operations.size){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}paint();}
+ function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);paint();}
  async function readState(id,pageId){const value=await api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`);metadata(id,value);return value;}
  async function act(fn){
   const scope=currentScope();let timeout,stop;

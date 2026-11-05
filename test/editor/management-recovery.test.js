@@ -47,21 +47,21 @@ test('连接单查询保留冻结摘要、代次和最后更新时间，停止�
  const inspected=await f.call(f.path);assert.equal(inspected.operation.bindingGeneration,record.bindingGeneration);assert.equal(inspected.operation.inputDigest,record.inputDigest);assert.equal(inspected.operation.id,record.id);
 });
 
-async function hostFixture(t){
- const root=await mkdtemp(join(tmpdir(),'ls-host-recovery-')),service=new ProjectService(root),project=await service.create({name:'管理恢复',width:512,height:512}),envelopes=[];
+async function hostFixture(t,{projectFileIO}={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-host-recovery-')),service=new ProjectService(root,{projectFileIO}),project=await service.create({name:'管理恢复',width:512,height:512}),envelopes=[];
  const control='00000000-0000-0000-0000-000000000081';
  await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'本机项目'});
  await service.bindConversation(project.id,{actor:'user',role:'planning',operationId:'seed',evidence:'受控宿主边界',binding:{host:'local',projectId:'native-project',threadId:control,title:'规划'}});
- const servers=[];let verifications=0;
+ const servers=[];let verifications=0,generation=0;
  const start=async(activeService=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,controlThreadId:control,connectionGeneration:()=>generation,verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,connectionGeneration,checkedAt:new Date().toISOString(),status:'available'}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};return {...running,call};
  };
  t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true});});
  const s=await start(),catalog=await s.call('/api/host/projects',{operationId:'catalog',workspaceId:project.id}),e=envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},c=await s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth);
  await s.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'native-project',hostId:'local',projectKind:'local',label:'本机项目',path:'E:/controlled'}]}},auth);
- return {root,service,project,envelopes,start,s,verifications:()=>verifications,path:`/api/projects/${project.id}/conversations`};
+ return {root,service,project,envelopes,start,s,verifications:()=>verifications,setGeneration:value=>{generation=value;},path:`/api/projects/${project.id}/conversations`};
 }
 async function creating(f){
  const initial=await f.s.call(f.path+'/ensure',{operationId:'original-create',role:'editing',pageId:f.project.pages[0].id,confirmed:true});assert.equal(initial.status,200);
@@ -125,4 +125,26 @@ test('停止候选等待后启动另一管理动作，不会恢复已停止的�
  await page.click('#conversation-stop-wait');await loading;await page.click('#conversation-editing-create');
  const auth={Authorization:'Bearer '+original.management.token},claim=await f.s.call(original.management.url+'/claim',{inputDigest:original.management.inputDigest},auth);await f.s.call(original.management.url+'/result',{claimId:claim.claimId,inputDigest:original.management.inputDigest,status:'completed',result:{threads:[]}},auth);
  await page.advanceTimers(700);assert.equal(!!page.$('#conversation-editing-choices'),false);assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
+});
+
+async function controlledProjectWrite(){
+ const {writeFile}=await import('node:fs/promises');let active=false,arrive,release;
+ const arrived=new Promise(r=>arrive=r),hold=new Promise(r=>release=r);
+ return {arrived,arm(){active=true;},release,io:{async writeFile(...args){if(active){active=false;arrive();await hold;}return writeFile(...args);}}};
+}
+
+test('创建结果异步写入期间HTTP查询仍显示原绑定，完成保存才发布同一结果',async t=>{
+ const gate=await controlledProjectWrite(),f=await hostFixture(t,{projectFileIO:gate.io}),r=await creating(f),before=f.envelopes.length;
+ gate.arm();const saving=f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);
+ let deadline;try{await Promise.race([gate.arrived,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(new Error('未到达受控工程写入边界')),5000);})]);}finally{clearTimeout(deadline);}
+ try{const snapshot=await f.s.call(f.path+`?pageId=${f.project.pages[0].id}`);assert.equal(snapshot.editing.current,null);assert.equal(snapshot.editing.creations[0].status,'creating');assert.equal(f.envelopes.length,before);}finally{gate.release();}
+ const saved=await saving;assert.equal(saved.state,'bound');assert.equal((await f.s.call(f.path+`?pageId=${f.project.pages[0].id}`)).editing.current.threadId,r.result.thread.threadId);assert.equal(f.envelopes.length,before);
+});
+
+test('原结果待保存期间客户端代次改变，冷重开保留原结果且拒绝发布旧绑定',async t=>{
+ const f=await hostFixture(t),r=await creating(f),before=f.envelopes.length;
+ const {rename,mkdir}=await import('node:fs/promises'),path=join(f.service.directory(f.project.id),'project.json'),held=path+'.held';await rename(path,held);await mkdir(path);
+ const pending=await f.s.call(r.e.management.url+'/result',{...r.body,status:'completed',result:r.result},r.auth);assert.equal(pending.operation.state,'pending-save');assert.equal(pending.operation.connectionGeneration,0);
+ await rm(path,{recursive:true});await rename(held,path);const verified=f.verifications();f.setGeneration(1);
+ const coldService=new ProjectService(f.root);await coldService.open(f.project.id);const cold=await f.start(coldService),restored=await cold.call(r.e.management.url);assert.equal(restored.status,409);assert.match(restored.error,/连接.*代次/);assert.equal(coldService.conversationState(f.project.id,{pageId:f.project.pages[0].id}).editing.current,null);assert.equal(f.envelopes.length,before);assert.equal(f.verifications(),verified);
 });

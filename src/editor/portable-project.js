@@ -216,6 +216,7 @@ export async function importProject(s,input) {
   const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,decoded.find(f=>f.path==='project.json').bytes,{flag:'wx'});
   await writeFile(join(root,'.portable','index.json'),indexBytes,{flag:'wx'});
   copyConversationSources(project,archive.id);
+  delete project.onboarding;
   rebindProductionExperienceImages(project,archive.source.projectId,id);
   project.id=id;project.name=`${project.name} · 恢复副本`;
   project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project)};

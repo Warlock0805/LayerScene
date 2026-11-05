@@ -75,6 +75,7 @@ test('批量草稿原选成员与明确就绪范围独立保存，绑定晚到�
  await f.service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'controlled',name:'受控项目'});await f.service.bindConversation(p.id,{actor:'user',role:'editing',pageId:ids[1],operationId:'late-binding',evidence:'受控晚到结果',binding:{host:'local',projectId:'controlled',threadId:'00000000-0000-0000-0000-000000000078',title:'第二页晚到'}});
  const review=await s.call(f.base+'/batch-scope/review',{});assert.deepEqual(review.draft.scope.selectedPageIds,ids);assert.deepEqual(review.draft.scope.readyPageIds,[ids[0]]);assert.match(review.changes.join('；'),/绑定代次/);
  const expansion=await s.call(f.base+'/batch-scope/review',{confirmed:true,readyPageIds:[...ids,'outside-original']});assert.equal(expansion.status,409);
+ const linked=await s.call(f.base+'/batch-scope/review',{confirmed:true,readyPageIds:[ids[0]],batchReadinessId:'ready-overview-original'});assert.equal(linked.draft.batchReadinessId,'ready-overview-original');assert.deepEqual(linked.draft.operation,saved.draft.operation);
 });
 
 test('批量草稿只开始明确就绪项，未选就绪成员不派发且原批准额度保留',async t=>{

@@ -48,16 +48,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const hostOperations=codex.routing?createHostOperations({service,controlThreadId:codex.controlThreadId,transport:codex.transport,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
-  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget(input,role)}:{}),...hooks,beginMutation});
+  const hostOperations=codex.routing!==false?createHostOperations({service,transport:codex.transport,checkCapabilities:codex.checkCapabilities,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role)}:{}),...hooks,beginMutation});
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
-  const bridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
-  const planningBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/planning-codex',...routing('planning','planning',scheduled(portableHooks(service,stylePages.hooks)))});
-  const suiteBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks))});
-  const visualBridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/visual-codex',...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks)))});
-  const componentThreadId=hostOperations?null:codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
-  const prepareDispatch=async(id,role,pageId)=>{if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,...(pageId?{pageId}:{})}},role);};
+  const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
+  const planningBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/planning-codex',...routing('planning','planning',scheduled(portableHooks(service,stylePages.hooks)))});
+  const suiteBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks))});
+  const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks)))});
+  const componentThreadId=hostOperations?null:codex.threadId;
+  const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation')=>{if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,kind,...(pageId?{pageId}:{})}},role);};
   const prepareBatch=async(id,batch,input={})=>{
     if(!batch||input.enabled===false)return;
     const tasks=service.current(id).componentGeneration?.tasks??[];
@@ -193,7 +193,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,id,action]=batchComponentsRoute;
         if(req.method==='GET'&&!action)return send(200,{...batchComponents.state(id),project:structuredClone(service.current(id))});
         if(req.method==='POST'&&action){
-          if(action==='analyze'&&hostOperations&&!service.conversationState(id).codexProject)await prepareDispatch(id,'planning');
+          if(action==='analyze')await prepareDispatch(id,'planning',undefined,'reference-analysis');
           if(action==='advance')return send(200,await batchComponents.advance(id,body,async batchId=>{await prepareBatch(id,service.current(id).sceneAssembly.batches.find(b=>b.id===batchId));componentBridge.setOrigin(`http://${host}`);await advance(id,{batchId});await continuous.assemble(id,batchId);}));
           planningBridge.setOrigin(`http://${host}`);return send(200,await batchComponents[action](id,body,async v=>{await prepareDispatch(id,'planning',v.context.pageId);return planningBridge.submit({...v,targetThreadId:componentThreadId});}));
         }
@@ -202,7 +202,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
         if(req.method==='GET'&&!action)return send(200,batchVisual.state(id));
-        if(req.method==='POST'&&action){visualBridge.setOrigin(`http://${host}`);return send(200,await batchVisual[action](id,body,v=>visualBridge.submit({...v,targetThreadId:hostOperations?null:codex.threadId??'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797'})));}
+        if(req.method==='POST'&&action){if(action==='advance')await prepareDispatch(id,'planning',undefined,'visual-draft');visualBridge.setOrigin(`http://${host}`);return send(200,await batchVisual[action](id,body,v=>visualBridge.submit({...v,targetThreadId:hostOperations?null:codex.threadId})));}
       }
       const imageImport=url.pathname.match(/^\/api\/projects\/([^/]+)\/(image-import-batches|image-import-items|image-import-source|image-import-decoder)(?:\/([^/]+))?$/);
       if(imageImport){
@@ -225,7 +225,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,structuredClone(service.current(record.context.projectId)));
       }
       if(hostOperations){
-        if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects());
+        if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects(url.searchParams.get('workspaceId')));
         if(url.pathname==='/api/host/projects'&&req.method==='POST')return send(202,{operation:await hostOperations.refresh(body)});
         const operation=url.pathname.match(/^\/api\/host\/operations\/([^/]+)$/);
         if(operation&&req.method==='GET')return send(200,await hostOperations.inspect(decodeURIComponent(operation[1])));
@@ -238,6 +238,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,await hostOperations[{project:'select',ensure:'ensure',continue:'continue',associate:'associate',open:'open',reconcile:'reconcile'}[action]](id,body));
         }
       }
+      const preflight=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/preflight$/);
+      if(preflight&&req.method==='POST'){if(!hostOperations)throw new ProjectError('直连测试实例不提供工程能力预检',409);return send(200,await hostOperations.preflight(preflight[1],body));}
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
       if(conversations&&req.method==='GET'){
         const state=service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined});

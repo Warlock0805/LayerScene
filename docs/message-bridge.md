@@ -1,6 +1,6 @@
 # 与 Codex 聊天通信
 
-完整编辑器按工程保存Codex项目，项目规划与长期界面编辑分别路由；网页入口见[编辑器使用说明](editor.md#项目与聊天)，归属规则以[权威规格](../.scratch/layerscene/spec.md#聊天归属与阶段路由)为准。真实宿主链路按[任务33验收矩阵](../.scratch/layerscene/evidence/33-chat-routing-product-validation.md)记录，区分已绑定、已派发与实际完成回写。显式传入静态threadId的消息桥仍支持单聊天接入与独立测试。
+完整编辑器按工程保存Codex项目，项目规划与长期界面编辑分别路由；网页入口见[编辑器使用说明](editor.md#项目与聊天)，当前连接流程以[用户连接与独立使用规格](../.scratch/portable-codex-connection/spec.md)为准。绑定、已派发及实际完成回写分别记录。独立测试可显式配置静态 `threadId`；生产启动始终按工程角色路由。
 
 ## 启动
 
@@ -9,24 +9,25 @@
 在项目目录运行：
 
 ```powershell
-$env:LAYERSCENE_CODEX_EXECUTABLE = 'C:\Users\Administrator\AppData\Local\OpenAI\Codex\bin\896a0166b774037a\codex.exe'
 npm start
 ```
 
-在 Codex 内置浏览器打开 <http://127.0.0.1:4325/>。`npm start` 与 `npm run editor` 均启动包含聊天通信的完整编辑器。创建或打开工程后，选中对象使用“通过 Codex 修改”，或进入“参考图与组件清单”提交分析；明确点击提交后才调用消息队列。产品服务由主代理统一维护，子代理沿用此地址；保存与同址升级约定见 [编辑器](editor.md)。
+用浏览器打开 <http://127.0.0.1:4325/>。`npm start` 与 `npm run editor` 均启动包含聊天通信的完整编辑器。顶部“连接设置”核对客户端安装、版本与分项能力，设置保存和重新检查不打开聊天或发送消息。创建或打开工程后，在“项目与聊天”准备工程规划和界面编辑角色；用户单独点击业务开始并通过预检后才调用消息队列。产品服务由主代理统一维护，子代理沿用此地址；保存与同址升级约定见 [编辑器](editor.md)。
+
+未绑定时首次点击“绑定项目”只显示说明，再次明确点击才创建或复用本机私有连接单并请求打开 `codex://threads/new?prompt=…`。用户在Codex选择项目、核对预填完整并手动发送。打开请求被系统接受不代表预填、发送或绑定成功；身份、归属、连接代次、期限及摘要核验和工程保存全部成功后才发布绑定。当前生产没有可用的可信接收聊天身份适配，保持未绑定；受控HTTP测试不能替代真实发送与回写证据。详见[手动绑定实现与限制](../.scratch/portable-codex-connection/evidence/01-manual-binding-implementation.md)。
 
 配置通过启动进程的环境变量传入：
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `LAYERSCENE_CONTROL_THREAD_ID` | `LAYERSCENE_THREAD_ID`或既有控制聊天 | 宿主管理操作的控制聊天UUID；工程业务使用各自持久绑定 |
-| `LAYERSCENE_THREAD_ID` | `01a18b5e-80fa-7bb1-8a3f-2d5ebe268797` | 控制聊天的兼容配置 |
 | `LAYERSCENE_EDITOR_PORT` | `4325` | 完整编辑器端口；当前产品与验收使用默认值 |
 | `LAYERSCENE_EDITOR_ROOT` | 当前用户稳定数据位置，见[编辑器](editor.md#数据位置) | 显式工程根目录；优先于本机已保存配置 |
-| `LAYERSCENE_CODEX_EXECUTABLE` | `codex` | 当前安装版可执行文件 |
+| `LAYERSCENE_CODEX_EXECUTABLE` | `codex` | 消息队列可执行文件的高级启动配置；客户端打开与兼容设置在顶部管理 |
 | `LAYERSCENE_RESPONSE_TIMEOUT_MS` | `120000` | 等待实际回写的时间 |
 
-使用当前既有Codex宿主与`queue`接口。控制聊天依据网页记录的操作列项目、核对真实项目归属、按单次许可创建同项目local聊天及打开聊天；工程业务在真实绑定落盘后派发。初始化图片调用上限0，不执行业务。协议及认证接口见[宿主路由接口](../.scratch/layerscene/evidence/31-host-routing-interface.md)。
+工程规划聊天负责整体视觉、组件分析及整套规划，持续界面的编辑聊天负责实际素材制作、装配协作及局部修改。初次绑定不依赖自动项目目录；后续管理准备使用本工程有效聊天及明确许可，正式业务直接投向相应角色聊天。没有本工程有效目标或必要能力时阻止相关提交，保留原输入；本地查看、编辑、保存与可用导出继续使用。规则与服务边界见[角色准备与路由](../.scratch/portable-codex-connection/evidence/03-role-routing-implementation.md)。
+
+连接单与管理操作使用稳定原标识。前台停止等待或超时只改变等待状态；重新连接检查客户端，核对原操作查询同一结果。未知预填不再打开新草稿，未知创建不重复创建，结果待保存时只重试保存原结果。绑定完成及网络恢复均不自动提交业务。详见[原结果恢复](../.scratch/portable-codex-connection/evidence/04-management-recovery-implementation.md)。
 
 ## 状态与回写
 

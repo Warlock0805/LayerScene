@@ -9,11 +9,11 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 
 async function fixture(t,{bindingOptions={}}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-client-settings-')),privateDirectory=join(root,'private'),executable=join(root,'Codex.exe');
- let version='1.2.3',identity='signed-openai-codex',discovered=true,reachable=true,compatible=true,openStatus='verified';const servers=[],opened=[];
- const clientOptions={privateDirectory,discover:async()=>discovered?executable:null,inspectProgram:async path=>({executable:path,version,identity,reachable,compatible,capabilities:{open:{status:openStatus,detail:'系统注册已核对'}}})};
+ let version='1.2.3',identity='signed-openai-codex',discovered=true,reachable=true,compatible=true,openStatus='verified',versionSource='application';const servers=[],opened=[];
+ const clientOptions={privateDirectory,discover:async()=>discovered?executable:null,inspectProgram:async path=>({executable:path,version,versionSource,identity,reachable,compatible,capabilities:{open:{status:openStatus,detail:'系统注册已核对'}}})};
  async function start(){const server=createEditorServer({root:join(root,'projects'),clientOptions,bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},...bindingOptions}});servers.push(server);await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];return {origin,async call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};}};}
  t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true});});
- return {root,privateDirectory,executable,start,opened,set(value){if(value.version)version=value.version;if(value.identity)identity=value.identity;if('discovered'in value)discovered=value.discovered;if('reachable'in value)reachable=value.reachable;if('compatible'in value)compatible=value.compatible;if(value.openStatus)openStatus=value.openStatus;},...await start()};
+ return {root,privateDirectory,executable,start,opened,set(value){if(value.version)version=value.version;if(value.versionSource)versionSource=value.versionSource;if(value.identity)identity=value.identity;if('discovered'in value)discovered=value.discovered;if('reachable'in value)reachable=value.reachable;if('compatible'in value)compatible=value.compatible;if(value.openStatus)openStatus=value.openStatus;},...await start()};
 }
 
 test('连接设置展示已核实程序与分项能力，保存重开重新核验且可返回本地工程',async t=>{
@@ -91,4 +91,10 @@ test('真实设置界面保存后沿01完整受控回写绑定，普通版本复
  const restarted=await f.start();await restarted.call(`/api/projects/${project.id}/open`,{});await restarted.call('/api/client-connection');assert.equal((await restarted.call(`/api/projects/${project.id}/manual-binding`)).value.bound,true);assert.equal(f.opened.length,1);
  await page.click('#conversation-binding-check');await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留的本地输入');assert.equal(page.$('#editor').hidden,false);assert.equal((await f.call(`/api/projects/${project.id}`)).value.instanceEditing,undefined);
  f.set({identity:'changed-verified-identity'});await f.call('/api/client-connection');const outdated=await f.call(`/api/projects/${project.id}/manual-binding`);assert.equal(outdated.value.savedBinding,true);assert.equal(outdated.value.bound,false);assert.equal(outdated.value.bindingStatus,'saved-unverified');assert.equal(f.opened.length,1);
+});
+
+test('程序文件版本与应用版本分源展示，文件版本不表示应用兼容性已核验',async t=>{
+ const f=await fixture(t);f.set({version:'155.0.8059.80',versionSource:'program-file'});const page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());await page.click('#client-settings-button');
+ const checked=await f.call('/api/client-connection');assert.equal(checked.value.client.versionSource,'program-file');assert.match(page.$('#client-settings-summary').textContent,/程序文件版本：155\.0\.8059\.80；应用版本尚未核验/);assert.equal(checked.value.capabilities.identity.status,'unknown');
+ f.set({version:'26.1013.40934',versionSource:'application'});await page.click('#client-settings-check');assert.match(page.$('#client-settings-summary').textContent,/应用版本：26\.1013\.40934/);assert.doesNotMatch(page.$('#client-settings-summary').textContent,/应用版本尚未核验/);
 });

@@ -20,7 +20,7 @@ export async function inspectCodexProgram(executable){
  const metadata=await powershell(`$ErrorActionPreference='Stop'; $item=Get-Item -LiteralPath $env:LAYERSCENE_CLIENT_PROGRAM; if($item.PSIsContainer -or $item.Extension -ne '.exe'){throw '需要客户端程序'}; $sig=Get-AuthenticodeSignature -LiteralPath $item.FullName; @{executable=$item.FullName; version=$item.VersionInfo.ProductVersion; product=$item.VersionInfo.ProductName; publisher=$sig.SignerCertificate.Subject; signature=[string]$sig.Status} | ConvertTo-Json -Compress`,{LAYERSCENE_CLIENT_PROGRAM:executable});
  if(metadata.signature!=='Valid'||!/codex/i.test(metadata.product??'')||!/(OpenAI|Microsoft Corporation)/i.test(metadata.publisher??''))fail('程序身份尚未通过Codex产品与有效发布者签名核验，请选择正式客户端并重新检查。');
  const registered=await discoverCodexProgram();
- return {executable:metadata.executable,version:metadata.version,identity:metadata.product+'|'+metadata.publisher,reachable:true,capabilities:{open:{status:registered?.toLowerCase()===metadata.executable.toLowerCase()?'verified':'unavailable',detail:registered?.toLowerCase()===metadata.executable.toLowerCase()?'已核对系统 codex:// 注册与此程序一致；打开仅在明确绑定时执行。':'系统 codex:// 未关联此程序，请在客户端或系统设置中修复后重新检查。'}}};
+ return {executable:metadata.executable,version:metadata.version,versionSource:'program-file',identity:metadata.product+'|'+metadata.publisher,reachable:true,capabilities:{open:{status:registered?.toLowerCase()===metadata.executable.toLowerCase()?'verified':'unavailable',detail:registered?.toLowerCase()===metadata.executable.toLowerCase()?'已核对系统 codex:// 注册与此程序一致；打开仅在明确绑定时执行。':'系统 codex:// 未关联此程序，请在客户端或系统设置中修复后重新检查。'}}};
 }
 
 export function createClientConnection({privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),discover=discoverCodexProgram,inspectProgram=inspectCodexProgram,now=()=>Date.now()}={}){
@@ -42,9 +42,10 @@ export function createClientConnection({privateDirectory=join(process.env.LOCALA
    const capabilities=unknown();for(const id of Object.keys(capabilities)){const item=result.capabilities?.[id];if(item&&['verified','unknown','unavailable'].includes(item.status))capabilities[id]={status:item.status,detail:String(item.detail??'')};}
    const checkedAt=new Date(now()).toISOString(),identity=fingerprint(result.identity),permissionIdentity=result.permissionIdentity===undefined?(configuration?.permissionIdentity??null):fingerprint(result.permissionIdentity);
    const generation=configuration?configuration.generation+(configuration.identity!==identity||configuration.permissionIdentity!==permissionIdentity?1:0):1;
-   const candidate={schemaVersion:1,executable:result.executable??executable,identity,permissionIdentity,generation,version:result.version,checkedAt};
+   const versionSource=['program-file','application'].includes(result.versionSource)?result.versionSource:'unknown';
+   const candidate={schemaVersion:1,executable:result.executable??executable,identity,permissionIdentity,generation,version:result.version,versionSource,checkedAt};
    if(shouldSave||configuration){await save(candidate);configuration=candidate;}
-   lastResult={status:capabilities.open.status==='verified'?'partial':'unavailable',message:capabilities.open.status==='verified'?'客户端打开能力已核实；其余功能按下列证据使用。请在绑定项目流程中核验真实归属。':'客户端已定位；请按分项结果恢复当前动作所需能力。',client:{executable:candidate.executable,version:result.version},capabilities,saved:!!configuration,generation:configuration?.generation??0,checkedAt};return lastResult;
+   lastResult={status:capabilities.open.status==='verified'?'partial':'unavailable',message:capabilities.open.status==='verified'?'客户端打开能力已核实；其余功能按下列证据使用。请在绑定项目流程中核验真实归属。':'客户端已定位；请按分项结果恢复当前动作所需能力。',client:{executable:candidate.executable,version:result.version,versionSource},capabilities,saved:!!configuration,generation:configuration?.generation??0,checkedAt};return lastResult;
   }catch(error){if(shouldSave)throw error;return {status:'unavailable',message:error.status?error.message:'客户端检查失败，请核对程序位置、安装与访问权限后重新检查。',client:null,capabilities:unknown(),saved:!!configuration,generation:configuration?.generation??0,checkedAt:new Date(now()).toISOString()};}finally{busy=false;}
  }
  async function requireCapability(id){const state=await check();if(state.capabilities[id]?.status!=='verified')fail(state.message+' '+(state.capabilities[id]?.detail??''),503);return state;}

@@ -124,8 +124,8 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   if(!result.ready){const error=new Error(result.issues.map(i=>`${i.message}；${i.action}`).join('。'));error.status=503;throw error;}
   return result;
  }
- async function requireWorkflow() {
-  try{const {files,...binding}=await workflow();return binding;}
+ async function requireWorkflow(expected) {
+  try{const {files,...binding}=await workflow(expected);return binding;}
   catch(cause){const error=new Error(`组件规则不可用：${cause.message}；请恢复对应版本的 LayerScene 随附组件资源后重试`);error.status=503;throw error;}
  }
  async function prepare() {

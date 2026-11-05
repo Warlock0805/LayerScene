@@ -133,6 +133,54 @@ test('设置可从首页进入，接入中文空格既有目录仅待重启生�
  assert.equal((await(await reopened.request('/api/data-location')).json()).pendingDirectory,null);
 });
 
+test('设置对话框打开后接收焦点，键盘在框内循环，Escape恢复入口与背景原交互状态',async t=>{
+ const f=await setup(t),first=await f.start(),page=await openEditorPage({origin:first.origin,nativeFocus:true});t.after(()=>page.dispose());
+ const header=page.document.querySelector('header'),home=page.$('#home'),editor=page.$('#editor');
+ header.inert=false;home.inert=true;editor.inert=false;
+ await page.click('#settings-button');
+ assert.equal(page.document.activeElement?.id,'data-existing-directory');
+ assert.equal(header.inert,true);assert.equal(home.inert,true);assert.equal(editor.inert,true);
+ const dialog=page.$('#data-location-settings');
+ const key=(key,shiftKey=false)=>{let prevented=false;dialog.onkeydown({key,shiftKey,preventDefault(){prevented=true;},stopPropagation(){}});assert.equal(prevented,true);};
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-location-select');
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-location-back');
+ key('Tab');assert.equal(page.document.activeElement?.id,'data-existing-directory');
+ key('Tab',true);assert.equal(page.document.activeElement?.id,'data-location-back');
+ key('Escape');
+ assert.equal(dialog.hidden,true);assert.equal(page.document.activeElement?.id,'settings-button');
+ assert.equal(header.inert,false);assert.equal(home.inert,true);assert.equal(editor.inert,false);
+});
+
+test('启动设置固定目录时焦点直接进入返回按钮，单一可用控件仍约束Tab并准确说明',async t=>{
+ const f=await setup(t),first=await f.start();
+ const explicit=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:first.location.root}});
+ const page=await openEditorPage({origin:explicit.origin,nativeFocus:true});t.after(()=>page.dispose());
+ await page.click('#settings-button');
+ assert.equal(page.$('#data-existing-directory').disabled,true);
+ assert.equal(page.document.activeElement?.id,'data-location-back');
+ assert.equal(page.$('#data-location-feedback').textContent,'当前目录由启动设置指定，不能在此修改；调整启动设置后重新启动。');
+ for(const shiftKey of [false,true]){
+  page.$('#data-location-settings').onkeydown({key:'Tab',shiftKey,preventDefault(){},stopPropagation(){}});
+  assert.equal(page.document.activeElement?.id,'data-location-back');
+ }
+ page.$('#data-location-settings').onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+ assert.equal(page.document.activeElement?.id,'settings-button');assert.equal(page.$('#data-location-settings').hidden,true);
+ await page.click('#settings-button');await page.click('#data-location-back');
+ assert.equal(page.document.activeElement?.id,'settings-button');
+});
+
+test('保存数据位置等待期间焦点保留在对话框可用控件，返回后恢复设置入口',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'焦点 验证');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await old.request('/api/projects',{name:'既有工程',width:512,height:512});
+ const page=await openEditorPage({origin:first.origin,nativeFocus:true});t.after(()=>page.dispose());
+ await page.click('#settings-button');page.$('#data-existing-directory').value=target;
+ const gate=page.delayNextResponse({path:'/api/data-location/existing',method:'POST'}),saving=page.click('#data-location-select');await gate.arrived;
+ try{assert.equal(page.document.activeElement?.id,'data-location-back');assert.equal(page.$('#data-location-select').disabled,true);}
+ finally{gate.release();await saving;}
+ assert.equal(page.document.activeElement?.id,'data-location-back');
+ await page.click('#data-location-back');assert.equal(page.document.activeElement?.id,'settings-button');
+});
+
 test('已配置目录缺失或结构损坏时保留配置、明确失败，设置仍可恢复到正确既有目录',async t=>{
  const f=await setup(t),first=await f.start();
  const originalConfig=await readFile(first.location.configFile,'utf8');

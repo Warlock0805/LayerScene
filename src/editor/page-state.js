@@ -16,6 +16,8 @@ export function visualPageState(project,pageId) {
  return {...s,input,selection,restoredRevision:s.pageRestoredRevisions?.[pageId]??(s.restoredRevision?.pageId===pageId?s.restoredRevision:null),candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
 }
 
+export const COMPONENT_PAGE_SCOPE='current-pages';
+export function componentPageItems(project){return project.pages.map(page=>({id:page.id,pageId:page.id,name:page.name,relativePath:page.name,status:'imported',pageScope:true}));}
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
 export function pageSourceImage(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);if(!page)return null;

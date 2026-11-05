@@ -36,10 +36,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const visual=createVisualDrafts(service,planning);
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
   const batchVisual=createBatchVisualCreation(service,visual);
-  const batchComponents=createBatchComponentProduction(service,continuous);
   const redesign=createSceneRedesign(service,{visual,planning});
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
+  const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const hostOperations=codex.routing?createHostOperations({service,controlThreadId:codex.controlThreadId,transport:codex.transport}):null;
   const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget(input,role)}:{}),...hooks});

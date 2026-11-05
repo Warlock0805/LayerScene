@@ -1,18 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
-import { visualPageState, analysisRecheckInstructions } from './page-state.js';
+import { visualPageState, analysisRecheckInstructions, pageSourceImage, componentPageItems, COMPONENT_PAGE_SCOPE } from './page-state.js';
 const copy=v=>structuredClone(v),now=()=>new Date().toISOString();
 
-export function createBatchComponentProduction(service,continuous) {
+export function createBatchComponentProduction(service,continuous,{planning,stylePages}={}) {
  const operations=new Map(),fail=(message,status=409)=>{throw service.editError(message,status);};
  const all=id=>service.current(id).batchComponentProduction?.batches??[];
- const imported=(id,batchId)=>{const b=service.current(id).imageImport?.batches.find(b=>b.id===batchId);if(!b)fail('未找到图片导入批次',404);return b;};
+ const imported=(id,batchId)=>{if(batchId===COMPONENT_PAGE_SCOPE)return {id:batchId,items:componentPageItems(service.current(id))};const b=service.current(id).imageImport?.batches.find(b=>b.id===batchId);if(!b)fail('未找到图片导入批次',404);return b;};
+ const formalPage=(id,pageId)=>service.current(id).stylePages?.creations.find(c=>c.pageId===pageId);
+ const inspectPage=(id,pageId)=>formalPage(id,pageId)&&stylePages?stylePages.listState(id,pageId):continuous.inspect(id,pageId);
  const batch=(id,batchId)=>{imported(id,batchId);const p=service.current(id);p.batchComponentProduction??={batches:[]};let b=all(id).find(b=>b.batchId===batchId);if(!b){b={batchId,analyses:[],reviews:[]};p.batchComponentProduction.batches.push(b);}return b;};
  const save=async id=>{service.current(id).revision++;await service.save(id);};
  const queued=async(id,fn)=>{const prev=operations.get(id)??Promise.resolve(),pending=prev.catch(()=>{}).then(fn);operations.set(id,pending);try{return await pending;}finally{if(operations.get(id)===pending)operations.delete(id);}};
  const result=(id,b,r)=>({project:copy(service.current(id)),batch:state(id).batches.find(v=>v.batchId===b.batchId),...(r?{review:copy(r)}:{})});
  function sourceFor(id,b,item,mode,visualReviewId) {
   const p=service.current(id);service.pageFor(p,item.pageId);
+  if(b.id===COMPONENT_PAGE_SCOPE){
+   const creation=formalPage(id,item.pageId);if(creation&&mode==='original'){const ref=creation.visualSource??creation.structure??creation.style.references[0];return {batchId:b.id,itemId:item.id,pageId:item.pageId,mode,referenceId:ref.referenceId??ref.id,sha256:ref.sha256,rawSha256:ref.sha256,interfaceVersionId:ref.referenceId??ref.id};}
+   const selection=mode==='selected'?visualPageState(p,item.pageId).selection:null,source=mode==='selected'?p.referencePlanning?.references.find(r=>r.id===selection?.referenceId&&!r.deletedAt):pageSourceImage(p,item.pageId);
+   if(!source||mode==='selected'&&!selection)fail(`${item.name} 尚无${mode==='selected'?'明确选用的视觉结果':'可分析的界面图片'}，请先在对应界面准备图片`);
+   if(source.kind==='asset')fail('请先为当前界面准备分析参考');
+   const ref=p.referencePlanning.references.find(r=>r.id===source.id&&!r.deletedAt);if(!ref)fail('当前界面图片已变化，请重新核对');
+   return {batchId:b.id,itemId:item.id,pageId:item.pageId,mode,referenceId:ref.id,sha256:ref.sha256,rawSha256:ref.sha256,interfaceVersionId:selection?.candidateId??ref.id,...(selection?{selection:copy(selection)}:{})};
+  }
   const selection=mode==='selected'?p.batchVisualCreation?.batches.find(v=>v.batchId===b.id)?.reviews.filter(v=>!visualReviewId||v.id===visualReviewId).flatMap(v=>v.members).filter(v=>v.itemId===item.id&&v.selection).at(-1)?.selection:null;
   if(mode==='selected'&&!selection)fail(`${item.name} 尚未明确选用转换结果，请先选用或选择直接分析原图`);
   const referenceId=selection?.referenceId??item.referenceId,ref=p.referencePlanning.references.find(r=>r.id===referenceId&&!r.deletedAt);
@@ -21,13 +31,14 @@ export function createBatchComponentProduction(service,continuous) {
   return {batchId:b.id,itemId:item.id,pageId:item.pageId,mode,referenceId,sha256:ref.sha256,rawSha256:item.source.sha256,interfaceVersionId:selection?.candidateId??referenceId,...(selection?{selection:copy(selection)}:{})};
  }
  function inspectMember(id,m) {
-  try{const s=continuous.inspect(id,m.source.pageId),matches=s.source?.id===m.source.referenceId&&s.source?.sha256===m.source.sha256;
+  try{const s=inspectPage(id,m.source.pageId),matches=s.source?.id===m.source.referenceId&&s.source?.sha256===m.source.sha256;
    const analysis=(service.current(id).referencePlanning?.requests??[]).find(r=>r.requestId===m.requestId);
    return {...copy(m),status:analysis?.status??m.status??'not_started',error:analysis?.error??m.error??null,state:matches?s:null,scopeCurrent:matches&&s.analysis.isCurrentDraft};
   }catch(e){return {...copy(m),error:e.message,status:'unavailable',state:null,scopeCurrent:false};}
  }
  function reviewView(id,r){return {...copy(r),members:r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)};if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}return value;})};}
- function state(id){return {batches:all(id).map(b=>({...copy(b),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
+ function currentPageAnalysis(id){const members=componentPageItems(service.current(id)).map(item=>{try{const s=inspectPage(id,item.pageId),source=s.source;if(!source)return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},state:s,scopeCurrent:false};return inspectMember(id,{name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId,mode:'original',referenceId:source.id,sha256:source.sha256},status:s.analysis.status});}catch(e){return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},error:e.message,scopeCurrent:false};}});return members.some(m=>m.state?.draft)?{id:'current-pages-live',members}:null;}
+ function state(id){const values=all(id),workspace=values.find(b=>b.batchId===COMPONENT_PAGE_SCOPE)??{batchId:COMPONENT_PAGE_SCOPE,analyses:[],reviews:[]};return {workspace:{...copy(workspace),currentAnalysis:currentPageAnalysis(id)},batches:values.map(b=>({...copy(b),...(b.batchId===COMPONENT_PAGE_SCOPE?{currentAnalysis:currentPageAnalysis(id)}:{}),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
  function checkedAnalysisSettings(value){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['mode','intent','instructions','listDigest'].includes(k))||!['original','selected'].includes(value.mode)||!['current','recheck'].includes(value.intent)||typeof value.instructions!=='string'||value.instructions.length>12000||value.listDigest!==undefined&&typeof value.listDigest!=='string')fail('请填写有效的分析来源、方式和不超过12000字的补充要求');
   return copy(value);
@@ -36,19 +47,22 @@ export function createBatchComponentProduction(service,continuous) {
   const settings=checkedAnalysisSettings(input.settings),p=service.current(id),previous=copy(p.batchComponentProduction),revision=p.revision;
   try{const b=batch(id,input.batchId);b.analysisSettings??={mode:'original',intent:'current',instructions:'',overrides:{}};
    if(input.itemIds!==undefined){if(!Array.isArray(input.itemIds)||new Set(input.itemIds).size!==input.itemIds.length||input.itemIds.some(itemId=>!imported(id,input.batchId).items.some(i=>i.id===itemId&&i.status==='imported')))fail('分析草稿范围须属于当前批次且不能重复');b.analysisSettings.itemIds=copy(input.itemIds);}
-   if(input.itemId){const item=imported(id,input.batchId).items.find(i=>i.id===input.itemId&&i.status==='imported');if(!item)fail('分析覆盖须属于当前批次已导入图项');if(settings.intent==='recheck'){const current=continuous.inspect(id,item.pageId),source=sourceFor(id,imported(id,input.batchId),item,settings.mode);if(!current.analysis.isCurrentDraft||current.draft?.digest!==settings.listDigest||current.source?.id!==source.referenceId)fail('当前清单或来源已变化，请重新审阅本图补充核验设置');settings.analysisRevision=randomUUID();}(b.analysisSettings.overrides??={})[input.itemId]=settings;}
-   else {if(settings.intent==='recheck'){settings.analysisRevision=randomUUID();settings.recheckDigests=Object.fromEntries(imported(id,input.batchId).items.filter(i=>i.status==='imported').map(item=>[item.id,continuous.inspect(id,item.pageId).draft?.digest??null]));}Object.assign(b.analysisSettings,settings);}
+   if(input.itemId){const item=imported(id,input.batchId).items.find(i=>i.id===input.itemId&&i.status==='imported');if(!item)fail('分析覆盖须属于当前批次已导入图项');if(settings.intent==='recheck'){const current=inspectPage(id,item.pageId),source=sourceFor(id,imported(id,input.batchId),item,settings.mode);if(!current.analysis.isCurrentDraft||current.draft?.digest!==settings.listDigest||current.source?.id!==source.referenceId)fail('当前清单或来源已变化，请重新审阅本图补充核验设置');settings.analysisRevision=randomUUID();}(b.analysisSettings.overrides??={})[input.itemId]=settings;}
+   else {if(settings.intent==='recheck'){settings.analysisRevision=randomUUID();settings.recheckDigests=Object.fromEntries(imported(id,input.batchId).items.filter(i=>i.status==='imported').map(item=>[item.id,inspectPage(id,item.pageId).draft?.digest??null]));}Object.assign(b.analysisSettings,settings);}
    await save(id);return result(id,b);
   }catch(error){p.batchComponentProduction=previous;if(p.revision===revision+1)p.revision=revision;throw error;}
  });}
  async function analyze(id,input,submit){return queued(id,async()=>{
   if(!['original','selected'].includes(input.mode)||!Array.isArray(input.itemIds)||!input.itemIds.length||new Set(input.itemIds).size!==input.itemIds.length)fail('请选择分析来源与本次图项');
   if(input.instructions!==undefined&&(typeof input.instructions!=='string'||!input.instructions.trim()||input.instructions.length>12000))fail('分析要求须为1至12000字');
-  const importedBatch=imported(id,input.batchId),b=batch(id,input.batchId),overrides={...b.analysisSettings?.overrides,...input.overrides},sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');const effective={...b.analysisSettings,...overrides[itemId]},instructions=overrides[itemId]?.instructions??input.instructions??b.analysisSettings?.instructions,revision=effective.intent==='recheck'?{intent:'recheck',analysisRevision:effective.analysisRevision,expectedListDigest:overrides[itemId]?.listDigest??b.analysisSettings?.recheckDigests?.[itemId]}:{};try{return {name:item.name,...revision,source:sourceFor(id,importedBatch,item,overrides[itemId]?.mode??input.mode,input.visualReviewId),instructions};}catch(error){return {name:item.name,...revision,source:{batchId:importedBatch.id,itemId,pageId:item.pageId,mode:overrides[itemId]?.mode??input.mode},instructions,error:error.message,status:'blocked'};}});
+  const importedBatch=imported(id,input.batchId);if(input.itemIds.some(itemId=>!importedBatch.items.some(i=>i.id===itemId&&i.status==='imported')))fail('所选界面已不存在，请重新选择当前界面');
+  if(input.batchId===COMPONENT_PAGE_SCOPE&&planning)for(const item of importedBatch.items.filter(i=>input.itemIds.includes(i.id))){const source=pageSourceImage(service.current(id),item.pageId);if(source?.kind==='asset')await planning.upload(id,{pageId:item.pageId,name:'当前界面原图.png',role:'structure',versionId:source.id});}
+  const b=batch(id,input.batchId),overrides={...b.analysisSettings?.overrides,...input.overrides},sources=input.itemIds.map(itemId=>{const item=importedBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入图片可分析');const effective={...b.analysisSettings,...overrides[itemId]},instructions=overrides[itemId]?.instructions??input.instructions??b.analysisSettings?.instructions,revision=effective.intent==='recheck'?{intent:'recheck',analysisRevision:effective.analysisRevision,expectedListDigest:overrides[itemId]?.listDigest??b.analysisSettings?.recheckDigests?.[itemId]}:{};try{return {name:item.name,...revision,source:sourceFor(id,importedBatch,item,overrides[itemId]?.mode??input.mode,input.visualReviewId),instructions};}catch(error){return {name:item.name,...revision,source:{batchId:importedBatch.id,itemId,pageId:item.pageId,mode:overrides[itemId]?.mode??input.mode},instructions,error:error.message,status:'blocked'};}});
   const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
   if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={...b.analysisSettings,mode:input.mode,instructions:input.instructions??b.analysisSettings?.instructions??null,overrides:copy(overrides),itemIds:copy(input.itemIds)};await save(id);
   for(const m of a.members){if(!m.source.referenceId)continue;try{
    const source=m.source,p=service.current(id),selection=visualPageState(p,source.pageId).selection,pageSource=p.referencePlanning.references.filter(r=>!r.deletedAt&&r.source?.kind==='page-source'&&r.source.pageId===source.pageId).at(-1);
+   const creation=formalPage(id,source.pageId);if(input.batchId===COMPONENT_PAGE_SCOPE&&creation&&stylePages){const v=await stylePages.analyze(id,{creationId:creation.id,instructions:m.instructions??'',...(m.intent==='recheck'?{analysisRevision:m.analysisRevision,basePlanDigest:m.expectedListDigest}:{})},submit);m.requestId=v.request.requestId;m.status=v.request.status;delete m.error;await save(id);continue;}
    let referenceIds=[source.referenceId],visualBasis={mode:'uploaded',referenceId:source.referenceId};
    if(m.intent==='recheck'){const current=continuous.inspect(id,source.pageId);if(!m.analysisKey&&(!m.analysisRevision||!m.expectedListDigest||current.draft?.digest!==m.expectedListDigest||current.source?.id!==source.referenceId||!current.analysis.isCurrentDraft))fail('补充核验需要与所选来源对应的已保存清单；请重新审阅本图分析设置');if(current.draft?.basis){referenceIds=current.draft.basis.references.map(r=>r.id);visualBasis=current.draft.basis.visualBasis;}}
    const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds,visualBasis,...(m.intent==='recheck'?{analysisRevision:m.analysisRevision,instructions:analysisRecheckInstructions(m.instructions??'')}:m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null,pageSourceReferenceId:pageSource?.id??null}},v=>submit(v));
@@ -78,7 +92,7 @@ export function createBatchComponentProduction(service,continuous) {
   return {listVersion:s.draft.version,listDigest:s.draft.digest,pageDigest:s.pageDigest,source:copy(m.source),componentIds:ids,rows:s.draft.rows.filter(r=>ids.includes(r.id)),ordinaryTexts:s.ordinaryTexts,members:copy(members),blockedComponentIds:s.scope.blockedComponentIds.filter(id=>ids.includes(id)),newComponentIds:s.scope.newComponentIds.filter(id=>ids.includes(id))};
  }
  async function review(id,input){return queued(id,async()=>{
-  const b=batch(id,input.batchId),a=b.analyses.find(a=>a.id===input.analysisId)??b.analyses.find(a=>a.id===b.selectedAnalysisId)??b.analyses.at(-1);
+  const b=batch(id,input.batchId),a=(input.batchId===COMPONENT_PAGE_SCOPE&&input.analysisId==='current-pages-live'?currentPageAnalysis(id):null)??b.analyses.find(a=>a.id===input.analysisId)??b.analyses.find(a=>a.id===b.selectedAnalysisId)??b.analyses.at(-1);
   if(!a||!b.settings)fail('请先完成各图分析并保存制作设置');
   const selected=input.itemIds??a.members.map(m=>m.source.itemId);
   if(!Array.isArray(selected)||!selected.length||new Set(selected).size!==selected.length||selected.some(itemId=>!a.members.some(m=>m.source.itemId===itemId)))fail('请选择本次分析中的图项');
@@ -96,7 +110,7 @@ export function createBatchComponentProduction(service,continuous) {
   }
   const r={id:randomUUID(),analysisId:a.id,createdAt:now(),members,totalMaxCalls:members.reduce((n,m)=>n+(m.input?.maxCalls??0),0),originalAllocatedMaxCalls:members.flatMap(m=>m.productionMembers??[]).filter(m=>m.kind==='existing'||m.kind==='completed').reduce((n,m)=>n+m.maxCalls,0)};r.digest=digest(r);b.reviews.push(r);await save(id);return {...result(id,b),review:reviewView(id,r)};
  });}
- const reviewFor=(id,input)=>{const b=batch(id,input.batchId),r=b.reviews.find(v=>v.id===input.reviewId);if(!r)fail('未找到组件制作总览',404);return {b,r};};
+ const reviewFor=(id,input)=>{const b=batch(id,input.batchId),r=b.reviews.find(v=>v.id===input.reviewId);if(!r)fail('未找到组件制作总览',404);if(input.batchId===COMPONENT_PAGE_SCOPE&&r.members.some(m=>!service.current(id).pages.some(p=>p.id===m.source.pageId)))fail('原总览包含已删除界面，请按当前界面重新审阅制作范围');return {b,r};};
  async function approve(id,input){return queued(id,async()=>{
   const {b,r}=reviewFor(id,input);
   if(input.confirmed!==true||input.reviewDigest!==r.digest)fail('请在总览明确确认各图清单、成员与逐件及总调用上限');
@@ -106,7 +120,7 @@ export function createBatchComponentProduction(service,continuous) {
    try{
     if(!m.confirmationStarted&&digest(snapshot(id,m,m.frozen.componentIds))!==m.scopeDigest)fail('本图来源、清单、页面或复用选择已变化，请重新审阅该图');
     m.confirmationStarted=true;await save(id);
-    const created=await continuous.create(id,{...m.input,expectedPageDigest:m.frozen.pageDigest,expectedScope:{members:m.frozen.members,blockedComponentIds:m.frozen.blockedComponentIds,newComponentIds:m.frozen.newComponentIds}});m.assemblyBatchId=created.batch.id;m.confirmedAt=now();delete m.error;
+    const created=await (formalPage(id,m.source.pageId)&&stylePages?stylePages.create(id,{...m.input,creationId:formalPage(id,m.source.pageId).id}):continuous.create(id,{...m.input,expectedPageDigest:m.frozen.pageDigest,expectedScope:{members:m.frozen.members,blockedComponentIds:m.frozen.blockedComponentIds,newComponentIds:m.frozen.newComponentIds}}));m.assemblyBatchId=created.batch.id;m.confirmedAt=now();delete m.error;
    }catch(e){m.error=e.message;m.confirmationFailed=true;}
    await save(id);
   }

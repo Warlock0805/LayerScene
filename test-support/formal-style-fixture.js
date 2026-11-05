@@ -8,7 +8,7 @@ import { createComponentGeneration } from '../src/editor/component-generation.js
 // 只替代原skill这一外部依赖；清单、素材入库、装配和定稿均使用公共应用接口。
 export async function formalStyleFixture(t, { qualified = true, reviewed = true } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ls-style-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   let delivery, deliveryGate;
   const adapter = async request => {
     assert.equal(request.operation, 'delivery');

@@ -10,7 +10,7 @@ Status: ready-for-agent
 
 ## 任务索引
 
-17 项任务的标签均为 ready-for-agent，表示具备实施说明，不代表已完成或前置依赖已满足。01–17 已完成，完成依据以各任务的 Resolution 和验收证据为准。[最终双轴代码审查](evidence/final-code-review.md)的1项修正已复核闭合。
+18 项任务的标签均为 ready-for-agent，表示具备实施说明，不代表已完成或前置依赖已满足。01–18 已完成，完成依据以各任务的 Resolution 和验收证据为准。[最终双轴代码审查](evidence/final-code-review.md)的1项修正已复核闭合。当前工程界面的批量组件范围见[任务18验证](evidence/18-current-page-scope.md)。
 
 | 任务 | 前置任务 | 用户故事 | 验收场景 |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ Status: ready-for-agent
 | [15 单项与批量删除恢复统一](issues/15-unified-deletion-restoration.md) | 04 | 47、48、49、50、51、60、61 | U03、U08、U11、U12、U14 |
 | [16 工程操作与完整备份恢复统一](issues/16-unified-project-operations-portability.md) | 01 | 8、57、58、59、60 | U01、U03、U14、U16 |
 | [17 完整工作流与旧入口收口验收](issues/17-workflow-integration-entry-closeout.md) | 02、03、04、05、06、07、08、09、10、11、12、13、14、15、16 | 1–64 | U01–U16 |
+| [18 按当前界面选择组件处理范围](issues/18-current-page-component-scope.md) | 13 | 单张与批量规则、页面管理及排序 | U03、U06、U07、U08、U09、U14 |
 
 ## 实施顺序与完成规则
 

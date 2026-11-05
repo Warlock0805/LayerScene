@@ -9,7 +9,7 @@
 | 界面创作 | `visual-button` 打开 `visual-drafts`；同一 `visual-creation-mode` 提供整体视觉稿、保留内容探索新布局、保留布局更新所选图片、正式风格创建与原图换风格；来源、风格／布局、参考和预算共用完整创作控件 | 02、10、11 |
 | 界面创作 | 页面列表的批量导入打开 `batch-image-import`，导入成员可继续进入 `batch-visual-creation`；保留原文件、多格式逐项反馈、统一参数与逐项覆盖、预算总览和批次结果 | 12 |
 | 组件分析 | `reference-button` 使用主工作区绑定图片打开 `reference-planning`；缺图显示主工作区选图指引；保留补充要求、源图标注、卡片、五列表、普通文字归属、历史清单与分析状态 | 03 |
-| 组件分析 | 主导航内 `analysis-scope` 选择已有导入批次，使用 `batch-component-production` 的分析阶段；统一与逐图完整设置保存回批次，总览唯一明确分析，保留单项清单核对与独立失败范围 | 13 |
+| 组件分析与制作 | 主导航内 `analysis-scope`／`production-scope` 选择“当前界面”或“批量处理”；批量使用 `batch-component-production`，按当前工程存在的界面勾选成员，统一与逐图完整设置保持，已有单张清单可直接制作，删除界面不进入新范围 | 13、18 |
 | 组件制作 | `generation-button` 打开 `component-generation`，保留原清单成员、具体原版复用、逐件额度、路线与批准、生成审核、装配观察和布局审核；清单制作审阅在该面板的 `continuous-production-review` 中承接 | 06、13 |
 | 组件制作 | 制作面板内 `codex-panel` 承接选中对象修订、候选比较采用与版本恢复；内嵌 `version-sync` 从已有组件的具体版本审阅跨页同步范围，同步前版本定位到同一比较／恢复控件；`production-tools` 提供 `experience-button` | 07、08、09 |
 | 风格管理 | `style-button` 打开 `style-versions`；其中 `saved-style-management` 统一保存当前已选视觉方向、查看风格与跨工程明确导入，并将选用交给同一创作界面；正式质量门槛、定稿、版本与整套 UI 规划继续独立保留，正式目标的清单与逐件制作使用共享分析／制作表单 | 05、11 |
@@ -94,7 +94,7 @@
 - 统一设置和逐图覆盖共用 `visualPanel.open({settings,onSettings,onReturn,settingsKey,settingsLabel})` 的完整控件；`onSettings` 接收原 `readSettings()` 格式并保存所属批次，成功返回、失败保留草稿。编辑键带工程／页面／批次／成员，不覆盖单项草稿；本票仅接入已导入图片范围。
 - `visualPanel.open({results:true,candidateId,onReturn})` 只定位该页面已有候选；恢复输入、预算内修订和明确选用继续沿单项契约。批次结果状态读取同一页面选择，导航及查看不自动分析。
 - `/batch-visual/settings` 接受完整单项的尺寸及 `detailTarget`，通过 `visual.validateInput` 与保存共用校验，不保存单项输入、不批准或派发；原 `/review`、`/approve`、`/advance`、`/select` 及冻结范围继续保留。
-- `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 与装配回调 `onEditSettings(options)`／`onResult(options)`。批量组件分析与制作从各自主导航的处理范围选择同一导入批次及原图／明确选中结果。
+- `initBatchVisualCreation` 保留 `open({batchId})`、`close()` 与装配回调 `onEditSettings(options)`／`onResult(options)`。组件分析与制作从各自主导航的“处理范围”选择“当前界面”或“批量处理”，批量成员按当前工程界面勾选；来源采用当前界面图片或明确选用结果。界面创作继续保留导入批次来源与既有任务身份。
 
 任务 12 的自动验证和待补充实际浏览器项目见 [批量导入与创作验证](evidence/12-batch-import-creation.md)。
 

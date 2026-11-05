@@ -33,6 +33,11 @@ async function analysisTarget(f,mode){
  await page.click('#visual-button');$('#visual-creation-mode').value=mode;await $('#visual-creation-mode').onchange();$('#visual-page-name').value='补充要求目标';$('#visual-functions').value='完整背景及领取功能';$('#visual-ordinary-content').value='100';$('#visual-requirements').value='沿用青绿木纹';$('#visual-formal-style').value=f.formal.id;await page.click('#visual-save-input');await page.click('#reference-button');
 }
 
+for(const mode of ['style-new-page','style-restyle'])test(`${mode}当前界面批量分析沿正式规划且保留独立要求`,async t=>{
+ const f=await fixture(t);try{await analysisTarget(f,mode);const call=await http(f.origin),base=`/api/projects/${f.id}`,c=(await call(base)).stylePages.creations.at(-1);
+ const result=await call(base+'/batch-components/analyze',{batchId:'current-pages',mode:'original',itemIds:[c.pageId],instructions:'按当前正式目标拆分，普通文字独立'});
+ assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].context.kind,'style-page-analysis');assert.equal(f.envelopes[0].context.creationId,c.id);assert.match(f.envelopes[0].text,/按当前正式目标拆分/);assert.equal(result.batch.analyses.at(-1).members[0].requestId,f.envelopes[0].requestId);}finally{f.page.dispose();await f.stop();await Promise.all(f.service.saving.values());}
+});
 for(const mode of ['style-new-page','style-restyle'])test(`${mode}首次明确分析实际消费并冻结可选拆分要求`,async t=>{
  const f=await fixture(t),{page}=f,{$}=page;await analysisTarget(f,mode);
  const instructions='把领取底板与左上角木纹装饰分别列为组件，100仍为独立普通文字';

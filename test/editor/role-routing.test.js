@@ -9,13 +9,14 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 const planning='00000000-0000-0000-0000-000000000071',editing='00000000-0000-0000-0000-000000000072';
 async function fixture(t,{capabilities=true}={}){
+ const proofs=new Map();
  const root=await mkdtemp(join(tmpdir(),'ls-role-routing-')),service=new ProjectService(root),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:true,transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},...(capabilities?{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控宿主边界'}]))}:{})}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:root,verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},...(capabilities?{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控宿主边界'}]))}:{})}}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
- t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  const p=await service.create({name:'角色工程',width:512,height:512});await service.addText(p.id,{content:'领取'});
- return {root,service,envelopes,origin,call,p};
+ return {root,service,envelopes,origin,call,p,proofs};
 }
 async function bind(f,role,threadId=planning){await f.service.selectCodexProject(f.p.id,{actor:'user',host:'local',projectId:'codex-project',name:'真实项目'});await f.service.bindConversation(f.p.id,{actor:'user',role,pageId:f.p.pages[0].id,operationId:'seed-'+role,evidence:'受控宿主身份',binding:{host:'local',projectId:'codex-project',threadId,title:role}});}
 test('预检未绑定工程返回统一入口且不创建聊天；本地编辑不需要连接',async t=>{
@@ -53,3 +54,18 @@ test('局部修改只向实际编辑角色派发，重开和页面改名复用�
  const cold=new ProjectService(f.root);await cold.open(p.id);assert.equal(cold.conversationState(p.id,{pageId:page.id}).editing.current.threadId,editing);
 });
 
+test('真实界面在缺少编辑聊天时保留输入并提供明确准备，准备完成不自动开始',async t=>{
+ const f=await fixture(t);await bind(f,'planning');const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='保留局部修改';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.equal(f.envelopes.length,0);assert.equal(page.$('#codex-instruction').value,'保留局部修改');await page.click('#conversation-button');assert.ok(page.$('#conversation-editing-create'),'当前界面可明确准备编辑聊天');await page.click('#conversation-editing-create');assert.equal(f.envelopes.length,1);assert.equal(f.envelopes[0].targetThreadId,planning);const e=f.envelopes[0],headers={authorization:'Bearer '+e.management.token},claim=(await f.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},headers)).value;
+ await f.call(e.management.url+'/begin-create',{claimId:claim.claimId,inputDigest:e.management.inputDigest},headers);
+ f.proofs.set('native-edit',{operationId:claim.request.operationId,digest:claim.inputDigest,host:'local',projectId:'codex-project',threadId:editing});
+ const prepared=await f.call(e.management.url+'/result',{claimId:claim.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{thread:{threadId:editing,hostId:'local',projectId:'codex-project',title:'持续界面编辑',role:'editing',workspaceId:f.p.id,interfaceId:claim.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:editing,hostId:'local'},proof:'native-edit'}},headers);assert.equal(prepared.status,200);assert.equal(prepared.value.state,'bound');
+ await page.poll();assert.equal(f.envelopes.length,1);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.$('#codex-instruction').value,'保留局部修改');await page.poll();assert.equal(f.envelopes.length,1);
+ await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.equal(f.envelopes.length,2);assert.equal(f.envelopes[1].targetThreadId,editing);assert.equal(f.envelopes[1].text,'保留局部修改');
+});
+test('管理准备也必须核实当前工程聊天能力，不因有保存记录就投递',async t=>{
+ const f=await fixture(t,{capabilities:false});await bind(f,'planning');const r=await f.call(`/api/projects/${f.p.id}/conversations/ensure`,{operationId:'unverified-manager',role:'editing',pageId:f.p.pages[0].id,confirmed:true});assert.equal(r.status,503);assert.equal(f.envelopes.length,0);
+});
+test('界面可只读核对实际角色所需能力并显示待核实，不新增管理或业务',async t=>{
+ const f=await fixture(t,{capabilities:false});await bind(f,'planning');const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');assert.ok(page.$('#conversation-planning-preflight'));await page.click('#conversation-planning-preflight');assert.match(page.$('#conversation-status').textContent,/身份.*待核实/);assert.match(page.$('#conversation-status').textContent,/消息投递.*待核实/);assert.equal(f.envelopes.length,0);
+});

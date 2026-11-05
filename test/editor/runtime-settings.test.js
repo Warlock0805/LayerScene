@@ -5,14 +5,16 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createEditorServer} from '../../src/editor/server.js';
+import {openDataLocation} from '../../src/editor/data-location.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{runProcess=async()=>{throw Object.assign(new Error('解释器不存在'),{code:'ENOENT'});},...options}={}){
+async function fixture(t,{runProcess=async()=>{throw Object.assign(new Error('解释器不存在'),{code:'ENOENT'});},useDataLocation=false,...options}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-runtime-settings-'));
+ const dataLocation=useDataLocation?await openDataLocation({env:{LOCALAPPDATA:join(root,'user')},platform:'win32',userHome:root,installationRoot:join(root,'program')}):undefined;
  const runtimeOptions={python:'missing-python',runtimeDirectory:join(root,'runtime'),configFile:join(root,'private','image-runtime.json'),runProcess:runProcess??undefined,...options};
- const servers=[];async function start(){const server=createEditorServer({root:join(root,'projects'),componentOptions:{runtimeOptions}});servers.push(server);await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];return {origin,async call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};}};}
+ const servers=[];async function start(){const server=createEditorServer({root:dataLocation?.root??join(root,'projects'),dataLocation,componentOptions:{runtimeOptions}});servers.push(server);await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];return {origin,async call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};}};}
  t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true});});
- return {root,runtimeOptions,start,...await start()};
+ return {root,runtimeOptions,dataLocation,start,...await start()};
 }
 
 test('首次使用从设置入口看到Python安装引导，选择兼容解释器后重启保留且可返回工程画布',async t=>{
@@ -99,6 +101,12 @@ test('自动发现时填写已核实的解释器完整路径，检查和轮询�
  const actual=join(tmpdir(),'真实 Python','python.exe'),f=await fixture(t,{runProcess:async()=>JSON.stringify({python:[3,12,8],executable:actual,pillow:'10.3.0',capabilities:true,jpeg:true,webp:true})});
  const page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());await page.click('#runtime-settings-button');assert.equal(page.$('#runtime-python-path').value,actual);
  page.$('#runtime-python-path').value=join(f.root,'待保存解释器.exe');await page.click('#runtime-settings-check');assert.equal(page.$('#runtime-python-path').value,join(f.root,'待保存解释器.exe'));
+});
+
+test('工程数据位置暂不可用时仍可独立进入本机依赖设置并返回',async t=>{
+ const f=await fixture(t,{useDataLocation:true});await rm(f.dataLocation.root,{recursive:true,force:true});assert.equal((await f.call('/api/projects')).status,503);
+ assert.equal((await f.call('/api/image-runtime')).status,200);
+ const page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());await page.click('#runtime-settings-button');assert.match(page.$('#runtime-settings-checks').children.map(n=>n.textContent).join(' '),/基础 Python/);await page.click('#runtime-settings-back');assert.equal(page.$('#home').hidden,false);
 });
 
 test('从缺失环境选择已有真实解释器后恢复JPEG和WebP导入、透明处理并保持原始图片字节',async t=>{

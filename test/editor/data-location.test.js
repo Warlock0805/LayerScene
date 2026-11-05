@@ -1,0 +1,221 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,mkdir,writeFile,realpath,readFile,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {openDataLocation} from '../../src/editor/data-location.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import * as filesystem from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+
+async function setup(t){
+ const temporary=await realpath(await mkdtemp(join(tmpdir(),'ls-data-location-')));
+ t.after(()=>rm(temporary,{recursive:true,force:true}));
+ const options={env:{LOCALAPPDATA:join(temporary,'本机 用户')},platform:'win32',userHome:temporary,installationRoot:join(temporary,'程序 一')};
+ return {temporary,options,async start({serverOptions={},...extra}={}){
+  const location=await openDataLocation({...options,...extra});
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,...serverOptions}));
+  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
+  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+  const request=(path,body,headers={})=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
+  return {location,server,origin,request};
+ }};
+}
+
+test('首次使用的稳定本机位置跨工作目录与程序升级保留工程，显式启动配置优先',async t=>{
+ const f=await setup(t),first=await f.start();
+ const state=await(await first.request('/api/data-location')).json();
+ assert.equal(state.source,'default');assert.equal(state.status,'ready');
+ assert.equal(state.currentDirectory,join(f.temporary,'本机 用户','LayerScene','projects'));
+ const p=await(await first.request('/api/projects',{name:'持续工程',width:512,height:512})).json();
+ const next=await f.start({installationRoot:join(f.temporary,'升级 程序')});
+ assert.deepEqual((await(await next.request('/api/projects')).json()).map(p=>p.name),['持续工程']);
+ assert.equal(next.location.root,first.location.root);
+ for(const cwd of [join(f.temporary,'启动 位置一'),join(f.temporary,'启动 位置二')]){
+  await mkdir(cwd);
+  const script=`import {openDataLocation} from ${JSON.stringify(new URL('../../src/editor/data-location.js',import.meta.url).href)};import {createEditorServer} from ${JSON.stringify(new URL('../../src/editor/server.js',import.meta.url).href)};const location=await openDataLocation(${JSON.stringify(f.options)});const server=createEditorServer({root:location.root,dataLocation:location});await new Promise(r=>server.listen(0,'127.0.0.1',r));try{const origin='http://127.0.0.1:'+server.address().port;const html=await(await fetch(origin)).text();const token=html.match(/name="editor-token" content="([^"]+)"/)[1];console.log(JSON.stringify(await(await fetch(origin+'/api/projects',{headers:{'X-LayerScene-Token':token}})).json()));}finally{server.closeAllConnections();await new Promise(r=>server.close(r));}`;
+  const child=await promisify(execFile)(process.execPath,['--input-type=module','-e',script],{cwd,windowsHide:true,timeout:20000});
+  assert.deepEqual(JSON.parse(child.stdout).map(p=>p.name),['持续工程']);
+ }
+ const explicit=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:first.location.root}});
+ const overridden=await(await explicit.request('/api/data-location')).json();
+ assert.equal(overridden.source,'environment');assert.equal(overridden.canSelect,false);
+ assert.equal((await explicit.request('/api/data-location/existing',{directory:first.location.root})).status,409);
+ assert.equal((await(await next.request('/api/projects')).json())[0].id,p.id);
+});
+
+test('目录权限和配置保存失败均保持原配置与工程，设置显示失败后可以重试并返回',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'只读 模拟目录');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});
+ await old.request('/api/projects',{name:'原有字节',width:512,height:512});
+ const before=await readFile(first.location.configFile,'utf8');let denied='write';
+ const controlled=await f.start({fs:{...filesystem,
+  async writeFile(path,...args){if(denied==='write'&&path.startsWith(target)&&path.includes('.layerscene-check-'))throw Object.assign(new Error('read only'),{code:'EACCES'});return filesystem.writeFile(path,...args);},
+  async rename(from,to){if(denied==='save'&&to===first.location.configFile)throw Object.assign(new Error('config read only'),{code:'EACCES'});return filesystem.rename(from,to);},
+ }});
+ const page=await openEditorPage({origin:controlled.origin});t.after(()=>page.dispose());
+ await page.click('#settings-button');page.$('#data-existing-directory').value=target;
+ await page.click('#data-location-select');assert.match(page.$('#data-location-feedback').textContent,/权限/);
+ assert.equal(await readFile(first.location.configFile,'utf8'),before);
+ denied='save';await page.click('#data-location-select');assert.match(page.$('#data-location-feedback').textContent,/保存失败/);
+ assert.equal(await readFile(first.location.configFile,'utf8'),before);
+ assert.equal((await(await controlled.request('/api/data-location')).json()).pendingDirectory,null);
+ assert.equal((await controlled.request('/api/data-location/existing',{directory:'relative/data'})).status,400);
+ assert.equal((await controlled.request('/api/data-location/existing',{directory:join(f.temporary,'不存在')})).status,409);
+ denied=null;await page.click('#data-location-select');assert.match(page.$('#data-location-feedback').textContent,/下次启动/);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+ const next=await f.start();assert.deepEqual((await(await next.request('/api/projects')).json()).map(p=>p.name),['原有字节']);
+});
+
+test('首次检测到当前安装的历史目录时明确引导接入，保留历史原图并拒绝任意空目录',async t=>{
+ const f=await setup(t),legacy=join(f.options.installationRoot,'.runtime','editor-projects');await mkdir(legacy,{recursive:true});
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:legacy}});
+ const p=await(await old.request('/api/projects',{name:'升级前工程',width:512,height:512})).json();
+ await mkdir(join(legacy,p.id,'assets'));await writeFile(join(legacy,p.id,'assets','原始 素材.png'),Buffer.from([1,2,3,4]));
+ const first=await f.start(),page=await openEditorPage({origin:first.origin});t.after(()=>page.dispose());
+ assert.equal((await(await first.request('/api/data-location')).json()).status,'selection-required');
+ assert.equal((await first.request('/api/projects')).status,503);
+ assert.equal(await stat(first.location.root).then(()=>true,()=>false),false);
+ const empty=join(f.temporary,'空目录');await mkdir(empty);
+ assert.equal((await first.request('/api/data-location/existing',{directory:empty})).status,409);
+ await page.click('#settings-button');assert.match(page.$('#data-location-feedback').textContent,/既有工程目录/);
+ page.$('#data-existing-directory').value=legacy;await page.click('#data-location-select');
+ const next=await f.start();assert.equal((await(await next.request('/api/projects')).json())[0].name,'升级前工程');
+ assert.deepEqual(await readFile(join(legacy,p.id,'assets','原始 素材.png')),Buffer.from([1,2,3,4]));
+});
+
+test('未保存编辑和未打开工程的未知请求阻止选择，选择后新出现的未决原回写阻止冷启动切换',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'目标 项目');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});
+ await old.request('/api/projects',{name:'目标工程',width:512,height:512});
+ const p=await(await first.request('/api/projects',{name:'当前工程',width:512,height:512})).json();
+ const page=await openEditorPage({origin:first.origin,projectId:p.id});t.after(()=>page.dispose());
+ await page.click('#add-text');await page.click('#settings-button');page.$('#data-existing-directory').value=target;
+ await page.click('#data-location-select');assert.match(page.$('#data-location-feedback').textContent,/未保存/);
+ assert.equal((await first.request('/api/data-location/existing',{directory:target})).status,409);
+ await page.click('#data-location-back');await page.click('#save-button');
+ const disk=JSON.parse(await readFile(join(first.location.root,p.id,'project.json'),'utf8'));
+ disk.visualDrafts={requests:[{requestId:'original-unknown',status:'unknown'}]};await writeFile(join(first.location.root,p.id,'project.json'),JSON.stringify(disk));
+ const unopened=await f.start();
+ assert.equal((await unopened.request('/api/data-location/existing',{directory:target})).status,409);
+ disk.visualDrafts.requests[0].status='completed';await writeFile(join(first.location.root,p.id,'project.json'),JSON.stringify(disk));
+ assert.equal((await unopened.request('/api/data-location/existing',{directory:target})).status,200);
+ const privateRequests=join(first.location.root,'.routed-requests','editing');await mkdir(privateRequests,{recursive:true});
+ await writeFile(join(privateRequests,'original.json'),JSON.stringify({record:{requestId:'late-original',status:'unknown',pendingReturn:{event:{status:'completed'}}}}));
+ const blocked=await f.start();
+ assert.equal(blocked.location.root,first.location.root);
+ assert.match((await(await blocked.request('/api/data-location')).json()).message,/未切换/);
+ assert.deepEqual((await(await blocked.request('/api/projects')).json()).map(p=>p.id),[p.id]);
+});
+
+test('设置可从首页进入，接入中文空格既有目录仅待重启生效，返回后仍使用原工程',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'既有 工程');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});
+ const targetProject=await(await old.request('/api/projects',{name:'旧有项目',width:512,height:512})).json();
+ const active=await(await first.request('/api/projects',{name:'当前项目',width:512,height:512})).json();
+ const page=await openEditorPage({origin:first.origin});t.after(()=>page.dispose());
+ assert.equal(page.$('#settings-button').disabled,false);
+ await page.click('#settings-button');assert.equal(page.$('#data-location-settings').hidden,false);
+ assert.equal(page.$('#data-current-directory').textContent,first.location.root);
+ page.$('#data-existing-directory').value=target;
+ await page.click('#data-location-select');
+ assert.match(page.$('#data-location-feedback').textContent,/下次启动/);
+ assert.equal(page.$('#data-current-directory').textContent,first.location.root);
+ assert.equal(page.$('#data-pending-directory').textContent,target);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+ assert.deepEqual((await(await first.request('/api/projects')).json()).map(p=>p.id),[active.id]);
+ const reopened=await f.start({installationRoot:join(f.temporary,'程序 二')});
+ assert.deepEqual((await(await reopened.request('/api/projects')).json()).map(p=>p.id),[targetProject.id]);
+ assert.equal((await(await reopened.request('/api/data-location')).json()).pendingDirectory,null);
+});
+
+test('已配置目录缺失或结构损坏时保留配置、明确失败，设置仍可恢复到正确既有目录',async t=>{
+ const f=await setup(t),first=await f.start();
+ const originalConfig=await readFile(first.location.configFile,'utf8');
+ await rm(first.location.root,{recursive:true,force:true});
+ assert.equal((await first.request('/api/projects')).status,503);
+ assert.equal(await stat(first.location.root).then(()=>true,()=>false),false);
+ const missing=await f.start(),page=await openEditorPage({origin:missing.origin});t.after(()=>page.dispose());
+ assert.equal((await missing.request('/api/projects')).status,503);
+ assert.equal(await readFile(first.location.configFile,'utf8'),originalConfig);
+ await page.click('#settings-button');assert.match(page.$('#data-location-feedback').textContent,/不可用/);
+ const correct=join(f.temporary,'保留 旧工程');await mkdir(correct);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:correct}});
+ await old.request('/api/projects',{name:'待恢复项目',width:512,height:512});
+ page.$('#data-existing-directory').value=correct;await page.click('#data-location-select');
+ const restored=await f.start();assert.deepEqual((await(await restored.request('/api/projects')).json()).map(p=>p.name),['待恢复项目']);
+ const p=(await(await restored.request('/api/projects')).json())[0];
+ const originalProject=await readFile(join(correct,p.id,'project.json'),'utf8');
+ await writeFile(join(correct,p.id,'project.json'),'{broken');
+ const corrupt=await f.start();assert.equal((await corrupt.request('/api/projects')).status,503);
+ const invalidConfig=JSON.stringify({schemaVersion:1,directory:123});await writeFile(first.location.configFile,invalidConfig);
+ const badConfig=await f.start();assert.equal((await badConfig.request('/api/projects')).status,503);
+ assert.equal(await readFile(first.location.configFile,'utf8'),invalidConfig);
+ await writeFile(join(correct,p.id,'project.json'),originalProject);
+ const override=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:correct}});
+ assert.equal((await override.request('/api/projects')).status,200);
+ assert.equal(await readFile(first.location.configFile,'utf8'),invalidConfig);
+});
+
+test('既有稳定用户数据先于安装目录的历史候选，配置丢失仍显示原工程',async t=>{
+ const f=await setup(t),first=await f.start();
+ await first.request('/api/projects',{name:'本机工程',width:512,height:512});
+ await rm(first.location.configFile);
+ await mkdir(join(f.options.installationRoot,'.runtime','editor-projects'),{recursive:true});
+ const restarted=await f.start();
+ assert.equal((await(await restarted.request('/api/data-location')).json()).status,'ready');
+ assert.deepEqual((await(await restarted.request('/api/projects')).json()).map(p=>p.name),['本机工程']);
+});
+
+test('已配置目录重开后失去写权限时明确提示，保留原配置且设置仍可返回',async t=>{
+ const f=await setup(t),first=await f.start();
+ const configuration=await readFile(first.location.configFile,'utf8');
+ const readonly=await f.start({fs:{...filesystem,async writeFile(path,...args){if(path.startsWith(first.location.root))throw Object.assign(new Error('denied'),{code:'EACCES'});return filesystem.writeFile(path,...args);}}});
+ const state=await(await readonly.request('/api/data-location')).json();
+ assert.equal(state.status,'unavailable');assert.match(state.message,/权限/);
+ assert.equal(await readFile(first.location.configFile,'utf8'),configuration);
+ const page=await openEditorPage({origin:readonly.origin});t.after(()=>page.dispose());
+ await page.click('#settings-button');assert.match(page.$('#data-location-feedback').textContent,/权限/);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+});
+
+test('原服务端口仍占用时重复正常启动不提前提交待启用目录',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'下次 数据');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await old.request('/api/projects',{name:'下次工程',width:512,height:512});
+ assert.equal((await first.request('/api/data-location/existing',{directory:target})).status,200);
+ const pending=await readFile(first.location.configFile,'utf8');
+ await assert.rejects(promisify(execFile)(process.execPath,[fileURLToPath(new URL('../../src/editor/start.js',import.meta.url))],{
+  cwd:f.temporary,windowsHide:true,timeout:10000,
+  env:{...process.env,...f.options.env,LAYERSCENE_EDITOR_ROOT:'',LAYERSCENE_EDITOR_PORT:String(first.server.address().port)},
+ }),error=>{assert.match(error.stderr,/已被占用/);return true;});
+ assert.equal(await readFile(first.location.configFile,'utf8'),pending);
+ assert.equal(first.location.root,JSON.parse(pending).directory);
+});
+
+test('显式目录重开保留同一管理原操作；本机配置接入其他目录仍只读取当前用户管理身份',async t=>{
+ const f=await setup(t),target=join(f.temporary,'来源 用户目录');await mkdir(target);
+ const envelopes=[],serverOptions={codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}}};
+ const env={...f.options.env,LAYERSCENE_EDITOR_ROOT:target},legacy=await f.start({env,serverOptions});
+ await legacy.request('/api/projects',{name:'来源工程',width:512,height:512});
+ await legacy.request('/api/host/projects',{operationId:'source-original'});
+ const e=envelopes.at(-1),headers={Authorization:'Bearer '+e.management.token};
+ const claim=await(await legacy.request(e.management.url+'/claim',{inputDigest:e.management.inputDigest},headers)).json();
+ const reopened=await f.start({env,serverOptions});
+ assert.equal((await(await reopened.request('/api/host/operations/source-original')).json()).operation.operationId,'source-original');
+ assert.equal((await reopened.request(e.management.url+'/result',{claimId:claim.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'foreign-project',hostId:'foreign-host',projectKind:'local',label:'来源项目',path:target}]}},headers)).status,200);
+ const local=await f.start({serverOptions});
+ assert.deepEqual((await(await local.request('/api/host/projects')).json()).projects,[]);
+ await local.request('/api/host/projects',{operationId:'local-original'});
+ assert.equal((await local.request('/api/data-location/existing',{directory:target})).status,409);
+ const current=envelopes.at(-1),auth={Authorization:'Bearer '+current.management.token};
+ const c=await(await local.request(current.management.url+'/claim',{inputDigest:current.management.inputDigest},auth)).json();
+ await local.request(current.management.url+'/result',{claimId:c.claimId,inputDigest:current.management.inputDigest,status:'completed',result:{projects:[{projectId:'mine',hostId:'mine',projectKind:'local',label:'本机项目',path:local.location.root}]}},auth);
+ assert.equal((await local.request('/api/data-location/existing',{directory:target})).status,200);
+ const switched=await f.start({serverOptions});
+ assert.deepEqual((await(await switched.request('/api/host/projects')).json()).projects.map(p=>p.label),['本机项目']);
+ assert.equal(envelopes.length,2);
+});

@@ -34,15 +34,17 @@
 
 ## 自动化验证
 
-`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js`：28 项通过。
+`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/data-location.test.js`：39 项通过。
 
-其中统一设置包含 9 项联合测试，覆盖：基础 Python 缺失、版本不兼容、个人环境复用、解释器选择持久化、并发选择和保存失败保护、自动发现完整路径与未保存输入保护、并发准备与进度、网络失败后重试、目录权限不足、解码能力缺失、规则缺失、相关面板往返、真实图片处理及原字节保护。
+其中统一设置包含 10 项联合测试，覆盖：基础 Python 缺失、版本不兼容、个人环境复用、解释器选择持久化、并发选择和保存失败保护、自动发现完整路径与未保存输入保护、并发准备与进度、网络失败后重试、目录权限不足、解码能力缺失、规则缺失、相关面板往返、工程数据目录失效时本机设置仍独立可达、真实图片处理及原字节保护。
 
-扩展回归：`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/component-generation.test.js test/editor/component-skill-resume.test.js test/editor/portable-project.test.js`：114 项通过，耗时约 571.6 秒。该轮已验证旧规则版本与指纹、缺失清单、未安装个人 skill 的单件链、原预算、同一返回保全、服务重启恢复、备份迁入副本及原字节档案；后续解释器并发和输入保护增量由上述最终 28 项回归覆盖。
+扩展回归：`node --test test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/bundled-workflow.test.js test/editor/batch-image-import.test.js test/editor/component-generation.test.js test/editor/component-skill-resume.test.js test/editor/portable-project.test.js`：114 项通过，耗时约 571.6 秒。该轮已验证旧规则版本与指纹、缺失清单、未安装个人 skill 的单件链、原预算、同一返回保全、服务重启恢复、备份迁入副本及原字节档案；后续解释器并发和输入保护增量由上述最终 39 项回归覆盖。
 
 ## 官方安装来源
 
-2026-11-05 已只读浏览核实 [Python 官方下载页](https://www.python.org/downloads/) 、[Python 官方 Windows 安装说明](https://docs.python.org/3/using/windows.html) 与 [Python 3.12.10 安装资源页](https://www.python.org/downloads/release/python-31210/)。产品引导使用当前官方安装管理器，通过 `pymanager install 3.12` 安装兼容版本，`pymanager list --format=exe 3.12` 查出解释器路径；工具管理环境固定 Pillow 10.3.0，完整且通过能力检查的较新个人环境可以直接复用。
+2026-11-05 已只读浏览核实 [Python 官方下载页](https://www.python.org/downloads/)、[Python 官方 Windows 安装说明](https://docs.python.org/3/using/windows.html) 与 [Python 3.12.10 安装资源页](https://www.python.org/downloads/release/python-31210/)。产品引导使用当前官方安装管理器，通过 `pymanager install 3.12` 安装兼容版本，`pymanager list --format=exe 3.12` 查出解释器路径；工具管理环境固定 Pillow 10.3.0，完整且通过能力检查的较新个人环境可以直接复用。
+
+合并基线：已同步集成提交 `5a6babf`，保留正式启动传入的稳定 `runtimeDirectory` 与 `configFile`。共享界面与服务接线经上述 39 项回归验证。
 
 ## 产品界面验收
 

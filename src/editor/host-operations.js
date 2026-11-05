@@ -20,8 +20,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,controlThreadId,transport}) {
- const directory=join(service.root,'.host-operations');
+export function createHostOperations({service,controlThreadId,transport,directory=join(service.root,'.host-operations')}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);

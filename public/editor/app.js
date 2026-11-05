@@ -1,4 +1,5 @@
 import { initAssetsManagement } from './assets-management.js';
+import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { initBatchImageImport } from './batch-image-import.js';
@@ -61,6 +62,11 @@ const batchDeleter=createBatchResourceDeletion({api,getProject:()=>project,onSav
 for(const [id,kind,mode] of [['batch-delete-pages','page','delete'],['batch-purge-pages','page','purge'],['batch-restore-pages','page','restore'],['batch-delete-components','version','delete']])$('#'+id).onclick=()=>run(async()=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await batchDeleter.open(kind,mode);});
 function base(){return `/api/projects/${project.id}`;}
 function markDirty(value){dirty=value;$('#save-state').textContent=value?'有未保存的修改':'已保存';}
+const dataLocationSettings=initDataLocationSettings({root:$('#data-location-settings'),api:rawApi,canSelect:()=>{
+ if(dirty||inlineEditor||[...drafts.values()].some(value=>Object.keys(value).length))throw new Error('当前工程有未保存的修改或正在编辑的内容，请先保存并完成编辑。');
+ if(pending||dragging)throw new Error('请等待当前操作完成后选择数据目录。');
+}});
+$('#settings-button').onclick=()=>dataLocationSettings.open();
 async function run(action){if(pending||dragging)return;pending=true;$('#project-archive-file').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=true;try{await action();}catch(error){notice(error.message,'error');}finally{pending=false;$('#project-archive-file').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=false;flushProject();}}
 for(const [id,kind,label] of [['open-projects-folder','projects','工程'],['open-backups-folder','backups','备份']])$('#'+id).onclick=()=>run(async()=>{notice('正在打开'+label+'文件夹…');await api('/api/local-folders/open',{kind});notice('已打开'+label+'文件夹。','success');});
 let projectDeletion=null,deleteReturnFocus=null;

@@ -20,6 +20,7 @@ import { PORTABLE_LIMIT, portableHooks, assertRequestExecution } from './portabl
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
+import { createConversationAvailability } from './conversation-availability.js';
 import {createManualBinding} from './manual-binding.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -31,6 +32,7 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, bindingOptions={} } = {}) {
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const token=randomBytes(32).toString('hex');
+  const conversationAvailability=createConversationAvailability({service,verifyAvailability:codex.verifyAvailability,checkCapabilities:codex.checkCapabilities,connectionGeneration:codex.connectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.conversation-availability')}:{})});
   const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
@@ -220,6 +222,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         catch(error){throw new ProjectError(error.status?error.message:'结束分析等待失败，请保留原操作并核对本地保存。',error.status??500);}
         return send(200,structuredClone(service.current(record.context.projectId)));
       }
+      const availabilityRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/availability$/);
+      if(availabilityRoute&&['GET','POST'].includes(req.method))return send(200,await conversationAvailability[req.method==='POST'?'check':'inspect'](availabilityRoute[1],req.method==='POST'?body:{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
       if(hostOperations){
         if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects());
         if(url.pathname==='/api/host/projects'&&req.method==='POST')return send(202,{operation:await hostOperations.refresh(body)});
@@ -236,9 +240,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
       if(conversations&&req.method==='GET'){
-        const state=service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined});
+        const state=await conversationAvailability.decorate(conversations[1],service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
         // 编辑器用同一快照核对画布内容后同步修订；原归属读取契约保持兼容。
-        if(url.searchParams.get('editorContext')==='1')state.project=structuredClone(service.current(conversations[1]));
+        if(url.searchParams.get('editorContext')==='1'){state.project=structuredClone(service.current(conversations[1]));state.project.conversationBindings=structuredClone(state);delete state.project.conversationBindings.project;}
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));

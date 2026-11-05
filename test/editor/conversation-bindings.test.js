@@ -133,6 +133,20 @@ test('明确接续只更新当前角色绑定，保留旧请求批准且拒绝�
  assert.deepEqual(cold.current(id).instanceEditing,oldRequests);
 });
 
+test('接续绑定保存失败保留原当前绑定，恢复后仅保存同一接续结果',async t=>{
+ const {service,project}=await fixture(t),id=project.id,pageId=project.pages[0].id;
+ await service.selectCodexProject(id,{host:'local',projectId:'codex-game',name:'游戏UI',actor:'user'});
+ await service.bindConversation(id,{role:'editing',pageId,operationId:'original',actor:'user',evidence:'受控原绑定',binding:{host:'local',projectId:'codex-game',threadId:'original',title:'原编辑'}});
+ const original=service.conversationState(id,{pageId}).editing.current,creation=await service.beginConversationCreation(id,{role:'editing',pageId,operationId:'continuation',previousBindingId:original.id});
+ const path=join(service.directory(id),'project.json'),saved=path+'.saved';await rename(path,saved);await mkdir(path);
+ const result={role:'editing',pageId,creationId:creation.creation.id,status:'bound',binding:{host:'local',projectId:'codex-game',threadId:'continuation',title:'接续编辑'}};
+ await assert.rejects(service.finishConversationCreation(id,result),/保存失败/);
+ assert.equal(service.conversationState(id,{pageId}).editing.current.id,original.id);
+ assert.equal(service.conversationState(id,{pageId}).editing.history.length,0);
+ await rm(path,{recursive:true});await rename(saved,path);await service.finishConversationCreation(id,result);
+ const slot=service.conversationState(id,{pageId}).editing;assert.equal(slot.current.threadId,'continuation');assert.deepEqual(slot.history,[original]);assert.equal(slot.creations.length,1);
+});
+
 test('独立导入副本保留聊天来源和页面原字节，建立独立身份与空绑定且不接管历史任务',async t=>{
  const {root,service,project}=await fixture(t),id=project.id,pageId=project.pages[0].id;
  await service.selectCodexProject(id,{host:'local',projectId:'codex-game',name:'游戏UI',actor:'user'});

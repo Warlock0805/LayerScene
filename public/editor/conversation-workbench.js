@@ -3,6 +3,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>act(action);return n;};
  const pause=()=>new Promise(resolve=>setTimeout(resolve,700));
+ const recoveryConfirmations=new Map();
  const pending=new Set(),inflight=new Map(),operations=new Map(),messages=new Map(),projectChoices=new Map();let viewKey='',epoch=0,timer=null,choiceProject=null;
  const currentScope=()=>({projectId:getProject()?.id,pageId:getPage()?.id});
  const scopeKey=value=>JSON.stringify([value.projectId,value.pageId]);
@@ -29,7 +30,10 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const value=await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true});acceptBinding(id,value);
  });
  function acceptBinding(id,value){
-  if(getProject()?.id!==id)return;onMetadata(id,value);
+  if(getProject()?.id!==id)return;
+  const previous=getProject()?.conversationBindings,next=value.project?.conversationBindings;
+  if(next&&previous){const retain=(a,b)=>{if(a?.current?.id===b?.current?.id&&b?.availability)a.availability=b.availability;};retain(next.planning,previous.planning);for(const item of next.interfaces??[])retain(item.editing,previous.interfaces?.find(i=>i.id===item.id)?.editing);}
+  onMetadata(id,value);
   if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
   bindingStatus.textContent=(value.operation?.expired&&!value.bound?'连接单已过期，请停止原单后重新明确绑定。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.bound)bindingStatus.textContent+=' 返回原功能后请单独点击开始。';
@@ -74,6 +78,15 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
     const box=el('section');box.className='card';const current=slot?.current,creation=slot?.creations?.findLast(c=>['creating','unknown'].includes(c.status));
     box.append(el('h3',roleName(role)),el('p',current?`${current.title} · 已保存绑定${creation?' · 接续待核对':''}`:creation?'正在建立或待核对原创建；业务等待绑定保存':'尚未建立，首次提交后创建'));
     const input={role,...(role==='editing'?{pageId:page.id}:{})},id=p.id;
+    const availability=slot?.availability,statusNames={available:'可用',deleted:'已删除',archived:'已归档',moved:'已移出项目',unreachable:'暂时不可达',unknown:'待核对'};
+    if(current){
+     box.append(el('p',`当前状态：${statusNames[availability?.status]??'待核对'} · 最后核验：${availability?.checkedAt??'尚未核验'}`,`conversation-${role}-availability`));
+     box.append(button('核验当前聊天',`conversation-${role}-check`,async()=>{await api(base(id)+'/availability',input);await readState(id,page.id);}));
+     if(role==='planning'&&availability?.status!=='available')box.append(button('重新手动连接',`conversation-${role}-manual`,async()=>{
+      if(recoveryConfirmations.get(id)!==current.id){recoveryConfirmations.set(id,current.id);say('再次点击将打开Codex并填入接续连接说明，请选择当前项目后手动发送。保存后仅后续新请求使用新聊天，原请求与预算保持。',{projectId:id,pageId:page.id});return;}
+      const result=await api(`/api/projects/${id}/manual-binding/begin`,{kind:'chat-recovery',confirmed:true,previousBindingId:current.id});acceptBinding(id,result);await readState(id,page.id);
+     }));
+    }
     if(current){box.append(button('打开聊天',`conversation-${role}-open`,()=>manage(id,'open',input)),button('明确建立接续聊天',`conversation-${role}-continue`,async()=>{if(!confirm(`为“${current.title}”建立同项目接续聊天？成功保存后新请求使用接续，原请求继续原聊天。`))return;await manage(id,'continue',{...input,previousBindingId:current.id});}));}
     box.append(button('恢复连接并核对原操作',`conversation-${role}-recover`,async()=>{const value=await readState(id,page.id),latest=role==='planning'?value.planning:value.editing;for(const c of latest?.creations??[])if(['creating','unknown'].includes(c.status))await api(`/api/host/operations/${encodeURIComponent(c.operationId)}`);await readState(id,page.id);say('已查询原连接和创建记录，原请求未重新派发。',{projectId:id,pageId:page.id});}),button('刷新可关联聊天',`conversation-${role}-candidates`,()=>loadCandidates(id,input,box,current?.id)));
     if(creation)box.append(button('核对原创建',`conversation-${role}-reconcile`,()=>manage(id,'reconcile',{...input,creationOperationId:creation.operationId})));

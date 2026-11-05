@@ -48,6 +48,8 @@ test('真实浏览器从顶部导出，预览按独立像素预期显示透明�
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`!!document.querySelector('#create-form')`))break;await delay(30);}
  await browserPage.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-button')?.disabled===false`))break;await delay(30);}
+ await browserPage.evaluate(`if(!document.querySelector('#project-onboarding').hidden)document.querySelector('#project-onboarding-later').click()`);
+ for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`))break;await delay(30);}
  await browserPage.evaluate(`document.querySelector('.instance').click();document.querySelector('#export-button').click();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-generate')?.disabled===false`))break;await delay(30);}
  assert.match(await browserPage.evaluate(`document.querySelector('#export-scope').textContent`),/页面 1/);

@@ -74,7 +74,7 @@ test('复制期间的新编辑被明确阻止，复制完成后的未保存编�
 });
 
 test('未授权或失效凭据的编辑器、桥接和宿主POST不改变已验证迁移，已认证编辑仍使快照失效',async t=>{
- const f=await setup(t),first=await f.start({serverOptions:{codex:{routing:true,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(){assert.fail('认证失败不能派发');}}}}});
+ const f=await setup(t),first=await f.start({serverOptions:{codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(){assert.fail('认证失败不能派发');}}}}});
  const p=await(await first.request('/api/projects',{name:'认证保护',width:512,height:512})).json(),target=join(f.temporary,'认证目标');assert.equal((await migrate(first,target)).status,200);
  const configuration=await fs.readFile(first.location.configFile,'utf8');
  const rejected=async(path,headers={})=>{
@@ -253,7 +253,7 @@ test('迁移源离线后再次选择当前根保留完整索引，新输入和�
 });
 
 test('同一管理原请求未知时阻止迁移，已完成原结果在复制后晚到只保存原操作并撤销待切换资格',async t=>{
- const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
+ const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
  const p=await(await first.request('/api/projects',{name:'原请求归属',width:512,height:512})).json();await managed(first,p);await first.request('/api/host/projects',{operationId:'original-before-migration',workspaceId:p.id});
  const target=join(f.temporary,'原回写 目标');assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
  const e=envelopes[0],receive=(action,body)=>fetch(first.origin+e.management.url+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+e.management.token,'Content-Type':'application/json'},body:JSON.stringify(body)});

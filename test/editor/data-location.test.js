@@ -343,7 +343,7 @@ test('原服务端口仍占用时重复正常启动不提前提交待启用目�
 
 test('显式目录重开保留同一管理原操作；本机配置接入其他目录仍只读取当前用户管理身份',async t=>{
  const f=await setup(t),target=join(f.temporary,'来源 用户目录');await mkdir(target);
- const envelopes=[],serverOptions={codex:{routing:true,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}}};
+ const envelopes=[],serverOptions={codex:{routing:true,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified',evidence:'受控管理边界'}])),transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}}};
  const env={...f.options.env,LAYERSCENE_EDITOR_ROOT:target},legacy=await f.start({env,serverOptions});
  const sourceProject=await(await legacy.request('/api/projects',{name:'来源工程',width:512,height:512})).json();await managed(legacy,sourceProject);
  await legacy.request('/api/host/projects',{operationId:'source-original',workspaceId:sourceProject.id});

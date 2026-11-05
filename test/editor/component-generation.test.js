@@ -41,7 +41,7 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  const a=planning.state(p.id).approvals[0],gen=createComponentGeneration(service,generationOptions),input={requestId:'generate',text:'生成所选底板',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:a.id,componentId:'C01',maxCalls}};
  if(targeted){await service.importPng(p.id,{name:'已有底板',bytes:png});const target=service.current(p.id).pages[0].instances[0];await service.transform(p.id,target.id,{x:14,y:20,width:80,height:48});await service.importPng(p.id,{name:'其他底板',bytes:png});input.context.instanceId=target.id;const proposal=await gen.proposeRevision(p.id,{pageId:p.pages[0].id,instanceId:target.id,requirements:input.text,maxCalls,stopCondition:'本次局部合格即停止'});const local=await gen.approveRevision(p.id,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控测试明确批准本次局部修订'});input.context.approvalId=local.id;}
  if(!prepare)return {root,service,p:structuredClone(service.current(p.id)),gen,input,png};
- const record={...input,targetThreadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',...await gen.hooks.prepareRequest(input),status:'queued'};await gen.hooks.onRecordChange(record);
+ const record={...input,targetThreadId:'00000000-0000-0000-0000-000000000001',...await gen.hooks.prepareRequest(input),status:'queued'};await gen.hooks.onRecordChange(record);
  let n=0;
  const op=(operation,args={})=>gen.hooks.progressRequest(record,{result:{taskId:record.context.id,operationId:`op-${++n}`,operation,arguments:args}});
  const reference=await op('reference',{box:[0,0,png.readUInt32BE(16),png.readUInt32BE(20)]});

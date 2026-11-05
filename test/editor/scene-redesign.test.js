@@ -297,7 +297,7 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控创作边界',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;
  await page.click('#visual-button');
  assert.ok($('#visual-creation-mode'),'同一创作表单提供设计模式');
  $('#visual-creation-mode').value='scene-redesign';await $('#visual-creation-mode').onchange();await page.idle();
@@ -335,7 +335,7 @@ async function openCreationMode(page,mode){await page.click('#visual-button');co
 test('重新设计无版本时只允许设置与保存，分析制作核对各归唯一主导航宿主',async t=>{
  const f=await fixture(t),sent=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;await openCreationMode(page,'scene-redesign');
  assert.equal(!!$('#redesign-open-plan'),false);assert.equal(!!$('#redesign-generate'),false);
  for(const id of ['redesign-approve','redesign-explore','redesign-confirm-visual','redesign-review-source','redesign-confirm-source','redesign-source','redesign-draft','redesign-restore'])assert.equal($('#'+id).disabled,true,id);
  for(const id of ['redesign-approve','redesign-explore','redesign-restore'])await page.click('#'+id);
@@ -352,7 +352,7 @@ test('首次保存重新设计草稿在尚无设计页面与清单时成功反�
   const f=await fixture(t),source=structuredClone(f.service.current(f.p.id).pages[0]);let sourceDigest=null;
   if(withSourcePlan){await f.planning.upload(f.p.id,{name:'源页完整截图.png',role:'structure',png:f.png.toString('base64')});const reference=f.planning.state(f.p.id).references.at(-1),{context}=await f.planning.hooks.prepareRequest({text:'受控源页清单',context:{projectId:f.p.id,pageId:source.id,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}});const returned=await f.planning.hooks.completeRequest({context},{result:{projectId:f.p.id,pageId:source.id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'源页领取底板',description:'源页的完整底板，排除领取、100普通文字',outputType:'透明PNG',englishName:'source-base'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'},{content:'100',classification:'variable',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});assert.equal(returned.status,'applied',JSON.stringify(returned));sourceDigest=f.planning.state(f.p.id).draft.digest;}
   await f.service.save(f.p.id);const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
-  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-redesign');
+  const requests=[];server.on('request',req=>requests.push({method:req.method,path:req.url}));const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;requests.length=0;await openCreationMode(page,'scene-redesign');
   $('#visual-requirements').value='保留领取100与全部底板内容，探索新的左右组织布局';$('#visual-layout-requirements').value='仅审阅布局探索草稿，原页面与普通文字保持';
   await page.click('#visual-save-input');
   assert.doesNotMatch($('#visual-status').textContent,/Cannot read|读取.*失败|输入保留/);assert.match($('#visual-status').textContent,/已保存.*明确确认/);assert.match($('#redesign-status').textContent,/已冻结/);

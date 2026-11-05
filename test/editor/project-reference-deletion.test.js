@@ -21,7 +21,7 @@ async function chooseResource(ui,kind,mode,resourceId){
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-resource-delete-')),service=new ProjectService(root);
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){assert.fail('已删除参考图应在派发前拒绝');}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,input)=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},...(input===undefined?{}:{body:JSON.stringify(input)})});return {status:r.status,value:await r.json()};};

@@ -129,7 +129,7 @@ test('创建工程和页面进入同一六功能工作台，各功能可查看�
  for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-import-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
  assert.equal($('#home-start-text'),null);assert.equal($('#new-start-analysis'),null);
  await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
- await form.onsubmit({preventDefault(){},target:form});await page.idle();
+ await form.onsubmit({preventDefault(){},target:form});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  assert.equal($('#editor').hidden,false);assert.equal($('#workflow-panel').hidden,true);
  await page.click('#new-page-button');const create=$('#page-create-form');create.elements.name.value='奖励页';
  await create.onsubmit({preventDefault(){},target:create});await page.idle();
@@ -151,7 +151,7 @@ test('从工程列表切换再返回保留每页选择、画布视图和创作�
  content.value='原工程未提交文案';$('#text-form').oninput({target:content});
  await page.click('#visual-button');$('#visual-functions').value='原工程创作草稿';$('#visual-functions').oninput();
  await page.click('#save-button');await page.click('#home-button');
- const form=$('#create-form');form.elements.name.value='独立工程';await form.onsubmit({preventDefault(){},target:form});await page.idle();
+ const form=$('#create-form');form.elements.name.value='独立工程';await form.onsubmit({preventDefault(){},target:form});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('#visual-button');assert.notEqual($('#visual-functions').value,'原工程创作草稿');
  $('#visual-functions').value='独立工程草稿';$('#visual-functions').oninput();await page.click('#home-button');
  const row=Array.from($('#projects').children).find(row=>row.children[0].textContent===project.name);
@@ -243,7 +243,7 @@ test('空白工程从截图上传后按原图和明确需求提交视觉稿，�
 test('首页创建工程与新建页面仅确定属性，随后从主导航创作当前页面',async t=>{
  const {page,service}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  await page.click('#home-button');const create=$('#create-form');create.elements.name.value='新建工程';
- await create.onsubmit({preventDefault(){},target:create});await page.idle();
+ await create.onsubmit({preventDefault(){},target:create});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  assert.equal($('#workflow-panel').hidden,true);assert.equal($('#page-source-tools').hidden,false);
  await page.click('#new-page-button');const form=$('#page-create-form');form.elements.name.value='商店界面';
  await form.onsubmit({preventDefault(){},target:form});await page.idle();

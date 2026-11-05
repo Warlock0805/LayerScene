@@ -34,7 +34,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   if(next&&previous){const retain=(a,b)=>{if(a?.current?.id===b?.current?.id&&b?.availability)a.availability=b.availability;};retain(next.planning,previous.planning);for(const item of next.interfaces??[])retain(item.editing,previous.interfaces?.find(i=>i.id===item.id)?.editing);}
   onMetadata(id,value);
   if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
-  if(value.bound&&!operations.size){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
+  if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
   bindingStatus.textContent=(value.operation?.expired&&!value.bound?'连接单已过期，请停止原单后重新明确绑定。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.textContent+=` · 最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=' 返回原功能后请单独点击开始。';
@@ -71,7 +71,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const roleName=role=>role==='planning'?'项目规划聊天':'界面编辑聊天';
  function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);
   if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
-  if(value.bound&&!operations.size){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}paint();}
+  if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}paint();}
  async function readState(id,pageId){const value=await api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`);metadata(id,value);return value;}
  async function act(fn){
   const scope=currentScope();let timeout,stop;
@@ -104,7 +104,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
      box.append(button('核验当前聊天',`conversation-${role}-check`,async()=>{await api(base(id)+'/availability',input);await readState(id,page.id);}));
      if(role==='planning'&&availability?.status!=='available')box.append(button('重新手动连接',`conversation-${role}-manual`,async()=>{
       if(recoveryConfirmations.get(id)!==current.id){recoveryConfirmations.set(id,current.id);say('再次点击将打开Codex并填入接续连接说明，请选择当前项目后手动发送。保存后仅后续新请求使用新聊天，原请求与预算保持。',{projectId:id,pageId:page.id});return;}
-      const result=await api(`/api/projects/${id}/manual-binding/begin`,{kind:'chat-recovery',confirmed:true,previousBindingId:current.id});acceptBinding(id,result);await readState(id,page.id);
+      startForeground();const result=await api(`/api/projects/${id}/manual-binding/begin`,{kind:'chat-recovery',confirmed:true,previousBindingId:current.id});acceptBinding(id,result);watch();await readState(id,page.id);
      }));
     }
     box.append(button('核对业务能力',`conversation-${role}-preflight`,async()=>{const result=await api(base(id)+'/preflight',{...input,imageRead:true,imageGeneration:role==='editing'});const names={identity:'聊天身份',messageDelivery:'消息投递',fileAccess:'资料访问',imageRead:'图片读取',imageGeneration:'生图契约',callback:'结果回写'};say(result.checks.length?result.checks.map(c=>`${names[c.capability]??c.name??c.id}：${c.status==='verified'||c.ready===true?'已验证':c.status==='unavailable'?'不可用':'待核实'}${c.message?'（'+c.message+'）':''}`).join('；'):result.message??'请先准备当前角色聊天。',{projectId:id,pageId:page.id});}));

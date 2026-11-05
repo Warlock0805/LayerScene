@@ -26,7 +26,7 @@ export function createHostOperations({service,availability,transport,checkCapabi
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
  const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
- const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
+ const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
  const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':r.state==='pending-save'?'pending-save':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
  async function prepare(operationId,request){
   if(!text(operationId))fail('请提供稳定宿主操作标识',400);
@@ -35,7 +35,7 @@ export function createHostOperations({service,availability,transport,checkCapabi
   const managementTarget=await checkedManagementBinding(request.workspaceId);
   if(!transport)fail('消息投递能力尚未核实，工程与输入已保留',503);
   const token=randomBytes(32).toString('hex');
-  const record={operationId,...clone(request),inputDigest,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
+  const record={operationId,...clone(request),inputDigest,connectionGeneration:managementTarget.connectionGeneration,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
   await save(record);
   // 投递意图先持久化；即使进程在 queue 返回前中断，也不能自动重投管理操作。
   record.delivery={status:'submitting'};await save(record);
@@ -127,6 +127,7 @@ export function createHostOperations({service,availability,transport,checkCapabi
  }
  async function finalize(r){
   if(!r.result||r.state==='bound'||r.state==='completed')return r;
+  if(r.workspaceId&&availability&&(r.connectionGeneration===undefined||r.connectionGeneration!==await availability.getConnectionGeneration()))fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');
   const result=r.result;
   if(r.kind==='projects.list'){
    validateProjects(result);
@@ -249,8 +250,8 @@ export function createHostOperations({service,availability,transport,checkCapabi
   for(const binding of [current.planning.current,...current.interfaces.map(i=>i.editing.current)].filter(b=>b&&b.host===selected.host&&b.projectId===selected.projectId&&uuid(b.threadId))){
    const verified=await availability?.check(id,{role:binding.role,interfaceId:binding.interfaceId??undefined});
    if(!verified?.ready)continue;
-   let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],management:true})??{};}catch{}
-   if(['identity','messageDelivery','callback'].every(k=>evidence[k]?.status==='verified'))return binding;
+   let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],connectionGeneration:await availability?.getConnectionGeneration(),management:true})??{};}catch{}
+   if(['identity','messageDelivery','callback'].every(k=>evidence[k]?.status==='verified'))return {...binding,connectionGeneration:verified.availability.connectionGeneration};
   }
   fail('本工程工作聊天身份或管理投递能力尚未核实，请先核对连接；原操作与输入保留',503);
  }
@@ -263,14 +264,15 @@ export function createHostOperations({service,availability,transport,checkCapabi
   const target=service.current(id).pages.find(p=>p.id===input.pageId)?.instances.find(i=>i.id===input.instanceId);
   if(input.imageRead||input.targetSnapshot?.type==='image'||target?.type==='image'||input.referenceIds?.length||['reference-analysis','component-generation','visual-draft'].includes(input.kind))requirements.push('imageRead');
   if(input.imageGeneration||['component-generation','visual-draft'].includes(input.kind))requirements.push('imageGeneration');
-  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements)})??{};}catch{}
+  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements),connectionGeneration:await availability?.getConnectionGeneration()})??{};}catch{}
   const checks=requirements.map(capability=>({capability,status:['verified','unavailable'].includes(evidence[capability]?.status)?evidence[capability].status:'unverified',message:evidence[capability]?.message??null}));
   const artifacts=await checkArtifacts?.({id,input,binding:clone(s.slot.current)});
   if(artifacts?.checks)checks.push(...artifacts.checks);
   const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
   const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
-  const ready=capabilitiesReady&&verified.ready;
-  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:capabilitiesReady?'chat-availability-required':'capability-required'},message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
+  const latest=selection(id,input),stable=latest.slot.current?.id===s.slot.current.id&&(latest.current.generation??0)===(s.current.generation??0);
+  const ready=stable&&capabilitiesReady&&verified.ready;
+  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
  }
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);

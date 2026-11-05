@@ -41,7 +41,7 @@ export function createConversationAvailability({service,verifyAvailability,check
   const record={bindingId:binding.id,host:binding.host,threadId:binding.threadId,expectedProjectId:binding.projectId,observedProjectId:result?.projectId??null,status,message:messages[status],checkedAt:new Date(now()).toISOString(),checkedMs:now(),connectionGeneration:context.connectionGeneration,session};
   return record;
  }
- async function verifyBinding(id,input,binding){const record=await probe(id,input,binding);return {ready:record.status==='available',availability:{status:record.status,checkedAt:record.checkedAt,message:record.message}};}
+ async function verifyBinding(id,input,binding){const record=await probe(id,input,binding);if(record.connectionGeneration!==await generation())return {ready:false,availability:{status:'unknown',checkedAt:record.checkedAt,message:messages.unknown}};return {ready:record.status==='available',availability:{status:record.status,checkedAt:record.checkedAt,message:record.message}};}
  async function check(id,input){return lock(async()=>{
   const {binding}=locate(id,input);if(!binding)return inspect(id,input);
   const record=await probe(id,input,binding);
@@ -53,5 +53,5 @@ export function createConversationAvailability({service,verifyAvailability,check
   await attach(state.planning);for(const item of state.interfaces??[])await attach(item.editing);if(state.editing){const item=state.interfaces.find(i=>i.id===state.interfaceId);state.editing.availability=item?.editing.availability;}
   return state;
  }
- return {inspect,check,decorate,verifyBinding};
+ return {inspect,check,decorate,verifyBinding,getConnectionGeneration:generation};
 }

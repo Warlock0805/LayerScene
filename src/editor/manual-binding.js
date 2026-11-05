@@ -22,7 +22,7 @@ export async function openCodexDraft(url){
 }
 
 // verifyIdentity 是宿主信任边界：只允许本机服务适配器提供，HTTP正文不能选择验证器或信任根。
-export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0}={}){
+export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0,knownConnectionGeneration=()=>0}={}){
  const directory=join(privateDirectory,'.connection-orders');let origin='';let serial=Promise.resolve();
  const lock=fn=>{const p=serial.catch(()=>{}).then(fn);serial=p;return p;};
  const file=id=>{if(!/^[0-9a-f-]{36}$/.test(id))fail('连接单标识无效',400);return join(directory,id+'.json');};
@@ -80,7 +80,7 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
    }
    state.codexProject={host:order.identity.host,projectId:order.identity.projectId,name:order.identity.projectName};
    state.planning.current={id:randomUUID(),host:order.identity.host,projectId:order.identity.projectId,threadId:order.identity.threadId,title:order.identity.threadTitle,role:'planning',interfaceId:null,boundAt:new Date(now()).toISOString(),verifiedAt:order.checkedAt,connectionOrderId:order.id,connectionGeneration:order.connectionGeneration??0};state.generation=(state.generation??0)+1;
-   try{await service.save(order.projectId,{conversationBindings:state,validate:()=>{assertLoadedIdentityAvailable(order.identity);if(stamp(service.current(order.projectId))!==order.generation)fail('工程绑定代次已变化，请核对原结果');if(order.kind==='project-change'&&confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}});}catch(error){order.state='pending-save';order.message='真实准备结果已保留，请仅重试保存原结果：'+error.message;await save(order);return inspect(order.projectId);}
+   try{await service.save(order.projectId,{conversationBindings:state,validate:()=>{if((order.connectionGeneration??0)!==knownConnectionGeneration())fail('本机连接代次已变化，请核对原结果');assertLoadedIdentityAvailable(order.identity);if(stamp(service.current(order.projectId))!==order.generation)fail('工程绑定代次已变化，请核对原结果');if(order.kind==='project-change'&&confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}});}catch(error){order.state='pending-save';order.message='真实准备结果已保留，请仅重试保存原结果：'+error.message;await save(order);return inspect(order.projectId);}
    order.state='bound';order.message='项目与规划聊天已一起保存，请返回原功能并单独点击开始。';await save(order);return inspect(order.projectId);
   }));
  }

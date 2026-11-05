@@ -21,7 +21,7 @@ import { PORTABLE_LIMIT, portableHooks, assertRequestExecution } from './portabl
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
-import {createManualBinding} from './manual-binding.js';
+import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
@@ -31,9 +31,9 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={} } = {}) {
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
-  const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...clientOptions});
+  const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
-  const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions});
+  const manualBinding=createManualBinding({service,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});

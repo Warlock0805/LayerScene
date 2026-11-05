@@ -25,10 +25,21 @@
 
 TDD采用已确认的设置界面、HTTP与持久存储seams，逐片先红后绿。入口缺失、接口不兼容未拒绝、暂时未知错误增加代次分别有失败结果，再补足对应实现。
 
-`node --test test/editor/client-settings.test.js`：6项通过，覆盖发现、手动选择、保存重开、版本变化、分项未知、不兼容与不可达、保存失败保全、连接代次、焦点返回、备份及另一用户独立恢复。
+`node --test test/editor/client-settings.test.js test/editor/manual-binding.test.js test/editor/runtime-settings.test.js test/editor/data-location.test.js test/editor/data-migration.test.js`：75项通过。02的10项设置测试覆盖发现、手动选择、保存重开、版本变化、分项未知、不兼容与不可达、保存失败保全、未知配置版本保全、连接代次、焦点返回、备份及另一用户独立恢复。
 
-相邻运行依赖与数据位置检查的35项已通过；后续集成任务01后重新记录联合结果。
+已在任务01实现上验证设置联动：真实设置界面保存→唯一绑定入口首次提示→再次点击→受控打开一次→可信签名身份回写→项目与规划聊天原子保存→返回原工程并保留输入。版本复查保留连接代次，同单重复核对与重复回写不重开、不派发业务。已保存程序的打开能力失效时保留失败连接单，恢复设置本身不重开；用户停止原单并再次两次点击后才发起新单。可信身份改变后旧单回写被409拒绝，既有记录保持且显示saved-unverified。
 
 ## 验收限制
 
-任务01完整绑定路径的配置联动验证待其实现集成。真实新聊天打开、项目选择、手动发送及可信回写没有执行；受控程序身份和能力结果不能替代真实客户端证据。当前记录不声明任务02全部验收完成。
+任务01完整路径的配置联动已完成受控联合验证。真实新聊天打开、项目选择、手动发送及可信回写没有执行；受控程序身份和能力结果不能替代真实客户端证据。当前记录不声明任务02全部验收完成。
+
+
+## 公开边界
+
+- `GET /api/client-connection`：以现有编辑器令牌或cookie认证，无body；只发现和核验，不打开客户端、聊天或消息，不生成业务。检查会原子更新已有私有配置的核验时间。返回 `status`（`unconfigured`、`partial`、`unavailable`）、`message`、`client`（程序位置及版本，或null）、九项 `capabilities`（各自的 `status` 为 `verified`、`unknown`、`unavailable` 及 `detail`）、`saved`、`generation`、`checkedAt`。检查失败通过实际状态和恢复提示表达；认证与并发冲突沿用HTTP错误。
+- `POST /api/client-connection/program`：以现有编辑器提交令牌认证，body为 `{executable: 程序完整绝对路径}`；验证通过后原子保存。检查失败不替换原配置。
+- `createClientConnection(options)`：`discover`、`inspectProgram`为只读系统边界，测试仅替代这些边界，生产读取指定注册和文件元数据。`inspectProgram`可返回经可信适配确认的 `permissionIdentity`，普通能力结果从已核实变为未知不构成权限变化。
+- `getConnectionGeneration()`：公开异步只读getter，返回当前用户已保存配置的连接代次，未配置为0；不打开、不发送、不重新核验或发布配置。已知的可信身份与权限变化通过 `check()`、`select()` 原子发布后反映到代次。
+- `prepareOpen()`：有已保存程序选择时重新核验其打开能力；必须确认该exe是当前系统注册的Codex目标。尚未保存扩展设置时沿用任务01已有系统打开契约，不把其他未知能力变为初次打开前提。
+- `requireCapability(id)`：执行当前检查，只有指定分项明确为 `verified` 才通过；不会用“打开客户端”代替身份、消息或图片能力。
+- `createManualBinding` 接收 `getConnectionGeneration`，连接单及摘要冻结 `connectionGeneration`；回写和正式发布前均核对。规划绑定持久保存该代次。`inspect`在代次改变时保留已保存绑定并返回 `savedBinding:true`、`bound:false`、`bindingStatus:'saved-unverified'`。

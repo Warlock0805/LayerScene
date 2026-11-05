@@ -47,5 +47,6 @@ export function createClientConnection({privateDirectory=join(process.env.LOCALA
    lastResult={status:capabilities.open.status==='verified'?'partial':'unavailable',message:capabilities.open.status==='verified'?'客户端打开能力已核实；其余功能按下列证据使用。请在绑定项目流程中核验真实归属。':'客户端已定位；请按分项结果恢复当前动作所需能力。',client:{executable:candidate.executable,version:result.version},capabilities,saved:!!configuration,generation:configuration?.generation??0,checkedAt};return lastResult;
   }catch(error){if(shouldSave)throw error;return {status:'unavailable',message:error.status?error.message:'客户端检查失败，请核对程序位置、安装与访问权限后重新检查。',client:null,capabilities:unknown(),saved:!!configuration,generation:configuration?.generation??0,checkedAt:new Date(now()).toISOString()};}finally{busy=false;}
  }
- return {check:()=>check(),select:executable=>check(executable,true),async requireCapability(id){const state=await check();if(state.capabilities[id]?.status!=='verified')fail(state.message+' '+(state.capabilities[id]?.detail??''),503);return state;}};
+ async function requireCapability(id){const state=await check();if(state.capabilities[id]?.status!=='verified')fail(state.message+' '+(state.capabilities[id]?.detail??''),503);return state;}
+ return {check:()=>check(),select:executable=>check(executable,true),requireCapability,async prepareOpen(){await load();if(configuration)await requireCapability('open');},async getConnectionGeneration(){await load();return configuration?.generation??0;}};
 }

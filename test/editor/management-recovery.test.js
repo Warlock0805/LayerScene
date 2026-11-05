@@ -10,11 +10,13 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 
 async function fixture(t,options={}){
  const root=await mkdtemp(join(tmpdir(),'ls-management-recovery-')),service=new ProjectService(join(root,'projects')),project=await service.create({name:'恢复工程',width:512,height:512}),opened=[];
- const running=await startTestServer(()=>createEditorServer({root:service.root,service,bindingOptions:{privateDirectory:root,openClient:async url=>{opened.push(url);return {status:'unknown'};},...options}}));
+ let checks=0,reachable=true;
+ const clientOptions={privateDirectory:root,discover:async()=>join(root,'Codex.exe'),inspectProgram:async executable=>{checks++;return {executable,version:'1.0.0',identity:'受控本机客户端',reachable,capabilities:{open:{status:'verified',detail:'受控系统注册'}}};}};
+ const running=await startTestServer(()=>createEditorServer({root:service.root,service,clientOptions,bindingOptions:{privateDirectory:root,openClient:async url=>{opened.push(url);return {status:'unknown'};},...options}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
  const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};
- return {...running,root,service,project,opened,call,path:`/api/projects/${project.id}/manual-binding`};
+ return {...running,root,service,project,opened,call,checks:()=>checks,setReachable:value=>{reachable=value;},path:`/api/projects/${project.id}/manual-binding`};
 }
 
 test('未知预填有限等待后可返回画布，核对与冷重开沿用原连接单且不再打开',async t=>{
@@ -52,7 +54,7 @@ async function hostFixture(t){
  await service.bindConversation(project.id,{actor:'user',role:'planning',operationId:'seed',evidence:'受控宿主边界',binding:{host:'local',projectId:'native-project',threadId:control,title:'规划'}});
  const servers=[];let verifications=0;
  const start=async(activeService=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};return {...running,call};
  };
@@ -98,4 +100,14 @@ test('尚未取得单次许可的未知创建也只能核对，不能补领外�
  const e=f.envelopes.at(-1),auth={Authorization:'Bearer '+e.management.token},claim=await f.s.call(e.management.url+'/claim',{inputDigest:e.management.inputDigest},auth),body={claimId:claim.claimId,inputDigest:e.management.inputDigest};
  await f.s.call(e.management.url+'/result',{...body,status:'unknown',error:'外部效果未知'},auth);
  assert.equal((await f.s.call(e.management.url+'/begin-create',body,auth)).execute,false);
+});
+
+test('停止页面等待后可信迟到回写保存原结果，返回画布仍需单独开始业务',async t=>{
+ let verified=0;const f=await fixture(t,{verifyIdentity:async({proof,challenge})=>{verified++;assert.equal(proof,'controlled-native-proof');return {...challenge,host:'controlled-host',projectId:'controlled-project',projectName:'受控项目',threadId:'00000000-0000-0000-0000-000000000083',threadTitle:'原规划聊天'};}});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());page.$('#codex-instruction').value='明确开始前保留';await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');
+ const original=(await f.call(f.path)).operation;await page.click('#conversation-stop-wait');
+ const {readFile}=await import('node:fs/promises'),order=JSON.parse(await readFile(join(f.root,'.connection-orders',original.id+'.json'),'utf8'));
+ const payload={projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'controlled-native-proof'},response=await fetch(f.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify(payload)});assert.equal(response.status,200);
+ const saved=await f.call(f.path);assert.equal(saved.bound,true);assert.equal(saved.operation.id,original.id);assert.equal(saved.operation.bindingSaved,true);assert.equal(f.opened.length,1);assert.equal(verified,1);
+ await page.click('#conversation-binding-check');assert.match(page.$('#conversation-binding-status').textContent,/绑定已保存.*单独点击开始/);await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'明确开始前保留');assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
 });

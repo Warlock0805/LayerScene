@@ -237,6 +237,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(url.pathname==='/api/host/projects'&&req.method==='POST')return send(202,{operation:await hostOperations.refresh(body)});
         const operation=url.pathname.match(/^\/api\/host\/operations\/([^/]+)$/);
         if(operation&&req.method==='GET')return send(200,await hostOperations.inspect(decodeURIComponent(operation[1])));
+        const managementHistory=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/operations$/);
+        if(managementHistory&&req.method==='GET')return send(200,await hostOperations.history(managementHistory[1]));
         const candidates=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/candidates$/);
         if(candidates&&req.method==='GET')return send(200,await hostOperations.candidates(candidates[1],{role:url.searchParams.get('role'),pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
         if(candidates&&req.method==='POST')return send(202,{operation:await hostOperations.refreshCandidates(candidates[1],body)});

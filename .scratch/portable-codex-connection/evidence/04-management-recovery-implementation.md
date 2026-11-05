@@ -6,6 +6,7 @@
 
 - 手动连接沿用01：`GET /api/projects/:id/manual-binding`；明确打开为 `POST /begin {confirmed:true}`；`POST /retry {}`仅保存原待保存结果；`POST /cancel {}`停止原连接单。停止页面等待使用独立界面动作，不调用cancel。
 - 重新连接仅调用02的 `GET /api/client-connection`，展示真实分项检查结果及失败原因；不调用打开、设置保存、创建或业务接口。
+- `GET /api/projects/:id/conversations/operations` 返回仅当前工程的脱敏管理历史，包括稳定原标识、角色、状态、摘要、代次和时间；不返回token、证明或工具原结果。工作台重新打开查询该列表，关联及目录核对也能通过原操作恢复，其他工程无法取得这些记录。
 - 管理记录沿用 `GET /api/host/operations/:operationId`；取得原结果但绑定落盘失败时返回 `state:'pending-save'`。修复保存条件后查询该原地址仅保存同一已核验结果，既不重建也不重新核验外部身份。
 - `POST /api/projects/:id/conversations/reconcile` 继续接受 `{role,pageId?,creationOperationId,operationId}`。同一原创建统一使用持久的 `reconciledOperationId`，未登记时由原操作身份派生稳定核对标识；重复核对复用同一管理消息。核对操作不能领取创建许可，原冻结项目归属变化时拒绝转投。
 - 手动连接单公开操作增加 `bindingGeneration`、`inputDigest`、`updatedAt`、`resultReceived`、`bindingSaved`，保留02的 `connectionGeneration`；宿主管理操作同样增加恢复字段以及 `createdAt`。摘要和状态可供核对，凭据与完整工具结果留在私有存储。

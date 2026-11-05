@@ -20,7 +20,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,controlThreadId,transport,directory=join(service.root,'.host-operations')}) {
+export function createHostOperations({service,controlThreadId,transport,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -188,11 +188,13 @@ export function createHostOperations({service,controlThreadId,transport,director
  }
  async function receive(id,action,bearer,input){return serial(async()=>{
   const r=await authenticate(id,bearer,input);
+  if(action!=='claim'&&(input.claimId!==r.claimId||!r.claimId))fail('宿主管理领取身份不匹配',403);
+  const releaseMutation=await beginMutation?.();
+  try{
   if(action==='claim'){
    if(!r.claimId){r.claimId=randomUUID();r.state='claimed';await save(r);}
    return {claimId:r.claimId,inputDigest:r.inputDigest,request:clone(Object.fromEntries(Object.entries(r).filter(([key])=>!['tokenDigest','claimId','result'].includes(key)))),operation:view(r)};
   }
-  if(input.claimId!==r.claimId||!r.claimId)fail('宿主管理领取身份不匹配',403);
   if(action==='begin-create'){
    if(r.kind!=='threads.create')fail('此操作不能创建聊天');
    if(r.createStarted||r.result||r.state==='failed')return {execute:false,operation:view(r)};
@@ -215,6 +217,7 @@ export function createHostOperations({service,controlThreadId,transport,director
   // 先保全原工具结果；绑定落盘失败只能恢复同一结果，不能再次创建。
   r.result=clone(input.result);r.resultDigest=resultDigest;r.state='result-received';await save(r);
   return state(await finalize(r));
+  }finally{releaseMutation?.();}
  });}
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);

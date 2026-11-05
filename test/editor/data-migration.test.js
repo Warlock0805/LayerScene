@@ -61,6 +61,44 @@ test('复制期间的新编辑被明确阻止，复制完成后的未保存编�
  const pending=JSON.parse(await fs.readFile(first.location.configFile,'utf8'));assert.equal(pending.directory,first.location.root);
 });
 
+test('未授权或失效凭据的编辑器、桥接和宿主POST不改变已验证迁移，已认证编辑仍使快照失效',async t=>{
+ const f=await setup(t),first=await f.start({serverOptions:{codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){assert.fail('认证失败不能派发');}}}}});
+ const p=await(await first.request('/api/projects',{name:'认证保护',width:512,height:512})).json(),target=join(f.temporary,'认证目标');assert.equal((await migrate(first,target)).status,200);
+ const configuration=await fs.readFile(first.location.configFile,'utf8');
+ const rejected=async(path,headers={})=>{
+  const response=await fetch(first.origin+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:'{}'});assert.equal(response.status,403,path);
+  assert.equal(await fs.readFile(first.location.configFile,'utf8'),configuration,path);assert.equal(first.location.state().migration.status,'verified');
+ };
+ await rejected('/api/projects');await rejected('/api/projects',{'X-LayerScene-Token':'expired'});
+ const html=await(await fetch(first.origin)).text(),editorToken=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ await rejected('/api/projects',{Cookie:'layerscene_editor='+editorToken,'X-LayerScene-Token':'expired'});
+ for(const prefix of ['codex','planning-codex','suite-codex','visual-codex','component-codex']){
+  await rejected(`/api/${prefix}/requests`);await rejected(`/api/${prefix}/requests`,{'X-LayerScene-Session':'expired'});
+  await rejected(`/api/${prefix}/callback/missing-original`,{Authorization:'Bearer forged'});
+ }
+ await rejected('/api/host/operations/missing-original/claim',{Authorization:'Bearer forged'});
+ assert.equal((await first.request(`/api/projects/${p.id}/text`,{content:'有效修改'})).status,200);
+ assert.equal(JSON.parse(await fs.readFile(first.location.configFile,'utf8')).migration.invalidated,true);
+ assert.equal((await f.start()).location.root,first.location.root);
+});
+
+test('桥接会话与已完成原回写分别认证，伪造回写保持迁移配置，有效会话与晚回写仍撤销快照',async t=>{
+ const f=await setup(t),sent=[],first=await f.start({serverOptions:{codex:{transport:{async submit(envelope){sent.push(envelope);return {receipt:'controlled'};}}}}});
+ let p=await(await first.request('/api/projects',{name:'桥接认证',width:512,height:512})).json();p=await(await first.request(`/api/projects/${p.id}/text`,{content:'原文字'})).json();await first.request(`/api/projects/${p.id}/save`,{});
+ const binding=await(await first.request('/api/codex/binding')).json(),submit=async requestId=>{
+  const current=await(await first.request(`/api/projects/${p.id}`)).json();
+  return fetch(first.origin+'/api/codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify({requestId,targetThreadId:binding.targetThreadId,text:'受控修改',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,inputRevision:current.revision,targetSnapshot:current.pages[0].instances[0]}})});
+ };
+ assert.equal((await submit('authenticated-original')).status,202);await new Promise(r=>setImmediate(r));
+ const original=sent[0],event={requestId:original.requestId,targetThreadId:original.targetThreadId,status:'failed',error:'受控明确失败'},callback=bearer=>fetch(original.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+bearer},body:JSON.stringify(event)});
+ assert.equal((await callback(original.callback.token)).status,200);
+ assert.equal((await migrate(first,join(f.temporary,'晚回写目标'))).status,200);const configuration=await fs.readFile(first.location.configFile,'utf8');
+ assert.equal((await callback('forged')).status,403);assert.equal(await fs.readFile(first.location.configFile,'utf8'),configuration);
+ assert.equal((await callback(original.callback.token)).status,200);assert.equal(JSON.parse(await fs.readFile(first.location.configFile,'utf8')).migration.invalidated,true);assert.equal(sent.length,1);
+ assert.equal((await migrate(first,join(f.temporary,'新会话目标'))).status,200);
+ assert.equal((await submit('authenticated-next')).status,202);assert.equal(JSON.parse(await fs.readFile(first.location.configFile,'utf8')).migration.invalidated,true);assert.equal(sent.length,2);
+});
+
 test('配置发布失败保留源配置与目标未完成记录，核对后仅补齐缺失文件并可重试同一迁移',async t=>{
  const f=await setup(t),first=await f.start();
  const p=await(await first.request('/api/projects',{name:'失败恢复',width:512,height:512})).json();
@@ -87,6 +125,19 @@ test('设置中的迁移核对展示完整范围，取消保留输入；确认�
  await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);assert.equal(page.document.activeElement.id,'settings-button');
  await page.click('#settings-button');page.$('#data-migration-directory').value=target;await page.click('#data-migration-inspect');assert.match(page.$('#data-location-feedback').textContent,/已有内容/);
  await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+});
+
+for(const format of ['正斜线','尾斜线'])test(`迁移设置接受${format}路径并提交已核对的规范位置，真正更改输入仍须重新核对`,async t=>{
+ const f=await setup(t),first=await f.start();await first.request('/api/projects',{name:'路径核对工程',width:512,height:512});
+ const page=await openEditorPage({origin:first.origin});t.after(()=>page.dispose());await page.click('#settings-button');
+ const target=join(f.temporary,'规范目标'),typed=format==='正斜线'?target.replaceAll('\\','/'):target+'/';page.$('#data-migration-directory').value=typed;
+ await page.click('#data-migration-inspect');assert.match(page.$('#data-location-feedback').textContent,/核对完成/);
+ await page.click('#data-migration-confirm');assert.match(page.$('#data-location-feedback').textContent,/下次启动/);
+ assert.equal(JSON.parse(await fs.readFile(first.location.configFile,'utf8')).pendingDirectory,target);
+ const changed=join(f.temporary,'真正更改目标');page.$('#data-migration-directory').value=changed;await page.click('#data-migration-inspect');
+ page.$('#data-migration-directory').value=join(f.temporary,'未经核对目标');await page.click('#data-migration-confirm');assert.match(page.$('#data-location-feedback').textContent,/目录已变化.*重新核对/);
+ assert.equal(await fs.stat(join(f.temporary,'未经核对目标')).then(()=>true,()=>false),false);
+ assert.equal(JSON.parse(await fs.readFile(first.location.configFile,'utf8')).pendingDirectory,target);
 });
 
 test('复制后源文件变化或私有原请求晚到待保存时不启用旧快照，也不能通过既有目录入口绕过核对',async t=>{
@@ -171,6 +222,24 @@ test('迁移启用后新任务只使用新目录中的参考原图，旧请求�
 
 });
 
+test('迁移源离线后再次选择当前根保留完整索引，新输入和冷重开继续使用当前素材',async t=>{
+ const f=await setup(t),first=await f.start();let p=await(await first.request('/api/projects',{name:'同根选择',width:512,height:512})).json();
+ const png=await fs.readFile(new URL('../fixtures/panel.png',import.meta.url));p=await(await first.request(`/api/projects/${p.id}/references`,{name:'原图.png',role:'structure',png:png.toString('base64')})).json();
+ const target=join(f.temporary,'当前迁移根');assert.equal((await migrate(first,target)).status,200);
+ const current=await f.start();await fs.rename(first.location.root,first.location.root+'-保留');
+ const configuration=await fs.readFile(current.location.configFile,'utf8');assert.ok(JSON.parse(configuration).migrationIndex);
+ assert.equal((await current.request('/api/data-location/existing',{directory:target})).status,200);
+ assert.equal(await fs.readFile(current.location.configFile,'utf8'),configuration);assert.equal(current.location.state().pendingDirectory,null);
+ const body={pageId:p.pages[0].id,width:512,height:512,functions:'奖励界面',visualRequirements:'木质',structureReferenceId:p.referencePlanning.references[0].id};
+ assert.equal((await current.request(`/api/projects/${p.id}/open`,{})).status,200);
+ const input=await current.request(`/api/projects/${p.id}/visual-input`,body);assert.equal(input.status,200,await input.clone().text());
+ const reopened=await f.start();assert.equal(reopened.location.root,target);assert.equal(await fs.readFile(current.location.configFile,'utf8'),configuration);
+ await reopened.request(`/api/projects/${p.id}/open`,{});const again=await reopened.request(`/api/projects/${p.id}/visual-input`,body);assert.equal(again.status,200,await again.clone().text());
+ assert.deepEqual(await fs.readFile(join(target,p.id,p.referencePlanning.references[0].file)),png);
+ await fs.writeFile(current.location.configFile,JSON.stringify({...JSON.parse(configuration),pendingDirectory:target}));
+ const legacyPending=await f.start();assert.equal(legacyPending.location.root,target);assert.deepEqual(JSON.parse(await fs.readFile(current.location.configFile,'utf8')),JSON.parse(configuration));
+});
+
 test('同一管理原请求未知时阻止迁移，已完成原结果在复制后晚到只保存原操作并撤销待切换资格',async t=>{
  const f=await setup(t),envelopes=[],first=await f.start({serverOptions:{codex:{routing:true,controlThreadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'controlled'};}}}}});
  await first.request('/api/projects',{name:'原请求归属',width:512,height:512});await first.request('/api/host/projects',{operationId:'original-before-migration'});
@@ -179,6 +248,9 @@ test('同一管理原请求未知时阻止迁移，已完成原结果在复制�
  const claim=await(await receive('claim',{inputDigest:e.management.inputDigest})).json();
  const result={claimId:claim.claimId,inputDigest:e.management.inputDigest,status:'completed',result:{projects:[{projectId:'same-project',hostId:'same-host',projectKind:'local',label:'原归属',path:first.location.root}]}};
  assert.equal((await receive('result',result)).status,200);assert.equal((await migrate(first,target)).status,200);
+ const configuration=await fs.readFile(first.location.configFile,'utf8');
+ const forged=await fetch(first.origin+e.management.url+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer forged'},body:JSON.stringify(result)});assert.equal(forged.status,403);assert.equal(await fs.readFile(first.location.configFile,'utf8'),configuration);
+ assert.equal((await receive('result',{...result,claimId:'expired-claim'})).status,403);assert.equal(await fs.readFile(first.location.configFile,'utf8'),configuration);
  assert.equal((await receive('result',result)).status,200);assert.equal(envelopes.length,1);
  const operation=await(await first.request('/api/host/operations/original-before-migration')).json();assert.equal(operation.operation.operationId,'original-before-migration');
  const restarted=await f.start();assert.equal(restarted.location.root,first.location.root);assert.match((await(await restarted.request('/api/data-location')).json()).message,/未切换|新操作/);

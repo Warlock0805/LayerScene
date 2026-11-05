@@ -37,6 +37,7 @@ export function initDataLocationSettings({root,api,canSelect}){
     render(await api('/api/data-location/migrate',{directory,inspectionId:plan.inspectionId,confirmed:true}));resetPlan();
    }else{
     resetPlan();plan=await api('/api/data-location/migration/'+action,{directory});
+    $('data-migration-directory').value=plan.directory;
     $('data-migration-summary').textContent=`源目录：${plan.sourceDirectory}；目标目录：${plan.directory}；工程：${plan.projects.map(p=>p.name+'（'+p.id+'）').join('、')||'暂无工程'}；复制范围包含工程、素材、历史、草稿与备份。所需容量 ${plan.requiredBytes} 字节；可用空间 ${plan.availableBytes} 字节；读写权限已通过。${plan.canResume?`已校验 ${plan.verifiedFiles} 个文件，待补齐 ${plan.missingFiles} 个文件。`:''}`;
     $('data-migration-summary').hidden=false;$('data-migration-confirm').hidden=false;$('data-migration-cancel').hidden=false;
     $('data-location-feedback').textContent='核对完成，请审阅范围后确认复制，或取消保留输入。';

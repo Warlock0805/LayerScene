@@ -43,8 +43,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
-  const hostOperations=codex.routing?createHostOperations({service,controlThreadId:codex.controlThreadId,transport:codex.transport,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
-  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget(input,role)}:{}),...hooks});
+  const beginMutation=()=>dataLocation?.beginMutation();
+  const hostOperations=codex.routing?createHostOperations({service,controlThreadId:codex.controlThreadId,transport:codex.transport,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget(input,role)}:{}),...hooks,beginMutation});
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
   const bridge=createBridge({threadId:'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
@@ -82,16 +83,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }});
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
+    let releaseMutation;
     try {
       const host=`127.0.0.1:${server.address().port}`;
       if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
-      if(req.method==='POST'&&!url.pathname.startsWith('/api/data-location/')){
-        const release=await dataLocation?.beginMutation();
-        if(release){let released=false;const finish=()=>{if(!released){released=true;release();}};res.once('finish',finish);res.once('close',finish);}
-      }
       hostOperations?.setOrigin(`http://${host}`);
       const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
       if(hostResult&&req.method==='POST'){
@@ -137,6 +135,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const importing=url.pathname==='/api/project-import',limit=importing?Math.ceil(PORTABLE_LIMIT*1.5):35*1024*1024;
         let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ProjectError(importing?'工程备份过大，请选择 256 MB 内容以内的工程':'图片过大，请选择 25 MB 以内的 PNG',413);chunks.push(chunk);}
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
+        if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
@@ -389,6 +388,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       send(404,{error:'未找到此页面或工程入口'});
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
+    finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
   return server;

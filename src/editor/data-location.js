@@ -129,7 +129,8 @@ export async function openDataLocation({env=process.env,platform=process.platfor
   // 冷启动重新核对原位置；保存选择以后新增的未决工作也不能被遗留。
   await assertSourceSafe(fs,root,undefined,privateDirectory);
   const target=await inspectDirectory(fs,pendingDirectory,{existing:true,writable:true});await assertSafe(fs,target.directory);
-  const activated={schemaVersion:1,directory:target.directory,...(config?.migration?{migrationIndex:{id:config.migration.id,sha256:hash(await fs.readFile(join(target.directory,markerName)))}}:{})};
+  const activated={...(target.directory===root?config:{}),schemaVersion:1,directory:target.directory,...(config?.migration?{migrationIndex:{id:config.migration.id,sha256:hash(await fs.readFile(join(target.directory,markerName)))}}:{})};
+  delete activated.pendingDirectory;delete activated.migration;
   await save(activated);config=activated;root=target.directory;pendingDirectory=null;status='ready';message='';
  }catch(error){message='待启用目录尚未切换：'+(error.status?error.message:'请检查目标目录、权限及原任务状态。');}
  const state=()=>({status,message,source,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory,migration:migrationState()});
@@ -262,6 +263,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    selecting=true;
    try{
     const target=await inspectDirectory(fs,input.directory,{existing:true,writable:true});
+    if(target.directory===root)return {...state(),message:'当前目录已在使用，数据位置设置保持。'};
     if(target.directory!==root&&await fs.stat(join(target.directory,markerName)).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))fail('所选位置包含迁移记录，请通过“核对未完成迁移”核对源与目标，不能直接接入迁移快照。');
     await assertSourceSafe(fs,root,service,privateDirectory);
     await assertSafe(fs,target.directory);

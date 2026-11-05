@@ -24,7 +24,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -257,6 +257,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     return record.retrying;
   }
   const handle = async (req, res) => {
+    let releaseMutation;
     const send = (status, value, type = 'application/json; charset=utf-8') => {
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'" });
       res.end(typeof value === 'string' ? value : JSON.stringify(value));
@@ -278,6 +279,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if (!['queued', 'running', 'unknown', 'completed', 'failed'].includes(event.status)) throw bad(400, '回写状态不正确。');
         if (event.status === 'completed' && (!nonempty(event.response) || !nonempty(event.source?.host, 500) || !nonempty(event.source?.interface, 500) || !nonempty(event.source?.responseId, 500))) throw bad(400, '完成回写需要实际回复及来源证据。');
         if (['failed','unknown'].includes(event.status) && !nonempty(event.error, 2000)) throw bad(400, '失败或未知回写需要原因。');
+        releaseMutation=await beginMutation?.();
         if(record.retrying)await record.retrying;
         if (record.processing) await record.processing;
         if (terminal(record)) {
@@ -336,6 +338,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if (!same(req.headers['x-layerscene-session'], sessionToken)) throw bad(403, '页面连接已失效，请刷新后重试。');
         if (req.method === 'POST' && path === '/api/requests') {
           const input = await body(req);
+          releaseMutation=await beginMutation?.();
           const existed=!!await loadRequest(input.requestId);
           return send(existed?200:202,await submit(input));
         }
@@ -354,6 +357,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       const [file, type] = files[path];
       send(200, await readFile(new URL(`../../public/bridge/${file}`, import.meta.url), 'utf8'), type);
     } catch (error) { send(error.status ?? 500, { error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
+    finally { releaseMutation?.(); }
   };
   const server = http.createServer(handle);
   return {

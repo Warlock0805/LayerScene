@@ -357,7 +357,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (req.method !== 'GET' || !files[path]) throw bad(404, '页面不存在。');
       const [file, type] = files[path];
       send(200, await readFile(new URL(`../../public/bridge/${file}`, import.meta.url), 'utf8'), type);
-    } catch (error) { send(error.status ?? 500, { error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
+    } catch (error) { send(error.status ?? 500, { ...(error.conversationWait?{conversationWait:error.conversationWait}:{}),error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
     finally { releaseMutation?.(); }
   };
   const server = http.createServer(handle);

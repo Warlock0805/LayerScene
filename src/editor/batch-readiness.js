@@ -15,11 +15,11 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
  async function read(projectId,id){let b;try{b=JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')fail('批量准备总览不存在',404);throw e;}if(b.projectId!==projectId)fail('批量准备不属于当前工程',404);return b;}
  function snapshot(projectId,pageIds){
   const p=service.current(projectId),state=service.conversationState(projectId);
-  return pageIds.map(id=>{const page=p.pages.find(p=>p.id===id);if(!page)fail('原选页面已删除，请重新核对范围');const item=state.interfaces.find(i=>i.pageIds.includes(id));return {pageId:id,interfaceId:item.id,pageDigest:hash(page),memberPageIds:copy(item.pageIds)};});
+  return pageIds.map(id=>{const page=p.pages.find(p=>p.id===id);if(!page)fail('原选页面已删除，请重新核对范围');const item=state.interfaces.find(i=>i.pageIds.includes(id));return {pageId:id,interfaceId:item.id,pageDigest:hash({page,versions:p.versions.filter(v=>page.instances.some(i=>i.versionId===v.id))}),memberPageIds:copy(item.pageIds)};});
  }
  async function assertScope(b){
   const s=service.conversationState(b.projectId);
-  if(b.items.some(i=>i.action==='reuse'&&s.interfaces.find(v=>v.id===i.interfaceId)?.editing.current?.id!==i.binding?.id))fail('复用聊天已变化，请重新核对批量目标');
+  if(b.items.some(i=>i.action==='reuse'&&s.interfaces.find(v=>v.id===i.interfaceId)?.editing.current?.id!==i.frozenBindingId))fail('复用聊天已变化，请重新核对批量目标');
   if(hash(s.codexProject)!==hash(b.codexProject)||String(s.generation??0)!==String(b.bindingGeneration)||String(await getConnectionGeneration())!==String(b.connectionGeneration)||hash(snapshot(b.projectId,b.pageIds))!==hash(b.snapshot))fail('工程、页面来源、版本、成员或连接归属已变化，请重新核对批量范围');
  }
  function view(b){const items=b.items;return {batch:copy({...b,counts:{create:items.filter(i=>i.action==='create').length,associate:items.filter(i=>i.action==='associate').length,reuse:items.filter(i=>i.action==='reuse').length,ready:items.filter(i=>i.ready).length}})};}
@@ -34,7 +34,7 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
    const slot=s.interfaces.find(i=>i.id===snap.interfaceId).editing,choice=(input.choices??[]).find(c=>c.interfaceId===snap.interfaceId),original=slot.creations.findLast(c=>['creating','unknown'].includes(c.status));
    let action=slot.current?'reuse':original?'recover':choice?.action??'create';
    if(!['reuse','recover','create','associate'].includes(action))fail('批量准备选择无效',400);
-   const item={interfaceId:snap.interfaceId,pageId:snap.pageId,pageIds:pageIds.filter(id=>frozen.find(p=>p.pageId===id).interfaceId===snap.interfaceId),name:service.current(projectId).pages.find(p=>p.id===snap.pageId).name,role:'editing',action,threadId:choice?.threadId??null,binding:slot.current??null,state:'pending',ready:false,operationId:original?.operationId??null};
+   const item={interfaceId:snap.interfaceId,pageId:snap.pageId,pageIds:pageIds.filter(id=>frozen.find(p=>p.pageId===id).interfaceId===snap.interfaceId),name:service.current(projectId).pages.find(p=>p.id===snap.pageId).name,role:'editing',action,threadId:choice?.threadId??null,binding:slot.current??null,frozenBindingId:slot.current?.id??null,state:'pending',ready:false,operationId:original?.operationId??null};
    if(action==='associate'){
     const choices=await hostOperations.candidates(projectId,{role:'editing',pageId:item.pageId});
     if(!choices.threads.some(t=>t.threadId===item.threadId))fail('请选择符合当前工程、项目和排他规则的真实聊天');
@@ -46,8 +46,7 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
   const connectionGeneration=await getConnectionGeneration(),identity={projectId,pageIds,snapshot:frozen,codexProject:s.codexProject,bindingGeneration:s.generation??0,connectionGeneration,choices:items.map(i=>[i.interfaceId,i.action,i.threadId,i.binding?.id??null,i.operationId])};
   const digest=hash(identity),prior=(await list(projectId)).batches.find(b=>b.digest===digest);
   if(prior&&!input.retryFailed)return view(prior);
-  if(input.retryFailed&&items.some(i=>i.action==='recover'))fail('未知或处理中项只能核对原操作');
-  if(input.retryFailed&&prior?.items.some(i=>['unknown','pending-save','processing'].includes(i.state)))fail('未知或待保存项只能核对原操作');
+  if(input.retryFailed&&!items.some(i=>i.action==='create'&&s.interfaces.find(v=>v.id===i.interfaceId).editing.creations.some(c=>c.status==='failed'))&&!prior?.items.some(i=>i.state==='failed'))fail('未知或待保存项只能核对原操作');
   const b={id:randomUUID(),...identity,digest,items,confirmedAt:null,businessScope:null,createdAt:new Date().toISOString()};
   for(const item of items)if(!item.operationId&&['create','associate'].includes(item.action))item.operationId='batch-'+hash([b.id,item.interfaceId]).slice(0,48);
   await save(b);return view(b);

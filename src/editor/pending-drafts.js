@@ -1,4 +1,5 @@
-import {mkdir,readFile,readdir,writeFile,rename,open} from 'node:fs/promises';
+import {mkdir,readFile,readdir,writeFile,rename,open,stat} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -14,11 +15,21 @@ export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|vis
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null}){
+export function createPendingDrafts({service,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
  async function exclusive(id,action){const prior=locks.get(id)??Promise.resolve(),next=prior.catch(()=>{}).then(action);locks.set(id,next);try{return await next;}finally{if(locks.get(id)===next)locks.delete(id);}}
- async function write(id,value){const temp=join(directory(id),randomUUID()+'.tmp');try{await mkdir(directory(id),{recursive:true});await writeFile(temp,JSON.stringify(value),{mode:0o600});await rename(temp,file(id,value.id));}catch{throw new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500);}}
+ async function write(id,value){
+  const temp=join(directory(id),randomUUID()+'.tmp'),destination=file(id,value.id),waits=[20,40,80,160,200];
+  try{await mkdir(directory(id),{recursive:true});await writeFile(temp,JSON.stringify(value),{mode:0o600});
+   for(let attempt=0;;attempt++)try{await renameFile(temp,destination);break;}catch(error){
+    if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;
+    const target=await stat(destination).catch(()=>null);if(!target?.isFile()||!(target.mode&0o200))throw error;
+    // 只重试同一已写入临时文件的原子替换，不重写旧快照或重复派发业务。
+    await delay(waits[attempt]);
+   }
+  }catch(cause){const error=new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500);error.cause=cause;throw error;}
+ }
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
  function basis(p,scope){const state=service.conversationState(p.id);return {
   pages:scope.pageIds.map(id=>{const page=p.pages.find(page=>page.id===id);return {id,exists:!!page,source:page?digest({source:page.source,sourceImage:page.sourceImage,instances:page.instances,versions:p.versions.filter(v=>page.instances.some(i=>i.versionId===v.id))}):null};}),

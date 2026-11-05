@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
 import { visualPageState, analysisRecheckInstructions, pageSourceImage, componentPageItems, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import {checkedQualifiedVersion} from './version-reuse.js';
 const copy=v=>structuredClone(v),now=()=>new Date().toISOString();
 
 export function createBatchComponentProduction(service,continuous,{planning,stylePages}={}) {
@@ -134,5 +135,18 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   }
   return {...result(id,b),review:reviewView(id,r)};
  });}
- return {state,analyze,'analysis-settings':analysisSettings,settings,review,approve,advance};
+ async function localExecution(id,input){
+  const r=all(id).find(b=>b.batchId===input.batchId)?.reviews.find(r=>r.id===input.reviewId);if(!r?.confirmedAt)return false;
+  const selected=input.readyPageIds??r.members.map(m=>m.source.pageId);
+  if(!Array.isArray(selected)||!selected.length||new Set(selected).size!==selected.length||selected.some(pageId=>!r.members.some(m=>m.source.pageId===pageId)))fail('本地执行范围必须来自原总览成员');
+  const project=service.current(id),stamp=()=>digest({pages:service.current(id).pages.filter(p=>selected.includes(p.id)),references:service.current(id).referencePlanning.references,versions:service.current(id).versions}),before=stamp();
+  for(const pageId of selected){
+   const member=r.members.find(m=>m.source.pageId===pageId),assembly=service.current(id).sceneAssembly?.batches.find(b=>b.id===member.assemblyBatchId),current=inspectMember(id,member);
+   if(!assembly||assembly.pageId!==pageId||!current.scopeCurrent||current.state?.draft?.digest!==member.frozen?.listDigest||assembly.listDigest!==member.frozen?.listDigest||!assembly.members.length||assembly.members.length!==member.frozen.componentIds.length||assembly.members.some(m=>m.kind!=='qualified-version'||!member.frozen.componentIds.includes(m.componentId)))return false;
+   for(const m of assembly.members)await checkedQualifiedVersion(service,id,m.sourceComponentId,m.versionId);
+  }
+  if(service.current(id)!==project||stamp()!==before)fail('核对本地复用期间来源或范围已变化，请重新审阅原总览');
+  return true;
+ }
+ return {state,analyze,'analysis-settings':analysisSettings,settings,review,approve,advance,localExecution};
 }

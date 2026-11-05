@@ -104,7 +104,7 @@ async function assertExclusiveBinding(service,id,role,interfaceId,value) {
  }
 }
 
-export function bindConversation(service,id,input) {
+export function bindConversation(service,id,input,{beforePublish}={}) {
  return conversationBindingOperation(service,()=>service.candidateOperation(id,async()=>{
   const {state,target,interfaceId}=targetSlot(service,id,input,copy(ensureConversationBindings(service.current(id))));
   if(input.actor!=='user'||!text(input.evidence)||!text(input.operationId))throw service.editError('关联或接续聊天需要用户明确选择、确认依据和稳定操作标识');
@@ -118,12 +118,12 @@ export function bindConversation(service,id,input) {
   if(current)target.history.push(copy(current));
   target.current={id:randomUUID(),...value,role:input.role,interfaceId,boundAt:new Date().toISOString(),...(current?{previousBindingId:current.id}:{})};
   target.associations.push({operationId:input.operationId,input:copy(input),bindingId:target.current.id});
-  await service.save(id,{conversationBindings:state});
+  await service.save(id,{conversationBindings:state,validate:beforePublish});
   return conversationState(service,id,{interfaceId});
  }));
 }
 
-export function finishConversationCreation(service,id,input) {
+export function finishConversationCreation(service,id,input,{beforePublish}={}) {
  return conversationBindingOperation(service,()=>service.candidateOperation(id,async()=>{
   const {state,target,interfaceId}=targetSlot(service,id,input,copy(ensureConversationBindings(service.current(id)))),creation=target.creations.find(record=>record.id===input.creationId);
   if(!creation)throw service.editError('未找到原聊天创建登记',404);
@@ -140,7 +140,7 @@ export function finishConversationCreation(service,id,input) {
    if(creation.previousBindingId)target.history.push(copy(target.current));
    target.current=binding;creation.binding=copy(binding);creation.status='bound';creation.finishedAt=new Date().toISOString();
   }else{creation.status=input.status;creation.message=typeof input.message==='string'?input.message.slice(0,2000):'';}
-  await service.save(id,{conversationBindings:state});
+  await service.save(id,{conversationBindings:state,validate:beforePublish});
   return conversationState(service,id,{interfaceId});
  }));
 }

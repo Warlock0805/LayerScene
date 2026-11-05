@@ -65,8 +65,8 @@ export class ProjectService {
   conversationState(id,input) { return conversationState(this,id,input); }
   selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
   beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }
-  finishConversationCreation(id,input) { return finishConversationCreation(this,id,input); }
-  bindConversation(id,input) { return bindConversation(this,id,input); }
+  finishConversationCreation(id,input,options) { return finishConversationCreation(this,id,input,options); }
+  bindConversation(id,input,options) { return bindConversation(this,id,input,options); }
   saveSuiteScope(id,input) { return this.candidateOperation(id,()=>saveSuiteScope(this,id,input)); }
   confirmSuiteScope(id,input) { return this.candidateOperation(id,()=>confirmSuiteScope(this,id,input)); }
   suiteState(id) { return suiteState(this,id); }

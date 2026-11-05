@@ -53,6 +53,13 @@ async function assertSafe(fs,directory,service,privateDirectory){
  if(privateDirectory)await inspectRecords(join(privateDirectory,'.host-operations'));
 }
 
+async function assertSourceSafe(fs,directory,service,privateDirectory){
+ // 写探针失败不代表原请求不可读；只有已确认缺失的原根才允许恢复接入。
+ let exists=true;
+ try{await fs.stat(directory);}catch(error){if(error.code!=='ENOENT')throw error;exists=false;}
+ await assertSafe(fs,exists?directory:null,service,privateDirectory);
+}
+
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
 export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
  const privateDirectory=platform==='win32'?join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene'):platform==='darwin'?join(userHome,'Library','Application Support','LayerScene'):join(env.XDG_DATA_HOME||join(userHome,'.local','share'),'LayerScene');
@@ -80,7 +87,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
  }catch(error){status='unavailable';message=error.status?error.message:'已配置的工程目录不可用，请在设置中检查目录是否存在及访问权限；原配置已保留。';}
  if(pendingDirectory)try{
   // 冷启动重新核对原位置；保存选择以后新增的未决工作也不能被遗留。
-  await assertSafe(fs,status==='ready'?root:null,undefined,privateDirectory);
+  await assertSourceSafe(fs,root,undefined,privateDirectory);
   const target=await inspectDirectory(fs,pendingDirectory,{existing:true,writable:true});await assertSafe(fs,target.directory);
   await save({schemaVersion:1,directory:target.directory});root=target.directory;pendingDirectory=null;status='ready';message='';
  }catch(error){message='待启用目录尚未切换：'+(error.status?error.message:'请检查目标目录、权限及原任务状态。');}
@@ -95,7 +102,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    selecting=true;
    try{
     const target=await inspectDirectory(fs,input.directory,{existing:true,writable:true});
-    await assertSafe(fs,status==='ready'?root:null,service,privateDirectory);
+    await assertSourceSafe(fs,root,service,privateDirectory);
     await assertSafe(fs,target.directory);
     await save({schemaVersion:1,directory:root,pendingDirectory:target.directory});
     pendingDirectory=target.directory;return {...state(),message:'数据位置已保存，将在下次启动时核对并启用。当前服务继续使用原位置，请先保存工程并完成任务核对。'};

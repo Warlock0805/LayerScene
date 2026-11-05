@@ -160,8 +160,8 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
    progress('checking','正在检查基础解释器、图片解码、透明处理与随附组件规则');
    // 准备期间的状态查询返回最近检查结果及当前进度。
    const prior=await settingsStatus({refresh:true});if(prior.ready){progress('ready','图片与组件依赖已就绪，复用现有兼容环境');return;}
-   if(!prior.checks.find(c=>c.id==='python').ready){progress('failed',guide);return;}
    try{
+    // 创建环境核对基础解释器；旧工具环境的失败正是本次准备要修复的状态。
     const base=JSON.parse(await runProcess(python,['-B',probe]));
     if(!supportedPython(base)||base.python[1]>12)throw new Error('工具管理的 Pillow 10.3.0 环境需要 Python 3.10–3.12；请选择 Python 3.12 后重试，兼容的现有完整环境可直接复用');
     await installRuntime(installation?null:lastInstallation);

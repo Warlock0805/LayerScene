@@ -112,6 +112,44 @@ test('未保存编辑和未打开工程的未知请求阻止选择，选择后�
  assert.deepEqual((await(await blocked.request('/api/projects')).json()).map(p=>p.id),[p.id]);
 });
 
+test('原根只读仍核对未打开工程的未知请求，直接选择和冷启动均保留原请求位置',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'安全目标');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await old.request('/api/projects',{name:'目标工程',width:512,height:512});
+ const p=await(await first.request('/api/projects',{name:'原请求工程',width:512,height:512})).json(),file=join(first.location.root,p.id,'project.json');
+ const configuration=await readFile(first.location.configFile,'utf8'),disk=JSON.parse(await readFile(file,'utf8'));
+ disk.visualDrafts={requests:[{requestId:'readonly-original',status:'unknown'}]};await writeFile(file,JSON.stringify(disk));
+ const readonly={...filesystem,async writeFile(path,...args){if(path.startsWith(first.location.root)&&path.includes('.layerscene-check-'))throw Object.assign(new Error('source readonly'),{code:'EACCES'});return filesystem.writeFile(path,...args);}};
+ const source=await f.start({fs:readonly});assert.equal(source.location.state().status,'unavailable');
+ const page=await openEditorPage({origin:source.origin});t.after(()=>page.dispose());await page.click('#settings-button');page.$('#data-existing-directory').value=target;await page.click('#data-location-select');
+ assert.match(page.$('#data-location-feedback').textContent,/原请求|任务/);assert.equal(await readFile(first.location.configFile,'utf8'),configuration);
+ await page.click('#data-location-back');assert.equal(page.$('#data-location-settings').hidden,true);
+ disk.visualDrafts.requests[0].status='completed';await writeFile(file,JSON.stringify(disk));
+ assert.equal((await source.request('/api/data-location/existing',{directory:target})).status,200);
+ const pendingConfiguration=await readFile(first.location.configFile,'utf8');disk.visualDrafts.requests[0].status='unknown';await writeFile(file,JSON.stringify(disk));
+ const reopened=await f.start({fs:readonly}),state=(await reopened.request('/api/data-location')).json();
+ assert.equal(reopened.location.root,first.location.root);assert.match((await state).message,/未切换.*原请求/);assert.equal(await readFile(first.location.configFile,'utf8'),pendingConfiguration);
+ assert.equal(JSON.parse(await readFile(file,'utf8')).visualDrafts.requests[0].requestId,'readonly-original');
+});
+
+test('只读源的私有未决操作与不可核对的源分别阻止选择和冷启动，原配置保持',async t=>{
+ const f=await setup(t),first=await f.start(),target=join(f.temporary,'既有目标');await mkdir(target);
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});await old.request('/api/projects',{name:'目标',width:512,height:512});
+ assert.equal((await first.request('/api/data-location/existing',{directory:target})).status,200);
+ const pending=await readFile(first.location.configFile,'utf8'),records=join(first.location.privateDirectory,'.host-operations');await mkdir(records,{recursive:true});
+ const original=join(records,'private-original.json');await writeFile(original,JSON.stringify({record:{operationId:'private-original',status:'unknown',pendingReturn:{status:'completed'}}}));
+ let unreadable=false;
+ const fs={...filesystem,
+  async writeFile(path,...args){if(path.startsWith(first.location.root)&&path.includes('.layerscene-check-'))throw Object.assign(new Error('source readonly'),{code:'EACCES'});return filesystem.writeFile(path,...args);},
+  async readdir(path,...args){if(unreadable&&path===first.location.root)throw Object.assign(new Error('source unreadable'),{code:'EACCES'});return filesystem.readdir(path,...args);},
+ };
+ const privateBlocked=await f.start({fs});assert.equal(privateBlocked.location.root,first.location.root);assert.match(privateBlocked.location.state().message,/未切换.*原操作/);
+ assert.equal((await privateBlocked.request('/api/data-location/existing',{directory:target})).status,409);assert.equal(await readFile(first.location.configFile,'utf8'),pending);
+ await writeFile(original,JSON.stringify({record:{operationId:'private-original',status:'completed'}}));unreadable=true;
+ const unreadableSource=await f.start({fs});assert.equal(unreadableSource.location.root,first.location.root);assert.match(unreadableSource.location.state().message,/未切换/);
+ assert.equal((await unreadableSource.request('/api/data-location/existing',{directory:target})).status,409);assert.equal(await readFile(first.location.configFile,'utf8'),pending);
+ assert.equal(JSON.parse(await readFile(original,'utf8')).record.operationId,'private-original');
+});
+
 test('设置可从首页进入，接入中文空格既有目录仅待重启生效，返回后仍使用原工程',async t=>{
  const f=await setup(t),first=await f.start(),target=join(f.temporary,'既有 工程');await mkdir(target);
  const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});
@@ -207,6 +245,8 @@ test('已配置目录缺失或结构损坏时保留配置、明确失败，设�
  const override=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:correct}});
  assert.equal((await override.request('/api/projects')).status,200);
  assert.equal(await readFile(first.location.configFile,'utf8'),invalidConfig);
+ assert.equal((await badConfig.request('/api/data-location/existing',{directory:correct})).status,200);
+ const recovered=await f.start();assert.deepEqual((await(await recovered.request('/api/projects')).json()).map(p=>p.name),['待恢复项目']);
 });
 
 test('既有稳定用户数据先于安装目录的历史候选，配置丢失仍显示原工程',async t=>{

@@ -33,7 +33,13 @@ node --test --test-timeout=20000 --test-concurrency=1 test/editor/scoped-artifac
 10. HTTP请求发送前宿主核验期间协议变化，原请求保存为失败，外部投递为零。
 11. 稳定数据目录迁移启用后，原目录不可用时仍按校验索引定位当前素材；历史素材记录保持。
 
-已合入03最终接口`d520ecd`及集成分支`fefc67d`的管理恢复保护。01、02的连接代次、有效期及身份验证字段保持；04测试明确提供受控资料访问适配。
+已合入03最终接口`d520ecd`及集成分支`7135f45`的管理恢复和工程开始引导。01、02的连接代次、有效期及身份验证字段保持；04测试明确提供受控资料访问适配。
+
+合入工程开始引导后，按下列组合复验42项全部通过；完整编辑器保留引导、返回和原输入行为。异步外部受控消息接收使用实际边界回执等待，不以固定短暂停顿推定已发送。
+
+```text
+node --test --test-timeout=30000 --test-concurrency=1 test/editor/scoped-artifacts.test.js test/editor/role-routing.test.js test/editor/management-recovery.test.js test/editor/project-onboarding.test.js
+```
 
 ## 验证边界
 

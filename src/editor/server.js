@@ -1,3 +1,4 @@
+import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
@@ -49,6 +50,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
   const hostOperations=codex.routing!==false?createHostOperations({service,transport:codex.transport,checkCapabilities:codex.checkCapabilities,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const routing=(role,namespace,hooks)=>({...codex,...(hostOperations?{...routedRequestStore(service,namespace),resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role)}:{}),...hooks,beginMutation});
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
@@ -223,6 +225,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{record=await planningBridge.closeAnalysis(body.requestId,{...body,projectId:id});}
         catch(error){throw new ProjectError(error.status?error.message:'结束分析等待失败，请保留原操作并核对本地保存。',error.status??500);}
         return send(200,structuredClone(service.current(record.context.projectId)));
+      }
+      const batchReadinessRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-readiness(?:\/([^/]+))?(?:\/(confirm|reconcile|scope))?$/);
+      if(batchReadinessRoute){
+        if(!batchReadiness)throw new ProjectError('工程角色准备尚未启用',409);
+        const [,id,batchId,action]=batchReadinessRoute;
+        if(req.method==='GET')return send(200,batchId?await batchReadiness.get(id,batchId):await batchReadiness.list(id));
+        if(req.method==='POST')return send(200,action?await batchReadiness[action](id,batchId,body):await batchReadiness.preview(id,body));
       }
       if(hostOperations){
         if(url.pathname==='/api/host/projects'&&req.method==='GET')return send(200,await hostOperations.projects(url.searchParams.get('workspaceId')));

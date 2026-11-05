@@ -31,7 +31,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const token=randomBytes(32).toString('hex');
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
-  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning);
@@ -119,6 +119,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/detail-target.js')return send(200,await readFile(new URL('../../public/editor/detail-target.js',import.meta.url)),'text/javascript; charset=utf-8');
+      if(req.method==='GET'&&url.pathname==='/runtime-settings.js')return send(200,await readFile(new URL('../../public/editor/runtime-settings.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-visual-creation.js')return send(200,await readFile(new URL('../../public/editor/batch-visual-creation.js',import.meta.url)),'text/javascript; charset=utf-8');
       const staticFiles={'/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
@@ -137,6 +138,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
         return send(200,await dataLocation.selectExisting(body,service));
       }
+      if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await componentRuntime.settingsStatus());
+      if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepareSettings());}catch(error){throw new ProjectError(error.message,error.status??503);}}
+      if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await componentRuntime.selectPython(body.executable));}catch(error){throw new ProjectError(error.message,error.status??503);}}
+      if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
+      if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
       const experienceImage=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience\/([^/]+)\/evidence\/([^/]+)\/(source|result)$/);
       if(experienceImage&&req.method==='GET'){const [,id,experienceId,taskId,kind]=experienceImage;return send(200,await productionExperienceImage(service,id,{experienceId,taskId,kind}),'image/png');}
@@ -172,11 +178,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(action==='image-import-batches'&&req.method==='GET')return send(200,service.imageImportState(id));
         if(action==='image-import-batches'&&req.method==='POST')return send(200,await service.startImageImport(id,body));
         if(action==='image-import-items'&&req.method==='POST')return send(200,await service.uploadImageImportItem(id,body));
-        if(action==='image-import-decoder'){service.current(id);if(req.method==='GET')return send(200,await componentRuntime.imageDecoderStatus());if(req.method==='POST')return send(200,await componentRuntime.prepareImageDecoder());}
+        if(action==='image-import-decoder'){service.current(id);if(req.method==='GET')return send(200,await componentRuntime.imageDecoderStatus());if(req.method==='POST'){try{return send(200,await componentRuntime.prepareImageDecoder());}catch(error){throw new ProjectError(error.message,error.status??503);}}}
         if(action==='image-import-source'&&req.method==='GET'){const source=await service.imageImportSource(id,batchId,url.searchParams.get('itemId'));return send(200,source.bytes,source.mime);}
       }
-      if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
-      if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST')return send(200,await componentRuntime.prepare());
       if(url.pathname==='/api/local-folders/open'&&req.method==='POST')return send(200,await openLocalFolder(service.root,body,openDirectory));
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list({includeDeleted:url.searchParams.get('includeDeleted')==='1'}));
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));

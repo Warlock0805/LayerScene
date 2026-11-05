@@ -1,4 +1,4 @@
-export function initBatchImageImport({root,api,getProject,acceptProject,onBack,onPage,save}) {
+export function initBatchImageImport({root,api,getProject,acceptProject,onBack,onPage,save,onDependencies}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
  const drafts=new Map();let projectId;
  const draft=()=>{if(!drafts.has(projectId))drafts.set(projectId,{files:[],selected:new Set(),operationId:crypto.randomUUID(),sourceKind:'files',batchId:null,busy:false,message:''});return drafts.get(projectId);};
@@ -72,6 +72,6 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
    overview.append(card);
   }
  }
- decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
+ if(onDependencies){decoder.textContent='图片与组件依赖设置';decoder.onclick=onDependencies;}else decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
  return {async open(){projectId=getProject().id;sort.value=localStorage.getItem('layerscene-batch-import-sort-'+projectId)??'created';renderSelection();renderOverview();const id=projectId;try{const result=await api(`/api/projects/${id}/image-import-batches`);if(own(id)){acceptProject({...getProject(),imageImport:result});renderOverview();}}catch(error){if(own(id)){draft().message=error.message;renderSelection();}}},close(){}};
 }

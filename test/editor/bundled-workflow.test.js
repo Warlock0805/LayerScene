@@ -34,7 +34,7 @@ test('组件面板展示依赖问题和准备入口，检查失败可返回画�
  assert.match(panel.elements.get('generation-dependencies').textContent,/Python|运行依赖/);
  assert.ok(panel.elements.get('generation-check-dependencies'));
  await panel.click('generation-prepare-dependencies');
- assert.match(panel.elements.get('generation-dependencies').textContent,/LAYERSCENE_PYTHON/);
+ assert.match(panel.elements.get('generation-dependencies').textContent,/安装引导.*选择解释器/);
  assert.equal(panel.project.id,project.id);assert.equal(panel.elements.get('generation-submit'),undefined);
  await panel.click('generation-back');assert.equal(panel.back,true);
 });
@@ -43,7 +43,7 @@ test('依赖不可用时产品入口给出具体处理路径，工具准备失�
  const f=await editor(t,{runtimeOptions:{python:'layerscene-no-python-test',runtimeDirectory:join(tmpdir(),'layerscene-no-runtime-test')}});
  const created=await f.call('/api/projects',{name:'依赖待准备的工程',width:512,height:512});assert.equal(created.status,201);
  const status=await f.call('/api/component-workflow');assert.equal(status.value.ready,false);
- assert.equal(status.value.issues[0].dependency,'python');assert.match(status.value.issues[0].action,/LAYERSCENE_PYTHON/);
+ assert.equal(status.value.issues[0].dependency,'python');assert.match(status.value.issues[0].action,/安装引导.*选择解释器/);
  const prepared=await f.call('/api/component-workflow/prepare',{});assert.equal(prepared.status,200);
  assert.equal(prepared.value.ready,false);assert.match(prepared.value.issues[0].message,/依赖检查失败/);
  const saved=await f.call(`/api/projects/${created.value.id}/save`,{});assert.equal(saved.status,200);

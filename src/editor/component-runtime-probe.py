@@ -7,9 +7,11 @@ result = dict(python=list(sys.version_info[:3]), executable=sys.executable,
               pillow=None, capabilities=False)
 try:
     import PIL
-    from PIL import Image
+    from PIL import Image, features
 
     result['pillow'] = PIL.__version__
+    result['jpeg'] = features.check('jpg')
+    result['webp'] = features.check('webp')
     original = Image.new('RGBA', (2, 2), (0, 0, 0, 0))
     original.putpixel((0, 0), (200, 100, 50, 128))
     original.putpixel((1, 0), (0, 0, 0, 255))

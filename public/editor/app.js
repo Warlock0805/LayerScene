@@ -2,6 +2,7 @@ import { initAssetsManagement } from './assets-management.js';
 import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { initBatchImageImport } from './batch-image-import.js';
+import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
 import { visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
@@ -48,6 +49,9 @@ const layerControls=createLayerControls({getProject:()=>project,getPage:currentP
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
 async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks});return data;}
 async function api(path,body){return conversations?conversations.request(path,body):rawApi(path,body);}
+const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
+const openRuntimeSettings=()=>runtimeSettings.open();
+$('#runtime-settings-button').onclick=openRuntimeSettings;
 for(const button of $('#history-actions').querySelectorAll('button')){button.disabled=true;button.title='打开工程后可撤销或恢复编辑';}
 const batchDeleter=createBatchResourceDeletion({api,getProject:()=>project,onSaved:(result,scope)=>{
   project=result;if(scope.kind==='page'){closePanel(false);if(scope.mode==='restore')activePageId=[...scope.selected][0];selectedIds.clear();selectedId=null;}
@@ -456,7 +460,7 @@ const experiencePanel=initProductionExperience({root:$('#production-experience')
 $('#experience-button').onclick=()=>openPanel('production-experience',experiencePanel,$('#experience-button'));
 const recoveryPanel=initTaskRecovery({root:$('#task-recovery'),api,getProject:()=>project,acceptProject,onCloseAnalysis:askAnalysisClose,onBack:closePanel,onTask:task=>{if(task.pageId&&project.pages.some(p=>p.id===task.pageId)){activePageId=task.pageId;localStorage.setItem(`layerscene-page-${project.id}`,activePageId);selectedId=null;selectedIds.clear();render();}return task.stage==='visual'?openPanel('visual-drafts',visualPanel,$('#task-recovery-button'),task):task.stage==='analysis'?openPanel('reference-planning',planningPanel,$('#task-recovery-button'),task):openPanel('component-generation',generationPanel,$('#task-recovery-button'),task);}});
 $('#task-recovery-button').onclick=()=>openPanel('task-recovery',recoveryPanel,$('#task-recovery-button'));
-const singleGenerationPanel=initComponentGeneration({root:$('#component-generation'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
+const singleGenerationPanel=initComponentGeneration({onDependencies:openRuntimeSettings,root:$('#component-generation'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
 $('#component-generation').querySelector('.planning-heading').after(productionReviewRoot);
 productionReviewRoot.before(revisionRoot);
 const syncRoot=$('#version-sync');syncRoot.remove();productionReviewRoot.before(syncRoot);
@@ -500,7 +504,7 @@ const batchVisualPanel=initBatchVisualCreation({onEditSettings:options=>{
  const onReturn=()=>{if(project?.id!==projectId)return;showStylePage(returnPageId);return openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId:options.batchId});};
  showStylePage(options.pageId);return openPanel('visual-drafts',visualPanel,$('#visual-button'),{settings:options.settings,onSettings:options.onSettings,onReturn,dimensionPolicy:options.dimensionPolicy,settingsKey:`${options.batchId}:${options.itemId??'shared'}`,settingsLabel:options.itemId?'应用本图覆盖并返回批次':'应用统一设置并返回批次'});
 },onResult:options=>{const projectId=project.id,returnPageId=currentPage().id;showStylePage(options.pageId);return openPanel('visual-drafts',visualPanel,$('#visual-button'),{results:true,candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft,onReturn:()=>{if(project?.id!==projectId)return;showStylePage(returnPageId);return openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId:options.batchId,reviewId:options.range.reviewId});}});},root:$('#batch-visual-creation'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage});
-const batchImportPanel=initBatchImageImport({root:$('#batch-image-import'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,save:async id=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await api(`/api/projects/${id}/save`,{});if(project?.id===id)markDirty(false);}});
+const batchImportPanel=initBatchImageImport({onDependencies:openRuntimeSettings,root:$('#batch-image-import'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,save:async id=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await api(`/api/projects/${id}/save`,{});if(project?.id===id)markDirty(false);}});
 $('#batch-import-button').onclick=()=>openPanel('batch-image-import',batchImportPanel,$('#batch-import-button'));
 let syncProductionContext=null;
 const versionSyncPanel=initVersionSync({root:syncRoot,api,getProject:()=>project,getPage:currentPage,getSelection:()=>currentPage()?.instances.find(i=>i.id===selectedId),acceptProject,onScope:()=>{syncProductionContext=experienceProductionContext;},onLocate:(pageId,instanceId,versionId)=>{

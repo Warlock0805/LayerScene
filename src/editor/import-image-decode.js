@@ -14,7 +14,7 @@ export async function decodeImportImage(service,bytes,extension) {
   child.stdout.on('data',chunk=>{size+=chunk.length;if(size>25*1024*1024){child.kill();return;}chunks.push(chunk);});
   child.stderr.on('data',chunk=>{error=(error+chunk).slice(-3000);});
   child.stdin.on('error',()=>{});
-  child.on('error',()=>{clearTimeout(timer);reject(new Error('图片解码依赖不可用，请在批量导入面板点击“准备图片解码依赖”后重试'));});
+  child.on('error',()=>{clearTimeout(timer);reject(new Error('图片解码依赖不可用，请打开“图片与组件依赖设置”准备图片解码依赖后重试'));});
   child.on('close',code=>{clearTimeout(timer);code===0&&size<=25*1024*1024?resolve(Buffer.concat(chunks)):reject(new Error(error||'图片解码失败或工作副本超过 25 MB'));});
   child.stdin.end(bytes);
  });

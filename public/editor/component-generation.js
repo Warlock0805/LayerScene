@@ -1,13 +1,13 @@
 import { preserveDetails } from './disclosure-state.js';
 import { pageDraft, belongsToCurrentVersion } from './page-state.js';
-export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack}){
+export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack,onDependencies}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.onclick=action;n.type='button';return n;};
  const heading=el('div');heading.className='planning-heading';heading.append(el('h1','组件制作与审核'),button('返回画布','generation-back',()=>{root.hidden=true;onBack();}));
  const status=el('p','核对当前组件的原制作记录与审核结果。','generation-status');status.setAttribute('role','status');
  const dependencyStatus=el('p','正在检查组件运行依赖。','generation-dependencies');dependencyStatus.setAttribute('role','status');
  const checkDependencies=button('检查组件运行依赖','generation-check-dependencies',()=>dependencies(false));
- const prepareDependencies=button('准备组件运行依赖','generation-prepare-dependencies',()=>dependencies(true));
+ const prepareDependencies=button(onDependencies?'图片与组件依赖设置':'准备组件运行依赖','generation-prepare-dependencies',()=>onDependencies?onDependencies():dependencies(true));
  const choices=el('select',null,'generation-component');
  const field=(text,node)=>{const n=el('label',text);n.append(node);return n;};
  const waitNote=el('p','原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。','generation-wait-note');

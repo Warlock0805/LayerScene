@@ -1,7 +1,7 @@
-import { readFile, readdir, access } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, readdir, access, mkdir, writeFile, rename, rm } from 'node:fs/promises';
+import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const bundle=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
@@ -20,24 +20,49 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,runProcess=run}={}) {
+export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
- let preparation,installation,lastInstallation;
+ let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;
+ let operation={phase:'idle',message:'尚未准备运行环境'};
+ const progress=(phase,message)=>{operation={phase,message,updatedAt:new Date().toISOString()};};
+ const loaded=(async()=>{try{const config=JSON.parse(await readFile(configFile,'utf8'));if(typeof config.python==='string'&&isAbsolute(config.python)){python=config.python;selected=true;}}catch(error){if(error.code!=='ENOENT')progress('configuration_error','解释器配置不可读取，请重新选择并保存解释器');}})();
+ const guide='打开“图片与组件依赖”，按安装引导安装 Python 3.12，选择解释器后重新检查；无需设置环境变量';
+ const supportedPython=observed=>observed.python?.[0]===3&&observed.python[1]>=10;
+ const conflict=()=>Object.assign(new Error('解释器设置正在验证或运行依赖正在准备，请完成后重试'),{status:409});
+ async function selectPython(executable){
+  await loaded;
+  if(selectionBusy||installation||settingsPreparation||preparation||decoderPreparations)throw conflict();
+  if(typeof executable!=='string'||!isAbsolute(executable)||executable.includes('\0')){const error=new Error('请选择 Python 解释器程序的完整绝对路径');error.status=400;throw error;}
+  selectionBusy=true;
+  try{
+  let observed;try{observed=JSON.parse(await runProcess(executable,['-B',probe]));if(!supportedPython(observed))throw new Error('版本不兼容，需要 Python 3.10 或更高的 Python 3 版本');}
+  catch(cause){const error=new Error(`解释器未保存：${cause.message}；${guide}`);error.status=422;throw error;}
+  const temporary=configFile+'.'+randomUUID()+'.tmp';
+  try{await mkdir(dirname(configFile),{recursive:true});await writeFile(temporary,JSON.stringify({python:executable})+'\n',{mode:0o600,flag:'wx'});await rename(temporary,configFile);}
+  catch(cause){await rm(temporary,{force:true}).catch(()=>{});const error=new Error(`解释器未保存：配置目录不可写；${cause.message}`);error.status=503;throw error;}
+  python=executable;selected=true;progress('idle','解释器已验证并保存');return await settingsStatus();
+  }finally{selectionBusy=false;}
+ }
  function installRuntime(previousInstallation) {
   // 同一轮检查即使晚于安装结束，也复用该轮结果；下一次主动准备仍可重试。
   if(installation)return installation;
   if(lastInstallation!==previousInstallation)return lastInstallation;
   installation=(async()=>{
+   progress('creating','正在工具管理的目录中创建独立 Python 环境');
    await runProcess(python,['-B','-m','venv',runtimeDirectory],{timeoutMs:120000});
    const executable=join(runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');
+   progress('downloading','正在从 PyPI 下载并安装 Pillow 10.3.0（包含图片解码与透明处理）');
    await runProcess(executable,['-B','-m','pip','install','--disable-pip-version-check','--no-input','--require-virtualenv','--index-url','https://pypi.org/simple','Pillow==10.3.0'],{timeoutMs:180000});
+   progress('verifying','正在核对图片解码与透明处理能力');
   })().finally(()=>{installation=null;});
   lastInstallation=installation;
   return installation;
  }
  async function imagePython() {
+  await loaded;
   await installation?.catch(()=>{});
+  if(selected){try{const observed=JSON.parse(await runProcess(python,['-B',probe]));const parts=observed.pillow?.split('.').map(Number);if(supportedPython(observed)&&parts&&(parts[0]>10||parts[0]===10&&parts[1]>=3)&&observed.capabilities&&observed.jpeg&&observed.webp)return python;}catch{}}
   const executable=join(runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');
   try{await access(executable);return executable;}catch{return python;}
  }
@@ -45,16 +70,20 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   try {
    const observed=JSON.parse(await runProcess(await imagePython(),['-B','-c','import json,sys,PIL; from PIL import features; print(json.dumps({"python":list(sys.version_info[:3]),"pillow":PIL.__version__,"jpeg":features.check("jpg"),"webp":features.check("webp")}))']));
    const v=observed.pillow.split('.').map(Number),ready=observed.python[0]===3&&observed.python[1]>=10&&(v[0]>10||v[0]===10&&v[1]>=3)&&observed.jpeg&&observed.webp;
-   return {ready,...observed,...(!ready?{error:'图片导入需要 Python 3.10+、Pillow 10.3.0+ 和 JPEG/WebP 解码支持'}:{})};
+   return {ready,...observed,...(!ready?{error:'图片导入需要 Python 3.10+、Pillow 10.3.0+ 和 JPEG/WebP 解码支持；请在图片与组件依赖设置中选择兼容解释器或重新准备工具依赖'}:{})};
   }catch(error){return {ready:false,error:`图片解码依赖不可用：${error.message}`};}
  }
  async function prepareImageDecoder() {
+  if(selectionBusy)throw conflict();
+  decoderPreparations++;
+  try{
   const previousInstallation=installation?null:lastInstallation;
   const prior=await imageDecoderStatus();if(prior.ready)return prior;
   try {
    await installRuntime(previousInstallation);
    return await imageDecoderStatus();
   }catch(error){return {ready:false,error:`图片解码依赖准备失败：${error.message}；核对 Python 与网络后重试`};}
+  }finally{decoderPreparations--;}
  }
  async function workflow(expected) {
   const release=catalog.find(r=>r.version===(expected?.version??currentVersion)&&(!expected||r.fingerprint===expected.fingerprint));
@@ -71,21 +100,22 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   return {version:manifest.version,fingerprint:actual,root:skillRoot,skillFile:join(skillRoot,'SKILL.md'),files:manifest.files};
  }
  async function check(expected) {
+  await loaded;
   await installation?.catch(()=>{});
-  let rules;
-  try{rules=await workflow(expected);}catch(error){return {ready:false,imageCapability:'codex-builtin',issues:[{dependency:'workflow',message:`组件规则不可用：${error.message}`,action:'恢复对应版本的 LayerScene 随附组件资源，然后重新检查'}]};}
+  let rules;const issues=[];
+  try{rules=await workflow(expected);}catch(error){issues.push({dependency:'workflow',message:`组件规则不可用：${error.message}`,action:'恢复对应版本的 LayerScene 随附组件资源，然后重新检查'});}
   await installation?.catch(()=>{});
   const managedPython=join(runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');
-  let executable=python,source='system';try{await access(managedPython);executable=managedPython;source='managed';}catch{}
-  const dependencies={python:{required:'>=3.10',executable,source},pillow:{required:'>=10.3.0',managedVersion:'10.3.0'}};const issues=[];
+  const executable=await imagePython(),source=executable===managedPython?'managed':selected?'selected':'system';
+  const dependencies={python:{required:'>=3.10',executable,source},pillow:{required:'>=10.3.0',managedVersion:'10.3.0'}};
   try {
    const observed=JSON.parse(await runProcess(executable,['-B',probe]));
    dependencies.python.actual=observed.python.join('.');dependencies.python.executable=observed.executable;dependencies.pillow.actual=observed.pillow;dependencies.pillow.capabilities=observed.capabilities===true;
-   if(observed.python[0]!==3||observed.python[1]<10)issues.push({dependency:'python',message:'组件工作流需要 Python 3.10 或更高的 Python 3 版本',action:'安装兼容 Python 后通过 LAYERSCENE_PYTHON 指定解释器，重新检查'});
+   if(!supportedPython(observed))issues.push({dependency:'python',message:'组件工作流需要 Python 3.10 或更高的 Python 3 版本',action:guide});
    const parts=/^(\d+)\.(\d+)\.(\d+)$/.exec(observed.pillow??'');
    const supported=parts&&(Number(parts[1])>10||Number(parts[1])===10&&Number(parts[2])>=3);
-   if(!supported||observed.capabilities!==true)issues.push({dependency:'pillow',message:`组件工作流需要 Pillow 10.3.0+ 及 PNG、裁区和透明合成能力，当前为 ${observed.pillow??'未安装'}${observed.capabilityError?'（'+observed.capabilityError+'）':''}`,action:'点击“准备组件运行依赖”，由工具创建独立运行目录并安装经过验证的版本；兼容的现有环境直接复用'});
-  }catch(error){issues.push({dependency:'python',message:`组件运行依赖检查失败：${error.message}`,action:'核对 Python 3.10+ 解释器是否可用；可通过 LAYERSCENE_PYTHON 指定，然后重新检查'});}
+   if(!supported||observed.capabilities!==true)issues.push({dependency:'pillow',message:`组件工作流需要 Pillow 10.3.0+ 及 PNG、裁区和透明合成能力，当前为 ${observed.pillow??'未安装'}${observed.capabilityError?'（'+observed.capabilityError+'）':''}`,action:'打开“图片与组件依赖设置”，点击“准备图片与组件依赖”，由工具创建独立运行目录并安装经过验证的版本；兼容的现有环境直接复用'});
+  }catch(error){issues.push({dependency:'python',message:`组件运行依赖检查失败：${error.message}`,action:guide});}
   return {ready:issues.length===0,workflow:rules,dependencies,issues,imageCapability:'codex-builtin'};
  }
  async function requireReady(expected,{requireBinding=false}={}) {
@@ -99,6 +129,7 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   catch(cause){const error=new Error(`组件规则不可用：${cause.message}；请恢复对应版本的 LayerScene 随附组件资源后重试`);error.status=503;throw error;}
  }
  async function prepare() {
+  if(selectionBusy)throw conflict();
   if(preparation)return preparation;
   preparation=(async()=>{
    const previousInstallation=installation?null:lastInstallation;
@@ -112,5 +143,33 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   })();
   try{return await preparation;}finally{preparation=null;}
  }
- return {check,requireReady,requireWorkflow,prepare,imagePython,imageDecoderStatus,prepareImageDecoder};
+ async function settingsStatus({refresh=false}={}){
+  await loaded;
+  if(!refresh&&settingsPreparation&&lastStatus)return {...lastStatus,operation:{...operation}};
+  const component=await check(),decoder=await imageDecoderStatus();
+  const pythonReady=!!component.dependencies?.python.actual&&!component.issues.some(i=>i.dependency==='python');
+  lastStatus={ready:component.ready&&decoder.ready,dependencies:component.dependencies??{},workflow:component.workflow,issues:component.issues,decoder,
+   checks:[{id:'python',name:'基础 Python 解释器',ready:pythonReady,detail:component.dependencies?.python.actual??guide},{id:'decoder',name:'JPEG / WebP 图片解码',ready:decoder.ready,detail:decoder.ready?'解码能力已就绪':decoder.error},{id:'transparency',name:'PNG 裁区与透明合成',ready:component.dependencies?.pillow.capabilities===true,detail:component.dependencies?.pillow.actual??'需要 Pillow 10.3.0+'},{id:'workflow',name:'随附组件规则',ready:!!component.workflow,detail:component.workflow?.version??component.issues.find(i=>i.dependency==='workflow')?.message}],
+   selectedPython:selected?python:(isAbsolute(component.dependencies?.python.executable??'')?component.dependencies.python.executable:''),runtimeDirectory,operation:{...operation},download:{package:'Pillow==10.3.0',source:'https://pypi.org/simple',description:'仅在工具管理的独立目录中安装 Pillow 10.3.0，需要网络和目录写入权限；兼容的已有环境直接复用。'},guide:{url:'https://www.python.org/downloads/',installerUrl:'https://docs.python.org/3/using/windows.html',message:guide}};
+  return lastStatus;
+ }
+ async function prepareSettings(){
+  if(selectionBusy)throw conflict();
+  if(settingsPreparation){await settingsPreparation;return settingsStatus();}
+  settingsPreparation=(async()=>{
+   progress('checking','正在检查基础解释器、图片解码、透明处理与随附组件规则');
+   // 准备期间的状态查询返回最近检查结果及当前进度。
+   const prior=await settingsStatus({refresh:true});if(prior.ready){progress('ready','图片与组件依赖已就绪，复用现有兼容环境');return;}
+   if(!prior.checks.find(c=>c.id==='python').ready){progress('failed',guide);return;}
+   try{
+    const base=JSON.parse(await runProcess(python,['-B',probe]));
+    if(!supportedPython(base)||base.python[1]>12)throw new Error('工具管理的 Pillow 10.3.0 环境需要 Python 3.10–3.12；请选择 Python 3.12 后重试，兼容的现有完整环境可直接复用');
+    await installRuntime(installation?null:lastInstallation);
+   }catch(error){const detail=error.message;progress('failed',/EACCES|EPERM|permission|权限|只读|read.only/i.test(detail)?`运行目录权限不足：${detail}；请选择可写的工具数据目录后重试`:/network|timeout|connection|网络|代理|SSL|TLS|certificate|download/i.test(detail)?`网络下载失败：${detail}；检查 PyPI 网络、代理和证书后重试`:`运行环境准备失败：${detail}；核对版本与运行目录后重试`);}
+  })();
+  try{await settingsPreparation;}finally{settingsPreparation=null;}
+  const result=await settingsStatus();if(operation.phase!=='failed')progress(result.ready?'ready':'failed',result.ready?'图片与组件依赖已就绪，可以继续导入和组件制作':'准备完成，部分能力仍不可用；请查看各项检查结果');
+  return {...result,operation:{...operation}};
+ }
+ return {check,requireReady,requireWorkflow,prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

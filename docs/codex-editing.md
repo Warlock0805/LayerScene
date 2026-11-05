@@ -2,27 +2,25 @@
 
 ## 启动与操作
 
-沿用现有聊天队列，在工程目录运行：
+在工程目录运行：
 
 ```powershell
-$env:LAYERSCENE_CODEX_EXECUTABLE = 'C:\Users\Administrator\AppData\Local\OpenAI\Codex\bin\896a0166b774037a\codex.exe'
 npm run editor
 ```
 
-打开 <http://127.0.0.1:4325/>，创建或打开工程，在画布或图层列表选择文字或图片。在右侧“通过 Codex 修改”填写自然语言，点击“提交给 Codex”。面板显示绑定聊天、原目标、请求状态、上下文、实际回复与候选；输入文字和选择对象本身不发送消息。
+打开 <http://127.0.0.1:4325/>，创建或打开工程。在顶部“连接设置”核对客户端，在“项目与聊天”准备工程规划聊天及当前持续界面的编辑聊天；操作和现有限制见[项目与聊天](editor.md#项目与聊天)。在画布或图层列表选择文字或图片，在右侧“通过 Codex 修改”填写自然语言，明确点击“提交给 Codex”。面板显示本工程界面编辑聊天、原目标、请求状态、上下文、实际回复与候选；输入文字和选择对象本身不发送消息。准备绑定后保留输入，由用户单独开始修改。
 
-`npm start` 与上述命令启动同一完整编辑器，产品服务固定使用默认端口 4325，由主代理维护。升级保存与同址重启约定见 [编辑器](editor.md)。`LAYERSCENE_EDITOR_ROOT` 设置工程根目录；`LAYERSCENE_EDITOR_PORT` 保留为显式部署配置。`LAYERSCENE_THREAD_ID` 默认绑定 `01a18b5e-80fa-7bb1-8a3f-2d5ebe268797`，`LAYERSCENE_RESPONSE_TIMEOUT_MS` 默认 120000。服务在同一进程中使用既有桥接模块。
+`npm start` 与上述命令启动同一完整编辑器，产品服务固定使用默认端口 4325，由主代理维护。升级保存与同址重启约定见 [编辑器](editor.md)。`LAYERSCENE_EDITOR_ROOT` 设置工程根目录；`LAYERSCENE_EDITOR_PORT` 保留为显式部署配置；`LAYERSCENE_RESPONSE_TIMEOUT_MS` 默认 120000。服务在同一进程中使用既有桥接模块，生产入口始终按工程角色路由。当前生产缺少可信接收身份适配时阻止外部提交，本地编辑与保存继续可用。
 
 完成回写先形成工程内持久候选。原位置预览、比较后点击“采用此候选”，才经过工程公共文字或布局入口更新画布与属性并保存；采用进入统一撤销历史。完整操作见 [对象候选与版本恢复](instance-candidates.md)。服务运行期间，切换工程后返回或刷新会优先恢复内存中的当前工程，保留处理期间的新编辑与已应用结果，并显示未保存标记。服务停止前须保存工程。
 
 ## 提交与上下文
 
-同源 `GET /api/codex/binding` 返回 `targetThreadId` 和页面会话 `sessionToken`。提交与查询使用 `X-LayerScene-Session` 请求头：
+同源 `GET /api/codex/binding` 返回路由状态和页面会话 `sessionToken`。生产模式的目标由工程、持续界面及角色绑定解析；不能以全局聊天配置补足缺失绑定。提交与查询使用 `X-LayerScene-Session` 请求头，`targetThreadId` 可由服务解析；显式传入时仍须符合当前工程的真实角色绑定：
 
 ```json
 {
   "requestId": "本次唯一标识",
-  "targetThreadId": "绑定聊天 UUID",
   "text": "把文案改为立即购买",
   "context": {
     "projectId": "工程 UUID",
@@ -34,7 +32,7 @@ npm run editor
 }
 ```
 
-提交地址为 `POST /api/codex/requests`；查询地址为 `GET /api/codex/requests/:requestId`。服务核对目标快照后冻结完整上下文，发送到既有 Codex 聊天。消息中的 `context` 包含工程和页面名称、页面尺寸、对象完整快照、输入工程版本、目标版本 `targetVersion`、关联组件、具体素材版本，以及任务引用 `.scratch/layerscene/issues/06-codex-object-editing.md`。
+提交地址为 `POST /api/codex/requests`；查询地址为 `GET /api/codex/requests/:requestId`。服务先核对当前工程项目、界面编辑聊天及动作所需能力和资料，再核对目标快照并冻结完整上下文，发送到该界面的编辑聊天。缺失绑定或能力时保留输入并提示准备步骤，不建立业务任务；完成准备后需再次明确开始。消息中的 `context` 包含工程和页面名称、页面尺寸、对象完整快照、输入工程版本、目标版本 `targetVersion`、关联组件、具体素材版本，以及任务引用 `.scratch/layerscene/issues/06-codex-object-editing.md`。
 
 目标版本由工程内持久单调编辑计数和规范目标快照摘要组成，必须作为不透明字符串原样回传。同一目标改动后恢复原值，旧请求仍冲突；组显隐、锁定、移动以及撤销恢复同样保护受影响成员。其他对象的编辑不因工程版本变化而自动阻塞本目标。
 

@@ -20,7 +20,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -142,9 +142,10 @@ export function createHostOperations({service,availability,transport,checkCapabi
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
    if(!r.availabilityVerified){const candidateAvailability=await availability?.verifyBinding(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined},binding);
    if(!candidateAvailability?.ready)fail(candidateAvailability?.availability.message??'候选聊天当前可用性待核对，原结果已保留');r.availabilityVerified=true;await save(r);}
+   const beforePublish=()=>{if(r.connectionGeneration===undefined||r.connectionGeneration!==knownConnectionGeneration?.())fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');};
    try{
-    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding});
-    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding});
+    if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding},{beforePublish});
+    else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding},{beforePublish});
    }catch(error){
     if(error.status!==500)throw error;
     r.state='pending-save';r.message='真实结果已保全，绑定尚未保存；请仅核对并保存原操作结果：'+error.message;await save(r);return r;

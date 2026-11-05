@@ -11,7 +11,7 @@
 - 统一业务预检返回单项 `availability`。本工程管理准备跳过失效工作聊天，选择已验证且具有管理投递能力的其他当前角色聊天；没有有效聊天时不投递、不登记新建许可，用户可走手动连接。
 - 规划聊天的“重新手动连接”先说明影响，再次点击创建 `chat-recovery` 连接单，固定原绑定和原项目，复用可信身份回写及候选原子保存。`manual-binding`、`chat-recovery` 和 `project-change` 分别保留自己的用途和确认边界。
 - 关联和接续候选也核验实际可用性。结果及已核验证据先持久保存；落盘失败只重试原结果，旧当前绑定保持。绑定排他校验与发布共用服务级锁，防止跨工程及跨角色并发接管。
-- 管理操作冻结客户端连接代次；发布和待保存恢复只读核对当前代次，代次变化拒绝发布原管理结果。业务请求、批准、预算、审核及历史聊天身份保持原值，准备成功后仍由用户单独开始业务。
+- 管理操作冻结客户端连接代次；发布和待保存恢复只读核对当前代次，候选文件写入完成后在原子替换与发布的同一同步窗口再次核对 `knownConnectionGeneration`。创建、关联及接续共用候选保存的 `beforePublish` 保护；代次变化拒绝发布原管理结果。业务请求、批准、预算、审核及历史聊天身份保持原值，准备成功后仍由用户单独开始业务。
 
 ## 验证边界与结果
 
@@ -25,6 +25,8 @@ node --test test/editor/conversation-availability.test.js test/editor/conversati
 
 连接代次冻结补充后，对实际受影响的可用性、角色路由及管理恢复24项再次验证通过。
 
+发布同步窗口补充了公开HTTP与真实临时工程文件延迟验证，3项通过：异步写入期间查询仍显示原绑定、待保存期间客户端代次改变后冷重开拒绝发布、异步文件写入期间客户端代次改变后提交前拒绝发布。后者在补修前返回200，补修后按预期返回409；内存与冷重开磁盘均保持原绑定，管理投递数量保持。
+
 可核对场景：
 
 1. 已保存绑定先显示待核对；明确删除证据持久保存，服务冷重开保留最后状态并重新核验。
@@ -37,6 +39,14 @@ node --test test/editor/conversation-availability.test.js test/editor/conversati
 8. 接续保存失败保留原当前绑定，恢复后仅保存同一结果；跨工程并发关联只有一个工程取得归属。
 9. 同界面重新设计与恢复保持持续界面身份；独立工程副本不接管来源聊天。
 10. 结合04验证未知创建仅核对原操作、原单次许可、待保存结果及晚到回写；结合05验证项目候选确认与历史任务保护。
+
+## 统一集成复验
+
+已合入统一集成 `06a8fba51513dce0a884df90cf014e47bbe172e6`，保留草稿恢复、资料访问以及对应受控宿主边界。同步发布保护在统一版本中再次验证，70项相关测试全部通过：
+
+```text
+node --test test/editor/conversation-availability.test.js test/editor/conversation-bindings.test.js test/editor/manual-binding.test.js test/editor/management-recovery.test.js test/editor/role-routing.test.js test/editor/pending-drafts.test.js test/editor/scoped-artifacts.test.js
+```
 
 ## 真实接入与剩余验证
 

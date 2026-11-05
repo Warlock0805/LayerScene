@@ -383,9 +383,9 @@ $('#refresh-list').onclick=()=>run(list);$('#fit-button').onclick=fit;window.add
 let redesignStageObserver=()=>{};
 function acceptProject(p){
   if(!project||p.id!==project.id||p.revision<project.revision)return;
-  const content=value=>JSON.stringify({...Object.fromEntries(Object.entries(value).filter(([key])=>!['conversationBindings','revision','editorDirty','instanceEditing'].includes(key))),instanceEditing:value.instanceEditing??{candidates:[],operations:[],requests:[]}});
+  const content=value=>JSON.stringify({...Object.fromEntries(Object.entries(value).filter(([key])=>!['conversationBindings','onboarding','revision','editorDirty','instanceEditing'].includes(key))),instanceEditing:value.instanceEditing??{candidates:[],operations:[],requests:[]}});
   if(p.revision>project.revision&&content(p)===content(project)){
-    project.conversationBindings=p.conversationBindings;project.revision=p.revision;
+    project.conversationBindings=p.conversationBindings;project.onboarding=p.onboarding;project.revision=p.revision;
     if(typeof p.editorDirty==='boolean'){project.editorDirty=p.editorDirty;markDirty(p.editorDirty);}
     conversations?.render();refreshPageProgress();redesignStageObserver();return;
   }
@@ -456,7 +456,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();return layerCommand({action:'delete',ids:[...selectedIds]});
   }
 });
-conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onPrepare:()=>openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);}});
+conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:closePanel,onPrepare:()=>openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);projectOnboarding.updateBinding(id,value);}});
 $('#conversation-button').onclick=()=>openPanel('conversation-workbench',conversations,$('#conversation-button'));
 const onboardingSummary=document.createElement('p');onboardingSummary.id='project-onboarding-summary';onboardingSummary.setAttribute('aria-live','polite');$('#conversation-summary').before(onboardingSummary);
 const projectOnboarding=initProjectOnboarding({api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,summary:onboardingSummary,onBind:async()=>{await openPanel('conversation-workbench',conversations,$('#conversation-button'));$('#conversation-bind-project').focus();}});

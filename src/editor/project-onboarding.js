@@ -10,7 +10,7 @@ export function createProjectOnboarding({service,manualBinding}){
    const p=service.current(id),before=p.onboarding,revision=p.revision;
    p.onboarding={deferred:true,deferredAt:new Date().toISOString()};p.revision++;
    try{await service.save(id);}catch(error){if(before===undefined)delete p.onboarding;else p.onboarding=before;p.revision=revision;throw error;}
-   return inspect(id);
+   try{return await inspect(id);}catch{return {projectId:id,deferred:true,shouldPrompt:false,bindingStatus:'unavailable',message:'稍后选择已保存；绑定状态暂时无法核对。'};}
   });
  }};
 }

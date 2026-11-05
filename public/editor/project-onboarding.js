@@ -16,7 +16,7 @@ export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,
   overlay.hidden=false;card.scrollTop=0;later.focus();
  }
  function paint(value){
-  const label=value.bindingStatus==='verified'?'已保存核验绑定':value.bindingStatus==='saved-unverified'?'已有绑定记录，真实身份及可用性待核对':'尚未绑定Codex项目与规划聊天';
+  const label=value.bindingStatus==='verified'?'已保存核验绑定':value.bindingStatus==='saved-unverified'?'已有绑定记录，真实身份及可用性待核对':value.bindingStatus==='unavailable'?'绑定状态待核对':'尚未绑定Codex项目与规划聊天';
   summary.textContent=label+(value.deferred&&value.bindingStatus!=='verified'?' · 已选择先本地编辑，可从项目与聊天绑定。':'');
   status.textContent=label+'。'+(value.bindingStatus==='saved-unverified'?'请在项目与聊天核对原记录。':'绑定准备完成后返回工程，单独点击开始才执行任务。');
  }
@@ -37,5 +37,5 @@ export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,
   if(event.key==='Escape'){event.preventDefault();void later.onclick();}
   if(event.key==='Tab'){const controls=[bind,later,retry].filter(n=>!n.disabled),i=controls.indexOf(document.activeElement);event.preventDefault();controls[(i+(event.shiftKey?-1:1)+controls.length)%controls.length]?.focus();}
  });
- return {async open(){close(false);const own={projectId:getProject()?.id,pageId:getPage()?.id,inert:[],busy:false};if(!own.projectId)return;context=own;later.disabled=bind.disabled=retry.disabled=false;summary.textContent='正在核对本工程的绑定准备状态…';scope.textContent=getProject().name;status.textContent='正在核对本工程的绑定准备状态…';await load(own);},close};
+ return {updateBinding(id,value){if(id!==getProject()?.id||!isActive())return;paint({...value,deferred:getProject()?.onboarding?.deferred===true});if(value.bound)close(false);},async open(){close(false);const own={projectId:getProject()?.id,pageId:getPage()?.id,inert:[],busy:false};if(!own.projectId)return;context=own;later.disabled=bind.disabled=retry.disabled=false;summary.textContent='正在核对本工程的绑定准备状态…';scope.textContent=getProject().name;status.textContent='正在核对本工程的绑定准备状态…';await load(own);},close};
 }

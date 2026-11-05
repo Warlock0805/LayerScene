@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,mkdir,rename,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,rename,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -8,17 +8,17 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 async function setup(t,options={}){
- const base=await mkdtemp(join(tmpdir(),'ls-onboarding-')),root=join(base,'projects'),opened=[];
+ const base=await mkdtemp(join(tmpdir(),'ls-onboarding-')),root=join(base,'projects'),opened=[],envelopes=[];
  t.after(()=>rm(base,{recursive:true,force:true}));
  const service=new ProjectService(root),project=await service.create({name:'本地创作',width:512,height:512});
  const start=async(active=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:active,bindingOptions:{privateDirectory:join(base,'private'),openClient:async url=>{opened.push(url);return {status:'opened'};},...options}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:active,codex:{routing:true,transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}},bindingOptions:{privateDirectory:join(base,'private'),openClient:async url=>{opened.push(url);return {status:'opened'};},...options}}));
   t.after(()=>new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);}));
   const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body)=>{const response=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,...await response.json()};};
   return {...running,call};
  };
- return {base,root,service,project,opened,start,path:`/api/projects/${project.id}/onboarding`};
+ return {base,root,service,project,opened,envelopes,start,path:`/api/projects/${project.id}/onboarding`};
 }
 test('稍后绑定按工程保存，重启后仍先本地编辑且不准备聊天',async t=>{
  const f=await setup(t),s=await f.start();
@@ -104,4 +104,27 @@ test('旧工程稍后保存等待时，新工程仍可独立选择稍后',async 
  const delayed=page.delayNextResponse({path:f.path}),saving=page.click('#project-onboarding-later');await delayed.arrived;
  await page.click('#home-button');await page.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name).querySelector('button').onclick();await page.idle();
  try{await page.click('#project-onboarding-later');assert.equal((await s.call(`/api/projects/${other.id}/onboarding`)).deferred,true);}finally{delayed.release();await saving;}
+});
+
+test('稍后选择后首次Codex业务回到唯一绑定入口，受控回写后只更新准备状态并保留原输入',async t=>{
+ const f=await setup(t,{verifyIdentity:async({proof,challenge})=>{assert.equal(proof,'受控回写');return {...challenge,host:'controlled-host',projectId:'controlled-project',projectName:'工程项目',threadId:'prepared-planning',threadTitle:'工程规划'};}});
+ await f.service.addText(f.project.id,{content:'本地标题'});const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-later');await page.click('.instance');page.$('#codex-instruction').value='保留当前修改与批准范围';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ await page.click('#conversation-bind-project');assert.equal(f.opened.length,0);await page.click('#conversation-bind-project');assert.equal(f.opened.length,1);
+ const binding=await s.call(`/api/projects/${f.project.id}/manual-binding`),order=JSON.parse(await readFile(join(f.base,'private','.connection-orders',binding.operation.id+'.json'),'utf8'));
+ const returned=await fetch(s.origin+'/api/manual-binding/'+order.id+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'受控回写'})});assert.equal(returned.status,200);
+ await page.click('#conversation-binding-check');await page.click('#conversation-back');assert.match(page.$('#project-onboarding-summary').textContent,/已保存核验绑定/);assert.equal(page.$('#codex-instruction').value,'保留当前修改与批准范围');await page.poll();assert.equal(f.envelopes.length,0);
+});
+
+test('绑定状态暂时无法读取时仍可保存稍后选择，准确显示待核对并继续本地编辑',async t=>{
+ const f=await setup(t);await mkdir(join(f.base,'private'));const blocker=join(f.base,'private','.connection-orders');await writeFile(blocker,'受控读取故障');
+ const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());assert.match(page.$('#project-onboarding-status').textContent,/核对失败/);
+ await page.click('#project-onboarding-later');assert.equal(page.$('#project-onboarding').hidden,true);assert.match(page.$('#project-onboarding-summary').textContent,/绑定状态待核对/);
+ await rm(blocker);assert.equal((await s.call(f.path)).deferred,true);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+});
+test('浏览器模块通过公开静态地址可加载，编辑撤销保留工程级稍后选择',async t=>{
+ const f=await setup(t),s=await f.start(),module=await fetch(s.origin+'/project-onboarding.js');assert.equal(module.status,200);assert.match(module.headers.get('content-type'),/javascript/);
+ await s.call(`/api/projects/${f.project.id}/text`,{content:'撤销前的本地文字'});await s.call(f.path,{deferred:true});await s.call(`/api/projects/${f.project.id}/undo`,{});
+ assert.equal((await s.call(f.path)).deferred,true);await s.call(`/api/projects/${f.project.id}/redo`,{});assert.equal((await s.call(f.path)).deferred,true);
 });

@@ -14,13 +14,13 @@ async function openEditorPage(options){
 import {writeFile,rename,mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 
-async function fixture(t,{mixed=false}={}){
+async function fixture(t,{mixed=false,routing=false}={}){
  let cleanup;const f=await formalStyleFixture({after(fn){cleanup=fn;}}),sent=[];
  const added=await f.service.createPage(f.id,{operationId:'reuse-target',name:'重新设计目标',width:500,height:250});
  f.target=added.pages.at(-1).id;f.planning=createReferencePlanning(f.service);
  const {context}=await f.planning.hooks.prepareRequest({text:'重新分析',context:{projectId:f.id,pageId:f.target,referenceIds:[f.reference.id],visualBasis:{mode:'uploaded',referenceId:f.reference.id}}});
  await f.planning.hooks.completeRequest({context},{result:{projectId:f.id,pageId:f.target,inputDigest:context.inputDigest,rows:[{id:'C01',name:'新的页面背景',description:'同一完整背景，排除普通文字领取',outputType:'单图',englishName:'new-background'},...(mixed?[{id:'C02',name:'新图标',description:'新增独立图标，不包含领取',outputType:'透明PNG',englishName:'new-icon'}]:[])],observations:mixed?[{componentId:'C02',sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,referenceBBox:[0,0,40,40],includes:'图标',excludes:'领取',evidence:'受控实际看图观察',observationMethod:'actual-image-review',status:'observed'}]:[],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
- const live=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{adapter:f.adapter},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
+ const live=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,componentOptions:{adapter:f.adapter},codex:{routing,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
  t.after(async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await Promise.all([...f.service.assemblyAdvances?.values()??[]]);await Promise.all(f.service.saving.values());await cleanup();});
  const token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)/)[1];
  f.base=`/api/projects/${f.id}`;f.origin=live.origin;f.sent=sent;
@@ -69,6 +69,26 @@ test('跨页明确选择具体合格版本后可零调用建立原装配批次�
 });
 
 async function pick(f,extra={}){const s=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;return f.call(`${f.base}/continuous-reuse`,{pageId:f.target,listDigest:f.draft.digest,pageDigest:s.pageDigest,componentId:'C01',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,sha256:f.reference.sha256,assessment,...extra});}
+
+test('正式路由未绑定时零预算草稿复用具体合格素材可本地建立装配，不新增聊天或任务',async t=>{
+ const f=await fixture(t,{routing:true});await pick(f);const before=structuredClone(f.service.current(f.id)),input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0};
+ const base=f.base+'/pending-drafts';assert.equal((await f.call(base,{id:'local-qualified',role:'editing',operation:{path:f.base+'/continuous-create',input}})).status,200);
+ const checked=await f.call(base+'/local-qualified/review',{confirmed:true}),submitted=await f.call(base+'/local-qualified/submit',{confirmed:true,revision:checked.value.draft.revision});
+ assert.equal(submitted.status,200);assert.equal(submitted.value.error,undefined,JSON.stringify(submitted.value));assert.equal(submitted.value.draft.stage,'submitted');assert.equal(submitted.value.result.batch.members[0].versionId,f.binding.versionId);assert.equal(submitted.value.result.batch.members[0].kind,'qualified-version');
+ const after=f.service.current(f.id);assert.deepEqual(after.referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(after.componentGeneration,before.componentGeneration);assert.equal(f.sent.length,0);assert.equal(after.conversationBindings.planning.current,null);assert.deepEqual(submitted.value.draft.operation.input,input);
+});
+
+test('正式路由新增素材草稿仍要求编辑聊天和真实能力，零预算不能绕过外部门禁',async t=>{
+ const f=await fixture(t,{routing:true,mixed:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01','C02'],maxCalls:0};
+ await f.call(base,{id:'external-required',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(base+'/external-required/review',{confirmed:true}),submitted=await f.call(base+'/external-required/submit',{confirmed:true,revision:checked.value.draft.revision});
+ assert.equal(submitted.status,409);assert.equal((await f.call(base+'/external-required')).value.draft.requestId,undefined);assert.equal(f.sent.length,0);assert.equal(f.service.current(f.id).sceneAssembly?.batches?.some(b=>b.pageId===f.target)??false,false);
+});
+
+test('零调用草稿的合格版本原图失效时提交前拒绝，本地判定不采信客户端成员',async t=>{
+ const f=await fixture(t,{routing:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0,members:[{kind:'qualified-version'}]};
+ await f.call(base,{id:'invalid-qualified',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(base+'/invalid-qualified/review',{confirmed:true});await writeFile(join(f.service.directory(f.id),'assets',f.binding.versionId+'.png'),'失效原图');
+ const submitted=await f.call(base+'/invalid-qualified/submit',{confirmed:true,revision:checked.value.draft.revision});assert.equal(submitted.status,409);assert.match(submitted.value.error,/原图摘要不符/);assert.equal((await f.call(base+'/invalid-qualified')).value.draft.requestId,undefined);assert.equal(f.sent.length,0);
+});
 test('零调用复用的当前完整装配在导航显示画布可编辑，过期页面及清单布局不能推进当前阶段',async t=>{
  const f=await fixture(t);assert.equal((await pick(f)).status,200);
  const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0}),b=made.value.batch;

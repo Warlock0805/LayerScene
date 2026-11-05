@@ -430,6 +430,7 @@ $('#workflow-size').onclick=()=>{
   try{localStorage.setItem(`layerscene-panel-expanded-${activePanelId}`,String(expanded));}catch{}
 };
 function closePanel(restore=true){
+  pendingDraftWorkbench?.leave();
   const portableHome=!$('#portable-home').hidden;
   const returnFocus=workspaceNavigation?.buttonFor(activePanelId);
   if(activePanelId){const key=panelViewKey(activePanelId),view=panelViews.get(key)??{};view.scrollTop=$('#workflow-panel').scrollTop;panelViews.set(key,view);}
@@ -476,10 +477,25 @@ async function submitPreparedBusiness(path,input,options){
  if(draft.role==='editing'&&draft.scope.selectedPageIds.length>1&&!draft.requestId){await prepareBatchDraft(draft);throw Object.assign(new Error('批量草稿已保存，请核对聊天准备与就绪范围，返回后单独开始。'),{preparationRequired:true,cancelled:true});}
  return pendingDraftWorkbench.submit(path,input,options);
 }
-pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-workbench'),api:rawApi,getProject:()=>project,getPage:currentPage,onPrepareBatch:prepareBatchDraft,
+async function restorePendingDraft(draft,isCurrent){
+ if(project?.id!==draft.projectId||$('#editor').hidden)return;
+ const {path,input}=draft.operation,pageId=input.context?.pageId??input.pageId??draft.scope.pageIds[0];
+ if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}
+ if(/\/(?:suite-request|suite-codex\/requests)$/.test(path)){
+  await openPanel('suite-plan',suitePanel,$('#style-button'),{versionId:input.context?.styleVersionId??project.suitePlanning?.scope?.styleVersionId});
+  if(isCurrent()){$('#suite-instructions').value=input.instructions??input.context?.instructions??'';$('#suite-instructions').oninput();}return;
+ }
+ if(/\/batch-visual\/advance$/.test(path))return openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId:input.batchId,reviewId:input.reviewId});
+ if(/\/batch-components\/(?:analyze|advance)$/.test(path))return openPanel('batch-component-production',batchComponentPanel,$(/\/advance$/.test(path)?'#generation-button':'#reference-button'),{batchId:input.batchId,feature:/\/advance$/.test(path)?'production':'analysis',mode:input.mode});
+ if(path==='/api/codex/requests'){await $('#generation-button').onclick();if(isCurrent())$('#codex-instruction').value=input.text;return;}
+ if(draft.role==='editing')return openPanel('component-generation',generationPanel,$('#generation-button'),{creationId:input.creationId,batchId:input.batchId});
+ if(/visual/.test(path))return $('#visual-button').onclick();
+ return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.instruction});
+}
+pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-workbench'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onPrepareBatch:prepareBatchDraft,
  onPending:()=>{notice('草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。');return openPanel('conversation-workbench',conversations,$('#conversation-button'));},
- onReturn:draft=>{const pageId=draft.operation.input.context?.pageId??draft.operation.input.pageId??draft.scope.pageIds[0];if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=draft.operation.input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}closePanel();if(draft.operation.path==='/api/codex/requests'){$('#generation-button').onclick();$('#codex-instruction').value=draft.operation.input.text;}else if(draft.role==='editing')$('#generation-button').onclick();else if(/visual/.test(draft.operation.path))$('#visual-button').onclick();else $('#reference-button').onclick();},
- onResult:result=>{if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
+ onReturn:restorePendingDraft,
+ onResult:(result,draft)=>{if(project?.id!==draft.projectId||$('#editor').hidden)return;if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
 conversations.open=async(...args)=>{await originalConversationOpen(...args);await pendingDraftWorkbench.refresh();};

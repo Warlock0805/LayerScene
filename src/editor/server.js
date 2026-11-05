@@ -28,6 +28,7 @@ import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
 import {createPendingDrafts} from './pending-drafts.js';
+import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
@@ -67,11 +68,25 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const invalid=result.checks.filter(check=>!check.ready);if(invalid.length)throw Object.assign(new ProjectError(invalid.map(check=>check.detail+'；'+check.files.map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(check.action??'重新检查')).join('。'),409),{delivery:'rejected',reasonCode:'scoped-artifacts-unavailable'});
     return codex.transport.submit(envelope);
   }}:undefined;
-  const routing=(role,namespace,hooks)=>{const store=routedRequestStore(service,namespace);return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
+  const routing=(role,namespace,hooks)=>{
+   const store=routedRequestStore(service,namespace);
+   const restoreRequest=async id=>{
+    const routed=await store.restoreRequest(id),original=await hooks.restoreRequest?.(id);
+    if(routed&&original){
+     const a=routed.record,b=original.record,tokens=[routed.tokenDigest,...(routed.tokenDigests??[])];
+     if(a.requestId!==b.requestId||a.targetThreadId!==b.targetThreadId||a.context.projectId!==b.context.projectId||a.context.inputDigest!==b.context.inputDigest||!tokens.includes(original.tokenDigest))throw new ProjectError('原请求认证存储身份冲突，请核对原请求',409);
+    }
+    return routed??original;
+   };
+   return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
     const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
     if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
     return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
-  }}:{}),...hooks,async saveRequest(record,authentication){if(hostOperations||draftContext.getStore())await store.saveRequest(record,authentication);const context=draftContext.getStore();if(context)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);},restoreRequest:store.restoreRequest,beginMutation});};
+  }}:{}),...hooks,async saveRequest(record,authentication){
+    await hooks.saveRequest?.(record,authentication);
+    if(authentication||!hooks.saveRequest||await store.restoreRequest(record.requestId))await store.saveRequest(record,authentication);
+    const context=draftContext.getStore();if(context)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);
+   },restoreRequest,beginMutation});};
   const scheduling=createPlanningScheduling(service);
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
   const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service)))});
@@ -107,8 +122,21 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       void advance(record.context.projectId,{batchId:batch.id,automatic:true}).then(()=>continuous.assemble(record.context.projectId,batch.id)).catch(error=>{batch.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
     }
   }});
+  // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
+  const localDraft=async draft=>{
+    const {path,input}=draft.operation,p=service.current(draft.projectId);
+    const qualified=async members=>{if(!members.length||members.some(m=>m.kind!=='qualified-version'))return false;for(const member of members)await checkedQualifiedVersion(service,p.id,member.sourceComponentId,member.versionId);return true;};
+    if(/\/(?:continuous-create|(?:style|restyle)-page-create)$/.test(path)){
+      const creation=p.stylePages?.creations.find(c=>input.creationId?c.id===input.creationId:c.pageId===input.pageId);
+      const state=creation?stylePages.listState(p.id,creation.pageId):continuous.inspect(p.id,input.pageId),ids=input.componentIds??state.draft?.rows.map(r=>r.id);
+      if(!ids?.length||ids.some(id=>!state.scope.members.some(m=>m.componentId===id)))return false;
+      return qualified(ids.map(id=>state.scope.members.find(m=>m.componentId===id)));
+    }
+    if(/\/advance-assembly$/.test(path)){const batch=p.sceneAssembly?.batches.find(b=>b.id===input.batchId);return batch?qualified(batch.members):false;}
+    return false;
+  };
   const pendingDrafts=createPendingDrafts({service,
-    preflight:async draft=>{if(hostOperations&&draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}if(!hostOperations)return {ready:true};const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
+    preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}

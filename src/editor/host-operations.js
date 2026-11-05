@@ -137,12 +137,14 @@ export function createHostOperations({service,availability,knownConnectionGenera
    const threads=result.threads.filter(t=>t.projectId===r.projectId&&t.hostId===r.expectedHostId).map(t=>({threadId:t.threadId,hostId:t.hostId,projectId:t.projectId,title:t.title}));
    await save({operationId:candidateKey({host:r.expectedHostId,projectId:r.projectId}),threads,operation:view({...r,state:'completed'})});r.state='completed';
   }else if(['threads.create','threads.inspect','threads.reconcile'].includes(r.kind)){
+   const checkBindingGeneration=()=>{if(r.bindingGeneration===undefined||r.bindingGeneration!==(service.current(r.workspaceId).conversationBindings.generation??0))fail('工程绑定代次已变化，原管理结果保留供核对；请重新核对工程与聊天归属');};
+   checkBindingGeneration();
    const t=r.resultVerified?result.thread:await validateThread(r,result);
    if(!await availableThread(r.workspaceId,r.role,r.interfaceId,t.hostId,t.threadId))fail('该聊天已归属其他工程、界面、角色或副本历史来源');
    const binding={host:t.hostId,projectId:t.projectId,threadId:t.threadId,title:t.title};
    if(!r.availabilityVerified){const candidateAvailability=await availability?.verifyBinding(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined},binding);
    if(!candidateAvailability?.ready)fail(candidateAvailability?.availability.message??'候选聊天当前可用性待核对，原结果已保留');r.availabilityVerified=true;await save(r);}
-   const beforePublish=()=>{if(r.connectionGeneration===undefined||r.connectionGeneration!==knownConnectionGeneration?.())fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');};
+   const beforePublish=()=>{checkBindingGeneration();if(r.connectionGeneration===undefined||r.connectionGeneration!==knownConnectionGeneration?.())fail('本机连接代次已变化，原管理结果保留供核对；请重新核对连接与聊天归属');};
    try{
     if(r.kind!=='threads.inspect')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:'bound',binding},{beforePublish});
     else await service.bindConversation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,operationId:r.operationId,actor:'user',evidence:`宿主list_threads核对：${r.operationId}`,previousBindingId:r.previousBindingId,binding},{beforePublish});

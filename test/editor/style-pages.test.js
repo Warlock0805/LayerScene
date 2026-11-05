@@ -55,6 +55,17 @@ test('全复用经完整合成预览分别确认视觉与清单，零新增授�
  await f.service.save(f.id);await f.service.open(f.id);assert.deepEqual(f.service.current(f.id).pages[0],original);assert.deepEqual(f.service.current(f.id).styleLibrary.versions[0],formal);assert.equal(f.service.current(f.id).pages[1].instances.length,4);assert.deepEqual(await f.service.asset(f.id,f.binding.versionId),f.png);
 });
 
+test('正式路由下同风格全复用草稿无需编辑聊天，原合格版本零预算完成本地装配',async t=>{
+ const f=await started(t);await previewed(f);const c=f.pages.inspect(f.id,f.c.id).creation;
+ await f.pages.confirmVisual(f.id,{creationId:f.c.id,previewSha256:c.preview.sha256,...confirmation});await f.pages.confirmPlan(f.id,{creationId:f.c.id,planDigest:c.plan.digest,actor:'user',evidence:confirmation.evidence});
+ const sent=[],before=structuredClone(f.service.current(f.id)),{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],post=async(path,body)=>{const r=await fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(body)});return {status:r.status,...await r.json()};},base=`/api/projects/${f.id}/pending-drafts`;
+ for(const [index,path,input]of [[1,'style-page-create',{creationId:f.c.id,maxCalls:0}],[2,'continuous-create',{pageId:f.c.pageId,componentIds:['C01'],maxCalls:0}]]){
+  const id='style-local-'+index;await post(base,{id,role:'editing',operation:{path:`/api/projects/${f.id}/${path}`,input}});const checked=await post(base+'/'+id+'/review',{confirmed:true}),submitted=await post(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(submitted.status,200,JSON.stringify(submitted));assert.equal(submitted.error,undefined);assert.equal(submitted.draft.stage,'submitted');assert.equal(submitted.result.batch.members[0].versionId,f.binding.versionId);
+ }
+ const assembled=await f.pages.assemble(f.id,{creationId:f.c.id});assert.equal(assembled.project.pages.find(p=>p.id===f.c.pageId).instances.length,4);assert.deepEqual(f.service.current(f.id).referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(f.service.current(f.id).componentGeneration,before.componentGeneration);assert.equal(sent.length,0);
+});
+
 test('新增与待明确不能用缺件合成预览确认，探索预算独立且实际参数带正式参考原图',async t=>{
  const f=await started(t);let envelope;await f.pages.analyze(f.id,{creationId:f.c.id},async v=>(envelope=v,{status:'queued'}));const record={...envelope,...await f.pages.hooks.prepareRequest(envelope)},r=reuseResult(f,record.context);r.mappings=[{componentId:'C01',usage:'new',assessment:'原背景功能与新内容不适用，按正式配色造型材质制作新背景'}];
  assert.equal((await f.pages.hooks.completeRequest(record,{result:r})).status,'applied');await assert.rejects(f.pages.preview(f.id,{creationId:f.c.id}),/新增/);await assert.rejects(f.pages.create(f.id,{creationId:f.c.id,maxCalls:0}),/确认/);

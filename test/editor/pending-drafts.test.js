@@ -106,3 +106,60 @@ test('异步能力预检期间页面依据变化，草稿停止在登记之前�
  const current=f.service.current(p.id),page=current.pages[0],instance=page.instances[0];await s.call(f.base,{id:'source-race',role:'editing',operation:{path:'/api/codex/requests',input:{requestId:'source-race-original',text:'保留此原输入',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:current.revision,targetSnapshot:instance}}}});const review=await s.call(f.base+'/source-race/review',{confirmed:true});
  const submitting=s.call(f.base+'/source-race/submit',{confirmed:true,revision:review.draft.revision});await arrived;await f.service.addText(p.id,{content:'预检期间的新页面内容'});release();const result=await submitting;assert.equal(result.status,409);assert.match(result.error,/核对期间草稿依据已变化/);assert.equal(envelopes.length,0);const original=await s.call(f.base+'/source-race');assert.equal(original.draft.requestId,undefined);assert.equal(original.draft.operation.input.text,'保留此原输入');
 });
+
+test('草稿确认等待时切换工程，晚到确认不打开制作面板或覆盖新工程输入',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await setup(t),s=await f.start(),p=f.project;
+ const other=await f.service.create({name:'另一个工程',width:256,height:256});
+ const input={text:'原工程的修改要求',context:{projectId:p.id,pageId:p.pages[0].id},budget:{maxCalls:1}};
+ await s.call(f.base,{id:'confirm-switch',role:'editing',operation:{path:'/api/codex/requests',input}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#pending-draft-continue-confirm-switch');
+ const delayed=editor.delayNextResponse({path:f.base+'/confirm-switch/review'}),confirming=editor.click('#pending-draft-review-confirm-switch');await delayed.arrived;
+ await editor.click('#home-button');await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();
+ editor.$('#codex-instruction').value='新工程自己的输入';
+ delayed.release();await confirming;
+ assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#codex-instruction').value,'新工程自己的输入');assert.equal(editor.$('#workflow-panel').hidden,true);assert.equal(editor.$('#pending-draft-restored').hidden,true);
+ const original=await s.call(f.base+'/confirm-switch');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);assert.equal((await s.call(`/api/projects/${other.id}/pending-drafts`)).drafts.length,0);
+ await editor.click('#home-button');await editor.$('#delete-project-'+p.id).parentElement.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');await editor.click('#pending-draft-continue-confirm-switch');await editor.click('#pending-draft-review-confirm-switch');
+ assert.equal(editor.$('#codex-instruction').value,input.text);assert.equal(editor.$('#pending-draft-restored').hidden,false);
+});
+
+test('继续草稿等待后离开再回同工程，旧审阅不覆盖新列表',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await setup(t),s=await f.start(),p=f.project;
+ await s.call(f.base,{id:'continue-leave',operation:{path:`/api/projects/${p.id}/continuous-analysis`,input:{pageId:p.pages[0].id,instruction:'原输入'}}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');
+ const delayed=editor.delayNextResponse({path:f.base+'/continue-leave/review'}),continuing=editor.click('#pending-draft-continue-continue-leave');await delayed.arrived;
+ await editor.click('#conversation-back');delayed.release();await continuing;
+ assert.ok(editor.$('#pending-draft-continue-continue-leave'));assert.equal(editor.$('#pending-draft-review-continue-leave'),null);assert.equal(editor.$('#pending-draft-restored').hidden,true);
+ await editor.click('#conversation-button');await editor.click('#pending-draft-continue-continue-leave');assert.ok(editor.$('#pending-draft-review-continue-leave'));assert.equal((await s.call(f.base+'/continue-leave')).draft.requestId,undefined);
+});
+
+test('开始草稿等待时切换工程，原结果保留且新工程与输入不被晚到结果替换',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
+ await f.service.addText(p.id,{content:'原文字'});const current=f.service.current(p.id),page=current.pages[0],instance=page.instances[0],other=await f.service.create({name:'结果等待中的新工程',width:256,height:256});
+ const input={requestId:'start-switch-original',targetThreadId:threadId,text:'原操作输入',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:current.revision,targetSnapshot:instance}};
+ await s.call(f.base,{id:'start-switch',role:'editing',operation:{path:'/api/codex/requests',input}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-start-switch');await editor.click('#pending-draft-review-start-switch');
+ const delayed=editor.delayNextResponse({path:f.base+'/start-switch/submit'}),starting=editor.click('#pending-draft-start-start-switch');await delayed.arrived;
+ await editor.click('#home-button');assert.equal(editor.$('#pending-draft-restored').hidden,true);await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();editor.$('#codex-instruction').value='新工程继续编辑';const notice=editor.$('#notice').textContent;
+ delayed.release();await starting;assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#codex-instruction').value,'新工程继续编辑');assert.equal(editor.$('#notice').textContent,notice);assert.equal(editor.$('#pending-draft-restored').hidden,true);assert.equal(editor.$('#workflow-panel').hidden,true);
+ const original=await s.call(f.base+'/start-switch');assert.equal(original.draft.requestId,input.requestId);assert.deepEqual(original.draft.operation.input,input);assert.equal(envelopes.length,1);assert.equal(envelopes[0].requestId,input.requestId);
+});
+
+test('整套规划草稿恢复到整套规划并保留原输入，单独开始前不发送',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await setup(t),s=await f.start(),p=f.project,input={phase:'components',scopeDigest:'original-suite-scope',instructions:'整套页面共用组件要求'};
+ await s.call(f.base,{id:'suite-return',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-suite-return');await editor.click('#pending-draft-review-suite-return');
+ assert.equal(editor.$('#suite-plan').hidden,false);assert.equal(editor.$('#suite-instructions').value,input.instructions);assert.equal(editor.$('#pending-draft-restored').hidden,false);assert.deepEqual((await s.call(f.base+'/suite-return')).draft.operation.input,input);assert.equal((await s.call(f.base+'/suite-return')).draft.requestId,undefined);
+});
+
+test('批量视觉草稿恢复到原批次总览并保留预算及原选范围',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),{readFile}=await import('node:fs/promises'),f=await setup(t),s=await f.start(),p=f.project,base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const imported=await s.call(base+'/image-import-batches',{operationId:'restore-batch',sourceKind:'files',entries:[{id:'one',name:'原批次.png',relativePath:'原批次.png',size:png.length}]});const batchId=imported.batch.id;
+ await s.call(base+'/image-import-items',{batchId,itemId:'one',base64:png.toString('base64')});
+ const settings={functions:'原图全部功能',visualRequirements:'原水彩要求',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'原图一份',maxCalls:2,stopCondition:'取得一份即停止'};await s.call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});const review=(await s.call(base+'/batch-visual/review',{batchId,itemIds:['one']})).review;
+ const input={batchId,reviewId:review.id};await s.call(f.base,{id:'batch-return',role:'planning',operation:{path:base+'/batch-visual/advance',input}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-batch-return');await editor.click('#pending-draft-review-batch-return');
+ assert.equal(editor.$('#batch-visual-creation').hidden,false);assert.match(editor.$('#batch-visual-review-summary').textContent,/1 张图.*2/);assert.ok(editor.$('#batch-visual-item-one'));assert.equal(editor.$('#batch-visual-item-one').checked,true);assert.equal(editor.$('#pending-draft-restored').hidden,false);
+ const original=await s.call(f.base+'/batch-return');assert.deepEqual(original.draft.operation.input,input);assert.deepEqual(original.draft.scope.selectedPageIds,review.members.map(m=>m.source.pageId));assert.equal(original.draft.requestId,undefined);
+});

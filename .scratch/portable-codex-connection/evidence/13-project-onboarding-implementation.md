@@ -16,7 +16,7 @@
 
 验证采用已确认的真实编辑器模块、HTTP 服务和隔离临时工程文件边界；浏览器环境由现有 `openEditorPage` 提供，真实业务模块及请求处理保持执行。客户端打开、可信宿主证明与消息投递使用受控外部边界。临时服务由 `listen(0)` 分配端口，未启动产品服务。
 
-`test/editor/project-onboarding.test.js` 共13项：
+`test/editor/project-onboarding.test.js` 共15项：
 
 1. 稍后选择经 HTTP 保存，服务重启后仍有效。
 2. 首次打开引导、稍后返回画布、同工程重开及主动绑定的两次点击。
@@ -31,12 +31,14 @@
 11. 首次 Codex 业务触发03预检后进入唯一绑定入口，01受控回写成功返回只更新准备状态，原输入保留，消息投递为零。
 12. 连接记录读取故障时仍可保存稍后选择，并准确显示绑定状态待核对。
 13. 浏览器模块公开地址可加载，普通编辑的撤销及恢复保留工程级稍后选择。
+14. 真实点击稍后后立即批量删除、恢复及保存有效，输入与画布滚动保留，冷重开仍记住选择。
+15. 旧工程在途稍后响应返回后，新工程修订保持正确并可立即执行本地批量操作。
 
 红绿过程记录的可核对失败包括：引导 HTTP 路由未提供、引导 UI 未显示、独立副本继承稍后选择、旧工程在途保存阻止新工程选择、绑定完成后摘要仍未绑定、连接记录读取故障被误报为选择保存失败、浏览器静态模块地址返回403、编辑撤销丢失工程稍后选择。各项均补齐相应实现后通过。
 
 已合并集成版本 `fefc67dc458a441c3570e5047619a249ac443072`，包括02设置、03统一角色预检及04有限等待和原操作恢复。
 
-最终联合验证：
+初轮联合验证：
 
 ```text
 node --test test/editor/project-onboarding.test.js test/editor/role-routing.test.js test/editor/client-settings.test.js test/editor/manual-binding.test.js test/editor/management-recovery.test.js
@@ -52,3 +54,21 @@ tests 53 / pass 53 / fail 0
 本次证据证明受控边界下的引导、持久选择、恢复与准备返回链路。浏览器实际布局、系统 Codex 打开预填、用户手动发送后的可信原生身份回写及真实图片能力仍需相应环境与前置契约验证。未执行真实 Codex 开聊、发送或生图，也未启动独立 Codex 环境。
 
 权威任务正文及索引由主代理统一维护；本证据不将受控返回等同于真实接入完成。
+
+
+## 稍后保存后的本地操作验证
+
+稍后选择保存会提升工程修订。该成功响应现携带最小 `projectMetadata`（工程身份、修订及引导选择），当前工程收到后直接同步 `revision` 和 `onboarding`；画布内容、未提交输入、滚动及编辑历史保持现状。异步旧工程响应按工程身份隔离。
+
+新增行为测试先复现“稍后 → 立即核对批量删除”返回“工程已更新”；补齐服务返回及当前工程元数据同步后，同一真实 UI 链路完成删除、恢复、保存和冷重开。另一个在途旧工程测试确认新工程随后批量操作有效。
+
+修复提交：`6376517`。已合并当前集成 `b47598cb2ac1fe437f0f59fcc536b3b3fd94a782`，覆盖项目更换与聊天可用性；未修改其他代理维护的既有测试。
+
+最终联合验证：
+
+```text
+node --test test/editor/project-onboarding.test.js test/editor/batch-resource-deletion.test.js test/editor/project-change.test.js test/editor/conversation-availability.test.js
+tests 74 / pass 74 / fail 0
+```
+
+修复前集成基础上的工程引导与既有批量操作组合54项也全部通过。实际点击稍后后的修订敏感操作已由新增测试显式覆盖。

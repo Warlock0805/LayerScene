@@ -128,3 +128,24 @@ test('浏览器模块通过公开静态地址可加载，编辑撤销保留工�
  await s.call(`/api/projects/${f.project.id}/text`,{content:'撤销前的本地文字'});await s.call(f.path,{deferred:true});await s.call(`/api/projects/${f.project.id}/undo`,{});
  assert.equal((await s.call(f.path)).deferred,true);await s.call(`/api/projects/${f.project.id}/redo`,{});assert.equal((await s.call(f.path)).deferred,true);
 });
+test('真实稍后选择后立即批量删除及恢复有效，当前输入保留，保存冷重开仍记住选择',async t=>{
+ const f=await setup(t);await f.service.addText(f.project.id,{content:'保留原文字'});await f.service.createPage(f.project.id,{operationId:'local-after-later',name:'待删除页面',width:320,height:320});
+ const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
+ page.$('#codex-instruction').value='尚未提交的原输入';page.$('#viewport').scrollLeft=28;page.$('#viewport').scrollTop=46;
+ await page.click('#project-onboarding-later');assert.equal(page.$('#codex-instruction').value,'尚未提交的原输入');assert.equal(page.$('#viewport').scrollLeft,28);assert.equal(page.$('#viewport').scrollTop,46);
+ const target=(await s.call(`/api/projects/${f.project.id}`)).pages.find(p=>p.name==='待删除页面').id;
+ const choose=async action=>{await page.click(action);const checkbox=page.$('#batch-delete-item-'+target);checkbox.checked=true;checkbox.onchange();await page.click('#batch-delete-preview');};
+ await choose('#batch-delete-pages');assert.equal(page.$('#batch-delete-preview').hidden,true,page.$('#batch-delete-error').textContent);await page.click('#batch-delete-apply');assert.equal(page.$('#batch-delete-dialog').hidden,true);
+ assert.equal((await s.call(`/api/projects/${f.project.id}`)).pages.some(p=>p.id===target),false);
+ await choose('#batch-restore-pages');await page.click('#batch-delete-apply');assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal(page.document.activeElement.id,'batch-delete-pages');
+ await page.click('#save-button');const cold=new ProjectService(f.root),opened=await cold.open(f.project.id);assert.equal(opened.onboarding.deferred,true);assert.ok(opened.pages.some(p=>p.id===target));
+ const next=await f.start(cold),reopened=await openEditorPage({origin:next.origin,projectId:f.project.id});t.after(()=>reopened.dispose());assert.equal(reopened.$('#project-onboarding').hidden,true);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+});
+test('旧工程稍后响应不改变新工程修订，新工程随后本地批量操作有效',async t=>{
+ const f=await setup(t);for(let i=0;i<4;i++)await f.service.addText(f.project.id,{content:'原工程'+i});const other=await f.service.create({name:'新工程修订',width:320,height:320});await f.service.createPage(other.id,{operationId:'other-local-page',name:'新工程待删除',width:320,height:320});
+ const target=f.service.current(other.id).pages.at(-1).id,s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ const delayed=page.delayNextResponse({path:f.path}),saving=page.click('#project-onboarding-later');await delayed.arrived;
+ await page.click('#home-button');await page.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name).querySelector('button').onclick();await page.idle();
+ delayed.release();await saving;await page.click('#project-onboarding-later');await page.click('#batch-delete-pages');const checkbox=page.$('#batch-delete-item-'+target);checkbox.checked=true;checkbox.onchange();await page.click('#batch-delete-preview');assert.equal(page.$('#batch-delete-preview').hidden,true,page.$('#batch-delete-error').textContent);await page.click('#batch-delete-apply');
+ assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal((await s.call(`/api/projects/${other.id}`)).pages.some(p=>p.id===target),false);assert.equal((await s.call(f.path)).deferred,true);
+});

@@ -5,6 +5,8 @@ import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {ProjectError} from './project-service.js';
+import {conversationBindingOperation} from './conversation-bindings.js';
+import {pendingResourceWork} from './resource-presence.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
@@ -28,19 +30,21 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
  async function read(id){try{return JSON.parse(await readFile(file(id),'utf8'));}catch(error){if(error.status)throw error;fail('未找到本机连接单，请在原工程核对',404);}}
  const stamp=project=>hash({codexProject:project.conversationBindings.codexProject,planning:project.conversationBindings.planning.current,generation:project.conversationBindings.generation??0});
  async function orders(projectId){let names;try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return [];throw error;}const values=[];for(const name of names.filter(n=>/^[0-9a-f-]{36}\.json$/.test(n))){const o=await read(name.slice(0,-5));if(o.projectId===projectId&&o.dataRoot===resolve(service.root))values.push(o);}return values.sort((a,b)=>b.createdAt-a.createdAt);}
- function view(order){if(!order)return null;return {id:order.id,projectId:order.projectId,role:order.role,state:order.state,createdAt:order.createdAt,expiresAt:order.expiresAt,checkedAt:order.checkedAt,message:order.message,identity:order.identity??null,digest:order.digest,expired:now()>order.expiresAt};}
+ function view(order){if(!order)return null;return {id:order.id,kind:order.kind,projectId:order.projectId,role:order.role,state:order.state,createdAt:order.createdAt,expiresAt:order.expiresAt,checkedAt:order.checkedAt,message:order.message,identity:order.identity??null,digest:order.digest,expired:now()>order.expiresAt};}
  async function inspect(projectId){
   const project=service.current(projectId),order=(await orders(projectId))[0],selected=project.conversationBindings.codexProject,current=project.conversationBindings.planning.current;
   const savedBinding=!!selected&&!!current,bound=savedBinding&&!!current.connectionOrderId&&!!current.verifiedAt&&current.host===selected.host&&current.projectId===selected.projectId;
   return {bound,savedBinding,bindingStatus:bound?'verified':savedBinding?'saved-unverified':'unbound',operation:view(order),identityVerification:verifyIdentity?'available':'unavailable',message:bound?'项目与规划聊天的核验结果已保存，当前客户端可用性仍须核对。':savedBinding?'已保存规划聊天记录，当前真实身份及可用性待核对。':verifyIdentity?'等待实际接收聊天返回可信宿主身份。':'当前未取得接收聊天的可信身份与项目归属验证契约；回写会保持未绑定。',project:structuredClone(project)};
  }
  async function begin(projectId,input){return lock(async()=>{
-  const p=service.current(projectId);if(input?.confirmed!==true)fail('请先阅读说明，再次明确点击绑定项目',400);
+  const p=service.current(projectId),kind=input?.kind??'manual-binding';if(!['manual-binding','project-change'].includes(kind))fail('连接单用途无效',400);if(input?.confirmed!==true)fail('请先阅读说明，再次明确点击绑定项目',400);
   let order=(await orders(projectId))[0];
-  if(order&&!['cancelled','rejected','expired'].includes(order.state))return inspect(projectId);
-  if(p.conversationBindings.planning.current)fail('已有规划聊天，请核对当前绑定；更换项目须使用明确的更换流程');
-  const createdAt=now(),frozen={projectId,projectName:p.name,role:'planning',operationId:randomUUID(),dataRoot:resolve(service.root),generation:stamp(p),expectedProject:structuredClone(p.conversationBindings.codexProject),materialDigest:hash({pages:p.pages,versions:p.versions,components:p.components}),createdAt,expiresAt:createdAt+ttlMs};
-  order={schemaVersion:1,kind:'manual-binding',id:frozen.operationId,...frozen,summary:frozen,state:'opening',callbackToken:randomBytes(32).toString('hex'),callbackUrl:origin+'/api/manual-binding/'+frozen.operationId+'/result'};
+  if(order?.state==='bound'&&kind==='manual-binding')return inspect(projectId);
+  if(order&&!['cancelled','rejected','expired','bound'].includes(order.state)){if(order.kind!==kind)fail('请先核对或停止原连接单');return inspect(projectId);}
+  if(kind==='project-change'&&!p.conversationBindings.codexProject)fail('请先绑定工程项目');
+  if(kind!=='project-change'&&p.conversationBindings.planning.current)fail('已有规划聊天，请核对当前绑定；更换项目须使用明确的更换流程');
+  const createdAt=now(),frozen={projectId,projectName:p.name,role:'planning',operationId:randomUUID(),dataRoot:resolve(service.root),generation:stamp(p),expectedProject:kind==='project-change'?null:structuredClone(p.conversationBindings.codexProject),materialDigest:hash({pages:p.pages,versions:p.versions,components:p.components}),createdAt,expiresAt:createdAt+ttlMs};
+  order={schemaVersion:1,kind,id:frozen.operationId,...frozen,summary:frozen,state:'opening',callbackToken:randomBytes(32).toString('hex'),callbackUrl:origin+'/api/manual-binding/'+frozen.operationId+'/result'};
   order.digest=hash(frozen);
   order.instructions={scope:'仅连接初始化，读取本连接单；核对SHA-256(UTF-8 JSON.stringify(summary))等于预填摘要，并核对工程、有效期和原操作。不得分析、制作或生成图片。',identity:'只使用实际接收聊天的宿主上下文及可核验原生结果证明宿主、项目、聊天及原操作身份；正文自报ID、用户确认和连接单凭据均不构成可信身份。缺少契约时不要猜测proof或身份。',callback:{method:'POST',authorization:'Bearer '+order.callbackToken,body:{projectId,operationId:order.id,digest:order.digest,proof:'当前受支持宿主契约产生的可核验原生证明'}}};await save(order);
   const prompt=`请仅初始化LayerScene连接：读取本机连接单 ${file(order.id)}，核对SHA-256 ${order.digest}，按单内范围核验实际接收聊天身份并回写；不要分析、制作或生成图片。`;
@@ -48,23 +52,42 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
   catch(error){order.state='open-failed';order.message=error.message+' 可停止原连接单，修复客户端后再次两次点击绑定项目。';}
   await save(order);return inspect(projectId);
  });}
- async function publish(order){
-  return service.candidateOperation(order.projectId,async()=>{
-   const p=service.current(order.projectId),state=p.conversationBindings;
+ async function assertIdentityAvailable(p,identity){
+  const containsSource=value=>value&&typeof value==='object'&&((value.host===identity.host&&value.threadId===identity.threadId)||Object.values(value).some(containsSource));
+  if(containsSource(p.conversationBindings.sources))fail('独立副本不能接管历史来源聊天，请使用本工程新规划聊天');
+  for(const project of await service.list({includeDeleted:true})){
+   const other=service.projects.get(project.id)??JSON.parse(await readFile(join(service.directory(project.id),'project.json'),'utf8'));
+   const s=other.conversationBindings;if(!s)continue;
+   for(const slot of [s.planning,...s.interfaces.map(i=>i.editing)])for(const b of [slot.current,...slot.history].filter(Boolean))if(b.host===identity.host&&b.threadId===identity.threadId)fail('实际聊天已归属已有工程或角色，请核对原绑定');
+  }
+ }
+ function assertLoadedIdentityAvailable(identity){
+  for(const p of service.projects.values()){
+   const s=p.conversationBindings;if(!s)continue;
+   for(const slot of [s.planning,...s.interfaces.map(i=>i.editing)])for(const b of [slot.current,...slot.history].filter(Boolean))if(b.host===identity.host&&b.threadId===identity.threadId)fail('实际聊天已归属已有工程或角色，请核对原绑定');
+  }
+ }
+ async function publish(order,confirmationDigest){
+  return conversationBindingOperation(service,()=>service.candidateOperation(order.projectId,async()=>{
+   const p=service.current(order.projectId),state=structuredClone(p.conversationBindings);
    if(state.planning.current?.connectionOrderId===order.id){order.state='bound';await save(order);return inspect(order.projectId);}
    if(stamp(p)!==order.generation){order.state='rejected';order.message='工程绑定代次已变化，原核验结果保留供核对。';await save(order);fail(order.message);}
-   const before=structuredClone(state),revision=p.revision;
+   if(order.kind==='project-change'){if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');await assertIdentityAvailable(p,order.identity);if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}
+   if(order.kind==='project-change'){
+    (state.projectHistory??=[]).push({generation:state.generation??0,codexProject:structuredClone(state.codexProject),planning:structuredClone(state.planning),interfaces:structuredClone(state.interfaces),connectionOrderId:order.id,changedAt:new Date(now()).toISOString()});
+    for(const slot of [state.planning,...state.interfaces.map(i=>i.editing)]){if(slot.current)slot.history.push(structuredClone(slot.current));slot.current=null;slot.creations=[];delete slot.associations;}
+   }
    state.codexProject={host:order.identity.host,projectId:order.identity.projectId,name:order.identity.projectName};
-   state.planning.current={id:randomUUID(),host:order.identity.host,projectId:order.identity.projectId,threadId:order.identity.threadId,title:order.identity.threadTitle,role:'planning',interfaceId:null,boundAt:new Date(now()).toISOString(),verifiedAt:order.checkedAt,connectionOrderId:order.id};state.generation=(state.generation??0)+1;p.revision++;
-   try{await service.save(order.projectId);}catch(error){p.conversationBindings=before;p.revision=revision;order.state='pending-save';order.message='真实准备结果已保留，请仅重试保存原结果：'+error.message;await save(order);return inspect(order.projectId);}
+   state.planning.current={id:randomUUID(),host:order.identity.host,projectId:order.identity.projectId,threadId:order.identity.threadId,title:order.identity.threadTitle,role:'planning',interfaceId:null,boundAt:new Date(now()).toISOString(),verifiedAt:order.checkedAt,connectionOrderId:order.id};state.generation=(state.generation??0)+1;
+   try{await service.save(order.projectId,{conversationBindings:state,validate:()=>{assertLoadedIdentityAvailable(order.identity);if(stamp(service.current(order.projectId))!==order.generation)fail('工程绑定代次已变化，请核对原结果');if(order.kind==='project-change'&&confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}});}catch(error){order.state='pending-save';order.message='真实准备结果已保留，请仅重试保存原结果：'+error.message;await save(order);return inspect(order.projectId);}
    order.state='bound';order.message='项目与规划聊天已一起保存，请返回原功能并单独点击开始。';await save(order);return inspect(order.projectId);
-  });
+  }));
  }
  async function receive(id,token,input){return lock(async()=>{
   const order=await read(id);if(!safeEqual(token,order.callbackToken))fail('连接单回写凭据不正确',403);
   if(order.dataRoot!==resolve(service.root)||input.projectId!==order.projectId||input.operationId!==order.id||input.digest!==order.digest)fail('回写与原连接单工程或操作不符');
   const p=service.projects.has(order.projectId)?service.current(order.projectId):await service.open(order.projectId);
-  if(order.resultDigest){if(order.resultDigest!==hash(input))fail('原连接单已有其他回写结果');return order.state==='pending-save'?publish(order):inspect(order.projectId);}
+  if(order.resultDigest){if(order.resultDigest!==hash(input))fail('原连接单已有其他回写结果');return order.state==='pending-save'&&order.kind!=='project-change'?publish(order):inspect(order.projectId);}
   (order.returns??=[]).push({receivedAt:now(),digest:hash(input),result:structuredClone(input)});await save(order);
   if(['cancelled','rejected','expired','bound'].includes(order.state))fail('原连接单已停止或结束，晚到结果已保留供核对');
   order.returnedAt=now();order.returnedDigest=hash(input);
@@ -74,14 +97,25 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
   let identity;try{identity=await verifyIdentity({proof:input.proof,challenge:{operationId:order.id,digest:order.digest,projectId:order.projectId,createdAt:order.createdAt,expiresAt:order.expiresAt}});}catch{order.state='identity-rejected';order.message='接收聊天身份凭据未通过可信宿主核验；请核对原连接单。';await save(order);fail(order.message,403);}
   if(!identity||identity.operationId!==order.id||identity.digest!==order.digest||!['host','projectId','projectName','threadId','threadTitle'].every(k=>typeof identity[k]==='string'&&identity[k].trim()&&identity[k].length<=1000))fail('可信宿主返回缺少实际项目、聊天或原操作身份',403);
   if(order.expectedProject&&(identity.host!==order.expectedProject.host||identity.projectId!==order.expectedProject.projectId))fail('接收聊天不属于原连接单预期Codex项目');
-  const containsSource=value=>value&&typeof value==='object'&&((value.host===identity.host&&value.threadId===identity.threadId)||Object.values(value).some(containsSource));
-  if(containsSource(p.conversationBindings.sources))fail('独立副本不能接管历史来源聊天，请使用本工程新规划聊天');
-  for(const project of await service.list({includeDeleted:true})){
-   const other=service.projects.get(project.id)??JSON.parse(await readFile(join(service.directory(project.id),'project.json'),'utf8'));
-   const s=other.conversationBindings;if(!s)continue;
-   for(const slot of [s.planning,...s.interfaces.map(i=>i.editing)])for(const b of [slot.current,...slot.history].filter(Boolean))if(b.host===identity.host&&b.threadId===identity.threadId)fail('实际聊天已归属已有工程或角色，请核对原绑定');
-  }
-  order.identity={host:identity.host,projectId:identity.projectId,projectName:identity.projectName,threadId:identity.threadId,threadTitle:identity.threadTitle};order.resultDigest=hash(input);order.checkedAt=new Date(now()).toISOString();order.state='pending-save';await save(order);return publish(order);
+  await assertIdentityAvailable(p,identity);
+  order.identity={host:identity.host,projectId:identity.projectId,projectName:identity.projectName,threadId:identity.threadId,threadTitle:identity.threadTitle};order.resultDigest=hash(input);order.checkedAt=new Date(now()).toISOString();order.state=order.kind==='project-change'?'awaiting-confirmation':'pending-save';order.message=order.kind==='project-change'?'候选项目与规划聊天已核验，请核对影响并明确确认更换。':order.message;await save(order);return order.kind==='project-change'?inspect(order.projectId):publish(order);
  });}
- return {setOrigin(value){origin=value;},async authenticate(id,token){const order=await read(id);if(!safeEqual(token,order.callbackToken))fail('连接单回写凭据不正确',403);},inspect,begin,receive,async retry(projectId){return lock(async()=>{const order=(await orders(projectId))[0];if(order?.state!=='pending-save')return inspect(projectId);return publish(order);});},async cancel(projectId){return lock(async()=>{const order=(await orders(projectId))[0];if(order?.state==='pending-save')fail('已有核验结果待保存，请仅保存原结果');if(order&&order.state!=='bound'){order.state='cancelled';order.message='已停止本连接单，原记录保留。';await save(order);}return inspect(projectId);});}};
+ function impact(order){
+  const p=service.current(order.projectId),s=p.conversationBindings;
+  const roles=[{role:'planning',interfaceId:null,binding:s.planning.current},...s.interfaces.map(i=>({role:'editing',interfaceId:i.id,pageIds:i.pageIds,binding:i.editing.current}))];
+  const value={orderId:order.id,generation:s.generation??0,original:s.codexProject,candidate:order.identity??null,roles,inFlight:pendingResourceWork(p),bindingStamp:stamp(p)};
+  return {...structuredClone(value),confirmationDigest:hash(value)};
+ }
+ async function preview(projectId){return lock(async()=>{const order=(await orders(projectId))[0];if(order?.kind!=='project-change'||!['awaiting-confirmation','pending-save','bound'].includes(order.state))fail('候选项目尚未完成可信核验');return {...await inspect(projectId),change:impact(order)};});}
+ async function confirm(projectId,input){return lock(async()=>{
+  if(input?.confirmed!==true)fail('请核对影响后明确确认更换项目',400);
+  const order=(await orders(projectId))[0];if(order?.id!==input.orderId||order.kind!=='project-change')fail('请核对原项目更换连接单');
+  if(order.state==='bound')return inspect(projectId);
+  if(!['awaiting-confirmation','pending-save'].includes(order.state)||!order.identity||!order.resultDigest)fail('候选项目尚未完成可信核验');
+  if(now()>order.expiresAt)fail('候选连接单已过期，请核对后重新准备');
+  if(stamp(service.current(projectId))!==order.generation)fail('工程绑定代次已变化，请重新准备候选连接单');
+  if(input.confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');
+  return publish(order,input.confirmationDigest);
+ });}
+ return {setOrigin(value){origin=value;},async authenticate(id,token){const order=await read(id);if(!safeEqual(token,order.callbackToken))fail('连接单回写凭据不正确',403);},inspect,begin,receive,preview,confirm,async retry(projectId){return lock(async()=>{const order=(await orders(projectId))[0];if(order?.state!=='pending-save'||order.kind==='project-change')return inspect(projectId);return publish(order);});},async cancel(projectId){return lock(async()=>{const order=(await orders(projectId))[0];if(order?.state==='pending-save')fail('已有核验结果待保存，请仅保存原结果');if(order&&order.state!=='bound'){order.state='cancelled';order.message='已停止本连接单，原记录保留。';await save(order);}return inspect(projectId);});}};
 }

@@ -170,8 +170,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
-      const bindingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/manual-binding(?:\/(begin|retry|cancel))?$/);
-      if(bindingAction){const [,id,action]=bindingAction;if(req.method==='GET'&&!action)return send(200,await manualBinding.inspect(id));if(req.method==='POST'&&action)return send(200,await manualBinding[action](id,body));}
+      const bindingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/manual-binding(?:\/(begin|retry|cancel|preview|confirm))?$/);
+      if(bindingAction){const [,id,action]=bindingAction;if(req.method==='GET'&&action==='preview')return send(200,await manualBinding.preview(id));if(req.method==='GET'&&!action)return send(200,await manualBinding.inspect(id));if(req.method==='POST'&&action)return send(200,await manualBinding[action](id,body));}
       const experienceImage=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience\/([^/]+)\/evidence\/([^/]+)\/(source|result)$/);
       if(experienceImage&&req.method==='GET'){const [,id,experienceId,taskId,kind]=experienceImage;return send(200,await productionExperienceImage(service,id,{experienceId,taskId,kind}),'image/png');}
       const experienceRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/production-experience(?:\/(feedback|verify|prepare|control|acquire))?$/);

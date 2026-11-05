@@ -1,9 +1,18 @@
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
+import { createConnection } from 'node:net';
 import { createEditorServer } from './server.js';
+import { openDataLocation } from './data-location.js';
 import { createQueueTransport } from '../bridge/queue-transport.js';
 const port=Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('编辑器端口配置不正确。');
-const root=resolve(process.env.LAYERSCENE_EDITOR_ROOT||'.runtime/editor-projects');
-const server=createEditorServer({root,codex:{routing:true,controlThreadId:process.env.LAYERSCENE_CONTROL_THREAD_ID||process.env.LAYERSCENE_THREAD_ID||'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory:join(root,'.component-requests','queue-messages')})}});
+// 先核对正在运行的服务，避免重复启动在端口绑定失败前发布待启用的数据位置。
+try{await new Promise((accept,reject)=>{
+ const socket=createConnection({host:'127.0.0.1',port});
+ socket.once('connect',()=>{socket.destroy();reject(new Error(`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`));});
+ socket.once('error',error=>{socket.destroy();error.code==='ECONNREFUSED'?accept():reject(new Error('无法核对编辑器端口，请检查本机网络访问条件；数据位置配置保持不变。'));});
+ socket.setTimeout(2000,()=>{socket.destroy();reject(new Error('核对编辑器端口超时，数据位置配置保持不变。'));});
+});}catch(error){console.error(error.message);process.exit(1);}
+const dataLocation=await openDataLocation(),root=dataLocation.root;
+const server=createEditorServer({root,dataLocation,componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,controlThreadId:process.env.LAYERSCENE_CONTROL_THREAD_ID||process.env.LAYERSCENE_THREAD_ID||'01a18b5e-80fa-7bb1-8a3f-2d5ebe268797',timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory:join(root,'.component-requests','queue-messages')})}});
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
 server.listen(port,'127.0.0.1',()=>console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`));

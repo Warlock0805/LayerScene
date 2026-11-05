@@ -22,7 +22,7 @@ npm start
 | `LAYERSCENE_CONTROL_THREAD_ID` | `LAYERSCENE_THREAD_ID`或既有控制聊天 | 宿主管理操作的控制聊天UUID；工程业务使用各自持久绑定 |
 | `LAYERSCENE_THREAD_ID` | `01a18b5e-80fa-7bb1-8a3f-2d5ebe268797` | 控制聊天的兼容配置 |
 | `LAYERSCENE_EDITOR_PORT` | `4325` | 完整编辑器端口；当前产品与验收使用默认值 |
-| `LAYERSCENE_EDITOR_ROOT` | `.runtime/editor-projects` | 工程根目录 |
+| `LAYERSCENE_EDITOR_ROOT` | 当前用户稳定数据位置，见[编辑器](editor.md#数据位置) | 显式工程根目录；优先于本机已保存配置 |
 | `LAYERSCENE_CODEX_EXECUTABLE` | `codex` | 当前安装版可执行文件 |
 | `LAYERSCENE_RESPONSE_TIMEOUT_MS` | `120000` | 等待实际回写的时间 |
 

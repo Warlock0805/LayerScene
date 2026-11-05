@@ -48,5 +48,5 @@ export function createClientConnection({privateDirectory=join(process.env.LOCALA
   }catch(error){if(shouldSave)throw error;return {status:'unavailable',message:error.status?error.message:'客户端检查失败，请核对程序位置、安装与访问权限后重新检查。',client:null,capabilities:unknown(),saved:!!configuration,generation:configuration?.generation??0,checkedAt:new Date(now()).toISOString()};}finally{busy=false;}
  }
  async function requireCapability(id){const state=await check();if(state.capabilities[id]?.status!=='verified')fail(state.message+' '+(state.capabilities[id]?.detail??''),503);return state;}
- return {check:()=>check(),select:executable=>check(executable,true),requireCapability,async prepareOpen(){await load();if(configuration)await requireCapability('open');},async getConnectionGeneration(){await load();return configuration?.generation??0;}};
+ return {knownGeneration:()=>configuration?.generation??0,check:()=>check(),select:executable=>check(executable,true),requireCapability,async prepareOpen(){await load();if(configuration)await requireCapability('open');},async getConnectionGeneration(){await load();return configuration?.generation??0;}};
 }

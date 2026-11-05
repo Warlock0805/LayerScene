@@ -18,9 +18,9 @@
 
 ## 验证
 
-专项测试：`test/editor/management-recovery.test.js`，8项通过。覆盖未知预填的30秒期限、停止受控延迟HTTP等待、返回原画布及保留输入、浏览器重开同单、冻结身份查询、创建保存失败与服务冷重开、仅保存原结果、核对去重、迟到成功、冲突结果、单次许可及独立客户端重新检查。
+专项测试：`test/editor/management-recovery.test.js`，9项通过。覆盖未知预填的30秒期限、停止受控延迟HTTP等待、返回原画布及保留输入、浏览器重开同单、冻结身份查询、创建保存失败与服务冷重开、仅保存原结果、核对去重、迟到成功、冲突结果、单次许可及独立客户端重新检查；停止后的等待代次隔离与迟到打开回执不恢复前台等待。
 
-联合回归：管理恢复、manual-binding、role-routing、client-settings、conversation-bindings真实模块与HTTP测试。合入02/03公开接口后46项通过；后续集成变更需要对应复验。
+联合回归：管理恢复、manual-binding、role-routing、client-settings、conversation-bindings真实模块与HTTP测试。合入02/03公开接口后46项通过，新增等待代次专项通过；后续集成变更需要对应复验。
 
 ## 验证边界
 

@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 const copy=value=>structuredClone(value);
+const bindingLocks=new WeakMap();
+// 工程之间的聊天排他校验与发布共用一把锁，候选落盘期间不提前占用真实绑定。
+export async function conversationBindingOperation(service,fn){const prior=bindingLocks.get(service)??Promise.resolve(),operation=prior.catch(()=>{}).then(fn);bindingLocks.set(service,operation);try{return await operation;}finally{if(bindingLocks.get(service)===operation)bindingLocks.delete(service);}}
 const slot=()=>({current:null,history:[],creations:[]});
 const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=1000;
 
@@ -55,8 +58,8 @@ export function selectCodexProject(service,id,input) {
  });
 }
 
-function targetSlot(service,id,input) {
- const state=ensureConversationBindings(service.current(id));
+function targetSlot(service,id,input,candidate) {
+ const state=candidate??ensureConversationBindings(service.current(id));
  if(!state.codexProject)throw service.editError('请先选择工程的Codex项目',409);
  if(!['planning','editing'].includes(input.role))throw service.editError('聊天角色无效');
  const item=input.role==='editing'?state.interfaces.find(item=>input.interfaceId?item.id===input.interfaceId:item.pageIds.includes(input.pageId)):null;
@@ -102,8 +105,8 @@ async function assertExclusiveBinding(service,id,role,interfaceId,value) {
 }
 
 export function bindConversation(service,id,input) {
- return service.candidateOperation(id,async()=>{
-  const {state,target,interfaceId}=targetSlot(service,id,input);
+ return conversationBindingOperation(service,()=>service.candidateOperation(id,async()=>{
+  const {state,target,interfaceId}=targetSlot(service,id,input,copy(ensureConversationBindings(service.current(id))));
   if(input.actor!=='user'||!text(input.evidence)||!text(input.operationId))throw service.editError('关联或接续聊天需要用户明确选择、确认依据和稳定操作标识');
   const prior=(target.associations??=[]).find(record=>record.operationId===input.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('聊天操作标识已有其他内容',409);await service.save(id);return conversationState(service,id,{interfaceId});}
@@ -115,14 +118,14 @@ export function bindConversation(service,id,input) {
   if(current)target.history.push(copy(current));
   target.current={id:randomUUID(),...value,role:input.role,interfaceId,boundAt:new Date().toISOString(),...(current?{previousBindingId:current.id}:{})};
   target.associations.push({operationId:input.operationId,input:copy(input),bindingId:target.current.id});
-  service.current(id).revision++;await service.save(id);
+  await service.save(id,{conversationBindings:state});
   return conversationState(service,id,{interfaceId});
- });
+ }));
 }
 
 export function finishConversationCreation(service,id,input) {
- return service.candidateOperation(id,async()=>{
-  const {state,target,interfaceId}=targetSlot(service,id,input),creation=target.creations.find(record=>record.id===input.creationId);
+ return conversationBindingOperation(service,()=>service.candidateOperation(id,async()=>{
+  const {state,target,interfaceId}=targetSlot(service,id,input,copy(ensureConversationBindings(service.current(id)))),creation=target.creations.find(record=>record.id===input.creationId);
   if(!creation)throw service.editError('未找到原聊天创建登记',404);
   if(!['bound','unknown','failed'].includes(input.status))throw service.editError('聊天创建结果无效');
   if(creation.status==='bound'){
@@ -137,7 +140,7 @@ export function finishConversationCreation(service,id,input) {
    if(creation.previousBindingId)target.history.push(copy(target.current));
    target.current=binding;creation.binding=copy(binding);creation.status='bound';creation.finishedAt=new Date().toISOString();
   }else{creation.status=input.status;creation.message=typeof input.message==='string'?input.message.slice(0,2000):'';}
-  service.current(id).revision++;await service.save(id);
+  await service.save(id,{conversationBindings:state});
   return conversationState(service,id,{interfaceId});
- });
+ }));
 }

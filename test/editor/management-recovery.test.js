@@ -36,7 +36,7 @@ test('停止等待释放在途页面等待，迟到返回仍归原单且原输�
  const pending=page.click('#conversation-bind-project').then(()=>{settled=true;});await gate.arrived;
  await page.click('#conversation-stop-wait');await new Promise(r=>setTimeout(r,30));assert.equal(settled,true);assert.match(page.$('#conversation-status').textContent,/已停止当前页面等待.*原操作仍可核对/);
  const original=await f.call(f.path);assert.equal(original.operation.state,'open-unknown');
- gate.release();await pending;await page.idle();await page.click('#conversation-binding-check');assert.equal((await f.call(f.path)).operation.id,original.operation.id);assert.equal(f.opened.length,1);
+ gate.release();await pending;await page.idle();assert.equal(page.pendingTimers().some(timer=>timer.inMs===30000),false);await page.click('#conversation-binding-check');assert.equal((await f.call(f.path)).operation.id,original.operation.id);assert.equal(f.opened.length,1);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'等待期间的输入');
 });
 
@@ -54,7 +54,7 @@ async function hostFixture(t){
  await service.bindConversation(project.id,{actor:'user',role:'planning',operationId:'seed',evidence:'受控宿主边界',binding:{host:'local',projectId:'native-project',threadId:control,title:'规划'}});
  const servers=[];let verifications=0;
  const start=async(activeService=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,controlThreadId:control,verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,connectionGeneration,checkedAt:new Date().toISOString(),status:'available'}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控外部宿主边界'}])),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},verifyIdentity:async({challenge,proof})=>{verifications++;if(proof!=='controlled-proof')throw new Error('签名无效');return {operationId:challenge.operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000082'};}}}));servers.push(running.server);
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};return {...running,call};
  };
@@ -117,4 +117,12 @@ test('重新连接只检查02客户端能力，保留原连接单和预算并显
  await page.click('#conversation-button');await page.click('#conversation-bind-project');await page.click('#conversation-bind-project');const original=(await f.call(f.path)).operation;
  const count=f.checks();await page.click('#conversation-reconnect');assert.equal(f.checks(),count+1);assert.match(page.$('#conversation-status').textContent,/客户端接入已重新检查/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);
  f.setReachable(false);await page.click('#conversation-reconnect');assert.match(page.$('#conversation-status').textContent,/客户端程序不可达/);assert.equal((await f.call(f.path)).operation.id,original.id);assert.equal(f.opened.length,1);assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
+});
+
+test('停止候选等待后启动另一管理动作，不会恢复已停止的旧页面等待',async t=>{
+ const f=await hostFixture(t),page=await openEditorPage({origin:f.s.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ const loading=page.click('#conversation-editing-candidates');await page.idle();const original=f.envelopes.at(-1);
+ await page.click('#conversation-stop-wait');await loading;await page.click('#conversation-editing-create');
+ const auth={Authorization:'Bearer '+original.management.token},claim=await f.s.call(original.management.url+'/claim',{inputDigest:original.management.inputDigest},auth);await f.s.call(original.management.url+'/result',{claimId:claim.claimId,inputDigest:original.management.inputDigest,status:'completed',result:{threads:[]}},auth);
+ await page.advanceTimers(700);assert.equal(!!page.$('#conversation-editing-choices'),false);assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
 });

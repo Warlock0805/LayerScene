@@ -122,7 +122,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       throw error;
     }
   };
-  const advance=async(id,input)=>{await advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));return pageCloseout.advance(id,input.batchId,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}),{automatic:input.automatic===true});};
+  const advance=async(id,input)=>{
+    const submit=v=>componentBridge.submit({...v,targetThreadId:componentThreadId});await advanceAssemblyBatch(service,id,input,submit);
+    const resumed=await generation.resumePreservedDelivery(id,input.batchId);
+    for(const saved of resumed)if(saved.observation)await continuous.observeDelivery(id,saved.taskId,saved.observation);
+    if(resumed.length)await advanceAssemblyBatch(service,id,{...input,automatic:true},submit);
+    return pageCloseout.advance(id,input.batchId,submit,{automatic:input.automatic===true});
+  };
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const productionHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks):generation.hooks;
   const isCloseout=record=>record.context?.kind==='page-closeout';

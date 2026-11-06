@@ -42,7 +42,7 @@ export function initSceneAssembly({root,getProject,getPage,acceptProject,api,onS
   }catch(e){if(own(key))notice.textContent=e.message;}
   if(schedule&&own(key))timer=setTimeout(()=>refresh(),1500);
  }
- async function setEnabled(enabled){const key=session;await api(`${base()}/advance-assembly`,{batchId,enabled});if(!own(key))return;notice.textContent=enabled?'已继续本批明确工作；原请求与调用记录保持可核对。':'后续提交已暂停；在途请求继续保全结果。';}
+ async function setEnabled(enabled){const key=session;await api(`${base()}/advance-assembly`,{batchId,enabled});if(!own(key))return;notice.textContent=enabled?'已继续本批明确工作；原请求与调用记录保持可核对。':'本批已暂停；在途结果保全，恢复后沿用原合格版本装配。';}
  async function applyPlan(){const key=session,b=getProject().sceneAssembly.batches.find(v=>v.id===batchId),plan=b.plans.at(-1);let operationId=applyOperations.get(plan.digest);if(!operationId){operationId=crypto.randomUUID();applyOperations.set(plan.digest,operationId);}const result=await api(`${base()}/apply-assembly`,{batchId,planDigest:plan.digest,operationId});if(!own(key))return;acceptProject(result.project);notice.textContent='布局已应用，可返回画布选择和微调。';}
  async function review(status){const key=session;if(!audit.value.trim())throw new Error('请填写实际全屏对照与微调观察');await api(`${base()}/review-assembly`,{batchId,pageDigest:currentState.pageDigest,status,reviewer:'编辑器人工对照',evidence:audit.value});if(!own(key))return;notice.textContent='本次布局审核已记录。';}
  choices.onchange=()=>{batchId=choices.value;void refresh(false);};

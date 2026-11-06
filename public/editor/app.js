@@ -405,7 +405,7 @@ function acceptProject(p){
   project=p;redesignStageObserver();if(typeof p.editorDirty==='boolean')markDirty(p.editorDirty);render();
 }
 function flushProject(){if(!pending&&!dragging&&!inlineEditor&&deferredProject){const p=deferredProject;deferredProject=null;acceptProject(p);}}
-let panelTrigger=null,activePanelId=null,preparationReturn=null;const panelControllers=[],panelWidths=new Map(),panelViews=new Map();
+let panelTrigger=null,activePanelId=null,activePanelContext=null,contextReturn=null,preparationReturn=null;const panelControllers=[],panelWidths=new Map(),panelViews=new Map();
 const panelViewKey=id=>`${project?.id}:${currentPage()?.id}:${id}`;
 const within=(node,root)=>{for(let n=node;n;n=n.parentElement)if(n===root)return true;return false;};
 const shown=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
@@ -431,6 +431,7 @@ $('#workflow-size').onclick=()=>{
   try{localStorage.setItem(`layerscene-panel-expanded-${activePanelId}`,String(expanded));}catch{}
 };
 function closePanel(restore=true){
+  activePanelContext=null;contextReturn=null;
   preparationReturn=null;
   pendingDraftWorkbench?.leave();
   const portableHome=!$('#portable-home').hidden;
@@ -448,12 +449,25 @@ function openPanel(id,panel,trigger,options){
   if(!project&&id!=='portable-project')return;
   const portableHome=id==='portable-project'&&$('#editor').hidden;
   closePanel(false);activePanelId=id;sizePanel(savedPanelWidth(id));panelTrigger=trigger??panelTrigger;$('#workflow-panel').hidden=false;$('#'+id).hidden=false;
+  activePanelContext={id,panel,trigger,options,projectId:project?.id,pageId:project?currentPage()?.id:null};
   panelTrigger?.setAttribute('aria-expanded','true');workspaceNavigation?.show(id,options?.functionId);
   if(portableHome){const root=$('#portable-project');root.remove();$('#portable-home').append(root);$('#portable-home').hidden=false;$('#home').hidden=true;$('#workflow-panel').hidden=true;}
   const view=panelViews.get(panelViewKey(id)),opening=panel.open(id==='portable-project'?{...options,project:portableHome?null:project}:options),saved=view?.focusId?$('#'+view.focusId):null;
   if(saved&&within(saved,$('#'+id))&&shown(saved)&&!saved.disabled){saved.focus();if(Number.isInteger(view.selectionStart))saved.setSelectionRange?.(view.selectionStart,view.selectionEnd);}
   else $('#'+id).querySelector('button')?.focus();
   $('#workflow-panel').scrollTop=view?.scrollTop??0;return opening;
+}
+function openContextPanel(id,panel,trigger){
+  const names={'visual-drafts':'界面设计','reference-planning':'组件分析','component-generation':'组件制作','production-experience':'制作经验','task-recovery':'任务中心','batch-visual-creation':'批量界面设计','batch-component-production':'批量组件工作'};
+  const returning=contextReturn??(names[activePanelId]?activePanelContext:null);
+  const opening=openPanel(id,panel,trigger);contextReturn=returning;
+  $(id==='style-versions'?'#style-back':'#assets-back').textContent=returning?'返回'+names[returning.id]:'返回画布';
+  return opening;
+}
+function returnFromContext(){
+  const returning=contextReturn;
+  if(returning&&returning.projectId===project?.id&&returning.pageId===currentPage()?.id)return openPanel(returning.id,returning.panel,returning.trigger,returning.options);
+  return closePanel();
 }
 document.addEventListener('keydown',event=>{
   if($('#project-onboarding')&&!$('#project-onboarding').hidden)return;
@@ -532,7 +546,7 @@ const sceneVisualsPanel=initSceneVisuals({onCandidate:options=>openPanel('compon
 const portablePanel=initPortableProject({root:$('#portable-project'),api,getProject:()=>project,onBack:closePanel,fontAvailable,save:async id=>{const saved=await api(`/api/projects/${id}/save`,{});if(project?.id===id&&project.revision===saved.revision)markDirty(false);},openOriginal:id=>run(async()=>{if(!id||!leave())return;await open(id);})});
 const exportPanel=initExportPanel({root:$('#page-export'),api,getProject:()=>project,getPage:currentPage,onBack:closePanel,fontAvailable,select});
 const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
-const stylePanel=initStyleVersions({onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
+const stylePanel=initStyleVersions({onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:returnFromContext,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
 const redesignAnalysisRoot=document.createElement('section'),redesignProductionRoot=document.createElement('section');redesignAnalysisRoot.id='redesign-analysis';redesignProductionRoot.id='redesign-production';$('#reference-planning').append(redesignAnalysisRoot);$('#component-generation').append(redesignProductionRoot);
 const redesignPanel=initSceneRedesign({analysisRoot:redesignAnalysisRoot,productionRoot:redesignProductionRoot,root:$('#scene-redesign'),readSettings:()=>visualPanel.readSettings(),readCandidate:()=>$('#visual-choice').value,loadSettings:settings=>visualPanel.loadSettings(settings),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onPage:pageId=>{activePageId=pageId;localStorage.setItem(`layerscene-page-${project.id}`,pageId);selectedId=null;selectedIds.clear();render();},onVisual:(version,options={})=>openPanel('visual-drafts',visualPanel,$('#visual-button'),{...options,mode:'scene-redesign'})});
 redesignStageObserver=()=>redesignPanel.observeStage();
@@ -579,7 +593,7 @@ $('#backup-button').onclick=()=>openPanel('portable-project',portablePanel,$('#b
 $('#project-archive-file').onchange=event=>{const input=event?.target??$('#project-archive-file');if(pending||dragging){input.value='';notice('请等待当前操作完成后重新选择同一备份文件。');return;}return run(async()=>{const file=input.files?.[0];if(!file)return;if(file.size>384*1024*1024)throw new Error('工程备份过大，请选择 256 MB 内容以内的备份');if(!leave())return;let archive;try{archive=JSON.parse(await file.text());}catch{throw new Error('工程备份 JSON 无法读取，请选择完整备份文件');}const result=await api('/api/project-import',{archive});showProject(result.project);input.value='';notice(`工程已恢复为独立副本。${result.recovery.issues.length?'部分依赖待恢复，请打开备份与恢复查看具体内容。':'页面、素材与历史已恢复。'}${result.recovery.tasks.some(t=>t.archived)?'历史任务保持原状态，原执行项请回原工程核对。':''}`,'success');});};
 $('#export-button').onclick=()=>openPanel('page-export',exportPanel,$('#export-button'));
 
-$('#style-button').onclick=()=>openPanel('style-versions',stylePanel,$('#style-button'));
+$('#style-button').onclick=()=>openContextPanel('style-versions',stylePanel,$('#style-button'));
 
 function creationEntryMode(){let mode;try{mode=JSON.parse(localStorage.getItem(`layerscene-visual-input-${project.id}-${currentPage().id}`)||'null')?.workspace?.entryMode;}catch{}const saved=visualPageState(project,currentPage().id).input;return ['text','screenshot'].includes(mode)?mode:saved?(saved.structureReferenceId?'screenshot':'text'):pageSourceImage(project,currentPage().id)?'screenshot':'text';}
 $('#visual-button').onclick=()=>startEntry(creationEntryMode(),$('#visual-button'));
@@ -613,6 +627,6 @@ $('#page-source-file').onchange=()=>{const file=$('#page-source-file').files?.[0
  project=p;render();fit();notice('原图已保存并显示，可继续修改或分析。','success');if(own.mode)await openImageEntry(own.mode,p.referencePlanning.references.at(-1).id);
  });};
 workspaceNavigation=createWorkspaceNavigation({onChat:role=>openPanel('conversation-workbench',conversations,$('#workspace-chat'),{role}),getContext:()=>project?{project,page:currentPage(),source:pageSourceImage(project,currentPage().id),selectedIds:[...selectedIds]}:null});
-const assetsPanel=initAssetsManagement({root:$('#assets-management'),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:closePanel,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
+const assetsPanel=initAssetsManagement({root:$('#assets-management'),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
 panelControllers.push(assetsPanel);
-$('#assets-button').onclick=()=>openPanel('assets-management',assetsPanel,$('#assets-button'));
+$('#assets-button').onclick=()=>openContextPanel('assets-management',assetsPanel,$('#assets-button'));

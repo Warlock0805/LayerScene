@@ -70,3 +70,7 @@ test('停止原草稿同时停止其宿主诊断，迟到回写不能恢复或�
  await f.call(f.base+'/pending-drafts',{id:'stop-probe',role:'editing',operation:{path:'/api/codex/requests',input:{text:'停止前的原任务',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}}}});const review=await f.call(base+'/review',{confirmed:true});await f.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const e=f.envelopes[0];assert.equal((await f.call(base+'/cancel',{})).draft.stage,'cancelled');
  assert.equal((await f.call(f.base+'/conversations/diagnostics/'+e.diagnostic.operationId)).operation.state,'cancelled');assert.equal((await confirmProbe(f,e)).status,409);assert.equal(f.envelopes.length,1);assert.equal((await f.call(base)).draft.stage,'cancelled');
 });
+
+test('明确停止独立只读诊断保留原操作并拒绝迟到回写',async t=>{
+ const f=await fixture(t),result=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role:'editing'}),base=f.base+'/conversations/diagnostics/'+result.operation.operationId,e=f.envelopes[0];assert.equal((await f.call(base+'/cancel',{})).status,409);assert.equal((await f.call(base+'/cancel',{confirmed:true})).operation.state,'cancelled');assert.equal((await confirmProbe(f,e)).status,409);assert.equal((await f.call(base)).operation.operationId,result.operation.operationId);assert.equal(f.envelopes.length,1);
+});

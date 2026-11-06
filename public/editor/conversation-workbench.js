@@ -47,7 +47,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
-  bindingStatus.textContent=value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':'')+(value.operation?.expired?'本次连接也已过期。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.expired&&!value.bound?'连接已过期，请取消后重新连接。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=preparedNotice('planning')?' '+preparedNotice('planning'):' 返回原功能后请单独点击开始。';
+  bindingStatus.textContent=value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':'')+(value.operation?.expired?'本次连接也已过期。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.expired&&!value.bound?'连接已过期，请取消后重新连接。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=preparedNotice()?' '+preparedNotice():' 返回原功能后请单独点击开始。';
  }
  async function checkBinding(explicit=false){
   const own=currentScope(),viewEpoch=epoch;if(!own.projectId||explicit&&checkingBinding)return;
@@ -122,7 +122,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  async function readState(id,pageId){
   const [value,saved]=await Promise.all([api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`),api(`/api/projects/${id}/pending-drafts`).catch(()=>null)]);
   if(saved&&getProject()?.id===id){for(const role of ['planning','editing']){const original=saved.drafts.find(d=>d.role===role&&d.preparation&&d.requestId&&d.scope.pageIds.includes(pageId)&&['submitted','unknown'].includes(d.stage));preparedTasks.set(JSON.stringify([id,pageId,role]),original?(original.stage==='submitted'?'原任务已按确认提交，可在下方核对原请求。':'原任务已登记，提交结果待核对，请查看下方原请求。'):'');}}
-  metadata(id,value);if(bindingStatus.dataset.bound==='true'&&preparedNotice('planning'))bindingStatus.textContent=preparedNotice('planning');return value;
+  metadata(id,value);if(bindingStatus.dataset.bound==='true'&&preparedNotice())bindingStatus.textContent=preparedNotice();return value;
  }
  async function act(fn){
   const scope=currentScope();let timeout,stop;

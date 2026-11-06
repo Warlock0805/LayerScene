@@ -109,8 +109,13 @@ test('准备中发生真实原图物化后明确重审再确认，沿原草稿�
  const review=await draft(f,s),base=`/api/projects/${p.id}/pending-drafts/first-design`,original=structuredClone(review.draft.operation),approvalId=original.input.context.approvalId;
  await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);assert.equal((await s.call(`/api/projects/${p.id}/place-page-source`,{pageId,referenceId:ref.id,sourceSha256:ref.sha256})).status,200);await receive.send();
  let state=await s.call(base);assert.equal(state.draft.preparation.status,'blocked');assert.match(state.draft.preparation.message,/页面来源或版本已变化/);assert.equal(f.envelopes.length,0);
- const reviewed=await s.call(base+'/review',{confirmed:true});assert.equal(reviewed.canStart,true);assert.equal(reviewed.draft.stage,'ready');assert.equal((await s.call(base)).draft.requestId,undefined);assert.equal(f.envelopes.length,0,'重审本身不提交');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#pending-draft-continue-first-design');await editor.click('#pending-draft-review-first-design');
+ const reviewed=await s.call(base);assert.equal(reviewed.draft.stage,'ready');assert.equal(reviewed.draft.requestId,undefined);assert.equal(f.envelopes.length,0,'画布重审本身不提交');
  const unauthorized=await s.call(base+'/prepare-start',{confirmed:false,revision:reviewed.draft.revision});assert.equal(unauthorized.status,409);
- const started=await s.call(base+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});assert.equal(started.draft.stage,'submitted');await delivered(f);assert.equal(f.envelopes.length,1);assert.deepEqual(started.draft.operation,original);assert.equal(started.draft.preparation.summary.budget.maxCalls,1);assert.equal(f.service.current(p.id).visualDrafts.approvals[0].id,approvalId);assert.equal(f.service.current(p.id).visualDrafts.approvals.length,1);
+ assert.equal((await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision})).status,409,'旧版本确认不取得新的准备许可');
+ await editor.click('#conversation-button');await editor.click('#pending-draft-continue-first-design');
+ await editor.click('#pending-draft-prepare-first-design');
+ const started=await s.call(base);assert.equal(started.draft.stage,'submitted');await delivered(f);assert.equal(f.envelopes.length,1);assert.deepEqual(started.draft.operation,original);assert.equal(started.draft.preparation.summary.budget.maxCalls,1);assert.equal(f.service.current(p.id).visualDrafts.approvals[0].id,approvalId);assert.equal(f.service.current(p.id).visualDrafts.approvals.length,1);
  await s.call(base+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});assert.equal(f.envelopes.length,1);assert.equal(f.opened.length,1);
 });

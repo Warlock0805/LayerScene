@@ -41,13 +41,16 @@ export function createHostDiagnostics({service,transport,verifyProbe,checkArtifa
   const {binding,codexProject}=selection(id,input.role),raw=clone(input.context??input),context={...raw.context,...raw};delete context.context;if(context.kind==='visual-draft'&&context.pageId){const visual=visualPageState(service.current(id),context.pageId);if(visual.input?.digest===context.inputDigest)context.visualInput=clone(visual.input);}const artifacts=await checkArtifacts({id,input:context,binding}),manifest=artifacts.manifest;
   if(artifacts.checks.some(c=>c.id==='artifacts'&&!c.ready))throw new ProjectError('必要资料尚未就绪，请恢复原任务资料',409);
   const previous=await evidence(id,input.role,binding),files=manifest.files.filter(f=>!previous?.files.some(old=>old.path===f.path&&old.sha256===f.sha256));
-  const connectionGeneration=await getConnectionGeneration(),key='probe-'+hash({executionProtocol:diagnosticProtocol,id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)});
+  const connectionGeneration=await getConnectionGeneration(),scope=hash({executionProtocol:diagnosticProtocol,id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)}),key='probe-'+(input.operationId?hash({scope,intent:input.operationId}):scope);
   const prior=await read(key);if(prior)return {operation:view(await finalize(prior))};
   if(!files.length&&previous)return {operation:view(previous)};
+  // 操作身份用于重入，资料范围仅用于合并在途核对；结束的原操作不会被重新投递。
+  const active=await read('scope-'+scope),scoped=await finalize(await read(active?.currentOperationId??'probe-'+scope));
+  if(scoped&&!['failed','cancelled','expired','blocked'].includes(scoped.state))return {operation:view(scoped)};
   const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken)};
   r.digest=hash({operationId:key,workspaceId:id,role:r.role,binding:r.binding,connectionGeneration,files:r.files,createdAt});
   const callbackUrl=origin+`/api/host/diagnostics/${key}/result`;
-  await save(r);r.state='submitting';await save(r);
+  await save(r);await save({operationId:'scope-'+scope,currentOperationId:key});r.state='submitting';await save(r);
   try{const receipt=await transport.submit({requestId:key,targetThreadId:binding.threadId,text:'核对当前任务的宿主只读能力',context:{kind:'host-diagnostic'},callback:{url:callbackUrl,token:callbackToken},diagnostic:{executionProtocol:diagnosticProtocol,operationId:key,digest:r.digest,files:r.files,images:r.images,expiresAt:r.expiresAt}});if(receipt?.diagnosticMessage){r.deliveryMessage={path:receipt.diagnosticMessage.path,sha256:receipt.diagnosticMessage.sha256};for(const field of ['executionProtocol','runner','command','code'])if(receipt.diagnosticMessage[field]!==undefined)r[field]=clone(receipt.diagnosticMessage[field]);}r.state='waiting';r.message='只读诊断已投递，等待实际执行记录';}
   catch(error){r.state=error.delivery==='rejected'?'failed':'unknown';r.message=error.delivery==='rejected'?'诊断消息未被接收，原任务与输入保留':'诊断投递结果未知，请核对原操作；不会重复投递';}
   await save(r);return {operation:view(r)};

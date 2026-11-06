@@ -8,12 +8,12 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t){
+async function fixture(t,{delivery}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-host-diagnostic-')),service=new ProjectService(root),envelopes=[],proofs=new Map(),p=await service.create({name:'宿主准备工程',width:256,height:256});
  await service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'native-project',name:'宿主工程'});
  for(const [role,threadId] of [['planning','00000000-0000-0000-0000-000000000151'],['editing','00000000-0000-0000-0000-000000000152']])await service.bindConversation(p.id,{actor:'user',role,pageId:p.pages[0].id,operationId:'bind-'+role,evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId,title:role}});
  await service.addText(p.id,{content:'领取'});
- const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,transport:{async submit(e){envelopes.push(e);return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}}));
+ const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,transport:{async submit(e){envelopes.push(e);if(delivery)throw Object.assign(new Error('受控宿主投递失败'),{delivery});return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};
@@ -73,4 +73,34 @@ test('停止原草稿同时停止其宿主诊断，迟到回写不能恢复或�
 
 test('明确停止独立只读诊断保留原操作并拒绝迟到回写',async t=>{
  const f=await fixture(t),result=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role:'editing'}),base=f.base+'/conversations/diagnostics/'+result.operation.operationId,e=f.envelopes[0];assert.equal((await f.call(base+'/cancel',{})).status,409);assert.equal((await f.call(base+'/cancel',{confirmed:true})).operation.state,'cancelled');assert.equal((await confirmProbe(f,e)).status,409);assert.equal((await f.call(base)).operation.operationId,result.operation.operationId);assert.equal(f.envelopes.length,1);
+});
+
+test('停止诊断后新任务可以明确准备相同资料，原操作与在途诊断均不重投',async t=>{
+ const f=await fixture(t),path=f.base+'/conversations/diagnostics';
+ const first=await f.call(path,{confirmed:true,role:'editing',operationId:'first-task'}),original=f.envelopes[0];
+ await f.call(path+'/'+first.operation.operationId+'/cancel',{confirmed:true});
+ const next=await f.call(path,{confirmed:true,role:'editing',operationId:'next-task'});
+ assert.equal(next.operation.state,'waiting');assert.notEqual(next.operation.operationId,first.operation.operationId);assert.equal(f.envelopes.length,2);
+ assert.equal((await f.call(path,{confirmed:true,role:'editing',operationId:'first-task'})).operation.state,'cancelled');
+ assert.equal((await f.call(path,{confirmed:true,role:'editing',operationId:'next-task'})).operation.operationId,next.operation.operationId);
+ assert.equal((await f.call(path,{confirmed:true,role:'editing',operationId:'third-task'})).operation.operationId,next.operation.operationId,'相同资料的在途读取先核对原诊断');
+ assert.equal((await confirmProbe(f,original)).status,409);assert.equal(f.envelopes.length,2);
+});
+
+test('投递结果未知时新任务只核对原诊断；明确未接收后新准备有独立操作',async t=>{
+ for(const delivery of ['unknown','rejected']){
+  const f=await fixture(t,{delivery}),path=f.base+'/conversations/diagnostics',first=await f.call(path,{confirmed:true,role:'editing',operationId:'original'});
+  const next=await f.call(path,{confirmed:true,role:'editing',operationId:'new-task'});
+  assert.equal(first.operation.state,delivery==='unknown'?'unknown':'failed');
+  if(delivery==='unknown'){assert.equal(next.operation.operationId,first.operation.operationId);assert.equal(f.envelopes.length,1);}
+  else{assert.notEqual(next.operation.operationId,first.operation.operationId);assert.equal(f.envelopes.length,2);assert.equal((await f.call(path,{confirmed:true,role:'editing',operationId:'original'})).operation.operationId,first.operation.operationId);assert.equal(f.envelopes.length,2);}
+ }
+});
+
+test('过期诊断保留原终态，新任务准备成功后的已核验资料可以复用',async t=>{
+ const f=await fixture(t),path=f.base+'/conversations/diagnostics',first=await f.call(path,{confirmed:true,role:'editing',operationId:'expired-task'}),originalNow=Date.now;t.after(()=>{Date.now=originalNow;});Date.now=()=>originalNow()+31*60*1000;
+ assert.equal((await f.call(path+'/'+first.operation.operationId)).operation.state,'expired');
+ const next=await f.call(path,{confirmed:true,role:'editing',operationId:'fresh-task'}),envelope=f.envelopes[1];assert.equal(next.operation.state,'waiting');assert.notEqual(next.operation.operationId,first.operation.operationId);
+ f.proofs.set(envelope.diagnostic.operationId,{status:'verified',files:envelope.diagnostic.files.map(file=>({...file,readable:true})),nativeEvidence:{itemId:'controlled-current-probe'}});assert.equal((await confirmProbe(f,envelope)).operation.state,'verified');
+ assert.equal((await f.call(path,{confirmed:true,role:'editing',operationId:'reuse-task'})).operation.state,'verified');assert.equal(f.envelopes.length,2);assert.equal((await f.call(path+'/'+first.operation.operationId)).operation.state,'expired');
 });

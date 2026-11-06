@@ -84,7 +84,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(value.preparation&&!(value.stage==='ready'&&value.preparation.status==='reviewed'))return resumeRecord(id,draftId);
   if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请核对任务摘要后明确准备聊天并开始',409);
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
-  value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:value.preparation?.operationId??'draft-'+value.id,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
+  value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
   return resumeRecord(id,draftId);
  });}
  async function resumeRecord(id,draftId){

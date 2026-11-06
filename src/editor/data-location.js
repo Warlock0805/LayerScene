@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
 import {ProjectError} from './project-service.js';
 import {pendingResourceWork} from './resource-presence.js';
+import {diagnosticProtocol} from '../bridge/diagnostic-loader.js';
 
 const installation=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
@@ -59,6 +60,17 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
    return receipt.id===id&&receipt.retired===true&&receipt.state==='purged';
   }catch(error){if(error.code==='ENOENT')return false;throw error;}
  };
+ const diagnosticIndex=async(index,path,name)=>{
+  const bad=()=>fail('宿主诊断资料索引无法核对，请保留原记录并核对原诊断。');
+  if(!sameRoot(path,join(dirname(path),'.host-diagnostics'))||!/^scope-[a-f0-9]{64}$/.test(index.operationId??'')||!/^probe-[a-f0-9]{64}$/.test(index.currentOperationId??'')||name!==hash(index.operationId)+'.json'||index.state!==undefined||index.status!==undefined)bad();
+  const legacy=Object.keys(index).length===2&&index.kind===undefined;
+  if(!legacy&&(index.kind!=='host-diagnostic-scope'||index.schemaVersion!==1))bad();
+  let actual;try{const target=join(path,hash(index.currentOperationId)+'.json');await noLinks(fs,target);actual=JSON.parse(await fs.readFile(target,'utf8'));}catch{bad();}
+  if(actual.operationId!==index.currentOperationId||!projectId.test(actual.workspaceId??'')||!['planning','editing'].includes(actual.role)||typeof actual.binding?.id!=='string'||!Array.isArray(actual.files)||actual.files.some(f=>typeof f.path!=='string'||!/^[a-f0-9]{64}$/.test(f.sha256??''))||!Array.isArray(actual.images))bad();
+  const scope=hash(JSON.stringify({executionProtocol:diagnosticProtocol,id:actual.workspaceId,role:actual.role,binding:actual.binding.id,connectionGeneration:actual.connectionGeneration,files:actual.files.map(f=>[f.path,f.sha256]),images:actual.images}));
+  if(index.operationId!=='scope-'+scope||actual.scope!==undefined&&actual.scope!==scope||!legacy&&(index.scope!==scope||index.workspaceId!==actual.workspaceId||index.role!==actual.role||index.bindingId!==actual.binding.id||index.connectionGeneration!==actual.connectionGeneration))bad();
+  return actual;
+ };
  const inspectRecords=async(path,depth=0)=>{
   let entries;try{entries=await fs.readdir(path,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}
   for(const entry of entries){
@@ -69,7 +81,8 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
    const value=JSON.parse(await fs.readFile(join(path,entry.name),'utf8'));
    // 缓存只描述目录，不是待执行操作；只有明确终态记录才能解除占用。
    if(!value.record&&!value.kind&&Array.isArray(value.projects??value.threads))continue;
-   const r=value.record??value;
+   let r=value.record??value;
+   if(r.kind==='host-diagnostic-scope'||/^scope-/.test(r.operationId??''))r=await diagnosticIndex(r,path,entry.name);
    // 退役回执已使该根中的工程及回写失效；保留原记录的未知事实，不冒充操作终态。
    if(await retiredRecord(r,path))continue;
    if(r.pendingReturn||r.inFlight||(!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');

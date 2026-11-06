@@ -38,9 +38,20 @@ async function fixture(t,{controlledDelivery=false,diagnostics=false}={}){
   return (await call(base)).value.referencePlanning.draft;
  }
  async function delivered(kind,componentId,pageId){for(let i=0;i<300;i++){const e=envelopes.find(e=>e.context.kind===kind&&(!componentId||e.context.componentId===componentId)&&(!pageId||e.context.pageId===pageId));if(e)return e;await new Promise(r=>setTimeout(r,10));}assert.fail('没有收到预期的受控任务');}
+ async function batchDelivered(batchId,componentId){
+  const until=Date.now()+15000;let snapshot;
+  while(Date.now()<until){
+   const current=await call(base+'/continuous-state/'+p.pages[0].id);assert.equal(current.status,200);const batch=current.value.batch,member=batch?.members.find(m=>m.componentId===componentId);assert.equal(batch?.id,batchId);assert.ok(member);assert.equal(member.dispatchError,undefined,member.dispatchError);assert.equal(batch.lastError,undefined,batch.lastError);
+   const task=current.value.details.tasks.find(t=>t.requestId===member.requestId);snapshot={batchId,componentId,requestId:member.requestId,taskStatus:task?.status,requestStatus:task?.requestStatus};assert.ok(!['failed','unknown'].includes(task?.requestStatus),JSON.stringify(snapshot));
+   const e=envelopes.find(e=>e.requestId===member.requestId&&e.context.assemblyScope?.batchId===batchId);
+   if(e){const binding=(await call('/api/component-codex/binding')).value,response=await call('/api/component-codex/requests/'+member.requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});assert.equal(response.status,200);assert.equal(response.value.persistenceError,undefined);assert.equal(response.value.targetThreadId,componentThread);if(response.value.status==='queued')return e;assert.equal(response.value.status,'submitting',JSON.stringify(response.value));}
+   await new Promise(r=>setTimeout(r,10));
+  }
+  assert.fail('原批次自动接续未达到原请求排队状态：'+JSON.stringify(snapshot));
+ }
  const claim=(e,executorId,extra={})=>callback(e,{operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控外部工具返回，用于协议验收'},...extra});
  const begin=(e,executorId)=>{executors.set(e.requestId,executorId);return callback(e,{operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,evidence:'受控执行者开始读取本件冻结输入'});};
- return {root,service,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,claim,begin,confirmDiagnostic,async restart(){await stop();await start();}};
+ return {root,service,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,batchDelivered,claim,begin,confirmDiagnostic,async restart(){await stop();await start();}};
 }
 
 test('已分析工程从制作画布明确准备新增资料，冻结两件各两次与原图后只派发原制作',async t=>{
@@ -86,7 +97,7 @@ test('原批次两个成员由同一协调者持续提交并装配独立文字�
  const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格成果与独立文字装配并保存即停'};
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200);
  for(const [i,id]of ['C01','C02'].entries()){
-  const e=await f.delivered('component-generation',id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
+  const e=await f.batchDelivered(created.value.batch.id,id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
   await f.claim(e,'two-member-'+id);await f.begin(e,'two-member-'+id);
   const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控外部审核与布局返回，不作为实际图片质量证据',image:{referenceBBox:[i*40,0,i*40+40,40],placement:{x:20+i*190,y:20,width:160,height:96},z:i,evidence:'受控交付主体显示框'},texts:i?[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,createNew:true,evidence:'受控独立文字显示框'}]:[]};
   const done=await f.callback(e,{taskId:e.context.id,assemblyObservation:observation},'completed',{response:'受控合格原成果协调提交',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(done.status,200,JSON.stringify(done.value));

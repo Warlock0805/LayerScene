@@ -263,6 +263,12 @@ test('空白工程从截图上传后按原图和明确需求提交视觉稿，�
  await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
  assert.equal(envelopes.length,1);
  const e=envelopes[0],ref=service.current(project.id).referencePlanning.references[0];
+ const binding=await(await fetch(origin+'/api/visual-codex/binding')).json(),editorToken=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],until=Date.now()+15000;let projected;
+ do{
+  const queued=await fetch(origin+`/api/visual-codex/requests/${e.requestId}`,{headers:{'X-LayerScene-Session':binding.sessionToken}});assert.equal(queued.status,200);const request=await queued.json();assert.equal(request.persistenceError,undefined);assert.equal(request.requestId,e.requestId);assert.equal(request.targetThreadId,e.targetThreadId);assert.ok(['submitting','queued'].includes(request.status));
+  const current=await fetch(origin+`/api/projects/${project.id}`,{headers:{'X-LayerScene-Token':editorToken}});assert.equal(current.status,200);projected=(await current.json()).visualDrafts.requests.find(r=>r.requestId===e.requestId);assert.ok(projected);assert.ok(['submitting','queued'].includes(projected.status));
+ }while(projected.status!=='queued'&&Date.now()<until);
+ assert.equal(projected.status,'queued');await page.poll();
  assert.match($('#page-list').children[0].textContent,/排队中/);
  assert.equal(e.context.structureReference.sha256,ref.sha256);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[ref.path]);

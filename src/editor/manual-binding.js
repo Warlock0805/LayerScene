@@ -1,5 +1,6 @@
 import {randomUUID,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
-import {mkdir,readFile,writeFile,rename,readdir} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename,readdir,stat} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join,resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
@@ -23,11 +24,19 @@ export async function openCodexDraft(url){
 }
 
 // verifyIdentity 是宿主信任边界：只允许本机服务适配器提供，HTTP正文不能选择验证器或信任根。
-export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,checkArtifacts=createScopedArtifacts({service}).check,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0,knownConnectionGeneration=()=>0}={}){
+export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,checkArtifacts=createScopedArtifacts({service}).check,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0,knownConnectionGeneration=()=>0,renameFile=rename}={}){
  const directory=join(privateDirectory,'.connection-orders');let origin='';let serial=Promise.resolve();
  const lock=fn=>{const p=serial.catch(()=>{}).then(fn);serial=p;return p;};
  const file=id=>{if(!/^[0-9a-f-]{36}$/.test(id))fail('连接单标识无效',400);return join(directory,id+'.json');};
- async function save(order){order.updatedAt=now();await mkdir(directory,{recursive:true,mode:0o700});const temporary=file(order.id)+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(order),{flag:'wx',mode:0o600});await rename(temporary,file(order.id));}
+ async function save(order){
+  order.updatedAt=now();await mkdir(directory,{recursive:true,mode:0o700});const destination=file(order.id),temporary=destination+'.'+randomUUID()+'.tmp',waits=[20,40,80,160,200];await writeFile(temporary,JSON.stringify(order),{flag:'wx',mode:0o600});
+  for(let attempt=0;;attempt++)try{await renameFile(temporary,destination);break;}catch(error){
+   if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;
+   const target=await stat(destination).catch(()=>null);if(!target?.isFile()||!(target.mode&0o200))throw error;
+   // 仅重试同一原子替换；原身份核验、返回与业务派发不重新执行。
+   await delay(waits[attempt]);
+  }
+ }
  async function read(id){try{return JSON.parse(await readFile(file(id),'utf8'));}catch(error){if(error.status)throw error;fail('未找到本机连接单，请在原工程核对',404);}}
  const stamp=project=>hash({codexProject:project.conversationBindings.codexProject,planning:project.conversationBindings.planning.current,generation:project.conversationBindings.generation??0});
  async function orders(projectId){let names;try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return [];throw error;}const values=[];for(const name of names.filter(n=>/^[0-9a-f-]{36}\.json$/.test(n))){const o=await read(name.slice(0,-5));if(o.projectId===projectId&&o.dataRoot===resolve(service.root))values.push(o);}return values.sort((a,b)=>b.createdAt-a.createdAt);}

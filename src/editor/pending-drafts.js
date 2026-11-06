@@ -58,7 +58,12 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true)};});}
  async function cancel(id,draftId){return exclusive(id,async()=>{const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);value.stage='cancelled';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value)};});}
  async function requestRefs(id,draftId){let names;const dir=join(directory(id),checked(draftId)+'.requests');try{names=await readdir(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}return Promise.all(names.filter(n=>n.endsWith('.json')).map(async name=>JSON.parse(await readFile(join(dir,name),'utf8'))));}
- async function registerRequest(id,draftId,namespace,requestId){const value=await read(id,draftId);if(!['unknown','submitted'].includes(value.stage)||!value.requestId)throw new ProjectError('草稿尚未取得派发资格',409);const dir=join(directory(id),checked(draftId)+'.requests');await mkdir(dir,{recursive:true});const temp=join(dir,randomUUID()+'.tmp');await writeFile(temp,JSON.stringify({namespace,requestId}),{mode:0o600});await rename(temp,join(dir,checked(namespace)+'-'+checked(requestId)+'.json'));}
+ async function registerRequest(id,draftId,namespace,requestId){
+  const value=await read(id,draftId);if(!['unknown','submitted'].includes(value.stage)||!value.requestId)throw new ProjectError('草稿尚未取得派发资格',409);
+  const dir=join(directory(id),checked(draftId)+'.requests'),reference={namespace:checked(namespace),requestId:checked(requestId)},destination=join(dir,reference.namespace+'-'+reference.requestId+'.json');
+  try{const prior=JSON.parse(await readFile(destination,'utf8'));if(!isDeepStrictEqual(prior,reference))throw new ProjectError('原草稿请求引用不一致，请核对原请求',409);return;}catch(error){if(error.code!=='ENOENT')throw new ProjectError('原草稿请求引用无法核对，请保留原记录',409);}
+  await mkdir(dir,{recursive:true});const temp=join(dir,randomUUID()+'.tmp');await writeFile(temp,JSON.stringify(reference),{mode:0o600});await renameFile(temp,destination);
+ }
  async function inspect(id,draftId){await resume(id,draftId);return inspectRecord(id,draftId);}
  async function inspectRecord(id,draftId){const value=await read(id,draftId);value.requestRefs=await requestRefs(id,draftId);const request=value.requestId?await lookup(value):null;return {draft:value,request};}
  async function submit(id,draftId,input={}){return exclusive(id,()=>submitRecord(id,draftId,input));}

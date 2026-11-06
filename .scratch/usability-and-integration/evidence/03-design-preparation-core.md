@@ -43,3 +43,11 @@
 实际 Node 子进程和临时回环服务已验证公开输出、信封篡改拒绝及原认证回写。原生核验同时核对固定 runner 的真实字节、封存范围和同轮实际工具事件。相关七个测试文件共 49 项通过，日志为 `.scratch/task03-safe-runner-tests.log`；独立诊断取消入口另有失败后通过的专项验证。
 
 到期诊断保存 `expired`，停止草稿时同步取消其诊断。独立诊断可通过已认证编辑器 `POST /api/projects/:id/conversations/diagnostics/:operationId/cancel` 和 `{confirmed:true}` 明确停止，保存 `cancelledFrom` 与 `cancelledAt`，拒绝迟到回写。原记录和实际执行状态继续保留；旧诊断不会登记为成功。当前真实宿主执行由任务 13 接续验收。
+
+## 既有职责聊天初始化
+
+关联既有聊天的 `threads.inspect` 在原领取操作内调用 `/begin-initialize` 取得唯一直接 `execute:true`。服务先保存初始化意图，再返回仅含原操作挑战、准确目标、工程职责及 `imageCalls:0` 的交接。控制聊天通过原生 `send_message_to_thread` 发送该交接，目标实际入站由原控制 sender、原操作与摘要核验；项目目录元数据及发送回执本身不能保存绑定。重复许可、发送未知和结果恢复均核对原操作，不再发送或创建聊天。
+
+公开业务边界新增失败后通过的回归，覆盖缺初始化许可、缺实际原生入站、入站后绑定，以及目标入站前后重放均不能再次投递。其他工程或职责已占用的目标在关联前拒绝。
+
+实际 `local-runner-v1` 诊断已通过六个限定文件及原图实际 `view_image` 的原生核验，证据见 `02-native-runner-probe.json`。原代表页草稿自动准备并提交唯一请求 `535463a0-5af4-473a-bb5e-d6ab804d94b5`；正式图片执行和产物采用由任务 13 继续验收。

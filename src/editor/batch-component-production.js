@@ -72,8 +72,11 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   return result(id,b);
  });}
  function checkedSettings(value,partial=false){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['maxCallsPerComponent','stopCondition','componentIds','memberBudgets'].includes(k)))fail('批量组件设置无效');
-  if((!partial||value.maxCallsPerComponent!==undefined)&&(!Number.isInteger(value.maxCallsPerComponent)||value.maxCallsPerComponent<1||value.maxCallsPerComponent>4))fail('统一逐件上限须为1至4次');
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['maxCallsPerComponent','totalMaxCalls','allocations','stopCondition','componentIds','memberBudgets'].includes(k)))fail('批量组件设置无效');
+  if(value.maxCallsPerComponent!==undefined&&(!Number.isInteger(value.maxCallsPerComponent)||value.maxCallsPerComponent<1||value.maxCallsPerComponent>4))fail('统一逐件上限须为1至4次');
+  if(partial&&(value.totalMaxCalls!==undefined||value.allocations!==undefined))fail('整批总额与逐件分配须在批次设置中填写');
+  if(value.totalMaxCalls!==undefined&&(!Number.isInteger(value.totalMaxCalls)||value.totalMaxCalls<0||value.totalMaxCalls>1200))fail('整批新增总额须为0至1200的整数');
+  if(value.allocations!==undefined&&(!Array.isArray(value.allocations)||value.allocations.some(m=>!m||typeof m.itemId!=='string'||typeof m.componentId!=='string'||!Number.isInteger(m.maxCalls)||m.maxCalls<1||m.maxCalls>6)))fail('整批逐件分配须包含图项、组件和有效调用上限');
   if((!partial||value.stopCondition!==undefined)&&(typeof value.stopCondition!=='string'||!value.stopCondition.trim()||value.stopCondition.length>2000))fail('请填写明确停止条件');
   if(value.componentIds!==undefined&&(!Array.isArray(value.componentIds)||!value.componentIds.length||new Set(value.componentIds).size!==value.componentIds.length))fail('请选择唯一且非空的组件成员');
   if(value.memberBudgets!==undefined&&(!Array.isArray(value.memberBudgets)||value.memberBudgets.some(m=>!m||typeof m.componentId!=='string'||!Number.isInteger(m.maxCalls)||m.maxCalls<1||m.maxCalls>6)))fail('请填写有效的逐件调用上限');
@@ -90,7 +93,8 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   const ids=componentIds??s.draft.rows.map(r=>r.id);
   if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!s.draft.rows.some(r=>r.id===id)))fail('制作成员须唯一对应当前清单');
   const members=s.scope.members.filter(m=>ids.includes(m.componentId));
-  return {listVersion:s.draft.version,listDigest:s.draft.digest,pageDigest:s.pageDigest,source:copy(m.source),componentIds:ids,rows:s.draft.rows.filter(r=>ids.includes(r.id)),ordinaryTexts:s.ordinaryTexts,members:copy(members),blockedComponentIds:s.scope.blockedComponentIds.filter(id=>ids.includes(id)),newComponentIds:s.scope.newComponentIds.filter(id=>ids.includes(id))};
+  const original=s.batch?.members.length===ids.length&&s.batch.members.every(m=>ids.includes(m.componentId))?s.batch.confirmation:null;
+  return {listVersion:s.draft.version,listDigest:s.draft.digest,pageDigest:s.pageDigest,source:copy(m.source),componentIds:ids,rows:s.draft.rows.filter(r=>ids.includes(r.id)),ordinaryTexts:s.ordinaryTexts,members:copy(members),blockedComponentIds:s.scope.blockedComponentIds.filter(id=>ids.includes(id)),newComponentIds:s.scope.newComponentIds.filter(id=>ids.includes(id)),...(original?{originalConfirmation:copy(original)}:{})};
  }
  async function review(id,input){return queued(id,async()=>{
   const b=batch(id,input.batchId),a=(input.batchId===COMPONENT_PAGE_SCOPE&&input.analysisId==='current-pages-live'?currentPageAnalysis(id):null)??b.analyses.find(a=>a.id===input.analysisId)??b.analyses.find(a=>a.id===b.selectedAnalysisId)??b.analyses.at(-1);
@@ -101,20 +105,32 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   for(const m of a.members.filter(m=>selected.includes(m.source.itemId))){
    const effective={...b.settings,...b.overrides?.[m.source.itemId]},member={...copy(m),effective:copy(effective)};
    try{
-    const frozen=snapshot(id,m,effective.componentIds),budgets=frozen.newComponentIds.map(componentId=>({componentId,maxCalls:effective.memberBudgets?.find(v=>v.componentId===componentId)?.maxCalls??effective.maxCallsPerComponent}));
+    const frozen=snapshot(id,m,effective.componentIds),useLegacy=b.settings.totalMaxCalls===undefined&&b.settings.maxCallsPerComponent!==undefined,budgets=frozen.newComponentIds.map(componentId=>({componentId,maxCalls:(useLegacy?effective.memberBudgets?.find(v=>v.componentId===componentId)?.maxCalls??effective.maxCallsPerComponent:undefined)??(frozen.rows.find(r=>r.id===componentId).outputType==='单图'?1:2)}));
     for(const v of budgets)if(!Number.isInteger(v.maxCalls)||v.maxCalls<1||v.maxCalls>(frozen.rows.find(r=>r.id===v.componentId).outputType==='单图'?4:6))fail('逐件额度超出该制作路线允许次数');
-    if(effective.memberBudgets?.some(v=>!frozen.newComponentIds.includes(v.componentId))||new Set(effective.memberBudgets?.map(v=>v.componentId)).size!==(effective.memberBudgets?.length??0))fail('逐件额度仅可对应唯一新增成员');
-    member.frozen=frozen;member.scopeDigest=digest(frozen);member.input={pageId:m.source.pageId,listDigest:frozen.listDigest,componentIds:frozen.componentIds,maxCalls:budgets.reduce((n,v)=>n+v.maxCalls,0),memberBudgets:budgets,route:'transparent-first-v3',stopCondition:effective.stopCondition,actor:'user',purpose:'production'};
+    if(useLegacy&&(effective.memberBudgets?.some(v=>!frozen.newComponentIds.includes(v.componentId))||new Set(effective.memberBudgets?.map(v=>v.componentId)).size!==(effective.memberBudgets?.length??0)))fail('逐件额度仅可对应唯一新增成员');
+    member.frozen=frozen;member.scopeDigest=digest(frozen);member.input={pageId:m.source.pageId,listDigest:frozen.listDigest,componentIds:frozen.componentIds,maxCalls:budgets.reduce((n,v)=>n+v.maxCalls,0),memberBudgets:budgets,route:'transparent-first-v3',stopCondition:!budgets.length&&frozen.originalConfirmation?frozen.originalConfirmation.stopCondition:effective.stopCondition,actor:'user',purpose:'production'};
     member.productionMembers=frozen.members.map(v=>({...copy(v),kind:v.kind==='qualified-version'?'reuse':v.qualified?'completed':v.approvalId?'existing':'new',route:v.kind==='qualified-version'?'qualified-version':'transparent-first-v3',maxCalls:budgets.find(b=>b.componentId===v.componentId)?.maxCalls??v.maxCalls??0,stopCondition:v.approvalId?service.current(id).referencePlanning.approvals.find(a=>a.id===v.approvalId)?.stopCondition:effective.stopCondition}));
    }catch(e){member.error=e.message;member.status='blocked';}
    members.push(member);
   }
-  const r={id:randomUUID(),analysisId:a.id,createdAt:now(),members,totalMaxCalls:members.reduce((n,m)=>n+(m.input?.maxCalls??0),0),originalAllocatedMaxCalls:members.flatMap(m=>m.productionMembers??[]).filter(m=>m.kind==='existing'||m.kind==='completed').reduce((n,m)=>n+m.maxCalls,0)};r.digest=digest(r);b.reviews.push(r);await save(id);return {...result(id,b),review:reviewView(id,r)};
+  const fresh=members.flatMap(m=>(m.productionMembers??[]).filter(v=>v.kind==='new').map(v=>({member:m,value:v,cap:m.frozen.rows.find(r=>r.id===v.componentId).outputType==='单图'?4:6}))),minimumMaxCalls=fresh.length,maximumMaxCalls=fresh.reduce((n,v)=>n+v.cap,0),recommendedMaxCalls=fresh.reduce((n,v)=>n+(v.cap===6?2:1),0);
+  if(b.settings.totalMaxCalls!==undefined||b.settings.maxCallsPerComponent===undefined){
+   const total=b.settings.totalMaxCalls??recommendedMaxCalls;
+   if(total<minimumMaxCalls||total>maximumMaxCalls)fail(`整批新增总额无法满足实际成员：须为 ${minimumMaxCalls} 至 ${maximumMaxCalls} 次；复用、完成及原批准额度单独保留`);
+   const explicit=b.settings.allocations;
+   if(explicit&&(explicit.length!==fresh.length||new Set(explicit.map(v=>JSON.stringify([v.itemId,v.componentId]))).size!==fresh.length||explicit.some(v=>!fresh.some(f=>f.member.source.itemId===v.itemId&&f.value.componentId===v.componentId&&v.maxCalls<=f.cap))||explicit.reduce((n,v)=>n+v.maxCalls,0)!==total))fail('整批逐件分配须唯一覆盖实际新增成员、符合各路线1至6或1至4次上限，且合计等于新增总额；范围变化后请重新分配');
+   for(const f of fresh)f.value.maxCalls=explicit?.find(v=>v.itemId===f.member.source.itemId&&v.componentId===f.value.componentId)?.maxCalls??1;
+   let remaining=total-fresh.reduce((n,f)=>n+f.value.maxCalls,0);
+   while(remaining>0)for(const f of fresh)if(remaining&&f.value.maxCalls<f.cap){f.value.maxCalls++;remaining--;}
+   for(const m of members.filter(m=>m.input)){m.input.memberBudgets=(m.productionMembers??[]).filter(v=>v.kind==='new').map(v=>({componentId:v.componentId,maxCalls:v.maxCalls}));m.input.maxCalls=m.input.memberBudgets.reduce((n,v)=>n+v.maxCalls,0);}
+  }
+  const r={id:randomUUID(),analysisId:a.id,settingsDigest:digest({settings:b.settings,overrides:b.overrides}),createdAt:now(),members,minimumMaxCalls,maximumMaxCalls,recommendedMaxCalls,totalMaxCalls:members.reduce((n,m)=>n+(m.input?.maxCalls??0),0),originalAllocatedMaxCalls:members.flatMap(m=>m.productionMembers??[]).filter(m=>m.kind==='existing'||m.kind==='completed').reduce((n,m)=>n+m.maxCalls,0)};r.digest=digest(r);b.reviews.push(r);await save(id);return {...result(id,b),review:reviewView(id,r)};
  });}
  const reviewFor=(id,input)=>{const b=batch(id,input.batchId),r=b.reviews.find(v=>v.id===input.reviewId);if(!r)fail('未找到组件制作总览',404);if(input.batchId===COMPONENT_PAGE_SCOPE&&r.members.some(m=>!service.current(id).pages.some(p=>p.id===m.source.pageId)))fail('原总览包含已删除界面，请按当前界面重新审阅制作范围');return {b,r};};
  async function approve(id,input){return queued(id,async()=>{
   const {b,r}=reviewFor(id,input);
   if(input.confirmed!==true||input.reviewDigest!==r.digest)fail('请在总览明确确认各图清单、成员与逐件及总调用上限');
+  if(!r.confirmedAt&&r.settingsDigest&&r.settingsDigest!==digest({settings:b.settings,overrides:b.overrides}))fail('制作设置已变化，请重新生成总览并核对实际分配');
   r.confirmedAt??=now();r.authorizationEvidence??='用户在批量组件总览明确点击一次确认，已审阅各图来源版本、清单修订、实际新增、复用与已完成成员、透明优先路线、逐件及合计上限和停止条件';await save(id);
   for(const m of r.members){
    if(m.assemblyBatchId||!m.input||m.confirmationFailed)continue;

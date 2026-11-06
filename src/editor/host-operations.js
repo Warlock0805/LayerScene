@@ -110,6 +110,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
    if(r.kind!=='threads.create'||assignment.tool!=='move_thread_to_project'||assignment.operationId!==r.operationId||assigned?.threadId!==actual?.threadId||assigned?.hostId!==r.expectedHostId||assigned?.projectId!==r.projectId)fail('原生项目归属回执必须来自同一许可实际新建的聊天及冻结项目');
   }
   if(r.kind==='threads.inspect'&&t.threadId!==r.threadId)fail('核对结果不是用户选择的原聊天');
+  if(r.kind==='threads.inspect'&&!r.initializeStarted)fail('请先领取原目标聊天的单次零图片初始化许可');
   if(r.kind==='threads.reconcile'){
    const registration=e.registration,metadata=e.projectContext;
    if(e.originalOperationId!==r.creationOperationId||registration?.operationId!==r.creationOperationId||registration.workspaceId!==r.workspaceId||registration.interfaceId!==r.interfaceId||registration.role!==r.role||metadata?.threadId!==t.threadId||metadata.projectId!==r.projectId||metadata.hostId!==r.expectedHostId)fail('原创建核对缺少真实项目上下文和原初始化登记');
@@ -185,6 +186,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const {selected,slot,interfaceId}=selection(id,input);
   if(slot.creations.some(c=>['creating','unknown'].includes(c.status)))fail('原聊天创建待核对，请先核对原创建结果');
   if(!uuid(input.threadId))fail('请选择真实聊天',400);
+  if(!await availableThread(id,input.role,interfaceId,selected.host,input.threadId))fail('该聊天已有其他工程或职责归属');
   if(!await read(input.operationId)&&slot.current&&input.previousBindingId!==slot.current.id)fail('请明确确认原聊天后接续');
   return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
  });}
@@ -228,6 +230,14 @@ export function createHostOperations({service,availability,knownConnectionGenera
    if(!r.claimId){r.claimId=randomUUID();if(r.state==='prepared')r.state='claimed';await save(r);}
    return {claimId:r.claimId,inputDigest:r.inputDigest,request:clone(Object.fromEntries(Object.entries(r).filter(([key])=>!['tokenDigest','claimId','result'].includes(key)))),operation:view(r)};
   }
+  if(action==='begin-initialize'){
+   if(r.kind!=='threads.inspect')fail('此操作不能初始化既有聊天');
+   if(r.initializeStarted||r.result||['failed','unknown','pending-save','bound'].includes(r.state))return {execute:false,operation:view(r)};
+   if(Date.now()>=Date.parse(r.createdAt)+30*60*1000)fail('原关联操作已过期，请核对原操作');
+   const {selected}=selection(r.workspaceId,{role:r.role});if(selected.host!==r.expectedHostId||selected.projectId!==r.projectId||!await availableThread(r.workspaceId,r.role,r.interfaceId,r.expectedHostId,r.threadId))fail('目标工程或职责归属已变化，请核对原关联');
+   r.initialization={identityChallenge:{operationId:r.operationId,inputDigest:r.inputDigest},workspaceId:r.workspaceId,interfaceId:r.interfaceId,role:r.role,projectId:r.projectId,hostId:r.expectedHostId,threadId:r.threadId,imageCalls:0,instruction:'这是用户明确选择本聊天后进行的职责关联初始化。只登记原操作身份并就绪；不得执行业务、调用图片、创建任务、批准、预算或新聊天，正式业务等待绑定持久化后的独立原请求。'};
+   r.initializeStarted=true;r.state='initializing';await save(r);return {execute:true,initialization:clone(r.initialization),operation:view(r)};
+  }
   if(action==='begin-create'){
    if(r.kind!=='threads.create')fail('此操作不能创建聊天');
    if(r.createStarted||r.result||['failed','unknown','pending-save','bound'].includes(r.state))return {execute:false,operation:view(r)};
@@ -237,7 +247,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!['completed','failed','unknown'].includes(input.status))fail('宿主管理结果状态无效',400);
   if(input.status!=='completed'){
    if(r.result)fail('宿主操作已有结果');
-   r.state=r.createStarted||input.status==='unknown'?'unknown':'failed';r.message=text(input.error)?input.error.replaceAll(bearer,'[已隐藏凭据]'):'宿主操作未完成，请核对原操作';
+   r.state=r.createStarted||r.initializeStarted||input.status==='unknown'?'unknown':'failed';r.message=text(input.error)?input.error.replaceAll(bearer,'[已隐藏凭据]'):'宿主操作未完成，请核对原操作';
    if(input.result!==undefined)r.pendingResult=clone(input.result);
    if(r.kind==='threads.create')await service.finishConversationCreation(r.workspaceId,{role:r.role,interfaceId:r.interfaceId??undefined,creationId:r.creationId,status:r.state,message:r.message});
    await save(r);return state(r);

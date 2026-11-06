@@ -25,18 +25,18 @@ async function fixture(t,{controlledDelivery=false}={}){
  const base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  ref=(await call(base+'/references',{name:'满意图片.png',role:'structure',pageId:p.pages[0].id,png:png.toString('base64')})).value.referencePlanning.references.at(-1);
  const callback=(e,result,status='running',extra={})=>call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(result?{result}:{}),...extra},{authorization:`Bearer ${e.callback.token}`});
- async function analyze(count=1,outputType='透明PNG'){
-  assert.equal((await call(base+'/continuous-analysis',{pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}})).status,200);
-  const e=await delivered('reference-analysis');
+ async function analyze(count=1,outputType='透明PNG',pageId=p.pages[0].id,source=ref){
+  assert.equal((await call(base+'/continuous-analysis',{pageId,referenceIds:[source.id],visualBasis:{mode:'uploaded',referenceId:source.id}})).status,200);
+  const e=await delivered('reference-analysis',null,pageId);
   const rows=Array.from({length:count},(_,i)=>({id:`C0${i+1}`,name:i?'关闭图标':'底板',description:'独立资源，排除领取文字',outputType,englishName:i?'close':'plate'}));
-  const result={projectId:p.id,pageId:p.pages[0].id,inputDigest:e.context.inputDigest,rows,ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:rows.map((row,i)=>({componentId:row.id,sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[i*40,0,i*40+40,40],includes:row.name,excludes:'领取',evidence:'受控边界观察',observationMethod:'actual-image-review',status:'observed'}))};
+  const result={projectId:p.id,pageId,inputDigest:e.context.inputDigest,rows,ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:rows.map((row,i)=>({componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[i*40,0,i*40+40,40],includes:row.name,excludes:'领取',evidence:'受控边界观察',observationMethod:'actual-image-review',status:'observed'}))};
   const done=await call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控组件分析结果',source:{host:'local',interface:'controlled-test',responseId:e.requestId},result},{authorization:`Bearer ${e.callback.token}`});assert.equal(done.status,200,JSON.stringify(done.value));
   return (await call(base)).value.referencePlanning.draft;
  }
- async function delivered(kind,componentId){for(let i=0;i<300;i++){const e=envelopes.find(e=>e.context.kind===kind&&(!componentId||e.context.componentId===componentId));if(e)return e;await new Promise(r=>setTimeout(r,10));}assert.fail('没有收到预期的受控任务');}
+ async function delivered(kind,componentId,pageId){for(let i=0;i<300;i++){const e=envelopes.find(e=>e.context.kind===kind&&(!componentId||e.context.componentId===componentId)&&(!pageId||e.context.pageId===pageId));if(e)return e;await new Promise(r=>setTimeout(r,10));}assert.fail('没有收到预期的受控任务');}
  const claim=(e,executorId,extra={})=>callback(e,{operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控外部工具返回，用于协议验收'},...extra});
  const begin=(e,executorId)=>callback(e,{operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,evidence:'受控执行者开始读取本件冻结输入'});
- return {root,p,base,ref,png,envelopes,get call(){return call;},callback,analyze,delivered,claim,begin,async restart(){await stop();await start();}};
+ return {root,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,claim,begin,async restart(){await stop();await start();}};
 }
 
 test('组件制作由原职责聊天派发无历史执行者，缺委派或开始证据不能制作及完成，重开保持原执行身份',async t=>{
@@ -64,6 +64,28 @@ test('组件制作由原职责聊天派发无历史执行者，缺委派或开�
  assert.equal(project.referencePlanning.approvals.length,1);assert.equal(project.versions.length,0);assert.equal(task.maxCalls,1);assert.equal(task.events.some(v=>v.application.work),false);
 });
 
+test('制作执行身份与装配冻结范围随工程保存重开和备份恢复保全，副本只能查看原许可来源',async t=>{
+ const f=await fixture(t),draft=await f.analyze();
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:draft.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});assert.equal(created.status,200);
+ const e=await f.delivered('component-generation');await f.claim(e,'delivery-frozen-executor');await f.begin(e,'delivery-frozen-executor');
+ const before=(await f.call(f.base)).value,task=before.componentGeneration.tasks[0];
+ assert.equal(task.request.execution.executorId,'delivery-frozen-executor');assert.equal(task.assemblyScope.batchId,created.value.batch.id);
+ await f.call(f.base+'/save',{});await f.restart();
+ const reopened=(await f.call(f.base+'/open',{})).value;
+ assert.deepEqual(reopened.componentGeneration.tasks,before.componentGeneration.tasks);assert.deepEqual(reopened.sceneAssembly,before.sceneAssembly);assert.deepEqual(reopened.conversationBindings,before.conversationBindings);
+ const archive=(await f.call(f.base+'/backup',{})).value,recovered=await f.call('/api/project-import',{archive});assert.equal(recovered.status,201,JSON.stringify(recovered.value));
+ const copy=recovered.value.project,base=`/api/projects/${copy.id}`;
+ assert.deepEqual(copy.componentGeneration.tasks,reopened.componentGeneration.tasks);assert.deepEqual(copy.sceneAssembly,reopened.sceneAssembly);
+ assert.equal(copy.conversationBindings.planning.current,null);assert.equal(copy.conversationBindings.editing.current,null);
+ assert.equal(copy.conversationBindings.sources.at(-1).editing.current.threadId,componentThread);
+ assert.ok(copy.portableRecovery.requestIds.includes(e.requestId));assert.ok(copy.portableRecovery.approvalIds.includes(task.approval.id));
+ const count=f.envelopes.length,status=(await f.call(base+'/recovery-status')).value;
+ assert.equal(status.tasks[0].dispatchGranted,false);assert.equal(status.tasks[0].canContinue,false);assert.equal(status.tasks[0].task.request.execution.executorId,'delivery-frozen-executor');
+ const denied=await f.call(base+'/recover-generation',{requestId:e.requestId,evidence:'查看恢复副本的原执行项'});assert.equal(denied.status,409);assert.match(denied.value.error,/原工程|历史|冻结路径/);
+ assert.equal(f.envelopes.length,count);assert.deepEqual((await f.call(base)).value.componentGeneration.tasks,reopened.componentGeneration.tasks);
+ assert.deepEqual((await f.call(f.base)).value.componentGeneration.tasks,reopened.componentGeneration.tasks);
+});
+
 test('原随附账本要求实际候选审核，内容失败只在原批准内修正，合格后自动装配并停止调用',async t=>{
  const f=await fixture(t),d=await f.analyze(1,'单图'),sha=b=>createHash('sha256').update(b).digest('hex');
  const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:2,actor:'user',purpose:'production',stopCondition:'本件最多两次，合格即停'});assert.equal(created.status,200);
@@ -74,7 +96,10 @@ test('原随附账本要求实际候选审核，内容失败只在原批准内�
  const identity={...reference,observation:{status:'observed',location:'受控单图底板边界',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(ids.map(id=>[id,id==='exclusions'?'排除普通文字领取':'受控夹具底板已知外观事实'])),effects_kind:'none'};
  const initialized=await op('initialize',{identity}),identitySha256=initialized.authority.identity_sha256;
  const save=async work=>{const raw={image_url:`data:image/png;base64,${f.png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(f.png),forwarded:true});};
- const first=await op('advance',{ready:{executor:'fresh-reviewed',storage_verified:true}});assert.equal(first.dispatchGranted,true);assert.equal(first.work.phase,'single');await save(first.work);
+ const first=await op('advance',{ready:{executor:'fresh-reviewed',storage_verified:true}});assert.equal(first.dispatchGranted,true);assert.equal(first.work.phase,'single');
+ const taskState=(await f.call(f.base+'/task-recovery')).value.tasks.find(t=>t.requestId===e.requestId);
+ assert.equal(taskState.execution.executorId,'fresh-reviewed');assert.equal(taskState.execution.state,'running');assert.equal(taskState.imageExecution.state,'reserved');assert.equal(taskState.imageExecution.startedAt,undefined);
+ await save(first.work);
  const unreviewed=await f.callback(e,{taskId:e.context.id},'completed',{response:'候选仍待审核',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(unreviewed.status,409);
  await op('reject-reviewed',{component_id:'C01',phase:'single',attempt_id:first.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控首轮底板边框缺失',review:{content_status:'fail',details:'受控夹具边框检查未满足预期'}});
  const second=await op('advance',{ready:{executor:'fresh-reviewed',storage_verified:true}});assert.equal(second.dispatchGranted,true);assert.notEqual(second.work.attempt_id,first.work.attempt_id);assert.equal(second.work.correction.sources[0].reason,'受控首轮底板边框缺失');await save(second.work);
@@ -112,5 +137,38 @@ test('一件明确失败保留原因与原分配，后续已批准成员由同�
  const text=project.pages[0].instances.find(n=>n.type==='text');
  const edited=await f.call(f.base+'/text/'+text.id,{pageId:f.p.pages[0].id,content:'已领取'});assert.equal(edited.status,200,JSON.stringify(edited.value));
  assert.equal((await f.call(f.base)).value.pages[0].instances.find(n=>n.id===text.id).content,'已领取');
+ assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,2);
+});
+
+test('多界面组件状态在画布持续更新，未知与失败独立可达，重开及迟到交付保留人工文字和原额度',async t=>{
+ const f=await fixture(t,{controlledDelivery:true}),first=f.p.pages[0],draft=await f.analyze(1,'单图');
+ const submit=(pageId,listDigest)=>f.call(f.base+'/continuous-create',{pageId,listDigest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，独立界面继续'});
+ assert.equal((await submit(first.id,draft.digest)).status,200);
+ const second=(await f.call(f.base+'/pages',{operationId:'second-recovery-page',name:'独立奖励页',width:512,height:512})).value.pages.at(-1);
+ const source=(await f.call(f.base+'/references',{pageId:second.id,name:'奖励页.png',role:'structure',png:f.png.toString('base64')})).value.referencePlanning.references.at(-1),otherDraft=await f.analyze(1,'单图',second.id,source);
+ assert.equal((await submit(second.id,otherDraft.digest)).status,200);
+ const a=await f.delivered('component-generation','C01',first.id),b=await f.delivered('component-generation','C01',second.id);
+ assert.equal(a.targetThreadId,b.targetThreadId);assert.notEqual(a.context.id,b.context.id);assert.notEqual(a.context.approval.id,b.context.approval.id);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ await f.claim(a,'recovery-page-a');await f.begin(a,'recovery-page-a');await f.claim(b,'recovery-page-b');await f.begin(b,'recovery-page-b');
+ await page.advanceTimers(1500);
+ const pageButton=id=>page.$('#page-list').children.find(n=>n.dataset.pageId===id);
+ assert.match(pageButton(first.id).textContent,/制作中/);assert.match(pageButton(second.id).textContent,/制作中/);
+ await f.callback(a,null,'unknown',{error:'受控原执行者回执待核对'});await f.callback(b,null,'failed',{error:'受控第二界面局部失败'});await page.advanceTimers(1500);
+ assert.match(pageButton(first.id).textContent,/结果待核实/);assert.match(pageButton(second.id).textContent,/需要处理/);
+ await page.click('#task-recovery-button');const summary=(await f.call(f.base+'/task-recovery')).value,ta=summary.tasks.find(t=>t.requestId===a.requestId),tb=summary.tasks.find(t=>t.requestId===b.requestId);
+ assert.equal(ta.state,'unknown');assert.equal(tb.state,'failed');assert.equal(ta.remainingCalls,1);assert.equal(tb.remainingCalls,1);assert.equal(ta.actions.continueOriginal,false);
+ await page.click('#task-recovery-open-'+b.requestId);assert.equal(page.$('#component-generation').hidden,false);await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+ const text=(await f.call(f.base+'/text',{pageId:second.id,content:'人工保留文字',x:14,y:24,width:120,height:30}));assert.equal(text.status,200,JSON.stringify(text.value));
+ const manual=text.value.pages.find(p=>p.id===second.id).instances.find(n=>n.type==='text');
+ await f.call(f.base+'/save',{});await f.restart();
+ const reopened=(await f.call(f.base+'/open',{})).value,original=reopened.componentGeneration.tasks.find(t=>t.requestId===a.requestId);
+ assert.equal(original.request.execution.executorId,'recovery-page-a');assert.equal(original.approval.id,a.context.approval.id);assert.equal(original.maxCalls,1);
+ const done=await f.callback(a,{taskId:a.context.id},'completed',{response:'受控原合格交付迟到返回',source:{host:'local',interface:'controlled-test',responseId:a.requestId}});assert.equal(done.status,200,JSON.stringify(done.value));
+ const final=(await f.call(f.base)).value;
+ assert.deepEqual(final.pages.find(p=>p.id===second.id).instances.find(n=>n.id===manual.id),manual);
+ assert.equal(final.componentGeneration.tasks.length,2);assert.deepEqual(final.componentGeneration.tasks.map(t=>t.maxCalls),[1,1]);
+ assert.equal(final.componentGeneration.tasks.find(t=>t.requestId===a.requestId).binding.versionId,final.versions.at(-1).id);
+ assert.equal(final.componentGeneration.tasks.find(t=>t.requestId===b.requestId).error,'受控第二界面局部失败');
  assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,2);
 });

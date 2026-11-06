@@ -28,6 +28,28 @@ test('顶部导出面板显示当前页面、范围及质量，返回保留选�
  await page.click('#export-back');assert.equal($('#workflow-panel').hidden,true);assert.match(node.className,/selected/);assert.equal($('#viewport').scrollTop,77);assert.equal(page.document.activeElement,$('#export-button'));
 });
 
+test('可见交付入口可选同快照完整工程备份，下载后能返回画布继续编辑',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-export-editable-')),service=new ProjectService(root);
+ const p=await service.create({name:'完整工程交付',width:160,height:96});await service.addText(p.id,{content:'领取'});await service.save(p.id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({service}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),page=await openEditorPage({origin,projectId:p.id,previewPng:png.toString('base64')}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#export-button');
+ assert.equal($('#export-project-backup')?.checked,true,'交付默认包含可继续编辑的完整工程');
+ await page.click('#export-generate');assert.match($('#export-status').textContent,/导出已完成/);
+ const link=$('#export-files').querySelectorAll('a').find(n=>n.download==='project.layerscene.json');
+ assert.equal(link?.textContent,'完整可编辑工程备份 · 所有界面与历史素材');
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const response=await fetch(origin+link.href,{headers:{'X-LayerScene-Token':token}});assert.equal(response.status,200);
+ const archive=await response.json();assert.equal(archive.format,'layerscene-editable-project');
+ assert.equal(JSON.parse(Buffer.from(archive.files.find(f=>f.path==='project.json').base64,'base64')).pages[0].instances[0].content,'领取');
+ await page.click('#export-back');assert.equal($('#workflow-panel').hidden,true);await page.click('#add-text');
+ assert.equal(service.current(p.id).pages[0].instances.length,2);
+ await page.click('#export-button');$('#export-project-backup').checked=false;await page.click('#export-generate');
+ assert.match($('#export-status').textContent,/导出已完成/);
+ assert.equal($('#export-files').querySelectorAll('a').some(n=>n.download==='project.layerscene.json'),false);
+});
+
 test('导出完成或失败恢复原操作焦点，主动移焦与已关闭会话不被迟到结果抢回',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-export-focus-')),service=new ProjectService(root);
  const p=await service.create({name:'交付焦点',width:160,height:96});await service.addText(p.id,{content:'领取 100'});await service.save(p.id);

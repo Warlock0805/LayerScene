@@ -32,7 +32,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'request.kind=threads.create：先list_projects再次核对request.projectId/request.expectedHostId的真实local项目及path。每次实际create_thread前POST同一管理地址+"/begin-create"，JSON={claimId,inputDigest}；只有此次直接响应execute=true才准调用一次create_thread，返回未知、false、重放或超时均不再创建。',
         'create_thread参数target={type:"project",projectId:request.projectId,environment:{type:"local"}},title=request.title。不指定model/thinking。初始prompt必须逐字包含request.operationId与request.inputDigest，并仅包含workspaceId/interfaceId/role及initialization交接，明确图片上限0、只登记就绪并读取AGENTS.md、CONTEXT.md及当前阶段必要文档，不执行正式业务、不创建任务、批准、预算或新聊天。不得把管理凭据放入初始prompt。',
         'create_thread返回只有clientThreadId时不能当正式threadId；保存同一工具返回并核对原创建，绝不重建。取得正式threadId后使用list_threads元数据核对真实项目/host。若该只读目录不可用且create_thread仅返回正式threadId/hostId，只允许对本次execute=true许可直接实际返回的新聊天调用原生move_thread_to_project，明确归入冻结request.projectId及expectedHostId；依据原生成功回执核对同一threadId/hostId/projectId，完整保留原create_thread与归属两份回执。不适用于关联已有聊天、clientThreadId、未知创建或其他聊天；归属失败/未知保留原操作，不再create。不得凭标题、cwd或自报身份绑定。result={thread:{threadId:真实正式标识,hostId:真实宿主,projectId:核对后真实项目,title:展示名称,workspaceId:request.workspaceId,interfaceId:request.interfaceId,role:request.role},evidence:{tool:"create_thread",environment:"local",projectContext:实际核对元数据},toolResult:原create_thread完整结构化返回}。采用原生归属回执时另加evidence.projectAssignment={tool:"move_thread_to_project",operationId:request.operationId,toolResult:原生归属完整结构化返回}；服务同时校验同一创建许可、新聊天与冻结项目。',
-        'request.kind=threads.inspect：只核对request.threadId对应真实聊天元数据，使用list_threads的真实项目上下文及必要的范围内只读证据确认角色/工程/界面；不能凭名字推断，不移动聊天。result.thread同上，evidence={tool:"list_threads",environment:"local",projectContext:实际核对元数据}。不能证明身份就报告失败。',
+        'request.kind=threads.inspect：先用list_threads真实项目上下文核对唯一request.threadId属于request.projectId和expectedHostId，不按名称推断，不移动或创建聊天。核对后POST原管理地址+"/begin-initialize"，JSON={claimId,inputDigest}。只有此次直接响应execute=true才允许从当前原控制聊天向request.threadId调用一次send_message_to_thread({threadId:request.threadId,hostId:request.expectedHostId,prompt:JSON.stringify(直接响应.initialization)})，不覆盖model/thinking。初始化包含原operationId/inputDigest、工程/职责及图片上限0，不附带管理凭据、callback或管理信封。返回false、超时、未知或重放均不再发送；沿原操作核对实际入站。收到原工具接收回执后保全同一返回，再回写result.thread及evidence={tool:"list_threads",environment:"local",projectContext:实际核对元数据}，result.proof仅为{threadId:request.threadId,projectId:request.projectId}选择器。元数据与发送回执不等于绑定成功：服务必须核对目标聊天实际原生入站的同一op/digest及原控制sender后才保存绑定。目标不支持该初始化时报告真实失败，不凭metadata自报verified。',
         'request.kind=threads.reconcile：只核对request.creationOperationId对应原创建，不调用create_thread、不重投业务。使用原已保存工具返回或范围内读取原初始化登记，再以list_threads真实项目元数据核对正式聊天；不能只凭标题或消息自报ID证明项目归属。result.thread同上；evidence={tool:"list_threads",environment:"local",originalOperationId:request.creationOperationId,registration:{operationId:原初始化operationId,workspaceId:原工程,interfaceId:原界面或null,role:原角色},projectContext:{threadId:真实正式聊天,projectId:真实项目,hostId:真实宿主}}。找不到可靠原证据就保持unknown。',
         'request.kind=threads.open：只对冻结threadId调用navigate_to_codex_page，不附带业务消息；result={threadId:原threadId,hostId:原expectedHostId,evidence:{tool:"navigate_to_codex_page"}}。',
         '完成后POST同一管理地址+"/result"，JSON={claimId,inputDigest:management.inputDigest,status:"completed",result}；创建返回必须先在当前操作范围保全原结构化结果，HTTP保存失败只重送完全相同result，不能再调用create_thread。queue接收不代表管理完成，绑定落盘由服务确认。',
@@ -89,7 +89,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
         '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
       ] : visual ? [
-        '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有规划聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
+        '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有界面设计聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
         'context.approval 已冻结实际用户批准的范围、来源、预算及停止条件。authorizationSource=prior-chat-approval 时复用所列既有聊天批准，不重复索要授权。代理流程验收不授权生图。',
         '仅使用当前本机实际可用的内置 image_gen.imagegen。context.toolContract 为当前 schema；实际参数严格等于 context.parameters；不得添加 model、size 或不存在参数，不使用 CLI/API/独立环境替代。',
         '调用前核对输入、修订意见与已批准范围；修订实质改变功能内容、尺寸或范围时停止该调用，回写失败并具体说明需要更新的范围或批准。',
@@ -112,7 +112,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '回写={requestId,targetThreadId,status:"completed",response:"实际规划说明",source:{host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:真实回复标识},result:{projectId,pageId,creationId,styleVersionId,inputDigest,rows,ordinaryTexts,artworkTexts,completions,ambiguities,mappings,layout}}；前五项原样复制context。详细布局与映射字段遵照text及docs/style-pages.md。',
         '普通文字与数值独立编辑，完整文案须从图片描述排除。内容或风格不确定时定位受影响组件；没有真实新素材时不声称已经生成。未知、失败分别如实回写，排队接收不是完成。',
       ] : planning ? [
-        '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。业务归属本条消息所属既有规划聊天；executionContract存在时按临时执行者协议处理，不创建新环境。',
+        '这是 LayerScene 编辑器明确提交的参考图分析与组件清单请求。业务归属本条消息所属既有组件制作聊天；executionContract存在时按临时执行者协议处理，不创建新环境。',
         '必须实际使用 view_image 查看 context.references 中每一张绝对 path，核对 sha256，按 role 区分 structure（内容/组织/布局）和 style（配色/材质/效果）。不可用功能名或通用模板补造未观察到的结构。',
         'context.referenceBindings 与 referenceInstructions 存在时，按其 purpose、scope、notes 和 referenceResolutions 的主要关系限定各参考用途；整体主图继续由 visualBasis 指定，局部组件参考不能扩大为整屏布局依据。',
         '读取 context.workflow.skillFile 精确指向的随附 SKILL.md，并从同一规则目录读取 references/component-identification.md；核对 context.workflow.version 与 fingerprint，按该冻结版本分析。LayerScene 普通文字独立于美术底板，图片描述明确排除完整文案及动态数值；艺术字明确绑定图片组件。',
@@ -140,6 +140,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '可先用 status="running" 回写；无法执行时用 status="failed" 和 error 说明实际原因。',
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
+      const coordinatorRole=planning||stylePage?'组件制作聊天':'界面设计聊天';
       const executionInstructions=envelope.executionContract?.protocol==='component-execution-v1'?[
         '本请求使用component-execution-v1。targetThreadId及conversation始终属于原工程组件制作聊天；该聊天协调本件制作、审核及装配，临时执行者不是新的用户聊天。不启动独立Codex环境，不增加预算或执行容量池。',
         '首次派发由组件制作聊天调用collaboration.spawn_agent，fork_turns="none"，仅传本次冻结信封、适用治理规则及必要文档路径。保留requestId、targetThreadId、context.id、工程、持续界面和版本；不附带其他界面、其他组件结果或历史讨论。创建后及时结束本次协调turn。',
@@ -148,9 +149,9 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '接续信封的execution.executorId存在时，通过collaboration.followup_task把同一原任务交回该执行者，保留原请求和原账本，不再次spawn或领取；原执行者不可用则报告核对原委派，不猜测旧执行已结束。execution.startedAt存在时不重复开始。继续协调不重新授予原图片许可。',
         '临时执行者按随附工作流负责本件实际候选审核、预算内合法修正、合格交付及独立文字布局观察。每次alpha仍派发全新fork_turns="none"执行者，只传已审核中间图与冻结参数、attempt和保存路径；这不扩大原图片容量或额度。普通文字保持可编辑。',
       ]:envelope.executionContract?[
-        '本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程规划聊天；临时执行者不是用户可见聊天，不建立新规划聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。',
-        '原规划聊天仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同规划聊天的下一信封能够被处理。不能将多个queue.submit回执声称为并发。',
-        '只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原规划聊天认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。',
+        `本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程${coordinatorRole}；临时执行者不是用户可见聊天，不建立新职责聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。`,
+        `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
+        `只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
         '临时执行者就绪后向原callback.url认证回写status="running",result={operation:"execution-claim",executorId:实际临时执行者标识,coordinatorThreadId:原targetThreadId,capacity:原协调者核对的真实并发容量,evidence:"实际可用槽及委派依据"}。HTTP200且application.executionGranted===true的唯一直接回执才可开始处理；这只是执行名额，不是图片调用许可。',
         '明确executionGranted=false且application.status="execution-queued"时尚未领取，可保持等待并稍后对同一任务申请名额；already-claimed、超时、回执未知均不得再次开始。领取响应未知先回写unknown，沿原任务核对，禁止重新领取、另建任务或消费图片。',
         '收到唯一名额后，由实际执行者在开始处理冻结输入时回写status="running",result={operation:"execution-start",executorId:原实际执行者标识,coordinatorThreadId:原targetThreadId,evidence:"实际开始处理的输入、动作及宿主依据"}；只有此回写形成实际开始时间。随后执行本信封业务。视觉仍须原claim-dispatch唯一许可；图片预算与冻结参数完全保持。',

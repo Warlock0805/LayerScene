@@ -1,0 +1,11 @@
+{
+  "savedRevision": 9,
+  "review": {
+    "changes": [],
+    "revision": 4,
+    "canStart": true
+  },
+  "stage": "preparing",
+  "preparation": "waiting",
+  "message": "只读诊断已投递，等待实际执行记录"
+}

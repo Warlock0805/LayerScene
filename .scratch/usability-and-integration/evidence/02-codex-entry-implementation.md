@@ -48,7 +48,7 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 ## 原生身份适配契约
 
-`createLocalCodexIdentity({codexHome,workspaceRoot,allowedThreadIds,messageDirectory,now})` 返回 `inspectThread`、`verifyIdentity`、`verifyAvailability`。
+`createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot,allowedThreadIds,messageDirectory,now})` 返回 `inspectThread`、`verifyIdentity`、`verifyAvailability`。生产省略 `allowedThreadIds` 时仅参数化查询本次明确 proof 或绑定的单个线程 ID；验收传入数组时继续受该精确名单限制。`workspaceRoot`/`expectedRoot` 可选，未指定时从权威 `project_roots` 校验该线程 cwd 的目录归属，指定后还须与真实项目根匹配，不把验收工程根写死为其他工程的配置。
 
 `verifyIdentity` 的 `proof` 只包含查询选择器 `{threadId,projectId}`。可信证据来自本机服务只读获取的权威元数据和原生接收事件。`challenge` 由服务原操作构建，包含 `operationId,digest,createdAt,expiresAt,expectedProject,expectedHost`，时间为毫秒。消息记录必须在有效时间内真实包含原操作及摘要，当前时间也必须在有效期内。
 
@@ -63,3 +63,9 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 最小文字候选请求的真实业务投递与认证回传、面板实际加载及忙碌/断连的真实宿主行为需继续记录。受控状态测试不能替代这些证据。实际生图不属于本次候选测试；图片验收由主代理统一记账。
 
 当前任务保持开放，插件采用取决于真实加载、完整协作链路和操作收益。
+
+## 宿主画布接续
+
+候选 `0.1.1` 的工具元数据声明聊天面板与侧栏全屏入口，资源为 `ui://layerscene/canvas-v1.html`。最小画布使用同一工程服务的真实页面尺寸、当前文字目标、位置及基本文字样式；提供刷新与统一 `4325` 完整编辑器链接。此阶段呈现当前文字目标，所有图层及完整编辑工具由后续画布整合接续；不把只读目标预览当作完整编辑器已经嵌入。
+
+来源根目录为 `plugins/`，实际标准清单为 `plugins/.agents/plugins/marketplace.json`，与当前正式本机 bundled marketplace 的目录层级一致；source.path 相对来源根为 `./layerscene`。当前 CLI 具有 marketplace 注册与插件安装命令，但没有单独 validate 命令。仅进程配置覆盖下的只读 list 会读取尚未创建的受管 snapshot，不能代替真实来源注册；实际注册与新聊天加载由主代理记录。

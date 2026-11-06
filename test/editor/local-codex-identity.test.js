@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
 
-test('限定本机线程按原生项目映射与用户接收事件核验挑战，正文自报及其他线程不能通过',async t=>{
+test('限定本机线程按原生项目映射与原生接收事件核验挑战，正文自报及其他线程不能通过',async t=>{
  const home=await mkdtemp(join(tmpdir(),'ls-native-identity-'));t.after(()=>rm(home,{recursive:true,force:true}));
  const state=new DatabaseSync(join(home,'state_5.sqlite'));state.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,project_id TEXT,cwd TEXT,archived INTEGER,name TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE project_roots(project_id TEXT,path TEXT,position INTEGER)');
  state.prepare('INSERT INTO threads VALUES(?,?,?,?,?)').run('known-thread','native-project','E:\\LayerScene',0,'测试组件聊天');state.prepare('INSERT INTO projects VALUES(?,?)').run('native-project','叠境');state.prepare('INSERT INTO project_roots VALUES(?,?,?)').run('native-project','E:\\LayerScene',0);state.close();
@@ -38,4 +38,8 @@ test('限定本机线程按原生项目映射与用户接收事件核验挑战�
  const received=await adapter.verifyIdentity({proof,challenge:delegatedChallenge});assert.equal(received.nativeEvidence.itemId,'native-delegated-event');assert.equal(received.nativeEvidence.senderThreadId,'approved-sender');
  assert.equal(await adapter.verifyIdentity({proof,challenge:{...delegatedChallenge,expectedSenderThreadId:'foreign-sender'}}),null);
  assert.equal(await adapter.verifyIdentity({proof,challenge:{...delegatedChallenge,expectedSenderThreadId:undefined}}),null);
+ const dynamic=createLocalCodexIdentity({codexHome:home,now:()=>now});
+ assert.equal((await dynamic.inspectThread(proof)).threadId,'known-thread');
+ assert.equal((await dynamic.verifyAvailability({binding:{host:'local',...proof},connectionGeneration:8})).status,'available');
+ assert.equal(await dynamic.inspectThread({...proof,threadId:'unknown-thread'}),null);
 });

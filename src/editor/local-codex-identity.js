@@ -7,12 +7,12 @@ const pathKey=value=>typeof value==='string'?win32.normalize(value.replace(/^\\\
 
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
-export function createLocalCodexIdentity({codexHome,workspaceRoot,allowedThreadIds=[],messageDirectory,now=()=>Date.now()}={}){
- if(!isAbsolute(codexHome??'')||!workspaceRoot)throw new Error('需要明确的本机 Codex 数据目录及工程根目录');
+export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,now=()=>Date.now()}={}){
+ if(!isAbsolute(codexHome??''))throw new Error('需要明确的本机 Codex 数据目录');
  if(messageDirectory&&!isAbsolute(messageDirectory))throw new Error('消息目录必须为本机绝对目录');
- const allowed=new Set(allowedThreadIds);
+ const allowed=allowedThreadIds===undefined?null:new Set(allowedThreadIds);
  async function inspectThread({threadId,projectId}){
-  if(!allowed.has(threadId)||typeof projectId!=='string')return null;
+  if((allowed&&!allowed.has(threadId))||typeof threadId!=='string'||!/^[-\w]{1,128}$/.test(threadId)||typeof projectId!=='string')return null;
   let db;
   try{
    const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8'));
@@ -23,11 +23,12 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,allowedThreadI
    if(thread.project_id!==nativeProjectId){
     // 当前桌面有尚未回填 project_id 的线程。仅在精确桌面归属与 host 同时匹配时采用其权威映射。
     const membership=global['thread-project-assignments']?.[threadId],host=global['thread-project-membership-host-ids']?.[threadId];
-    if(thread.project_id!==null||membership?.projectKind!=='local'||membership.projectId!==projectId||host!=='local'||pathKey(thread.cwd)!==pathKey(workspaceRoot))return null;
+    if(thread.project_id!==null||membership?.projectKind!=='local'||membership.projectId!==projectId||host!=='local')return null;
    }
    const project=db.prepare('SELECT id,name FROM projects WHERE id = ?').get(nativeProjectId);
    const roots=db.prepare('SELECT path FROM project_roots WHERE project_id = ? ORDER BY position').all(nativeProjectId);
-   if(!project||!roots.some(root=>pathKey(root.path)===pathKey(workspaceRoot)))return null;
+   const cwd=pathKey(thread.cwd);
+   if(!project||!roots.some(root=>{const path=pathKey(root.path);return path&&(cwd===path||cwd.startsWith(path+'\\'));})||(expectedRoot&&!roots.some(root=>pathKey(root.path)===pathKey(expectedRoot))))return null;
    return {host:'local',threadId:thread.id,threadTitle:thread.name??'',projectId,projectName:project.name,nativeProjectId,archived:thread.archived===1,cwd:thread.cwd};
   }catch{return null;}finally{db?.close();}
  }

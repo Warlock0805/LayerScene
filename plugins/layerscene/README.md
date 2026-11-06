@@ -22,7 +22,11 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 | `layerscene_submit_text_edit` | `requestId`、`text`，通过既有 `/api/codex/requests` 提交普通文字候选；原请求标识重试只查询原结果。 |
 | `layerscene_request_state` | `requestId`，查询该工程、页面、文字层及目标聊天的原请求；返回排队、执行、失败、未知或完成及候选信息。 |
 
-界面资源为 `ui://layerscene/entry.html`，使用 `ui/initialize`、`tools/call` 与宿主交互。资源中的读取按钮有重复点击保护与连接超时反馈。插件未加载时，本机完整编辑器继续可用。
+界面资源为 `ui://layerscene/canvas-v1.html`，使用 `ui/initialize`、`tools/call` 与宿主交互。`layerscene_read_target` 工具元数据同时声明 `openai/ui.entrypoints: [{type:"thread"},{type:"global"}]`，供支持的宿主显示聊天面板与侧栏全屏入口。
+
+最小画布按服务返回的真实页面尺寸、文字层位置及基本文字样式呈现当前目标；收到工具结果即可刷新，并提供同一 `4325` 完整编辑器的链接。此资源是当前文字目标的只读画布，完整页面的所有图层与编辑工具由后续画布整合接续。后续整合可继续复用此 UI URI 注册方式、`tools/call` 工程服务边界以及本地完整编辑器地址。当前服务的跨站访问保护保持生效，不通过嵌套跨站 iframe 绕过该边界。
+
+刷新按钮有重复点击保护与连接超时反馈。插件未加载时，本机完整编辑器继续可用。资源声明和受控协议测试通过不证明当前桌面实际显示面板，仍需安装后的宿主验收。
 
 服务复用既有工程 HTTP 接口与现有候选采用流程，不自动采用结果、授予图片预算或创建聊天。凭据仅在本机进程与原服务之间传递；重定向被拒绝，来源限定为 `127.0.0.1`。网络错误不触发重新派发，恢复后使用原 `requestId` 查询。
 
@@ -30,7 +34,7 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 
 范围文件只是授权范围，工具返回的 `hostIdentity: unverified` 明确表示尚未从插件宿主取得当前调用聊天证明。现有业务入口仍执行生产核验。本机身份适配见 `src/editor/local-codex-identity.js`：仅允许明确登记的聊天，读取本机原生线程、项目关系与原操作接收事件，不向调用者返回聊天正文。此私有索引适配依赖当前 schema，漂移时返回未知；它不是官方公开身份 API。
 
-官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)提供本地安装方式。`plugins/marketplace.json` 提供 `layerscene-local` 本地来源；当前安装版 `codex plugin marketplace add --help` 与 `codex plugin add --help` 已确认支持下列命令：
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)提供本地安装方式。`plugins/.agents/plugins/marketplace.json` 提供 `layerscene-local` 本地来源；本机 CLI 从来源根下这一标准位置发现清单。当前安装版 `codex plugin marketplace add --help` 与 `codex plugin add --help` 已确认支持下列命令：
 
 ```powershell
 codex plugin marketplace add E:\LayerScene\plugins --json

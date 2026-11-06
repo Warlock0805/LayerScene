@@ -147,3 +147,9 @@ Status: ready-for-agent
 - [已有集成与产品验收](../usability-and-integration/evidence/15-final-implementation-check.md)
 - [已有状态与准备修复](../usability-and-integration/evidence/14-review-fixes.md)
 - [任务拆分审阅方案](ticket-plan.md)
+
+## 当前实施与验收进度
+
+截至集成 `b92ffe83bea5302ec23d16cf34557a18b1684d2d`，任务 01–06 的相应代码及受控公开验证已集成；任务 07 已形成候选能力调查与同任务比较口径。真实两职责准备与分析类型只读诊断已有记录，零生图新页分析已派发；两 PNG 与普通文字的正式回流、完整新样本质量及插件完整入口比较仍未完成。双轴审查的两项规格 P2 待统一修复与复核。R01–R08 均保持开放，`ready-for-agent` 表示分诊标签，不表示验收通过。
+
+[实施与验收索引](evidence/08-implementation-acceptance-status.md)区分设计、代码、受控验证、真实宿主、视觉质量和完整体验，并列出固定版本与剩余条件。本轮状态不修改此前规格及父任务的验收结论，既有工程、恢复副本和素材继续保护。

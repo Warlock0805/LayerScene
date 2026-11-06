@@ -2,7 +2,7 @@
 
 Status: accepted
 
-实施状态：设计已确认，待完整方案确认后实施；现有运行行为不据此视为已经变更。
+实施状态：双职责工作区、按需准备、路由及工程持久归属已实现，既有真实成果的具体范围见[集成实现与产品验收](../../.scratch/usability-and-integration/evidence/15-final-implementation-check.md)。批次范围冻结、协调提交与页级收尾已实现并经受控公开行为验证；真实新工程两 PNG 与文字回流、完整小界面及入口操作收益仍分别开放，当前状态见[实施与验收索引](../../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)。
 
 每个 LayerScene 工程以界面设计聊天和组件制作聊天组织持续协作，沿用工程之间的隔离及 Codex 项目归属。界面设计聊天负责截图换风格、布局调整、整图细节修改、文字创作及整套界面的视觉方向。组件制作聊天负责组件与文字分析、可修订清单、已有素材复用、独立素材制作与审核、图层装配以及已生成单件组件的修改；同工程各界面的组件任务由该聊天通过 subagent 派发。
 
@@ -12,4 +12,4 @@ Status: accepted
 
 工程首次使用 AI 时选择一次 Codex 项目，两类聊天在首次需要时准备。提交前展示将准备的聊天、任务范围及预算；用户明确点击“准备聊天并开始”后，工具先完成准备，再执行这一次已确认任务，后续复用相应聊天。准备与开始合并为一次有明确含义的操作，以减少重复步骤；准备失败时保留输入及实际状态，真实绑定未建立时不能宣称任务已经执行，未知结果继续核对原操作。
 
-本决策调整 [ADR-0003](0003-project-and-interface-conversations.md) 中按持续界面建立长期编辑聊天、由规划聊天承担组件分析的分工，以及绑定后返回原功能再单独开始的交互。运行基线采用[新工程决策](0007-fresh-project-baseline.md)，接入、流程和验收见[改造规格](../../.scratch/usability-and-integration/spec.md)。
+本决策调整 [ADR-0003](0003-project-and-interface-conversations.md) 中按持续界面建立长期编辑聊天、由规划聊天承担组件分析的分工，以及绑定后返回原功能再单独开始的交互。运行基线采用[新工程决策](0007-fresh-project-baseline.md)，接入与画布改造见[既有规格](../../.scratch/usability-and-integration/spec.md)，批次执行、页级收尾与后续验收见[当前规格](../../.scratch/workflow-reliability/spec.md)。业务确认冻结原范围，首次身份准备与平台审批分别成立；原批准下的恢复继续原请求，新增影响另行确认。

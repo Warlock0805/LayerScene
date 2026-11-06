@@ -9,6 +9,7 @@ import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
 import { productionPreservationState } from './production-scope.js';
+import { assertBatchAuthorization } from './batch-authorization.js';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(service,message)=>{throw service.editError(message,409);};
@@ -137,6 +138,7 @@ export async function applyAssembly(service,id,input){
  }
  if(service.current(id)!==p||pageHash(service.pageFor(service.current(id),b.pageId))!==frozen)fail(service,'装配期间页面已变化，请重新核对');
  assertVersion();
+ if(input.requireEnabled){assertBatchAuthorization(service,p,b);if(!b.enabled)fail(service,'本批已暂停，保留观察方案与原素材，页级装配尚未应用');}
  const knownTextIds=new Set([...plan.texts.map(m=>m.instanceId),...Object.values(b.textBindings??{})].filter(Boolean));
  const unassociatedTexts=page.instances.some(n=>n.type==='text'&&!knownTextIds.has(n.id)&&n.assembly?.batchId!==b.id);
  const next=copy(page),bindings={...(b.textBindings??{})},imageBindings={...(b.imageBindings??{})},imageVersions={...(b.imageVersions??{})},placed=[];

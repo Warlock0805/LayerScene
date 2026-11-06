@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {deflateSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -139,4 +139,17 @@ test('组件制作职责发生变化后原页级请求只保全结果，不能�
  await f.service.selectCodexProject(f.p.id,{actor:'user',host:'local',projectId:'changed-owner',name:'受控新职责项目'});
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'new-page-owner',evidence:'受控用户重新选择组件制作职责',binding:{host:'local',projectId:'changed-owner',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
  const result=await f.callback(e,observedPlan(f,e));assert.equal(result.status,409);assert.match(result.value.error,/职责归属已变化/);assert.deepEqual(f.service.current(f.p.id).pages[0],before);
+});
+
+test('页级方案保存期间暂停后保留观察与素材，最终装配不能越过暂停',async t=>{
+ const f=await fixture(t);await f.call('advance-assembly',{batchId:f.b.id});const e=await f.wait(1),before=structuredClone(f.service.current(f.p.id).pages[0]);
+ let release,reached;const gate=new Promise(r=>release=r),waiting=new Promise(r=>reached=r);let held=false;
+ // 文件系统边界暂缓本次布局保存，模拟用户在原收尾请求处理期间暂停。
+ f.service.projectFileIO={async writeFile(path,data,...args){if(!held&&String(data).includes('确定性夹具观察')){held=true;reached();await gate;}return writeFile(path,data,...args);}};
+ const result=f.callback(e,observedPlan(f,e));await waiting;
+ const stopped=f.call('advance-assembly',{batchId:f.b.id,enabled:false});
+ for(let i=0;i<100&&(await f.call(`assembly-state/${f.b.id}`)).closeout.status!=='paused';i++)await new Promise(r=>setTimeout(r,5));
+ release();const done=await result;await stopped;
+ assert.equal(done.status,409);assert.match(done.value.error,/暂停/);assert.deepEqual(f.service.current(f.p.id).pages[0],before);
+ assert.equal((await f.call(`assembly-state/${f.b.id}`)).closeout.status,'paused');
 });

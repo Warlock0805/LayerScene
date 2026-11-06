@@ -53,7 +53,8 @@ export function createPageCloseout(service){
     // 原请求中的目标版本是迟到回写边界，不能用回写时的画布重新冻结来覆盖人工修改。
     for(const item of [...input.plan.images??[],...input.plan.texts??[]])if(item.instanceId){const target=c.targets.find(t=>t.instance.id===item.instanceId),now=service.pageFor(service.current(id),b.pageId).instances.find(n=>n.id===item.instanceId);if(!target||!isDeepStrictEqual(now,target.instance)||service.targetVersion(id,now)!==target.targetVersion)fail('关联对象已有人工编辑，请重新实际观察');}
     const plan=await planAssembly(service,id,{batchId:b.id,sourceReferenceId:b.source.id,sourceSha256:b.source.sha256,evidence:input.evidence,images:input.plan.images,texts:input.plan.texts});
-    await applyAssembly(service,id,{batchId:b.id,planDigest:plan.digest,operationId:`closeout-${record.requestId}`});
+    assertCurrent(id,b);
+    await applyAssembly(service,id,{batchId:b.id,planDigest:plan.digest,operationId:`closeout-${record.requestId}`,requireEnabled:true});
    }else if(input.review){
     await reviewAssembly(service,id,{batchId:b.id,pageDigest:c.pageDigest,status:input.review.status,reviewer:input.review.reviewer,evidence:input.evidence});
    }else if(!Array.isArray(input.gaps)||!input.gaps.length||input.gaps.some(g=>typeof g!=='string'||!g.trim()))fail('请提交可应用的实际布局、整屏审核或明确待处理缺口');

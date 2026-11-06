@@ -41,13 +41,14 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const previous=getProject()?.conversationBindings,next=value.project?.conversationBindings;
   if(next&&previous){const retain=(a,b)=>{if(a?.current?.id===b?.current?.id&&b?.availability)a.availability=b.availability;};retain(next.planning,previous.planning);retain(next.editing,previous.editing);}
   onMetadata(id,value);
+  const expired=value.operation?.expired&&!value.bound&&!['pending-save','cancelled'].includes(value.operation.state);
   bindingSection.dataset.identityVerification=value.identityVerification??'unknown';bindingSection.dataset.bound=value.bound?'true':'false';
   bindingStatus.dataset.pendingSave=value.operation?.state==='pending-save'?'true':'false';bindingStatus.dataset.active=value.operation&&!['bound','cancelled','expired','rejected'].includes(value.operation.state)?'true':'false';
-  if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
-  if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
+  if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!expired&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
+  if(!operations.size&&(expired||value.bound&&(!value.operation||value.operation.state==='bound'))){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
-  bindingStatus.textContent=value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':'')+(value.operation?.expired?'本次连接也已过期。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.expired&&!value.bound?'连接已过期，请取消后重新连接。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=preparedNotice()?' '+preparedNotice():' 返回原功能后请单独点击开始。';
+  bindingStatus.textContent=expired?'本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。':value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=preparedNotice()?' '+preparedNotice():' 返回原功能后请单独点击开始。';
  }
  async function checkBinding(explicit=false){
   const own=currentScope(),viewEpoch=epoch;if(!own.projectId||explicit&&checkingBinding)return;
@@ -59,8 +60,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    if(explicit&&turn===checkSequence){
     const operation=value.operation;let result;
     if(value.bound)result='绑定已核验并保存，可以返回原功能，再单独开始任务。';
-    else if(value.identityVerification==='unavailable')result='当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(operation?.expired?'本次连接也已过期。':'')+'可返回原功能继续本地编辑。';
-    else if(operation?.expired)result='本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。';
+    else if(operation?.expired&&!['pending-save','cancelled'].includes(operation.state))result='本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。';
+    else if(value.identityVerification==='unavailable')result='当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。可返回原功能继续本地编辑。';
     else if(operation?.state==='pending-save')result='已收到并核验连接结果，绑定尚未保存。请点击继续保存连接。';
     else if(['identity-rejected','rejected','open-failed','open-unknown','cancelled'].includes(operation?.state))result=operation.message??value.message;
     else if(!operation)result='当前没有进行中的连接，请先查看连接说明。';

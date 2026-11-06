@@ -1,4 +1,5 @@
 import {startTestServer} from '../../test-support/test-server.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
@@ -28,7 +29,7 @@ async function fixture(t){
 }
 const style={fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2};
 const placement=(x,y,width,height)=>({x,y,width,height,rotation:0});
-async function batch(f){return f.service.createAssemblyBatch(f.p.id,{operationId:'batch-1',pageId:f.p.pages[0].id,listDigest:f.d.digest,members:[{componentId:'C01',approvalId:f.a.id,maxCalls:1}]});}
+async function batch(f){return f.service.createAssemblyBatch(f.p.id,{operationId:'batch-1',pageId:f.p.pages[0].id,listDigest:f.d.digest,confirmation:{productionReview:fixtureProductionReview(f.d)},members:[{componentId:'C01',approvalId:f.a.id,maxCalls:1}]});}
 function layout(f,b){return {batchId:b.id,sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'人工观察完整参考后登记布局',images:[],texts:b.texts.map((text,i)=>({textRef:text.textRef,placement:placement(50,25+i*40,200,30),style,z:i+1,evidence:'人工确认文字框'}))};}
 
 test('装配方案把独立文字效果带入文字层，保存重开不烘焙图片',async t=>{
@@ -58,6 +59,16 @@ async function qualified(f){
  const record={requestId:'qualified-original',text:'制作已批准件',...await gen.hooks.prepareRequest({requestId:'qualified-original',text:'制作已批准件',context:{projectId:f.p.id,pageId:f.p.pages[0].id,approvalId:f.a.id,componentId:'C01',maxCalls:1}})};
  return gen.hooks.completeRequest(record,{result:{taskId:record.context.id},source:{host:'controlled',interface:'test',responseId:'delivery'}});
 }
+
+test('新装配缺少结构化审阅时不能整页合格，真实历史装配仍能恢复原审核',async t=>{
+ const f=await fixture(t),q=await qualified(f),b=await f.service.createAssemblyBatch(f.p.id,{operationId:'unreviewed-new',pageId:f.p.pages[0].id,listDigest:f.d.digest,productionReviewRequired:false,members:[{componentId:'C01',approvalId:f.a.id,maxCalls:1}]});
+ const input=layout(f,b);input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(50,25,200,100),z:-1,placeExisting:true,evidence:'确定性夹具完整底板'}];
+ const plan=await f.service.planAssembly(f.p.id,input),applied=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'new-unreviewed-apply'}),review={batchId:b.id,pageDigest:applied.state.pageDigest,status:'pass',reviewer:'独立确定性夹具对照者',evidence:'对照全部图片与独立文字'};
+ await assert.rejects(f.service.reviewAssembly(f.p.id,review),/保留要求.*尚未满足.*结构化制作范围审阅/);assert.equal(f.service.assemblyState(f.p.id,b.id).status,'awaiting_layout_review');
+ // 构造升级前已保存的历史记录，兼容性取决于持久记录而不是请求字段。
+ const historical=f.service.current(f.p.id).sceneAssembly.batches[0];delete historical.productionReviewRequired;await f.service.save(f.p.id);await f.service.open(f.p.id);
+ await f.service.reviewAssembly(f.p.id,review);assert.equal(f.service.assemblyState(f.p.id,b.id).status,'complete');
+});
 test('合格原图按明确几何入底层，关联人工文字并保留其他图层；布局审核绑定当前画布',async t=>{
  const f=await fixture(t),q=await qualified(f);
  await f.service.importPng(f.p.id,{name:'手工装饰',bytes:f.png});

@@ -388,3 +388,20 @@ test('切换制作面板后恢复当前步骤、编辑焦点与未提交修改�
  await page.click('#reference-button');await page.click('#visual-button');
  assert.equal($('#visual-input-step').hidden,false);assert.equal(page.document.activeElement?.id,'visual-functions');
 });
+
+test('创作中查看素材与风格后直接返回原步骤，画布选择和未提交要求保持',async t=>{
+ const {page,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#add-text');const selected=$('.instance').dataset.id;
+ await page.click('#visual-button');$('#visual-functions').value='奖励与领取';$('#visual-requirements').value='木质';
+ await page.click('#visual-save-input');$('#visual-stop').value='保留的停止条件';$('#visual-stop').oninput();$('#visual-stop').focus();
+ await page.click('#assets-button');assert.equal($('#assets-back').textContent,'返回界面设计');
+ await page.click('#style-button');assert.equal($('#style-back').textContent,'返回界面设计');
+ await page.click('#style-back');assert.equal($('#visual-drafts').hidden,false);
+ assert.equal($('#visual-approval-step').hidden,false);assert.equal($('#visual-stop').value,'保留的停止条件');
+ assert.equal(page.document.activeElement.id,'visual-stop');assert.equal($('.instance').dataset.id,selected);assert.match($('.instance').className,/selected/);
+ await page.click('#visual-back');await page.click('#assets-button');assert.equal($('#assets-back').textContent,'返回画布');
+ await page.click('#assets-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(envelopes.length,0);
+ await page.click('#generation-button');await page.click('#experience-button');await page.click('#assets-button');
+ assert.equal($('#assets-back').textContent,'返回制作经验');await page.click('#assets-back');
+ assert.equal($('#production-experience').hidden,false);await page.click('#experience-back');assert.equal($('#component-generation').hidden,false);
+});

@@ -64,6 +64,28 @@ test('组件制作由原职责聊天派发无历史执行者，缺委派或开�
  assert.equal(project.referencePlanning.approvals.length,1);assert.equal(project.versions.length,0);assert.equal(task.maxCalls,1);assert.equal(task.events.some(v=>v.application.work),false);
 });
 
+test('制作执行身份与装配冻结范围随工程保存重开和备份恢复保全，副本只能查看原许可来源',async t=>{
+ const f=await fixture(t),draft=await f.analyze();
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:draft.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});assert.equal(created.status,200);
+ const e=await f.delivered('component-generation');await f.claim(e,'delivery-frozen-executor');await f.begin(e,'delivery-frozen-executor');
+ const before=(await f.call(f.base)).value,task=before.componentGeneration.tasks[0];
+ assert.equal(task.request.execution.executorId,'delivery-frozen-executor');assert.equal(task.assemblyScope.batchId,created.value.batch.id);
+ await f.call(f.base+'/save',{});await f.restart();
+ const reopened=(await f.call(f.base+'/open',{})).value;
+ assert.deepEqual(reopened.componentGeneration.tasks,before.componentGeneration.tasks);assert.deepEqual(reopened.sceneAssembly,before.sceneAssembly);assert.deepEqual(reopened.conversationBindings,before.conversationBindings);
+ const archive=(await f.call(f.base+'/backup',{})).value,recovered=await f.call('/api/project-import',{archive});assert.equal(recovered.status,201,JSON.stringify(recovered.value));
+ const copy=recovered.value.project,base=`/api/projects/${copy.id}`;
+ assert.deepEqual(copy.componentGeneration.tasks,reopened.componentGeneration.tasks);assert.deepEqual(copy.sceneAssembly,reopened.sceneAssembly);
+ assert.equal(copy.conversationBindings.planning.current,null);assert.equal(copy.conversationBindings.editing.current,null);
+ assert.equal(copy.conversationBindings.sources.at(-1).editing.current.threadId,componentThread);
+ assert.ok(copy.portableRecovery.requestIds.includes(e.requestId));assert.ok(copy.portableRecovery.approvalIds.includes(task.approval.id));
+ const count=f.envelopes.length,status=(await f.call(base+'/recovery-status')).value;
+ assert.equal(status.tasks[0].dispatchGranted,false);assert.equal(status.tasks[0].canContinue,false);assert.equal(status.tasks[0].task.request.execution.executorId,'delivery-frozen-executor');
+ const denied=await f.call(base+'/recover-generation',{requestId:e.requestId,evidence:'查看恢复副本的原执行项'});assert.equal(denied.status,409);assert.match(denied.value.error,/原工程|历史|冻结路径/);
+ assert.equal(f.envelopes.length,count);assert.deepEqual((await f.call(base)).value.componentGeneration.tasks,reopened.componentGeneration.tasks);
+ assert.deepEqual((await f.call(f.base)).value.componentGeneration.tasks,reopened.componentGeneration.tasks);
+});
+
 test('原随附账本要求实际候选审核，内容失败只在原批准内修正，合格后自动装配并停止调用',async t=>{
  const f=await fixture(t),d=await f.analyze(1,'单图'),sha=b=>createHash('sha256').update(b).digest('hex');
  const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:2,actor:'user',purpose:'production',stopCondition:'本件最多两次，合格即停'});assert.equal(created.status,200);

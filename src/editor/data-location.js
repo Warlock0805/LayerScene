@@ -28,7 +28,7 @@ async function inspectDirectory(fs,directory,{existing=false,writable=false}={})
  return {directory:actual,projects};
 }
 
-async function assertSafe(fs,directory,service,privateDirectory){
+async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[]){
  if(service?.saving.size||service?.candidateLocks.size)fail('工程正在保存或处理，请等待当前操作完成后重试。');
  for(const p of service?.projects.values()??[]){
   if(p.editorDirty)fail('工程有未保存的修改，请先保存工程。');
@@ -40,6 +40,18 @@ async function assertSafe(fs,directory,service,privateDirectory){
   if(p.editorDirty||p.revision!==saved.revision)fail('工程有未保存的修改，请先保存工程。');
   if(pendingResourceWork(p).length||pendingResourceWork(saved).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
  }
+ const sameRoot=(a,b)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b);
+ const retiredRecord=async record=>{
+  if(!projectId.test(record.projectId??'')||typeof record.dataRoot!=='string'||!isAbsolute(record.dataRoot))return false;
+  const root=[directory,...receiptRoots].filter(Boolean).find(candidate=>sameRoot(candidate,record.dataRoot));
+  if(!root)return false;
+  const file=join(root,'.purged-projects',record.projectId+'.json');
+  try{
+   await noLinks(fs,file);
+   const receipt=JSON.parse(await fs.readFile(file,'utf8'));
+   return receipt.id===record.projectId&&receipt.retired===true&&receipt.state==='purged';
+  }catch(error){if(error.code==='ENOENT')return false;throw error;}
+ };
  const inspectRecords=async(path,depth=0)=>{
   let entries;try{entries=await fs.readdir(path,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}
   for(const entry of entries){
@@ -51,6 +63,8 @@ async function assertSafe(fs,directory,service,privateDirectory){
    // 缓存只描述目录，不是待执行操作；只有明确终态记录才能解除占用。
    if(!value.record&&!value.kind&&Array.isArray(value.projects??value.threads))continue;
    const r=value.record??value;
+   // 退役回执已使该根中的工程及回写失效；保留原记录的未知事实，不冒充操作终态。
+   if(await retiredRecord(r))continue;
    if(r.pendingReturn||r.inFlight||(!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
   }
  };
@@ -92,11 +106,11 @@ async function verifyMigration(fs,root,target,migration,privateDirectory){
  if(marker.id!==migration.id||marker.status!=='verified')fail('目标迁移状态尚未完成，请保留原目录并核对。');
 }
 
-async function assertSourceSafe(fs,directory,service,privateDirectory){
+async function assertSourceSafe(fs,directory,service,privateDirectory,selectedDirectory){
  // 写探针失败不代表原请求不可读；只有已确认缺失的原根才允许恢复接入。
  let exists=true;
  try{await fs.stat(directory);}catch(error){if(error.code!=='ENOENT')throw error;exists=false;}
- await assertSafe(fs,exists?directory:null,service,privateDirectory);
+ await assertSafe(fs,exists?directory:null,service,privateDirectory,[directory,selectedDirectory].filter(Boolean));
 }
 
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
@@ -127,7 +141,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
  if(pendingDirectory)try{
   if(config?.migration)await verifyMigration(fs,root,pendingDirectory,config.migration,privateDirectory);
   // 冷启动重新核对原位置；保存选择以后新增的未决工作也不能被遗留。
-  await assertSourceSafe(fs,root,undefined,privateDirectory);
+  await assertSourceSafe(fs,root,undefined,privateDirectory,pendingDirectory);
   const target=await inspectDirectory(fs,pendingDirectory,{existing:true,writable:true});await assertSafe(fs,target.directory);
   const activated={...(target.directory===root?config:{}),schemaVersion:1,directory:target.directory,...(config?.migration?{migrationIndex:{id:config.migration.id,sha256:hash(await fs.readFile(join(target.directory,markerName)))}}:{})};
   delete activated.pendingDirectory;delete activated.migration;
@@ -265,7 +279,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     const target=await inspectDirectory(fs,input.directory,{existing:true,writable:true});
     if(target.directory===root)return {...state(),message:'当前目录已在使用，数据位置设置保持。'};
     if(target.directory!==root&&await fs.stat(join(target.directory,markerName)).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))fail('所选位置包含迁移记录，请通过“核对未完成迁移”核对源与目标，不能直接接入迁移快照。');
-    await assertSourceSafe(fs,root,service,privateDirectory);
+    await assertSourceSafe(fs,root,service,privateDirectory,target.directory);
     await assertSafe(fs,target.directory);
     const selected={schemaVersion:1,directory:root,pendingDirectory:target.directory};await save(selected);config=selected;
     pendingDirectory=target.directory;return {...state(),message:'数据位置已保存，将在下次启动时核对并启用。当前服务继续使用原位置，请先保存工程并完成任务核对。'};

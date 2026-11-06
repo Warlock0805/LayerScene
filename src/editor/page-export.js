@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pngSize } from './png.js';
 import { pageDraft } from './page-state.js';
 import { checkedQualifiedVersion } from './version-reuse.js';
+import { backupProject } from './portable-project.js';
 
 const hash=value=>createHash('sha256').update(Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
@@ -77,14 +78,18 @@ export async function preparePageExport(service,id,input){
  const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
  const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null};
- const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,files};assertCurrent(service,id,record);
+ const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,projectBackupDigest:hash(service.current(id)),files};assertCurrent(service,id,record);
  const pending=records(service);while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
  return result;
 }
 export async function finishPageExport(service,id,input){
  const record=records(service).get(input.exportId);
  if(!record||record.projectId!==id)throw service.editError('导出快照已失效，请重新导出。',404);
- if(record.result)return clone(record.result);
+ if(input.includeProjectBackup!==undefined&&typeof input.includeProjectBackup!=='boolean')throw service.editError('请选择是否附上完整工程备份');
+ if(record.result){
+  if(record.result.files.includes('project.layerscene.json')!==(input.includeProjectBackup===true))throw service.editError('本次交付已按原选项完成，请重新导出以调整工程备份范围。',409);
+  return clone(record.result);
+ }
  assertCurrent(service,id,record);
  const png=Buffer.from(input.png??'','base64'),size=pngSize(png);
  if(size.width!==record.layout.width||size.height!==record.layout.height)throw service.editError('预览尺寸与冻结页面不一致');
@@ -95,7 +100,18 @@ export async function finishPageExport(service,id,input){
  if(quality.issues.length)quality.status='partial';
  const files=new Map(record.files);files.set('preview.png',png);
  files.set('layout.json',Buffer.from(JSON.stringify({...record.layout,quality,listDigest:record.listDigest},null,2)));
+ let projectBackup;
+ if(input.includeProjectBackup===true){
+  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  // finishPageExport 已持有工程操作锁，直接复用打包边界，避免再次取得同一把锁。
+  const archive=await backupProject(service,id);
+  assertCurrent(service,id,record);
+  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  files.set('project.layerscene.json',Buffer.from(JSON.stringify(archive)));
+  projectBackup={path:'project.layerscene.json',archiveId:archive.id,digest:archive.digest,revision:record.revision,scope:'whole-project'};
+ }
  const manifest={schemaVersion:1,exportId:record.id,projectId:id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,listDigest:record.listDigest,quality,
+  ...(projectBackup?{projectBackup}:{}),
   preview:{path:'preview.png',kind:'browser-composite',background:'transparent',missingAssets:'omitted-and-reported'},assets:record.assets.map(({png,...asset})=>asset),files:[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}))};
  files.set('manifest.json',Buffer.from(JSON.stringify(manifest,null,2)));
  const root=join(service.directory(id),'exports'),temp=join(root,`.pending-${record.id}`),destination=join(root,record.id);
@@ -111,7 +127,7 @@ export async function finishPageExport(service,id,input){
 }
 export async function exportFile(service,id,exportId,path){
  service.directory(id);
- if(!/^[0-9a-f-]{36}$/.test(exportId)||!(/^(layout|manifest)\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/.test(path)))throw service.editError('导出文件标识无效',404);
+ if(!/^[0-9a-f-]{36}$/.test(exportId)||!(/^(layout|manifest)\.json$|^project\.layerscene\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/.test(path)))throw service.editError('导出文件标识无效',404);
  const root=join(service.directory(id),'exports',exportId);
  try{
   await readFile(join(root,'manifest.json'));

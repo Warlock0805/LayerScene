@@ -120,6 +120,7 @@ export async function backupProject(s,id) {
    if(path==='project.json'||path==='.portable/index.json')continue;
    if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
    if(blocked(path)){if(!verifyOnly)omitted.push({path,reason:'本机执行锁、临时文件或服务认证记录'});continue;}
+   if(/^exports\/[0-9a-f-]{36}\/project\.layerscene\.json$/i.test(path)){if(!verifyOnly)omitted.push({path,reason:'完整工程交付副本由本次工程快照重新生成'});continue;}
    const source=join(root,path);await noLinks(s,source);
    if(item.isDirectory()){await visit(source,path+'/',verifyOnly,inventory);continue;}
    if(!item.isFile())fail(s,`无法保全工程文件：${path}`);

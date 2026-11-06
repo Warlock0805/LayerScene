@@ -6,12 +6,13 @@ const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
 const terminal=new Set(['completed','failed','result-rejected','closed']);
 const fields=new Set(['width','height','detailTarget','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
-export function createBatchVisualCreation(service,visual) {
+export function createBatchVisualCreation(service,visual,planning) {
  const operations=new Map();
  const fail=(message,status=400)=>{throw service.editError(message,status);};
  const all=id=>service.current(id).batchVisualCreation?.batches??[];
  const imported=(id,batchId)=>{const b=service.current(id).imageImport?.batches.find(b=>b.id===batchId);if(!b)fail('未找到图片导入批次',404);return b;};
  const find=(id,batchId)=>{imported(id,batchId);const b=all(id).find(b=>b.batchId===batchId);if(!b)fail('请先保存批次创作设置',409);return b;};
+ const superseded=(id,r)=>all(id).some(b=>b.reviews.some(v=>v.supersedesReviewId===r.id));
  const reviewFor=(id,input)=>{const b=find(id,input.batchId),r=b.reviews.find(r=>r.id===input.reviewId);if(!r)fail('未找到批量创作总览',404);return r;};
  const save=async id=>{service.current(id).revision++;await service.save(id);};
  const queued=async(id,fn)=>{const previous=operations.get(id)??Promise.resolve(),pending=previous.catch(()=>{}).then(fn);operations.set(id,pending);try{return await pending;}finally{if(operations.get(id)===pending)operations.delete(id);}};
@@ -53,26 +54,63 @@ export function createBatchVisualCreation(service,visual) {
   try{await save(id);}catch(e){if(before)Object.assign(b,before);else p.batchVisualCreation.batches=p.batchVisualCreation.batches.filter(v=>v!==b);throw e;}
   return result(id,input.batchId);
  });}
- async function review(id,input) {return locked(id,async()=>{
-  const b=find(id,input.batchId),sourceBatch=imported(id,input.batchId),ids=input.itemIds;
-  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('请明确选择本次创作图项');
-  const members=[];
+ async function buildReview(id,b,ids,{phase,plannedItemIds=ids,representative,settings=b.settings,overrides=b.overrides,styleReferenceId,plannedSources,supersedesReviewId}={}) {
+  const sourceBatch=imported(id,b.batchId),members=[];
   for(const itemId of ids){
    const item=sourceBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入的图片可进行批量创作');
    const p=service.current(id),pending=p.visualDrafts?.attempts?.some(a=>a.context?.pageId===item.pageId&&!terminal.has(a.status));
    if(pending)fail(`${item.name} 原请求仍在途或结果未知，请先核对原调用`,409);
-   const effective=effectiveSettings(b.settings,b.overrides[itemId]);
-   checkedSettings(effective);
-   const page=service.pageFor(p,item.pageId);
-   const value=memberInput(id,item,effective);
+   const effective=effectiveSettings(settings,overrides[itemId]);
+   if(styleReferenceId){
+    effective.referenceBindings=[...(effective.referenceBindings??[]).filter(b=>!(b.referenceId===styleReferenceId&&b.purpose==='style'&&b.scope==='整个界面')),{referenceId:styleReferenceId,purpose:'style',scope:'整个界面',notes:'沿用已采用代表界面的配色、造型、材质与效果；本图功能、文字和布局遵循本图原始输入及冻结要求'}];
+    effective.referenceResolutions=[...(effective.referenceResolutions??[]).filter(r=>!(r.purpose==='style'&&r.scope==='整个界面')),{referenceId:styleReferenceId,purpose:'style',scope:'整个界面'}];
+   }
+   checkedSettings(effective);const value=memberInput(id,item,effective);
    await visual.saveInput(id,value);
-   members.push({itemId,name:item.name,source:sourceFor(sourceBatch,item),effective:copy(effective),input:copy(visualPageState(service.current(id),page.id).input),requestId:randomUUID()});
+   members.push({itemId,name:item.name,source:sourceFor(sourceBatch,item),effective:copy(effective),input:copy(visualPageState(service.current(id),item.pageId).input),requestId:randomUUID()});
   }
-  const r={id:randomUUID(),createdAt:now(),settings:copy(b.settings),overrides:copy(b.overrides),totalMaxCalls:members.reduce((n,m)=>n+m.effective.maxCalls,0),members};r.digest=digest(r);
-  b.reviews.push(r);try{await save(id);}catch(e){b.reviews=b.reviews.filter(v=>v!==r);throw e;}return result(id,input.batchId,r);
+  const r={id:randomUUID(),createdAt:now(),phase,...(supersedesReviewId?{supersedesReviewId}:{}),plannedItemIds:copy(plannedItemIds),...(plannedSources?{plannedSources:copy(plannedSources)}:{}),settings:copy(settings),overrides:copy(overrides),...(representative?{representative:copy(representative)}:{}),totalMaxCalls:members.reduce((n,m)=>n+m.effective.maxCalls,0),members};r.digest=digest(r);
+  b.reviews.push(r);try{await save(id);}catch(e){b.reviews=b.reviews.filter(v=>v!==r);throw e;}return r;
+ }
+ async function review(id,input) {return locked(id,async()=>{
+  const b=find(id,input.batchId),ids=input.itemIds;
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)fail('请明确选择本次创作图项');
+  if(input.continuationReviewId){
+   const previous=reviewFor(id,{batchId:input.batchId,reviewId:input.continuationReviewId});
+   if(previous.phase!=='remaining'||previous.confirmedAt||superseded(id,previous))fail('剩余范围已有更新或批准，请返回当前总览核对',409);
+   if(ids.some(itemId=>!previous.members.some(m=>m.itemId===itemId)))fail('剩余范围不包含代表界面或其他批次成员',409);
+   for(const m of previous.members)checkSource(id,m.source);
+   const r=await buildReview(id,b,ids,{phase:'remaining',representative:previous.representative,styleReferenceId:previous.representative.referenceId,supersedesReviewId:previous.id});
+   return result(id,input.batchId,r);
+  }
+  const mode=input.mode??(ids.every(itemId=>effectiveSettings(b.settings,b.overrides[itemId]).savedStyleId)?'saved-style':'representative');
+  if(!['representative','direct','saved-style'].includes(mode))fail('请选择先确认代表界面、直接批量或已有满意风格');
+  if(mode==='saved-style'&&!ids.every(itemId=>effectiveSettings(b.settings,b.overrides[itemId]).savedStyleId))fail('请先为本批次选择已有满意风格');
+  for(const itemId of ids)if(!imported(id,input.batchId).items.some(i=>i.id===itemId&&i.status==='imported'))fail('仅成功导入的图片可进行批量创作');
+  const representativeItemId=input.representativeItemId??ids[0];
+  if(mode==='representative'&&!ids.includes(representativeItemId))fail('代表界面必须属于所选范围');
+  const plannedSources=mode==='representative'?ids.map(itemId=>sourceFor(imported(id,input.batchId),imported(id,input.batchId).items.find(i=>i.id===itemId))):undefined;
+  const r=await buildReview(id,b,mode==='representative'?[representativeItemId]:ids,{phase:mode,plannedItemIds:ids,plannedSources});
+  return result(id,input.batchId,r);
+ });}
+ async function adopt(id,input) {return locked(id,async()=>{
+  const b=find(id,input.batchId),r=reviewFor(id,input),m=r.members[0];
+  if(r.phase!=='representative'||input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim()||input.confirmationEvidence.length>2000)fail('请明确采用代表界面的具体视觉版本，并审阅剩余范围及预算',409);
+  if(r.adoption){if(r.adoption.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);return result(id,input.batchId,b.reviews.find(v=>v.id===r.adoption.remainingReviewId)??r);}
+  const prior=b.reviews.find(v=>v.phase==='remaining'&&v.representative?.reviewId===r.id);
+  if(prior){if(prior.representative.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);r.adoption={...copy(prior.representative),remainingReviewId:prior.id};await save(id);return result(id,input.batchId,prior);}
+  const candidate=memberState(id,m).candidates.find(c=>c.id===input.candidateId);
+  if(!candidate||visualPageState(service.current(id),m.source.pageId).selection?.candidateId!==candidate.id)fail('请先预览并明确选用代表界面的具体视觉版本',409);
+  for(const source of r.plannedSources)checkSource(id,source);
+  const image=await visual.image(id,candidate.id);
+  await planning.upload(id,{name:'代表界面风格.png',role:'style',png:image.toString('base64')});
+  const ref=planning.state(id).references.at(-1),representative={reviewId:r.id,itemId:m.itemId,name:m.name,version:memberState(id,m).candidates.findIndex(c=>c.id===candidate.id)+1,pageId:m.source.pageId,candidateId:candidate.id,sha256:candidate.sha256,referenceId:ref.id,confirmationEvidence:input.confirmationEvidence,adoptedAt:now()},remaining=r.plannedItemIds.filter(itemId=>itemId!==m.itemId);
+  const next=remaining.length?await buildReview(id,b,remaining,{phase:'remaining',representative,settings:r.settings,overrides:r.overrides,styleReferenceId:ref.id}):null;
+  r.adoption={...representative,remainingReviewId:next?.id??null};await save(id);
+  return result(id,input.batchId,next??r);
  });}
  async function approve(id,input) {return locked(id,async()=>{
-  const r=reviewFor(id,input);if(input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.authorizationEvidence!=='string'||!input.authorizationEvidence.trim()||input.authorizationEvidence.length>2000)fail('请在总览明确确认逐图范围、总调用上限与停止条件',409);
+  const r=reviewFor(id,input);if(superseded(id,r))fail('本总览已更新，请核对新的剩余范围与预算',409);if(input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.authorizationEvidence!=='string'||!input.authorizationEvidence.trim()||input.authorizationEvidence.length>2000)fail('请在总览明确确认逐图范围、总调用上限与停止条件',409);
   if(r.confirmedAt)return result(id,input.batchId,r);
   for(const m of r.members){checkSource(id,m.source);if(visualPageState(service.current(id),m.source.pageId).input?.digest!==m.input.digest)fail('单图输入已变化，请重新生成总览',409);}
   // 总览只将各图额度分配到各自既有批准，不把批次合计重复授予每项。
@@ -110,5 +148,5 @@ export function createBatchVisualCreation(service,visual) {
   }
   return result(id,input.batchId,r);
  });}
- return {state,settings,review,approve,advance,select};
+ return {state,settings,review,adopt,approve,advance,select};
 }

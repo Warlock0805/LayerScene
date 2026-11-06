@@ -36,7 +36,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
   first.$('#batch-visual-sort').value='name';await first.$('#batch-visual-sort').onchange();
   assert.deepEqual(first.$('#batch-visual-items').children.map(n=>n.children[0].textContent),['1.png','2.png','10.png']);
   await first.click('#batch-visual-edit-shared');first.$('#visual-requirements').value='水彩暖色';await first.click('#visual-settings-apply');first.$('#batch-visual-item-c').checked=false;
-  await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+  first.$('#batch-visual-mode').value='direct';await first.$('#batch-visual-mode').onchange();await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
   const frozen=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
   first.$('#batch-visual-sort').value='created';await first.$('#batch-visual-sort').onchange();
   const sorted=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];

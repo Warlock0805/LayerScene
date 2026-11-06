@@ -7,7 +7,8 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
-const planning='00000000-0000-0000-0000-000000000141';
+const planning='00000000-0000-0000-0000-000000000141',components='00000000-0000-0000-0000-000000000190';
+const bindComponents=f=>f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'analysis-components',evidence:'受控组件职责绑定',binding:{host:'local',projectId:'native-project',threadId:components,title:'组件制作'}});
 async function fixture(t,{probe}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-batch-readiness-')),service=new ProjectService(root),envelopes=[],proofs=new Map(),servers=[];
  const p=await service.create({name:'批量工程',width:512,height:512});
@@ -105,6 +106,7 @@ test('停止旧总览等待后重新核对，迟到页面响应不能替换新�
  const gate=page.delayNextResponse({path:f.base+'/'+batch.id+'/confirm'}),pending=page.click('#batch-readiness-confirm');await gate.arrived;await page.click('#batch-readiness-stop');await page.click('#batch-readiness-retry');assert.match(page.$('#batch-readiness-counts').textContent,/创建 0 个/);gate.release();await pending;await page.idle();assert.match(page.$('#batch-readiness-counts').textContent,/创建 0 个/);assert.equal(f.envelopes.length,1);
 });
 async function productionReview(f){
+ await bindComponents(f);
  const {readFile}=await import('node:fs/promises'),ids=await pages(f,2),png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.p.id}`;
  for(const pageId of ids)assert.equal((await f.call(base+'/references',{pageId,name:'当前原图.png',role:'structure',png:png.toString('base64')})).status,200);
  assert.equal((await f.call(base+'/batch-components/analyze',{batchId:'current-pages',mode:'original',itemIds:ids})).status,200);
@@ -116,18 +118,18 @@ async function productionReview(f){
 test('正式批量制作HTTP必须经过独立总览与显式就绪范围，界面入口先准备不业务',async t=>{
  const f=await fixture(t),{ids,review,base}=await productionReview(f);assert.equal((await f.call(base+'/batch-components/approve',{batchId:'current-pages',reviewId:review.id,reviewDigest:review.digest,confirmed:true})).status,200);
  const direct=await f.call(base+'/batch-components/advance',{batchId:'current-pages',reviewId:review.id});assert.equal(direct.status,409);assert.match(direct.error,/总览/);assert.equal(f.envelopes.length,2);
- const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#generation-button');page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();await page.click('#batch-component-advance');assert.equal(page.$('#batch-readiness-workbench').hidden,false);assert.match(page.$('#batch-readiness-counts').textContent,/创建 1 个/);assert.equal(f.envelopes.length,2);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#generation-button');page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();await page.click('#batch-component-advance');assert.equal(page.$('#batch-readiness-workbench').hidden,false);assert.match(page.$('#batch-readiness-counts').textContent,/复用 1 个/);assert.equal(f.envelopes.length,2);
  const drafts=await f.call(base+'/pending-drafts');assert.deepEqual(drafts.drafts[0].scope.selectedPageIds,ids);assert.equal(drafts.drafts[0].requestId,undefined);
- const draft=drafts.drafts[0],approvals=f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));await page.click('#batch-readiness-confirm');assert.equal(f.envelopes.length,3);await complete(f,f.envelopes[2],190);await page.click('#batch-readiness-refresh');page.$('#batch-readiness-page-'+ids[0]).checked=true;await page.click('#batch-readiness-scope');await page.click('#pending-draft-review-'+draft.id);assert.equal(f.envelopes.length,3);await page.click('#pending-draft-start-'+draft.id);
- for(let n=0;n<100&&f.envelopes.length<4;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,4);assert.equal(f.envelopes[3].context.pageId,ids[0]);assert.equal(f.envelopes[3].targetThreadId,'00000000-0000-0000-0000-000000000190');assert.equal(f.envelopes[3].context.kind,'component-generation');assert.deepEqual(f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls})),approvals);
+ const draft=drafts.drafts[0],approvals=f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));await page.click('#batch-readiness-confirm');assert.equal(f.envelopes.length,2);await page.click('#batch-readiness-refresh');page.$('#batch-readiness-page-'+ids[0]).checked=true;await page.click('#batch-readiness-scope');await page.click('#pending-draft-review-'+draft.id);assert.equal(f.envelopes.length,2);await page.click('#pending-draft-start-'+draft.id);
+ for(let n=0;n<100&&f.envelopes.length<3;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,3);assert.equal(f.envelopes[2].context.pageId,ids[0]);assert.equal(f.envelopes[2].targetThreadId,'00000000-0000-0000-0000-000000000190');assert.equal(f.envelopes[2].context.kind,'component-generation');assert.deepEqual(f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls})),approvals);
  const submitted=await f.call(base+'/pending-drafts/'+draft.id);assert.deepEqual(submitted.draft.operation.input,draft.operation.input);assert.deepEqual(submitted.draft.scope.readyPageIds,[ids[0]]);
 
 });
 
-test('批量分析仅使用规划聊天，不要求准备编辑聊天且不建立批量准备总览',async t=>{
+test('批量分析使用工程组件聊天且不建立逐界面准备总览',async t=>{
  const f=await fixture(t),ids=await pages(f,2),{readFile}=await import('node:fs/promises'),png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.p.id}`;
- for(const pageId of ids)await f.call(base+'/references',{pageId,name:'分析原图.png',role:'structure',png:png.toString('base64')});const result=await f.call(base+'/batch-components/analyze',{batchId:'current-pages',mode:'original',itemIds:ids});assert.equal(result.httpStatus,200);
- for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,2);assert.ok(f.envelopes.every(e=>e.targetThreadId===planning&&e.context.kind==='reference-analysis'));assert.equal((await f.call(f.base)).batches.length,0);assert.equal(f.service.conversationState(f.p.id).editing.current,null);assert.equal(f.service.conversationState(f.p.id).editing.creations.length,0);
+ await bindComponents(f);for(const pageId of ids)await f.call(base+'/references',{pageId,name:'分析原图.png',role:'structure',png:png.toString('base64')});const result=await f.call(base+'/batch-components/analyze',{batchId:'current-pages',mode:'original',itemIds:ids});assert.equal(result.httpStatus,200);
+ for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,2);assert.ok(f.envelopes.every(e=>e.targetThreadId===components&&e.conversation.role==='editing'&&e.context.kind==='reference-analysis'));assert.equal((await f.call(f.base)).batches.length,0);assert.equal(f.service.conversationState(f.p.id).editing.current.threadId,components);assert.equal(f.service.conversationState(f.p.id).editing.creations.length,0);
 });
 test('确认前单项准备改变同一界面目标时要求重审，不把新创建许可转给既有原操作',async t=>{
  const f=await fixture(t),pageId=f.p.pages[0].id,r=await f.call(f.base,{pageIds:[pageId]}),path=f.base+'/'+r.batch.id;await f.call(`/api/projects/${f.p.id}/conversations/ensure`,{operationId:'separate-preparation',role:'editing',pageId,confirmed:true});assert.equal(f.envelopes.length,1);

@@ -40,7 +40,7 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
    catch(error){errors.push({path,source,message:error.code==='ENOENT'?'资料缺失':error.message,action:source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
   }
   const kind=input.kind??input.context?.kind??(input.role==='planning'?'planning':'editing'),protocol=protocols[kind];
-  for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
+  for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
   const context=input.context??input,materials=[],seen=new Set();
   let workflow;
   if(context.workflow||kind==='reference-analysis'||kind.startsWith('component-generation')){

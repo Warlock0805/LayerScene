@@ -290,7 +290,7 @@ test('编辑器明确准备聊天后单独开始原输入，画布选择缩放�
  assert.match($('#conversation-summary').textContent,/奖励 · 界面编辑/);
 });
 
-test('内部连续分析首提在进入工程事务前返回待连接，绑定后同输入只派发一次规划且无图片额度',async t=>{
+test('内部连续分析首提在进入工程事务前返回待连接，绑定后同输入只派发一次组件分析且无图片额度',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'待绑定分析',width:512,height:512}),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=(await f.call(base+'/references',{name:'original.png',role:'structure',png:png.toString('base64')})).value;
@@ -298,7 +298,7 @@ test('内部连续分析首提在进入工程事务前返回待连接，绑定�
  const waiting=await f.call(base+'/continuous-analysis',input);
  assert.equal(waiting.status,409);assert.equal(waiting.value.conversationWait.role,'planning');
  assert.equal((await f.call(base)).value.continuousCreation?.analyses.length??0,0);
- assert.equal(f.envelopes.length,0);await preparedProject(f,p);await created(f,p,'planning');
+ assert.equal(f.envelopes.length,0);await preparedProject(f,p);await created(f,p,'editing');
  const submitted=await f.call(base+'/continuous-analysis',input);assert.equal(submitted.status,200);assert.equal(submitted.value.status,'submitting');
  const count=f.envelopes.length,requestId=submitted.value.requestId;
  const repeated=await f.call(base+'/continuous-analysis',input);assert.equal(repeated.value.requestId,requestId);assert.equal(f.envelopes.length,count);
@@ -308,7 +308,7 @@ test('内部连续分析首提在进入工程事务前返回待连接，绑定�
 
 test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求恢复，不生成第二份分析',async t=>{
  const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
- await created(f,p,'planning');
+ await created(f,p,'editing');
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=(await f.call(base+'/references',{name:'original.png',role:'structure',png:png.toString('base64')})).value;
  const reference=uploaded.referencePlanning.references[0],input={pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}};
@@ -527,7 +527,7 @@ test('完整MCP创建返回在绑定保存中断后冷恢复，clientThreadId不
 
 test('五类入口按固定角色等待绑定，打开与手动编辑不建聊，等待不创建业务任务或消费预算',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'入口预检',width:512,height:512}),pageId=p.pages[0].id;
- const entries=[['codex','editing'],['planning-codex','planning'],['visual-codex','planning'],['suite-codex','planning'],['component-codex','editing']];
+ const entries=[['codex','editing'],['planning-codex','editing'],['visual-codex','planning'],['suite-codex','planning'],['component-codex','editing']];
  const bindings=[];
  for(const [prefix] of entries)bindings.push((await f.call(`/api/${prefix}/binding`)).value);
  await f.call(`/api/projects/${p.id}/text`,{pageId,content:'手动文字'});
@@ -576,9 +576,9 @@ test('组件原任务在换绑后恢复与接续仍投递原聊天，原批准�
  const reference=uploaded.referencePlanning.references[0],planning=(await f.call('/api/planning-codex/binding')).value;
  assert.equal((await f.call('/api/planning-codex/requests',{requestId:'plan-budget',targetThreadId:null,text:'识别组件',context:{projectId:p.id,pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}},{'x-layerscene-session':planning.sessionToken})).status,202);
  await new Promise(r=>setImmediate(r));const planEnvelope=f.envelopes.at(-1);
- assert.equal(planEnvelope.targetThreadId,planningThread);
+ assert.equal(planEnvelope.targetThreadId,thread);
  await startPlanning(f,planEnvelope);
- const planDone=await f.call('/api/planning-codex/callback/plan-budget',{requestId:'plan-budget',targetThreadId:planningThread,status:'completed',response:'清单完成',source:{host:'local',interface:'controlled',responseId:'plan-response'},result:{projectId:p.id,pageId,inputDigest:planEnvelope.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'完整底板，排除普通文字',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}},{authorization:`Bearer ${planEnvelope.callback.token}`});
+ const planDone=await f.call('/api/planning-codex/callback/plan-budget',{requestId:'plan-budget',targetThreadId:thread,status:'completed',response:'清单完成',source:{host:'local',interface:'controlled',responseId:'plan-response'},result:{projectId:p.id,pageId,inputDigest:planEnvelope.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'完整底板，排除普通文字',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}},{authorization:`Bearer ${planEnvelope.callback.token}`});
  assert.equal(planDone.status,200);
  const draft=(await f.call(base)).value.referencePlanning.draft;
  const approved=(await f.call(base+'/approve-plan',{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格即停',actor:'user',purpose:'production'})).value;
@@ -680,9 +680,9 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const reference=(await f.call(base+'/references',{name:'结构参考.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0];
  const planSession=(await f.call('/api/planning-codex/binding')).value.sessionToken;
- for(const [id,pg,expectedThread,requestId,ref] of [[p.id,pageId,planningThread,'main-replan',reference],[other.id,other.pages[0].id,otherPlanning,'other-plan',(await f.call(otherBase+'/references',{name:'结构参考.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0]]]){
+ for(const [id,pg,expectedThread,requestId,ref] of [[p.id,pageId,thread,'main-replan',reference],[other.id,other.pages[0].id,otherEditing,'other-plan',(await f.call(otherBase+'/references',{name:'结构参考.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0]]]){
   assert.equal((await f.call('/api/planning-codex/requests',{requestId,targetThreadId:null,text:'核对当前界面清单',context:{projectId:id,pageId:pg,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'x-layerscene-session':planSession})).status,202);
-  await new Promise(r=>setImmediate(r));const e=f.envelopes.at(-1);assert.equal(e.targetThreadId,expectedThread);assert.equal(e.conversation.role,'planning');
+  await new Promise(r=>setImmediate(r));const e=f.envelopes.at(-1);assert.equal(e.targetThreadId,expectedThread);assert.equal(e.conversation.role,'editing');
   await startPlanning(f,e);
   const returned=await f.call(`/api/planning-codex/callback/${requestId}`,{requestId,targetThreadId:expectedThread,status:'completed',response:'受控宿主已返回清单',source:{host:'local',interface:'受控外部宿主',responseId:requestId},result:{projectId:id,pageId:pg,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'按钮底板',description:'完整底板，不含普通文字',outputType:'透明PNG',englishName:'button-plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}},{authorization:`Bearer ${e.callback.token}`});
   assert.equal(returned.status,200);assert.equal(returned.value.application.status,'applied',JSON.stringify(returned.value.application));

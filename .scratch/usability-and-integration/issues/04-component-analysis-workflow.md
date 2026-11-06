@@ -17,3 +17,13 @@ Status: ready-for-agent
 - [ ] 分析结果的源图标注、组件卡片及普通文字相互对应，增删、合并、拆开及复用选择可保存和重开。
 - [ ] 复用绑定具体合格版本，分析和清单修订不产生组件图片制作许可。
 - [ ] 返回结果属于提交时的界面版本；新的选择与编辑不被迟到分析覆盖。
+
+## Comments
+
+### 2026-11-06：组件分析职责与清单工作流
+
+- 单张、批量及正式风格页面的组件分析统一路由到工程组件制作职责（`editing`），HTTP 路径保持。首次缺少职责聊天时，画布保留分析要求，提供工程、职责、范围及零次图片调用摘要，明确“准备聊天并开始”后核验绑定并沿原请求继续；同工程各界面复用该聊天。
+- 分析阶段与图片制作阶段由操作入口判定。清单保存、查看、选稿及复用选择保持既有授权边界；分析草稿继续返回组件清单入口。任务交接资料包含现行双聊天分工 ADR。
+- 自动化覆盖 18 个相关测试文件、267 项通过。包含新增 `component-analysis-workflow`，及既有 `design-conversation-start`、`continuous-workbench`、`continuous-reuse`、`batch-component-production`、`style-shared-list-editing`、`role-routing`、`pending-drafts`、`scoped-artifacts`、`host-routing`、`task-recovery`、`host-diagnostics`、`planning-scheduling`、`independent-connection`、`batch-readiness`、`portable-project`、`style-pages`、`data-migration`。新增切片先确认失败再修复；外部宿主、身份及回写为受控边界，未调用图片模型。
+- 验证内容包括组件与文字清单及源图标注一致、增删合并拆开、具体合格版本复用、保存重开、迟到结果与人工编辑保护、首次准备及幂等派发、88 图共用组件职责和实际网页模块可读。原生宿主与实际图片分析的产品验收由主代理在统一产品地址继续，尚不填写 Resolution。
+- 后续工作区创作可使用 `public/editor/business-operation.js` 区分分析入口及业务阶段。组件制作继续使用既有清单摘要、复用选择、预算批准和装配接口；分析摘要的零次图片调用不授予制作许可。

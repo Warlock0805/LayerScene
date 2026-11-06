@@ -50,6 +50,14 @@ test('固定宿主探测需原生代码调用、关联实际命令与原生输�
  assert.equal(await adapter.verifyProbe({proof,challenge:{...loaderChallenge,code:code+'unapproved();'}}),null);
  assert.equal(await adapter.verifyProbe({proof,challenge:{...loaderChallenge,deliveryMessage:undefined}}),null);
  records[0].payload.input=code+'\n';await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ const runnerBytes=Buffer.from('export const protocol="local-runner-v1";'),runner={path:join(home,'runner.mjs'),sha256:createHash('sha256').update(runnerBytes).digest('hex')};await writeFile(runner.path,runnerBytes);
+ const runnerEnvelope={...envelope,diagnostic:{operationId:challenge.operationId,digest:challenge.digest,executionProtocol:'local-runner-v1',runner,files:files.map(({path,sha256})=>({path,sha256})),images:[],expiresAt:challenge.expiresAt}},runnerMessage=Buffer.from('LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(runnerEnvelope)),runnerDelivery={path:deliveryMessage.path,sha256:createHash('sha256').update(runnerMessage).digest('hex')};await writeFile(runnerDelivery.path,runnerMessage);
+ const runnerIncoming=new DatabaseSync(join(home,'thread_history_1.sqlite'));runnerIncoming.prepare('UPDATE thread_items SET item_json = ? WHERE item_id = ?').run(JSON.stringify({content:'LAYERSCENE_REQUEST_FILE_JSON '+runnerDelivery.sha256+' probe-original'}),'native-request');runnerIncoming.close();
+ const runnerChallenge={...challenge,executionProtocol:'local-runner-v1',runner,deliveryMessage:runnerDelivery,images:[]};assert.equal((await adapter.verifyProbe({proof,challenge:runnerChallenge}))?.status,'verified');
+ assert.equal(await adapter.verifyProbe({proof,challenge:{...runnerChallenge,runner:{...runner,sha256:'e'.repeat(64)}}}),null);
+ assert.equal(await adapter.verifyProbe({proof,challenge:{...runnerChallenge,images:[files[0].path]}}),null);
+ assert.equal(await adapter.verifyProbe({proof,challenge:{...runnerChallenge,deliveryMessage:undefined}}),null);
+ await writeFile(runner.path,'changed runner source');assert.equal(await adapter.verifyProbe({proof,challenge:runnerChallenge}),null);
  records[1].payload.call_id='foreign-call';await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');assert.equal(await adapter.verifyProbe({proof,challenge}),null);
 });
 

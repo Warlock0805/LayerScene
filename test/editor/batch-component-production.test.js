@@ -124,12 +124,14 @@ async function analyzed(f,e,changes={}) {
  return f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际观察',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{projectId:f.p.id,pageId:e.context.pageId,inputDigest:e.context.inputDigest,...plan,observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,Math.min(80,ref.width),Math.min(48,ref.height)],includes:'底板',excludes:'领取',evidence:'受控观察边界',observationMethod:'actual-image-review',status:'observed'}],...changes}},{authorization:`Bearer ${e.callback.token}`});
 }
 
-test('组件分析唯一导航选择导入批次直接分析原图，进入范围不派发且返回恢复主导航焦点',async t=>{
+test('组件制作工作区从分析入口选择导入批次，进入范围不派发且返回保留工作区与焦点',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
  await page.click('#batch-import-button');assert.equal(page.$('#batch-import-analyze-'+f.batchId),null,'导入总览只提供导入结果');
  await batchScope(page,f.batchId);
  assert.equal(page.$('#batch-component-production').hidden,false);
- assert.equal(page.$('#reference-button').getAttribute('aria-current'),'true');assert.equal(page.$('#reference-button').getAttribute('aria-expanded'),'true');assert.equal(page.$('#generation-button').getAttribute('aria-current'),'false');assert.equal(f.sent.length,0);
+ assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true','当前处于组件制作工作区');assert.equal(page.$('#visual-button').getAttribute('aria-current'),'false');
+ assert.equal(page.$('#reference-button').getAttribute('aria-current'),'true','当前工具为组件分析');assert.equal(page.$('#reference-button').getAttribute('aria-expanded'),'true');assert.equal(page.$('#generation-button').getAttribute('aria-expanded'),'false','当前未打开组件制作面板');
+ assert.equal(page.$('#analysis-tools').hidden,false);assert.equal(page.$('#production-tools').hidden,true);assert.equal(page.$('#workspace-chat').textContent,'组件制作聊天');assert.equal(f.sent.length,0);
  await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);
  for(const e of f.sent)await analyzed(f,e);
  await page.click('#batch-component-refresh');
@@ -137,6 +139,7 @@ test('组件分析唯一导航选择导入批次直接分析原图，进入范�
  const s=await f.call(f.base+'/batch-components');assert.equal(s.batches[0].analyses[0].members.length,2);
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(p.componentGeneration?.tasks?.length??0,0);
  await page.click('#batch-component-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.document.activeElement,page.$('#reference-button'));
+ assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true','返回画布后保留组件制作工作区');assert.equal(page.$('#reference-button').getAttribute('aria-current'),'false');assert.equal(page.$('#reference-button').getAttribute('aria-expanded'),'false');
 });
 test('制作批次按真实清单显示前置条件，无清单禁用总览，混合就绪项仍可独立审阅',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');

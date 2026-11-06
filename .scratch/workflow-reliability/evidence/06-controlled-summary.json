@@ -1,0 +1,25 @@
+{
+  "kind": "controlled-external-host-real-editor-service-and-browser",
+  "size": [
+    640,
+    480
+  ],
+  "imageCalls": 0,
+  "componentVersions": [
+    "10c2f87a-96ff-4f6b-88f5-fd1030792c7b",
+    "02d14156-eee0-4184-9b06-39c4a5affb12"
+  ],
+  "texts": [
+    "领取奖励",
+    "金币 +100",
+    "确认"
+  ],
+  "outsidePixelDifferences": 0,
+  "preservedLayers": [
+    "a16bdab3-0b76-4da7-92a7-cbd2034e5983",
+    "1b4f04b2-5d60-48ba-b74c-029d39096c12"
+  ],
+  "originalProjectId": "21353503-2aed-4dcb-86ea-cb7830cca3c5",
+  "restoredProjectId": "ca7c40ea-d94c-4f46-b6b1-695b9bb6ffdf",
+  "originalPermissionReused": false
+}

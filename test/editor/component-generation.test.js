@@ -406,6 +406,7 @@ test('统一制作入口串联原批准、真实工作流审核入库、布局�
  const server=createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];assert.match(html,/id="generation-button"/);
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());await page.click('#generation-button');
+ $('#continuous-coverage').value='full';$('#continuous-coverage').onchange();$('#continuous-text-dependency-0').value='C01';$('#continuous-text-dependency-0').onchange();
  await Promise.all([page.click('#continuous-create'),page.click('#continuous-create')]);await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);
  const e=envelopes[0];assert.equal(e.context.kind,'component-generation');assert.equal(e.context.approval.maxCalls,1);
  const callback=async event=>{const r=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,...event})});return {status:r.status,value:await r.json()};};
@@ -426,8 +427,9 @@ test('统一制作入口串联原批准、真实工作流审核入库、布局�
  await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'generation-button');
  await page.click('#save-button');const reopened=await call('/open',{});assert.equal(reopened.pages[0].instances.length,2);assert.equal(reopened.pages[0].instances.find(n=>n.type==='text').content,'领取');
  assert.equal((await call(`/assembly-state/${b.id}`)).status,'complete');assert.deepEqual(Buffer.from(await(await fetch(origin+`/api/projects/${f.p.id}/assets/${binding.versionId}`,{headers:{'X-LayerScene-Token':token}})).arrayBuffer()),f.png);
- await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/页面布局合格/);assert.equal(envelopes.length,1);
- const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.equal(envelopes.length,1);
+ const completedRequests=envelopes.map(e=>e.requestId);assert.equal(envelopes.filter(e=>e.context.kind==='component-generation').length,1);
+ await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/页面布局合格/);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
+ const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
 });
 import { deflateSync } from 'node:zlib';
 function fixturePng(transparent=false){

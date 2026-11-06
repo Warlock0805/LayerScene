@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { comparisonReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -204,7 +205,7 @@ async function navigationFixture(t,{draftBatch=false}={}){
  let project=(await f.call(f.base)).value,draft=project.referencePlanning.draft;project=(await f.call(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:4,memberBudgets:[{componentId:'C01',maxCalls:3},{componentId:'C02',maxCalls:1}],stopCondition:'合格或预算耗尽停止',actor:'user',purpose:'production'})).value;
  const approval=project.referencePlanning.approvals[0],cb=(await f.call('/api/component-codex/binding')).value;
  if(draftBatch){
-  const input={pageId:p.pages[0].id,listDigest:draft.digest,componentIds:['C01','C02'],maxCalls:0,stopCondition:'合格或预算耗尽停止',actor:'user',purpose:'production'};
+  const input={pageId:p.pages[0].id,listDigest:draft.digest,productionReview:fixtureProductionReview(draft),componentIds:['C01','C02'],maxCalls:0,stopCondition:'合格或预算耗尽停止',actor:'user',purpose:'production'};
   assert.equal((await f.call(f.base+'/pending-drafts',{id:'original-two-member-batch',role:'editing',operation:{path:f.base+'/continuous-create',input}})).status,200);
   const reviewed=(await f.call(f.base+'/pending-drafts/original-two-member-batch/review',{confirmed:true})).value;
   const started=await f.call(f.base+'/pending-drafts/original-two-member-batch/submit',{confirmed:true,revision:reviewed.draft.revision});assert.equal(started.status,200,JSON.stringify(started.value));assert.ok(started.value.result,JSON.stringify(started.value));

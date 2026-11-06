@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
@@ -68,7 +69,7 @@ test('省略要求沿用已有长要求，明确修改只建立一份新分析�
  const revised={...f.input,instructions:'明确改变拆分要求：底板与外边框分别列出，普通文案继续独立。'};
  const [a,b]=await Promise.all([f.call(`${f.base}/continuous-analysis`,revised),f.call(`${f.base}/continuous-analysis`,revised)]);assert.equal(a.status,200);assert.equal(a.value.requestId,b.value.requestId);await new Promise(r=>setImmediate(r));assert.equal(f.sent.length,2);assert.equal(a.value.draft,null);
  let state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;assert.equal(state.draft.digest,d.digest);assert.equal(state.analysis.isCurrentDraft,false);assert.match(state.analysis.message,/旧范围.*新分析/);
- const blocked=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'合格停止'});assert.equal(blocked.status,409);assert.match(blocked.value.error,/新分析/);
+ const blocked=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'合格停止'});assert.equal(blocked.status,409);assert.match(blocked.value.error,/新分析/);
  const e=f.sent[1];await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'受控原分析返回待核实'},{Authorization:`Bearer ${e.callback.token}`});
  await f.restart();const same=await f.call(`${f.base}/continuous-analysis`,withoutInstructions);assert.equal(same.value.requestId,e.requestId);assert.equal(same.value.status,'unknown');assert.equal(f.sent.length,2);
  const conflict=await f.call(`${f.base}/continuous-analysis`,{...revised,instructions:'再次修改未决分析要求'});assert.equal(conflict.status,409);assert.match(conflict.value.error,/核对原分析/);assert.equal(f.sent.length,2);
@@ -80,7 +81,7 @@ test('首次制作的原审核完成回写携带实际交付观察，图片与�
  const observation={componentId:'C01',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,referenceBBox:[0,0,80,48],includes:'底板',excludes:'领取',evidence:'实际源图观察',observationMethod:'actual-image-review',status:'observed'};
  await callback(f,f.sent[0],{...plan,rows:[{...plan.rows[0],description:'底板，排除领取'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],observations:[observation]});
  const d=(await f.call(f.base)).value.referencePlanning.draft;
- const first=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01'],maxCalls:1,stopCondition:'本件一次，合格即停',actor:'user',purpose:'production'});assert.equal(first.status,200);
+ const first=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,stopCondition:'本件一次，合格即停',actor:'user',purpose:'production'});assert.equal(first.status,200);
  await new Promise(r=>setImmediate(r));const e=f.sent.find(e=>e.context.kind==='component-generation');assert.ok(e);
  assert.equal(e.context.assemblyScope.batchId,first.value.batch.id);
  const textRef=e.context.assemblyScope.texts[0].textRef;
@@ -100,7 +101,7 @@ test('合格结果按实际登记交付布局自动装配，历史失败不遮�
  const record={requestId:'qualified-original',text:'受控合格交付',...await generation.hooks.prepareRequest({requestId:'qualified-original',text:'受控合格交付',context:{projectId:f.p.id,pageId:f.input.pageId,approvalId:a.id,componentId:'C01',maxCalls:1}})};
  const q=await generation.hooks.completeRequest(record,{result:{taskId:record.context.id},source:{host:'controlled',interface:'test',responseId:'original'}});
  await generation.hooks.onRecordChange({...record,status:'failed',error:'原制作请求的历史失败，合格补充交付保留'});
- const batch=(await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01'],maxCalls:0})).value.batch;
+ const batch=(await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:0})).value.batch;
  const layout={batchId:batch.id,sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'实际源图与交付主体分别观察，确定交付显示框',autoApply:true,images:[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:{x:50,y:60,width:200,height:100},z:0,placeExisting:true,evidence:'交付留白单独核对，显示框不等于源框'}],texts:[]};
  const registered=await f.call(`${f.base}/assembly-plan`,layout);assert.equal(registered.status,200);
  const current=(await f.call(f.base)).value.pages[0].instances[0];assert.deepEqual([current.x,current.y,current.width,current.height],[50,60,200,100]);
@@ -117,7 +118,7 @@ test('最后成员完成的自动方案保留先前成员的人工移动，越�
  const observations=rows.map((r,i)=>({componentId:r.id,sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,referenceBBox:[i*40,0,i*40+40,40],includes:r.name,excludes:'普通文字',evidence:'实际看图确定边界',observationMethod:'actual-image-review',status:'observed'}));
  await callback(f,f.sent[0],{...plan,rows,ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],observations});
  const d=(await f.call(f.base)).value.referencePlanning.draft;
- const created=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:2,stopCondition:'每件各一次，合格即停',actor:'user',purpose:'production'});assert.equal(created.status,200);
+ const created=await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:2,stopCondition:'每件各一次，合格即停',actor:'user',purpose:'production'});assert.equal(created.status,200);
  const finish=async(e,extraTexts=[])=>{const index=e.context.componentId==='C01'?0:1;return f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'实际合格交付和独立布局观察',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{taskId:e.context.id,assemblyObservation:{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'实际源图与交付主体对照',image:{referenceBBox:observations[index].referenceBBox,placement:{x:20+index*180,y:30,width:120,height:80},z:index,evidence:'交付主体显示框已独立观察'},texts:extraTexts}}},{Authorization:`Bearer ${e.callback.token}`});};
  await new Promise(r=>setImmediate(r));const first=f.sent.find(e=>e.context.componentId==='C01');assert.equal((await finish(first)).status,200);
  const original=(await f.call(f.base)).value.pages[0].instances.find(n=>n.name==='底板');
@@ -142,7 +143,7 @@ test('当前组件卡片使用实际观察，清单修订保留旧批准并一�
  const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;
  assert.equal(state.cards[0].observation.includes,'实际底板');assert.equal(state.cards[2].status,'awaiting_observation');
  assert.deepEqual(state.scope.existingComponentIds,[]);assert.deepEqual(state.scope.newComponentIds,['C01','C02']);assert.deepEqual(state.scope.blockedComponentIds,['C03']);
- const create={pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01','C02','C03'],maxCalls:2,stopCondition:'当前两件各一次，合格即停',actor:'user',purpose:'production'};
+ const create={pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d,{coverage:'partial'}),componentIds:['C01','C02','C03'],maxCalls:2,stopCondition:'当前两件各一次，合格即停',actor:'user',purpose:'production'};
  const first=await f.call(`${f.base}/continuous-create`,create);assert.equal(first.status,200,JSON.stringify(first.value));
  assert.equal(first.value.project.referencePlanning.approvals.length,2);assert.deepEqual(first.value.project.referencePlanning.approvals[1].componentIds,['C01','C02']);
  assert.deepEqual(first.value.batch.members.map(m=>m.maxCalls),[1,1]);
@@ -154,7 +155,7 @@ test('绑定后首次布局观察迟到也依据绑定时初始目标保护手�
  const f=await fixture(t);await f.call(`${f.base}/continuous-analysis`,f.input);await new Promise(r=>setImmediate(r));
  const observation={componentId:'C01',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,referenceBBox:[0,0,80,48],includes:'底板',excludes:'周围装饰',evidence:'源图实际观察',observationMethod:'actual-image-review',status:'observed'};
  await callback(f,f.sent[0],{...plan,observations:[observation]});const d=(await f.call(f.base)).value.referencePlanning.draft;
- await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01'],maxCalls:1,stopCondition:'一件一次',actor:'user',purpose:'production'});await new Promise(r=>setImmediate(r));
+ await f.call(`${f.base}/continuous-create`,{pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,stopCondition:'一件一次',actor:'user',purpose:'production'});await new Promise(r=>setImmediate(r));
  const e=f.sent.find(e=>e.context.kind==='component-generation'),generation=createComponentGeneration(f.service,{adapter:async()=>({path:f.ref.path,sha256:f.ref.sha256,info:{controlled:true}})});
  const q=await generation.hooks.completeRequest({requestId:e.requestId,context:e.context},{result:{taskId:e.context.id}});
  const continuous=createContinuousCreation(f.service,createReferencePlanning(f.service));
@@ -167,7 +168,7 @@ test('绑定后首次布局观察迟到也依据绑定时初始目标保护手�
 test('原权威事件的耗尽摘要决定连续主流程停止与零余额，重复操作不替代原请求',async t=>{
  const f=await fixture(t);await f.call(`${f.base}/continuous-analysis`,f.input);await new Promise(r=>setImmediate(r));
  await callback(f,f.sent[0],{...plan,observations:[{componentId:'C01',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,referenceBBox:[0,0,80,48],includes:'底板',excludes:'周围装饰',evidence:'源图实际观察',observationMethod:'actual-image-review',status:'observed'}]});
- const d=(await f.call(f.base)).value.referencePlanning.draft,input={pageId:f.input.pageId,listDigest:d.digest,componentIds:['C01'],maxCalls:1,stopCondition:'一件一次',actor:'user',purpose:'production'};
+ const d=(await f.call(f.base)).value.referencePlanning.draft,input={pageId:f.input.pageId,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,stopCondition:'一件一次',actor:'user',purpose:'production'};
  await f.call(`${f.base}/continuous-create`,input);await new Promise(r=>setImmediate(r));const e=f.sent.find(e=>e.context.kind==='component-generation');
  const original=createComponentGeneration(f.service),record={requestId:e.requestId,context:e.context},op=(operation,args)=>original.hooks.progressRequest(record,{result:{taskId:e.context.id,operationId:`original-${operation}`,operation,arguments:args}});
  const ref=(await op('reference',{box:[0,0,80,48]})).authority;

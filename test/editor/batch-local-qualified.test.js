@@ -9,6 +9,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 
 async function fixture(t,{mixed=false}={}){
  const f=await formalStyleFixture(t),planning=createReferencePlanning(f.service),continuous=createContinuousCreation(f.service,planning),batch=createBatchComponentProduction(f.service,continuous,{planning}),ids=[],sent=[];
@@ -19,7 +20,7 @@ async function fixture(t,{mixed=false}={}){
   await planning.hooks.completeRequest({context},{result:{projectId:f.id,pageId:page.id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'背景',description:'完整背景排除普通文字',outputType:'单图',englishName:'background'},...(extra?[{id:'C02',name:'独立图标',description:'新增图标排除普通文字',outputType:'透明PNG',englishName:'icon'}]:[])],observations:extra?[{componentId:'C02',sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,referenceBBox:[0,0,40,40],includes:'独立图标',excludes:'普通文字',evidence:'受控实际图像观察',observationMethod:'actual-image-review',status:'observed'}]:[],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
   const state=continuous.inspect(f.id,page.id);await continuous.selectReuse(f.id,{pageId:page.id,listDigest:state.draft.digest,pageDigest:state.pageDigest,componentId:'C01',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,sha256:f.reference.sha256,assessment:'造型背景；功能背景；固定内容无文字；颜色青绿；材质木纹；状态普通'});
  }
- await batch.settings(f.id,{batchId:'current-pages',settings:{maxCallsPerComponent:1,stopCondition:'取得一份合格结果即停止'}});
+ await batch.settings(f.id,{batchId:'current-pages',settings:{maxCallsPerComponent:1,stopCondition:'取得一份合格结果即停止'},overrides:Object.fromEntries(ids.map(pageId=>[pageId,{productionReview:fixtureProductionReview(continuous.inspect(f.id,pageId).draft)}]))});
  const review=(await batch.review(f.id,{batchId:'current-pages',analysisId:'current-pages-live',itemIds:ids})).review;
  const approved=(await batch.approve(f.id,{batchId:'current-pages',reviewId:review.id,reviewDigest:review.digest,confirmed:true})).review;assert.ok(approved.members.every(m=>m.assemblyBatchId),JSON.stringify(approved));
  const running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{running.server.closeAllConnections();running.server.close(r);}));

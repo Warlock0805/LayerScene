@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ProjectService } from '../src/editor/project-service.js';
 import { createReferencePlanning } from '../src/editor/reference-planning.js';
 import { createComponentGeneration } from '../src/editor/component-generation.js';
+import { fixtureProductionReview } from './production-review.js';
 // 只替代原skill这一外部依赖；清单、素材入库、装配和定稿均使用公共应用接口。
 export async function formalStyleFixture(t, { qualified = true, reviewed = true } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ls-style-'));
@@ -32,7 +33,7 @@ export async function formalStyleFixture(t, { qualified = true, reviewed = true 
   const request = { requestId: 'style-fixture', text: '制作', context: { projectId: id, pageId, approvalId: approval.id, componentId: 'C01', maxCalls: 1 } };
   const record = { ...request, ...await generation.hooks.prepareRequest(request) };
   const result = await generation.hooks.completeRequest(record, { result: { taskId: record.context.id } });
-  const batch = await service.createAssemblyBatch(id, { operationId: 'style-batch', pageId, listDigest: draft.digest, members: [{ componentId: 'C01', approvalId: approval.id, maxCalls: 1 }] });
+  const batch = await service.createAssemblyBatch(id, { operationId: 'style-batch', pageId, listDigest: draft.digest, confirmation: { productionReview: fixtureProductionReview(draft) }, members: [{ componentId: 'C01', approvalId: approval.id, maxCalls: 1 }] });
   const plan = await service.planAssembly(id, { batchId: batch.id, sourceReferenceId: reference.id, sourceSha256: reference.sha256, evidence: '受控布局观察', images: [{ componentId: 'C01', instanceId: result.binding.instanceId, versionId: result.binding.versionId, referenceBBox: [0, 0, reference.width, reference.height], placement: { x: 0, y: 0, width: 500, height: 250, rotation: 0 }, z: 0, evidence: '明确整图关联' }], texts: [] });
   await service.applyAssembly(id, { batchId: batch.id, planDigest: plan.digest, operationId: 'style-place' });
   const state = service.assemblyState(id, batch.id);

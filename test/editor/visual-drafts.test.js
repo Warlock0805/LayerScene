@@ -252,6 +252,13 @@ test('恢复历史视觉稿的冻结输入和修订目标后可明确采用，�
  await page.click('visual-revise');assert.equal(f.envelopes.at(-1).context.parentCandidateId,parent.id);
 });
 
+test('审阅旧候选显示其冻结保留要求，当前输入的新要求不替换该候选审核依据',async t=>{
+ const f=await fixture(t),context=await authorized(f),request=await submit(f,context);await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
+ const original=(await f.call(f.base)).value.visualDrafts.input.preservation.rules.overlay,project=(await f.call(f.base+'/visual-input',{...input,preservation:{rules:{overlay:'新的整图输入仅保留右侧蒙层'}}})).value;
+ const {openVisualPanel}=await import('../../test-support/visual-page.js'),page=await openVisualPanel({...f,project}),summary=page.elements.get('visual-review-preservation-summary');assert.match(summary.textContent,new RegExp(original));assert.match(page.elements.get('visual-preservation-summary').textContent,/新的整图输入仅保留右侧蒙层/);assert.doesNotMatch(summary.textContent,/新的整图输入仅保留右侧蒙层/);assert.equal(page.elements.get('visual-preserve-overlay').value,'新的整图输入仅保留右侧蒙层');
+ await fillVisualReview(page);assert.equal(page.project.visualDrafts.candidates[0].preservationReview.inputDigest,context.inputDigest);assert.equal(page.project.visualDrafts.input.preservation.rules.overlay,'新的整图输入仅保留右侧蒙层');
+});
+
 test('视觉稿面板恢复所选历史版本时同步需求表单，轮询继续保留后续未保存编辑',async t=>{
  const f=await fixture(t),context=await authorized(f),request=await submit(f,context);
  await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);

@@ -166,7 +166,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '领取前先向 new URL("/",callback.url) 发出不带凭据的 GET 连接检查，仅核对HTTP状态而不输出页面内容；连通后才通过原callback执行原领取或回写协议。GET不授予执行权或图片调用权，不扩发页面会话凭据。',
         'EACCES/EPERM且未取得HTTP响应表示本机连接受限，不等于平台审批拒绝。明确平台审批拒绝时保留原任务与结果，不得通过更换工具、通道或反复转述授权执行被拒动作。领取POST已发送但响应未知时先核对原记录，不得盲目重领、替换执行者或建立新任务；缺少查询权限时由原协调者核对同一请求。',
       ]:[];
-      let message=[...artifactInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      const workflowVerificationInstructions=envelope.context?.workflow?[
+        '工作流指纹按既有 component-runtime.js 的 workflow 定义核对：在 context.workflow.skillFile 同目录读取 manifest.json，核对 version；paths 为 SKILL.md、scripts/ 下全部 .py 与 references/ 下全部 .md 的相对路径组成并 sort()，须与 Object.keys(manifest.files).sort() 一致；逐文件原字节 SHA-256 须等于 manifest.files[p]。然后对 JSON.stringify(Object.fromEntries(paths.map(p=>[p,manifest.files[p]]))) 的 UTF-8 字节求 SHA-256，结果须等于 context.workflow.fingerprint。保持冻结版本与原任务身份，任一不符时报告具体文件或摘要限制。',
+      ]:[];
+      let message=[...artifactInstructions,...workflowVerificationInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage,diagnosticMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');

@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "id": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+  "name": "工作流验收 · 新工程",
+  "revision": 9,
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "width": 720,
+      "height": 1280,
+      "instances": [
+        {
+          "id": "3f270a40-b2cf-47da-88d2-2661841943f3",
+          "type": "text",
+          "name": "普通文字",
+          "content": "新工程验收文字",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        }
+      ],
+      "createdAt": "2026-11-06T06:00:11.495Z"
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "width": 941,
+      "height": 1671,
+      "instances": [
+        {
+          "id": "8cb8af8a-3bd3-4e44-b9c0-a1e6e11c5061",
+          "type": "image",
+          "name": "代表页原图.png",
+          "componentId": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+          "versionId": "f2f8d655-3aa0-4291-9738-aac5e11b8391",
+          "x": 0,
+          "y": 0,
+          "width": 941,
+          "height": 1671,
+          "rotation": 0,
+          "sourceImage": {
+            "referenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+            "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d"
+          }
+        }
+      ],
+      "createdAt": "2026-11-06T06:39:43.802Z"
+    }
+  ],
+  "components": [
+    {
+      "id": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+      "name": "代表页原图.png"
+    }
+  ],
+  "versions": [
+    {
+      "id": "f2f8d655-3aa0-4291-9738-aac5e11b8391",
+      "componentId": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+      "createdAt": "2026-11-06T06:45:03.891Z",
+      "mime": "image/png",
+      "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+      "width": 941,
+      "height": 1671,
+      "originalFile": "assets/f2f8d655-3aa0-4291-9738-aac5e11b8391.png"
+    }
+  ],
+  "conversationBindings": {
+    "schemaVersion": 1,
+    "codexProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "name": "叠境 · LayerScene"
+    },
+    "planning": {
+      "current": {
+        "id": "151695a5-fcf0-4cf2-9aa4-1067aab3156a",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+        "title": "LayerScene 验收 · 界面设计",
+        "role": "planning",
+        "interfaceId": null,
+        "boundAt": "2026-11-06T06:44:57.429Z",
+        "verifiedAt": "2026-11-06T06:44:57.427Z",
+        "connectionOrderId": "3f1c7da4-0740-44eb-8213-90101a30ff6c",
+        "connectionGeneration": 0
+      },
+      "history": [],
+      "creations": [],
+      "availability": {
+        "status": "unknown",
+        "bindingId": "151695a5-fcf0-4cf2-9aa4-1067aab3156a",
+        "checkedAt": "2026-11-06T06:45:03.403Z",
+        "lastKnownStatus": "available",
+        "connectionGeneration": 0,
+        "needsVerification": true,
+        "message": "聊天当前可用性待核对，已保存绑定不代表当前可用。"
+      }
+    },
+    "interfaces": [
+      {
+        "id": "9627b437-922c-4af5-b758-bf0e0ff030e5",
+        "pageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "editing": {
+          "current": null,
+          "history": [],
+          "creations": []
+        }
+      },
+      {
+        "id": "74c672c7-3f65-4b4d-81f2-8c1f4cffa5c8",
+        "pageIds": [
+          "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6"
+        ]
+      }
+    ],
+    "sources": [],
+    "editing": {
+      "current": null,
+      "history": [],
+      "creations": [],
+      "availability": {
+        "status": "unbound",
+        "bindingId": null,
+        "checkedAt": null,
+        "message": "尚未保存此角色聊天绑定。"
+      }
+    },
+    "generation": 1,
+    "interfaceId": null
+  },
+  "onboarding": {
+    "deferred": true,
+    "deferredAt": "2026-11-06T06:00:14.561Z"
+  },
+  "instanceEditing": {
+    "candidates": [],
+    "operations": [],
+    "requests": []
+  },
+  "targetVersions": {
+    "3f270a40-b2cf-47da-88d2-2661841943f3": 1
+  },
+  "pageOperations": [
+    {
+      "operationId": "acceptance-representative-page",
+      "input": {
+        "operationId": "acceptance-representative-page",
+        "name": "青蓝水墨 · 代表页",
+        "width": 941,
+        "height": 1671
+      },
+      "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6"
+    }
+  ],
+  "referencePlanning": {
+    "references": [
+      {
+        "id": "db622312-b711-4d33-af46-e7f4cf404870",
+        "name": "代表页原图.png",
+        "role": "structure",
+        "width": 941,
+        "height": 1671,
+        "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+        "file": "references/db622312-b711-4d33-af46-e7f4cf404870.png",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+        "source": {
+          "kind": "page-source",
+          "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+          "createdAt": "2026-11-06T06:39:43.935Z"
+        }
+      }
+    ],
+    "requests": [],
+    "versions": [],
+    "approvals": [],
+    "draft": null
+  },
+  "visualDrafts": {
+    "input": {
+      "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "width": 941,
+      "height": 1671,
+      "functions": "完整保留原图功能内容、角色展示、属性、传功、洗练、阵容、上阵和升级及现有全部文字、数值；不要新增或删除功能。",
+      "visualRequirements": "将游戏界面统一改造为青蓝水墨武侠风格。保持原图的布局、文字内容与语义层级，明确区分绿色主外框及角色展示框的边界。",
+      "creationControls": {
+        "style": "change",
+        "layout": "preserve",
+        "layoutRequirements": "保持原图的元素位置、面积比例和内容顺序。"
+      },
+      "structureReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+      "structureReference": {
+        "id": "db622312-b711-4d33-af46-e7f4cf404870",
+        "name": "代表页原图.png",
+        "role": "structure",
+        "width": 941,
+        "height": 1671,
+        "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+        "file": "references/db622312-b711-4d33-af46-e7f4cf404870.png",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+        "source": {
+          "kind": "page-source",
+          "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+          "createdAt": "2026-11-06T06:39:43.935Z"
+        }
+      },
+      "digest": "0ca0151040c210a785d7f1b51a9c9af0d552667936f5aafed526392db3de1c55"
+    },
+    "approvals": [
+      {
+        "id": "a90bedb6-6a57-43e8-a4c0-5504cfa8409d",
+        "inputDigest": "0ca0151040c210a785d7f1b51a9c9af0d552667936f5aafed526392db3de1c55",
+        "input": {
+          "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+          "width": 941,
+          "height": 1671,
+          "functions": "完整保留原图功能内容、角色展示、属性、传功、洗练、阵容、上阵和升级及现有全部文字、数值；不要新增或删除功能。",
+          "visualRequirements": "将游戏界面统一改造为青蓝水墨武侠风格。保持原图的布局、文字内容与语义层级，明确区分绿色主外框及角色展示框的边界。",
+          "creationControls": {
+            "style": "change",
+            "layout": "preserve",
+            "layoutRequirements": "保持原图的元素位置、面积比例和内容顺序。"
+          },
+          "structureReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+          "structureReference": {
+            "id": "db622312-b711-4d33-af46-e7f4cf404870",
+            "name": "代表页原图.png",
+            "role": "structure",
+            "width": 941,
+            "height": 1671,
+            "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+            "file": "references/db622312-b711-4d33-af46-e7f4cf404870.png",
+            "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+            "source": {
+              "kind": "page-source",
+              "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+              "createdAt": "2026-11-06T06:39:43.935Z"
+            }
+          },
+          "digest": "0ca0151040c210a785d7f1b51a9c9af0d552667936f5aafed526392db3de1c55"
+        },
+        "scope": "当前代表页一张青蓝水墨整图，保留布局与文字",
+        "maxCalls": 1,
+        "stopCondition": "一张返回后立即停止；失败或未知停止并核对原请求，不新增调用",
+        "actor": "user",
+        "purpose": "validation",
+        "authorizationSource": "prior-chat-approval",
+        "authorizationEvidence": "用户在本聊天明确批准2张视觉稿和2个组件，总计最多6次；代表页固定分配1次，不转移其他成员额度。",
+        "callAuthorized": true,
+        "toolContract": {
+          "tool": "image_gen.imagegen",
+          "schemaVersion": "2026-10-31-session",
+          "properties": {
+            "prompt": "string",
+            "referenced_image_paths": "string[]?",
+            "num_last_images_to_include": "number?",
+            "transparent_background": "boolean"
+          },
+          "referenceRule": "referenced_image_paths 与 num_last_images_to_include 互斥；新图均省略",
+          "responseSchema": "unknown"
+        },
+        "createdAt": "2026-11-06T06:39:44.070Z"
+      }
+    ],
+    "attempts": [],
+    "requests": [],
+    "candidates": [],
+    "selection": null,
+    "pageInputs": {
+      "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6": {
+        "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "width": 941,
+        "height": 1671,
+        "functions": "完整保留原图功能内容、角色展示、属性、传功、洗练、阵容、上阵和升级及现有全部文字、数值；不要新增或删除功能。",
+        "visualRequirements": "将游戏界面统一改造为青蓝水墨武侠风格。保持原图的布局、文字内容与语义层级，明确区分绿色主外框及角色展示框的边界。",
+        "creationControls": {
+          "style": "change",
+          "layout": "preserve",
+          "layoutRequirements": "保持原图的元素位置、面积比例和内容顺序。"
+        },
+        "structureReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+        "structureReference": {
+          "id": "db622312-b711-4d33-af46-e7f4cf404870",
+          "name": "代表页原图.png",
+          "role": "structure",
+          "width": 941,
+          "height": 1671,
+          "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+          "file": "references/db622312-b711-4d33-af46-e7f4cf404870.png",
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+          "source": {
+            "kind": "page-source",
+            "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+            "createdAt": "2026-11-06T06:39:43.935Z"
+          }
+        },
+        "digest": "0ca0151040c210a785d7f1b51a9c9af0d552667936f5aafed526392db3de1c55"
+      }
+    }
+  }
+}

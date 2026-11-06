@@ -67,7 +67,7 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   const assembly=s.assembly;
   s.progress=assembly?{images:{qualified:assembly.qualified,placed:assembly.members.filter(m=>m.status==='placed').length,total:assembly.total},texts:{placed:assembly.texts.filter(t=>t.status==='placed').length,total:assembly.texts.length},layout:assembly.layout.status}:null;
   s.gaps=assembly?clone(assembly.closeout?.gaps??[...assembly.members.filter(m=>m.status!=='placed').map(m=>({kind:'image',componentId:m.componentId,message:`${m.name??m.componentId}：${m.production==='qualified'?'合格素材待装配':'图片制作或审核未完成'}`})),...assembly.texts.filter(t=>t.status!=='placed').map(t=>({kind:'text',textRef:t.textRef,message:`普通文字“${t.content}”${t.status==='conflict'?'关联冲突':'待独立关联'}`})),...(assembly.layout.status==='pass'?[]:[{kind:'layout',message:assembly.layout.status==='revise'?'布局需调整':'整屏布局待审核'}])]):[];
-  if(assembly&&(!task||!['save_failed','unknown','revision_required','awaiting_review'].includes(task.state)))s.nextAction={kind:assembly.closeout?.nextAction??(assembly.layout.status==='revise'?'review_page':assembly.status==='complete'?'return_to_canvas':'resolve_gaps'),batchId:s.batchId,requestId:task?.requestId,stage:'component'};
+  if(assembly&&(!task||!['save_failed','unknown','revision_required','awaiting_review'].includes(task.state))){const kind=assembly.closeout?.nextAction??(assembly.layout.status==='revise'?'review_page':assembly.status==='complete'?'return_to_canvas':'resolve_gaps');s.nextAction={kind,batchId:s.batchId,requestId:kind==='verify_original_request'?assembly.closeout.requestId:task?.requestId,stage:'component'};}
  }
  return {tasks,summaries,dispatchGranted:false};
 }

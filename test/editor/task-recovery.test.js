@@ -51,6 +51,7 @@ test('原草稿诊断受阻与损坏请求索引在摘要明确保留，读取�
  const path=join(f.directory,'.pending-drafts',draftId+'.json'),draft=JSON.parse(await readFile(path,'utf8'));draft.stage='preparing';draft.preparation={status:'blocked',message:'原宿主诊断无法读取源图，业务尚未开始',operation:{operation:{kind:'host-diagnostic',state:'failed',operationId:'original-diagnostic'}}};await writeFile(path,JSON.stringify(draft));
  const {mkdir}=await import('node:fs/promises'),refs=join(f.directory,'.pending-drafts',draftId+'.requests');await mkdir(refs);await writeFile(join(refs,'original.json'),'{broken');
  const listed=(await f.call(f.base+'/pending-drafts')).value;assert.equal(listed.drafts[0].requestRefs,null);assert.match(listed.drafts[0].requestRefsError,/原请求索引待核对/);
+ await writeFile(join(refs,'original.json'),'null');const malformed=(await f.call(f.base+'/pending-drafts')).value;assert.equal(malformed.drafts[0].requestRefs,null);assert.match(malformed.drafts[0].requestRefsError,/原请求索引待核对/);
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-summaries')),/准备受阻.*原宿主诊断无法读取源图/);assert.match(content(page.$('#task-recovery-summaries')),/原请求索引待核对/);assert.equal(f.envelopes.length,0);
  const original=JSON.parse(await readFile(path,'utf8'));assert.equal(original.stage,'preparing');assert.equal(original.preparation.status,'blocked');assert.equal(original.requestId,undefined);
 });

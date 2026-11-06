@@ -16,6 +16,8 @@
 
 使用已确认边界：画布和职责入口 → 工程服务 → 可观察任务、画布和交付。所有 HTTP 服务器通过 `listen(0)` 分配临时端口；工程与 TEMP/TMP 均在本工作区的独立测试目录。外部宿主及图片返回为受控替身，没有真实生图和产品服务操作。
 
+界面检查执行服务提供的实际编辑器模块，使用受控 DOM；真实浏览器画面与宿主审批另行验收。
+
 新增行为均先得到独立预期的失败，再实施并通过：
 
 | 行为 | 首次有效失败 | 通过后的观察 |
@@ -31,6 +33,18 @@
 
 第一轮相关公开回归为 62/62 通过。加入草稿关联、诊断受阻和未知事务保护后的回归为 85/85 通过，退出码 0，耗时 115169.5766 ms，见 `04-public-regression.log`。该固定检查之后新增的职责阶段隔离用例另经红→绿验证。
 
+合入集成 `fa2166a` 后，固定应用与测试版本 `99d658fd1f5b95b59df7a381f923a03f63d5415d` 的以下检查为 **86/86 通过**，失败、跳过、取消均为 0，退出码 0，耗时 150176.6743 ms，见 `04-final-public-regression.log`：
+
+```text
+node --test test/editor/task-recovery.test.js test/editor/generation-recovery-http.test.js test/editor/pending-drafts.test.js test/editor/analysis-closeout.test.js test/editor/component-production-workflow.test.js test/editor/portable-project.test.js
+```
+
+请求索引补强同时覆盖损坏 JSON 与合法 JSON 的错误结构，均经红→绿验证；页级收尾的 `verify_original_request` 保留独立的 `closeout.requestId`，进入原批次装配工作区。相关增量检查为 **36/36 通过**，失败、跳过、取消均为 0，退出码 0，耗时 28069.301 ms，见 `04-index-and-summary-regression.log`：
+
+```text
+node --test test/editor/task-recovery.test.js test/editor/pending-drafts.test.js
+```
+
 ## 验收结论
 
-本文件记录代码及受控公开行为证据。真实宿主审批认可、真实图片质量、统一产品地址上的实际操作，以及整份规格 R04 的最终集成验收由主代理统一记录；任务保留开放，未填写 `Resolution: completed`。
+本文件记录代码及受控公开行为证据。任务 03 的 `closeout` 字段投影已经接线，其独立请求的发起、回写及纯复用批次定位需在任务 03 集成后联合核验。真实宿主审批认可、真实图片质量、统一产品地址上的实际操作，以及整份规格 R04 的最终集成验收由主代理统一记录；任务保留开放，未填写 `Resolution: completed`。

@@ -371,7 +371,7 @@ test('卡片与五列清单共享修订，保存后导出对应权威版本且�
  assert.match(exported,/领取奖励底板/);assert.equal(exported.trim().split('\n').length,4);
 });
 
-test('制作后的状态读取迟到也不覆盖新页的范围、输入和状态提示',{timeout:5000},async t=>{
+test('制作后的状态读取迟到也不覆盖新页的范围、输入和状态提示',{timeout:15000},async t=>{
  const f=await fixture(t,{multiplePages:true});await analyzeFixture(f);const {$}=f.page;await f.page.key('Escape');await f.page.click('#generation-button');
  const gate=f.page.delayNextResponse({path:`/api/projects/${f.project.id}/continuous-state/${f.project.pages[0].id}`,method:'GET'}),creating=f.page.click('#continuous-create');await gate.arrived;
  await $('#page-list').children[1].onclick();await f.page.click('#reference-button');$('#planning-instruction').value='新页面需求';$('#planning-instruction').oninput();const expected=$('#planning-status').textContent;

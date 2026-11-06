@@ -226,16 +226,17 @@ function fontWarnings(){
   if(!region.hidden){const help=document.createElement('p');help.textContent='当前使用替代字体显示，原字体配置保留。安装该字体后重开工程。';region.append(help);}
 }
 function place(node,layer){node.style.left=`${layer.x}px`;node.style.top=`${layer.y}px`;node.style.width=`${layer.width}px`;node.style.height=`${layer.height}px`;node.style.transform=`rotate(${layer.rotation}deg)`;}
-function confirmedAssemblyProgress(page){
- const candidates=currentPageAssemblies(project,page.id);if(!candidates.length)return false;
+function currentAssemblyProgress(page){
+ const candidates=currentPageAssemblies(project,page.id);if(!candidates.length)return null;
  const fingerprint=p=>JSON.stringify([project.id,project.revision,p,pageDraft(project,p.id)?.digest,visualPageState(project,p.id).selection?.candidateId,currentPageAssemblies(project,p.id).map(b=>[b.id,b.interfaceVersionId,b.listDigest,b.source?.id,b.source?.sha256,b.appliedPlanDigest,b.review])]),key=fingerprint(page),cached=assemblyProgress.get(page.id);
- if(cached?.key===key)return cached.complete===true;
- const entry={key,complete:false};assemblyProgress.set(page.id,entry);
+ if(cached?.key===key)return cached.label;
+ const entry={key,label:null};assemblyProgress.set(page.id,entry);
  Promise.all(candidates.map(batch=>api(`${base()}/assembly-state/${batch.id}`))).then(states=>{
   const current=project?.pages.find(p=>p.id===page.id);if(!current||assemblyProgress.get(page.id)!==entry||fingerprint(current)!==key)return;
-  entry.complete=states.some((state,i)=>state.status==='complete'&&state.layout?.status==='pass'&&state.pageDigest===candidates[i].review.pageDigest);refreshPageProgress();
+  const labels=states.map((state,i)=>{const batch=candidates[i];if(state.preservation?.coverage==='partial')return null;if(batch.review&&(batch.review.planDigest!==batch.appliedPlanDigest||state.pageDigest!==batch.review.pageDigest))return null;if(state.status==='complete'&&state.layout?.status==='pass')return '画布可编辑';if(state.layout?.status==='revise')return '布局需调整';if(state.status==='awaiting_layout_review')return '待整屏审核';return null;});
+  entry.label=['布局需调整','待整屏审核','画布可编辑'].find(label=>labels.includes(label))??null;refreshPageProgress();
  }).catch(()=>{if(assemblyProgress.get(page.id)===entry)assemblyProgress.delete(page.id);});
- return false;
+ return null;
 }
 function pageProgress(page){
  const labels={submitting:'正在提交',queued:'排队中',running:'制作中',dispatched:'等待原返回',unknown:'结果待核实',failed:'需要处理',closed:'分析已结束'};
@@ -247,7 +248,7 @@ function pageProgress(page){
  const analysis=project.referencePlanning?.requests.filter(r=>r.context?.pageId===page.id&&belongsToCurrentVersion(project,page.id,r.context)).at(-1),issue=analysisResultIssue(analysis);
  if(issue)return issue;
  const draft=pageDraft(project,page.id),visual=visualPageState(project,page.id);
- if(draft&&!project.referencePlanning.approvals.some(a=>a.digest===draft.digest&&a.pageId===page.id&&belongsToCurrentVersion(project,page.id,a)))return confirmedAssemblyProgress(page)?'画布可编辑':'清单待确认';
+ if(draft){const assembly=currentAssemblyProgress(page);if(assembly)return assembly;if(!project.referencePlanning.approvals.some(a=>a.digest===draft.digest&&a.pageId===page.id&&belongsToCurrentVersion(project,page.id,a)))return '清单待确认';}
  if(page.instances.length)return '画布可编辑';
  if(draft)return '组件制作';
  if(visual.selection)return '可分析组件';

@@ -66,5 +66,5 @@ export function belongsToCurrentVersion(project,pageId,basis) {
 
 export function currentPageAssemblies(project,pageId) {
  const draft=pageDraft(project,pageId);if(!draft)return [];
- return (project.sceneAssembly?.batches??[]).filter(batch=>batch.pageId===pageId&&batch.listDigest===draft.digest&&belongsToCurrentVersion(project,pageId,{...draft.basis,interfaceVersionId:batch.interfaceVersionId??basisVersionId(project,draft.basis)})&&batch.appliedPlanDigest&&batch.plans?.some(plan=>plan.digest===batch.appliedPlanDigest)&&batch.review?.status==='pass'&&batch.review.planDigest===batch.appliedPlanDigest);
+ return (project.sceneAssembly?.batches??[]).filter(batch=>batch.pageId===pageId&&batch.listDigest===draft.digest&&belongsToCurrentVersion(project,pageId,{...draft.basis,interfaceVersionId:batch.interfaceVersionId??basisVersionId(project,draft.basis)})&&batch.appliedPlanDigest&&batch.plans?.some(plan=>plan.digest===batch.appliedPlanDigest));
 }

@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -161,7 +162,7 @@ test('五列权威清单随当前页交付，艺术字来自已批准归属，�
  await t.test('当前清单布局合格后，历史未完成批次只留详情，不成为当前缺件',async()=>{
   const old=await service.createAssemblyBatch(p.id,{operationId:'export-history',pageId:page.id,listDigest:d.digest,members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});
   await planning.revise(p.id,{...d,baseDigest:d.digest,visualNotes:'当前清单修订'});const currentList=planning.state(p.id).draft;
-  const batch=await service.createAssemblyBatch(p.id,{operationId:'export-current',pageId:page.id,listDigest:currentList.digest,members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});
+  const batch=await service.createAssemblyBatch(p.id,{operationId:'export-current',pageId:page.id,listDigest:currentList.digest,confirmation:{productionReview:fixtureProductionReview(currentList)},members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});
   const placement={x:0,y:0,width:160,height:96,rotation:0};
   const layout=await service.planAssembly(p.id,{batchId:batch.id,sourceReferenceId:ref.id,sourceSha256:ref.sha256,evidence:'受控当前清单布局依据',images:[{componentId:'C01',instanceId:delivered.binding.instanceId,versionId:delivered.binding.versionId,referenceBBox:[0,0,160,96],placement,z:0,evidence:'受控明确图片关联'}],texts:[{textRef:batch.texts[0].textRef,instanceId:page.instances[1].id,placement,style:page.instances[1].style,z:1,evidence:'受控明确独立数值关联'}]});
   const applied=await service.applyAssembly(p.id,{batchId:batch.id,planDigest:layout.digest,operationId:'export-current-layout'});

@@ -1,4 +1,5 @@
 import { scopedReferenceInput, scopedReferenceIdentity } from './scoped-references.js';
+import {freezeBatchAuthorization,assertBatchAuthorization} from './batch-authorization.js';
 import { pageDraft, belongsToCurrentVersion, basisVersionId } from './page-state.js';
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
@@ -102,6 +103,7 @@ export function createContinuousCreation(service,planning) {
    }
    if(service.current(id)!==p||digest(service.pageFor(p,page.id))!==frozenPage||draftFor(p,page.id)?.digest!==d.digest)throw new ProjectError('核对素材期间页面或清单已变化，请重新审阅',409);
    if(prior){
+    assertBatchAuthorization(service,p,prior);
     const originalContract=prior.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(k=>[k,prior.confirmation[k]]));
     if(originalContract&&((input.stopCondition!==undefined&&input.stopCondition!==originalContract.stopCondition)||(input.route!==undefined&&input.route!==originalContract.route)||(input.maxCalls!==0&&!isDeepStrictEqual(originalContract,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))throw new ProjectError('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留',409);
     await service.save(id);return {batch:copy(prior),project:copy(p),state:service.assemblyState(id,prior.id)};
@@ -122,7 +124,7 @@ export function createContinuousCreation(service,planning) {
     for(const [i,m]of fresh.entries()){const row=d.rows.find(r=>r.id===m.componentId),cap=row.outputType==='单图'?4:6,calls=input.memberBudgets?.find(b=>b.componentId===m.componentId)?.maxCalls??Math.min(cap,remaining-(fresh.length-i-1));m.approvalId=a.id;m.maxCalls=calls;remaining-=calls;}if(remaining)throw new ProjectError('新增调用上限超过所选组件路线的允许次数');
    }else if(input.maxCalls!==undefined&&input.maxCalls!==0)throw new ProjectError('当前范围沿用原批准，新增调用上限应为0');
    // 已持有candidateOperation锁，直接调用公共应用的同一实现，避免嵌套锁。
-   const batch=await createAssemblyBatch(service,id,{operationId,pageId:page.id,listDigest:d.digest,confirmation:{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null,...(productionReview?{productionReview}:{})},members:scope.members.map(m=>m.kind==='qualified-version'?{kind:m.kind,componentId:m.componentId,sourceComponentId:m.sourceComponentId,versionId:m.versionId,assessment:m.assessment}:{componentId:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})});
+   const batch=await createAssemblyBatch(service,id,{operationId,pageId:page.id,listDigest:d.digest,confirmation:{authorization:freezeBatchAuthorization(service,p,page,d,scope,input),route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null,...(productionReview?{productionReview}:{})},members:scope.members.map(m=>m.kind==='qualified-version'?{kind:m.kind,componentId:m.componentId,sourceComponentId:m.sourceComponentId,versionId:m.versionId,assessment:m.assessment}:{componentId:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})});
    return {batch,project:copy(service.current(id)),state:service.assemblyState(id,batch.id)};
    }catch(error){p.referencePlanning.approvals=p.referencePlanning.approvals.filter(a=>a.id!==createdApprovalId);if(p.sceneAssembly)p.sceneAssembly.batches=p.sceneAssembly.batches.filter(b=>b.operationId!==operationId);throw error;}
   });

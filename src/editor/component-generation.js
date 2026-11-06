@@ -1,3 +1,4 @@
+import {assertBatchAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { mkdir, readFile, writeFile, realpath, lstat } from 'node:fs/promises';
@@ -352,7 +353,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const batch=c.batchId?p.sceneAssembly?.batches.find(b=>b.id===c.batchId&&b.pageId===c.pageId&&b.members.some(m=>m.componentId===row.id&&m.requestId===input.requestId&&m.approvalId===a.id)):null;
   t.productionExperience=freezeProductionExperience(p,{...t,route:a.route});
   if(c.batchId&&!batch)reject('组件装配归属与原批次成员不符');
-  const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
+  assertBatchAuthorization(service,p,batch);
+  const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,authorization:copy(batch.confirmation?.authorization??null),productionReview:copy(batch.confirmation?.productionReview??null),source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
   const context={...t,workflow,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
   tasks.push(copy(context));await service.save(p.id);
   const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
@@ -401,6 +403,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }else{
    if(!t.initialized)reject('请先观察局部并冻结原skill契约');
    if(r.operation==='advance'){
+    assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
     if(record.status==='unknown'||t.requestStatus==='unknown')reject('原请求结果未知，请先核对原执行者与原调用，禁止新增图片派发');
     protection=await store.tasks();
     if(allTasks().some(task=>!task||!Array.isArray(task.events)))reject('原任务记录损坏，跨工程调用状态待核对；已有素材及审核可继续');
@@ -438,6 +441,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    }
    const allowed=['advance','accept-return','commit-reviewed','reject-reviewed','inspect','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'];
    if(!allowed.includes(r.operation))reject('不支持的组件操作');
+   if(r.operation==='advance')assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
    result=await invoke(t,r.operation,r.operationId,args,r);
    t=refresh();const native=result.result??result;
    if(native.prepared){
@@ -473,6 +477,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);
+  assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
   const projectId=t.projectId,requestId=t.requestId,taskId=t.id;
   const refresh=()=>{const current=taskOf(projectId,requestId);if(current.id!==taskId)reject('完成回写的任务已变化，请核对原记录');return current;};
   if(event.result?.taskId!==taskId)reject('完成回写不属于当前组件任务');
@@ -495,6 +500,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!existingVersion){await mkdir(join(service.directory(projectId),'assets'),{recursive:true});await writeFile(join(service.directory(projectId),'assets',`${versionId}.png`),bytes,{flag:'wx'});}
   // 文件I/O期间可发生撤销或重开；只向当前工程及当前任务登记交付。
   t=refresh();const p=service.current(projectId),page=p.pages.find(page=>page.id===t.pageId);
+  assertBatchAuthorization(service,p,p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
   if(!page&&!t.instance)reject('目标页面已变化，合格原交付保留');
   const componentId=t.instance?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!t.instance)service.history.record(p);

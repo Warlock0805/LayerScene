@@ -6,7 +6,7 @@ import {requestArtifact} from './portable-project.js';
 
 const installation=fileURLToPath(new URL('../../',import.meta.url));
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const protocols={'editing':'codex-editing','reference-analysis':'reference-planning','style-page-analysis':'style-pages','suite-plan':'suite-plan','visual-draft':'visual-drafts','component-generation':'component-generation','component-generation-continue':'component-generation','component-generation-resume':'component-generation'};
+const protocols={'editing':'codex-editing','reference-analysis':'reference-planning','style-page-analysis':'style-pages','suite-plan':'suite-plan','visual-draft':'visual-drafts','page-closeout':'scene-assembly','component-generation':'component-generation','component-generation-continue':'component-generation','component-generation-resume':'component-generation'};
 const contained=(root,path)=>{const r=relative(root,path);return !isAbsolute(r)&&r!=='..'&&!r.startsWith('..\\')&&!r.startsWith('../');};
 async function regular(path){for(let p=resolve(path);;p=dirname(p)){if((await lstat(p)).isSymbolicLink())throw new Error('资料路径包含重解析链接');if(dirname(p)===p)break;}if(!(await lstat(path)).isFile())throw new Error('资料不是普通文件');}
 const issue=(id,name,status,detail,action,files=[])=>({id,name,ready:status==='ready',status,detail,...(action?{action}:{}),files});

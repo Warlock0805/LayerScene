@@ -4,6 +4,7 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
+import { createPageCloseout } from './page-closeout.js';
 import { createSceneVisuals } from './scene-visuals.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -55,6 +56,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
+  const pageCloseout=createPageCloseout(service);
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
@@ -90,7 +92,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
     return saved;
    };
-   return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{})}},role),async verifyPreparedRequest({input,prepared,target}){
+   return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...(input.context?.kind==='page-closeout'?{kind:'page-closeout',imageRead:true}:({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{}))}},role),async verifyPreparedRequest({input,prepared,target}){
     const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
     if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
     return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
@@ -120,9 +122,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       throw error;
     }
   };
-  const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
+  const advance=async(id,input)=>{await advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));return pageCloseout.advance(id,input.batchId,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}),{automatic:input.automatic===true});};
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
-  const componentHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks):generation.hooks;
+  const productionHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks):generation.hooks;
+  const isCloseout=record=>record.context?.kind==='page-closeout';
+  const closeoutProgress=()=>{throw new ProjectError('页级收尾只处理文字、装配与整屏审核；图片调用仍须原单件任务许可',409);};
+  const componentHooks={...productionHooks,
+    prepareRequest:input=>isCloseout(input)?pageCloseout.hooks.prepareRequest(input):productionHooks.prepareRequest(input),
+    saveRequest:(record,...args)=>isCloseout(record)?undefined:productionHooks.saveRequest?.(record,...args),
+    progressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.progressRequest(record,event),
+    terminalProgressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.terminalProgressRequest(record,event),
+    completeRequest:(record,event)=>isCloseout(record)?pageCloseout.hooks.completeRequest(record,event):productionHooks.completeRequest(record,event)};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',componentHooks),async completeRequest(record,event){
     const result=await componentHooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
@@ -132,6 +142,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
     return result;
   },async onRecordChange(record,change){
+    if(isCloseout(record)){await pageCloseout.hooks.onRecordChange(record);if(record.status==='completed')void advance(record.context.projectId,{batchId:record.context.batchId,automatic:true}).catch(()=>{});return;}
     await generation.hooks.onRecordChange(record);
     if(!change?.coordinationOnly)setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
     if(change?.coordinationOnly)return;

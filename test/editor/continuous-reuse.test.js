@@ -35,7 +35,7 @@ test('制作唯一界面零调用复用原版并装配普通文字，冷重开�
  assert.equal(page.$('#generation-history').children.length,0,'当前目标制作记录与其他页面分开');
  page.$('#continuous-reuse-version-C01').value=f.binding.versionId;page.$('#continuous-reuse-version-C01').oninput();
  await page.click('#continuous-reuse-save-C01');assert.match(page.$('#planning-status').textContent,/0次新增调用/);
- assert.equal(page.$('#continuous-budget').value,'0');await page.click('#continuous-create');
+ assert.equal(page.$('#continuous-budget').value,'0');page.$('#continuous-coverage').value='full';page.$('#continuous-coverage').onchange();page.$('#continuous-text-dependency-0').value='C01';page.$('#continuous-text-dependency-0').onchange();await page.click('#continuous-create');
  const p=(await f.call(f.base)).value,b=p.sceneAssembly.batches.find(b=>b.pageId===f.target);assert.equal(b.members[0].versionId,f.binding.versionId);
  const plan=await f.call(`${f.base}/assembly-plan`,{batchId:b.id,sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,evidence:'受控对照原版主体和普通文字',images:[{componentId:'C01',versionId:f.binding.versionId,referenceBBox:[0,0,f.reference.width,f.reference.height],placement:{x:20,y:30,width:400,height:180},z:0,restoreMissing:true,evidence:'原合格背景显示框'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'领取独立可编辑'}]});assert.equal(plan.status,200);
  await page.poll();await page.click('#assembly-apply');page.$('#assembly-review-evidence').value='实际对照原版背景、普通文字与全屏比例，当前布局合格';await page.click('#assembly-pass');assert.match(page.$('#assembly-summary').textContent,/页面布局合格/);

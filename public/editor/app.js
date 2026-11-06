@@ -505,7 +505,8 @@ async function restorePendingDraft(draft,isCurrent){
   await openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'scene-appearance',settings:proposal.creationSettings});
   if(isCurrent())await sceneVisualsPanel.open({proposalId:proposal.id});return;
  }
- if(path==='/api/codex/requests'){await $('#generation-button').onclick();if(isCurrent())$('#codex-instruction').value=input.text;return;}
+ if(path==='/api/codex/requests')return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'edit',requirements:input.text});
+ if(path==='/api/component-codex/requests'&&input.context?.instanceId){const approval=project.componentGeneration?.revisionApprovals?.find(a=>a.id===input.context.approvalId);return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'image',requirements:input.text,maxCalls:input.context.maxCalls,stopCondition:approval?.stopCondition});}
  if(componentAnalysisOperation(path))return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.text});
  if(draft.role==='editing')return openPanel('component-generation',generationPanel,$('#generation-button'),{creationId:input.creationId,batchId:input.batchId});
  if(/visual/.test(path))return $('#visual-button').onclick();

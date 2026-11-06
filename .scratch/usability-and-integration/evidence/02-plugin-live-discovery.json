@@ -1,0 +1,119 @@
+{
+  "checkedAt": "2026-11-06T07:56:28.898Z",
+  "observer": "task02-current-tool-session",
+  "pluginId": "layerscene@layerscene-local",
+  "version": "0.1.1",
+  "loadedToolCatalog": [
+    {
+      "name": "mcp__layerscene__layerscene_read_target",
+      "description": "读取已批准单工程的普通文字目标。职责与聊天来自范围文件，宿主身份仍需独立核验。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_read_target(args: {}): Promise<CallToolResult>; };\n```"
+    },
+    {
+      "name": "mcp__layerscene__layerscene_request_state",
+      "description": "查询原请求的真实状态与候选；未知或断连不重发。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_request_state(args: { requestId: string; }): Promise<CallToolResult>; };\n```"
+    },
+    {
+      "name": "mcp__layerscene__layerscene_submit_text_edit",
+      "description": "明确提交范围内文字候选请求。保留现有生产聊天核验；不调用图片工具、不自动采用。重复 requestId 只核对原请求。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_submit_text_edit(args: { requestId: string; text: string; }): Promise<CallToolResult>; };\n```"
+    }
+  ],
+  "actualToolCall": {
+    "name": "mcp__layerscene__layerscene_read_target",
+    "arguments": {},
+    "structuredContent": {
+      "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+      "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "instanceId": "3f270a40-b2cf-47da-88d2-2661841943f3",
+      "role": "interface-design",
+      "targetThreadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+      "hostIdentity": "unverified",
+      "localEntry": "http://127.0.0.1:4325/",
+      "projectName": "工作流验收 · 新工程",
+      "revision": 10,
+      "pageName": "页面 1",
+      "page": {
+        "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "width": 720,
+        "height": 1280
+      },
+      "target": {
+        "id": "3f270a40-b2cf-47da-88d2-2661841943f3",
+        "type": "text",
+        "name": "普通文字",
+        "content": "新工程验收文字",
+        "role": "ordinary",
+        "x": 24,
+        "y": 24,
+        "width": 240,
+        "height": 80,
+        "rotation": 0,
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 32,
+          "color": "#ffffff",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2,
+          "gradient": null,
+          "stroke": null,
+          "shadow": null
+        }
+      }
+    }
+  },
+  "scopeInterpretation": "targetThreadId 与 role 来自已安装范围文件，hostIdentity=unverified；不证明当前调用聊天身份或其他聊天已加载插件。",
+  "panelRendering": "unverified",
+  "designAndComponentChatPluginLoading": "unverified",
+  "installedPackageResourceInspection": {
+    "transport": "readonly direct stdio inspection of installed package",
+    "installedRoot": "C:/Users/Administrator/.codex/plugins/cache/layerscene-local/layerscene/0.1.1",
+    "serverInfo": {
+      "name": "layerscene",
+      "version": "0.1.1"
+    },
+    "toolMetadata": [
+      {
+        "name": "layerscene_read_target",
+        "_meta": {
+          "ui": {
+            "resourceUri": "ui://layerscene/canvas-v1.html"
+          },
+          "openai/ui": {
+            "entrypoints": [
+              {
+                "type": "thread"
+              },
+              {
+                "type": "global"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "layerscene_submit_text_edit"
+      },
+      {
+        "name": "layerscene_request_state"
+      }
+    ],
+    "resources": [
+      {
+        "uri": "ui://layerscene/canvas-v1.html",
+        "name": "叠境工程入口",
+        "mimeType": "text/html;profile=mcp-app"
+      }
+    ],
+    "resourceRead": {
+      "uri": "ui://layerscene/canvas-v1.html",
+      "mimeType": "text/html;profile=mcp-app",
+      "textLength": 4381,
+      "sha256": "318dc6042d928bc74b7c5eabfa80d87eaf3bda3e4979750dc26a067ddb0505f6",
+      "hasMcpToolsBridge": true,
+      "bindsLocalEditorLinkFromToolResult": true,
+      "observedLocalEditorUrl": "http://127.0.0.1:4325/"
+    },
+    "codexHostResourceFetch": "unverified",
+    "codexHostPanelRendering": "unverified"
+  }
+}

@@ -88,4 +88,8 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 当前 CLI 具有 marketplace 注册与插件安装命令，但没有单独 validate 命令。只读验证使用仅本次进程有效的两项覆盖：`marketplaces.layerscene-local.source_type="local"` 与 `marketplaces.layerscene-local.source` 指向实际来源根，再执行 `plugin list --marketplace layerscene-local --available --json`，已成功发现候选。需要同时指定来源类型；只覆盖 source 会按受管 snapshot 解析。
 
+当前开发会话的实际工具目录已出现 `mcp__layerscene__layerscene_read_target`、`mcp__layerscene__layerscene_request_state`、`mcp__layerscene__layerscene_submit_text_edit`。实际只读调用返回批准工程 revision 10、原页面和文字目标，内容仍为“新工程验收文字”；`hostIdentity=unverified`，职责和聊天标识仅来自安装范围。此次未调用提交或查询工具。安装后的组件聊天空目录是先前快照；后续开发会话成功发现工具证明延迟加载已发生，两条测试聊天的当前加载情况分别保留未验证。
+
+另以只读 STDIO 协议检查已安装 `0.1.1` 包：`tools/list` 实际返回 UI URI 与 thread/global 元数据，`resources/list` 和 `resources/read` 返回该 HTML 资源，MIME 为 `text/html;profile=mcp-app`，内容 SHA256 为 `318dc6042d928bc74b7c5eabfa80d87eaf3bda3e4979750dc26a067ddb0505f6`。资源包含 MCP 工具桥接与基于工具结果的本机编辑器链接。这证明已安装包能够提供资源，尚不能证明 Codex 已获取并渲染该面板，亦不能证明完整工作区已采用此入口。完整记录见[插件实际发现证据](02-plugin-live-discovery.json)。
+
 Codex 当前已有 `open_in_codex` 的浏览器面板入口，可打开统一 `http://127.0.0.1:4325/` 共用完整画布，不依赖新插件加载。该浏览器承载方式不能证明 MCP Apps 插件面板已经加载，实际界面检查由主代理在统一产品验收中记录。

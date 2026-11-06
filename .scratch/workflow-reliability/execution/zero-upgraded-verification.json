@@ -1,0 +1,428 @@
+{
+  "at": "2026-11-06T12:41:57.971Z",
+  "applicationVersion": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+  "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+  "revision": 56,
+  "assets": [
+    {
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "bytes": 1827320,
+      "instanceId": "ef54bc75-1bf3-4f0e-a930-2cbee26b2119"
+    },
+    {
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "bytes": 2107491,
+      "instanceId": "4f4665a1-c76c-4c68-8052-77ebf6545438"
+    }
+  ],
+  "texts": [
+    {
+      "instanceId": "ddb6b8dc-6e04-450d-8de4-d56df3dde16a",
+      "name": "普通文字 T001",
+      "content": "宿主接入核验",
+      "x": 268,
+      "y": 88,
+      "width": 348,
+      "height": 44,
+      "style": {
+        "fontFamily": "serif",
+        "fontSize": 28,
+        "color": "#1f4b45",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.2
+      }
+    },
+    {
+      "instanceId": "49b4dce0-8ac5-480f-96be-4bc64f7ff347",
+      "name": "普通文字 T002",
+      "content": "继续编辑",
+      "x": 268,
+      "y": 368,
+      "width": 348,
+      "height": 38,
+      "style": {
+        "fontFamily": "serif",
+        "fontSize": 24,
+        "color": "#1f4b45",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.2
+      }
+    }
+  ],
+  "images": [
+    {
+      "instanceId": "ef54bc75-1bf3-4f0e-a930-2cbee26b2119",
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "x": 24,
+      "y": 60,
+      "width": 220,
+      "height": 343.36653386454185
+    },
+    {
+      "instanceId": "4f4665a1-c76c-4c68-8052-77ebf6545438",
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "x": 268,
+      "y": 168,
+      "width": 348,
+      "height": 176.37003405221338
+    }
+  ],
+  "originalsUnchanged": true,
+  "persistedPageMatches": true,
+  "readOnlyReconcileCounts": {
+    "before": {
+      "pageInstances": 4,
+      "versions": 3,
+      "tasks": 2,
+      "closeoutRequests": 3
+    },
+    "after": {
+      "pageInstances": 4,
+      "versions": 3,
+      "tasks": 2,
+      "closeoutRequests": 3
+    }
+  },
+  "newProductionTasks": 0,
+  "imageCalls": 0,
+  "authorization": {
+    "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+    "interfaceId": "efb672c7-da6d-43ae-a9b1-e1c778af1e2b",
+    "interfaceVersionId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+    "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+    "listDigest": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee",
+    "conversation": {
+      "role": "editing",
+      "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+      "threadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+      "host": "local",
+      "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+    },
+    "members": [
+      {
+        "componentId": "C01",
+        "row": {
+          "id": "C01",
+          "name": "主框",
+          "description": "左侧竖向浅绿完整主框，包含切角外轮廓、青绿外缘与浅色细内线、框内浅绿色渐变纹理，以及顶端偏左凸出的青绿连山、浅色云带与卷曲端饰，框外透明。不包含人物，不包含右侧山水角色框，不包含独立普通文字“宿主接入核验”“继续编辑”。",
+          "outputType": "透明PNG",
+          "englishName": "main-frame"
+        },
+        "kind": "qualified-version",
+        "maxCalls": 0,
+        "sourceComponentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+        "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8"
+      },
+      {
+        "componentId": "C02",
+        "row": {
+          "id": "C02",
+          "name": "角色框",
+          "description": "右侧横向切角矩形角色框，包含米白宽边框与金色细内缘，框内为完整山水画面：橙色天空、太阳、浅云、层叠青绿山峰、左右红顶亭台、湖面及同心水波、下缘荷叶荷花；保留框缘可见细柔边，框外透明。不包含独立普通文字“宿主接入核验”“继续编辑”，不包含左侧主框。",
+          "outputType": "透明PNG",
+          "englishName": "character-frame"
+        },
+        "kind": "qualified-version",
+        "maxCalls": 0,
+        "sourceComponentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+        "versionId": "ee73bb7d-361a-4816-b179-b950204f8807"
+      }
+    ],
+    "texts": [
+      {
+        "content": "宿主接入核验",
+        "classification": "fixed",
+        "owner": "独立文字层"
+      },
+      {
+        "content": "继续编辑",
+        "classification": "fixed",
+        "owner": "独立文字层"
+      }
+    ],
+    "route": "transparent-first-v3",
+    "maxCalls": 0,
+    "additionalMaxCalls": 0,
+    "stopCondition": "沿用逐件原批准停止条件；合格成果装配并保存，未知先核对",
+    "operations": [
+      "qualified-assets",
+      "component-versions",
+      "image-placement",
+      "editable-text",
+      "assembly",
+      "save"
+    ],
+    "platformApproval": "independent"
+  },
+  "closeoutRequests": [
+    {
+      "requestId": "f911c331-4bf2-43c8-8b86-a11cda294ffa",
+      "status": "completed",
+      "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+      "signature": "{\"page\":\"94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6\",\"members\":[[\"C01\",\"qualified\",null,\"pending_placement\",\"ecc29e7a-d658-4925-99b6-98f7ab12c7b8\",null],[\"C02\",\"qualified\",null,\"pending_placement\",\"ee73bb7d-361a-4816-b179-b950204f8807\",null]],\"texts\":[[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001\",null,\"pending\"],[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002\",null,\"pending\"]],\"layout\":\"pending\"}",
+      "error": null,
+      "targetThreadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+      "result": {
+        "observationMethod": "actual-image-review",
+        "sourceReferenceId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+        "sourceSha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688",
+        "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+        "evidence": "协调者实际 view_image 查看640×480结构参考及两张合格原PNG，并核对冻结资料8个文件的原字节摘要及manifest.digest。冻结当前页快照instances=[]、targets=[]，无既有人工图层需要关联。参考左侧竖主框与右侧横角色框采用各自原PNG、保留透明留白和原比例，两条文案位于右框上方及下方。源图文字实际像素框分别为[358,97,527,125]和[394,375,490,399]，不透明主体颜色均为#1f4b45。本回写只提交实际观察的装配方案，装配后另行审核整屏。",
+        "plan": {
+          "images": [
+            {
+              "componentId": "C01",
+              "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+              "referenceBBox": [
+                24,
+                60,
+                244,
+                404
+              ],
+              "placement": {
+                "x": 24,
+                "y": 60,
+                "width": 220,
+                "height": 343.36653386454185,
+                "rotation": 0
+              },
+              "z": 0,
+              "evidence": "实际对照左侧淡绿竖主框及1004×1567原PNG，完整云山顶饰与切角边框同属主体，按220像素全文件显示宽等比放置，保留原始透明留白。"
+            },
+            {
+              "componentId": "C02",
+              "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+              "referenceBBox": [
+                272,
+                173,
+                612,
+                342
+              ],
+              "placement": {
+                "x": 268,
+                "y": 168,
+                "width": 348,
+                "height": 176.37003405221338,
+                "rotation": 0
+              },
+              "z": 1,
+              "evidence": "实际对照右侧金边山水角色框及1762×893原PNG，显示框包含透明留白；源参考实际alpha主体框[272,173,612,342]与文件显示框分别记录，按348像素全文件宽等比放置。"
+            }
+          ],
+          "texts": [
+            {
+              "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001",
+              "createNew": true,
+              "placement": {
+                "x": 268,
+                "y": 88,
+                "width": 348,
+                "height": 44,
+                "rotation": 0
+              },
+              "style": {
+                "fontFamily": "serif",
+                "fontSize": 28,
+                "color": "#1f4b45",
+                "textAlign": "center",
+                "lineHeight": 1.2
+              },
+              "z": 2,
+              "evidence": "实际观察标题“宿主接入核验”位于右框上方并居中，源字形像素边界[358,97,527,125]、主体颜色#1f4b45；以独立文字层承载原清单唯一textRef。冻结页为空，明确新增该独立文字，不把文案绘入PNG。"
+            },
+            {
+              "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002",
+              "createNew": true,
+              "placement": {
+                "x": 268,
+                "y": 368,
+                "width": 348,
+                "height": 38,
+                "rotation": 0
+              },
+              "style": {
+                "fontFamily": "serif",
+                "fontSize": 24,
+                "color": "#1f4b45",
+                "textAlign": "center",
+                "lineHeight": 1.2
+              },
+              "z": 3,
+              "evidence": "实际观察“继续编辑”位于右框下方并居中，源字形像素边界[394,375,490,399]、主体颜色#1f4b45；采用独立于标题和图片的文字层，明确关联原清单T002。"
+            }
+          ]
+        }
+      },
+      "message": null,
+      "applicationStatus": "partial"
+    },
+    {
+      "requestId": "60dc5703-3eb9-4197-a527-54383d59adf0",
+      "status": "completed",
+      "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+      "signature": "{\"page\":\"4863077a03a35883dbd556db27ff34809cf22de06bf0818caed63086e98850b3\",\"members\":[[\"C01\",\"qualified\",null,\"pending_placement\",\"ecc29e7a-d658-4925-99b6-98f7ab12c7b8\",null],[\"C02\",\"qualified\",null,\"pending_placement\",\"ee73bb7d-361a-4816-b179-b950204f8807\",null]],\"texts\":[[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001\",\"ddb6b8dc-6e04-450d-8de4-d56df3dde16a\",\"placed\"],[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002\",\"49b4dce0-8ac5-480f-96be-4bc64f7ff347\",\"placed\"]],\"layout\":\"pending\"}",
+      "error": null,
+      "targetThreadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+      "result": {
+        "observationMethod": "actual-image-review",
+        "sourceReferenceId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+        "sourceSha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688",
+        "pageDigest": "4863077a03a35883dbd556db27ff34809cf22de06bf0818caed63086e98850b3",
+        "evidence": "协调者已实际查看冻结640×480源参考及两件合格原PNG，本次8个限定文件及新manifest.digest均重新核对通过。冻结当前页只有明确关联的两条独立文字，无图片实例；C01左侧主框和C02右侧角色框仍待装配。本方案按既有批准显式补放这两件缺失实例，原PNG不改字节，保留原比例和透明留白；已有两文字仅依明确instanceId关联，保留现有内容、名称、样式和变换。整屏审核留待新画布单独进行。",
+        "plan": {
+          "images": [
+            {
+              "componentId": "C01",
+              "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+              "referenceBBox": [
+                24,
+                60,
+                244,
+                404
+              ],
+              "placement": {
+                "x": 24,
+                "y": 60,
+                "width": 220,
+                "height": 343.36653386454185,
+                "rotation": 0
+              },
+              "z": 0,
+              "evidence": "实际对照左侧淡绿竖主框及1004×1567原PNG，完整云山顶饰与切角边框同属主体，按220像素全文件显示宽等比放置，保留原始透明留白。 当前冻结页不存在本件实例，按本页已批准两件的装配范围显式补放，不影响其他页实例。",
+              "restoreMissing": true
+            },
+            {
+              "componentId": "C02",
+              "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+              "referenceBBox": [
+                272,
+                173,
+                612,
+                342
+              ],
+              "placement": {
+                "x": 268,
+                "y": 168,
+                "width": 348,
+                "height": 176.37003405221338,
+                "rotation": 0
+              },
+              "z": 1,
+              "evidence": "实际对照右侧金边山水角色框及1762×893原PNG，显示框包含透明留白；源参考实际alpha主体框[272,173,612,342]与文件显示框分别记录，按348像素全文件宽等比放置。 当前冻结页不存在本件实例，按本页已批准两件的装配范围显式补放，不影响其他页实例。",
+              "restoreMissing": true
+            }
+          ],
+          "texts": [
+            {
+              "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001",
+              "placement": {
+                "x": 268,
+                "y": 88,
+                "width": 348,
+                "height": 44,
+                "rotation": 0
+              },
+              "z": 2,
+              "evidence": "依冻结快照的明确instanceId与原textRef关联已有独立文字；内容、名称、样式、变换和人工编辑保持，不重复创建。",
+              "instanceId": "ddb6b8dc-6e04-450d-8de4-d56df3dde16a",
+              "style": {
+                "fontFamily": "serif",
+                "fontSize": 28,
+                "color": "#1f4b45",
+                "textAlign": "center",
+                "fontWeight": 400,
+                "lineHeight": 1.2
+              }
+            },
+            {
+              "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002",
+              "placement": {
+                "x": 268,
+                "y": 368,
+                "width": 348,
+                "height": 38,
+                "rotation": 0
+              },
+              "z": 3,
+              "evidence": "依冻结快照的明确instanceId与原textRef关联已有独立文字；内容、名称、样式、变换和人工编辑保持，不重复创建。",
+              "instanceId": "49b4dce0-8ac5-480f-96be-4bc64f7ff347",
+              "style": {
+                "fontFamily": "serif",
+                "fontSize": 24,
+                "color": "#1f4b45",
+                "textAlign": "center",
+                "fontWeight": 400,
+                "lineHeight": 1.2
+              }
+            }
+          ]
+        }
+      },
+      "message": null,
+      "applicationStatus": "awaiting_layout_review"
+    },
+    {
+      "requestId": "9a13f92e-d1ae-4ecb-89b9-ccf03acf8e2d",
+      "status": "completed",
+      "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+      "signature": "{\"page\":\"32bacadb7a348a94d69958ce01c6187a71db642c041f89028da27bb55ed0646d\",\"members\":[[\"C01\",\"qualified\",null,\"placed\",\"ecc29e7a-d658-4925-99b6-98f7ab12c7b8\",\"ef54bc75-1bf3-4f0e-a930-2cbee26b2119\"],[\"C02\",\"qualified\",null,\"placed\",\"ee73bb7d-361a-4816-b179-b950204f8807\",\"4f4665a1-c76c-4c68-8052-77ebf6545438\"]],\"texts\":[[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001\",\"ddb6b8dc-6e04-450d-8de4-d56df3dde16a\",\"placed\"],[\"303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002\",\"49b4dce0-8ac5-480f-96be-4bc64f7ff347\",\"placed\"]],\"layout\":\"pending\"}",
+      "error": null,
+      "targetThreadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+      "result": {
+        "observationMethod": "actual-image-review",
+        "sourceReferenceId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+        "sourceSha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688",
+        "pageDigest": "32bacadb7a348a94d69958ce01c6187a71db642c041f89028da27bb55ed0646d",
+        "evidence": "协调者先核对本信封及8个限定文件原字节、版本和manifest.digest，然后经cua在统一产品地址http://127.0.0.1:4325/打开本工程，实际截图对照640×480当前整屏（编辑器89%缩放，四个对象及全页边界完整可见）。左侧C01淡绿竖主框、右侧C02金边山水角色框按原比例与留白显示；标题与下方文字独立、完整、未截断且不与图片重叠，透明棋盘底保持。另经只读DOM核对两图片src分别对应本工程ecc29e7a-d658-4925-99b6-98f7ab12c7b8与ee73bb7d-361a-4816-b179-b950204f8807；标题data-id=ddb6b8dc-6e04-450d-8de4-d56df3dde16a，内容宿主接入核验；下方data-id=49b4dce0-8ac5-480f-96be-4bc64f7ff347，内容继续编辑，均与冻结快照一致。文字实际text-fill为rgb(31,75,69)，字号28/24、字重400、各自单独实例，符合冻结原参考与本页保留项。审核期间未调整画布对象、原PNG、其他页面或图片额度；本次仅审核当前pageDigest。",
+        "review": {
+          "status": "pass",
+          "reviewer": "组件制作协调者 · 01a1b06c-522e-75c0-8ecf-cc5be4408fdd"
+        }
+      },
+      "message": null,
+      "applicationStatus": "complete"
+    }
+  ],
+  "assembly": {
+    "status": "awaiting_layout_review",
+    "layout": {
+      "status": "revise",
+      "review": {
+        "pageDigest": "32bacadb7a348a94d69958ce01c6187a71db642c041f89028da27bb55ed0646d",
+        "planDigest": "7322728401546ef0c102ab35cd98fc14efd3e7d95feede434d2a9a05918664f5",
+        "status": "revise",
+        "reviewer": "编辑器人工对照",
+        "evidence": "实际整屏复核：640×480页面在当前产品画布89%缩放下，C01左侧淡绿竖主框、C02右侧金边山水框的原比例、位置和透明背景正确；两张指定原PNG和两条独立文字均在。标题“宿主接入核验”及下方“继续编辑”使用#1f4b45深绿色，直接叠在编辑器深色透明棋盘格上，对比明显偏弱，辨识吃力，当前可读性需要调整，整页保持revise。保留原PNG字节、两条独立文字、原批次与透明背景；本次仅记录真实审核问题，不新增背景层、不改变图层内容或额度。",
+        "at": "2026-11-06T12:15:18.891Z"
+      }
+    },
+    "preservation": {
+      "status": "pending-visual-review",
+      "coverage": "full",
+      "issues": [],
+      "preservedLayerIds": []
+    },
+    "closeout": {
+      "owner": "component-coordinator",
+      "ownerId": "1e67f965-c9ab-40e5-949b-7b5bc3bd87e8",
+      "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+      "requestId": "9a13f92e-d1ae-4ecb-89b9-ccf03acf8e2d",
+      "status": "needs_adjustment",
+      "nextAction": "review_page",
+      "gaps": [
+        {
+          "kind": "review",
+          "message": "整屏审核需要调整"
+        }
+      ]
+    }
+  },
+  "boundary": "证明真实双职责零图回流、正式画布保存和列表重开；整屏文字可读性需调整，不代表完整真实创作质量合格。"
+}

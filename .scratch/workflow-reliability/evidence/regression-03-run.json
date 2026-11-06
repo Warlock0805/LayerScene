@@ -1,0 +1,16 @@
+{
+  "head": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "sourceHead": "f81e181fd99b740b2e69777a315a7ad86b6b2cea",
+  "command": "node --test",
+  "startedAt": "2026-11-06T12:40:48.9057036Z",
+  "temp": "E:\\LayerScene\\.scratch\\workflow-reliability\\test-temp-final",
+  "status": "completed",
+  "sandbox": "require_escalated:本机HTTP测试",
+  "originalFailureLog": "final-regression.log",
+  "interruptedSandboxLog": "final-integration-regression.log",
+  "endedAt": "2026-11-06T12:54:03.3160067Z",
+  "elapsedMs": 794410.3031,
+  "exitCode": 1,
+  "finalHead": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "logSha256": "bf86746e603d01d8d87542bbfb502882e10a6f2fb9c2fc6bba218f20a056578c"
+}

@@ -94,6 +94,7 @@ export function createContinuousCreation(service,planning) {
    const scope=scopeFor(p,d,ids),frozenPage=digest(page);
    const prior=p.sceneAssembly?.batches.find(b=>b.listDigest===d.digest&&matchesReuses(p,d,b)&&b.operationId===operationId);
    const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
+   if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
    if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview;const next=freezeProductionReview(service,p,page,d,scope,input.productionReview);const {preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))throw new ProjectError('制作范围与保留要求已变化，请重新审阅新范围；原任务保留',409);}
    if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw new ProjectError('目标页面已变化，请重新审阅本图范围',409);
    if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw new ProjectError('组件成员、复用版本或执行范围已变化，请重新审阅本图',409);

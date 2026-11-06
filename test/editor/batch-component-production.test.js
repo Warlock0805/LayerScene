@@ -8,6 +8,8 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { comparisonReview } from '../../test-support/visual-review.js';
+import { fixtureProductionReview } from '../../test-support/production-review.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -33,6 +35,36 @@ async function fixture(t,{differentSources=false,sameNames=false,naturalNames=fa
 }
 async function editor(f,options={}){const page=await openEditorPage({origin:f.origin,projectId:f.p.id,...options}),until=Date.now()+5000;while(page.$('#project-title').textContent!==f.p.name&&Date.now()<until)await page.idle();assert.equal(page.$('#project-title').textContent,f.p.name);return page;}
 const plan={rows:[{id:'C01',name:'底板',description:'完整底板，排除领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]};
+
+test('新批量制作缺少覆盖与保留审阅时暂停该图，不能批准或派发制作',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a']});await analyzed(f,f.sent[0]);
+ await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:1,stopCondition:'合格即停'}});
+ const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId,itemIds:['a']})).review;
+ const approved=(await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true})).review;
+ assert.match(approved.members[0].error,/覆盖.*保留.*审阅/);
+ await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});
+ const p=await f.call(f.base);assert.equal(p.sceneAssembly?.batches.length??0,0);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.sent.length,1);
+});
+
+test('新连续制作必须审阅制作覆盖与保留项，不能通过另一入口建立未审阅新批次',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a']});await analyzed(f,f.sent[0]);
+ const pageId=f.sent[0].context.pageId,s=await f.call(f.base+'/continuous-state/'+pageId);
+ await assert.rejects(f.call(f.base+'/continuous-create',{pageId,listDigest:s.draft.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'合格即停'}),/覆盖.*保留.*审阅/);
+ assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
+});
+
+test('批量逐图审阅冻结完整覆盖、文字依赖及保留要求，重开设置与制作确认沿用同一摘要',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a']});await analyzed(f,f.sent[0]);
+ const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');page.$('#batch-component-item-b').checked=false;
+ await page.click('#batch-component-production-a');page.$('#continuous-coverage').value='full';page.$('#continuous-coverage').onchange();page.$('#continuous-text-dependency-0').value='C01';page.$('#continuous-text-dependency-0').onchange();page.$('#continuous-preserve-overlay').value='保留原弹窗外压暗';page.$('#continuous-preserve-overlay').oninput();
+ await page.click('#continuous-create');
+ let settings=(await f.call(f.base+'/batch-components')).batches[0];assert.equal(settings.overrides.a.productionReview.coverage,'full');
+ const cold=await editor(f);await batchScope(cold,f.batchId,'production');await cold.click('#batch-component-production-a');assert.equal(cold.$('#continuous-coverage').value,'full');assert.equal(cold.$('#continuous-text-dependency-0').value,'C01');assert.equal(cold.$('#continuous-preserve-overlay').value,'保留原弹窗外压暗');cold.dispose();
+ await page.click('#batch-component-production-a');assert.equal(page.$('#continuous-coverage').value,'full');assert.equal(page.$('#continuous-preserve-overlay').value,'保留原弹窗外压暗');await page.click('#generation-back');
+ await page.click('#batch-component-review');assert.match(page.$('#batch-component-frozen').querySelectorAll('p').map(n=>n.textContent).join(' '),/完整界面.*保留原弹窗外压暗/);
+ const r=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);assert.equal(r.members[0].input.productionReview.textDependencies[0].componentId,'C01');
+ await page.click('#batch-component-approve');const p=await f.call(f.base),batch=p.sceneAssembly.batches[0];assert.equal(batch.confirmation.productionReview.coverage,'full');assert.equal(batch.confirmation.productionReview.preservation.overlay,'保留原弹窗外压暗');assert.equal(p.referencePlanning.approvals.length,1);assert.equal(f.sent.length,1);
+});
 test('批量组件处理从紧凑界面选择器全选清空并确认范围，取消及切换功能保留各自选择',async t=>{
  const f=await fixture(t),storage=new Map(),page=await editor(f,{storage});t.after(()=>page.dispose());const imported=(await f.call(f.base)).imageImport.batches[0].items,wanted=imported[0].pageId;
  await page.click('#reference-button');page.$('#analysis-scope').value='batch';await page.$('#analysis-scope').onchange();assert.ok(page.$('#batch-component-choose-pages'),'批量处理提供快速选择界面入口');
@@ -53,7 +85,7 @@ test('组件处理范围按当前页面选择，删除的导入页排除且新�
  const storage=new Map([[`layerscene-component-scope-${f.p.id}-analysis`,f.batchId]]),page=await editor(f,{storage});t.after(()=>page.dispose());await page.click('#reference-button');
  assert.deepEqual(page.$('#analysis-scope').children.map(n=>n.textContent),['当前界面','批量处理']);assert.equal(page.$('#analysis-scope').value,'batch','旧文件夹偏好迁移为当前页面批量范围');
  const wanted=[old[0].pageId,added.id],boxes=page.$('#batch-component-items').querySelectorAll('input');assert.deepEqual(new Set(boxes.map(n=>n.dataset.itemId)),new Set((await f.call(f.base)).pages.map(p=>p.id)));assert.equal(boxes.some(n=>n.dataset.itemId===removed),false);
- for(const n of boxes)n.checked=wanted.includes(n.dataset.itemId);await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);assert.deepEqual(new Set(f.sent.map(e=>e.context.pageId)),new Set(wanted));for(const e of [...f.sent])await analyzed(f,e);
+ for(const n of boxes)n.checked=wanted.includes(n.dataset.itemId);await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);assert.deepEqual(new Set(f.sent.map(e=>e.context.pageId)),new Set(wanted));for(const e of [...f.sent])await analyzed(f,e);await saveReviewedSettings(f,{batchId:'current-pages',settings:{stopCondition:'合格即停'}});
  await page.click('#generation-button');assert.deepEqual(page.$('#production-scope').children.map(n=>n.textContent),['当前界面','批量处理']);page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();
  for(const n of page.$('#batch-component-items').querySelectorAll('input'))n.checked=wanted.includes(n.dataset.itemId);await page.click('#batch-component-review');
  const batch=(await f.call(f.base+'/batch-components')).batches.find(b=>b.batchId==='current-pages'),review=batch.reviews.at(-1);assert.deepEqual(new Set(review.members.map(m=>m.source.pageId)),new Set(wanted));assert.equal(review.totalMaxCalls,4);assert.equal(f.sent.length,2);assert.equal(review.confirmedAt,undefined);
@@ -112,12 +144,17 @@ test('补充核验统一规则冷重开保留方式要求和修订身份，逐�
 test('未提交范围与排序按功能在新模块恢复，较新服务冻结成员优先于旧本地草稿',async t=>{
  const f=await fixture(t,{naturalNames:true}),storage=new Map(),page=await editor(f,{storage});t.after(()=>page.dispose());await batchScope(page,f.batchId);page.$('#batch-component-item-b').checked=false;page.$('#batch-component-item-b').onchange();page.$('#batch-component-sort').value='name';page.$('#batch-component-sort').onchange();await batchScope(page,f.batchId,'production');page.$('#batch-component-item-a').checked=false;page.$('#batch-component-item-a').onchange();page.$('#batch-component-sort').value='created';page.$('#batch-component-sort').onchange();page.dispose();
  const cold=await editor(f,{storage});t.after(()=>cold.dispose());await batchScope(cold,f.batchId);assert.equal(cold.$('#batch-component-item-a').checked,true);assert.equal(cold.$('#batch-component-item-b').checked,false);assert.equal(cold.$('#batch-component-sort').value,'name');await batchScope(cold,f.batchId,'production');assert.equal(cold.$('#batch-component-item-a').checked,false);assert.equal(cold.$('#batch-component-item-b').checked,true);assert.equal(cold.$('#batch-component-sort').value,'created');assert.equal(f.sent.length,0);cold.dispose();
- await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['b']});await analyzed(f,f.sent[0]);await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'}});const review=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId,itemIds:['b']})).review;const fresh=await editor(f,{storage});t.after(()=>fresh.dispose());await batchScope(fresh,f.batchId);assert.equal(fresh.$('#batch-component-item-a').checked,false);assert.equal(fresh.$('#batch-component-item-b').checked,true);await batchScope(fresh,f.batchId,'production');assert.equal(fresh.$('#batch-component-item-a').checked,false);assert.equal(fresh.$('#batch-component-item-b').checked,true);assert.equal((await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1).digest,review.digest);assert.equal(f.sent.length,1);
+ await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['b']});await analyzed(f,f.sent[0]);await saveReviewedSettings(f,{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'}});const review=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId,itemIds:['b']})).review;const fresh=await editor(f,{storage});t.after(()=>fresh.dispose());await batchScope(fresh,f.batchId);assert.equal(fresh.$('#batch-component-item-a').checked,false);assert.equal(fresh.$('#batch-component-item-b').checked,true);await batchScope(fresh,f.batchId,'production');assert.equal(fresh.$('#batch-component-item-a').checked,false);assert.equal(fresh.$('#batch-component-item-b').checked,true);assert.equal((await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1).digest,review.digest);assert.equal(f.sent.length,1);
 });
 async function batchScope(page,batchId,feature='analysis',mode='original'){
  await page.click(feature==='analysis'?'#reference-button':'#generation-button');
  const select=page.$('#'+feature+'-scope');assert.ok(select,'唯一功能入口提供处理范围');select.value=batchId;await select.onchange();await page.idle();
  if(feature==='analysis'&&mode==='selected'){await page.click('#batch-component-step-analysis');await page.click('#batch-component-edit-shared');page.$('#analysis-batch-source').value=mode;page.$('#analysis-batch-source').onchange();await page.click('#continuous-adopt');}
+}
+async function saveReviewedSettings(f,input){
+ const state=await f.call(f.base+'/batch-components'),b=input.batchId==='current-pages'?state.workspace:state.batches.find(b=>b.batchId===input.batchId),analysis=b?.currentAnalysis??b?.analyses.find(a=>a.id===b.selectedAnalysisId)??b?.analyses.at(-1),overrides={...b?.overrides,...input.overrides};
+ for(const m of analysis?.members??[]){const d=m.state?.draft;if(d){const current=overrides[m.source.itemId]??{};overrides[m.source.itemId]={...current,productionReview:current.productionReview??fixtureProductionReview(d)};}}
+ return f.call(f.base+'/batch-components/settings',{...input,overrides});
 }
 async function analyzed(f,e,changes={}) {
  const ref=e.context.references.find(r=>r.id===e.context.visualBasis.referenceId);
@@ -127,30 +164,30 @@ async function analyzed(f,e,changes={}) {
 test('整批总额按实际新增路线推荐并完整分配，同名组件以图项区分且超限明确反馈',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});
  for(const [i,e]of [...f.sent].entries())await analyzed(f,e,i?{rows:[{...plan.rows[0],outputType:'单图'}]}:{});
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:7,stopCondition:'合格即停；未知核对原请求'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:7,stopCondition:'合格即停；未知核对原请求'}});
  const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;
  assert.equal(r.recommendedMaxCalls,3);assert.equal(r.minimumMaxCalls,2);assert.equal(r.maximumMaxCalls,10);assert.equal(r.totalMaxCalls,7);
  assert.deepEqual(r.members.map(m=>m.input.memberBudgets),[[{componentId:'C01',maxCalls:4}],[{componentId:'C01',maxCalls:3}]]);
  assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:1,stopCondition:'合格即停'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:1,stopCondition:'合格即停'}});
  await assert.rejects(f.call(f.base+'/batch-components/review',{batchId:f.batchId}),/总额.*2.*10/);
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:11,stopCondition:'合格即停'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:11,stopCondition:'合格即停'}});
  await assert.rejects(f.call(f.base+'/batch-components/review',{batchId:f.batchId}),/总额.*2.*10/);
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:7,allocations:[{itemId:'a',componentId:'C01',maxCalls:2},{itemId:'b',componentId:'C01',maxCalls:5}],stopCondition:'合格即停'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:7,allocations:[{itemId:'a',componentId:'C01',maxCalls:2},{itemId:'b',componentId:'C01',maxCalls:5}],stopCondition:'合格即停'}});
  await assert.rejects(f.call(f.base+'/batch-components/review',{batchId:f.batchId}),/各路线1至6或1至4次上限/);
 });
 
 test('用户逐件分配完整冻结，重复确认和重开沿用原额度，新总览扣除已有批准',async t=>{
  const f=await fixture(t,{differentSources:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
  const settings={totalMaxCalls:5,allocations:[{itemId:'a',componentId:'C01',maxCalls:1},{itemId:'b',componentId:'C01',maxCalls:4}],stopCondition:'各件合格即停；未知保留原许可'};
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings});
  const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;
  assert.deepEqual(r.members.map(m=>m.input.maxCalls),[1,4]);
  const confirmation={batchId:f.batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true};await f.call(f.base+'/batch-components/approve',confirmation);await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});
  const made=f.sent.filter(e=>e.context.kind==='component-generation');assert.deepEqual(made.map(e=>e.context.maxCalls),[1,4]);
  await f.call(`/api/component-codex/callback/${made[0].requestId}`,{requestId:made[0].requestId,targetThreadId:made[0].targetThreadId,status:'unknown',error:'受控结果未知'},{authorization:`Bearer ${made[0].callback.token}`});
  await f.restart();await f.call(f.base+'/batch-components/approve',confirmation);await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:0,stopCondition:'沿用原批准'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:0,stopCondition:'沿用原批准'}});
  const next=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;
  assert.equal(next.totalMaxCalls,0);assert.equal(next.recommendedMaxCalls,0);assert.equal(next.originalAllocatedMaxCalls,5);assert.deepEqual(next.members.map(m=>m.productionMembers[0].maxCalls),[1,4]);assert.equal(next.members[0].productionMembers[0].remainingCalls,1);
  const repeated=(await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:next.id,reviewDigest:next.digest,confirmed:true})).review;assert.ok(repeated.members.every(m=>m.assemblyBatchId),'零新增总览继续引用已有批准和原装配');
@@ -173,7 +210,7 @@ test('编辑器推荐整批总额，可改总额和展开逐件分配，一次�
 
 test('确认前修改总额须重新核对，失配或超路线逐件分配不产生批准',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
- const save=settings=>f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{stopCondition:'合格即停',...settings}}),review=()=>f.call(f.base+'/batch-components/review',{batchId:f.batchId});
+ const save=settings=>saveReviewedSettings(f,{batchId:f.batchId,settings:{stopCondition:'合格即停',...settings}}),review=()=>f.call(f.base+'/batch-components/review',{batchId:f.batchId});
  await save({totalMaxCalls:4});const old=(await review()).review;await save({totalMaxCalls:3});
  await assert.rejects(f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:old.id,reviewDigest:old.digest,confirmed:true}),/设置已变化.*重新/);
  assert.equal((await f.call(f.base+'/batch-components')).batches[0].reviews[0].confirmedAt,undefined);
@@ -271,22 +308,35 @@ test('分析完成后的待确认总览显示当前完成状态，待观察和�
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
 });
 
-async function selectVisuals(f,selectedIds=['a','b']){
+function pngWithNote(png){
+ const data=Buffer.from('fixture\0known identical pixels'),body=Buffer.concat([Buffer.from('tEXt'),data]),chunk=Buffer.alloc(data.length+12);let crc=0xffffffff;
+ for(const byte of body){crc^=byte;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+ chunk.writeUInt32BE(data.length);body.copy(chunk,4);chunk.writeUInt32BE((crc^0xffffffff)>>>0,chunk.length-4);return Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]);
+}
+async function selectVisuals(f,selectedIds=['a','b'],{region=false}={}){
  const {call,base,batchId,png}=f;
- await call(base+'/batch-visual/settings',{batchId,settings:{visualRequirements:'暖木',creationControls:{style:'change',layout:'preserve'},scope:'每图一份',maxCalls:1,stopCondition:'一份即停'}});
+ await call(base+'/batch-visual/settings',{batchId,settings:{visualRequirements:'暖木',creationControls:{style:region?'preserve':'change',layout:'preserve'},...(region?{detailTarget:{kind:'region',description:'仅左上像素区域，外围精确保留',region:{x:0,y:0,width:1,height:1}}}:{}),scope:'每图一份',maxCalls:1,stopCondition:'一份即停'}});
  const r=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true,authorizationEvidence:'受控外部图片返回，逐图一份'});await call(base+'/batch-visual/advance',{batchId,reviewId:r.id});
  for(const e of f.sent.filter(e=>e.context.kind==='visual-draft')){
   const cb=(status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控返回',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
   const c=e.context;await cb('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
-  const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
-  await cb('completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
+  const generated=region?pngWithNote(png):png,raw=Buffer.from(JSON.stringify({image:generated.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
+  await cb('completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(generated)}});
  }
  const members=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
  assert.ok(members.every(m=>m.candidates.length===1));
+ for(const m of members){let candidate=m.candidates[0];if(region){const snapshot=await call(base+'/prepare-visual-composition',{candidateId:candidate.id}),p=await call(base+'/finish-visual-composition',{candidateId:candidate.id,inputDigest:candidate.inputDigest,snapshotDigest:snapshot.snapshotDigest,png:png.toString('base64')});candidate=p.visualDrafts.candidates.find(c=>c.id===candidate.id);}await call(base+'/review-visual',comparisonReview(candidate));}
  await call(base+'/batch-visual/select',{batchId,reviewId:r.id,selections:members.filter(m=>selectedIds.includes(m.itemId)).map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id})),confirmed:true,confirmationEvidence:'受控明确选用'});
  return (await call(base+'/batch-visual')).batches[0].reviews[0].members;
 }
+
+test('导入批次从矩形组合后的采用图片继续分析，冻结实际采用摘要并保留原始候选',async t=>{
+ const f=await fixture(t),members=await selectVisuals(f,['a'],{region:true}),selected=members.find(m=>m.itemId==='a'),candidate=selected.candidates[0];assert.notEqual(candidate.effective.sha256,candidate.sha256);
+ const result=await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'selected',itemIds:['a']}),member=result.batch.analyses.at(-1).members[0];assert.equal(member.error,null);assert.equal(member.source.sha256,candidate.effective.sha256);assert.equal(member.source.referenceId,selected.selection.referenceId);
+ const e=f.sent.filter(e=>e.context.kind==='reference-analysis').at(-1);assert.ok(e);assert.equal(e.context.references[0].sha256,candidate.effective.sha256);await analyzed(f,e);const s=await f.call(f.base+'/continuous-state/'+selected.source.pageId);assert.equal(s.analysis.isCurrentDraft,true);assert.equal(s.source.sha256,candidate.effective.sha256);
+ const saved=(await f.call(f.base)).visualDrafts.candidates.find(c=>c.id===candidate.id);assert.equal(saved.sha256,candidate.sha256);assert.equal(saved.rawResultSha256,candidate.rawResultSha256);
+});
 test('批量选用结果分析隔离未选用项，已选用图仍独立提交并保留其来源',async t=>{
  const f=await fixture(t);await selectVisuals(f,['b']);const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'analysis','selected');
  await page.click('#batch-component-analyze');const requests=f.sent.filter(e=>e.context.kind==='reference-analysis');assert.equal(requests.length,1);assert.equal(requests[0].context.pageId,(await f.call(f.base)).imageImport.batches[0].items[1].pageId);
@@ -320,7 +370,7 @@ test('原图与已选用结果分析分别绑定实际来源，切换分析不�
  assert.equal(f.sent.filter(e=>e.context.kind==='reference-analysis').length,2,'往返分析复用原请求与清单');
  assert.deepEqual((await call(base)).pages.find(p=>p.id===target),before);
  const batch=(await call(base+'/batch-components')).batches[0];assert.equal(batch.analyses.find(a=>a.id===batch.selectedAnalysisId).mode,'original');
- await call(base+'/batch-components/settings',{batchId,settings:{maxCallsPerComponent:1,stopCondition:'一件一次，合格即停'}});
+ await saveReviewedSettings(f,{batchId,settings:{maxCallsPerComponent:1,stopCondition:'一件一次，合格即停'}});
  const r=(await call(base+'/batch-components/review',{batchId,itemIds:['a']})).review;
  await call(base+'/batch-components/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true});await call(base+'/batch-components/advance',{batchId,reviewId:r.id});
  const production=f.sent.find(e=>e.context.kind==='component-generation');assert.equal(production.context.source.id,visuals[0].source.referenceId);assert.equal(production.context.interfaceVersionId,visuals[0].source.referenceId);
@@ -330,14 +380,14 @@ test('原图与已选用结果分析分别绑定实际来源，切换分析不�
 test('总览冻结逐件额度并一次确认独立制作，单页修订仅暂停该页，重开重传保留原批准与请求',async t=>{
  const f=await fixture(t),{call,base,batchId}=f;
  await call(base+'/batch-components/analyze',{batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
- await call(base+'/batch-components/settings',{batchId,settings:{maxCallsPerComponent:1,stopCondition:'每件合格即停；失败未知核对原请求'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});
+ await saveReviewedSettings(f,{batchId,settings:{maxCallsPerComponent:1,stopCondition:'每件合格即停；失败未知核对原请求'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});
  const r=(await call(base+'/batch-components/review',{batchId})).review;
  assert.equal(r.totalMaxCalls,3);assert.deepEqual(r.members.map(m=>m.input.maxCalls),[1,2]);
  assert.equal((await call(base)).referencePlanning.approvals.length,0);
  const bState=r.members[1].source.pageId,s=await call(base+'/continuous-state/'+bState);
  await call(base+'/plan',{...s.draft,baseDigest:s.draft.digest,observations:[],rows:[{...s.draft.rows[0],name:'修订底板'}]});
  const approved=(await call(base+'/batch-components/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true})).review;
- assert.ok(approved.members[0].assemblyBatchId);assert.match(approved.members[1].error,/变化/);
+ assert.ok(approved.members[0].assemblyBatchId);assert.match(approved.members[1].error,/变化|修订范围/);
  await call(base+'/batch-components/advance',{batchId,reviewId:r.id});
  const made=f.sent.filter(e=>e.context.kind==='component-generation');assert.equal(made.length,1);assert.equal(made[0].context.maxCalls,1);
  await f.restart();
@@ -349,6 +399,7 @@ test('总览冻结逐件额度并一次确认独立制作，单页修订仅暂�
 
 test('编辑器逐图审阅及逐件预算总览后一次确认，后台进度和清单修订均能返回批次',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{stopCondition:'合格即停'}});
  const page=await editor(f);t.after(()=>page.dispose());const {$}=page;
  await batchScope(page,f.batchId);
  await batchScope(page,f.batchId,'production');await page.click('#batch-component-production-b');$('#continuous-member-budget-C01').value='2';await $('#continuous-member-budget-C01').oninput();await page.click('#continuous-create');
@@ -364,13 +415,14 @@ test('编辑器逐图审阅及逐件预算总览后一次确认，后台进度�
 async function ready(f,itemIds=['a','b']){
  await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds});
  for(const e of f.sent.filter(e=>e.context.kind==='reference-analysis'))await analyzed(f,e);
- await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'每件一次，合格即停；未知核对原请求'}});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'每件一次，合格即停；未知核对原请求'}});
  const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;
  await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true});
  await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});return r;
 }
 test('批量制作逐图使用完整单项成员预算界面，保存设置不批准，分析与制作按唯一导航分开',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{stopCondition:'合格即停'}});
  const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
  assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true');assert.equal(page.$('#reference-button').getAttribute('aria-current'),'false');
  assert.equal(page.$('#batch-component-analysis-stage').hidden,true,'制作不复制分析提交');
@@ -393,7 +445,7 @@ test('逐图制作未保存草稿在返回批次后继续，保存迟到不切�
  assert.equal(page.$('#reference-planning').hidden,false);assert.equal(page.$('#batch-component-production').hidden,true);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);
 });
 test('逐图制作读取迟到不把上一图的批次设置写进当前图草稿',async t=>{
- const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);await saveReviewedSettings(f,{batchId:f.batchId,settings:{maxCallsPerComponent:1,stopCondition:'合格即停'},overrides:{b:{memberBudgets:[{componentId:'C01',maxCalls:2}]}}});const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
  const b=(await f.call(f.base)).imageImport.batches[0].items[1],gate=page.delayNextResponse({path:f.base+'/continuous-state/'+b.pageId,method:'GET'}),opening=page.click('#batch-component-production-b');await gate.arrived;await page.click('#generation-back');await page.click('#batch-component-production-a');page.$('#continuous-member-budget-C01').value='3';await page.$('#continuous-member-budget-C01').oninput();gate.release();await opening;assert.equal(page.$('#continuous-member-budget-C01').value,'3');assert.equal(f.sent.length,2);
 });
 test('批量制作排序保持冻结成员，冷重开恢复已审阅范围预算且不批准或派发',async t=>{
@@ -433,6 +485,7 @@ test('总览保留已完成与具体合格版本复用，零新增调用沿原�
  await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of f.sent.filter(e=>e.context.kind==='reference-analysis'))await analyzed(f,e);
  let p=await f.call(f.base),item=p.imageImport.batches[0].items[1],s=await f.call(f.base+'/continuous-state/'+item.pageId),candidate=s.cards[0].reuseCandidates[0];assert.ok(candidate);
  await f.call(f.base+'/continuous-reuse',{pageId:item.pageId,listDigest:s.draft.digest,pageDigest:s.pageDigest,componentId:'C01',sourceComponentId:candidate.sourceComponentId,versionId:candidate.versionId,sha256:candidate.sha256,assessment:'造型完整底板；功能按钮底板；固定内容无；颜色暖木；材质木纹；状态普通'});
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:(await f.call(f.base+'/batch-components')).batches[0].settings});
  const review=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;assert.equal(review.totalMaxCalls,0);assert.deepEqual(review.members.map(m=>m.productionMembers[0].kind),['completed','reuse']);
  const approved=(await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true})).review;assert.ok(approved.members.every(m=>m.assemblyBatchId),JSON.stringify(approved.members.map(m=>m.error)));
  await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:review.id});

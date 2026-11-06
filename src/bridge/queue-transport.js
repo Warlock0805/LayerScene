@@ -161,7 +161,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '本次资料以 context.artifactManifest 或 conversation.handoff.artifacts（管理初始化为单内 initialization.artifacts）为准；只按 files 中的绝对 path 读取必要规则、协议与素材，核对原字节 SHA-256、version及manifest.digest。正文中的 docs/... 均指该清单的 relativePath，不从聊天当前工作目录解析，也不使用其他项目同名规则。',
         '资料缺失、摘要不符或访问权限不能确认时停止受影响执行，报告具体路径与恢复动作；不得扫描无关目录、改写项目规则或扩大授权。manifest.project.file 是可变工程位置提示；实际任务依据为本信封冻结上下文，历史交接及批准保持原路径和指纹。',
       ]:[];
-      let message=[...artifactInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
+      const callbackConnectionInstructions=!management&&!diagnostic&&envelope.callback?[
+        '本地HTTP回写使用普通 Node 脚本，通过 exec_command 执行；受限 node_repl 的 fetch 出现 EACCES/EPERM 时，先使用正常可审批执行路径，必要时申请 sandbox_permissions=require_escalated。脚本仅连接本次指定本地服务，不初始化任何 Codex 环境，不修改系统安全设置或账号。',
+        '领取前先向 new URL("/",callback.url) 发出不带凭据的 GET 连接检查，仅核对HTTP状态而不输出页面内容；连通后才通过原callback执行原领取或回写协议。GET不授予执行权或图片调用权，不扩发页面会话凭据。',
+        'EACCES/EPERM且未取得HTTP响应表示本机连接受限，不等于平台审批拒绝。明确平台审批拒绝时保留原任务与结果，不得通过更换工具、通道或反复转述授权执行被拒动作。领取POST已发送但响应未知时先核对原记录，不得盲目重领、替换执行者或建立新任务；缺少查询权限时由原协调者核对同一请求。',
+      ]:[];
+      let message=[...artifactInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage,diagnosticMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');

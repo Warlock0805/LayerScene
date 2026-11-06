@@ -27,9 +27,10 @@ async function fixture(t,{timeoutMs=40}={}){
  const input={pageId:p.pages[0].id,referenceIds:[p.referencePlanning.references[0].id],visualBasis:{mode:'uploaded',referenceId:p.referencePlanning.references[0].id}};
  await call(base+'/continuous-analysis',input);
  const requestId=service.current(p.id).referencePlanning.requests[0].requestId,session=(await call('/api/planning-codex/binding')).value.sessionToken,expected=timeoutMs<1000?'unknown':'queued',deadline=Date.now()+5000;
- let persisted;
- do{persisted=await call('/api/planning-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':session});if(persisted.value.status===expected)break;await delay(10);}while(Date.now()<deadline);
- assert.equal(persisted.value.status,expected,'公开原请求状态完成持久化后再测试结束等待与保存故障');
+ let persisted,mirrored;
+ do{persisted=await call('/api/planning-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':session});mirrored=await call(base);if(persisted.value.status===expected&&mirrored.value.referencePlanning.requests.find(r=>r.requestId===requestId)?.status===expected)break;await delay(10);}while(Date.now()<deadline);
+ assert.equal(persisted.value.status,expected,'原请求达到待测试状态');assert.equal(mirrored.value.referencePlanning.requests.find(r=>r.requestId===requestId)?.status,expected,'公开工程镜像完成状态更新');
+ assert.equal((await call(base+'/save',{})).status,200,'状态镜像保存完成后再注入保存故障');
  const request=service.current(p.id).referencePlanning.requests[0];
  const close={requestId:request.requestId,operationId:'close-original',confirmed:true};
  return {root,server,origin,service,call,p,base,input,envelopes,request,close};

@@ -42,12 +42,15 @@ async function fixture(t,{controlledDelivery=false,diagnostics=false}={}){
 }
 
 test('已分析工程从制作画布明确准备新增资料，冻结两件各两次与原图后只派发原制作',async t=>{
- const f=await fixture(t,{diagnostics:true}),list=await f.analyze(2,'单图'),{openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ const f=await fixture(t,{diagnostics:true}),list=await f.analyze(2,'单图'),previous=f.base+'/pending-drafts/earlier-analysis';
+ await f.call(f.base+'/pending-drafts',{id:'earlier-analysis',role:'editing',operation:{path:f.base+'/continuous-analysis',input:{pageId:f.p.pages[0].id,referenceIds:[f.ref.id],visualBasis:{mode:'uploaded',referenceId:f.ref.id}}}});const reviewed=(await f.call(previous+'/review',{confirmed:true})).value;assert.equal((await f.call(previous+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision})).value.draft.stage,'submitted');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#generation-button');
  for(const id of ['C01','C02']){page.$('#continuous-member-budget-'+id).value='2';page.$('#continuous-member-budget-'+id).oninput();}
  await page.click('#continuous-create');
  const saved=(await f.call(f.base+'/pending-drafts')).value.drafts[0],path=f.base+'/pending-drafts/'+saved.id;assert.equal(saved.role,'editing');assert.equal(saved.operation.path,f.base+'/continuous-create');assert.equal(saved.operation.input.maxCalls,4);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,0);
  assert.ok(page.$('#pending-draft-prepare-'+saved.id),'制作摘要提供明确准备与开始入口');
+ assert.doesNotMatch(page.$('#conversation-selection-purpose').textContent,/原任务已按确认提交/,'当前制作不能借用同职责的旧分析状态');assert.doesNotMatch(page.$('#conversation-binding-status').textContent,/原任务已按确认提交/);
  await page.click('#pending-draft-prepare-'+saved.id);
  const preparing=(await f.call(path)).value.draft,summary=preparing.preparation.summary;assert.equal(summary.budget.maxCalls,4);assert.deepEqual(summary.budget.memberBudgets,[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:2}]);assert.equal(summary.budget.source.sha256,f.ref.sha256);assert.deepEqual(summary.budget.componentIds,['C01','C02']);
  const diagnostic=f.envelopes.at(-1);assert.equal(diagnostic.context.kind,'host-diagnostic');assert.equal(diagnostic.targetThreadId,componentThread);assert.ok(diagnostic.diagnostic.files.some(file=>file.path.endsWith('component-generation.md')));

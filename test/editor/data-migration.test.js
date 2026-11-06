@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {openDataLocation} from '../../src/editor/data-location.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -36,6 +37,35 @@ async function setup(t){
 }
 async function inspect(first,directory){const response=await first.request('/api/data-location/migration/inspect',{directory});assert.equal(response.status,200,await response.clone().text());return response.json();}
 async function migrate(first,directory){const plan=await inspect(first,directory);return first.request('/api/data-location/migrate',{directory,inspectionId:plan.inspectionId,confirmed:true});}
+
+async function diagnosed(t,state){
+ const f=await setup(t),sent=[],proofs=new Map(),first=await f.start({serverOptions:{codex:{verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId),transport:{async submit(e){sent.push(e);if(state==='unknown')throw Error('受控未知投递');return {};}}}}});
+ const p=await(await first.request('/api/projects',{name:'诊断目录恢复',width:256,height:256})).json();await managed(first,p);
+ const path=`/api/projects/${p.id}/conversations/diagnostics`,prepared=await(await first.request(path,{confirmed:true,role:'planning',operationId:'directory-read'})).json(),e=sent[0];
+ if(state==='verified'){proofs.set(e.diagnostic.operationId,{status:'verified',files:e.diagnostic.files.map(file=>({...file,readable:true})),nativeEvidence:{itemId:'controlled-directory-read'}});const result=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({operationId:e.diagnostic.operationId,digest:e.diagnostic.digest})});assert.equal(result.status,200);}
+ if(state==='cancelled')assert.equal((await first.request(path+'/'+prepared.operation.operationId+'/cancel',{confirmed:true})).status,200);
+ const directory=join(first.location.privateDirectory,'.host-diagnostics'),names=await fs.readdir(directory),records=await Promise.all(names.filter(name=>name.endsWith('.json')).map(async name=>({path:join(directory,name),value:JSON.parse(await fs.readFile(join(directory,name),'utf8'))}))),index=records.find(r=>r.value.operationId.startsWith('scope-'));
+ return {f,first,p,index,directory,operationId:prepared.operation.operationId};
+}
+
+test('诊断完成或停止后资料范围索引可核对真实终态，选择目录与冷启动生效；未知仍阻止',async t=>{
+ for(const state of ['verified','cancelled','unknown']){
+  const {f,first,index,directory,operationId}=await diagnosed(t,state),target=join(f.temporary,'诊断之后数据目录'),targetService=new ProjectService(target);await targetService.create({name:'选择后的工程',width:256,height:256});
+  if(state==='verified'){await fs.writeFile(index.path,JSON.stringify({operationId:index.value.operationId,currentOperationId:index.value.currentOperationId}));const path=join(directory,createHash('sha256').update(operationId).digest('hex')+'.json'),record=JSON.parse(await fs.readFile(path,'utf8'));delete record.scope;await fs.writeFile(path,JSON.stringify(record));}
+  const changed=await first.request('/api/data-location/existing',{directory:target});if(state==='unknown'){assert.equal(changed.status,409);continue;}
+  assert.equal(changed.status,200,await changed.clone().text());const cold=await f.start();assert.equal(cold.location.root,target);assert.equal((await(await cold.request('/api/projects')).json())[0].name,'选择后的工程');
+ }
+});
+
+test('诊断资料范围索引缺失指向、损坏或与真实范围不符时保持目录保护',async t=>{
+ const {f,first,index,directory,operationId}=await diagnosed(t,'verified'),original=await fs.readFile(index.path),target=join(f.temporary,'索引保护');
+ const pointed=join(directory,createHash('sha256').update(operationId).digest('hex')+'.json'),record=await fs.readFile(pointed);
+ for(const bad of [{...index.value,currentOperationId:'probe-'+'0'.repeat(64),state:'completed'},{...index.value,operationId:'scope-'+'0'.repeat(64)},null]){
+  await fs.writeFile(index.path,bad?JSON.stringify(bad):'{broken');assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status>=400,true);await fs.writeFile(index.path,original);
+ }
+ const changed=JSON.parse(record);changed.workspaceId='00000000-0000-0000-0000-000000000000';await fs.writeFile(pointed,JSON.stringify(changed));assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);await fs.writeFile(pointed,record);
+ assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,200);
+});
 
 test('迁移核对工程范围容量权限，确认后真实复制，当前服务保持原根，冷启动后可继续保存和备份',async t=>{
  const f=await setup(t),first=await f.start(),target=join(f.temporary,'迁移 中文 目录');

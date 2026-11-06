@@ -2,7 +2,7 @@
 
 Status: accepted
 
-实施状态：双职责工作区、按需准备、路由及工程持久归属已实现，既有真实成果的具体范围见[集成实现与产品验收](../../.scratch/usability-and-integration/evidence/15-final-implementation-check.md)。批次范围冻结、协调提交与页级收尾已实现并经受控公开行为验证；真实新工程两 PNG 与文字回流、完整小界面及入口操作收益仍分别开放，当前状态见[实施与验收索引](../../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)。
+实施状态：双职责工作区、按需准备、路由及工程持久归属已实现，既有真实成果的具体范围见[集成实现与产品验收](../../.scratch/usability-and-integration/evidence/15-final-implementation-check.md)。批次范围冻结、协调提交与页级收尾已实现并经受控公开行为验证；独立验收工程的两原 PNG 与两条独立文字已真实回流、保存并重开，当前整屏因文字可读性保持 `revise`。完整新样本、最终回归及入口操作收益仍待验收，固定版本与边界见[实施与验收索引](../../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)。
 
 每个 LayerScene 工程以界面设计聊天和组件制作聊天组织持续协作，沿用工程之间的隔离及 Codex 项目归属。界面设计聊天负责截图换风格、布局调整、整图细节修改、文字创作及整套界面的视觉方向。组件制作聊天负责组件与文字分析、可修订清单、已有素材复用、独立素材制作与审核、图层装配以及已生成单件组件的修改；同工程各界面的组件任务由该聊天通过 subagent 派发。
 

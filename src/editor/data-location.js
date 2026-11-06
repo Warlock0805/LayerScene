@@ -41,15 +41,22 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
   if(pendingResourceWork(p).length||pendingResourceWork(saved).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
  }
  const sameRoot=(a,b)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b);
- const retiredRecord=async record=>{
-  if(!projectId.test(record.projectId??'')||typeof record.dataRoot!=='string'||!isAbsolute(record.dataRoot))return false;
-  const root=[directory,...receiptRoots].filter(Boolean).find(candidate=>sameRoot(candidate,record.dataRoot));
+ const retiredRecord=async(record,recordDirectory)=>{
+  const roots=[directory,...receiptRoots].filter(Boolean),hostOperation=/^threads\./.test(record.kind??'');
+  const id=hostOperation?record.workspaceId:record.projectId;
+  if(!projectId.test(id??''))return false;
+  const projectFile=record.initialization?.projectFile;
+  // 宿主管理记录的 projectId 属于 Codex；workspaceId 才是 LayerScene 工程身份。
+  let root;
+  if(hostOperation)root=roots.find(candidate=>sameRoot(recordDirectory,join(candidate,'.host-operations'))||typeof projectFile==='string'&&isAbsolute(projectFile)&&sameRoot(projectFile,join(candidate,id,'project.json')));
+  else if(typeof record.dataRoot==='string'&&isAbsolute(record.dataRoot))root=roots.find(candidate=>sameRoot(candidate,record.dataRoot));
   if(!root)return false;
-  const file=join(root,'.purged-projects',record.projectId+'.json');
+  if(hostOperation&&projectFile&&(!isAbsolute(projectFile)||!sameRoot(projectFile,join(root,id,'project.json'))))return false;
+  const file=join(root,'.purged-projects',id+'.json');
   try{
    await noLinks(fs,file);
    const receipt=JSON.parse(await fs.readFile(file,'utf8'));
-   return receipt.id===record.projectId&&receipt.retired===true&&receipt.state==='purged';
+   return receipt.id===id&&receipt.retired===true&&receipt.state==='purged';
   }catch(error){if(error.code==='ENOENT')return false;throw error;}
  };
  const inspectRecords=async(path,depth=0)=>{
@@ -64,7 +71,7 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
    if(!value.record&&!value.kind&&Array.isArray(value.projects??value.threads))continue;
    const r=value.record??value;
    // 退役回执已使该根中的工程及回写失效；保留原记录的未知事实，不冒充操作终态。
-   if(await retiredRecord(r))continue;
+   if(await retiredRecord(r,path))continue;
    if(r.pendingReturn||r.inFlight||(!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
   }
  };

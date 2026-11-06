@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ProjectError } from './project-service.js';
+import { purgeReceipt } from './project-purge.js';
 
 const hash=v=>createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v)).digest('hex');
 const clone=v=>structuredClone(v);
@@ -216,10 +217,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   operations.sort((a,b)=>Date.parse(b.updatedAt??b.createdAt)-Date.parse(a.updatedAt??a.createdAt));
   return {operations};
  }
- async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
+ async function assertWorkspaceActive(record){if(record.workspaceId&&await purgeReceipt(service,record.workspaceId))fail('工程已永久删除，原宿主管理操作已失效；历史状态保留。');}
+ async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);await assertWorkspaceActive(r);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
   const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
-  if(input.inputDigest!==r.inputDigest)fail('宿主操作摘要不匹配');return r;
+  if(input.inputDigest!==r.inputDigest)fail('宿主操作摘要不匹配');await assertWorkspaceActive(r);return r;
  }
  async function receive(id,action,bearer,input){return serial(async()=>{
   const r=await authenticate(id,bearer,input);

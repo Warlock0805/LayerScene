@@ -1,0 +1,15 @@
+{
+  "source": "working-tree",
+  "dataRoot": "E:/LayerScene/.runtime/editor-projects",
+  "privateDirectory": "C:/Users/Administrator/AppData/Local/LayerScene",
+  "results": [
+    {
+      "scope": "source-private",
+      "status": "safe"
+    },
+    {
+      "scope": "target-data",
+      "status": "safe"
+    }
+  ]
+}

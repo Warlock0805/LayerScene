@@ -2,7 +2,7 @@
 
 ## 使用入口
 
-打开工程，在“参考图与组件清单”完成实际用户的生产范围、路线和组件预算确认，再点击顶部“组件制作与审核”。选择当前批准清单中的图片组件，为本件分配调用上限，明确提交后交给该持续界面的编辑聊天处理。缺少连接或聊天时进入[项目与聊天](editor.md#项目与聊天)准备，成功返回后由用户单独开始；准备阶段不消费图片预算。普通文字由独立文字层承载。
+打开工程，在组件制作工作区审阅已保存清单、实际制作成员、具体合格版本复用、制作路线和逐件及合计调用上限，明确确认后开始制作。组件制作聊天协调本工程各界面任务，每件由无历史临时执行者处理原批准范围。首次缺少聊天时，画布提供“准备聊天并开始”，准备成功后接续同一次已确认操作；准备阶段不消费图片预算。普通文字由独立文字层承载。
 
 本件分配受前景最多6、单图最多4及批次较小上限约束。同一批准下所有任务分配之和不得超过批次上限；同一组件只能恢复原任务。分配上限固定进入原skill契约；实际预留、返回、内容失败及合法超时次数由原skill计量。未使用的本件分配不自动转移。整体视觉稿预算独立，不能用于组件。
 
@@ -39,6 +39,18 @@
 ## 认证协调协议
 
 命名空间为 `/api/component-codex`。用户提交使用绑定接口返回的 `X-LayerScene-Session`。唯一请求的 `callback.url` 与Bearer凭据只交给绑定聊天，不写入工程、日志文档或原返回。
+
+### 组件聊天与临时执行者
+
+正式职责路由的制作请求携带 `executionContract.protocol="component-execution-v1"`。组件制作聊天用 `collaboration.spawn_agent`、`fork_turns="none"` 派发本件，仅交接冻结信封、适用治理规则和必要资料路径。工程、持续界面、具体版本、原请求和原批准保持原归属。图片容量、同组件及同源图顺序仍由原组件账本控制。
+
+执行者向原 callback 回写 `status="running"`，`result={operation:"execution-claim",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:实际agent标识,forkTurns:"none",delegation:{tool:"collaboration.spawn_agent",toolResult:同一次完整结构化返回,evidence:实际派发依据}}`。服务保存 `execution.evidenceKind="reported-tool-result"`，该记录表示已上报委派，不替代宿主原生执行证据。只有此次直接 `application.executionGranted=true` 回执才授予本件执行权；重复领取返回 false，不能换执行者重做。
+
+执行者实际开始读取冻结输入时，再回写 `result={operation:"execution-start",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:原agent标识,evidence:实际开始依据}`。缺少实际开始记录时，制作事务和完成声明被拒绝。临时执行能力受限时，用 `execution-wait` 回写同一 `taskId`、`coordinatorThreadId` 和具体 `evidence`，保留原成员等待。该协议不授予图片调用许可，后续仍遵守原 `advance` 与单件审核门禁。
+
+制作接续携带原 `executionContract`、`execution` 与冻结界面身份和装配范围。组件制作聊天用 `collaboration.followup_task` 交回原执行者；原执行者不可用时核对原委派状态。结果未知、已保全返回、审核和剩余额度沿用原任务。alpha 阶段每次继续使用独立的全新无历史执行者及最小透明输入包。
+
+合格完成回写可附 `assemblyObservation`，登记对冻结源图、实际合格原 PNG 主体及普通文字的独立观察。服务自动应用该方案，保护已修改图层；装配完成后保留整屏布局待实际对照审核。单件失败、额度耗尽和装配冲突保留具体原因及已有成果，其他可独立的已批准成员继续；任务中心可核对相应原请求。
 
 每条协调回写为认证HTTP POST：
 

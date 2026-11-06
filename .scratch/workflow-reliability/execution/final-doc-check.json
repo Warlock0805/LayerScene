@@ -1,0 +1,60 @@
+{
+  "boundary": "只读文档结构核对，不代表产品或质量验收通过",
+  "originalSpecCommit": "10383a900ea66344061ebca37e67a9ecb2bb69e3",
+  "documents": 46,
+  "localLinks": 254,
+  "specBodyPreserved": true,
+  "issues": [
+    {
+      "issue": "01",
+      "resolution": "completed",
+      "dependencies": []
+    },
+    {
+      "issue": "02",
+      "resolution": "completed",
+      "dependencies": [
+        1
+      ]
+    },
+    {
+      "issue": "03",
+      "resolution": "completed",
+      "dependencies": []
+    },
+    {
+      "issue": "04",
+      "resolution": "completed",
+      "dependencies": []
+    },
+    {
+      "issue": "05",
+      "resolution": "completed",
+      "dependencies": []
+    },
+    {
+      "issue": "06",
+      "resolution": "open",
+      "dependencies": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "issue": "07",
+      "resolution": "open",
+      "dependencies": [
+        6
+      ]
+    },
+    {
+      "issue": "08",
+      "resolution": "open",
+      "dependencies": [
+        7
+      ]
+    }
+  ]
+}

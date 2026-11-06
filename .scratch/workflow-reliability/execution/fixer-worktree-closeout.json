@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-06T13:36:00.867Z",
+  "objective": "移除已合并且干净的本轮 fixer worktree，保留分支、用户工作区及 root 文档更新",
+  "frozenHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+  "exactAllowedPath": "E:\\LayerScene\\.scratch\\worktrees\\wr-review-fixer",
+  "initialChecks": {
+    "rootHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+    "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-review-fixer",
+    "tip": "20aaa9a21bc1c432a44019d02e852ce26b8d51f0",
+    "mergedIntoHead": true,
+    "trackedAndUntrackedClean": true,
+    "status": [],
+    "userWorktreeExists": true,
+    "activeTestTempExists": true,
+    "evidenceAlreadyExists": false
+  },
+  "removal": {
+    "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-review-fixer",
+    "command": "git worktree remove",
+    "force": false,
+    "exitCode": 0,
+    "output": [],
+    "outcome": "removed",
+    "ignoredResidue": []
+  },
+  "finalVerification": {
+    "rootHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+    "remainingWorktreePorcelain": [
+      "worktree E:/LayerScene",
+      "HEAD a638312204c0a7761f58d4549f40805f4a2d3d89",
+      "branch refs/heads/codex/workflow-reliability",
+      "",
+      "worktree E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "HEAD 9d49529c700d821633808b8393fe42bbe7e4e715",
+      "branch refs/heads/codex/workflow-alignment",
+      ""
+    ],
+    "fixerBranch": [
+      "codex/wr-review-fixer 20aaa9a21bc1c432a44019d02e852ce26b8d51f0"
+    ],
+    "removedPathExists": false,
+    "userWorktreeExists": true,
+    "testTempFinalExists": true,
+    "rootTrackedStatus": [
+      " M .scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md",
+      " M .scratch/workflow-reliability/issues/01-trusted-host-return.md",
+      " M .scratch/workflow-reliability/issues/02-batch-authorization-execution.md",
+      " M .scratch/workflow-reliability/issues/03-page-text-assembly-closeout.md",
+      " M .scratch/workflow-reliability/issues/04-task-summary-recovery.md",
+      " M .scratch/workflow-reliability/issues/05-production-scope-preservation.md",
+      " M .scratch/workflow-reliability/issues/06-complete-interface-delivery.md",
+      " M .scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+      " M .scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      " M .scratch/workflow-reliability/spec.md"
+    ],
+    "stagedFiles": [],
+    "evidenceAlreadyExists": false
+  },
+  "evidenceCommitted": false
+}

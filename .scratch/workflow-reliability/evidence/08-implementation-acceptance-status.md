@@ -1,92 +1,61 @@
 # 批次工作流实施与验收索引
 
-日期：2026-11-06。代码与已有证据基线：集成 `87e2bd2ade107e11676a28c955ba8f669161e251`，最新源码与测试 `d54f9d3f598c5c3791dab86e276a4a0231ef0b05`。本索引已收录产品点验的应用版本为 `16cbe57a1324cb866aae33a6101e2ea38b73f303`，源码与测试来自 `f81e181`；后续保存修复的实际产品证据由主代理追加归档，下一完整回归另行记录。原零图回流使用 `d3d498a`，其后已在相同地址升级重开核对。任务：[08](../issues/08-implementation-acceptance-docs.md)。规格：[批次执行、界面收尾与接入体验优化](../spec.md)。
+日期：2026-11-06。集成分支：`codex/workflow-reliability`。完整检查冻结于 `a638312204c0a7761f58d4549f40805f4a2d3d89`，源码、测试及运行资料与 `d54f9d3f598c5c3791dab86e276a4a0231ef0b05` 一致。规格：[批次执行、界面收尾与接入体验优化](../spec.md)。
 
 ## 当前结论
 
-双职责、工程归属及画布入口沿用 [ADR-0006](../../../docs/adr/0006-design-and-component-conversations.md)，运行基线沿用 [ADR-0007](../../../docs/adr/0007-fresh-project-baseline.md)。本轮已集成批次范围冻结、协调成果提交、唯一页级文字收尾、原任务状态投影及范围与保留审核。已通过的公开行为检查使用独立工程及临时端口，外部宿主或图片返回按各记录使用受控替身；浏览器像素及实际文件检查只证明其明确覆盖的结果。
+批次范围冻结、原协调者统一回写、唯一页级文字收尾、原任务状态汇总、范围与保留审核已实现。最终完整检查 **1062/1062 通过，0 失败、0 取消、0 跳过，退出 0**，见[固定版本验收](09-final-integration-check.md)、[原始日志](regression-04.log)和[执行元数据](regression-04-run.json)。任务 01–05 已按各自标准关闭；06–08 保持开放，整个规格仍有实际验收条件。
 
-真实零生图链路已由原协调职责回流两张原 PNG 与两条独立文字，正式保存及列表重开为 revision `56`；升级后原页面、素材、文字及数量仍保持，新图片调用为 0。整屏文字低对比，审核保持 `revise`；导航、摘要、进入原批次及返回画布均已实际核对。本次仍有开发代理纠正执行字段与输入对应，不能表述为无干预完整体验。完整奖励确认弹窗的新图片额度待用户决定，插件候选不能承接同一完整任务。最新完整回归 `regression-03` 为 1060 项中 1056 通过、4 失败，退出 1；原始记录和各类定向证据均已收录。统一保存与等待修复已合入，受影响定向 83/83、画布 17/17 通过；下一完整回归尚待冻结执行，不以定向结果替代最终完整通过。任务 01–08 与 R01–R08 保持开放。
+真实双职责零生图链路完成两原 PNG 与两条独立文字的回流、装配、保存和重开。最终应用在原 `http://127.0.0.1:4325/` 运行保存修复后，revision 仍为 56；原页面、素材、版本、文字及数量保持，本轮新增图片调用为 0。整屏文字对比不足，审核为 `revise`，导航和摘要准确显示“布局需调整”。过程包含开发代理纠正执行字段、指纹定义及素材对应的干预，操作成本保留在原记录。
 
-## 状态与证据
+## 验收状态
 
-| 验收 | 设计与已实现范围 | 受控或独立结果及固定版本 | 真实剩余条件与状态 |
-| --- | --- | --- | --- |
-| R01 / [01](../issues/01-trusted-host-return.md) | 保留可信身份核验；缺失身份与过期连接显示原状态及安全动作 | [身份拒绝](01-implementation-check.md)和[过期反馈](01-expired-connection-check.md)各 49/49；[真实零图回流](01-real-host-zero-delivery.md)及[最终核验](../execution/zero-final-verification.json)证明两原 PNG、两文字与保存重开 | 真实接入核心切片已取得证据；后续修复的固定回归未齐，不宣称无干预体验；开放 |
-| R02 / [02](../issues/02-batch-authorization-execution.md) | 原批次冻结成员、文字、额度、成果操作与停止条件；协调者统一提交，暂停保全同次原返回 | [批次与暂停验证](02-batch-authorization-check.md)，固定 `b46b2f9` 最终相关 50/50；真实原批次冻结两原版本、两文字、新增上限 0 并完成非生成回流 | 真实非生成收尾已成立，原范围未要求逐件重复业务批准；最终固定回归及后续契约实际效果仍待复核；开放 |
-| R03 / [03](../issues/03-page-text-assembly-closeout.md) | 单件后由唯一页级协调者处理独立文字、布局与整屏审核；人工编辑与原版本受保护 | [页级收尾](03-page-closeout-check.md)，`8986395` 117/117；补入暂停保护后 `8a85523` 30/30；真实负责人连续三轮补齐两文字、两图片并提交整屏审核 | 当前 `awaiting_layout_review`、`needs_adjustment` 准确保留低对比问题；本项允许明确需调整结果，最终回归未齐；开放 |
-| R04 / [04](../issues/04-task-summary-recovery.md) | 当前界面、原批次、原账本额度和下一安全动作只读投影；副本历史额度不可转移 | [原任务恢复](04-task-summary-recovery.md)、[当前页与历史额度](04-summary-context-history-check.md)：`55e3919` 77/77；[视觉复核投影](04-visual-review-summary-check.md)：`616a65b` 67/67；[正式入口复查](04-live-summary-after-check.md)及[升级点验](04-final-upgrade-check.md)证明实际摘要、历史动作、原批次定位与返回 | 当前实际导航、任务摘要和原审核均为布局需调整，升级后数据及额度保持；第三轮四项失败后续已有定向修复，下一完整回归待执行；开放 |
-| R05 / [05](../issues/05-production-scope-preservation.md) | 完整/部分范围、文字底板依赖及六项保留规则冻结；独立审核与精确矩形组合保护采用 | [制作范围](05-production-scope-check.md)：`4f969f5` 101/101；[视觉保留与组合](05-visual-preservation-check.md)：`da37fbb` 157/157；[审查修复](review-fixes.md) 18/18 | 新门禁夹具、`style-pages` 消费者与导航审核阶段修复已合入；最终固定检查未齐，真实模型质量归新批准样本；开放 |
-| R06 / [06](../issues/06-complete-interface-delivery.md) | 正式公开边界覆盖两素材、三文字、整屏、保存重开、交付和独立恢复 | [完整受控流程](06-complete-interface-check.md)：`2f3a879` 17/17，[原始日志](06-scoped-regression.txt)、[整屏预览](06-controlled-preview.png)与[摘要](06-controlled-summary.json)保留 | [真实样本](06-real-sample-brief.md)已可审阅，两件各最多 2 次、总额最多 4 次仅为提案；尚无新额度许可、实际制作及完整质量闭环；开放 |
-| R07 / [07](../issues/07-plugin-entry-comparison.md) | 插件保持同一工程服务的薄接入，按同任务及同质量终点取舍 | [候选能力调查](07-plugin-entry-investigation.md)、[原始协议](07-plugin-protocol-inventory.json)、[会话工具目录](07-plugin-session-tools.json)与[比较口径](07-same-task-comparison.md)；`67fb95f` 公开协议回归 3/3，后续同步未改相关源码 | 当前候选仅支持限定单文字目标；完整任务承载不支持，真实面板、完整提交回流与操作收益未验证，无插件采用结论；开放 |
-| R08 / [08](../issues/08-implementation-acceptance-docs.md) | 设计理由保留；更新 ADR 实施状态和当前规格进度；各类证据分别归档 | 本索引及文档链接、编号、依赖、标签静态核对 | R07 与真实集成结果尚未收齐，最终冻结应用的复核及回归待主代理补录；开放 |
-
-各组测试数为不同版本和相互重叠的检查，不相加为本轮总数。[此前 1014/1014 完整回归](../../usability-and-integration/evidence/15-final-implementation-check.md)只适用于其固定应用及测试版本，不能代替本轮最终回归。上述已有日志继续保留；任务 01、03 的红绿与回归数值以各自固定记录为准。
-
-## 按现有验收标准的闭票建议
-
-当前仅给出依据与剩余条件，不填写任何任务的 `Resolution`。
-
-| 任务 | 已有验收依据 | 闭票前尚须确认 |
+| 验收与任务 | 已验证结果与主要证据 | 判定及适用边界 |
 | --- | --- | --- |
-| 01 | 独立目标、既有合格 PNG、两独立文字、0 次调用、原页保护、真实职责回写及正式保存重开均有证据；拒绝与身份核验边界明确记录 | 原接入核心切片已具备优先复核条件。等待必要修正的定向与最终固定回归，并保持开发干预和平台限制记录。整屏 `revise` 不抵销已成立的接入结果，也不应被改写为整屏通过。 |
-| 02 | 一次冻结批次真实完成两原版本与文字的非生成收尾；没有逐件重新要求同一业务批准；受控测试覆盖错误身份、暂停、未知、补存与保存失败 | 先完成 01 的最终判定，再确认当前集成版对应回归。该票明确将真实图片留给单独批准试跑，不应仅因 R06 未生图而否定已经成立的非生成切片。 |
-| 03 | 同一页级负责人持续补齐文字与图片，单轮缺少显式放置时保留缺口并继续；整屏实际复核后保留需调整，保存重开无增层 | 当前验收标准允许明确 `revise` 与缺口结果，不要求每个样本都视觉合格；等待当前代码和迁移后受影响回归，核对摘要、原请求与布局状态一致。 |
-| 04 | 当前页和历史归属、额度未知、原请求动作及迟到保护有受控回归；正式复查实际进入历史成果、确认只读并返回画布，本次最终核对也保持原请求与数量 | 补齐最终版本相关检查；旧固定检查、原分析已完成或单张截图均不能单独视为五项标准全部满足。 |
-| 05 | 范围、六项保留、矩形实际像素、独立审核与不合格采用门禁有证据，批量、组合摘要、正式风格消费者与导航审核阶段修复已合入 | 完成修复后最终固定检查。真实模型质量按本票约定归批准样本另判，不以零图技术页证明。 |
-| 06 | 受控完整交付和真实零图接入前置各有证据，已有明确可审阅的新样本及额度申请 | 等待用户明确决定新样本两件各最多 2 次、合计最多 4 次；随后才可建立新页并实际制作、审核、整屏、保存导出及独立恢复，并完成实际操作记录与最终完整回归。当前不能关闭。 |
-| 07 | 候选仅承载单文字的限制、现有入口保留和比较口径已明确 | 当前候选不支持完整任务；R06 的同等质量终点与真实公平比较未成立，主动操作、切换、中断和收益均未实测。受限调查不等于本票通过，不填写插件采用结论。 |
-| 08 | ADR 状态、规格进度、证据类型、原始固定结果及当前限制已同步；旧规格和父任务保持 | 依赖 07，且修复后的完整回归、真实样本与实际比较仍未齐。继续开放，后续仅按实际新增证据更新。 |
+| R01 / [01](../issues/01-trusted-host-return.md) | [身份与拒绝](01-implementation-check.md)、[过期反馈](01-expired-connection-check.md)、[真实零图回流](01-real-host-zero-delivery.md)、[最终实际核对](../execution/zero-final-application-verification.json) | 完成。真实限定工程回流、身份及平台边界已验证；开发干预和整屏需调整的结果分别保留 |
+| R02 / [02](../issues/02-batch-authorization-execution.md) | [一次批次与暂停保护](02-batch-authorization-check.md)；真实原批次冻结两版本、两文字及 0 次新增上限并完成非生成收尾 | 完成。原范围内没有逐件再次要求同一业务批准；真实新图片按 06 另验 |
+| R03 / [03](../issues/03-page-text-assembly-closeout.md) | [持续页级收尾](03-page-closeout-check.md)、[零图契约](03-zero-image-host-contract.md)、[原请求与实际收尾](01-real-host-zero-delivery.md) | 完成。原负责人持续处理缺口并提交实际整屏审核；当前 `needs_adjustment` 与布局 `revise` 明确保留，本项允许需要调整的终点 |
+| R04 / [04](../issues/04-task-summary-recovery.md) | [原任务恢复](04-task-summary-recovery.md)、[当前页及历史额度](04-summary-context-history-check.md)、[视觉状态](04-visual-review-summary-check.md)、[实际导航与下一动作](04-final-upgrade-check.md) | 完成。当前页、原批次、额度、缺口及下一动作与原记录一致；保存重开与服务重启保持，公开回归覆盖未知、失败和迟到保护 |
+| R05 / [05](../issues/05-production-scope-preservation.md) | [制作覆盖](05-production-scope-check.md)、[视觉保留门禁](05-visual-preservation-check.md)、[实际像素](05-pixel-preservation.md)、[消费者与最终修复](review-regression-03-fixes.md) | 完成。确定性素材证明精确保留及范围外保护，保留失败阻止采用；真实模型质量依批准样本另判 |
+| R06 / [06](../issues/06-complete-interface-delivery.md) | [完整受控交付](06-complete-interface-check.md) 17/17、[预览](06-controlled-preview.png)、[摘要](06-controlled-summary.json)；真实零图前置已成立 | 开放。[奖励确认弹窗样本](06-real-sample-brief.md)两件各最多 2 次、合计最多 4 次的新增额度待用户决定；实际生成质量、完整交付及独立恢复待验收 |
+| R07 / [07](../issues/07-plugin-entry-comparison.md) | [插件能力调查](07-plugin-entry-investigation.md)、[协议目录](07-plugin-protocol-inventory.json)、[会话工具目录](07-plugin-session-tools.json)、[同任务比较口径](07-same-task-comparison.md) | 开放。当前候选仅支持限定单文字目标；完整任务承载不支持，真实面板、完整回流与操作收益未验证；保留本地入口 |
+| R08 / [08](../issues/08-implementation-acceptance-docs.md) | 当前索引、规格进度、[双职责决策](../../../docs/adr/0006-design-and-component-conversations.md)、[运行基线](../../../docs/adr/0007-fresh-project-baseline.md)及各固定证据 | 开放。已同步当前状态；依赖 07 和真实完整样本的后续结论 |
 
-## 真实宿主进度的证据边界
+01–05 的关闭依据包括各项公开行为检查及最终完整套件，真实宿主切片单独核对。[此前完整回归](../../usability-and-integration/evidence/15-final-implementation-check.md)适用于其历史固定版本；此前规格及父任务的其他场景保持原状态。本轮各组定向检查彼此重叠，不相加为完整套件数。
 
-已跟踪的[工程恢复记录](../execution/zero-asset-project.json)、[素材来源核验](../execution/zero-asset-inspection.json)、[验收聊天及批准范围](../execution/host-chats.json)与[操作记录](../execution/zero-interaction-log.json)保留各自执行时快照。它们说明独立验收工程 `82304035-e1f4-4d1d-9503-f25d275c85c3` 的来源、已有合格素材及零生图范围；早期等待连接的字段不是当前身份状态结论。
+## 真实宿主与最终应用
 
-主代理已收录[界面设计绑定核验](../execution/zero-binding-verification.json)、[组件职责关联原操作](../execution/zero-associate-components.json)及[组件职责四文件诊断](../execution/zero-component-diagnostic-verified.json)。绑定记录明确标记为开发代理依据用户直接批准经正式队列发送，并非人类亲手输入。组件诊断保存真实职责绑定 ID 与 `verified`，图片工具目录核验只证明工具能力存在；实际图片调用为 0。初始化队列收据仅说明该次初始化接收，不代表用户直接批准新的业务范围或整批成功。
+独立工程为 `82304035-e1f4-4d1d-9503-f25d275c85c3`，技术页为 `a0e6f8fe-e37e-43fd-9813-166284704c12`。原分析、原批次及三轮页级收尾的过程见[实际操作记录](../execution/zero-interaction-log.json)和[真实零图报告](01-real-host-zero-delivery.md)。首次身份准备、批次业务确认与平台审批分别记录；正常工程消息沿已批准范围执行。
 
-主代理在同一产品地址升级后，保存新参考 `402b66e5-4b9e-495e-8084-26b959ec23cf`。首次分析因四文件身份准备诊断不足以覆盖 `reference-analysis` 完整资料，在应用 preflight 返回 409，未派发原分析；这不是平台审批拒绝。随后[分析类型诊断](../execution/zero-analysis-diagnostic-verified.json)核验 45 个实际文件及原 PNG，`imageRead` 为 `native-image-read`；[原分析提交记录](../execution/zero-analysis-start.json)中的 `submitting` 与 `draft:null` 是早期快照。后续原请求已完成并应用，不能继续把该快照当作当前未回流结论。
+[最终应用核对](04-final-upgrade-check.md)、[原始 JSON](../execution/zero-final-application-verification.json)和[服务记录](../execution/final-application-service-run.json)证明：实际应用 `87e2bd2` 的产品内容与 `d54f9d3` 一致，保存后在同一地址、原数据目录重启并重开；两 PNG 原字节与具体版本、两独立文字及原两页保持。反复只读核对仍为 4 个实例、3 个版本、2 个历史生成任务、3 个原页级收尾请求，目标页新增生成任务和图片调用均为 0。
 
-[真实零图回流记录](01-real-host-zero-delivery.md)及[最终核验](../execution/zero-final-verification.json)明确：原分析后复用两个已合格具体版本，批次 `918cffed-ff95-4745-aff0-71ec03e8dfbe` 冻结新增上限 0 与两条独立文字；原页级负责人连续三轮补齐文字、图片及整屏审核。正式画布保存后从列表重开，revision 为 `56`，实际页面和持久化一致；原两页内容摘要保持，两 PNG 原字节与具体版本一致，新增生产任务和图片调用均为 0。当前原装配状态为 `awaiting_layout_review`，布局 `revise`，负责人收尾为 `needs_adjustment`，原因是深绿色文字在实际透明棋盘背景上对比不足。
+导航和任务中心显示合格图片 2/2、装配 2/2、文字关联 2/2，下一动作能进入原批次并返回画布。当前整屏因为文字可读性需要调整，布局为 `revise`，收尾为 `needs_adjustment`。图片单件合格、已装配与整屏合格分别记录。
 
-[同地址升级点验](04-final-upgrade-check.md)与[升级后原始核验](../execution/zero-upgraded-verification.json)保存 `16cbe57` 的真实运行结果：保存工程、同地址重启并重开后 revision 仍为 `56`；原两页、两 PNG 摘要与具体版本、两条独立文字保持，反复只读核对仍为 4 实例、3 版本、2 历史生成任务、3 收尾请求，新生成任务及调用为 0。导航与任务摘要均显示布局需调整，摘要下一动作到达原装配批次并可返回画布；没有继续制作、改动原审核或新增调用。本记录不修改该升级报告及图片。
+实际过程包含网络受限后核对原执行、纠正原生 `hostId` 与机器名的混用、明确工作流指纹算法、核对两素材名称与版本，以及补充首次放置标记。原请求、原执行者和原返回保持，页面图层由原协调流程完成。原始依据还包括[绑定核验](../execution/zero-binding-verification.json)、[分析资料核验](../execution/zero-analysis-diagnostic-verified.json)、[原生宿主字段](callback-host.md)与[指纹契约](workflow-fingerprint.md)。新指引的实际使用效果须由后续任务证据证明。
 
-实际过程包含受限执行连接 `EACCES` 后核对原执行、纠正 `source.host` 的机器名误用、明确工作流指纹定义、纠正两个名称与原版本对应，以及缺失图片放置标记后的继续。原请求、原执行者及原结果保持，没有重派图片或用开发脚本补层。上述修正是实际干预成本，不构成无干预完整体验证明。
+自动审批拒绝过两条额外主聊天信息转发，理由为超出零生图正常工程消息范围，均未送达，相关披露已停止。正常已批准工程消息完成了零图回流；业务确认及本地记录不改变平台审批判断。
 
-自动审批拒绝过两次超出本工程正常业务消息所需的跨聊天转发，均未送达；相关披露已停止，后续仅使用本工程已批准的正常初始化、诊断和业务消息。当前索引不收录被拒载荷或其主聊天定位，也不将服务元数据校验、网络失败与平台拒绝混为同一结果。原批次范围内没有逐件重复要求同一业务批准。
+## 回归与独立审查
 
-## 审查修复与完整回归
-
-[Standards 审查](review-standards.md)在固定差异中无可行动发现；[Spec 审查](review-spec.md)的两项 P2 已有[定向修复](review-fixes.md)，固定 `4b03a10` 检查 18/18 通过。后续[工作流指纹契约](workflow-fingerprint.md)与[原生宿主字段](callback-host.md)各有 3/3 定向检查。它们证明固定版本的消息与行为，不能倒写为此前实际请求已经使用了这些新指引；新指引的真实使用效果仍须对应新请求证明。
-
-固定 `cf5c90fa9c4089919b94cde4d1d16532f9511a2a` 的首轮完整 `node --test` 为 **1055 项中 926 通过、128 失败、1 取消、0 跳过**，退出 `1`，耗时 `806696.2953 ms`，见[原始日志](final-regression.log)与[执行元数据](final-regression-run.json)。失败大部分关联新增正式范围及独立审核门禁与旧测试夹具的差异；[正式范围与页级首放契约](review-fixture-migration.md)保存批量 5/5、连续与收尾 39/39、协调恢复 4/4、制作入口 1/1 及首放消息 3/3 的分组结果。`style-pages` 消费者、导航审核阶段及其余夹具修复已合入 `08a1692`，后续定向和完整运行分别见下段及运行表。不能以“夹具差异”忽略失败，也不能由部分定向通过宣称最终完整回归通过。
-
-固定源码与测试 `f81e181` 的必要定向和分类原始日志已收录于[首轮归因及定向验证](review-final-failures.md)：正式风格消费者 53/53、组件制作 11/11、导航与视觉 3/3、导出与旧协议 7/7、hooks/风格版本/整套规划 27/27，另有独立范围与嵌套导出 7/7。各自固定版本与边界以该报告为准。[Spec 独立复核](review-spec-f81e181-independent.md)确认原两项 P2 已解决，重点范围无新 finding；[Standards 独立复核](review-standards-f81e181-independent.md)无可行动发现。静态复核及分组定向不合计为完整套件通过。
-
-| 运行 | 固定版本与原始证据 | 实际结论 |
+| 运行 | 固定版本与原始证据 | 结果 |
 | --- | --- | --- |
-| 首轮完整回归 | `cf5c90f`；[日志](final-regression.log)、[元数据](final-regression-run.json) | 1055 项，926 通过、128 失败、1 取消、0 跳过，退出 1；原记录保留 |
-| 默认沙箱运行 | `16cbe57`；[日志](final-integration-regression.log)、[元数据](final-integration-regression-run.json)、[中断记录](final-integration-sandbox-interruption.json) | 本机临时 HTTP 连接遇 `EACCES`，已中断，退出 -1；没有完整套件结论 |
-| 第三轮完整回归 `regression-03` | `16cbe57`；[日志](regression-03.log)、[元数据](regression-03-run.json) | 1060 项，1056 通过、4 失败、0 取消、0 跳过，退出 1；测试报告耗时 `794315.5363 ms`，元数据墙钟耗时另列 |
+| 首轮完整 | `cf5c90f`；[日志](final-regression.log)、[元数据](final-regression-run.json) | 1055 项，926 通过、128 失败、1 取消，退出 1 |
+| 默认沙箱中断 | `16cbe57`；[日志](final-integration-regression.log)、[中断记录](final-integration-sandbox-interruption.json) | 本机 HTTP `EACCES` 后停止，退出 -1；没有完整套件结论 |
+| 第三轮完整 | `16cbe57`；[日志](regression-03.log)、[元数据](regression-03-run.json) | 1060 项，1056 通过、4 失败，退出 1 |
+| 最终完整 | `a638312`；[日志](regression-04.log)、[元数据](regression-04-run.json) | 1062/1062 通过，0 失败、0 取消、0 跳过，退出 0；测试耗时 757722.2484 ms |
 
-第三轮原日志中的四个失败分别为画布用例临时目录 `ENOTEMPTY`、协调制作用例未在预期时限收到受控任务、设计职责错误身份返回 500 而预期 403、原截图视觉请求仍显示“正在提交”而未更新为“排队中”。统一修复与故障注入检查需要分别说明；后续复现或注入不自动证明第三轮未保全的瞬时根因。下一轮完整回归须在修复合入后重新冻结版本，保存独立原日志和元数据，并在本索引追加实际结果；已存在的三个运行记录均保留，不覆盖或改写为通过。当前八项任务均未关闭。
+[首轮归因](review-final-failures.md)、[范围夹具迁移](review-fixture-migration.md)和[原两项 P2 修复](review-fixes.md)保留各版本的具体证据。[第三轮修复](review-regression-03-fixes.md)和[画布保存等待](review-canvas-cleanup.md)记录真实异步终点及两处保存边界：连接记录有界重试同一次原子替换；原请求索引经工程和完整不可变引用核对后复用。身份拒绝、持续保存受阻、错误归属和损坏记录继续保持原边界。
 
-[第三轮修复报告](review-regression-03-fixes.md)与[画布保存等待](review-canvas-cleanup.md)已收录：画布等待原公开请求完成持久保存；连接单对 Windows 可恢复替换错误作有界同次原子重试；原请求引用先核对完整不可变内容，再复用一致记录；协调者与页面投影等待原批次、成员和请求的真实持久终点。固定 `d54f9d3` 受影响文件 83/83，画布整文件另有 17/17，原始日志及具体版本在报告中。身份 500 和协调等待两个原失败的低层状态未保全，确定性故障注入及后续探针不补造其原始根因。[Spec 新差异复核](review-spec-d54f9d3-independent.md)和[Standards 新差异复核](review-standards-d54f9d3-independent.md)均无可确认 finding；它们是静态复核，不替代修复后完整回归。
+[Spec 初轮复核](review-spec-f81e181-independent.md)确认原两项 P2 已解决，[Standards 初轮复核](review-standards-f81e181-independent.md)无可行动发现；最终 `d54f9d3` 新差异的[Spec 复核](review-spec-d54f9d3-independent.md)与[Standards 复核](review-standards-d54f9d3-independent.md)均为 0 项。第三轮身份 500 与协调等待失败未保全低层状态，后续受控故障注入不补造原瞬时根因。完整运行、定向检查、静态复核、真实宿主和视觉质量分别给出结论。
 
-[任务中心后续截图](04-live-summary-after.png)保留实际界面观察。当前产品仍由主代理维护 `http://127.0.0.1:4325/`；本任务只同步文档，没有操作服务、真实工程、职责消息或图片工具。新奖励确认弹窗额度申请待用户决定，在明确批准前未建立其真实新页或调用图片；旧代表稿与续页状态保持。
+## 后续实施条件
 
-## 持续适用的操作边界
+任务 06 在用户明确决定新样本与额度后继续；原代表稿保持未采用，续页保持暂停，旧额度不转作新样本许可。完整样本通过后，任务 07 仍需具备同任务入口和真实操作记录，才能判断插件的便利程度；安装、限定读取和队列投递不形成采用结论。
 
-- 批次业务确认只覆盖冻结工程、职责、成员、文字、额度、成果操作及停止条件；首次身份准备、业务确认和平台审批分别成立。代理转述、本地批准记录及 scope 声明不代替平台认可。
-- 限定执行者承担组件生成、实际观察及同次原返回保全；工程成果提交和本页文字、布局、整屏审核由原组件制作协调职责承接。页级收尾不授予图片调用，普通文字使用独立稳定关联。
-- 原批准内的重传、补存及恢复沿原请求；未知先核对，不自动再派发。暂停保全原返回及具体版本，恢复时核对原归属；撤销、较新人工编辑及副本历史额度继续受保护。
-- 单件合格、素材保存、实例应用、文字关联、布局审核和整屏合格分别成立。部分制作、缺件或保留失败保持其实际缺口；生成器自报及聊天结束不建立完整界面通过结论。
-- 原工程、恢复副本、素材和预算保留；历史新工程基线已结束，本轮不重新执行清除。旧代表稿保持未采用，续页暂停；既有未用额度不转作奖励确认弹窗的新调用许可。
-- 插件当前受限调查结束仅说明能力范围。完整承载、实际回流和可解释操作收益成立前保持本地入口，不填写估计次数、收益分或采用结论。
+恢复继续原请求；未知先核对，暂停与撤销约束后续应用，迟到结果保护当前人工编辑。持续工程、恢复副本、素材及历史预算保持。批次业务确认只覆盖冻结工程、成员、文字、额度、成果操作和停止条件，平台审批独立生效。
 
-## 文档验收
+## 文档与工作区收尾
 
-本轮只更新当前规格的进度附录、任务 08 评论、ADR 实施状态及本索引，不修改此前规格和父任务，也不把小样本推广为多界面并发、局部新版本或其他创作起点已通过。任务编号和依赖继续采用[任务索引](../ticket-plan.md)：01→02；02/03/04/05→06→07→08。八项任务的顶部标签保持 `ready-for-agent`，全部未填写 `Resolution: completed`。
+需求正文保持原文，任务编号、依赖和 `ready-for-agent` 标签保持。任务 01–05 顶部记录 `Resolution: completed`，06–08 继续开放。运行[只读校验脚本](../execution/check-acceptance-docs.mjs)：`node .scratch/workflow-reliability/execution/check-acceptance-docs.mjs --open=06,07,08`，检查结果见[最终文档核对](../execution/final-doc-check.json)。该脚本验证引用、需求正文、编号、依赖、标签及状态，业务验收由上述证据承担。
 
-轻量核验入口为[文档验收核对脚本](../execution/check-acceptance-docs.mjs)，从仓库运行 `node .scratch/workflow-reliability/execution/check-acceptance-docs.mjs`。默认要求八票开放；主代理依据最终证据关闭部分任务后，可通过 `--open=06,07,08` 之类的显式列表核对预期状态，未列入者必须已有 `completed`。脚本只读检查本轮规格、任务索引、八票与证据文档的本地引用、原规格正文、编号、依赖及标签，不运行产品测试、不写入状态，也不判断业务验收是否成立。
-
-当前核对结果：45 份文档、213 个本地引用有效，八票编号、覆盖、依赖、标签及开放状态一致，规格需求正文与固定原文逐字保持，脚本退出 0；`git diff --check` 通过。旧规格和父任务未改；真实零图及升级 JSON、首轮和第三轮完整回归原始结果分别保留。ADR 等必读资料变化后仍须核对实际任务的冻结 manifest，旧诊断不自动覆盖新字节。最终真实操作、修复后完整回归及入口取舍应按实际新增证据更新，再判断哪些本轮任务满足关闭条件。
+本轮八个已合并开发工作区的核验和移除结果见[工作区收尾](../execution/worker-worktree-closeout.json)，剩余修复工作区已按最终检查结果完成[独立收尾](../execution/fixer-worktree-closeout.json)。用户原工作区和分支保留。最终检查后的交付记录及任务状态更新不改变已验证的源码、测试和运行资料。

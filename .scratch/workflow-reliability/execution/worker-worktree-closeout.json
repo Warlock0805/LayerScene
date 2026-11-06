@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-06T13:21:45.482Z",
+  "objective": "移除本轮已合并且干净的八个 worker worktree，保留分支及指定工作区",
+  "frozenHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+  "allowedRoot": "E:/LayerScene/.scratch/worktrees",
+  "allowlist": [
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-01",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-02",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-03",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-04",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-05",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-06",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-07",
+    "E:\\LayerScene\\.scratch\\worktrees\\wr-task-08"
+  ],
+  "initialChecks": [
+    {
+      "name": "wr-task-01",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-01",
+      "tip": "f4b4823d4f9a8ee2f5a8ac1ca6cdb155c45ea3d2",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-02",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-02",
+      "tip": "d19f0755ae5a5474ffbef2a39c430c02bd7780d8",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-03",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-03",
+      "tip": "ae18bb4440448d1e4d09ec4628e9ac8d9a948f4f",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-04",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-04",
+      "tip": "d6a1557872d185026f817de7dbb3fa8d13795b99",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-05",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-05",
+      "tip": "14c52326bfe3f7bb5197b200e92ae1e2e30e0121",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-06",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-06",
+      "tip": "b7230db0bb8081fae78f08a284c83d49ba4b11db",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-07",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-07",
+      "tip": "f5412711a95ee2bbf92cd144374f083b3f7733f9",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    },
+    {
+      "name": "wr-task-08",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-08",
+      "tip": "4159bc4f2d874fd74e5b7276743a689268524ab4",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "status": []
+    }
+  ],
+  "removalResults": [
+    {
+      "name": "wr-task-01",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-01",
+      "tip": "f4b4823d4f9a8ee2f5a8ac1ca6cdb155c45ea3d2",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-02",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-02",
+      "tip": "d19f0755ae5a5474ffbef2a39c430c02bd7780d8",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-03",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-03",
+      "tip": "ae18bb4440448d1e4d09ec4628e9ac8d9a948f4f",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-04",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-04",
+      "tip": "d6a1557872d185026f817de7dbb3fa8d13795b99",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-05",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-05",
+      "tip": "14c52326bfe3f7bb5197b200e92ae1e2e30e0121",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-06",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-06",
+      "tip": "b7230db0bb8081fae78f08a284c83d49ba4b11db",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-07",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-07",
+      "tip": "f5412711a95ee2bbf92cd144374f083b3f7733f9",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    },
+    {
+      "name": "wr-task-08",
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-08",
+      "tip": "4159bc4f2d874fd74e5b7276743a689268524ab4",
+      "mergedIntoHead": true,
+      "trackedAndUntrackedClean": true,
+      "command": "git worktree remove",
+      "force": false,
+      "exitCode": 0,
+      "output": [],
+      "outcome": "removed",
+      "ignoredResidue": []
+    }
+  ],
+  "finalVerification": {
+    "rootHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+    "trackedClean": true,
+    "rootStatus": [],
+    "remainingWorktreePorcelain": [
+      "worktree E:/LayerScene",
+      "HEAD a638312204c0a7761f58d4549f40805f4a2d3d89",
+      "branch refs/heads/codex/workflow-reliability",
+      "",
+      "worktree E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "HEAD 9d49529c700d821633808b8393fe42bbe7e4e715",
+      "branch refs/heads/codex/workflow-alignment",
+      "",
+      "worktree E:/LayerScene/.scratch/worktrees/wr-review-fixer",
+      "HEAD 20aaa9a21bc1c432a44019d02e852ce26b8d51f0",
+      "branch refs/heads/codex/wr-review-fixer",
+      ""
+    ],
+    "retainedWorkerBranches": [
+      "codex/wr-task-01 f4b4823d4f9a8ee2f5a8ac1ca6cdb155c45ea3d2",
+      "codex/wr-task-02 d19f0755ae5a5474ffbef2a39c430c02bd7780d8",
+      "codex/wr-task-03 ae18bb4440448d1e4d09ec4628e9ac8d9a948f4f",
+      "codex/wr-task-04 d6a1557872d185026f817de7dbb3fa8d13795b99",
+      "codex/wr-task-05 14c52326bfe3f7bb5197b200e92ae1e2e30e0121",
+      "codex/wr-task-06 b7230db0bb8081fae78f08a284c83d49ba4b11db",
+      "codex/wr-task-07 f5412711a95ee2bbf92cd144374f083b3f7733f9",
+      "codex/wr-task-08 4159bc4f2d874fd74e5b7276743a689268524ab4"
+    ],
+    "workerPaths": [
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-01",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-02",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-03",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-04",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-05",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-06",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-07",
+        "exists": false
+      },
+      {
+        "path": "E:\\LayerScene\\.scratch\\worktrees\\wr-task-08",
+        "exists": false
+      }
+    ],
+    "fixerExists": true,
+    "userWorktreeExists": true,
+    "activeFullTestTempExists": true,
+    "evidenceFileAlreadyExists": false
+  },
+  "evidenceCommitted": false
+}

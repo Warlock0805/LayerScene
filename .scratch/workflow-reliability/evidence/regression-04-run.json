@@ -1,0 +1,22 @@
+{
+  "head": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+  "sourceHead": "d54f9d3f598c5c3791dab86e276a4a0231ef0b05",
+  "command": "node --test --test-reporter=tap",
+  "startedAt": "2026-11-06T13:18:30.2247843Z",
+  "temp": "E:\\LayerScene\\.scratch\\workflow-reliability\\test-temp-final",
+  "status": "completed",
+  "sandbox": "require_escalated:本机HTTP测试",
+  "previousFull": "regression-03.log",
+  "nodeVersion": "v24.22.2",
+  "endedAt": "2026-11-06T13:31:08.1243252Z",
+  "elapsedMs": 757899.5409,
+  "exitCode": 0,
+  "finalHead": "a638312204c0a7761f58d4549f40805f4a2d3d89",
+  "logSha256": "52a2920b63c42a86469e092cf972323400bd6ca05897219edb86e313288216c1",
+  "tests": 1062,
+  "pass": 1062,
+  "fail": 0,
+  "cancelled": 0,
+  "skipped": 0,
+  "todo": 0
+}

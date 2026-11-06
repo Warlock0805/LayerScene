@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {comparisonReview} from '../../test-support/visual-review.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile, rename, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -34,7 +35,7 @@ async function fixture(t,{timeoutMs=120000}={}) {
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart};
 }
 
-async function completeBatch(f){
+async function completeAndReviewBatch(f){
  const {call,png}=f;
  const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
  for(const [i,e]of f.envelopes.entries()){
@@ -44,6 +45,8 @@ async function completeBatch(f){
   const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
   await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
  }
+ // 返回归档后，以独立用户步骤对照已知 PNG；生成回调不携带审核。
+ const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));
 }
 
 test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求',async t=>{
@@ -178,7 +181,7 @@ test('单项与批量使用完整设置，尺寸细节和预算等价且编辑�
  await page.click('#batch-visual-back');await page.click('#visual-button');assert.equal($('#visual-functions').value,'单项未保存草稿');
  $('#visual-functions').value='保留奖励、领取与数值100';$('#visual-width').value='320';$('#visual-height').value='180';
  $('#visual-detail-mode').value='description';await $('#visual-detail-mode').onchange();$('#visual-detail-description').value='只加厚领取按钮边框';await fillReferences();
- await page.click('#visual-save-input');assert.equal((await f.call(f.base)).visualDrafts.pageInputs[first.pageId].digest,members[0].input.digest,'同图在单项和批量产生完全相同的冻结输入');
+ await page.click('#visual-save-input');assert.deepEqual((await f.call(f.base)).visualDrafts.pageInputs[first.pageId],members[0].input,'同图在单项和批量产生完全相同的冻结输入');
 });
 
 test('批量完整设置校验失败保留编辑，返回再进入恢复草稿且排序保持成员',async t=>{
@@ -207,7 +210,7 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const review=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控外部返回测试，两项各一次'});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));
- await completeBatch(f);
+ await completeAndReviewBatch(f);
  let state=await call(base+'/batch-visual'),members=state.batches[0].reviews[0].members;
  assert.equal(members[0].status,'completed');assert.equal(members[0].selection,undefined);assert.equal(members[1].selection,undefined);
  const choices=members.map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id}));
@@ -356,7 +359,7 @@ test('批次候选待选迟到返回不覆盖其他批次，总览草稿按冻�
  await call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});
  const review=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控批次隔离验证，两图各一次'});
- await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));await completeBatch(f);
+ await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));await completeAndReviewBatch(f);
  const members=(await call(base+'/batch-visual')).batches[0].reviews[0].members,originalIds=members.map(m=>m.approvalId);
  const other=(await call(base+'/image-import-batches',{operationId:'other',sourceKind:'files',entries:[{id:'a',name:'另一批a.png',relativePath:'另一批a.png',size:png.length}]})).batch;
  await call(base+'/image-import-items',{batchId:other.id,itemId:'a',base64:png.toString('base64')});
@@ -392,7 +395,7 @@ test('新风格默认先做可更换的代表界面，明确采用具体版本�
  const initial=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],representativeItemId:'b'})).review;
  assert.equal(initial.phase,'representative');assert.deepEqual(initial.members.map(m=>m.itemId),['b']);assert.deepEqual(initial.plannedItemIds,['a','b']);assert.equal(initial.totalMaxCalls,1);
  await call(base+'/batch-visual/approve',{batchId,reviewId:initial.id,reviewDigest:initial.digest,confirmed:true,authorizationEvidence:'确认代表界面一图一次'});
- await call(base+'/batch-visual/advance',{batchId,reviewId:initial.id});await completeBatch(f);
+ await call(base+'/batch-visual/advance',{batchId,reviewId:initial.id});await completeAndReviewBatch(f);
  const representative=(await call(base+'/batch-visual')).batches[0].reviews[0].members[0],candidateId=representative.candidates[0].id;
  await assert.rejects(call(base+'/batch-visual/adopt',{batchId,reviewId:initial.id,candidateId,reviewDigest:initial.digest,confirmed:true,confirmationEvidence:'采用代表方向'}),{status:409});
  await call(base+'/batch-visual/select',{batchId,reviewId:initial.id,selections:[{itemId:'b',candidateId}],confirmed:true,confirmationEvidence:'明确选用代表版本'});
@@ -423,7 +426,7 @@ test('批量画布默认推荐代表界面且可更换，选择直接批量后�
 test('代表方向采用在画布可达，预览待选不分析，剩余预算未确认时不执行',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
  await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
- await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');await completeBatch(f);await page.advanceTimers(1500);
+ await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');await page.click('#batch-visual-review');await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');await completeAndReviewBatch(f);await page.advanceTimers(1500);
  assert.equal($('#batch-visual-adopt').hidden,false);assert.equal($('#batch-visual-adopt').disabled,true);
  await page.click('#batch-visual-result-a');await page.click('#visual-select');assert.equal($('#batch-visual-creation').hidden,false);assert.equal($('#batch-visual-adopt').disabled,true);
  const candidateId=$('#batch-visual-candidate-a').value;assert.ok(candidateId);assert.equal((await f.call(f.base)).referencePlanning.requests.length,0);assert.equal(f.envelopes.length,1);
@@ -437,7 +440,7 @@ test('代表方向采用在画布可达，预览待选不分析，剩余预算�
 test('已有满意风格自动进入直接批量，风格选择不新增批准与分析',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;
  await call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});const r=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
- await call(base+'/batch-visual/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true,authorizationEvidence:'确认代表界面'});await call(base+'/batch-visual/advance',{batchId,reviewId:r.id});await completeBatch(f);
+ await call(base+'/batch-visual/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true,authorizationEvidence:'确认代表界面'});await call(base+'/batch-visual/advance',{batchId,reviewId:r.id});await completeAndReviewBatch(f);
  const m=(await call(base+'/batch-visual')).batches[0].reviews[0].members[0],candidateId=m.candidates[0].id;
  await call(base+'/batch-visual/select',{batchId,reviewId:r.id,selections:[{itemId:'a',candidateId}],confirmed:true,confirmationEvidence:'选定已有满意图'});
  const {style}=await call(base+'/save-style',{operationId:'satisfied-style',name:'暖色水彩',pageId:m.source.pageId,candidateId,rules:{palette:'暖色',shape:'圆润',material:'水彩'}});

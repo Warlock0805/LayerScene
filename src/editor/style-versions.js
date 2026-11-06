@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { createSkillAdapter } from './component-generation.js';
 import { archivedQualification, archivedBytes } from './portable-project.js';
 
@@ -40,6 +41,8 @@ async function candidate(service, id, { pageId, batchId }, adapter) {
   const p = service.current(id), page = service.pageFor(p, pageId), issues = [], components = [], references = [];
   const batch = rows(p.sceneAssembly?.batches).find(b => b?.id === batchId && b.pageId === page.id);
   const addIssue = (message, extra = {}) => issues.push({ message, ...extra });
+  const selected=p.visualDrafts?.pageSelections?.[page.id]??(p.visualDrafts?.selection?.pageId===page.id?p.visualDrafts.selection:null),visual=p.visualDrafts?.candidates.find(c=>c.id===selected?.candidateId);
+  try{assertVisualCandidateReviewed(service,id,visual);}catch(error){addIssue(error.message);}
   let assembly;
   if (!batch) addIssue('请先完成本页组件装配并记录布局审核');
   else {

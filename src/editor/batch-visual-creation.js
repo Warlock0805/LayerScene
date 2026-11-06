@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
 import { visualPageState } from './page-state.js';
+import { assertVisualCandidateReviewed, visualArtifact } from './visual-preservation.js';
 
 const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
 const terminal=new Set(['completed','failed','result-rejected','closed']);
-const fields=new Set(['width','height','detailTarget','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
+const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
 export function createBatchVisualCreation(service,visual,planning) {
  const operations=new Map();
  const fail=(message,status=400)=>{throw service.editError(message,status);};
@@ -96,15 +97,17 @@ export function createBatchVisualCreation(service,visual,planning) {
  async function adopt(id,input) {return locked(id,async()=>{
   const b=find(id,input.batchId),r=reviewFor(id,input),m=r.members[0];
   if(r.phase!=='representative'||input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim()||input.confirmationEvidence.length>2000)fail('请明确采用代表界面的具体视觉版本，并审阅剩余范围及预算',409);
+  const reviewedCandidate=memberState(id,m).candidates.find(c=>c.id===input.candidateId);if(reviewedCandidate)assertVisualCandidateReviewed(service,id,reviewedCandidate);
   if(r.adoption){if(r.adoption.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);return result(id,input.batchId,b.reviews.find(v=>v.id===r.adoption.remainingReviewId)??r);}
   const prior=b.reviews.find(v=>v.phase==='remaining'&&v.representative?.reviewId===r.id);
   if(prior){if(prior.representative.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);r.adoption={...copy(prior.representative),remainingReviewId:prior.id};await save(id);return result(id,input.batchId,prior);}
   const candidate=memberState(id,m).candidates.find(c=>c.id===input.candidateId);
   if(!candidate||visualPageState(service.current(id),m.source.pageId).selection?.candidateId!==candidate.id)fail('请先预览并明确选用代表界面的具体视觉版本',409);
+  assertVisualCandidateReviewed(service,id,candidate);
   for(const source of r.plannedSources)checkSource(id,source);
   const image=await visual.image(id,candidate.id);
   await planning.upload(id,{name:'代表界面风格.png',role:'style',png:image.toString('base64')});
-  const ref=planning.state(id).references.at(-1),representative={reviewId:r.id,itemId:m.itemId,name:m.name,version:memberState(id,m).candidates.findIndex(c=>c.id===candidate.id)+1,pageId:m.source.pageId,candidateId:candidate.id,sha256:candidate.sha256,referenceId:ref.id,confirmationEvidence:input.confirmationEvidence,adoptedAt:now()},remaining=r.plannedItemIds.filter(itemId=>itemId!==m.itemId);
+  const ref=planning.state(id).references.at(-1),representative={reviewId:r.id,itemId:m.itemId,name:m.name,version:memberState(id,m).candidates.findIndex(c=>c.id===candidate.id)+1,pageId:m.source.pageId,candidateId:candidate.id,sha256:visualArtifact(candidate).sha256,referenceId:ref.id,confirmationEvidence:input.confirmationEvidence,adoptedAt:now()},remaining=r.plannedItemIds.filter(itemId=>itemId!==m.itemId);
   const next=remaining.length?await buildReview(id,b,remaining,{phase:'remaining',representative,settings:r.settings,overrides:r.overrides,styleReferenceId:ref.id}):null;
   r.adoption={...representative,remainingReviewId:next?.id??null};await save(id);
   return result(id,input.batchId,next??r);
@@ -138,6 +141,7 @@ export function createBatchVisualCreation(service,visual,planning) {
   if(input.confirmed!==true||!Array.isArray(choices)||!choices.length||new Set(choices.map(c=>c.itemId)).size!==choices.length||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim())fail('请明确选择各图候选并一次确认选用');
   const pairs=choices.map(c=>{const m=r.members.find(m=>m.itemId===c.itemId),candidate=m&&memberState(id,m).candidates.find(v=>v.id===c.candidateId);if(!candidate)fail('候选必须属于总览中的对应图项',409);checkSource(id,m.source);return {m,candidate};});
   for(const {m,candidate} of pairs){
+   assertVisualCandidateReviewed(service,id,candidate);
    if(service.current(id).visualDrafts.attempts.some(a=>a.context?.pageId===m.source.pageId&&a.inputDigest!==m.input.digest&&!terminal.has(a.status)))fail('该图另有在途或未知请求，请先核对原调用再选用历史候选',409);
    await visual.image(id,candidate.id);
   }

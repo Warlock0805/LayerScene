@@ -1,3 +1,4 @@
+import { comparisonReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -42,7 +43,7 @@ test('原视觉稿候选与已保存成果的下一安全动作使用可理解�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=JSON.stringify({image:`data:image/png;base64,${png.toString('base64')}`});await writeFile(e.context.storage.rawResultPath,raw);
  assert.equal((await f.callback(e,'completed',{projectId:e.context.projectId,pageId:e.context.pageId,inputDigest:e.context.inputDigest,requestDigest:e.context.requestDigest,attemptId:e.context.attemptId,rawResultPath:e.context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'data-url',sha256:hash(png)}})).status,200);
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/下一安全动作：查看原候选并比较采用/);assert.doesNotMatch(content(page.$('#task-recovery-summaries')),/view_candidate/);
- const p=(await f.call(f.base)).value;assert.equal((await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确采用原候选'})).status,200);await page.click('#task-recovery-refresh');assert.match(content(page.$('#task-recovery-current-summaries')),/下一安全动作：查看已保存的原成果/);assert.doesNotMatch(content(page.$('#task-recovery-summaries')),/view_result/);assert.equal(f.envelopes.length,1);
+ const p=(await f.call(f.base)).value;assert.equal((await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,review:comparisonReview(p.visualDrafts.candidates[0]),inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确采用原候选'})).status,200);await page.click('#task-recovery-refresh');assert.match(content(page.$('#task-recovery-current-summaries')),/下一安全动作：查看已保存的原成果/);assert.doesNotMatch(content(page.$('#task-recovery-summaries')),/view_result/);assert.equal(f.envelopes.length,1);
 });
 
 test('正式备份恢复的摘要保留历史账本数值并明确副本不能续用原额度',async t=>{
@@ -92,7 +93,7 @@ test('服务重启后沿原视觉稿请求接收同一返回，保留冻结参�
  assert.equal((await f.call('/api/visual-codex/requests',payload,{'x-layerscene-session':binding.sessionToken})).status,200);
  const p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts.filter(a=>a.dispatchedAt).length,1);assert.equal(f.envelopes.length,1);assert.equal(JSON.stringify(p).includes(e.callback.token),false);
  const candidate=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(candidate.state,'candidate_ready');assert.equal(candidate.nextAction,'view_candidate');
- await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确选用原视觉稿'});assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'completed');assert.equal(f.envelopes.length,1);
+ await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,review:comparisonReview(p.visualDrafts.candidates[0]),inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确选用原视觉稿'});assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'completed');assert.equal(f.envelopes.length,1);
 });
 
 test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不再生成且重复恢复只有一个候选',async t=>{

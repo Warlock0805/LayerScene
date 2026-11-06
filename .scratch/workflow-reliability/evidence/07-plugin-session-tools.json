@@ -1,0 +1,20 @@
+{
+  "recordedAt": "2026-11-06T11:37:59Z",
+  "method": "当前子代理会话 ALL_TOOLS 元数据过滤 mcp__layerscene__；未调用三个业务工具",
+  "tools": [
+    {
+      "name": "mcp__layerscene__layerscene_read_target",
+      "description": "读取已批准单工程的普通文字目标。职责与聊天来自范围文件，宿主身份仍需独立核验。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_read_target(args: {}): Promise<CallToolResult>; };\n```"
+    },
+    {
+      "name": "mcp__layerscene__layerscene_request_state",
+      "description": "查询原请求的真实状态与候选；未知或断连不重发。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_request_state(args: { requestId: string; }): Promise<CallToolResult>; };\n```"
+    },
+    {
+      "name": "mcp__layerscene__layerscene_submit_text_edit",
+      "description": "明确提交范围内文字候选请求。保留现有生产聊天核验；不调用图片工具、不自动采用。重复 requestId 只核对原请求。. This tool is part of plugin `叠境`.\n\nexec tool declaration:\n```ts\ndeclare const tools: { mcp__layerscene__layerscene_submit_text_edit(args: { requestId: string; text: string; }): Promise<CallToolResult>; };\n```"
+    }
+  ],
+  "productOperationsExecuted": 0,
+  "installedPackageSourceEquivalence": "未核验；此清单只证明当前会话可发现工具"
+}

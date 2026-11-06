@@ -1,0 +1,52 @@
+{
+  "at": "2026-11-06T10:45:45.780Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "revision": 43,
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "width": 720,
+      "height": 1280,
+      "instances": 1
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "width": 941,
+      "height": 1671,
+      "instances": 17
+    },
+    {
+      "id": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+      "name": "宿主接入核验",
+      "width": 640,
+      "height": 480,
+      "instances": 0
+    }
+  ],
+  "versions": [
+    {
+      "id": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "width": 1004,
+      "height": 1567,
+      "sourceTaskId": "bcce318a-c544-464d-b55e-89339243f665"
+    },
+    {
+      "id": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "width": 1762,
+      "height": 893,
+      "sourceTaskId": "4eb31750-e470-4d15-bcff-1d621da8937f"
+    }
+  ],
+  "bindings": {
+    "planning": null,
+    "editing": null
+  },
+  "imageCallsInThisCheck": 0,
+  "scope": "只读工程与原素材字节核对；不代表职责提交或整屏验收通过"
+}

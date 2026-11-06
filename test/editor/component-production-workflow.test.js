@@ -80,6 +80,36 @@ test('一次批次业务确认冻结工程职责成员文字与成果范围，�
  const p=(await f.call(f.base)).value;assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,1);
 });
 
+test('原批次两个成员由同一协调者持续提交并装配独立文字，重开重复操作不建立新版本或批准',async t=>{
+ const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(2,'单图');
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格成果与独立文字装配并保存即停'};
+ const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200);
+ for(const [i,id]of ['C01','C02'].entries()){
+  const e=await f.delivered('component-generation',id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
+  await f.claim(e,'two-member-'+id);await f.begin(e,'two-member-'+id);
+  const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控外部审核与布局返回，不作为实际图片质量证据',image:{referenceBBox:[i*40,0,i*40+40,40],placement:{x:20+i*190,y:20,width:160,height:96},z:i,evidence:'受控交付主体显示框'},texts:i?[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,createNew:true,evidence:'受控独立文字显示框'}]:[]};
+  const done=await f.callback(e,{taskId:e.context.id,assemblyObservation:observation},'completed',{response:'受控合格原成果协调提交',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(done.status,200,JSON.stringify(done.value));
+ }
+ await f.call(f.base+'/save',{});await f.restart();const replay=await f.call(f.base+'/continuous-create',input);assert.equal(replay.status,200,JSON.stringify(replay.value));
+ const p=(await f.call(f.base)).value;assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.componentGeneration.tasks.length,2);assert.equal(p.versions.length,2);assert.deepEqual(p.pages[0].instances.map(n=>n.type),['image','image','text']);assert.equal(p.pages[0].instances[2].content,'领取');assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.sceneAssembly.batches[0].id,created.value.batch.id);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,2);
+ assert.equal(p.componentGeneration.tasks.flatMap(t=>t.events).filter(e=>e.application.work).length,0,'受控交付替身不授予真实图片调用');
+});
+
+test('本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次',async t=>{
+ const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格后装配与保存即停'});assert.equal(created.status,200);
+ const e=await f.delivered('component-generation');await f.claim(e,'paused-worker');await f.begin(e,'paused-worker');
+ assert.equal((await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:false})).status,200);
+ const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控在途原合格结果观察',image:{referenceBBox:[0,0,40,40],placement:{x:20,y:30,width:160,height:96},z:0,evidence:'受控主体位置'},texts:[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,createNew:true,evidence:'受控独立文字位置'}]};
+ const completed=await f.callback(e,{taskId:e.context.id,assemblyObservation:observation},'completed',{response:'受控暂停后的原合格交付',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(completed.status,200,JSON.stringify(completed.value));
+ const paused=(await f.call(f.base)).value;assert.equal(paused.versions.length,1);assert.deepEqual(paused.pages[0].instances,[]);assert.equal(paused.componentGeneration.tasks[0].deferredApplication,true);assert.equal(paused.componentGeneration.tasks[0].requestStatus,'completed');
+ const summary=(await f.call(f.base+'/continuous-state/'+f.p.pages[0].id)).value.assembly;assert.equal(summary.qualified,1);assert.equal(summary.members[0].status,'pending_placement');assert.equal(summary.closeout.status,'paused');
+ const versionId=paused.versions[0].id;await f.call(f.base+'/save',{});await f.restart();
+ const resumed=await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});assert.equal(resumed.status,200,JSON.stringify(resumed.value));
+ const p=(await f.call(f.base)).value;assert.equal(p.versions.length,1);assert.deepEqual(p.pages[0].instances.map(n=>[n.type,n.x,n.y]),[['image',20,30],['text',40,180]]);assert.equal(p.pages[0].instances[0].versionId,versionId);assert.equal(p.componentGeneration.tasks[0].deferredApplication,false);assert.equal(p.referencePlanning.approvals.length,1);
+ await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});const repeated=(await f.call(f.base)).value;assert.equal(repeated.versions.length,1);assert.equal(repeated.pages[0].instances.length,2);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,1);assert.equal(p.componentGeneration.tasks.flatMap(t=>t.events).filter(e=>e.application.work).length,0);
+});
+
 test('更换组件制作职责须审阅新增归属影响，旧批次完成与重复开始均保留原成果和批准',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
  const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格即停'};
@@ -88,6 +118,7 @@ test('更换组件制作职责须审阅新增归属影响，旧批次完成与�
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'controlled-owner-change',previousBindingId:old.id,evidence:'受控宿主切换真实绑定选择器',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
  const late=await f.callback(e,{taskId:e.context.id},'completed',{response:'旧职责迟到成果',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(late.status,409);assert.match(late.value.error,/职责归属已变化/);
  const replay=await f.call(f.base+'/continuous-create',input);assert.equal(replay.status,409);assert.match(replay.value.error,/审阅新增影响/);
+ const recovery=(await f.call(f.base+'/generation-recovery')).value.tasks.find(t=>t.task.requestId===e.requestId);assert.equal(recovery.canContinue,false);assert.match(recovery.issues.join('；'),/职责归属已变化/);
  const p=(await f.call(f.base)).value;assert.equal(p.versions.length,0);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.componentGeneration.tasks[0].request.execution.executorId,'original-owner-worker');
 });
 
@@ -163,6 +194,9 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
  const ids=['subject','geometry','appearance','details','exclusions','completion','effects'];
  const identity={...reference,observation:{status:'observed',location:'受控单图底板边界',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(ids.map(id=>[id,id==='exclusions'?'排除普通文字领取':'受控夹具底板已知外观事实'])),effects_kind:'none'};
  const initialized=await op('initialize',{identity}),identitySha256=initialized.authority.identity_sha256;
+ await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:false});
+ const pausedAdvance=await f.callback(e,{taskId:e.context.id,operationId:'paused-before-call',operation:'advance',arguments:{ready:{executor:'fresh-reviewed',storage_verified:true}}});assert.equal(pausedAdvance.status,409);assert.match(pausedAdvance.value.error,/本批已暂停/);
+ await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});
  const save=async work=>{const raw={image_url:`data:image/png;base64,${f.png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(f.png),forwarded:true});};
  const first=await op('advance',{ready:{executor:'fresh-reviewed',storage_verified:true}});assert.equal(first.dispatchGranted,true);assert.equal(first.work.phase,'single');
  const taskState=(await f.call(f.base+'/task-recovery')).value.tasks.find(t=>t.requestId===e.requestId);
@@ -173,6 +207,7 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
  const second=await op('advance',{ready:{executor:'fresh-reviewed',storage_verified:true}});assert.equal(second.dispatchGranted,true);assert.notEqual(second.work.attempt_id,first.work.attempt_id);assert.equal(second.work.correction.sources[0].reason,'受控首轮底板边框缺失');await save(second.work);
  const review={schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控测试审核，非真实图片质量证据',candidate_sha256:sha(f.png),identity_sha256:identitySha256,checks:Object.fromEntries(ids.map(id=>[id,{status:'pass',observed:'受控夹具该项符合独立指定的预期'}]))},output:{mode:'单图',status:'pass',details:'受控图片返回用于本地契约验证'}};
  const committed=await op('commit-reviewed',{component_id:'C01',phase:'single',attempt_id:second.work.attempt_id,review_note:review});assert.equal(committed.status,'delivered',JSON.stringify(committed));
+ await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:false});
  const textRef=e.context.assemblyScope.texts[0].textRef;
  const blockedAssets=join(f.root,f.p.id,'assets');await writeFile(blockedAssets,'受控文件系统保存故障');
  const completed=await f.callback(e,{taskId:e.context.id,assemblyObservation:{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控源图与交付布局观察',image:{referenceBBox:[0,0,40,40],placement:{x:10,y:20,width:400,height:250},z:0,evidence:'受控交付主体显示框'},texts:[{textRef,placement:{x:40,y:80,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,createNew:true,evidence:'受控独立文字布局'}]}},'completed',{response:'受控原账本审核交付完成',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});
@@ -180,6 +215,8 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
  const blocked=(await f.call(f.base)).value.componentGeneration.tasks[0];assert.equal(blocked.requestStatus,'unknown');assert.equal(blocked.request.reasonCode,'return-save-failed');assert.ok(blocked.request.pendingReturn);assert.equal(blocked.events.filter(event=>event.application.work).length,2);
  await rm(blockedAssets);await f.restart();
  const recovered=await f.call(f.base+'/recover-task-return',{stage:'component',requestId:e.requestId});assert.equal(recovered.status,200,JSON.stringify(recovered.value));
+ const preserved=(await f.call(f.base)).value;assert.equal(preserved.versions.length,1);assert.deepEqual(preserved.pages[0].instances,[]);assert.equal(preserved.componentGeneration.tasks[0].deferredApplication,true);
+ const resumed=await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});assert.equal(resumed.status,200,JSON.stringify(resumed.value));assert.equal((await f.call(f.base)).value.versions[0].id,preserved.versions[0].id);
  const state=(await f.call(f.base+'/continuous-state/'+f.p.pages[0].id)).value;assert.equal(state.assembly.qualified,1);assert.equal(state.assembly.status,'awaiting_layout_review');
  const project=(await f.call(f.base)).value,task=project.componentGeneration.tasks[0];assert.equal(task.events.filter(event=>event.application.work).length,2);assert.equal(task.maxCalls,2);assert.equal(project.referencePlanning.approvals.length,1);assert.equal(project.versions.length,1);
  assert.equal(project.versions[0].generation.completionSource.submissionOwner,'component-coordinator');assert.equal(project.versions[0].generation.completionSource.executorId,'fresh-reviewed');

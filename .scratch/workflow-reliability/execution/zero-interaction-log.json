@@ -1,0 +1,16 @@
+{
+  "scope": "独立零生图验收准备；不属于 R06 完整小界面或 R07 公平入口对比成绩",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "events": [
+    {"actor":"root","entry":"画布","action":"保存原工程；已保存的另一浏览器页不重复保存"},
+    {"actor":"root","entry":"画布","action":"新建空白技术工程 6a354169-c000-4db0-89bb-5adc83cef667；未赋予导入素材合格资格"},
+    {"actor":"root","entry":"正式恢复接口","action":"从保留的完整备份恢复独立工程，保留两个真实合格 PNG 的审核来源"},
+    {"actor":"root","entry":"画布","action":"打开独立恢复工程；新建 640×480 宿主接入核验页面，原两页面不改"},
+    {"actor":"user","entry":"开发主聊天","action":"一次批准创建两验收聊天及限定工程零生图初始化、诊断和收尾"},
+    {"actor":"root","entry":"宿主 create_thread","action":"创建两个用户可见职责聊天；均只读核对并等待具体连接单"},
+    {"actor":"root","entry":"画布","action":"查看连接说明后建立一次原连接单；未转述尝试回写身份"},
+    {"actor":"user","entry":"界面设计验收聊天","action":"首次直接连接说明待发送","status":"pending"}
+  ],
+  "newImageCalls":0,
+  "note":"事件反映实际已执行动作；pending 项不是完成结果。没有把开发脚本的字节核对计作真实职责成果回流。"
+}

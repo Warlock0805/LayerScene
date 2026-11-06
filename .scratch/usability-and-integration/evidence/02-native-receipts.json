@@ -1,0 +1,67 @@
+{
+  "checkedAt": "2026-11-06T06:08:24.515Z",
+  "source": "existing-local-codex-readonly-index",
+  "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+  "results": [
+    {
+      "challenge": {
+        "operationId": "probe-02-design-20261106",
+        "digest": "02-native-read-receipt-v1",
+        "createdAt": 1793941704515,
+        "expiresAt": 1793945364515,
+        "expectedProject": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "expectedHost": "local",
+        "expectedSenderThreadId": "01a1aed1-451d-7391-b5f0-862e1def14dd"
+      },
+      "identity": {
+        "operationId": "probe-02-design-20261106",
+        "digest": "02-native-read-receipt-v1",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "projectName": "叠境 · LayerScene",
+        "threadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+        "threadTitle": "LayerScene 验收 · 界面设计",
+        "nativeEvidence": {
+          "source": "local-codex-readonly-index",
+          "nativeProjectId": "01a18b7a-6d2b-7f81-95ad-c2229eab99cc",
+          "itemId": "fco_01a1af72-ffc3-7242-8eb5-d7ac1a096a62",
+          "turnId": "01a1af72-ffc2-7061-a0a2-c6bc5bc0a9d3",
+          "receivedAt": 1793944912374,
+          "eventType": "functionCallOutput",
+          "senderThreadId": "01a1aed1-451d-7391-b5f0-862e1def14dd"
+        }
+      },
+      "status": "verified"
+    },
+    {
+      "challenge": {
+        "operationId": "probe-02-components-20261106",
+        "digest": "02-native-read-receipt-v1",
+        "createdAt": 1793941704515,
+        "expiresAt": 1793945364515,
+        "expectedProject": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "expectedHost": "local",
+        "expectedSenderThreadId": "01a1aed1-451d-7391-b5f0-862e1def14dd"
+      },
+      "identity": {
+        "operationId": "probe-02-components-20261106",
+        "digest": "02-native-read-receipt-v1",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "projectName": "叠境 · LayerScene",
+        "threadId": "01a1af6f-e074-7171-9fa1-ba211c361047",
+        "threadTitle": "LayerScene 验收 · 组件制作",
+        "nativeEvidence": {
+          "source": "local-codex-readonly-index",
+          "nativeProjectId": "01a18b7a-6d2b-7f81-95ad-c2229eab99cc",
+          "itemId": "fco_01a1af73-0e9c-7962-a875-463c04775f23",
+          "turnId": "01a1af73-0e9b-7f20-bda7-7a34134ddd2b",
+          "receivedAt": 1793944916179,
+          "eventType": "functionCallOutput",
+          "senderThreadId": "01a1aed1-451d-7391-b5f0-862e1def14dd"
+        }
+      },
+      "status": "verified"
+    }
+  ]
+}

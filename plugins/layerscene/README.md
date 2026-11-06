@@ -1,0 +1,40 @@
+# 叠境本机接入候选
+
+本目录提供无依赖的 STDIO MCP 服务、MCP Apps 资源和同一工具入口的命令行方式，访问已经运行的叠境编辑器。产品服务仍使用 `http://127.0.0.1:4325/`。
+
+## 工程范围
+
+启动前由本机服务管理者准备范围文件，包含 `origin`、`projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `allowSubmit`。职责值为 `interface-design` 或 `component-production`。文字候选提交仅在组件制作职责且 `allowSubmit: true` 时可用；所有工具都不能覆盖启动范围。
+
+已登记的独立验收范围在 `.scratch/usability-and-integration/evidence/02-design-scope.json` 与 `02-component-scope.json`。在 `E:\LayerScene` 中调用公开工具：
+
+```powershell
+node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/evidence/02-design-scope.json --call '{"name":"layerscene_read_target"}'
+```
+
+不提供 `--call` 时使用逐行 JSON-RPC 的 MCP STDIO 协议。插件 `mcp.json` 启动 `${PLUGIN_ROOT}/server.mjs`，读取同目录的 `scope.json`。当前范围为上述已批准验收工程的只读界面设计范围；后续安装前由管理者核对实际批准范围。缺少范围会明确停止，服务不自动选择工程。也可直接以 `--scope` 或 `LAYERSCENE_PLUGIN_SCOPE` 指定实际文件。
+
+## 工具
+
+| 工具 | 参数及结果 |
+| --- | --- |
+| `layerscene_read_target` | 无参数，读取限定目标和版本，返回工程、职责、聊天范围及实际文字。 |
+| `layerscene_submit_text_edit` | `requestId`、`text`，通过既有 `/api/codex/requests` 提交普通文字候选；原请求标识重试只查询原结果。 |
+| `layerscene_request_state` | `requestId`，查询该工程、页面、文字层及目标聊天的原请求；返回排队、执行、失败、未知或完成及候选信息。 |
+
+界面资源为 `ui://layerscene/entry.html`，使用 `ui/initialize`、`tools/call` 与宿主交互。资源中的读取按钮有重复点击保护与连接超时反馈。插件未加载时，本机完整编辑器继续可用。
+
+服务复用既有工程 HTTP 接口与现有候选采用流程，不自动采用结果、授予图片预算或创建聊天。凭据仅在本机进程与原服务之间传递；重定向被拒绝，来源限定为 `127.0.0.1`。网络错误不触发重新派发，恢复后使用原 `requestId` 查询。
+
+## 身份与宿主加载
+
+范围文件只是授权范围，工具返回的 `hostIdentity: unverified` 明确表示尚未从插件宿主取得当前调用聊天证明。现有业务入口仍执行生产核验。本机身份适配见 `src/editor/local-codex-identity.js`：仅允许明确登记的聊天，读取本机原生线程、项目关系与原操作接收事件，不向调用者返回聊天正文。此私有索引适配依赖当前 schema，漂移时返回未知；它不是官方公开身份 API。
+
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)提供本地安装方式。`plugins/marketplace.json` 提供 `layerscene-local` 本地来源；当前安装版 `codex plugin marketplace add --help` 与 `codex plugin add --help` 已确认支持下列命令：
+
+```powershell
+codex plugin marketplace add E:\LayerScene\plugins --json
+codex plugin add layerscene@layerscene-local --json
+```
+
+这是待主代理执行的安装步骤，会更新用户级插件配置及缓存。先在新测试聊天检查工具发现和 UI 资源；是否可热加载须实测。官方说明对本地包更新要求重启桌面，不能根据 CLI 安装成功推断正在运行的桌面已经加载。本目录尚未安装，MCP 自动化成功不代表宿主面板已经加载。

@@ -7,6 +7,7 @@ import { observationFor } from './component-observations.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createAssemblyBatch, planAssembly } from './scene-assembly.js';
 import { qualifiedVersion, checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.js';
+import { freezeProductionReview, productionPreservationState } from './production-scope.js';
 const copy=value=>structuredClone(value);
 const componentType=row=>{const text=`${row.name} ${row.englishName}`;return [/background|背景/i,/button|按钮/i,/panel|frame|面板|框架|底板/i,/coin|icon|金币|图标/i].findIndex(pattern=>pattern.test(text));};
 const compatible=(source,target)=>source.outputType===target.outputType&&(componentType(source)<0||componentType(target)<0||componentType(source)===componentType(target));
@@ -80,7 +81,7 @@ export function createContinuousCreation(service,planning) {
    const instance=page.instances.find(n=>n.id===(m?.instanceId??task?.binding?.instanceId)),reuse=reuseFor(p,d,row.id),version=p.versions.find(v=>v.id===(instance?.versionId??(member?.kind==='qualified-version'?member.versionId:undefined))&&v.componentId===(instance?.componentId??member?.sourceComponentId));
    const status=version?'qualified':d.ambiguities.some(a=>a.componentIds.includes(row.id))?'awaiting_clarification':!observation&&!task?'awaiting_observation':atLimit(task)?'budget_exhausted':task?.requestStatus==='unknown'?'unknown':task?.requestStatus==='failed'?'failed':task?.status??'ready';
    return {componentId:row.id,row:copy(row),observation,status,error:task?.error??m?.dispatchError??null,requestId:task?.requestId??m?.requestId??null,taskId:task?.id??null,reuseCandidates:reuseCandidates(p).filter(v=>compatible(v.sourceSpecification,row)).map(v=>({...v,compatibility:`输出类型 ${row.outputType} 一致；${componentType(row)<0||componentType(v.sourceSpecification)<0?'组件类型需核对；':''}对照预览核对目标的造型、内容及状态。`})),...(reuse?{reuse:copy(reuse),reuseError:reuse.pageDigest!==digest(page)&&!candidates.some(b=>b.listDigest===d.digest&&b.members.some(m=>m.componentId===row.id&&m.kind==='qualified-version'))?'目标页面已变化，请重新选择具体合格素材':null}:{}),...(version?{versionId:version.id,...(instance?{instanceId:instance.id}:{})}:{})};});
-  return {pageId:page.id,pageDigest:digest(page),reuseCandidates:reuseCandidates(p),draft:copy(d),analysis:analysisFor(p,page.id,d),source:copy(source),cards,ordinaryTexts:copy(d.ordinaryTexts),batch:copy(batch),assembly,scope,details:{analyses:copy(state(id).analyses),requests:copy(p.referencePlanning.requests.filter(r=>r.context?.pageId===page.id)),tasks:copy((p.componentGeneration?.tasks??[]).filter(t=>t.pageId===page.id))}};
+  return {pageId:page.id,pageDigest:digest(page),reuseCandidates:reuseCandidates(p),draft:copy(d),analysis:analysisFor(p,page.id,d),source:copy(source),cards,ordinaryTexts:copy(d.ordinaryTexts),batch:copy(batch),productionReview:productionPreservationState(service,id,batch),assembly,scope,details:{analyses:copy(state(id).analyses),requests:copy(p.referencePlanning.requests.filter(r=>r.context?.pageId===page.id)),tasks:copy((p.componentGeneration?.tasks??[]).filter(t=>t.pageId===page.id))}};
  }
  async function create(id,input){
   // 同页范围作为持久操作身份，重开及网络重传复用原批次与原批准。
@@ -91,6 +92,8 @@ export function createContinuousCreation(service,planning) {
    const ids=d.rows.filter(r=>input.componentIds.includes(r.id)).map(r=>r.id),operationId=`continuous-${digest({pageId:page.id,listDigest:d.digest,componentIds:ids}).slice(0,64)}`;
    const scope=scopeFor(p,d,ids),frozenPage=digest(page);
    const prior=p.sceneAssembly?.batches.find(b=>b.listDigest===d.digest&&matchesReuses(p,d,b)&&b.operationId===operationId);
+   const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
+   if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview;const next=freezeProductionReview(service,p,page,d,scope,input.productionReview);const {preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))throw new ProjectError('制作范围与保留要求已变化，请重新审阅新范围；原任务保留',409);}
    if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw new ProjectError('目标页面已变化，请重新审阅本图范围',409);
    if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw new ProjectError('组件成员、复用版本或执行范围已变化，请重新审阅本图',409);
    for(const member of scope.members.filter(m=>m.kind==='qualified-version')){
@@ -99,7 +102,8 @@ export function createContinuousCreation(service,planning) {
    }
    if(service.current(id)!==p||digest(service.pageFor(p,page.id))!==frozenPage||draftFor(p,page.id)?.digest!==d.digest)throw new ProjectError('核对素材期间页面或清单已变化，请重新审阅',409);
    if(prior){
-    if(prior.confirmation&&((input.stopCondition!==undefined&&input.stopCondition!==prior.confirmation.stopCondition)||(input.route!==undefined&&input.route!==prior.confirmation.route)||(input.maxCalls!==0&&!isDeepStrictEqual(prior.confirmation,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))throw new ProjectError('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留',409);
+    const originalContract=prior.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(k=>[k,prior.confirmation[k]]));
+    if(originalContract&&((input.stopCondition!==undefined&&input.stopCondition!==originalContract.stopCondition)||(input.route!==undefined&&input.route!==originalContract.route)||(input.maxCalls!==0&&!isDeepStrictEqual(originalContract,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))throw new ProjectError('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留',409);
     await service.save(id);return {batch:copy(prior),project:copy(p),state:service.assemblyState(id,prior.id)};
    }
    if(!scope.members.length)throw new ProjectError('所选组件均待实际观察或澄清，请补充对应项');
@@ -118,7 +122,7 @@ export function createContinuousCreation(service,planning) {
     for(const [i,m]of fresh.entries()){const row=d.rows.find(r=>r.id===m.componentId),cap=row.outputType==='单图'?4:6,calls=input.memberBudgets?.find(b=>b.componentId===m.componentId)?.maxCalls??Math.min(cap,remaining-(fresh.length-i-1));m.approvalId=a.id;m.maxCalls=calls;remaining-=calls;}if(remaining)throw new ProjectError('新增调用上限超过所选组件路线的允许次数');
    }else if(input.maxCalls!==undefined&&input.maxCalls!==0)throw new ProjectError('当前范围沿用原批准，新增调用上限应为0');
    // 已持有candidateOperation锁，直接调用公共应用的同一实现，避免嵌套锁。
-   const batch=await createAssemblyBatch(service,id,{operationId,pageId:page.id,listDigest:d.digest,confirmation:{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null},members:scope.members.map(m=>m.kind==='qualified-version'?{kind:m.kind,componentId:m.componentId,sourceComponentId:m.sourceComponentId,versionId:m.versionId,assessment:m.assessment}:{componentId:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})});
+   const batch=await createAssemblyBatch(service,id,{operationId,pageId:page.id,listDigest:d.digest,confirmation:{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null,...(productionReview?{productionReview}:{})},members:scope.members.map(m=>m.kind==='qualified-version'?{kind:m.kind,componentId:m.componentId,sourceComponentId:m.sourceComponentId,versionId:m.versionId,assessment:m.assessment}:{componentId:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})});
    return {batch,project:copy(service.current(id)),state:service.assemblyState(id,batch.id)};
    }catch(error){p.referencePlanning.approvals=p.referencePlanning.approvals.filter(a=>a.id!==createdApprovalId);if(p.sceneAssembly)p.sceneAssembly.batches=p.sceneAssembly.batches.filter(b=>b.operationId!==operationId);throw error;}
   });

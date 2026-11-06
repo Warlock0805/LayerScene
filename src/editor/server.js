@@ -16,6 +16,7 @@ import { createBridge } from '../bridge/server.js';
 import { createCodexEditing } from './codex-editing.js';
 import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
+import {componentExecutionHooks} from './component-execution.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -121,8 +122,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   };
   const advance=(id,input)=>advanceAssemblyBatch(service,id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
-  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',generation.hooks),async completeRequest(record,event){
-    const result=await generation.hooks.completeRequest(record,event);
+  const componentHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks):generation.hooks;
+  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',componentHooks),async completeRequest(record,event){
+    const result=await componentHooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
       try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
       catch(error){result.layoutObservation={status:'pending',message:`合格素材已保留，布局登记待核对：${error.message}`};}

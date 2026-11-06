@@ -41,8 +41,11 @@ export function createVisualDrafts(service,planning) {
   const controls=value.creationControls??(value.detailTarget?{style:'preserve',layout:'preserve'}:null);
   if(controls){
    if(!['preserve','change'].includes(controls.style)||!['preserve','change'].includes(controls.layout))fail('请选择风格与布局各自的保留或修改方式');
+   if(controls.instructions!==undefined&&(typeof controls.instructions!=='string'||controls.instructions.length>10000))fail('创作或修改要求须为10000字以内的文字');
+   if(controls.text!==undefined&&!['preserve','change'].includes(controls.text))fail('请选择文字的保留或修改方式');
+   if(controls.text==='change'&&controls.style==='preserve'&&!value.detailTarget&&!text(controls.instructions))fail('请补充本次文字修改要求');
    if(controls.layoutRequirements!==undefined&&(typeof controls.layoutRequirements!=='string'||controls.layoutRequirements.length>10000))fail('布局要求须为10000字以内的文字');
-   if(controls.style==='preserve'&&controls.layout==='preserve'&&!value.detailTarget)fail('当前风格与布局均保留，请指定需要修改的一项或进入细节修改');
+   if(controls.style==='preserve'&&controls.layout==='preserve'&&controls.text!=='change'&&!value.detailTarget)fail('当前风格与布局均保留，请指定需要修改的一项或进入细节修改');
    if(value.detailTarget&&(controls.style!=='preserve'||controls.layout!=='preserve'))fail('细节修改保留整体风格与布局，请将具体变化写入目标与修改意见');
   }
   if((!controls||controls.style==='change')&&!text(value.visualRequirements)&&!value.savedStyleId&&!(Array.isArray(value.referenceBindings)&&value.referenceBindings.some(b=>b?.purpose==='style'&&b.scope==='整个界面')))missing.push('视觉要求（配色、材质或风格方向）');
@@ -50,7 +53,7 @@ export function createVisualDrafts(service,planning) {
   const p=service.current(id),page=service.pageFor(p,value.pageId),s=state(id);
   if((page.width!==value.width||page.height!==value.height)&&page.instances.length)fail('页面已有图层，目标尺寸须与当前画布一致；请为其他尺寸新建工程');
   const body={pageId:page.id,width:value.width,height:value.height,functions:value.functions.trim(),visualRequirements:controls?.style==='preserve'?'':value.visualRequirements?.trim()??''};
-  if(controls)body.creationControls={style:controls.style,layout:controls.layout,layoutRequirements:controls.layoutRequirements?.trim()??''};
+  if(controls)body.creationControls={style:controls.style,layout:controls.layout,layoutRequirements:controls.layoutRequirements?.trim()??'',...(controls.text==='change'?{text:'change'}:{}),...(controls.instructions?.trim()?{instructions:controls.instructions.trim()}:{})};
   if(value.structureReferenceId){
    const ref=planning.state(id).references.find(r=>r.id===value.structureReferenceId&&!r.deletedAt&&r.role==='structure');
    if(!ref)fail('请选择已上传的有效截图结构参考');
@@ -255,7 +258,7 @@ export function createVisualDrafts(service,planning) {
   if(creationSource)await image(p.id,creationSource.id);
   const creationSourcePath=creationSource?resolve(service.directory(p.id),creationSource.file):null;
   const controls=i.creationControls??{style:'change',layout:structureReference?'preserve':'change',layoutRequirements:''};
-  const controlPrompt=[...detailTargetPrompt(i.detailTarget),`创作入口：${structureReference?'截图修改':'文字生成'}；源版本：${creationSource?.id??structureReference?.source?.candidateId??structureReference?.id??'本次文字需求'}。`,controls.style==='preserve'?`风格控制：保留。沿用${i.savedStyle?`已保存风格“${i.savedStyle.name}”`:'所选视觉依据'}的配色、造型、材质与效果，仅按明确修改目标调整。`:`风格控制：修改。按本次视觉要求调整配色、造型、材质与效果：${i.visualRequirements}`,controls.layout==='preserve'?'布局控制：保留。保持源图的功能内容、组织关系、相对位置、比例与布局，额外内容变化仅按明确页面需求执行。':`布局控制：修改。保留功能内容、普通文字和数值，按本次要求重新组织布局：${controls.layoutRequirements||'依据页面需求合理安排'}。`];
+  const controlPrompt=[...detailTargetPrompt(i.detailTarget),...(controls.instructions?[`本次创作或修改要求：${controls.instructions}`]:[]),controls.text==='change'?'文字控制：按明确要求修改普通文字与数值；未指定修改的内容完整保留。':'文字控制：保留原有普通文字与数值，逐项核对内容，不擅自改写。',`创作入口：${structureReference?'截图修改':'文字生成'}；源版本：${creationSource?.id??structureReference?.source?.candidateId??structureReference?.id??'本次文字需求'}。`,controls.style==='preserve'?`风格控制：保留。沿用${i.savedStyle?`已保存风格“${i.savedStyle.name}”`:'所选视觉依据'}的配色、造型、材质与效果，仅按明确修改目标调整。`:`风格控制：修改。按本次视觉要求调整配色、造型、材质与效果：${i.visualRequirements}`,controls.layout==='preserve'?'布局控制：保留。保持源图的功能内容、组织关系、相对位置、比例与布局，额外内容变化仅按明确页面需求执行。':`布局控制：修改。保留功能内容，文字依照上述文字控制，按本次要求重新组织布局：${controls.layoutRequirements||'依据页面需求合理安排'}。`];
   const prompt=[...controlPrompt,...scopedReferencePrompt(referenceBindings,i.referenceResolutions),...(i.savedStyle?[`沿用已保存风格“${i.savedStyle.name}”；配色、造型与材质：${JSON.stringify(i.savedStyle.rules)}。所有风格图片仅用于视觉外观，新界面的功能内容与布局由本次需求决定。`,...styleReferences.map(r=>`风格视觉依据：${r.path}`)]:[]),...(creationSource?[`已采用源版本 ${creationSource.id}：${creationSourcePath}；SHA-256 ${creationSource.sha256}。实际查看该原图，并按风格与布局控制分别保留。`]:[]),...(stylePage?[`沿用冻结正式风格 ${stylePage.styleVersionId}；配色、造型及材质：${JSON.stringify(stylePage.style.rules)}。${structureReference?'上传结构参考约束功能、组织与布局，正式风格参考约束外观。':'正式参考图仅作为外观依据，新页内容及布局依本次需求。'}`,...styleReferences.map(r=>`风格参考（仅用于配色、造型、材质与外观）：${r.path}`)]:[]),...(structureReference?[`原界面参考（功能与内容依据；风格和布局分别遵循上述控制）：${structureReference.path}；原图 ${structureReference.width} × ${structureReference.height}，SHA-256 ${structureReference.sha256}。实际查看该原图，普通文字完整对应本次冻结内容。`]:[]),`为游戏 UI 设计一张完整的整体视觉稿。目标编辑画布 ${i.width} × ${i.height} 像素；该尺寸是设计比例要求，不要求工具提供尺寸参数。`,`功能与内容：${i.functions}`,`视觉要求：${i.visualRequirements}`,`授权探索范围：${approval.scope}`,'普通文字与数值在后续分层工程中为独立可编辑文字层；当前完整视觉稿可展示其位置与内容，不视为组件交付。',...(parent?[`基于指定原图修订：${c.revisionMessage}`]:[])].join('\n');
   const parentPath=parent?resolve(service.directory(p.id),parent.file):null;
   const attemptId=randomUUID(),directory=resolve(service.directory(p.id),'visual-drafts',attemptId),parameters={prompt,...((parent||creationSource||structureReference||styleReferences.length||referenceBindings.length)?{referenced_image_paths:[...new Set([...(parent?[parentPath]:[]),...(creationSource?[creationSourcePath]:[]),...(structureReference?[structureReference.path]:[]),...styleReferences.map(r=>r.path),...referenceBindings.map(b=>b.reference.path)])]}:{}),transparent_background:false};

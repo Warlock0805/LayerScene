@@ -18,7 +18,7 @@ export function createBatchVisualCreation(service,visual) {
  const locked=(id,fn)=>queued(id,()=>service.candidateOperation(id,fn));
  function checkedSettings(value,partial=false) {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!fields.has(k)))fail('批量创作设置包含无效字段');
-  if(value.creationControls&&(Object.keys(value.creationControls).some(k=>!['style','layout','layoutRequirements'].includes(k))||['style','layout'].some(k=>value.creationControls[k]!==undefined&&!['preserve','change'].includes(value.creationControls[k]))))fail('请选择风格与布局各自的保留或修改方式');
+  if(value.creationControls&&(Object.keys(value.creationControls).some(k=>!['style','layout','layoutRequirements','text','instructions'].includes(k))||['style','layout','text'].some(k=>value.creationControls[k]!==undefined&&!['preserve','change'].includes(value.creationControls[k]))))fail('请选择风格与布局各自的保留或修改方式');
   for(const key of ['width','height'])if(value[key]!==undefined&&(!Number.isInteger(value[key])||value[key]<1||value[key]>8192))fail('目标尺寸须为1至8192的整数');
   for(const key of ['functions','visualRequirements','scope','stopCondition'])if(value[key]!==undefined&&(typeof value[key]!=='string'||value[key].length>10000))fail('创作要求须为10000字以内的文字');
   if(!partial&&(!value.scope?.trim()||!value.stopCondition?.trim()))fail('请填写逐图探索范围与停止条件');

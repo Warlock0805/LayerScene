@@ -194,7 +194,7 @@ function decodeArchive(s,archive) {
   if(item?.source)activeFile(item.source.file,'references');
   if(item?.working)activeFile(item.working.file,'references');
  }
- for(const candidate of rows(project.visualDrafts?.candidates))if(candidate)activeFile(candidate.file,'visual-drafts');
+ for(const candidate of rows(project.visualDrafts?.candidates))if(candidate){activeFile(candidate.file,'visual-drafts');if(candidate.effective)activeFile(candidate.effective.file,'visual-drafts');}
  for(const draft of [...rows(project.referencePlanning?.versions),project.referencePlanning?.draft].filter(Boolean)){
   activeFile(draft.historyFile,'references');activeFile(draft.listFile,'references');
  }

@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
-import { join, resolve, isAbsolute } from 'node:path';
+import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -25,6 +25,7 @@ export function createVisualDrafts(service,planning) {
  const inputFor=(s,pageId)=>visualPageState({visualDrafts:s},pageId).input;
  const inputByDigest=(s,value)=>{const match=value.pageId?inputFor(s,value.pageId):[s.input,...Object.values(s.pageInputs??{})].find(i=>i?.digest===value.inputDigest);return match&&inputFor(s,match.pageId)?.digest===match.digest?match:null;};
  const changed=async id=>{service.current(id).revision++;await service.save(id);return clone(service.current(id));};
+ const imageFile=(id,file)=>{if(typeof file!=='string'||isAbsolute(file))fail('视觉图片文件须属于当前工程',409);const root=resolve(service.directory(id)),path=resolve(root,file),within=relative(root,path);if(!within||within.startsWith('..')||isAbsolute(within))fail('视觉图片文件须属于当前工程',409);return path;};
  async function checkedStructureReference(id, frozen) {
   const project=service.current(id),fields=['id','role','sha256','width','height','file'],local=await requestArtifact(service,id,frozen);
   const matches=()=>{const ref=planning.state(id).references.find(r=>r.id===frozen?.id);return ref&&frozen.role==='structure'&&fields.every(k=>ref[k]===frozen[k])&&(project.portableRecovery||service.dataMigration||ref.path===frozen.path)&&isAbsolute(local.path)&&resolve(service.directory(id),frozen.file)===resolve(local.path);};
@@ -116,24 +117,25 @@ export function createVisualDrafts(service,planning) {
  async function image(id,candidateId,{original=false}={}) {
   const candidate=state(id).candidates.find(c=>c.id===candidateId);if(!candidate)fail('视觉稿候选不存在',404);
   const artifact=original?candidate:visualArtifact(candidate);
-  let bytes;try{bytes=await readFile(join(service.directory(id),artifact.file));}catch(error){if(error.code==='ENOENT')fail(`视觉稿图片缺失：${artifact.file}，请恢复对应 PNG`,404);throw error;}if(digest(bytes)!==artifact.sha256)fail('视觉稿 PNG 摘要不符，请恢复对应原图',409);return bytes;
+  let bytes;try{bytes=await readFile(imageFile(id,artifact.file));}catch(error){if(error.code==='ENOENT')fail(`视觉稿图片缺失：${artifact.file}，请恢复对应 PNG`,404);throw error;}if(digest(bytes)!==artifact.sha256)fail('视觉稿 PNG 摘要不符，请恢复对应原图',409);return bytes;
  }
  async function review(id,value){return service.candidateOperation(id,async()=>{
   const candidate=state(id).candidates.find(c=>c.id===value.candidateId),attempt=state(id).attempts.find(a=>a.id===candidate?.attemptId);
   if(!candidate||!attempt?.context?.input)fail('待审核视觉稿不存在',404);
   assertVisualSource(service,id,attempt.context.input,{candidate});await image(id,candidate.id);await checkPreservationAssets(id,attempt.context.input);
   candidate.preservationReview=visualReviewResult(service,candidate,attempt.context.input,value);
+  candidate.reviewRequired=true;
   return changed(id);
  });}
  async function checkPreservationAssets(id,input){
-  const source=input.preservation?.source;if(source&&digest(await readFile(resolve(service.directory(id),source.file)))!==source.sha256)fail('保留源图摘要已变化，请恢复冻结原图后重新核对',409);
+  const source=input.preservation?.source;if(source&&digest(await readFile(imageFile(id,source.file)))!==source.sha256)fail('保留源图摘要已变化，请恢复冻结原图后重新核对',409);
   for(const layer of input.preservation?.layers??[])if(layer.assetSha256&&digest(await service.asset(id,layer.instance.versionId))!==layer.assetSha256)fail('保留图层素材摘要已变化，请恢复对应原素材',409);
  }
  async function composition(id,value){return service.candidateOperation(id,async()=>{
   const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,contract=input?.preservation;
   if(!candidate||!contract?.region||!contract.source)fail('请先冻结有准确矩形及源图的细节修改',409);
   assertVisualSource(service,id,input);
-  const source=await readFile(resolve(service.directory(id),contract.source.file)),original=await image(id,candidate.id,{original:true});
+  const source=await readFile(imageFile(id,contract.source.file)),original=await image(id,candidate.id,{original:true});
   if(digest(source)!==contract.source.sha256)fail('组合原图摘要已变化，请恢复冻结源图',409);
   if(candidate.width!==contract.source.width||candidate.height!==contract.source.height)fail('候选与原图尺寸不同，无法精确组合；请保留原结果并核对范围',409);
   const page=service.pageFor(service.current(id),candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:digest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
@@ -143,7 +145,7 @@ export function createVisualDrafts(service,planning) {
  async function finishComposition(id,value){return service.candidateOperation(id,async()=>{
   const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,request=candidate?.compositionRequest;
   if(!request||request.digest!==value.snapshotDigest||value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256||digest(service.pageFor(service.current(id),candidate.pageId))!==request.pageDigest)fail('组合快照或画布版本已变化，请重新组合',409);
-  assertVisualSource(service,id,input);const original=await image(id,candidate.id,{original:true}),source=await readFile(resolve(service.directory(id),input.preservation.source.file));
+  assertVisualSource(service,id,input);const original=await image(id,candidate.id,{original:true}),source=await readFile(imageFile(id,input.preservation.source.file));
   if(digest(original)!==request.candidateSha256||digest(source)!==request.sourceSha256)fail('原图或原始返回已变化，组合停止',409);
   const png=Buffer.from(value.png??'','base64'),size=pngSize(png);if(size.width!==candidate.width||size.height!==candidate.height)fail('组合结果尺寸与冻结源图不符',409);
   const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`;try{await writeFile(resolve(service.directory(id),file),png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(resolve(service.directory(id),file)))!==digest(png))throw error;}

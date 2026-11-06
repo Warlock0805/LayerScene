@@ -6,7 +6,7 @@ import { assertVisualCandidateReviewed, visualArtifact } from './visual-preserva
 const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
 const terminal=new Set(['completed','failed','result-rejected','closed']);
-const fields=new Set(['width','height','detailTarget','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
+const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
 export function createBatchVisualCreation(service,visual,planning) {
  const operations=new Map();
  const fail=(message,status=400)=>{throw service.editError(message,status);};
@@ -141,6 +141,7 @@ export function createBatchVisualCreation(service,visual,planning) {
   if(input.confirmed!==true||!Array.isArray(choices)||!choices.length||new Set(choices.map(c=>c.itemId)).size!==choices.length||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim())fail('请明确选择各图候选并一次确认选用');
   const pairs=choices.map(c=>{const m=r.members.find(m=>m.itemId===c.itemId),candidate=m&&memberState(id,m).candidates.find(v=>v.id===c.candidateId);if(!candidate)fail('候选必须属于总览中的对应图项',409);checkSource(id,m.source);return {m,candidate};});
   for(const {m,candidate} of pairs){
+   assertVisualCandidateReviewed(service,id,candidate);
    if(service.current(id).visualDrafts.attempts.some(a=>a.context?.pageId===m.source.pageId&&a.inputDigest!==m.input.digest&&!terminal.has(a.status)))fail('该图另有在途或未知请求，请先核对原调用再选用历史候选',409);
    await visual.image(id,candidate.id);
   }

@@ -22,7 +22,7 @@ export function assertVisualSource(service,id,input,{candidate}={}){
  if(!page||(preservation.source||preservation.layers.length)&&digest(page)!==preservation.sourcePage.digest||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
- if(!candidate?.reviewRequired)return;
+ if(!candidate)return;
  const input=service.current(id).visualDrafts?.attempts.find(a=>a.id===candidate.attemptId)?.context?.input;
  const result=candidate.preservationReview,artifact=visualArtifact(candidate);
  if(!result||result.status!=='pass'||result.candidateSha256!==artifact.sha256||result.inputDigest!==candidate.inputDigest||input?.preservation?.region&&!candidate.effective)throw service.editError('视觉稿保留要求未通过实际逐项审核；请核对失败或待确认项后返回修改',409);

@@ -15,7 +15,7 @@ async function editorFixture(t,{delivery}={}){
  }
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
  f.restart=async()=>{await close();f.service=new ProjectService(root);await f.service.open(project.id);await start();};
- await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true});});return f;
+ await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:30});});return f;
 }
 
 test('恢复核对HTTP返回本工程任务摘要，凭据保护且不向聊天提交制作',async t=>{
@@ -42,13 +42,14 @@ async function openTaskCenter(t,f){
  return {page,root:page.$('#task-recovery'),elements:{get:id=>page.$('#'+id),has:id=>!!page.$('#'+id)},click:id=>page.click('#'+id)};
 }
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-async function queuedTask(f,{throughBridge=false}={}){
+async function queuedTask(f,{throughBridge=false,withAssembly=false}={}){
  const planning=createReferencePlanning(f.service),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=await planning.upload(f.project.id,{name:'original.png',role:'structure',png:png.toString('base64')}),reference=uploaded.referencePlanning.references[0];
  const {context}=await planning.hooks.prepareRequest({text:'受控清单',context:{projectId:f.project.id,pageId:f.project.pages[0].id,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}});
  await planning.hooks.completeRequest({context},{result:{projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'完整底板，排除普通文字领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
  const draft=planning.state(f.project.id).draft;await planning.approve(f.project.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格即停，批准上限停止',actor:'user',purpose:'production'});
  const gen=createComponentGeneration(f.service),record={requestId:'original-recovery',targetThreadId:'00000000-0000-0000-0000-000000000001',text:'制作奖励底板',context:{projectId:f.project.id,pageId:f.project.pages[0].id,approvalId:planning.state(f.project.id).approvals[0].id,componentId:'C01',maxCalls:1}};
+ let batch;if(withAssembly){const response=await fetch(`${f.origin}/api/projects/${f.project.id}/assembly-batches`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({operationId:'original-recovery-assembly',pageId:f.project.pages[0].id,listDigest:draft.digest,members:[{componentId:'C01',approvalId:record.context.approvalId,maxCalls:1}]})});assert.equal(response.status,200);batch=await response.json();record.requestId=batch.members[0].requestId;record.context.batchId=batch.id;}
  if(throughBridge){
   const binding=await(await fetch(f.origin+'/api/component-codex/binding')).json();
   const response=await fetch(f.origin+'/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:JSON.stringify(record)});assert.equal(response.status,202);Object.assign(record,await response.json());
@@ -57,8 +58,19 @@ async function queuedTask(f,{throughBridge=false}={}){
  let n=0;const op=(operation,args={})=>gen.hooks.progressRequest(record,{result:{taskId:record.context.id,operationId:`recovery-http-${++n}`,operation,arguments:args}});
  const identity=(await op('reference',{box:[0,0,160,96]})).authority;
  await op('initialize',{identity:{...identity,observation:{status:'observed',location:'受控夹具完整底板',reference_sha256:identity.reference_sha256},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(key=>[key,key==='exclusions'?'排除普通文字领取':'受控底板具体结构与外观事实'])),effects_kind:'none'},fallback:{background:'black',reason:'夹具浅色边缘在黑底清楚'}});
- return {gen,record,op,png};
+ return {gen,record,op,png,batch};
 }
+
+test('暂停批次的原账本合格素材摘要显示已保存待装配，恢复使用同一版本',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f,{withAssembly:true}),work=(await task.op('advance',{ready:{executor:'paused-summary-executor',storage_verified:true}})).work,raw=JSON.stringify({image_url:`data:image/png;base64,${task.png.toString('base64')}`});await writeFile(work.rawResultPath,raw);
+ await task.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:hash(raw),expected_image_sha256:hash(task.png),forwarded:true});
+ const current=task.gen.state(f.project.id).tasks[0],keys=['subject','geometry','appearance','details','exclusions','completion','effects'];await task.op('commit-reviewed',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控原账本暂停保存审核',candidate_sha256:hash(task.png),identity_sha256:current.identitySha256,checks:Object.fromEntries(keys.map(k=>[k,{status:'pass',observed:'受控确定性单件预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(k=>[k,{status:'pass',observed:'受控原尺寸边缘预期'}]))},output:{mode:'透明PNG',status:'pass',details:'受控保存协议结果'}}});
+ const post=async enabled=>fetch(`${f.origin}/api/projects/${f.project.id}/advance-assembly`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({batchId:task.batch.id,enabled})});assert.equal((await post(false)).status,200);
+ const delivered=await task.gen.hooks.completeRequest(task.record,{result:{taskId:task.record.context.id}});assert.equal(delivered.status,'delivered');Object.assign(task.record,{status:'completed',result:{taskId:task.record.context.id}});await task.gen.hooks.onRecordChange(task.record);
+ const response=await fetch(`${f.origin}/api/projects/${f.project.id}/task-recovery`,{headers:{'X-LayerScene-Token':f.token}}),value=await response.json(),summary=value.tasks.find(t=>t.requestId===task.record.requestId);assert.equal(response.status,200);assert.equal(summary.state,'saved_pending_placement');assert.equal(summary.result,'合格素材已保存，恢复本批后装配');assert.equal(summary.actions.continueOriginal,false);assert.equal(f.service.current(f.project.id).pages[0].instances.length,0);
+ const panel=await openTaskCenter(t,f),text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(panel.elements.get('task-recovery-current-summaries')),/合格素材已保存，恢复本批后装配/);const versionId=f.service.current(f.project.id).versions[0].id;
+ assert.equal((await post(true)).status,200);const p=f.service.current(f.project.id);assert.equal(p.versions.length,1);assert.equal(p.componentGeneration.tasks[0].binding.versionId,versionId);assert.equal(f.submissions.filter(e=>e.context.kind==='component-generation').length,0);
+});
 
 test('任务中心核对未知组件调用不派发，制作区仅显示进度，原预算耗尽禁止续作',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f);await task.op('advance',{ready:{executor:'controlled-http-executor',storage_verified:true}});

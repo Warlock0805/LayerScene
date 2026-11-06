@@ -1,6 +1,6 @@
 # 完整界面受控集成与真实样本准备
 
-日期：2026-11-06。任务：[06](../issues/06-complete-interface-delivery.md)。工作分支：`codex/wr-task-06`。实施起点：集成 `c8d5712`；验证版本及退出状态见本文件检查记录。
+日期：2026-11-06。任务：[06](../issues/06-complete-interface-delivery.md)。工作分支：`codex/wr-task-06`。实施起点：集成 `c8d5712`；最终合入集成 `306ae11`，固定测试与应用版本 `2f3a8793f61a1a5029c8d8165619c1a71cd308c6`。
 
 ## 公开流程
 
@@ -32,6 +32,12 @@
 ## 检查记录
 
 新增的整条公开集成检查在合入任务 02 暂停保护 `b46b2f9` 后 **1/1 通过**，失败、跳过、取消均为 0，退出码 0，耗时 `14380.286 ms`。包含未知、暂停在途保全、重传及恢复的完整路径。该检查是已实现合同的集成覆盖，未修改产品源码。
+
+固定版本 `2f3a8793f61a1a5029c8d8165619c1a71cd308c6` 的相关公开回归 **17/17 通过**，失败、跳过、取消均为 0，退出码 0，耗时 `19068.1784 ms`，见 [定向检查原始记录](06-scoped-regression.txt)：
+
+```text
+node --test test/editor/complete-interface-delivery.test.js test/editor/page-closeout.test.js test/editor/editable-delivery.test.js test/editor/export-browser.test.js
+```
 
 隔离测试服务器使用 `listen(0)` 临时地址，Edge 使用测试专属 profile。测试 TEMP/TMP 限定到本工作树 `.scratch/test-temp`。受限网络首次返回 `EACCES`，未进入业务断言；普通测试获得平台批准后执行，不启动独立 Codex 环境。
 

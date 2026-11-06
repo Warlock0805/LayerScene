@@ -18,6 +18,10 @@
 
 外部宿主和图片返回在上述场景使用受控替身，动态测试服务仅监听本机临时端口。测试不调用真实图片工具，不启动产品服务或独立 Codex 环境。
 
+合并最新集成后的局部回归共 80 项通过，覆盖 `component-production-workflow`、`component-scheduling`、`generation-recovery-http`、`task-recovery`、`management-recovery`、`design-conversation-start`、`planning-scheduling`、`component-resume-queue`、`message-roundtrip` 与 `component-version-reuse-workflow` 测试文件。`git diff --check` 通过。
+
+组件账本完整回归 `test/editor/component-generation.test.js` 共 62 项通过，覆盖冻结规则恢复、预算、候选审核、`solid → alpha` 隔离、超时、未知调用、迟到返回、原凭据重开、人工编辑及合格成果保护。
+
 ## 实际验收范围
 
 尚未执行真实宿主跨界面组件工作及图片工具实际重叠验收。真实执行重叠须记录独立执行者的实际工具工作及开始、结束区间；图片质量须以实际产物和审核结果证明。以上受控调度与状态证据不替代这些证据，任务保留待实际验收状态。

@@ -25,7 +25,11 @@ async function fixture(t,{timeoutMs=40}={}){
  let p=(await call('/api/projects',{name:'超时分析',width:512,height:512})).value;const base='/api/projects/'+p.id;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));p=(await call(base+'/references',{name:'参考.png',role:'structure',png:png.toString('base64')})).value;
  const input={pageId:p.pages[0].id,referenceIds:[p.referencePlanning.references[0].id],visualBasis:{mode:'uploaded',referenceId:p.referencePlanning.references[0].id}};
- await call(base+'/continuous-analysis',input);await delay(timeoutMs<1000?timeoutMs+30:20);
+ await call(base+'/continuous-analysis',input);
+ const requestId=service.current(p.id).referencePlanning.requests[0].requestId,session=(await call('/api/planning-codex/binding')).value.sessionToken,expected=timeoutMs<1000?'unknown':'queued',deadline=Date.now()+5000;
+ let persisted;
+ do{persisted=await call('/api/planning-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':session});if(persisted.value.status===expected)break;await delay(10);}while(Date.now()<deadline);
+ assert.equal(persisted.value.status,expected,'公开原请求状态完成持久化后再测试结束等待与保存故障');
  const request=service.current(p.id).referencePlanning.requests[0];
  const close={requestId:request.requestId,operationId:'close-original',confirmed:true};
  return {root,server,origin,service,call,p,base,input,envelopes,request,close};

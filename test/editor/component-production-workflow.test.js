@@ -9,14 +9,14 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
 const componentThread='00000000-0000-0000-0000-000000000072';
-async function fixture(t,{controlledDelivery=false}={}){
- const root=await mkdtemp(join(tmpdir(),'ls-production-workflow-')),service=new ProjectService(root),envelopes=[];
+async function fixture(t,{controlledDelivery=false,diagnostics=false}={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-production-workflow-')),service=new ProjectService(root),envelopes=[],proofs=new Map();
  const p=await service.create({name:'单界面组件制作',width:512,height:512});
  await service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'controlled-project',name:'受控宿主项目'});
  for(const role of ['planning','editing'])await service.bindConversation(p.id,{actor:'user',role,operationId:'bind-'+role,evidence:'受控宿主元数据',binding:{host:'local',projectId:'controlled-project',threadId:role==='editing'?componentThread:'00000000-0000-0000-0000-000000000071',title:role}});
  let ref,live,call;
  async function start(){
-  live=await startTestServer(()=>createEditorServer({root,service,...(controlledDelivery?{componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:ref.path,sha256:ref.sha256,info:{controlled:true}};}}}:{}),codex:{routing:true,executionScheduling:false,transport:{async submit(e){envelopes.push(e);return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(f=>({...f,readable:true}))}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified'}]))}}));
+  live=await startTestServer(()=>createEditorServer({root,service,...(controlledDelivery?{componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:ref.path,sha256:ref.sha256,info:{controlled:true}};}}}:{}),codex:{routing:true,executionScheduling:false,transport:{async submit(e){envelopes.push(e);return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),...(diagnostics?{verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}:{verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(f=>({...f,readable:true}))})}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified'}]))}}));
   const token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   call=async(path,body,headers={})=>{const r=await fetch(new URL(path,live.origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
  }
@@ -25,7 +25,9 @@ async function fixture(t,{controlledDelivery=false}={}){
  const base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  ref=(await call(base+'/references',{name:'满意图片.png',role:'structure',pageId:p.pages[0].id,png:png.toString('base64')})).value.referencePlanning.references.at(-1);
  const callback=(e,result,status='running',extra={})=>call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(result?{result}:{}),...extra},{authorization:`Bearer ${e.callback.token}`});
+ async function confirmDiagnostic(e){proofs.set(e.diagnostic.operationId,{status:'verified',files:e.diagnostic.files.map(file=>({...file,readable:true})),viewedImages:e.diagnostic.images,nativeEvidence:{itemId:'controlled-read-'+e.diagnostic.operationId}});return call(e.callback.url,{operationId:e.diagnostic.operationId,digest:e.diagnostic.digest},{authorization:'Bearer '+e.callback.token});}
  async function analyze(count=1,outputType='透明PNG',pageId=p.pages[0].id,source=ref){
+  if(diagnostics){await call(base+'/conversations/diagnostics',{confirmed:true,role:'editing',operationId:'analysis-'+pageId,context:{kind:'reference-analysis',pageId,referenceIds:[source.id],visualBasis:{mode:'uploaded',referenceId:source.id}}});await confirmDiagnostic(envelopes.at(-1));}
   assert.equal((await call(base+'/continuous-analysis',{pageId,referenceIds:[source.id],visualBasis:{mode:'uploaded',referenceId:source.id}})).status,200);
   const e=await delivered('reference-analysis',null,pageId);
   const rows=Array.from({length:count},(_,i)=>({id:`C0${i+1}`,name:i?'关闭图标':'底板',description:'独立资源，排除领取文字',outputType,englishName:i?'close':'plate'}));
@@ -36,8 +38,25 @@ async function fixture(t,{controlledDelivery=false}={}){
  async function delivered(kind,componentId,pageId){for(let i=0;i<300;i++){const e=envelopes.find(e=>e.context.kind===kind&&(!componentId||e.context.componentId===componentId)&&(!pageId||e.context.pageId===pageId));if(e)return e;await new Promise(r=>setTimeout(r,10));}assert.fail('没有收到预期的受控任务');}
  const claim=(e,executorId,extra={})=>callback(e,{operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控外部工具返回，用于协议验收'},...extra});
  const begin=(e,executorId)=>callback(e,{operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,evidence:'受控执行者开始读取本件冻结输入'});
- return {root,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,claim,begin,async restart(){await stop();await start();}};
+ return {root,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,claim,begin,confirmDiagnostic,async restart(){await stop();await start();}};
 }
+
+test('已分析工程从制作画布明确准备新增资料，冻结两件各两次与原图后只派发原制作',async t=>{
+ const f=await fixture(t,{diagnostics:true}),list=await f.analyze(2,'单图'),{openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#generation-button');
+ for(const id of ['C01','C02']){page.$('#continuous-member-budget-'+id).value='2';page.$('#continuous-member-budget-'+id).oninput();}
+ await page.click('#continuous-create');
+ const saved=(await f.call(f.base+'/pending-drafts')).value.drafts[0],path=f.base+'/pending-drafts/'+saved.id;assert.equal(saved.role,'editing');assert.equal(saved.operation.path,f.base+'/continuous-create');assert.equal(saved.operation.input.maxCalls,4);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,0);
+ assert.ok(page.$('#pending-draft-prepare-'+saved.id),'制作摘要提供明确准备与开始入口');
+ await page.click('#pending-draft-prepare-'+saved.id);
+ const preparing=(await f.call(path)).value.draft,summary=preparing.preparation.summary;assert.equal(summary.budget.maxCalls,4);assert.deepEqual(summary.budget.memberBudgets,[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:2}]);assert.equal(summary.budget.source.sha256,f.ref.sha256);assert.deepEqual(summary.budget.componentIds,['C01','C02']);
+ const diagnostic=f.envelopes.at(-1);assert.equal(diagnostic.context.kind,'host-diagnostic');assert.equal(diagnostic.targetThreadId,componentThread);assert.ok(diagnostic.diagnostic.files.some(file=>file.path.endsWith('component-generation.md')));
+ assert.equal((await f.confirmDiagnostic(diagnostic)).status,200);
+ const started=(await f.call(path)).value;assert.equal(started.draft.stage,'submitted',JSON.stringify(started));assert.deepEqual(started.draft.operation,saved.operation);
+ const production=await f.delivered('component-generation'),p=(await f.call(f.base)).value;assert.equal(production.targetThreadId,componentThread);assert.equal(production.context.source.sha256,f.ref.sha256);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.referencePlanning.approvals[0].maxCalls,4);assert.deepEqual(p.referencePlanning.approvals[0].memberBudgets,[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:2}]);assert.equal(p.sceneAssembly.batches.length,1);assert.deepEqual(p.sceneAssembly.batches[0].members.map(m=>m.maxCalls),[2,2]);
+ const count=f.envelopes.filter(e=>e.context.kind==='component-generation').length;await f.call(path+'/prepare-start',{confirmed:true,revision:saved.revision});await f.confirmDiagnostic(diagnostic);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,count);assert.equal((await f.call(f.base)).value.referencePlanning.approvals.length,1);
+ assert.equal(list.digest,saved.operation.input.listDigest);
+});
 
 test('组件制作由原职责聊天派发无历史执行者，缺委派或开始证据不能制作及完成，重开保持原执行身份',async t=>{
  const f=await fixture(t),d=await f.analyze();

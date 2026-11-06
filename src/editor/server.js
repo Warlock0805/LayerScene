@@ -157,15 +157,23 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(/\/batch-components\/advance$/.test(path))return batchComponents.localExecution(p.id,{...input,readyPageIds:draft.scope.readyPageIds});
     return false;
   };
+  const preparationContext=draft=>{
+    const body=draft.operation.input,context={...body,...body.context,role:draft.role,kind:businessOperationKind(draft.operation.path,body)};
+    if(/\/continuous-create$/.test(draft.operation.path)){
+      const p=service.current(draft.projectId),list=p.referencePlanning?.versions.find(v=>v.digest===body.listDigest),frozen=list?.basis.references.find(r=>r.id===list.basis.visualBasis.referenceId),source=p.referencePlanning?.references.find(r=>r.id===frozen?.id&&!r.deletedAt);
+      if(source&&frozen){context.source={...source,sha256:frozen.sha256};context.referenceIds=[...new Set([...(context.referenceIds??[]),source.id])];}
+    }
+    return context;
+  };
   const pendingDrafts=createPendingDrafts({service,
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(!current.codexProject||!current.planning.current&&!current.editing.current){if(previous?.operation?.id)return manualBinding.inspect(draft.projectId);return manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});}
       if(!current[draft.role].current){if(previous?.operation?.operationId&&previous.operation.kind!=='host-diagnostic')return hostOperations.inspect(previous.operation.operationId);return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
-      if(hostDiagnostics){const body=draft.operation.input,kind=businessOperationKind(draft.operation.path,body);return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId,context:{...body,...body.context,role:draft.role,kind}});}
+      if(hostDiagnostics)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId,context:preparationContext(draft)});
       return {message:'聊天已保存，当前任务所需能力仍待实际宿主核验'};
     },
-    preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&!componentAnalysisOperation(draft.operation.path)&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const path=draft.operation.path,body=draft.operation.input,kind=businessOperationKind(path,body);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
+    preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&!componentAnalysisOperation(draft.operation.path)&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const context=preparationContext(draft);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...context,pageId});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}

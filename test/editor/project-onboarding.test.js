@@ -106,12 +106,13 @@ test('旧工程稍后保存等待时，新工程仍可独立选择稍后',async 
  try{await page.click('#project-onboarding-later');assert.equal((await s.call(`/api/projects/${other.id}/onboarding`)).deferred,true);}finally{delayed.release();await saving;}
 });
 
-test('稍后选择后首次Codex业务回到唯一绑定入口，受控回写后只更新准备状态并保留原输入',async t=>{
+test('稍后选择后首次文字修改保留草稿，独立绑定后返回原输入且不派发业务',async t=>{
  const f=await setup(t,{verifyIdentity:async({proof,challenge})=>{assert.equal(proof,'受控回写');return {...challenge,host:'controlled-host',projectId:'controlled-project',projectName:'工程项目',threadId:'prepared-planning',threadTitle:'工程规划'};}});
  await f.service.addText(f.project.id,{content:'本地标题'});const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
  await page.click('#project-onboarding-later');await page.click('.instance');page.$('#codex-instruction').value='保留当前修改与批准范围';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- assert.equal(page.$('#project-onboarding').hidden,false);assert.match(page.$('#project-onboarding-title').textContent,/先绑定/);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
- await page.click('#project-onboarding-bind');assert.equal(page.$('#conversation-workbench').hidden,false);
+ assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ const drafts=await s.call(`/api/projects/${f.project.id}/pending-drafts`),draft=drafts.drafts[0];assert.equal(draft.role,'editing');assert.equal(draft.operation.input.text,'保留当前修改与批准范围');assert.match(page.$('#pending-draft-summary-'+draft.id).textContent,/组件制作.*保留当前修改与批准范围/s);
+ await page.click('#pending-draft-review-'+draft.id);assert.equal(page.$('#codex-instruction').value,'保留当前修改与批准范围');await page.click('#conversation-button');
  await page.click('#conversation-bind-project');assert.equal(f.opened.length,0);await page.click('#conversation-bind-project');assert.equal(f.opened.length,1);
  const binding=await s.call(`/api/projects/${f.project.id}/manual-binding`),order=JSON.parse(await readFile(join(f.base,'private','.connection-orders',binding.operation.id+'.json'),'utf8'));
  const returned=await fetch(s.origin+'/api/manual-binding/'+order.id+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'受控回写'})});assert.equal(returned.status,200);

@@ -100,7 +100,8 @@ test('真实前端从素材管理选用结构图并冻结新页，同聊天分�
   await page.click('#restyle-page-source');assert.equal($('#workflow-panel').hidden,true);assert.equal($('#selected-name').textContent,selection);
   await page.click('#visual-button');assert.equal($('#visual-page-name').value,'上传转换奖励');
   await page.click('#assets-button');const before = f.planning.state(f.id).references.length, gate = page.delayNextFileRead(); $('#assets-reference-upload').files = [{ name: '迟到结构.png', size: f.png.length, png: f.png.toString('base64') }]; const uploading = $('#assets-reference-upload').onchange(); await gate.arrived; await page.click('#assets-back'); gate.release(); await uploading;
-  assert.equal(f.planning.state(f.id).references.length, before); assert.equal($('#workflow-panel').hidden, true);
+  assert.equal(f.planning.state(f.id).references.length, before);assert.equal($('#assets-management').hidden,true);assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-page-name').value,'上传转换奖励');
+  await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);
 });
 
 test('实际前端逐项对应、查看预览、独立确认、装配审核和返回原页；直接HTTP不能跳过内容门禁', async t => {

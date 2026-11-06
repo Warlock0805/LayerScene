@@ -12,7 +12,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 function iconPng(){const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);let c=0xffffffff;for(const v of body){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE((c^0xffffffff)>>>0,out.length-4);return out;};const h=Buffer.alloc(13);h.writeUInt32BE(2);h.writeUInt32BE(2,4);h[8]=8;h[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',h),chunk('IDAT',deflateSync(Buffer.from([0,220,40,40,255,220,40,40,255,0,220,40,40,255,220,40,40,255]))),chunk('IEND',Buffer.alloc(0))]);}
-async function fixture(t,{second='none',timeoutMs=120000}={}){
+async function fixture(t,{second='none',timeoutMs=120000,coverage}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-closeout-')),sent=[];
  let service=new ProjectService(root),live,token,base;
  t.after(async()=>{if(live){const binding=await(await fetch(live.origin+'/api/component-codex/binding')).json();for(const e of sent)await(await fetch(live.origin+'/api/component-codex/requests/'+e.requestId,{headers:{'X-LayerScene-Session':binding.sessionToken}})).json();live.server.closeAllConnections();await new Promise(r=>live.server.close(r));}while(service.assemblyAdvances?.size||service.pageCloseoutAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.pageCloseoutAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);await rm(root,{recursive:true,force:true});});
@@ -31,7 +31,7 @@ async function fixture(t,{second='none',timeoutMs=120000}={}){
  async function start(){live=await startTestServer(()=>createEditorServer({service,codex:{routing:false,timeoutMs,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控职责聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));const html=await(await fetch(live.origin)).text();token=html.match(/name="editor-token" content="([^"]+)/)[1];base=`${live.origin}/api/projects/${p.id}`;}
  await start();
  const call=async(action,input)=>{const r=await fetch(`${base}/${action}`,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:input===undefined?undefined:JSON.stringify(input)});const value=await r.json();assert.equal(r.status,200,JSON.stringify(value));return value;};
- const b=await call('assembly-batches',{operationId:'page-batch',pageId:p.pages[0].id,listDigest:d.digest,members:d.rows.map(r=>({componentId:r.id,approvalId:a.id,maxCalls:1}))});
+ const b=coverage?(await call('continuous-create',{pageId:p.pages[0].id,listDigest:d.digest,componentIds:d.rows.map(r=>r.id),maxCalls:0,productionReview:{coverage,preservation:Object.fromEntries(['layout','text','values','overlay','artwork','changeArea'].map(k=>[k,'按确定性夹具冻结内容核对'])),preservedLayerIds:[],textDependencies:d.ordinaryTexts.map((t,i)=>({textIndex:i,content:t.content,kind:'component',componentId:'C01'}))}})).batch:await call('assembly-batches',{operationId:'page-batch',pageId:p.pages[0].id,listDigest:d.digest,members:d.rows.map(r=>({componentId:r.id,approvalId:a.id,maxCalls:1}))});
  const wait=async n=>{for(let i=0;i<100&&sent.length<n;i++)await new Promise(r=>setTimeout(r,10));assert.equal(sent.length,n);return sent[n-1];};
  const event=async(e,payload)=>{const url=new URL(e.callback.url);const r=await fetch(live.origin+url.pathname,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,...payload})});return {status:r.status,value:await r.json()};};
  const callback=(e,result)=>event(e,{status:'completed',response:'受控实际页级观察回写',source:{host:'controlled',interface:'fixture',responseId:e.requestId},result:{pageCloseout:result}});
@@ -124,4 +124,12 @@ test('单件失败后继续处理独立文字，缺件禁止整屏合格并保�
 test('页级协调请求不能领取图片调用或使用单件进度回写',async t=>{
  const f=await fixture(t);await f.call('advance-assembly',{batchId:f.b.id});const e=await f.wait(1);
  const attempted=await f.event(e,{status:'running',result:{operation:'advance',taskId:e.context.closeoutId,operationId:'forbidden-image-call',arguments:{}}});assert.equal(attempted.status,409);assert.match(attempted.value.error,/页级收尾/);assert.equal(f.service.current(f.p.id).componentGeneration.tasks.length,1);
+});
+
+test('部分范围的页级收尾携带冻结保留项，单件与文字装配齐备仍不能宣称整屏合格',async t=>{
+ const f=await fixture(t,{coverage:'partial'}),e=await f.wait(1);
+ assert.equal(e.context.productionReview.coverage,'partial');assert.equal(e.context.preservation.coverage,'partial');
+ assert.equal((await f.callback(e,observedPlan(f,e))).status,200);const review=await f.wait(2);
+ const passed=await f.callback(review,{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,pageDigest:review.context.pageDigest,evidence:'受控整屏观察成员与文字完整，冻结范围仍仅部分',review:{status:'pass',reviewer:'受控整屏观察'}});
+ assert.equal(passed.status,409);assert.match(passed.value.error,/完整界面|保留要求/);assert.notEqual((await f.call(`assembly-state/${f.b.id}`)).status,'complete');
 });

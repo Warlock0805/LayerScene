@@ -4,6 +4,7 @@ import {assertRequestExecution} from './portable-project.js';
 import {planAssembly,applyAssembly,reviewAssembly} from './scene-assembly.js';
 import {isDeepStrictEqual} from 'node:util';
 import {join} from 'node:path';
+import {productionPreservationState} from './production-scope.js';
 
 const copy=value=>structuredClone(value);
 const samePage=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest;
@@ -31,7 +32,7 @@ export function createPageCloseout(service){
    if(!r||c.closeoutId!==owner.closeout.id)fail('页级收尾须沿用协调者登记的原请求');
    const page=service.pageFor(p,b.pageId),assembly=service.assemblyState(id,b.id);
    const assets=assembly.members.filter(m=>m.production==='qualified').map(m=>{const version=p.versions.find(v=>v.id===m.versionId);return {componentId:m.componentId,versionId:version.id,path:join(service.directory(id),'assets',`${version.id}.png`),file:`assets/${version.id}.png`,sha256:version.sha256,width:version.width,height:version.height};});
-   return {context:{kind:'page-closeout',projectId:id,pageId:b.pageId,batchId:b.id,closeoutId:owner.closeout.id,owner:'component-coordinator',interfaceId:b.interfaceId,interfaceVersionId:b.interfaceVersionId,listDigest:b.listDigest,imageRead:true,source:copy(b.source),assets,texts:copy(b.texts),members:copy(assembly.members),page:copy(page),pageDigest:assembly.pageDigest,targets:page.instances.map(instance=>({instance:copy(instance),targetVersion:service.targetVersion(id,instance)})),assembly:copy(assembly),protocol:'docs/scene-assembly.md'}};
+   return {context:{kind:'page-closeout',projectId:id,pageId:b.pageId,batchId:b.id,closeoutId:owner.closeout.id,owner:'component-coordinator',interfaceId:b.interfaceId,interfaceVersionId:b.interfaceVersionId,listDigest:b.listDigest,imageRead:true,source:copy(b.source),assets,texts:copy(b.texts),members:copy(assembly.members),productionReview:copy(b.confirmation?.productionReview??null),preservation:productionPreservationState(service,id,b),page:copy(page),pageDigest:assembly.pageDigest,targets:page.instances.map(instance=>({instance:copy(instance),targetVersion:service.targetVersion(id,instance)})),assembly:copy(assembly),protocol:'docs/scene-assembly.md'}};
   });},
   async onRecordChange(record){
    const id=record.context.projectId,b=batchOf(id,record.context.batchId),owner=ownerBatch(service.current(id),b),r=owner.closeout?.requests.find(r=>r.requestId===record.requestId);
@@ -64,6 +65,8 @@ export function createPageCloseout(service){
   const operation=prior.catch(()=>{}).then(async()=>{
    const b=batchOf(id,batchId),p=service.current(id),assembly=service.assemblyState(id,b.id);
    if(!b.enabled||assembly.status==='complete')return assembly;
+   // 零调用本地复用可独立采用既有方案；尚无职责绑定时不因收尾创建聊天或请求。
+   if(b.members.every(m=>m.kind==='qualified-version')&&!service.conversationState(id).editing.current)return assembly;
    if(assembly.members.some(m=>m.production!=='qualified'&&!m.dispatchError&&!['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(m.production)&&!['failed','unknown'].includes(m.requestStatus)))return assembly;
    const owner=ownerBatch(p,b);owner.closeout??={id:randomUUID(),owner:'component-coordinator',requests:[]};
    const last=owner.closeout.requests.at(-1),signature=progressKey(assembly);

@@ -8,6 +8,7 @@ import { checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.j
 import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
+import { productionPreservationState } from './production-scope.js';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(service,message)=>{throw service.editError(message,409);};
@@ -109,8 +110,9 @@ export function assemblyState(service,id,batchId){
  const associations=textAssociations(b,page),textConflicts=textAssociationConflicts(associations);
  const texts=b.texts.map((m,index)=>{const instanceId=associations[index].instanceId,n=page.instances.find(n=>n.id===instanceId);return {...copy(m),instanceId:n?.id,status:textConflicts.has(instanceId)?'conflict':n?.type==='text'?'placed':'pending'};});
  const missing=members.filter(m=>m.production!=='qualified').map(m=>m.componentId),complete=!missing.length&&members.every(m=>m.status==='placed')&&texts.every(m=>m.status==='placed');
- const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size?review.status:'pending',...(review?{review:copy(review)}:{})};
- const result={batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout};
+ const preservation=productionPreservationState(service,id,b),preservationBlocked=b.confirmation?.productionReview&&(preservation.status==='failed'||preservation.coverage!=='full'||preservation.issues.length);
+ const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size&&!(review.status==='pass'&&preservationBlocked)?review.status:'pending',...(review?{review:copy(review)}:{})};
+ const result={batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout,preservation};
  return {...result,closeout:pageCloseoutState(p,b,result)};
 }
 export async function applyAssembly(service,id,input){
@@ -183,6 +185,7 @@ export async function reviewAssembly(service,id,input){
  if(input.pageDigest!==current.pageDigest)fail(service,'画布已变化，请重新对照审核');
  if(!['pass','revise'].includes(input.status)||typeof input.reviewer!=='string'||!input.reviewer.trim()||typeof input.evidence!=='string'||!input.evidence.trim())fail(service,'布局审核须记录审核者、结论及实际观察依据');
  if(input.status==='pass'&&(current.missing.length||current.members.some(m=>m.status!=='placed')||current.texts.some(m=>m.status!=='placed')))fail(service,'缺件、文字关联冲突或尚未装配的页面不能标为布局合格');
+ if(input.status==='pass'&&b.confirmation?.productionReview&&(current.preservation.status==='failed'||current.preservation.coverage!=='full'||current.preservation.issues.length))fail(service,'完整界面保留要求尚未满足：'+current.preservation.issues.join('；'));
  if(input.status==='pass')guardRedesignLayers(service,id,b);
  b.review={pageDigest:current.pageDigest,planDigest:b.appliedPlanDigest,status:input.status,reviewer:input.reviewer,evidence:input.evidence,at:new Date().toISOString()};p.revision++;await service.save(id);return assemblyState(service,id,b.id);
 }

@@ -27,7 +27,9 @@ async function fixture(t,{routing=false}={}){
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
  const f=await fixture(t);const init=await f.rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'controlled-test',version:'1'}});assert.equal(init.result.serverInfo.name,'layerscene');
  const result=await f.tool('layerscene_read_target');assert.equal(result.structuredContent.projectId,f.p.id);assert.equal(result.structuredContent.target.content,'原始文字');assert.equal(result.structuredContent.hostIdentity,'unverified');assert.equal(result.structuredContent.role,'component-production');assert.equal(f.envelopes.length,0);
- const resource=await f.rpc('resources/read',{uri:'ui://layerscene/entry.html'});assert.equal(resource.result.contents[0].mimeType,'text/html;profile=mcp-app');assert.match(resource.result.contents[0].text,/tools\/call/);
+ assert.deepEqual(result.structuredContent.page,{id:f.p.pages[0].id,width:128,height:128});
+ const tools=await f.rpc('tools/list');assert.deepEqual(tools.result.tools[0]._meta['openai/ui'].entrypoints,[{type:'thread'},{type:'global'}]);
+ const resource=await f.rpc('resources/read',{uri:'ui://layerscene/canvas-v1.html'});assert.equal(resource.result.contents[0].mimeType,'text/html;profile=mcp-app');assert.match(resource.result.contents[0].text,/tools\/call/);
 });
 
 test('MCP 提交原文字请求，重复操作与未知查询不重发，认证迟到回传可在本地采用并保存重开',async t=>{

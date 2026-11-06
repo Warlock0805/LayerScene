@@ -1,6 +1,6 @@
 {
   "name": "layerscene",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在已批准的单工程范围内读取叠境文字目标、提交候选请求并查询实际成果。",
   "mcpServers": "./.mcp.json",
   "interface": {

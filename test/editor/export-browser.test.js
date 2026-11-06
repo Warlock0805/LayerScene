@@ -1,7 +1,8 @@
+import {createHash} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, access } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -29,6 +30,39 @@ async function browser(t,root){
  await once(socket,'open');const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  return {call,async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();},async evaluate(expression){const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text+': '+result.exceptionDetails.exception?.description);return result.result.value;}};
 }
+
+test('矩形视觉稿真实组合保留外围像素，采用、分析、风格与画布导出共享组合字节且原返回保持',async t=>{
+ try{await access(edge);}catch{t.skip('本机未安装 Edge');return;}
+ const root=await mkdtemp(join(tmpdir(),'ls-visual-region-browser-')),envelopes=[];let b;
+ t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],headers={'Content-Type':'application/json','X-LayerScene-Token':token};
+ const call=async(path,body,extra={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)});const value=await r.json();assert.ok(r.ok,JSON.stringify({path,status:r.status,value}));return value;};
+ const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),source=coloredPng(0,0,128),rawCandidate=coloredPng(255,0,0);
+ let p=await call('/api/projects',{name:'矩形保留视觉稿',width:4,height:4});const base='/api/projects/'+p.id;
+ p=await call(base+'/references',{pageId:p.pages[0].id,name:'带外围压暗的原图.png',role:'structure',png:source.toString('base64')});const ref=p.referencePlanning.references[0];
+ p=await call(base+'/visual-input',{pageId:p.pages[0].id,width:4,height:4,functions:'保留原蒙层与文案数值，仅修改中心美术',visualRequirements:'中心改红',structureReferenceId:ref.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'仅中心四个像素改红，外围原样保留',region:{x:1,y:1,width:2,height:2}}});
+ p=await call(base+'/approve-visual',{inputDigest:p.visualDrafts.input.digest,scope:'仅中心矩形',maxCalls:1,stopCondition:'一份返回即停',actor:'user',purpose:'validation',authorizationEvidence:'确定性素材协议验收'});
+ const binding=await call('/api/visual-codex/binding');await call('/api/visual-codex/requests',{requestId:'region-browser',targetThreadId:binding.targetThreadId,text:'受控原始候选',context:{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals[0].id}},{'X-LayerScene-Session':binding.sessionToken});
+ for(let n=0;n<50&&!envelopes.length;n++)await delay(20);const e=envelopes[0],c=e.context;
+ const callback=(status,result)=>call('/api/visual-codex/callback/'+e.requestId,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控整图故意改坏外围',source:{host:'controlled',interface:'known-png',responseId:e.requestId}}:{})},{Authorization:'Bearer '+e.callback.token});
+ await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});const raw=Buffer.from(JSON.stringify({png:rawCandidate.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);await callback('completed',{projectId:p.id,pageId:p.pages[0].id,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(rawCandidate)}});
+ p=await call(base);const pending=p.visualDrafts.candidates[0],snapshot=await call(base+'/prepare-visual-composition',{candidateId:pending.id});await call(base+'/text',{content:'组合等待期间的新编辑'});
+ const stale=await fetch(origin+base+'/finish-visual-composition',{method:'POST',headers,body:JSON.stringify({candidateId:pending.id,inputDigest:pending.inputDigest,snapshotDigest:snapshot.snapshotDigest,png:source.toString('base64')})});assert.equal(stale.status,409);assert.match((await stale.json()).error,/快照|画布版本/);await call(base+'/undo',{});
+ b=await browser(t,root);await b.call('Page.navigate',{url:origin});const wait=async exp=>{for(let n=0;n<150;n++){if(await b.evaluate(exp))return;await delay(30);}throw new Error('等待失败：'+exp);};
+ await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);await wait(`document.querySelector('#visual-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
+ await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`document.querySelector('#visual-compose')&&!document.querySelector('#visual-compose').hidden`);await b.evaluate(`document.querySelector('#visual-compose').click()`);await wait(`/实际组合已保存/.test(document.querySelector('#visual-status').textContent)`);
+ const pixels=await b.evaluate(`(async()=>{const image=document.querySelector('#visual-candidates img');await image.decode();const canvas=document.createElement('canvas');canvas.width=4;canvas.height=4;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);return [...ctx.getImageData(0,0,4,4).data];})()`);
+ for(let y=0;y<4;y++)for(let x=0;x<4;x++){const actual=pixels.slice((y*4+x)*4,(y*4+x+1)*4);assert.deepEqual(actual,x>=1&&x<3&&y>=1&&y<3?[255,0,0,255]:x===0&&y===0?[0,0,0,0]:[0,0,128,255]);}
+ await b.evaluate(`for(const key of ['layout','text','values','overlay','artwork','changeArea']){document.querySelector('#visual-review-'+key).value='pass';document.querySelector('#visual-review-evidence-'+key).value='独立对照实际组合图与原图，本项符合冻结范围';}document.querySelector('#visual-record-review').click()`);await wait(`/实际保留审核已保存/.test(document.querySelector('#visual-status').textContent)`);await b.evaluate(`document.querySelector('#visual-select').click()`);await wait(`/所选视觉稿已确认/.test(document.querySelector('#visual-status').textContent)`);
+ p=await call(base);const candidate=p.visualDrafts.candidates[0],selected=p.referencePlanning.references.find(r=>r.id===p.visualDrafts.selection.referenceId);assert.equal(selected.sha256,candidate.effective.sha256);assert.equal(candidate.sha256,hash(rawCandidate));assert.equal(candidate.rawResultSha256,hash(raw));assert.deepEqual(await readFile(c.storage.candidatePngPath),rawCandidate);assert.deepEqual(await readFile(c.storage.rawResultPath),raw);assert.notEqual(candidate.effective.sha256,candidate.sha256);
+ const effective=Buffer.from(await(await fetch(origin+base+'/visual-images/'+candidate.id,{headers})).arrayBuffer()),original=Buffer.from(await(await fetch(origin+base+'/visual-original-images/'+candidate.id,{headers})).arrayBuffer());assert.equal(hash(effective),selected.sha256);assert.deepEqual(original,rawCandidate);
+ const style=await call(base+'/save-style',{operationId:'region-style',pageId:p.pages[0].id,candidateId:candidate.id,name:'限区组合风格',rules:{palette:'蓝红',shape:'方形',material:'纯色'}});assert.equal(style.style.references[0].sha256,selected.sha256);
+ await call(base+'/continuous-analysis',{pageId:p.pages[0].id,referenceIds:[selected.id],visualBasis:{mode:'uploaded',referenceId:selected.id},instructions:'按实际采用组合图分析'});for(let n=0;n<50&&envelopes.length<2;n++)await delay(20);assert.equal(envelopes[1].context.references[0].sha256,selected.sha256);
+ p=(await call(base+'/place-page-source',{pageId:p.pages[0].id,referenceId:selected.id,sourceSha256:selected.sha256})).project;assert.equal(p.versions.at(-1).sha256,selected.sha256);assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.approvals[0].maxCalls,1);
+ await call(base+'/save',{});await b.evaluate('location.reload()');await wait(`document.querySelector('#export-button')?.disabled===false`);await b.evaluate(`document.querySelector('#export-button').click()`);await wait(`document.querySelector('#export-generate')?.disabled===false`);await b.evaluate(`document.querySelector('#export-generate').click()`);await wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);
+ const exported=await b.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const canvas=document.createElement('canvas');canvas.width=4;canvas.height=4;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);return {pixels:[...ctx.getImageData(0,0,4,4).data],links:[...document.querySelectorAll('#export-files a')].map(a=>a.href)};})()`);assert.deepEqual(exported.pixels,pixels);const assetUrl=exported.links.find(url=>url.endsWith(p.versions.at(-1).id+'.png'));assert.ok(assetUrl);assert.deepEqual(Buffer.from(await(await fetch(assetUrl,{headers})).arrayBuffer()),effective);
+});
 
 test('选中美术层经真实画布聊天采用后，范围外导出像素、独立文字数值和压暗蒙层精确保留',async t=>{
  try{await access(edge);}catch{t.skip('本机未安装用于真实绘制的 Edge');return;}

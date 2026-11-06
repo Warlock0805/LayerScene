@@ -1,3 +1,4 @@
+import { comparisonReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -61,7 +62,7 @@ test('两页各自采用真实协议归档候选后独立保留输入和选择�
   await visual.hooks.progressRequest({context},{result:{operation:'claim-dispatch',attemptId:context.attemptId,inputDigest:input.digest,parameters:context.parameters}});
   const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));await writeFile(context.storage.rawResultPath,raw);
   const result=await visual.hooks.completeRequest({context,requestId},{source:{host:'controlled',interface:'test',responseId:requestId},result:{projectId:p.id,pageId:page.id,inputDigest:input.digest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(png)}}});
-  await visual.select(p.id,{pageId:page.id,candidateId:result.candidateId,inputDigest:input.digest,actor:'user',confirmationEvidence:'受控明确选择'});
+  await visual.select(p.id,{pageId:page.id,candidateId:result.candidateId,review:comparisonReview(visual.state(p.id).candidates.find(c=>c.id===result.candidateId)),inputDigest:input.digest,actor:'user',confirmationEvidence:'受控明确选择'});
   return {input,selection:visual.state(p.id,page.id).selection};
  }
  const a=await make(p.pages[0],'奖励首页','candidate-A'),b=await make(other,'奖励详情','candidate-B');

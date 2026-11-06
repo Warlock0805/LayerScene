@@ -1,3 +1,4 @@
+import { comparisonReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile, rename, mkdir, rmdir } from 'node:fs/promises';
@@ -39,7 +40,7 @@ async function selected(f){
  const raw=Buffer.from(JSON.stringify({png:f.png.toString('base64')}));await writeFile(e.context.storage.rawResultPath,raw);
  const c=e.context;await callback(f,e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(f.png)}});
  const p=(await f.call(f.base)).value,candidate=p.visualDrafts.candidates[0];
- return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
+ return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
 

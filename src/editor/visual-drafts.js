@@ -12,6 +12,7 @@ import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
 import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
+import { freezeVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact } from './visual-preservation.js';
 
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
@@ -74,10 +75,12 @@ export function createVisualDrafts(service,planning) {
    if(candidate&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
   }
   if(value.detailTarget){
-   const candidate=s.candidates.find(c=>c.id===body.sourceCandidateId),ref=body.structureReference;
+   const candidate=visualArtifact(s.candidates.find(c=>c.id===body.sourceCandidateId)),ref=body.structureReference;
    const source=candidate?{kind:'candidate',id:candidate.id,interfaceVersionId:candidate.interfaceVersionId??candidate.id,file:candidate.file,sha256:candidate.sha256,width:candidate.width,height:candidate.height}:ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
    body.detailTarget=freezeDetailTarget(value.detailTarget,source);
   }
+  body.preservation=freezeVisualPreservation(service,id,{...page,width:value.width,height:value.height},body,value.preservation);
+  for(const layer of body.preservation.layers)if(layer.instance.type==='image')layer.assetSha256=digest(await service.asset(id,layer.instance.versionId));
   if(controls?.layout==='preserve'&&!(layeredSource&&page.instances.some(n=>n.type==='image'))&&!body.structureReference&&!body.sourceCandidateId&&!body.referenceBindings?.some(b=>b.purpose==='layout'&&b.scope==='整个界面'))fail('保留布局需要可读取的原界面截图或已采用视觉稿，请先选择布局依据');
   if(controls?.style==='preserve'&&!(layeredSource&&page.instances.some(n=>n.type==='image'))&&!body.structureReference&&!body.sourceCandidateId&&!body.savedStyle&&!body.referenceBindings?.some(b=>b.purpose==='style'&&b.scope==='整个界面')&&!stylePageFor(p,page.id))fail('保留风格需要可读取的原界面截图、已采用视觉稿或已选风格，请先选择风格依据');
   if(validateOnly)return clone(body);
@@ -94,6 +97,7 @@ export function createVisualDrafts(service,planning) {
  async function approve(id,value) {
   const s=state(id),input=inputByDigest(s,value);
   if(!input||value.inputDigest!==input.digest)fail('文字输入已变化，请保存并审阅当前输入后确认',409);
+  assertVisualSource(service,id,input);
   if(guardRedesignVisualApproval(service,id,{...value,pageId:input.pageId})){await service.save(id);return clone(service.current(id));}
   if(!text(value.scope,2000))fail('请明确本次整体视觉稿探索范围');
   if(!Number.isInteger(value.maxCalls)||value.maxCalls<1||value.maxCalls>20)fail('视觉稿调用上限须为 1 至 20 的整数');
@@ -109,10 +113,44 @@ export function createVisualDrafts(service,planning) {
    throw error;
   }
  }
- async function image(id,candidateId) {
+ async function image(id,candidateId,{original=false}={}) {
   const candidate=state(id).candidates.find(c=>c.id===candidateId);if(!candidate)fail('视觉稿候选不存在',404);
-  let bytes;try{bytes=await readFile(join(service.directory(id),candidate.file));}catch(error){if(error.code==='ENOENT')fail(`视觉稿原图缺失：${candidate.file}，请恢复对应原始 PNG`,404);throw error;}if(digest(bytes)!==candidate.sha256)fail('视觉稿原始 PNG 摘要不符，请恢复对应原图',409);return bytes;
+  const artifact=original?candidate:visualArtifact(candidate);
+  let bytes;try{bytes=await readFile(join(service.directory(id),artifact.file));}catch(error){if(error.code==='ENOENT')fail(`视觉稿图片缺失：${artifact.file}，请恢复对应 PNG`,404);throw error;}if(digest(bytes)!==artifact.sha256)fail('视觉稿 PNG 摘要不符，请恢复对应原图',409);return bytes;
  }
+ async function review(id,value){return service.candidateOperation(id,async()=>{
+  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),attempt=state(id).attempts.find(a=>a.id===candidate?.attemptId);
+  if(!candidate||!attempt?.context?.input)fail('待审核视觉稿不存在',404);
+  assertVisualSource(service,id,attempt.context.input,{candidate});await image(id,candidate.id);await checkPreservationAssets(id,attempt.context.input);
+  candidate.preservationReview=visualReviewResult(service,candidate,attempt.context.input,value);
+  return changed(id);
+ });}
+ async function checkPreservationAssets(id,input){
+  const source=input.preservation?.source;if(source&&digest(await readFile(resolve(service.directory(id),source.file)))!==source.sha256)fail('保留源图摘要已变化，请恢复冻结原图后重新核对',409);
+  for(const layer of input.preservation?.layers??[])if(layer.assetSha256&&digest(await service.asset(id,layer.instance.versionId))!==layer.assetSha256)fail('保留图层素材摘要已变化，请恢复对应原素材',409);
+ }
+ async function composition(id,value){return service.candidateOperation(id,async()=>{
+  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,contract=input?.preservation;
+  if(!candidate||!contract?.region||!contract.source)fail('请先冻结有准确矩形及源图的细节修改',409);
+  assertVisualSource(service,id,input);
+  const source=await readFile(resolve(service.directory(id),contract.source.file)),original=await image(id,candidate.id,{original:true});
+  if(digest(source)!==contract.source.sha256)fail('组合原图摘要已变化，请恢复冻结源图',409);
+  if(candidate.width!==contract.source.width||candidate.height!==contract.source.height)fail('候选与原图尺寸不同，无法精确组合；请保留原结果并核对范围',409);
+  const page=service.pageFor(service.current(id),candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:digest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
+  candidate.compositionRequest={digest:digest(snapshot),pageDigest:snapshot.pageDigest,sourceSha256:snapshot.sourceSha256,candidateSha256:candidate.sha256};await service.save(id);
+  return {...snapshot,snapshotDigest:digest(snapshot)};
+ });}
+ async function finishComposition(id,value){return service.candidateOperation(id,async()=>{
+  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,request=candidate?.compositionRequest;
+  if(!request||request.digest!==value.snapshotDigest||value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256||digest(service.pageFor(service.current(id),candidate.pageId))!==request.pageDigest)fail('组合快照或画布版本已变化，请重新组合',409);
+  assertVisualSource(service,id,input);const original=await image(id,candidate.id,{original:true}),source=await readFile(resolve(service.directory(id),input.preservation.source.file));
+  if(digest(original)!==request.candidateSha256||digest(source)!==request.sourceSha256)fail('原图或原始返回已变化，组合停止',409);
+  const png=Buffer.from(value.png??'','base64'),size=pngSize(png);if(size.width!==candidate.width||size.height!==candidate.height)fail('组合结果尺寸与冻结源图不符',409);
+  const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`;try{await writeFile(resolve(service.directory(id),file),png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(resolve(service.directory(id),file)))!==digest(png))throw error;}
+  const effective={file,path:resolve(service.directory(id),file),sha256:digest(png),...size,snapshotDigest:request.digest,sourceSha256:request.sourceSha256,originalSha256:candidate.sha256,region:clone(input.preservation.region)};
+  if(candidate.effective?.sha256!==effective.sha256)delete candidate.preservationReview;candidate.effective=effective;
+  return changed(id);
+ });}
  async function select(id,value) {
   const operation=(selecting.get(id)??Promise.resolve()).catch(()=>{}).then(()=>selectCandidate(id,value));selecting.set(id,operation);
   try{return await operation;}finally{if(selecting.get(id)===operation)selecting.delete(id);}
@@ -139,15 +177,21 @@ export function createVisualDrafts(service,planning) {
   guardRedesignSelection(service,id,value.candidateId,input?.pageId);
   if(!input||!visualPageState(service.current(id),input.pageId).candidates.some(c=>c.id===candidate?.id)||candidate.inputDigest!==input.digest||value.inputDigest!==input.digest)fail('候选与当前输入不符，请先核对尺寸、功能及视觉范围',409);
   if(value.actor!=='user'||!text(value.confirmationEvidence,2000))fail('请选择并记录用户对该视觉稿版本的明确确认');
+  assertVisualSource(service,id,input,{candidate});
+  await checkPreservationAssets(id,input);
+  if(value.review){const frozen=s.attempts.find(a=>a.id===candidate.attemptId)?.context?.input;candidate.preservationReview=visualReviewResult(service,candidate,frozen,value.review);await changed(id);}
+  assertVisualCandidateReviewed(service,id,candidate);
   const project=service.current(id),stillCurrent=()=>{if(service.current(id)!==project||inputFor(state(id),input.pageId)?.digest!==input.digest)fail('采用期间页面输入已变化，请核对原视觉稿及当前页面',409);};
   const bytes=await image(id,candidate.id),plan=planning.state(id);
   stillCurrent();
   let reference=plan.references.find(r=>r.source?.kind==='visual-draft'&&r.source.candidateId===candidate.id);
-  if(!reference){await planning.upload(id,{name:`视觉稿-${s.candidates.indexOf(candidate)+1}.png`,role:'structure',png:bytes.toString('base64')});reference=plan.references.at(-1);reference.source={kind:'visual-draft',candidateId:candidate.id,attemptId:candidate.attemptId,inputDigest:candidate.inputDigest,rawResultPath:candidate.rawResultPath};}
+  if(reference&&reference.sha256!==visualArtifact(candidate).sha256)fail('已采用视觉依据与实际组合不一致，请核对原版本',409);
+  if(!reference){await planning.upload(id,{name:`视觉稿-${s.candidates.indexOf(candidate)+1}.png`,role:'structure',png:bytes.toString('base64')});reference=plan.references.at(-1);reference.source={kind:'visual-draft',candidateId:candidate.id,attemptId:candidate.attemptId,inputDigest:candidate.inputDigest,rawResultPath:candidate.rawResultPath,originalSha256:candidate.sha256,...(candidate.effective?{compositionSnapshotDigest:candidate.effective.snapshotDigest}:{})};}
   guardRedesignSelection(service,id,value.candidateId,input.pageId);
   stillCurrent();
   s.pageSelections??={};if(s.selection){const old=s.candidates.find(c=>c.id===s.selection.candidateId),oldPage=s.selection.pageId??s.attempts.find(a=>a.id===old?.attemptId)?.context?.pageId;if(oldPage)s.pageSelections[oldPage]??=clone(s.selection);}
   if(visualPageState(project,input.pageId).selection?.candidateId!==candidate.id)service.bumpTargets(id,service.pageFor(project,input.pageId).instances.map(i=>i.id));
+  candidate.acceptedSourceTargets=Object.fromEntries((input.preservation?.layers??[]).map(({instance})=>[instance.id,service.targetVersion(id,service.pageFor(project,input.pageId).instances.find(n=>n.id===instance.id))]));
   s.selection={pageId:input.pageId,candidateId:candidate.id,referenceId:reference.id,inputDigest:input.digest,target:{width:input.width,height:input.height},actor:value.actor,confirmationEvidence:value.confirmationEvidence,confirmedAt:new Date().toISOString()};s.pageSelections[input.pageId]=clone(s.selection);
   plan.draft=[...plan.versions].reverse().find(d=>d.basis.pageId===input.pageId&&(d.basis.interfaceVersionId??plan.references.find(r=>r.id===d.basis.visualBasis?.referenceId)?.source?.candidateId)===candidate.id)??null;
   candidate.status='user-confirmed';return changed(id);
@@ -165,6 +209,8 @@ export function createVisualDrafts(service,planning) {
    const c=record.context,s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId),r=event.result;
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
    guardRedesignRequest(service,c.projectId,c.pageId);
+   assertVisualSource(service,c.projectId,c.input);
+   await checkPreservationAssets(c.projectId,c.input);
    if(r.operation!=='claim-dispatch'||r.attemptId!==c.attemptId||r.inputDigest!==c.inputDigest||!isDeepStrictEqual(r.parameters,c.parameters))fail('执行握手与冻结 attempt、输入或实际参数不符',409);
    for(const binding of c.referenceBindings??[])await checkScopedReference(service,planning,c.projectId,binding.reference);
    if(c.creationSourceCandidate&&digest(await image(c.projectId,c.creationSourceCandidate.id))!==c.creationSourceCandidate.sha256)fail('创作依据与冻结原版本不符，停止调用',409);
@@ -217,7 +263,7 @@ export function createVisualDrafts(service,planning) {
    s=state(c.projectId);attempt=s.attempts.find(a=>a.id===c.attemptId);
    const existing=s.candidates.find(a=>a.attemptId===attempt.id);
    if(existing){if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);await service.save(c.projectId);return {status:'applied',candidateId:existing.id,message:'同一原返回已归档，保留已有候选归属。'};}
-   const candidate={id:c.interfaceVersionId??randomUUID(),pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
+   const candidate={id:c.interfaceVersionId??randomUUID(),reviewRequired:true,pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
    s.candidates.push(candidate);attempt.status='completed';attempt.candidateId=candidate.id;attempt.completedAt=new Date().toISOString();delete attempt.error;
    const conflict=inputFor(s,c.pageId)?.digest!==c.inputDigest;await changed(c.projectId);
    return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
@@ -227,12 +273,15 @@ export function createVisualDrafts(service,planning) {
   const c=value.context,p=service.current(c?.projectId),s=state(p.id),i=inputFor(s,c.pageId),approval=s.approvals.find(a=>a.id===c.approvalId),page=p.pages.find(p=>p.id===c.pageId);
   guardRedesignRequest(service,p.id,c.pageId);
   if(!i||c.inputDigest!==i.digest||!page||i.pageId!==page.id)fail('请保存并核对当前文字输入及页面尺寸',409);
+  assertVisualSource(service,p.id,i);
+  if(!i.preservation)fail('历史输入须先保存当前保留要求并审阅，再开始新的视觉调用',409);
+  await checkPreservationAssets(p.id,i);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
   if(s.attempts.some(a=>a.context?.pageId===page.id&&!['completed','failed','result-rejected'].includes(a.status)))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');
   if(c.revisionMessage!==undefined&&!text(c.revisionMessage,4000))fail('请填写具体视觉稿修订意见');
-  const parent=c.parentCandidateId?s.candidates.find(a=>a.id===c.parentCandidateId):null;
+  const parent=c.parentCandidateId?visualArtifact(s.candidates.find(a=>a.id===c.parentCandidateId)):null;
   if(c.parentCandidateId&&!parent)fail('修订依据的视觉稿候选不存在');
   if(parent&&!visualPageState(p,c.pageId).candidates.some(candidate=>candidate.id===parent.id))fail('修订依据必须属于当前目标页面，请选择本页视觉稿候选',409);
   if(parent&&!c.revisionMessage)fail('请填写基于所选视觉稿的修订意见');
@@ -253,7 +302,7 @@ export function createVisualDrafts(service,planning) {
   }
   if(structureReference)structureReference=await requestArtifact(service,p.id,structureReference);
   const referenceBindings=[];for(const binding of i.referenceBindings??[])referenceBindings.push({...clone(binding),reference:await checkScopedReference(service,planning,p.id,binding.reference)});
-  const creationSource=i.sourceCandidateId?s.candidates.find(candidate=>candidate.id===i.sourceCandidateId):null;
+  const creationSource=i.sourceCandidateId?visualArtifact(s.candidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
   if(i.sourceCandidateId&&!creationSource)fail('创作依据版本缺失，请恢复原候选',409);
   if(creationSource)await image(p.id,creationSource.id);
   const creationSourcePath=creationSource?resolve(service.directory(p.id),creationSource.file):null;
@@ -269,7 +318,7 @@ export function createVisualDrafts(service,planning) {
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}
   return {context:frozen};
  }
- return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),approve,image,select,restoreInput,hooks};
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),approve,image,review,composition,finishComposition,select,restoreInput,hooks};
 }
 function pointer(object,path) {
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/')))fail('请指定实际返回 PNG 的 JSON Pointer');

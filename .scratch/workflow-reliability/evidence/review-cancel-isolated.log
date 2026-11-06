@@ -1,0 +1,9 @@
+✔ 制作后的状态读取迟到也不覆盖新页的范围、输入和状态提示 (1931.9533ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2081.9351

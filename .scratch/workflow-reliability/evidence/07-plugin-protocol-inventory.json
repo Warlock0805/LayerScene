@@ -1,0 +1,194 @@
+{
+  "recordedAt": "2026-11-06T11:36:59.297Z",
+  "sourceCommit": "67fb95fb9ded222be5a959ace9152f5750733dad",
+  "processExitCode": 0,
+  "productRequestsSent": 0,
+  "scope": {
+    "origin": "http://127.0.0.1:4325/",
+    "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+    "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "instanceId": "3f270a40-b2cf-47da-88d2-2661841943f3",
+    "targetThreadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+    "role": "interface-design",
+    "allowSubmit": false
+  },
+  "files": [
+    {
+      "path": "plugins/layerscene/server.mjs",
+      "sha256": "7a501aebdfffdc17e9a90ecc792492a1bf498390a8371f1c9f2024c453ce815d"
+    },
+    {
+      "path": "plugins/layerscene/entry.html",
+      "sha256": "1a182d0bd0f90147397504d2347c154d8278433c91657f42374d5cd27f1b8431"
+    },
+    {
+      "path": "plugins/layerscene/plugin.json",
+      "sha256": "6561c73b59300e39f98b196d95a7e9e3da3073c4bb438535d873ae3f817f6500"
+    },
+    {
+      "path": "plugins/layerscene/mcp.json",
+      "sha256": "803c498ed1c0de5c9b10f651498e00c6be807fe72b247e52cb130a6c72c2ee22"
+    },
+    {
+      "path": "plugins/layerscene/scope.json",
+      "sha256": "45df6165a72dca59f9400b74cba6b8111855bafd43b234e04ef7fd909a1dd4f7"
+    }
+  ],
+  "requests": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/list",
+      "params": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "resources/list",
+      "params": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "resources/read",
+      "params": {
+        "uri": "ui://layerscene/canvas-v1.html"
+      }
+    }
+  ],
+  "responses": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocolVersion": "2024-11-05",
+        "capabilities": {
+          "tools": {},
+          "resources": {}
+        },
+        "serverInfo": {
+          "name": "layerscene",
+          "version": "0.1.1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "tools": [
+          {
+            "name": "layerscene_read_target",
+            "description": "读取已批准单工程的普通文字目标。职责与聊天来自范围文件，宿主身份仍需独立核验。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "annotations": {
+              "readOnlyHint": true
+            },
+            "_meta": {
+              "ui": {
+                "resourceUri": "ui://layerscene/canvas-v1.html"
+              },
+              "openai/ui": {
+                "entrypoints": [
+                  {
+                    "type": "thread"
+                  },
+                  {
+                    "type": "global"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "name": "layerscene_submit_text_edit",
+            "description": "明确提交范围内文字候选请求。保留现有生产聊天核验；不调用图片工具、不自动采用。重复 requestId 只核对原请求。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "requestId",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": false,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "layerscene_request_state",
+            "description": "查询原请求的真实状态与候选；未知或断连不重发。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "requestId"
+              ],
+              "additionalProperties": false
+            },
+            "annotations": {
+              "readOnlyHint": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "resources": [
+          {
+            "uri": "ui://layerscene/canvas-v1.html",
+            "name": "叠境工程入口",
+            "mimeType": "text/html;profile=mcp-app"
+          }
+        ]
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "contents": [
+          {
+            "uri": "ui://layerscene/canvas-v1.html",
+            "mimeType": "text/html;profile=mcp-app",
+            "textBytes": 4662,
+            "sha256": "1a182d0bd0f90147397504d2347c154d8278433c91657f42374d5cd27f1b8431"
+          }
+        ]
+      }
+    }
+  ]
+}

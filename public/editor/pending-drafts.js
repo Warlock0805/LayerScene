@@ -6,7 +6,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
  const base=id=>`/api/projects/${encodeURIComponent(id)}/pending-drafts`;let drafts=[],scopeProject=null,generation=0,refreshSequence=0,preparationTimer=null;
  const restored=el('section',null,'pending-draft-restored');restored.className='card';restored.hidden=true;restored.style.position='fixed';restored.style.bottom='20px';restored.style.right='20px';restored.style.zIndex='20';document.body.append(restored);
  const context=()=>({projectId:getProject()?.id,pageId:getPage()?.id,generation});
- const canPrepare=draft=>draft.role==='planning'||componentAnalysisOperation(draft.operation.path)||['/api/codex/requests','/api/component-codex/requests'].includes(draft.operation.path)&&!!draft.operation.input.context?.instanceId;
+ const canPrepare=draft=>draft.role==='planning'||componentAnalysisOperation(draft.operation.path)||/\/continuous-create$/.test(draft.operation.path)||['/api/codex/requests','/api/component-codex/requests'].includes(draft.operation.path)&&!!draft.operation.input.context?.instanceId;
  const current=own=>!!own&&isActive()&&own.projectId===getProject()?.id&&own.pageId===getPage()?.id&&own.generation===generation;
  function leave(){clearTimeout(preparationTimer);generation++;refreshSequence++;restored.hidden=true;}
  const button=(text,id,action)=>{const node=el('button',text,id);node.type='button';node.onclick=async()=>{const own=context();node.disabled=true;try{await action();}catch(error){if(current(own))status.textContent=error.message;}finally{node.disabled=false;}};return node;};

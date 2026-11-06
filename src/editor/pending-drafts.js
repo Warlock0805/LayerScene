@@ -53,7 +53,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
  async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
   const blocked=current.pages.some(page=>!page.exists)||changed.some(text=>text.startsWith('批准依据'));
-  if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;value.updatedAt=new Date().toISOString();await write(id,value);}
+  if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(service.current(id),value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
   return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true)};});}
  async function cancel(id,draftId){return exclusive(id,async()=>{const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);value.stage='cancelled';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value)};});}
  async function requestRefs(id,draftId){let names;const dir=join(directory(id),checked(draftId)+'.requests');try{names=await readdir(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}return Promise.all(names.filter(n=>n.endsWith('.json')).map(async name=>JSON.parse(await readFile(join(dir,name),'utf8'))));}
@@ -79,10 +79,10 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
  async function prepareStart(id,draftId,input={}){return exclusive(id,async()=>{
   let value=await read(id,draftId);
   if(value.requestId)return {...await inspectRecord(id,draftId),reused:true};
-  if(value.preparation)return resumeRecord(id,draftId);
+  if(value.preparation&&!(value.stage==='ready'&&value.preparation.status==='reviewed'))return resumeRecord(id,draftId);
   if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请核对任务摘要后明确准备聊天并开始',409);
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
-  value.stage='preparing';value.preparation={authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};await write(id,value);
+  value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:value.preparation?.operationId??'draft-'+value.id,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
   return resumeRecord(id,draftId);
  });}
  async function resumeRecord(id,draftId){

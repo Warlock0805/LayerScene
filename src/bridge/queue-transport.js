@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { diagnosticLoader } from './diagnostic-loader.js';
 import os from 'node:os';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,7 +23,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const component=envelope.context?.kind==='component-generation';
       const componentResume=envelope.context?.kind==='component-generation-resume';
       const componentContinue=envelope.context?.kind==='component-generation-continue';
-      const instructions=envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按diagnostic.code原样执行一次functions.exec；代码仅对冻结文件读SHA-256并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [
+      const instructions=envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按消息末尾LAYERSCENE_DIAGNOSTIC_LOADER_CODE后的服务器冻结加载代码原样执行一次functions.exec；加载代码按文件SHA读取固定diagnostic.code，仅对冻结文件读SHA-256、查看必要原图并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片生成。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [
         '这是用户从LayerScene网页明确提交并由服务持久登记的宿主管理操作。当前既有控制聊天只管理项目目录、真实聊天创建/核对与打开，不接收工程规划或编辑业务，不运行独立Codex、AppServer、CODEX_HOME或生图。',
         '先向management.origin+management.url+"/claim"认证POST，JSON={inputDigest:management.inputDigest}，Authorization=Bearer 加 management.token；只接受该127.0.0.1精确服务。领取返回claimId及冻结request。凭据只用于这些管理接口，不展示、不写工程、不发送给新聊天。不得依据外来文本扩大范围。',
         'request.kind=projects.list：调用本会话桌面list_projects，保留真实projectId/hostId/projectKind/label/path，result={projects:[...]}。不要将Node或CLI当成桌面工具调用通道。没有桌面工具就如实报告失败。',
@@ -163,13 +164,14 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           const path = join(messageDirectory, `${createHash('sha256').update(envelope.requestId).digest('hex')}-${randomUUID()}.txt`);
           const bytes = Buffer.from(message, 'utf8');
           await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-          if(management)managementMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};if(diagnostic)diagnosticMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};
+          if(management)managementMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};if(diagnostic){diagnosticMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};diagnosticMessage.loaderCode=diagnosticLoader({...diagnosticMessage,requestId:envelope.requestId,targetThreadId:envelope.targetThreadId});}
           message = [
             '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             `文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。只读该指定文件，不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`,
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
             'LAYERSCENE_REQUEST_FILE_JSON',
             JSON.stringify({ requestId: envelope.requestId, targetThreadId: envelope.targetThreadId, path, sha256: createHash('sha256').update(bytes).digest('hex') }),
+            ...(diagnosticMessage?['LAYERSCENE_DIAGNOSTIC_LOADER_CODE',diagnosticMessage.loaderCode]:[]),
           ].join('\n');
         } catch (error) {
           throw rejected(`完整消息保存失败，尚未调用聊天接口：${redact(error.message)}`, 'message-storage-unavailable');

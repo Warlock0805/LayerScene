@@ -79,6 +79,9 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    for(const saved of waiting){
     if(!service.projects.has(saved.projectId))await service.open(saved.projectId);
     let t=taskOf(saved.projectId,saved.requestId);
+    if(t.requestStatus==='unknown'){
+     t.scheduling={...t.scheduling,state:'waiting',queueReason:'原请求结果未知，先核对原执行者与调用；保留原任务和额度'};await service.save(t.projectId);continue;
+    }
     if(t.paused||t.inFlight||t.binding||t.candidateId||['failed','completed'].includes(t.requestStatus)){
      t.scheduling={...t.scheduling,state:'stopped',queueReason:'原任务已停止、完成或已有在途调用，保留原记录'};await service.save(t.projectId);continue;
     }
@@ -87,7 +90,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=taskOf(t.projectId,t.requestId);
     if(!recovery.canContinue){t.scheduling={...t.scheduling,state:'blocked',queueReason:recovery.issues.join('；')||'原批准、依赖或剩余额度不具备继续条件'};await service.save(t.projectId);continue;}
     if(alreadyNotified)continue;
-    t.scheduling={...t.scheduling,state:'ready',readyAt:new Date().toISOString(),queueReason:'容量已释放，等待原编辑聊天领取实际图片许可'};
+    t.scheduling={...t.scheduling,state:'ready',readyAt:new Date().toISOString(),queueReason:'容量已释放，等待原组件制作聊天领取实际图片许可'};
     const evidence='已核对原批准、冻结输入、原工作流及剩余额度；服务图片容量已释放，接续同一原任务';
     const record=await coordinationRecord(t.projectId,{requestId:t.requestId,evidence});
     t.scheduling.notifiedAt=new Date().toISOString();await service.save(t.projectId);ready.push({record,evidence});
@@ -217,7 +220,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   for(const lock of lockIssues)if(!(verifiedHistory&&lock.state==='expired'&&!lock.error))issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
-  let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
+  let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
     protection=await store.tasks();const global=allTasks();
@@ -226,7 +229,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(queueReason(t,global))canContinue=false;
    }catch(error){canContinue=false;issues.push(error.message);}
   }
-  const nextAction=issues.length?'reconcile_evidence':t.inFlight?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
+  const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
   const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
   const recovery={issues,remainingCalls,canContinue,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
   t.recovery=recovery;await service.save(id);
@@ -398,6 +401,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }else{
    if(!t.initialized)reject('请先观察局部并冻结原skill契约');
    if(r.operation==='advance'){
+    if(record.status==='unknown'||t.requestStatus==='unknown')reject('原请求结果未知，请先核对原执行者与原调用，禁止新增图片派发');
     protection=await store.tasks();
     if(allTasks().some(task=>!task||!Array.isArray(task.events)))reject('原任务记录损坏，跨工程调用状态待核对；已有素材及审核可继续');
     if(t.recovery?.issues?.length)reject('受影响任务的原证据待核对，禁止新增派发');

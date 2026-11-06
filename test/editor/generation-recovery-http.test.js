@@ -72,6 +72,16 @@ test('任务中心核对未知组件调用不派发，制作区仅显示进度�
  assert.match(panel.page.$('#generation-wait-note').textContent,/任务中心/);await panel.page.click('#generation-back');assert.equal(panel.page.$('#workflow-panel').hidden,true);
 });
 
+test('执行回执未知且图片尚未领取时也须核对原请求，余额不能成为重新派发许可',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f,{throughBridge:true}),e=f.submissions[0];
+ const unknown=await fetch(`${f.origin}/api/component-codex/callback/${e.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'受控执行者响应未知，图片尚未领取'})});assert.equal(unknown.status,200);
+ const headers={'X-LayerScene-Token':f.token},checked=await(await fetch(`${f.origin}/api/projects/${f.project.id}/generation-recovery`,{headers})).json();
+ assert.equal(checked.tasks[0].remainingCalls,1);assert.equal(checked.tasks[0].canContinue,false);assert.equal(checked.tasks[0].nextAction,'verify_original_call');
+ const continued=await fetch(`${f.origin}/api/projects/${f.project.id}/continue-generation`,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,evidence:'仍无法确认原执行者是否处理过'})});assert.equal(continued.status,409);
+ const direct=await fetch(`${f.origin}/api/component-codex/callback/${e.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{taskId:e.context.id,operationId:'unknown-direct-advance',operation:'advance',arguments:{ready:{executor:'original-unknown',storage_verified:true}}}})});assert.equal(direct.status,409);
+ assert.equal(f.submissions.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
+});
+
 test('任务中心恢复原候选协调只向既有聊天投递一次，原PNG与认证保持',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f),work=(await task.op('advance',{ready:{executor:'saved-candidate-http',storage_verified:true}})).work;
  const raw={image_url:`data:image/png;base64,${task.png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));

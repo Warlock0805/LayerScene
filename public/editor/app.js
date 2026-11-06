@@ -239,7 +239,8 @@ function confirmedAssemblyProgress(page){
 }
 function pageProgress(page){
  const labels={submitting:'正在提交',queued:'排队中',running:'制作中',dispatched:'等待原返回',unknown:'结果待核实',failed:'需要处理',closed:'分析已结束'};
- const requests=[...(project.visualDrafts?.requests??[]),...(project.referencePlanning?.requests??[]),...(project.componentGeneration?.requests??[])].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
+ const componentRequests=(project.componentGeneration?.tasks??[]).map(t=>({...t.request,pageId:t.pageId,status:t.requestStatus??t.request?.status,execution:['waiting','ready'].includes(t.scheduling?.state)?t.scheduling:t.request?.execution}));
+ const requests=[...(project.visualDrafts?.requests??[]),...(project.referencePlanning?.requests??[]),...componentRequests].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
  const active=requests.filter(r=>!['completed','failed','closed'].includes(r.status)).at(-1);
  if(active)return active.status==='queued'&&active.execution?.queueReason?'排队中 · '+active.execution.queueReason:labels[active.status]??'处理中';
  if(requests.at(-1)?.status==='failed')return '需要处理';
@@ -260,7 +261,7 @@ function refreshPageProgress(){
 }
 async function pollPlanningProgress(){
  const id=project?.id;
- const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[])].some(r=>r.executionContract&&!['completed','failed','closed'].includes(r.status));
+ const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[]),...(project?.componentGeneration?.tasks??[]).map(t=>t.request)].some(r=>r?.executionContract&&!['completed','failed','closed'].includes(r.status));
  try{if(id&&active&&!$('#editor').hidden){const p=await rawApi('/api/projects/'+id);if(project?.id===id)acceptProject(p);}}catch{}
  setTimeout(pollPlanningProgress,1500);
 }

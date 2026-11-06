@@ -15,5 +15,6 @@ test('分析、组件与页级收尾的实际队列消息要求领取前检查�
   assert.match(delivered.instructions,/普通 Node 脚本.*exec_command.*require_escalated/);assert.match(delivered.instructions,/领取前.*GET.*连接检查/);assert.match(delivered.instructions,/EACCES.*不.*平台.*拒绝/);assert.match(delivered.instructions,/明确.*平台.*拒绝.*不得.*换.*通道/);assert.match(delivered.instructions,/领取.*未知.*核对原记录.*不得.*重领/);
   if(kind!=='page-closeout'){assert.match(delivered.instructions,/SKILL\.md.*scripts\/.*\.py.*references\/.*\.md.*sort\(\)/);assert.match(delivered.instructions,/JSON\.stringify\(Object\.fromEntries\(paths\.map\(p=>\[p,manifest\.files\[p\]\]\)\)\)/);assert.match(delivered.instructions,/UTF-8.*SHA-256.*context\.workflow\.fingerprint/);}
   assert.match(delivered.instructions,/source\.host.*Codex.*原生.*hostId/);assert.match(delivered.instructions,/运行时元数据.*envelope\.conversation\.hostId.*一致/);assert.match(delivered.instructions,/不得.*机器名.*hostname.*cwd.*自报/);assert.match(delivered.instructions,/缺失.*不一致.*保留.*结果.*核对/);
+  if(kind==='page-closeout'){assert.match(delivered.instructions,/原工程组件制作聊天/);assert.match(delivered.instructions,/result\.pageCloseout.*observationMethod.*sourceReferenceId.*sourceSha256.*pageDigest/);assert.match(delivered.instructions,/新页.*首次.*restoreMissing:true/);assert.match(delivered.instructions,/用户.*撤销.*不得.*自动恢复/);assert.match(delivered.instructions,/context\.targets.*instanceId.*版本/);}
  }
 });

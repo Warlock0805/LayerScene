@@ -18,6 +18,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const planning=envelope.context?.kind==='reference-analysis';
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';
       const stylePage=envelope.context?.kind==='style-page-analysis';
+      const pageCloseout=envelope.context?.kind==='page-closeout';
       const suite=envelope.context?.kind==='suite-plan';
       const visual=envelope.context?.kind==='visual-draft';
       const component=envelope.context?.kind==='component-generation';
@@ -104,6 +105,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"codex queue + authenticated HTTP callback",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png}}。',
         '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
         '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
+       ] : pageCloseout ? [
+        '这是原工程组件制作聊天的页级文字与装配收尾请求。读取 context.protocol 对应的随附 docs/scene-assembly.md；沿原 batchId、closeoutId、requestId 处理，不授予图片调用，不创建新制作任务。',
+        '实际查看 context.source 与 context.assets 中冻结原图和具体合格PNG，核对摘要与版本；观察 context.page 当前画布、context.members 与全部 context.texts，逐项处理独立文字和待装配图片。',
+        '通过原callback认证回写status="completed"及真实response/source，result.pageCloseout={observationMethod:"actual-image-review",sourceReferenceId:context.source.id,sourceSha256:context.source.sha256,pageDigest:context.pageDigest,evidence:"实际观察依据",plan:{images,texts}}。装配后新收尾请求实际对照整屏再用review:{status:"pass"或"revise",reviewer}替代plan；无可靠方案时用gaps字符串数组，plan与review不同时提交。',
+        'plan.images逐项包含原componentId、已确认具体versionId、实际referenceBBox、独立placement、z及evidence；已有实例明确instanceId，只有需要应用已观察显示框时使用placeExisting:true。原批准和原装配记录已明确为新页具体合格版本首次放置，且当前无对应实例时须显式restoreMissing:true；它沿原成员与原版本建层，不增加制作或额度。',
+        '已有对象按 context.targets 核对 instanceId、快照与目标版本，保留人工名称、内容、位置和版本。用户已撤销的实例不得自动恢复；只有原范围内另有明确恢复授权才使用restoreMissing:true。无法区分首次放置与人工撤销时记录gaps，由原协调者核对，不猜测恢复许可。plan.texts使用原textRef、独立placement/style/z/evidence，明确复用已有instanceId或createNew:true；不同文字必须独立关联。',
       ] : stylePage ? [
         '这是LayerScene沿用正式风格创建页面的规划请求，仅在本条同一既有聊天处理。先读取docs/style-pages.md。只规划，不授权任何生图；不直接修改工程、不创建新聊天或独立Codex。',
         '实际view_image查看context.references中全部原图与context.reuseCandidates中实际选用的具体version绝对path原图；按role区分结构和风格，核对SHA256。按text协议完整返回五列清单、普通文字、逐项复用/新增/待明确映射与布局；不能用名称或模板补造组件。正式版本身份不得改为最新版本。',
@@ -140,7 +147,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '可先用 status="running" 回写；无法执行时用 status="failed" 和 error 说明实际原因。',
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
-      const coordinatorRole=planning||stylePage?'组件制作聊天':'界面设计聊天';
+      const coordinatorRole=planning||stylePage||pageCloseout?'组件制作聊天':'界面设计聊天';
       const executionInstructions=envelope.executionContract?.protocol==='component-execution-v1'?[
         '本请求使用component-execution-v1。targetThreadId及conversation始终属于原工程组件制作聊天；该聊天协调本件制作、审核及装配，临时执行者不是新的用户聊天。不启动独立Codex环境，不增加预算或执行容量池。',
         '首次派发由组件制作聊天调用collaboration.spawn_agent，fork_turns="none"，只传本件冻结输入、适用治理规则、必要文档、生成观察及同次原返回保全路径。不得转交callback、Bearer、工程写入入口或完整认证信封；临时执行者仅负责限定生成、实际观察及同次原返回保全，不提交工程素材、版本、图层和完成状态。保留原任务身份，不附带其他成员历史。',

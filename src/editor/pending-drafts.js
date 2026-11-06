@@ -92,7 +92,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);
   if(!ready.ready){
-   try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??ready.message??'等待聊天准备与核验';}
+   try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??value.preparation.operation?.operation?.message??ready.message??'等待聊天准备与核验';}
    catch(error){value.preparation.status='blocked';value.preparation.message=error.message;}
    await write(id,value);ready=await preflight(value);if(!ready.ready)return inspectRecord(id,draftId);
   }

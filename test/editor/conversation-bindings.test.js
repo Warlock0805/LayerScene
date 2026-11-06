@@ -169,7 +169,7 @@ test('独立导入副本保留聊天来源和页面原字节，建立独立身�
  assert.equal(state.codexProject,null);assert.equal(state.planning.current,null);assert.deepEqual(state.planning.creations,[]);
  assert.equal(state.editing.current,null);assert.deepEqual(state.editing.history,[]);
  assert.equal(state.sources.at(-1).projectId,id);
- assert.equal(state.sources.at(-1).interfaces[0].editing.current.threadId,'source-edit');
+ assert.equal(state.sources.at(-1).editing.current.threadId,'source-edit');
  assert.equal(state.sources.at(-1).planning.creations[0].status,'unknown');
  assert.deepEqual(restored.pages,original.pages);assert.deepEqual(restored.instanceEditing,original.instanceEditing);
  assert.ok(restored.portableRecovery.requestIds.includes('source-unknown'));

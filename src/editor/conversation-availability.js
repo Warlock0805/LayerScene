@@ -12,7 +12,7 @@ export function createConversationAvailability({service,verifyAvailability,check
  const session=randomUUID();let serial=Promise.resolve();
  const lock=fn=>{const p=serial.catch(()=>{}).then(fn);serial=p;return p;};
  const file=(id,bindingId)=>join(directory,createHash('sha256').update(JSON.stringify([id,bindingId])).digest('hex')+'.json');
- const locate=(id,input)=>{const s=service.conversationState(id,input);if(!['planning','editing'].includes(input.role))throw new ProjectError('聊天角色无效',400);const slot=input.role==='planning'?s.planning:s.editing;if(!slot)throw new ProjectError('未找到持续界面身份',404);return {state:s,binding:slot.current,interfaceId:input.role==='editing'?s.interfaceId:null};};
+ const locate=(id,input)=>{const s=service.conversationState(id,input);if(!['planning','editing'].includes(input.role))throw new ProjectError('聊天角色无效',400);const slot=input.role==='planning'?s.planning:s.editing;if(!slot)throw new ProjectError('未找到持续界面身份',404);return {state:s,binding:slot.current,interfaceId:null};};
  async function read(id,binding){if(!binding)return null;try{return JSON.parse(await readFile(file(id,binding.id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('聊天可用性记录无法读取，请重新核对',409);}}
  async function save(id,binding,value){await mkdir(directory,{recursive:true});const destination=file(id,binding.id),temporary=destination+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(value),{mode:0o600});await rename(temporary,destination);}
  async function view(binding,r){
@@ -50,7 +50,7 @@ export function createConversationAvailability({service,verifyAvailability,check
  });}
  async function decorate(id,state){
   const attach=async(slot)=>{if(slot)slot.availability=await view(slot.current,await read(id,slot.current));};
-  await attach(state.planning);for(const item of state.interfaces??[])await attach(item.editing);if(state.editing){const item=state.interfaces.find(i=>i.id===state.interfaceId);state.editing.availability=item?.editing.availability;}
+  await attach(state.planning);await attach(state.editing);
   return state;
  }
  return {inspect,check,decorate,verifyBinding,getConnectionGeneration:generation};

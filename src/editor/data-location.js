@@ -51,11 +51,11 @@ async function assertSafe(fs,directory,service,privateDirectory){
    // 缓存只描述目录，不是待执行操作；只有明确终态记录才能解除占用。
    if(!value.record&&!value.kind&&Array.isArray(value.projects??value.threads))continue;
    const r=value.record??value;
-   if(r.pendingReturn||r.inFlight||!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
+   if(r.pendingReturn||r.inFlight||(!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
   }
  };
- if(directory)for(const name of ['.host-operations','.routed-requests','.component-requests','.planning-requests'])await inspectRecords(join(directory,name));
- if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'));await inspectRecords(join(privateDirectory,'.connection-orders'));}
+ if(directory)for(const name of ['.host-operations','.host-diagnostics','.routed-requests','.component-requests','.planning-requests'])await inspectRecords(join(directory,name));
+ if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'));await inspectRecords(join(privateDirectory,'.connection-orders'));await inspectRecords(join(privateDirectory,'.host-diagnostics'));}
 }
 
 const markerName='.layerscene-migration.json';

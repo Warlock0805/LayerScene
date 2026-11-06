@@ -12,7 +12,8 @@ const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=
 
 // 身份映射独立于页面内容，历史页面快照、请求摘要和批准均保持原样。
 export function ensureConversationBindings(project) {
- const state=project.conversationBindings??={schemaVersion:1,codexProject:null,planning:slot(),interfaces:[],sources:[]};
+ const state=project.conversationBindings??={schemaVersion:2,codexProject:null,planning:slot(),editing:slot(),interfaces:[],sources:[]};
+ state.editing??=slot();
  const pages=[...project.pages,...(project.deletedPages??[]).map(record=>record.page)];
  const groups=new Map();
  const add=id=>{if(typeof id==='string'&&!groups.has(id))groups.set(id,new Set([id]));};
@@ -27,7 +28,7 @@ export function ensureConversationBindings(project) {
  for(const group of new Set(groups.values())){
   const existing=state.interfaces.filter(item=>item.pageIds.some(id=>group.has(id)));
   if(existing.length>1)throw new Error('持续界面身份与已记录的版本来源冲突，请恢复工程身份记录');
-  const item=existing[0]??{id:randomUUID(),pageIds:[],editing:slot()};
+  const item=existing[0]??{id:randomUUID(),pageIds:[]};
   if(!existing.length)state.interfaces.push(item);
   for(const pageId of group)if(!item.pageIds.includes(pageId))item.pageIds.push(pageId);
  }
@@ -36,14 +37,14 @@ export function ensureConversationBindings(project) {
 
 export function copyConversationSources(project,archiveId) {
  const state=ensureConversationBindings(project);
- project.conversationBindings={schemaVersion:1,codexProject:null,planning:slot(),interfaces:state.interfaces.map(item=>({id:randomUUID(),pageIds:copy(item.pageIds),editing:slot()})),sources:[...copy(state.sources),{projectId:project.id,archiveId,codexProject:copy(state.codexProject),planning:copy(state.planning),interfaces:copy(state.interfaces)}]};
+ project.conversationBindings={schemaVersion:2,codexProject:null,planning:slot(),editing:slot(),interfaces:state.interfaces.map(item=>({id:randomUUID(),pageIds:copy(item.pageIds)})),sources:[...copy(state.sources),{projectId:project.id,archiveId,codexProject:copy(state.codexProject),planning:copy(state.planning),editing:copy(state.editing),interfaces:copy(state.interfaces)}]};
 }
 
 export function conversationState(service,id,input={}) {
  const state=ensureConversationBindings(service.current(id));
  const item=input.interfaceId?state.interfaces.find(item=>item.id===input.interfaceId):input.pageId?state.interfaces.find(item=>item.pageIds.includes(input.pageId)):null;
  if((input.pageId||input.interfaceId)&&!item)throw service.editError('未找到持续界面身份',404);
- return copy({...state,interfaceId:item?.id??null,editing:item?.editing??null});
+ return copy({...state,interfaceId:item?.id??null,editing:state.editing});
 }
 
 export function selectCodexProject(service,id,input) {
@@ -62,9 +63,7 @@ function targetSlot(service,id,input,candidate) {
  const state=candidate??ensureConversationBindings(service.current(id));
  if(!state.codexProject)throw service.editError('请先选择工程的Codex项目',409);
  if(!['planning','editing'].includes(input.role))throw service.editError('聊天角色无效');
- const item=input.role==='editing'?state.interfaces.find(item=>input.interfaceId?item.id===input.interfaceId:item.pageIds.includes(input.pageId)):null;
- if(input.role==='editing'&&!item)throw service.editError('未找到持续界面身份',404);
- return {state,interfaceId:item?.id??null,target:item?.editing??state.planning};
+ return {state,interfaceId:null,target:input.role==='editing'?state.editing:state.planning};
 }
 
 export function beginConversationCreation(service,id,input) {
@@ -95,7 +94,7 @@ async function assertExclusiveBinding(service,id,role,interfaceId,value) {
   if(project.purgePending)continue;
   const state=(service.projects.get(project.id)??JSON.parse(await readFile(join(service.directory(project.id),'project.json'),'utf8'))).conversationBindings;
   if(!state)continue;
-  const slots=[{role:'planning',interfaceId:null,...state.planning},...state.interfaces.map(item=>({role:'editing',interfaceId:item.id,...item.editing}))];
+  const slots=[{role:'planning',interfaceId:null,...state.planning},{role:'editing',interfaceId:null,...state.editing}];
   for(const target of slots)for(const bound of [target.current,...target.history].filter(Boolean)){
    if(bound.host!==value.host||bound.threadId!==value.threadId)continue;
    if(project.id!==id)throw service.editError('该聊天已归属其他工程',409);

@@ -31,6 +31,29 @@ test('界面任务摘要关联原草稿和视觉请求，重开保持同一批�
  await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
 });
 
+test('空白当前界面明确显示本页无任务，其他界面摘要分区保留原任务入口',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),created=await f.call(f.base+'/pages',{operationId:'empty-summary-page',name:'空白奖励页',width:512,height:512}),p=created.value,other=p.pages.find(v=>v.id!==e.context.pageId);
+ assert.equal(created.status,200);const storage=new Map([[`layerscene-page-${p.id}`,other.id]]),{openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/空白奖励页.*本页暂无任务/);assert.doesNotMatch(content(page.$('#task-recovery-current-summaries')),/页面 1/);assert.match(content(page.$('#task-recovery-other-summaries')),/其他界面：页面 1/);
+ const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.requestIds.includes(e.requestId));page.$('#task-recovery-other-summaries').open=true;await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/当前界面：页面 1/);assert.equal(f.envelopes.length,1);
+});
+
+test('原视觉稿候选与已保存成果的下一安全动作使用可理解文案',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual();await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=JSON.stringify({image:`data:image/png;base64,${png.toString('base64')}`});await writeFile(e.context.storage.rawResultPath,raw);
+ assert.equal((await f.callback(e,'completed',{projectId:e.context.projectId,pageId:e.context.pageId,inputDigest:e.context.inputDigest,requestDigest:e.context.requestDigest,attemptId:e.context.attemptId,rawResultPath:e.context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'data-url',sha256:hash(png)}})).status,200);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/下一安全动作：查看原候选并比较采用/);assert.doesNotMatch(content(page.$('#task-recovery-summaries')),/view_candidate/);
+ const p=(await f.call(f.base)).value;assert.equal((await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确采用原候选'})).status,200);await page.click('#task-recovery-refresh');assert.match(content(page.$('#task-recovery-current-summaries')),/下一安全动作：查看已保存的原成果/);assert.doesNotMatch(content(page.$('#task-recovery-summaries')),/view_result/);assert.equal(f.envelopes.length,1);
+});
+
+test('正式备份恢复的摘要保留历史账本数值并明确副本不能续用原额度',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),originalSummary=(await f.call(f.base+'/task-recovery')).value.summaries[0],archive=(await f.call(f.base+'/backup',{})).value,original=(await f.call(f.base)).value;
+ const restored=await f.call('/api/project-import',{archive});assert.equal(restored.status,201);const copy=restored.value.project,base='/api/projects/'+copy.id,value=(await f.call(base+'/task-recovery')).value,summary=value.summaries.find(s=>s.requestIds.includes(e.requestId)),task=value.tasks.find(t=>t.requestId===e.requestId);
+ assert.equal(task.historical,true);assert.equal(task.budgetTransferable,false);assert.equal(summary.historical,true);assert.equal(summary.budgetTransferable,false);assert.deepEqual(summary.budget,originalSummary.budget);assert.equal(task.actions.continueOriginal,false);assert.equal(summary.nextAction.kind,'view_historical_record');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:copy.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/历史任务.*不能在本副本续用/);assert.match(content(page.$('#task-recovery-current-summaries')),/历史余额 1 次/);assert.doesNotMatch(content(page.$('#task-recovery-list')),/剩余 1 次/);assert.equal(page.$('#task-recovery-continue-'+e.requestId),null);
+ const denied=await f.call(base+'/continue-generation',{requestId:e.requestId,targetThreadId:e.targetThreadId,evidence:'受控历史额度不可继承检查'});assert.equal(denied.status,409);assert.equal(f.envelopes.length,1);assert.deepEqual((await f.call(f.base)).value,original);
+});
+
 test('草稿关联遵循原请求阶段，同名的其他职责请求保留各自批次',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual(),p=(await f.call(f.base)).value;
  await f.call(f.base+'/pending-drafts',{id:'visual-only-draft',operation:{path:'/api/visual-codex/requests',input:{requestId:e.requestId,context:{projectId:p.id,pageId:e.context.pageId}}}});

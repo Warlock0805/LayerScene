@@ -38,3 +38,10 @@ test('只读诊断通过真实队列适配保存完整信封并返回受限投�
  const transport=createQueueTransport({executable:process.execPath,prefixArgs:[script],messageDirectory:messages}),envelope={requestId:'probe-controlled-queue',targetThreadId:'00000000-0000-0000-0000-000000000152',text:'限定只读诊断',context:{kind:'host-diagnostic'},diagnostic:{operationId:'original-probe',digest:'original-digest',code:'text(\"只读测试\")'},callback:{url:'http://127.0.0.1:12345/api/host/diagnostics/original-probe/result',token:'private-diagnostic-token'}};
  const receipt=await transport.submit(envelope);assert.ok(receipt.diagnosticMessage,'诊断须保全完整投递文件以核对原生接收事件');assert.equal(receipt.receipt,'accepted-file');const bytes=await readFile(receipt.diagnosticMessage.path);assert.equal(createHash('sha256').update(bytes).digest('hex'),receipt.diagnosticMessage.sha256);assert.match(bytes.toString(),/只读宿主准备/);assert.match(bytes.toString(),/original-digest/);assert.equal(JSON.stringify(receipt).includes('private-diagnostic-token'),false);
 });
+
+test('准备确认后关闭画布仍由服务在宿主诊断成功后续交原任务',async t=>{
+ const f=await fixture(t),p=f.service.current(f.p.id),page=p.pages[0],instance=page.instances[0],base=f.base+'/pending-drafts/background-edit';
+ await f.call(f.base+'/pending-drafts',{id:'background-edit',role:'editing',operation:{path:'/api/codex/requests',input:{text:'后台完成原修改',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}}}});
+ const review=await f.call(base+'/review',{confirmed:true});await f.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const e=f.envelopes[0];f.proofs.set(e.diagnostic.operationId,{status:'verified',files:e.diagnostic.files.map(file=>({...file,readable:true})),nativeEvidence:{itemId:'controlled-completed-native-command'}});assert.equal((await confirmProbe(f,e)).operation.state,'verified');
+ for(let n=0;n<200&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,2,'已确认任务在宿主准备成功后自动续交，不依赖画布继续轮询');assert.equal(f.envelopes[1].text,'后台完成原修改');
+});

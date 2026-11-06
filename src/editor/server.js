@@ -174,6 +174,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     },
     lookup:async draft=>{const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}return {requestId:draft.requestId,requests,status:draft.stage==='rejected'?'rejected':requests.length?draft.stage:'unknown',message:draft.stage==='rejected'?'本地准备失败，业务尚未派发；原记录保留，请返回原功能再次明确开始。':requests.length?'已核对原请求记录':'提交意图已登记；没有可确认的原请求结果，不会重投'};}
   });
+  const preparationTimers=new Map();let preparationClosed=false;
+  function wakePreparations(id,attempt=0){
+    if(preparationClosed||preparationTimers.has(id)||attempt>=1500)return;
+    const timer=setTimeout(async()=>{let waiting=false,release;try{release=await beginMutation();
+      const value=await pendingDrafts.list(id);for(const draft of value.drafts)if(draft.stage==='preparing'){const next=await pendingDrafts.resume(id,draft.id);if(next.draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(next.draft.preparation?.status))waiting=true;}
+    }catch{}finally{release?.();preparationTimers.delete(id);if(waiting)wakePreparations(id,attempt+1);}},attempt?1200:0);timer.unref();preparationTimers.set(id,timer);
+  }
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
     let releaseMutation;
@@ -190,14 +197,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('诊断回写过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('诊断回写格式无效');}
         if(!hostDiagnostics)throw new ProjectError('本机宿主诊断尚未接入',503);
-        return send(200,await hostDiagnostics.receive(diagnosticReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input));
+        const value=await hostDiagnostics.receive(diagnosticReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);wakePreparations(value.operation.workspaceId);return send(200,value);
       }
       const bindingReturn=url.pathname.match(/^\/api\/manual-binding\/([0-9a-f-]{36})\/result$/);
       if(bindingReturn&&req.method==='POST'){
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('连接回写过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('连接回写格式无效');}
         await manualBinding.authenticate(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1]);releaseMutation=await beginMutation();
-        const value=await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);if(value.bound){const drafts=await pendingDrafts.list(input.projectId);for(const draft of drafts.drafts)if(draft.stage==='preparing')await pendingDrafts.resume(input.projectId,draft.id);}return send(200,value);
+        const value=await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);if(value.bound){const drafts=await pendingDrafts.list(input.projectId);for(const draft of drafts.drafts)if(draft.stage==='preparing')await pendingDrafts.resume(input.projectId,draft.id);wakePreparations(input.projectId);}return send(200,value);
       }
       hostOperations?.setOrigin(`http://${host}`);
       const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
@@ -248,7 +255,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);
-      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET'){if(draftId)releaseMutation=await beginMutation();return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));}if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
+      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET'){if(draftId)releaseMutation=await beginMutation();const value=draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id);if(value.draft?.stage==='preparing'||value.drafts?.some(d=>d.stage==='preparing'))wakePreparations(id);return send(200,value);}if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);if(value.draft?.stage==='preparing')wakePreparations(id);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
@@ -528,5 +535,6 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
+  server.on('close',()=>{preparationClosed=true;for(const timer of preparationTimers.values())clearTimeout(timer);preparationTimers.clear();});
   return server;
 }

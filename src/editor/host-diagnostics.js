@@ -38,10 +38,10 @@ export function createHostDiagnostics({service,transport,verifyProbe,checkArtifa
   const {binding,codexProject}=selection(id,input.role),context=clone(input.context??input);if(context.kind==='visual-draft'&&context.pageId){const visual=visualPageState(service.current(id),context.pageId);if(visual.input?.digest===context.inputDigest)context.visualInput=clone(visual.input);}const artifacts=await checkArtifacts({id,input:context,binding}),manifest=artifacts.manifest;
   if(artifacts.checks.some(c=>c.id==='artifacts'&&!c.ready))throw new ProjectError('必要资料尚未就绪，请恢复原任务资料',409);
   const previous=await evidence(id,input.role,binding),files=manifest.files.filter(f=>!previous?.files.some(old=>old.path===f.path&&old.sha256===f.sha256));
-  const connectionGeneration=await getConnectionGeneration(),key='probe-'+hash({id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:manifest.files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)});
+  const connectionGeneration=await getConnectionGeneration(),key='probe-'+hash({id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)});
   const prior=await read(key);if(prior)return {operation:view(await finalize(prior))};
   if(!files.length&&previous)return {operation:view(previous)};
-  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:manifest.files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken)};
+  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken)};
   r.digest=hash({operationId:key,workspaceId:id,role:r.role,binding:r.binding,connectionGeneration,files:r.files,createdAt});
   const callbackUrl=origin+`/api/host/diagnostics/${key}/result`;
   // 固定命令包含本次一次性身份与限定文件；不遍历目录，不写工程，不调用图片。

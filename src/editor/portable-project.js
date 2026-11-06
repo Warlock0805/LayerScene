@@ -202,6 +202,8 @@ function decodeArchive(s,archive) {
 export async function importProject(s,input) {
  const archive=input?.archive;
  const {decoded,project}=decodeArchive(s,archive),id=randomUUID(),root=s.directory(id);
+ const {purgeReceipt}=await import('./project-purge.js');
+ if(pathKey(archive.source.directory)===pathKey(s.directory(archive.source.projectId))&&(await purgeReceipt(s,archive.source.projectId))?.retired)fail(s,'备份来源工程已退役，不能恢复为可操作工程');
  await noLinks(s,s.root);await mkdir(s.root,{recursive:true});
  // 目录身份由服务生成；独占建立，任何已有目录均不能覆盖。
  await mkdir(root);

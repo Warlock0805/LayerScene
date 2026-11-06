@@ -1,4 +1,4 @@
-import { purgeProject, purgeReceipt, pendingPurges } from './project-purge.js';
+import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
 import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
 import { projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
@@ -9,7 +9,7 @@ import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleS
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
 import { mkdir, readFile, writeFile, rename, readdir, stat } from 'node:fs/promises';
-import { renameSync } from 'node:fs';
+import { renameSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -167,6 +167,9 @@ export class ProjectService {
   deleteResourceBatch(id,input) { return this.candidateOperation(id,()=>deleteResourceBatch(this,id,input)); }
   purgeResource(id,input) { return this.candidateOperation(id,()=>purgeResource(this,id,input)); }
   purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
+  // 仅供停止产品服务后的独立维护实例使用，不通过 HTTP 暴露。
+  retireProject(id,input) { return retireProject(this,id,input); }
+  previewProjectRetirement(id) { return previewProjectRetirement(this,id); }
   changeProjectPresence(id,input,deleted) { return this.candidateOperation(id,()=>changeProjectPresence(this,id,input,deleted)); }
   changeReferencePresence(id,input) { return this.candidateOperation(id,()=>changeReferencePresence(this,id,input)); }
   async list({includeDeleted=false}={}) {
@@ -207,6 +210,7 @@ export class ProjectService {
     return result;
   }
   current(id) {
+    if(existsSync(join(this.root,'.purged-projects',checkedId(id)+'.json')))throw new ProjectError('工程已进入永久删除流程，不能继续原操作',409);
     if(this.deletedProjects.has(id))throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
     const p = this.projects.get(checkedId(id));
     if (!p) throw new ProjectError('请先打开工程', 404);

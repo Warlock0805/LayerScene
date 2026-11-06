@@ -1,6 +1,6 @@
 import {mkdir,readFile,writeFile,rename,rm,realpath,lstat,readdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {projectPresence,pendingResourceWork} from './resource-presence.js';
 import {prepareBackupRemoval,removeFrozenBackups} from './project-backup-removal.js';
@@ -22,6 +22,32 @@ async function checkedDirectory(s,path,expected){
  const actual=await realpath(path),root=await realpath(s.root),desired=resolve(root,...expected);
  const info=await lstat(path);
  if(!info.isDirectory()||info.isSymbolicLink()||(process.platform==='win32'?actual.toLowerCase()!==desired.toLowerCase():actual!==desired))throw s.editError('工程路径不符合永久删除范围，请检查工程目录',409);
+}
+export async function previewProjectRetirement(s,id){
+ const source=s.directory(id);
+ await checkedDirectory(s,source,[id]);
+ const file=join(source,'project.json'),info=await lstat(file);
+ if(!info.isFile()||info.isSymbolicLink())throw s.editError('工程文件不是普通文件，停止退役',409);
+ const bytes=await readFile(file),p=JSON.parse(bytes);
+ if(p.id!==id||p.schemaVersion!==1||!Array.isArray(p.pages)||!Array.isArray(p.components)||!Array.isArray(p.versions))throw s.editError('工程身份或结构不符，停止退役',409);
+ if(p.editorDirty)throw s.editError('工程有未保存内容，请先保存后重新核对',409);
+ return {id,name:p.name,directory:source,revision:p.revision,projectSha256:createHash('sha256').update(bytes).digest('hex'),backups:await prepareBackupRemoval(s,id),pendingWorkCount:pendingResourceWork(p).length};
+}
+export async function retireProject(s,id,input){
+ s.directory(id);
+ if(s.projects.size||s.saving.size||s.candidateLocks.size)throw s.editError('退役仅允许在停止产品服务后的独立维护实例执行',409);
+ if(input.confirmed!==true||input.deleteBackups!==true||typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId)||! /^[0-9a-f]{64}$/.test(input.projectSha256??'')||!input.backups)throw s.editError('请明确确认已核对的工程及备份退役范围');
+ const previous=await purgeReceipt(s,id);
+ if(previous){
+  if(previous.retired!==true||!isDeepStrictEqual(previous.input,input))throw s.editError('工程已有其他永久删除范围，请核对原操作',409);
+  return purgeProject(s,id,input);
+ }
+ const plan=await previewProjectRetirement(s,id);
+ if(plan.revision!==input.revision||plan.projectSha256!==input.projectSha256)throw s.editError('工程保存状态或内容已变化，请重新核对退役范围',409);
+ if(!isDeepStrictEqual(plan.backups,input.backups))throw s.editError('工程备份范围或内容已变化，请重新核对退役范围',409);
+ // 失效记录在删除前落盘；保留工程身份即可拒绝所有旧连接和请求，不伪造任务终态。
+ await saveReceipt(s,{id,name:plan.name,revision:plan.revision,input:structuredClone(input),backups:plan.backups,retired:true,pendingWorkCount:plan.pendingWorkCount,state:'removing'});
+ return purgeProject(s,id,input);
 }
 export async function purgeProject(s,id,input){
  const source=s.directory(id);

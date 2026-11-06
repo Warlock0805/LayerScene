@@ -1,0 +1,20 @@
+import {readFile,writeFile} from 'node:fs/promises';
+const origin='http://127.0.0.1:4325',projectId='80b241b8-8aa7-442b-ad55-7d6efc693da4',base='/api/projects/'+projectId;
+const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+async function call(path,body){const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)}),value=await response.json();if(!response.ok)throw new Error(response.status+' '+JSON.stringify(value));return value;}
+let p=await call(base+'/open',{});
+if(p.visualDrafts?.approvals?.length)throw new Error('代表页已有批准，请核对原记录，不自动重建');
+const bytes=await readFile('E:/LayerScene/.scratch/ui-frames-20261105-4pzk4zjy/source-reference.png'),width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
+p=await call(base+'/pages',{operationId:'acceptance-representative-page',name:'青蓝水墨 · 代表页',width,height});
+const pageId=p.pages.at(-1).id;
+p=await call(base+'/references',{pageId,name:'代表页原图.png',role:'structure',png:bytes.toString('base64')});
+const referenceId=p.referencePlanning.references.at(-1).id;
+p=await call(base+'/visual-input',{pageId,width,height,structureReferenceId:referenceId,functions:'完整保留原图功能内容、角色展示、属性、传功、洗练、阵容、上阵和升级及现有全部文字、数值；不要新增或删除功能。',visualRequirements:'将游戏界面统一改造为青蓝水墨武侠风格。保持原图的布局、文字内容与语义层级，明确区分绿色主外框及角色展示框的边界。',creationControls:{style:'change',layout:'preserve',layoutRequirements:'保持原图的元素位置、面积比例和内容顺序。'}});
+const visual=p.visualDrafts.pageInputs?.[pageId]??p.visualDrafts.input;
+p=await call(base+'/approve-visual',{pageId,inputDigest:visual.digest,scope:'当前代表页一张青蓝水墨整图，保留布局与文字',maxCalls:1,stopCondition:'一张返回后立即停止；失败或未知停止并核对原请求，不新增调用',actor:'user',purpose:'validation',authorizationSource:'prior-chat-approval',authorizationEvidence:'用户在本聊天明确批准2张视觉稿和2个组件，总计最多6次；代表页固定分配1次，不转移其他成员额度。'});
+const approval=p.visualDrafts.approvals.at(-1),draftId='acceptance-first-representative';
+await call(base+'/pending-drafts',{id:draftId,role:'planning',operation:{path:'/api/visual-codex/requests',input:{text:'制作已批准的青蓝水墨代表页视觉稿；本成员最多1次真实图片调用，返回后停止。',context:{projectId,pageId,inputDigest:visual.digest,approvalId:approval.id}}}});
+const reviewed=await call(base+'/pending-drafts/'+draftId+'/review',{confirmed:true});
+const prepared=await call(base+'/pending-drafts/'+draftId+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});
+await writeFile(new URL('./representative-preparation.json',import.meta.url),JSON.stringify({projectId,pageId,referenceId,inputDigest:visual.digest,approvalId:approval.id,draftId,prepared},null,2));
+console.log(JSON.stringify({projectId,pageId,draftId,stage:prepared.draft.stage,preparation:prepared.draft.preparation?.status}));

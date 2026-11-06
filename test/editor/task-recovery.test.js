@@ -194,7 +194,7 @@ test('多成员原草稿通过只读请求索引关联同一装配批次，重�
 test('界面摘要按原装配批次展示图片文字缺口，保留布局需调整并定位原制作页',async t=>{
  const f=await navigationFixture(t),state=(await f.call(f.base+'/assembly-state/'+f.batch.id)).value;
  const result=await f.call(f.base+'/review-assembly',{batchId:f.batch.id,status:'revise',reviewer:'受控布局审核',evidence:'奖励文字缺少底板，需要原批次调整',pageDigest:state.pageDigest});assert.equal(result.status,200,JSON.stringify(result.value));
- const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.batchId===f.batch.id);assert.equal(summary.progress.images.total,2);assert.equal(summary.assembly.layout.status,'revise');assert.ok(summary.gaps.some(g=>g.kind==='layout'));assert.ok(summary.gaps.some(g=>g.kind==='image'));
+ const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.batchId===f.batch.id);assert.equal(summary.progress.images.total,2);assert.equal(summary.assembly.layout.status,'revise');assert.deepEqual(summary.gaps,summary.assembly.closeout.gaps);assert.ok(summary.gaps.some(g=>g.kind==='review'&&g.message==='整屏审核需要调整'));assert.ok(summary.gaps.some(g=>g.kind==='component'&&g.componentId==='C02'));
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.target.context.projectId});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-summaries')),/图片.*2.*布局需调整/);await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#component-generation').hidden,false);assert.equal(page.$('#assembly-batch').value,f.batch.id);await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,3);
 });
 

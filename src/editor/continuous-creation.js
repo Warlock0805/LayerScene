@@ -131,9 +131,10 @@ export function createContinuousCreation(service,planning) {
  }
  async function assemble(id,batchId){
   const batch=service.current(id).sceneAssembly?.batches.find(b=>b.id===batchId),plan=batch?.plans.at(-1);
+  if(batch?.enabled===false)return service.assemblyState(id,batchId);
   if(!plan?.autoApply||batch.appliedPlanDigest===plan.digest)return batch?service.assemblyState(id,batchId):null;
   // planAssembly 已冻结实际观察、显示框、具体素材及当前对象；由原应用边界再次保护人工编辑。
-  try{const result=await service.applyAssembly(id,{batchId,planDigest:plan.digest,operationId:`continuous-apply-${plan.digest}`});delete batch.automaticAssemblyError;return result.state;}
+  try{const result=await service.applyAssembly(id,{batchId,planDigest:plan.digest,operationId:`continuous-apply-${plan.digest}`,requireEnabled:true});delete batch.automaticAssemblyError;return result.state;}
   catch(error){batch.automaticAssemblyError=error.message;await service.save(id);return service.assemblyState(id,batchId);}
  }
  async function observeDelivery(id,taskId,input){

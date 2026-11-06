@@ -1,0 +1,14 @@
+{
+  "name": "layerscene",
+  "version": "0.1.0",
+  "description": "在已批准的单工程范围内读取叠境文字目标、提交候选请求并查询实际成果。",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "叠境",
+    "shortDescription": "连接本机工程与文字候选",
+    "longDescription": "复用本机叠境工程服务，按限定工程与目标访问内容和候选。",
+    "developerName": "LayerScene",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"]
+  }
+}

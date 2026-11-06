@@ -1,0 +1,65 @@
+# Codex 接入候选与能力证据
+
+日期：2026-11-06。基线：`b6fce6906da4d62613255bd8e8d2aae290d6ee6d`。
+
+## 可运行入口
+
+`plugins/layerscene/server.mjs` 是可直接运行的单工程 STDIO MCP 服务，也支持 `--call` 调用同一公开工具。服务通过既有编辑器 HTTP 接口读取普通文字目标、提交文字候选请求及查询原结果。候选继续由编辑器的公共采用入口处理，保存和重开仍使用同一工程服务。
+
+已实现工程/页面/实例/目标聊天范围校验、只读职责、明确提交许可、稳定请求标识、原请求查询、跨目标拒绝与凭据隔离。连接错误和未知结果不会自动重发。宿主面板资源使用 MCP Apps 桥并提供读取按钮与连接反馈。
+
+## 自动化证据
+
+测试通过公开 MCP STDIO、真实本机 HTTP 与真实工程服务，不调用内部私有编辑函数。只有外部 Codex 队列使用受控替身。
+
+| 场景 | 已观察结果 |
+| --- | --- |
+| 初始化与读取 | 返回原工程和“原始文字”，宿主身份仍为 `unverified`；MCP 可读取实际 HTML 资源。 |
+| 提交、重复操作 | 相同请求只保留一次派发；同标识更换要求被拒绝。 |
+| 未知与迟到 | 超时显示 `unknown`，查询不重发；认证迟到回复成为原目标候选。 |
+| 本地采用 | 采用候选后文字为“接入成功”，原样式保留，保存并重开仍一致。 |
+| 生产核验缺失 | 未建立真实绑定时明确拒绝派发，本地读取和手动文字编辑继续有效。 |
+| 本机身份来源 | 仅允许登记线程；核对原生项目映射及原生接收事件；错误摘要、其他线程、过期、消息文件篡改及目录外路径拒绝。 |
+
+TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候选提交在工具缺失时失败，实现后通过；桌面新线程的原生 `project_id` 为 NULL 的真实状态导致身份未知，补充精确桌面归属规则前对应测试失败，适配后通过；管理消息文件的摘要接收证明在未支持时失败，完成后通过。
+
+受限账户最初在本机回环连接返回 `EACCES`；临时目录改为当前工作区内独立目录，HTTP 自动化经平台批准的普通 Node 进程运行。测试未启动 Codex 环境或固定产品服务。
+
+回归命令：`node --test test/editor/codex-plugin.test.js test/editor/local-codex-identity.test.js test/editor/codex-editing.test.js test/editor/manual-binding.test.js`，共 32 项通过。临时工程和测试数据库均位于独立临时目录；本机真实 Codex 数据只读查询。
+
+## 本机真实证据
+
+当前安装的插件配置及当前可用工具中没有 LayerScene 插件。未安装或重启桌面，因此插件面板实际加载为**尚未验证**。官方说明支持本地 STDIO 与界面资源，不能据此声明当前面板已运行。
+
+主代理通过真实桌面工具创建两条测试聊天，以下身份由本机权威索引按精确 UUID 只读核对：
+
+| 职责 | 真实聊天 UUID | 核对结果 |
+| --- | --- | --- |
+| 界面设计 | `01a1af6f-c5f7-73b2-938b-63f8967e3b8b` | `local`，未归档，项目与根目录一致。 |
+| 组件制作 | `01a1af6f-e074-7171-9fa1-ba211c361047` | `local`，未归档，项目与根目录一致。 |
+
+工具项目 ID 为 `ab321b9f-c672-447a-87b3-13efdb30a346`；本机映射后的原生项目 ID 为 `01a18b7a-6d2b-7f81-95ad-c2229eab99cc`，名称“叠境 · LayerScene”，根目录 `E:\LayerScene`。两条新线程的 `threads.project_id` 当前均为空，桌面 `thread-project-assignments` 与 `thread-project-membership-host-ids` 精确记录了上述归属。仅当原生字段为空、桌面项目/宿主及 cwd 都匹配时采用该映射；已有非空冲突不覆盖。
+
+主代理在统一 `4325` 服务创建独立工程 `80b241b8-8aa7-442b-ad55-7d6efc693da4`，页面 `1b9e81e7-0a99-4001-adee-c2859942057a`，普通文字层 `3f270a40-b2cf-47da-88d2-2661841943f3`。实际 CLI 读取获得 revision 3、文字“新工程验收文字”及原样式。两职责范围分别保存在相邻的 `02-design-scope.json`、`02-component-scope.json`。
+
+两条聊天均实际执行该 CLI 并返回同工程 revision 3、相同目标与文字。随后按原生接收事件精确核对 `probe-02-design-20261106`、`probe-02-components-20261106` 和探测摘要，均返回 `verified`，见 [原生接收证据](02-native-receipts.json)。真实 `send_message_to_thread` 与 `create_thread` 入站记录为 `codex_app` 命名空间的 `functionCallOutput`，带 `<codex_delegation>`、实际来源聊天 ID 和输入；核验同时限定来源聊天 `01a1aed1-451d-7391-b5f0-862e1def14dd`。这些范围标识只用于本次探测关联，不替代正式业务摘要。
+
+正式本机 `codex queue` 已向上述界面设计聊天投递一条零图片文字消息，返回队列消息 `01a1af78-9156-7cb0-838e-50ae23bc1d2b`。实际回合 `01a1af78-ade4-7002-9230-5068ce4551b7` 已完成，原生用户消息与回复“队列接入已收到”由官方 `read_thread` 工具核对。执行前后常驻 `codex.exe` PID 清单一致；命令使用同一默认数据目录与既有线程，没有启动交互式 Codex 或另一服务。详情见[队列实测证据](02-queue-receipt.json)。
+
+## 原生身份适配契约
+
+`createLocalCodexIdentity({codexHome,workspaceRoot,allowedThreadIds,messageDirectory,now})` 返回 `inspectThread`、`verifyIdentity`、`verifyAvailability`。
+
+`verifyIdentity` 的 `proof` 只包含查询选择器 `{threadId,projectId}`。可信证据来自本机服务只读获取的权威元数据和原生接收事件。`challenge` 由服务原操作构建，包含 `operationId,digest,createdAt,expiresAt,expectedProject,expectedHost`，时间为毫秒。消息记录必须在有效时间内真实包含原操作及摘要，当前时间也必须在有效期内。
+
+`userMessage` 可证明既有队列实际入站。桌面工具入站须额外提供由服务原操作冻结的 `expectedSenderThreadId`，并核对事件 `type=functionCallOutput`、`namespace=codex_app`、`name=create_thread|send_message_to_thread`、原生委派封套及封套内来源与输入；其他工具输出和 assistant 文本不能通过。`inspectThread` 及 `verifyAvailability` 只核对静态归属和归档，不证明聊天空闲或运行容量。
+
+文件交接时另传服务原队列回执中的 `deliveryMessage: {path,sha256}`。仅允许配置消息目录内的直接普通文件；核对真实路径、文件字节 SHA-256、内部原管理地址/摘要/目标聊天，以及该聊天原生消息实际收到的同一摘要。HTTP 调用方不能指定目录或信任根，proof 中不能传文件路径。验证不会输出消息正文或文件内回写凭据。
+
+管理消息送达原控制聊天，只证明控制聊天接收。新建角色聊天须在其原初始化消息中携带原操作标识及摘要，再核对该新聊天自己的原生接收事件。角色准备层继续负责原操作的单次创建、持久状态、取消、代次、保存及重复回写；重复核验原挑战不授权另一次操作。
+
+## 待验收项
+
+最小文字候选请求的真实业务投递与认证回传、面板实际加载及忙碌/断连的真实宿主行为需继续记录。受控状态测试不能替代这些证据。实际生图不属于本次候选测试；图片验收由主代理统一记账。
+
+当前任务保持开放，插件采用取决于真实加载、完整协作链路和操作收益。

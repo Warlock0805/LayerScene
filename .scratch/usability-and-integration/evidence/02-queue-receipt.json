@@ -1,0 +1,20 @@
+{
+  "executable": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe",
+  "interface": "codex queue --thread UUID --message TEXT",
+  "targetThreadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+  "operationId": "probe-02-queue-20261106",
+  "digest": "02-native-queue-receipt-v1",
+  "queueMessageId": "01a1af78-9156-7cb0-838e-50ae23bc1d2b",
+  "receipt": "Queued message 01a1af78-9156-7cb0-838e-50ae23bc1d2b for thread 01a1af6f-c5f7-73b2-938b-63f8967e3b8b.",
+  "processIdsBefore": [28492, 51296, 48612, 44668, 55192, 11552, 27680],
+  "processIdsAfter": [28492, 51296, 48612, 44668, 55192, 11552, 27680],
+  "verifiedBy": "codex-app-tools read_thread",
+  "turnId": "01a1af78-ade4-7002-9230-5068ce4551b7",
+  "userMessageId": "01a1af78-aefc-7e72-9c30-8afa47c34ab9",
+  "responseId": "msg_0c7b51b6e7b47684016aed6eca5b6c87d0ab7d705d7f2b5d02",
+  "status": "completed",
+  "response": "队列接入已收到",
+  "startedAt": 1793945284,
+  "completedAt": 1793945290,
+  "imageCalls": 0
+}

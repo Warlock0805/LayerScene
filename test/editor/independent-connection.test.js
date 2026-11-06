@@ -139,6 +139,7 @@ test('客户端设置与手动项目更换联动草稿重新审阅，重开多�
  for(const tab of [first,second]){await tab.click('#conversation-button');await tab.click('#pending-draft-continue-independent-switch');await tab.click('#pending-draft-review-independent-switch');assert.equal(tab.$('#codex-instruction').value,'将标题改为立即开始');}
  assert.equal(f.envelopes.length,beforeBusiness);
  await Promise.all([first.click('#pending-draft-start-independent-switch'),second.click('#pending-draft-start-independent-switch')]);
+ await f.waitForDispatch(beforeBusiness+1);
  const sent=f.envelopes.filter(e=>!e.management);assert.equal(sent.length,1);assert.equal(sent[0].requestId,'independent-original-request');assert.equal(sent[0].targetThreadId,replacementEditing);assert.equal(sent[0].conversation.codexProjectId,'project-b');
  const recovered=await restarted.call(base+'/pending-drafts/independent-switch');assert.equal(recovered.draft.requestId,'independent-original-request');
  assert.equal((await restarted.call(base)).referencePlanning?.approvals?.length??0,0);

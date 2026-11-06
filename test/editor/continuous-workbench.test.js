@@ -199,15 +199,49 @@ test('明确开始原图分析，重开和轮询只复用原请求且没有组�
  assert.equal(f.requests.filter(r=>r.path.endsWith('/continuous-create')).length,0);
 });
 
-async function analyzeFixture(f){
+async function analyzeFixture(f,{allObserved=false}={}){
  const base=`/api/projects/${f.project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=(await f.call(base+'/references',{pageId:f.project.pages[0].id,name:'奖励.png',role:'structure',png:png.toString('base64')})).value;
  await f.page.click('#reference-button');await f.page.click('#continuous-adopt');
  const e=f.envelopes.at(-1),source=e.context.references[0];
  const result={projectId:f.project.id,pageId:f.project.pages[0].id,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'奖励底板',description:'包含底板与边框，排除普通文字“领取”',outputType:'透明PNG',englishName:'reward-board'},{id:'C02',name:'关闭图标',description:'独立关闭图标',outputType:'透明PNG',englishName:'close-icon'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[10,10,140,80],includes:'底板、边框',excludes:'领取',status:'observed',observationMethod:'actual-image-review',evidence:'实际检查源图，边框完整可见'}]};
+ if(allObserved)result.observations.push({...result.observations[0],componentId:'C02',referenceBBox:[140,0,160,20],includes:'关闭图标',excludes:'普通文字'});
  const response=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'真实模块协议的受控观察结果',source:{host:'controlled',interface:'test external queue',responseId:e.requestId},result},{Authorization:`Bearer ${e.callback.token}`});
  assert.equal(response.value.application.status,'applied');await f.page.poll();return result;
 }
+
+test('制作审阅区分部分范围与完整界面，展示遗漏成员及文字底板依赖并冻结可修订保留要求',async t=>{
+ const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());await analyzeFixture(f);
+ await f.page.key('Escape');await f.page.click('#generation-button');
+ assert.match($('#continuous-coverage-summary').textContent,/部分成员.*关闭图标.*领取.*底板.*待核对/);
+ $('#continuous-preserve-overlay').value='保留原弹窗外压暗';$('#continuous-preserve-overlay').oninput();
+ $('#continuous-change-area').value='仅奖励底板范围';$('#continuous-change-area').oninput();
+ await f.page.click('#continuous-create');
+ const batch=f.service.current(f.project.id).sceneAssembly.batches[0];
+ assert.equal(batch.confirmation.productionReview.coverage,'partial');
+ assert.deepEqual(batch.confirmation.productionReview.omittedComponentIds,['C02']);
+ assert.equal(batch.confirmation.productionReview.preservation.overlay,'保留原弹窗外压暗');
+ assert.equal(batch.confirmation.productionReview.preservation.changeArea,'仅奖励底板范围');
+ assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,1);
+ const response=await f.call(`/api/projects/${f.project.id}/continuous-create`,{pageId:batch.pageId,listDigest:batch.listDigest,componentIds:['C01'],maxCalls:0,productionReview:{...batch.confirmation.productionReview,coverage:'full'}});
+ assert.equal(response.status,409);assert.match(response.value.error,/范围.*变化|重新审阅|修订范围/);
+});
+
+test('完整范围须核对文字底板，返回纠正后冻结原图层；保留层改变独立显示失败且原额度保持',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.project.id}`;t.after(()=>f.page.dispose());
+ await f.call(base+'/text',{name:'原数值',content:'100',role:'value'});await f.page.dispose();f.page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ const {$}=f.page;await analyzeFixture(f,{allObserved:true});await f.page.key('Escape');await f.page.click('#generation-button');
+ $('#continuous-coverage').value='full';$('#continuous-coverage').onchange();assert.equal($('#continuous-create').disabled,true);
+ $('#continuous-text-dependency-0').value='C01';$('#continuous-text-dependency-0').onchange();assert.equal($('#continuous-create').disabled,false);
+ await f.page.key('Escape');await f.page.click('#generation-button');assert.equal($('#continuous-coverage').value,'full');assert.equal($('#continuous-text-dependency-0').value,'C01');
+ await f.page.click('#continuous-create');let state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;
+ assert.equal(state.batch.confirmation.productionReview.coverage,'full');assert.deepEqual(state.batch.confirmation.productionReview.unresolved,[]);assert.equal(state.productionReview.status,'pending-visual-review');
+ const prior=state.batch.confirmation.productionReview.preservedLayers[0].instance;
+ await f.call(base+'/text/'+prior.id,{content:'101'});await f.page.poll();
+ state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.productionReview.status,'failed');
+ assert.match($('#continuous-preservation-status').textContent,/保留检查未通过.*原数值/);
+ assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,2);
+});
 
 test('分析与制作切换保留清单、要求及预算草稿，打开和轮询不发起制作',async t=>{
  const f=await fixture(t),{$}=f.page;

@@ -1,10 +1,24 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>叠境工程入口</title>
-<style>body{font:16px system-ui;margin:24px;line-height:1.6;color:#20252d}button,a{padding:10px 14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
-<h1>叠境工程入口</h1><p>读取当前批准的工程与文字目标。宿主身份及两类聊天绑定按实际核验结果显示。</p><button id="read">读取工程</button><p id="status" role="status">等待连接宿主</p><pre id="result"></pre>
+<style>body{font:16px system-ui;margin:20px;line-height:1.6;color:#20252d}h1{font-size:22px;margin:0 0 8px}button,a{padding:10px 14px}button{cursor:pointer}button:disabled{cursor:wait}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#viewport{overflow:hidden;width:100%;position:relative;background:#29303c;border-radius:8px}#canvas{position:absolute;left:0;top:0;transform-origin:top left;overflow:hidden}#target{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;outline:1px dashed #a0bfff}#editor-link{display:inline-block}#canvas-label{font-size:14px}</style>
+<h1>叠境工程画布</h1><p>查看当前工程中的文字目标；完整编辑操作在共用编辑器继续。</p><button id="read">刷新画布</button><a id="editor-link" target="_blank" rel="noreferrer noopener" hidden>打开完整编辑器</a><p id="status" role="status">等待连接宿主</p><p id="canvas-label"></p><div id="viewport" hidden><div id="canvas"><div id="target"></div></div></div><details><summary>工程与连接信息</summary><pre id="result"></pre></details>
 <script>
 let nextId=0;const pending=new Map();
+let snapshot;
+function render(value){
+if(!value?.target||!value?.page)return;snapshot=value;
+const page=value.page,target=value.target,canvas=document.getElementById('canvas'),viewport=document.getElementById('viewport'),node=document.getElementById('target');
+if(!Number.isFinite(page.width)||!Number.isFinite(page.height)||page.width<=0||page.height<=0)return;
+viewport.hidden=false;const scale=Math.min((viewport.clientWidth||480)/page.width,1);viewport.style.height=Math.ceil(page.height*scale)+'px';canvas.style.width=page.width+'px';canvas.style.height=page.height+'px';canvas.style.transform='scale('+scale+')';node.textContent=target.content;
+for(const key of ['x','y','width','height'])if(Number.isFinite(target[key]))node.style[{x:'left',y:'top',width:'width',height:'height'}[key]]=target[key]+'px';
+node.style.transform='rotate('+(Number.isFinite(target.rotation)?target.rotation:0)+'deg)';
+for(const key of ['fontFamily','fontSize','color','textAlign','fontWeight','lineHeight'])if(target.style?.[key]!==undefined)node.style[key]=key==='fontSize'?target.style[key]+'px':String(target.style[key]);
+document.getElementById('canvas-label').textContent=value.projectName+' · '+value.pageName+' · 当前文字层 · 版本 '+value.revision;
+const link=document.getElementById('editor-link');try{const url=new URL(value.localEntry);if(url.protocol==='http:'&&url.hostname==='127.0.0.1'){link.href=url.href;link.hidden=false;}}catch{}
+document.getElementById('result').textContent=JSON.stringify(value,null,2);
+}
 function rpc(method,params){return new Promise((resolve,reject)=>{const id=++nextId,timer=setTimeout(()=>{pending.delete(id);reject(new Error('宿主连接结果待核对，请继续使用本地工程入口。'));},10000);pending.set(id,{resolve,reject,timer});window.parent.postMessage({jsonrpc:'2.0',id,method,params},'*');});}
-window.addEventListener('message',event=>{if(event.source!==window.parent)return;const message=event.data,entry=pending.get(message?.id);if(!entry)return;pending.delete(message.id);clearTimeout(entry.timer);message.error?entry.reject(new Error(message.error.message)):entry.resolve(message.result);});
-document.getElementById('read').onclick=async()=>{const button=document.getElementById('read');button.disabled=true;try{const result=await rpc('tools/call',{name:'layerscene_read_target',arguments:{}});document.getElementById('result').textContent=result.content?.map(c=>c.text??'').join('\n')??'没有工程结果';document.getElementById('status').textContent=result.isError?'读取失败':'工程已读取；宿主身份待核验';}catch(error){document.getElementById('status').textContent=error.message;}finally{button.disabled=false;}};
-rpc('ui/initialize',{appInfo:{name:'layerscene',version:'0.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');document.getElementById('status').textContent='宿主桥已响应；可以读取工程';}).catch(error=>document.getElementById('status').textContent=error.message);
+window.addEventListener('message',event=>{if(event.source!==window.parent)return;const message=event.data;if(message?.method==='ui/notifications/tool-result'){render(message.params?.structuredContent??message.params?.result?.structuredContent);return;}const entry=pending.get(message?.id);if(!entry)return;pending.delete(message.id);clearTimeout(entry.timer);message.error?entry.reject(new Error(message.error.message)):entry.resolve(message.result);});
+window.addEventListener('resize',()=>snapshot&&render(snapshot));
+document.getElementById('read').onclick=async()=>{const button=document.getElementById('read');button.disabled=true;try{const result=await rpc('tools/call',{name:'layerscene_read_target',arguments:{}});if(result.isError)throw new Error(result.content?.map(c=>c.text??'').join('\n')||'读取失败');render(result.structuredContent);document.getElementById('status').textContent='工程已读取；宿主身份待核验';}catch(error){document.getElementById('status').textContent=error.message;}finally{button.disabled=false;}};
+rpc('ui/initialize',{appInfo:{name:'layerscene',version:'0.1.1'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');document.getElementById('status').textContent='宿主桥已响应；可以读取工程';}).catch(error=>document.getElementById('status').textContent=error.message);
 </script></html>

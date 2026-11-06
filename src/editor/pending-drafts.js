@@ -5,6 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {componentPageItems} from './page-state.js';
+import {componentAnalysisOperation} from '../../public/editor/business-operation.js';
 
 const clone=value=>structuredClone(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -50,7 +51,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(scope.readyPageIds.some(id=>!scope.selectedPageIds.includes(id))||scope.selectedPageIds.some(id=>!scope.pageIds.includes(id)))throw new ProjectError('就绪范围必须来自原选页面');
   if(derived.some(id=>!scope.selectedPageIds.includes(id)))throw new ProjectError('草稿范围须保留业务原选成员',409);
   const approvals=[...(input.approvalRefs??[]),body.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
-  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
+  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
  async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
   const blocked=current.pages.some(page=>!page.exists)||changed.some(text=>text.startsWith('批准依据'));
   if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(service.current(id),value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
@@ -74,7 +75,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
  }
  function preparationSummary(p,value){
   const body=value.operation.input,approval=(p.visualDrafts?.approvals??[]).find(a=>a.id===body.context?.approvalId);
-  return {projectId:p.id,projectName:p.name,codexProject:clone(service.conversationState(p.id).codexProject),role:value.role==='planning'?'界面设计':'组件制作',input:clone(body),scope:clone(value.scope),budget:approval?{maxCalls:approval.maxCalls,scope:approval.scope,stopCondition:approval.stopCondition}:clone(body.budget??body.approval??{approvalRefs:value.approvalRefs})};
+  return {projectId:p.id,projectName:p.name,codexProject:clone(service.conversationState(p.id).codexProject),role:value.role==='planning'?'界面设计':'组件制作',input:clone(body),scope:clone(value.scope),budget:componentAnalysisOperation(value.operation.path)?{maxCalls:0,scope:'组件与普通文字分析，形成可修订清单'}:approval?{maxCalls:approval.maxCalls,scope:approval.scope,stopCondition:approval.stopCondition}:clone(body.budget??body.approval??{approvalRefs:value.approvalRefs})};
  }
  async function prepareStart(id,draftId,input={}){return exclusive(id,async()=>{
   let value=await read(id,draftId);

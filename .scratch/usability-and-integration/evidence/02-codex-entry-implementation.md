@@ -48,7 +48,7 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 ## 原生身份适配契约
 
-`createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot,allowedThreadIds,messageDirectory,now})` 返回 `inspectThread`、`verifyIdentity`、`verifyAvailability`。生产省略 `allowedThreadIds` 时仅参数化查询本次明确 proof 或绑定的单个线程 ID；验收传入数组时继续受该精确名单限制。`workspaceRoot`/`expectedRoot` 可选，未指定时从权威 `project_roots` 校验该线程 cwd 的目录归属，指定后还须与真实项目根匹配，不把验收工程根写死为其他工程的配置。
+`createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot,allowedThreadIds,messageDirectory,now})` 返回 `inspectThread`、`verifyIdentity`、`verifyAvailability`、`verifyProbe`。生产省略 `allowedThreadIds` 时仅参数化查询本次明确 proof 或绑定的单个线程 ID；验收传入数组时继续受该精确名单限制。`workspaceRoot`/`expectedRoot` 可选，未指定时从权威 `project_roots` 校验该线程 cwd 的目录归属，指定后还须与真实项目根匹配，不把验收工程根写死为其他工程的配置。
 
 `verifyIdentity` 的 `proof` 只包含查询选择器 `{threadId,projectId}`。可信证据来自本机服务只读获取的权威元数据和原生接收事件。`challenge` 由服务原操作构建，包含 `operationId,digest,createdAt,expiresAt,expectedProject,expectedHost`，时间为毫秒。消息记录必须在有效时间内真实包含原操作及摘要，当前时间也必须在有效期内。
 
@@ -57,6 +57,10 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 文件交接时另传服务原队列回执中的 `deliveryMessage: {path,sha256}`。仅允许配置消息目录内的直接普通文件；核对真实路径、文件字节 SHA-256、内部原管理地址/摘要/目标聊天，以及该聊天原生消息实际收到的同一摘要。HTTP 调用方不能指定目录或信任根，proof 中不能传文件路径。验证不会输出消息正文或文件内回写凭据。
 
 管理消息送达原控制聊天，只证明控制聊天接收。新建角色聊天须在其原初始化消息中携带原操作标识及摘要，再核对该新聊天自己的原生接收事件。角色准备层继续负责原操作的单次创建、持久状态、取消、代次、保存及重复回写；重复核验原挑战不授权另一次操作。
+
+`verifyProbe({proof,challenge})` 复用身份接收证明，另接收由服务冻结的 `command`、`code`、`files`。只读取该线程权威 rollout 的末尾 16MiB，要求 `custom_tool_call(name=exec)` 的输入逐字匹配固定代码，真实输出与原 `call_id` 和 `turn_id` 配对，再核对同回合 `commandExecution` 的固定命令、`completed/exitCode=0`、真实标准输出及完整文件范围。PowerShell 启动封套按已实测 JSON 转义结构严格解包；额外文件、不同命令或错误输出关联拒绝。目录探测若由同次固定代码输出，返回原生输出中的 `catalog`，不使用 assistant 转述或回调自报。
+
+`node:sqlite` 懒加载且仅以只读模式打开；旧 Node 无此可选模块、数据库不可读或 schema 漂移时返回未知，不在产品导入时抛出而阻断本地编辑器。回归已通过受控缺失模块测试。管理信封和 `context.kind=host-diagnostic` 的诊断信封均可使用同一受控消息文件规则；文件路径只能来自服务原队列回执。
 
 ## 待验收项
 

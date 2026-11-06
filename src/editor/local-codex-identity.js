@@ -1,7 +1,9 @@
-import {readFile,realpath,lstat} from 'node:fs/promises';
+import {readFile,realpath,lstat,open} from 'node:fs/promises';
 import {join,isAbsolute,win32,dirname} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
+
+let sqlite;
+async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSync}=await sqlite;return new DatabaseSync(path,{readOnly:true});}
 
 const pathKey=value=>typeof value==='string'?win32.normalize(value.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/,'').toLowerCase():'';
 
@@ -17,7 +19,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   try{
    const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8'));
    const nativeProjectId=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]?.[projectId]??projectId;
-   db=new DatabaseSync(join(codexHome,'state_5.sqlite'),{readOnly:true});
+   db=await openIndex(join(codexHome,'state_5.sqlite'));
    const thread=db.prepare('SELECT id,project_id,cwd,archived,name FROM threads WHERE id = ?').get(threadId);
    if(!thread)return null;
    if(thread.project_id!==nativeProjectId){
@@ -40,7 +42,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   const actual=await inspectThread(proof);if(!actual||actual.archived)return null;
   let db;
   try{
-   db=new DatabaseSync(join(codexHome,'thread_history_1.sqlite'),{readOnly:true});
+   db=await openIndex(join(codexHome,'thread_history_1.sqlite'));
    // 查询限定线程的用户消息索引，只返回命中的原生事件元数据，不向调用者暴露聊天正文。
    let selectors=[challenge.operationId,challenge.digest];
    if(challenge.deliveryMessage){
@@ -51,7 +53,9 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
     const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==delivery.sha256)return null;
     const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\n',index=source.lastIndexOf(marker);if(index<0)return null;
     const envelope=JSON.parse(source.slice(index+marker.length));
-    if(envelope.targetThreadId!==actual.threadId||envelope.management?.inputDigest!==challenge.digest||envelope.management?.url!==`/api/host/operations/${encodeURIComponent(challenge.operationId)}`||typeof envelope.requestId!=='string')return null;
+    const management=envelope.management?.inputDigest===challenge.digest&&envelope.management?.url===`/api/host/operations/${encodeURIComponent(challenge.operationId)}`;
+    const diagnostic=envelope.context?.kind==='host-diagnostic'&&envelope.diagnostic?.operationId===challenge.operationId&&envelope.diagnostic?.digest===challenge.digest;
+    if(envelope.targetThreadId!==actual.threadId||(!management&&!diagnostic)||typeof envelope.requestId!=='string')return null;
     selectors=[delivery.sha256,'LAYERSCENE_REQUEST_FILE_JSON',envelope.requestId];
    }
    const filters=selectors.map(()=> ' AND instr(item_json, ?) > 0').join('');
@@ -74,5 +78,41 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   const actual=binding?.host==='local'?await inspectThread(binding):null;
   return {host:binding?.host,threadId:binding?.threadId,projectId:binding?.projectId,connectionGeneration,checkedAt:new Date().toISOString(),status:actual?(actual.archived?'archived':'available'):'unknown'};
  }
- return {inspectThread,verifyIdentity,verifyAvailability};
+ async function verifyProbe({proof,challenge}){
+  const identity=await verifyIdentity({proof,challenge});
+  if(!identity||typeof challenge.command!=='string'||!challenge.command||typeof challenge.code!=='string'||!challenge.code||!Array.isArray(challenge.files)||!challenge.files.length)return null;
+  const files=challenge.files.map(f=>({path:f.path,sha256:f.sha256,readable:true}));
+  if(files.some(f=>!isAbsolute(f.path??'')||!/^[a-f0-9]{64}$/.test(f.sha256??''))||new Set(files.map(f=>pathKey(f.path))).size!==files.length)return null;
+  let state,history,handle;
+  try{
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   const row=state.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(proof.threadId);if(!row?.rollout_path)return null;
+   const [path,home]=await Promise.all([realpath(row.rollout_path),realpath(codexHome)]),key=pathKey(path),base=pathKey(home);
+   if(!['sessions','archived_sessions'].some(dir=>key.startsWith(base+'\\'+dir+'\\'))||!key.endsWith('.jsonl'))return null;
+   handle=await open(path,'r');const stat=await handle.stat(),offset=Math.max(0,stat.size-16*1024*1024),buffer=Buffer.alloc(stat.size-offset);await handle.read(buffer,0,buffer.length,offset);
+   const lines=buffer.toString('utf8').split('\n');if(offset)lines.shift();
+   const records=lines.flatMap(line=>{try{const r=JSON.parse(line),time=Date.parse(r.timestamp);return r.type==='response_item'&&time>=challenge.createdAt&&time<=challenge.expiresAt?[r]:[];}catch{return [];}});
+   const calls=records.filter(r=>r.payload?.type==='custom_tool_call'&&r.payload.name==='exec'&&r.payload.input?.trimEnd()===challenge.code.trimEnd());
+   history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
+   for(const call of calls){
+    const output=records.find(r=>r.payload?.type==='custom_tool_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(!Array.isArray(output?.payload?.output))continue;
+    const values=output.payload.output.flatMap(item=>{try{return ['input_text','text'].includes(item.type)&&typeof item.text==='string'?[JSON.parse(item.text.trim())]:[];}catch{return [];}});
+    const exactFiles=value=>value&&value.operationId===challenge.operationId&&value.digest===challenge.digest&&Object.keys(value).every(k=>['operationId','digest','files'].includes(k))&&JSON.stringify(value.files)===JSON.stringify(files);
+    if(!values.some(exactFiles))continue;
+    const turnId=call.payload.internal_chat_message_metadata_passthrough?.turn_id;if(!turnId||output.payload.internal_chat_message_metadata_passthrough?.turn_id!==turnId)continue;
+    const commands=history.prepare("SELECT item_id,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? AND item_type = 'commandExecution' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC LIMIT 32").all(proof.threadId,turnId,challenge.createdAt,challenge.expiresAt);
+    for(const record of commands){
+     const item=JSON.parse(record.item_json);if(item.type!=='commandExecution'||item.source!=='unifiedExecStartup'||item.status!=='completed'||item.exitCode!==0)continue;
+     let command=item.command;
+     if(command!==challenge.command){const wrapper=typeof command==='string'?command.match(/^("(?:[^"\\]|\\.)*") -Command ("(?:[^"\\]|\\.)*")$/s):null;if(!wrapper)continue;const shell=JSON.parse(wrapper[1]);if(!/[\\/](?:pwsh|powershell)\.exe$/i.test(shell))continue;command=JSON.parse(wrapper[2]);}
+     if(command!==challenge.command)continue;
+     let stdout;try{stdout=JSON.parse(item.aggregatedOutput.trim());}catch{continue;}if(!exactFiles(stdout))continue;
+     const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'))?.tools;
+     return {status:'verified',files,nativeEvidence:{...identity.nativeEvidence,callId:call.payload.call_id,turnId,commandItemId:record.item_id,commandReceivedAt:record.created_at_ms,toolCompletedAt:Date.parse(output.timestamp)},...(catalog?{catalog}:{})};
+    }
+   }
+   return null;
+  }catch{return null;}finally{state?.close();history?.close();await handle?.close();}
+ }
+ return {inspectThread,verifyIdentity,verifyAvailability,verifyProbe};
 }

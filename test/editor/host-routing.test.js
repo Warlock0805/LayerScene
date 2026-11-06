@@ -650,7 +650,7 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  await preparedProject(f,other);
  const planningThread='00000000-0000-0000-0000-000000000041',secondThread='00000000-0000-0000-0000-000000000042',otherPlanning='00000000-0000-0000-0000-000000000043',otherEditing='00000000-0000-0000-0000-000000000044';
  const mainBinding=await created(f,p,'editing');await created(f,p,'planning',planningThread);
- await created(f,p,'editing',secondThread,second.id);await created(f,other,'planning',otherPlanning);await created(f,other,'editing',otherEditing);
+ assert.equal(f.service.conversationState(p.id,{pageId:second.id}).editing.current.id,mainBinding.id);await created(f,other,'planning',otherPlanning);await created(f,other,'editing',otherEditing);
  for(const [id,pg] of [[p.id,pageId],[p.id,second.id],[other.id,other.pages[0].id]])assert.equal((await f.call(`/api/projects/${id}/text`,{pageId:pg,content:'领取'})).status,200);
  const createCount=f.envelopes.filter(e=>e.context.kind==='host-operation').length;
  const editSession=(await f.call('/api/codex/binding')).value.sessionToken;
@@ -670,7 +670,7 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  assert.equal((await f.call(base+'/adopt-candidate',{candidateId:candidate})).value.pages[0].instances[0].content,'立即领取');
  assert.equal((await f.call(base+'/undo',{})).value.pages[0].instances[0].content,'领取');
  assert.equal((await f.call(base+'/redo',{})).value.pages[0].instances[0].content,'立即领取');
- const independent=await edit(p.id,second.id,'second-interface-edit',secondThread);assert.equal((await complete(independent)).status,200);
+ const independent=await edit(p.id,second.id,'second-interface-edit',thread);assert.equal((await complete(independent)).status,200);
  const foreign=await edit(other.id,other.pages[0].id,'other-workspace-edit',otherEditing);
  const rejected=await complete(foreign,{projectId:p.id,pageId,instanceId:original.context.instanceId});
  assert.equal(rejected.status,200);assert.equal(rejected.value.application.status,'rejected');
@@ -698,7 +698,7 @@ test('同项目两工程及独立界面按身份路由，重新规划后返回�
  assert.equal((await cold.call(base)).value.pages[0].instances[0].content,'立即领取');
  assert.equal((await cold.call(otherBase)).value.pages[0].instances[0].content,'领取');
  assert.equal((await cold.call(base+`/conversations?pageId=${pageId}`)).value.editing.current.threadId,thread);
- assert.equal((await cold.call(base+`/conversations?pageId=${second.id}`)).value.editing.current.threadId,secondThread);
+ assert.equal((await cold.call(base+`/conversations?pageId=${second.id}`)).value.editing.current.threadId,thread);
  assert.equal((await cold.call(otherBase+`/conversations?pageId=${other.pages[0].id}`)).value.editing.current.threadId,otherEditing);assert.equal(cold.envelopes.length,0);
 });
 

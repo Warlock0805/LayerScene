@@ -36,6 +36,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!transport)fail('消息投递能力尚未核实，工程与输入已保留',503);
   const token=randomBytes(32).toString('hex');
   const record={operationId,...clone(request),inputDigest,connectionGeneration:managementTarget.connectionGeneration,managementBinding:clone(managementTarget),bindingGeneration:request.workspaceId?service.current(request.workspaceId).conversationBindings.generation??0:null,state:'prepared',tokenDigest:hash(token),createdAt:new Date().toISOString()};
+  if(request.kind==='threads.create')record.initialization={...record.initialization,identityChallenge:{operationId,inputDigest}};
   await save(record);
   // 投递意图先持久化；即使进程在 queue 返回前中断，也不能自动重投管理操作。
   record.delivery={status:'submitting'};await save(record);
@@ -70,9 +71,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const current=service.conversationState(id,input),selected=current.codexProject;
   if(!selected)fail('请先选择工程的Codex项目');
   if(!['planning','editing'].includes(input.role))fail('聊天角色无效',400);
-  if(input.role==='editing'&&!current.interfaceId)fail('请指定持续界面或页面版本',400);
   const slot=input.role==='editing'?current.editing:current.planning;
-  return {current,selected,slot,interfaceId:input.role==='editing'?current.interfaceId:null};
+  return {current,selected,slot,interfaceId:null};
  };
  const candidateKey=(selected)=>`threads-cache-${hash([selected.host,selected.projectId])}`;
  const containsThread=(value,host,threadId)=>{
@@ -86,7 +86,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
    const project=service.projects.get(entry.id)??JSON.parse(await readFile(join(service.directory(entry.id),'project.json'),'utf8'));
    const bindings=project.conversationBindings;if(!bindings)continue;
    if(entry.id===workspaceId&&containsThread(bindings.sources,host,threadId))return false;
-   const slots=[{role:'planning',interfaceId:null,...bindings.planning},...bindings.interfaces.map(i=>({role:'editing',interfaceId:i.id,...i.editing}))];
+   const slots=[{role:'planning',interfaceId:null,...bindings.planning},{role:'editing',interfaceId:null,...bindings.editing}];
    for(const slot of slots)if([slot.current,...slot.history].some(b=>b?.host===host&&b.threadId===threadId)&&(entry.id!==workspaceId||role!==slot.role||interfaceId!==slot.interfaceId))return false;
   }
   return true;
@@ -115,7 +115,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
    if(e.originalOperationId!==r.creationOperationId||registration?.operationId!==r.creationOperationId||registration.workspaceId!==r.workspaceId||registration.interfaceId!==r.interfaceId||registration.role!==r.role||metadata?.threadId!==t.threadId||metadata.projectId!==r.projectId||metadata.hostId!==r.expectedHostId)fail('原创建核对缺少真实项目上下文和原初始化登记');
   }
   if(!verifyIdentity)fail('缺少真实宿主身份核验契约，角色聊天仍未绑定',503);
-  const actualIdentity=await verifyIdentity({proof:result.proof,challenge:{operationId:r.operationId,digest:r.inputDigest,projectId:r.workspaceId,role:r.role,interfaceId:r.interfaceId,expectedHost:r.expectedHostId,expectedProject:r.projectId}});
+  const actualIdentity=await verifyIdentity({proof:result.proof,challenge:{operationId:r.operationId,digest:r.inputDigest,createdAt:Date.parse(r.createdAt),expiresAt:Date.parse(r.createdAt)+30*60*1000,projectId:r.workspaceId,role:r.role,interfaceId:r.interfaceId,expectedHost:r.expectedHostId,expectedProject:r.projectId,expectedSenderThreadId:r.managementBinding?.threadId}});
   if(!actualIdentity||actualIdentity.operationId!==r.operationId||actualIdentity.digest!==r.inputDigest||actualIdentity.host!==t.hostId||actualIdentity.projectId!==t.projectId||actualIdentity.threadId!==t.threadId)fail('真实宿主身份与原角色准备操作不符',403);
   return t;
  }
@@ -177,7 +177,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const key=creation.creation.operationId,prior=await read(key);
   if(prior)return state(await finalize(prior));
   const project=service.current(id);
-  const title=input.role==='planning'?`${project.name} · 项目规划`:`${project.name} · ${project.pages.find(p=>service.conversationState(id,{pageId:p.id}).interfaceId===interfaceId)?.name??'界面'} · 界面编辑`;
+  const title=project.name+' · '+(input.role==='planning'?'界面设计':'组件制作');
   const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,...(creation.creation.previousBindingId?{previousBindingId:creation.creation.previousBindingId}:{}),projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available?.path??null,title:continuation?`${title} · 接续`:title,initialization:{...(materials?.manifest?{artifacts:materials.manifest}:{}),imageCalls:0,projectFile:join(service.directory(id),'project.json'),documents:materials?.manifest?.files.filter(f=>f.source==='installation').map(f=>f.path)??['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
   return state(r);
  });}
@@ -256,14 +256,14 @@ export function createHostOperations({service,availability,knownConnectionGenera
  function managementBinding(id){
   if(!id)fail('请从当前工程绑定项目；管理准备不能使用全局聊天');
   const current=service.conversationState(id),selected=current.codexProject;
-  const binding=[current.planning.current,...current.interfaces.map(i=>i.editing.current)].find(b=>b&&b.host===selected?.host&&b.projectId===selected?.projectId&&uuid(b.threadId));
+  const binding=[current.planning.current,current.editing.current].find(b=>b&&b.host===selected?.host&&b.projectId===selected?.projectId&&uuid(b.threadId));
   if(!selected||!binding){const error=new ProjectError('请先通过绑定项目入口完成工程规划绑定',409);error.conversationWait={projectId:id,role:'planning',reason:'project-binding-required',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}
   return binding;
  }
  async function checkedManagementBinding(id){
   managementBinding(id);
   const current=service.conversationState(id),selected=current.codexProject;
-  for(const binding of [current.planning.current,...current.interfaces.map(i=>i.editing.current)].filter(b=>b&&b.host===selected.host&&b.projectId===selected.projectId&&uuid(b.threadId))){
+  for(const binding of [current.planning.current,current.editing.current].filter(b=>b&&b.host===selected.host&&b.projectId===selected.projectId&&uuid(b.threadId))){
    const verified=await availability?.check(id,{role:binding.role,interfaceId:binding.interfaceId??undefined});
    if(!verified?.ready)continue;
    let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:binding.role,interfaceId:binding.interfaceId,binding:clone(binding),requirements:['identity','messageDelivery','callback'],connectionGeneration:await availability?.getConnectionGeneration(),management:true})??{};}catch{}
@@ -275,7 +275,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const wait={projectId:id,role:input.role,pageId:input.pageId??null,bindingPath:`/api/projects/${id}/manual-binding`};
   let s;
   try{managementBinding(id);s=selection(id,input);}catch(error){if(!error.conversationWait)throw error;return {ready:false,checks:[],conversationWait:{...wait,...error.conversationWait}};}
-  if(!s.slot.current)return {ready:false,checks:[],conversationWait:{...wait,interfaceId:s.interfaceId,reason:'role-binding-required'},message:'请明确关联或创建当前界面的编辑聊天，保存后返回原功能并单独开始。'};
+  if(!s.slot.current)return {ready:false,checks:[],conversationWait:{...wait,interfaceId:s.interfaceId,reason:'role-binding-required'},message:'请准备本工程的组件制作聊天。'};
   const requirements=['identity','messageDelivery','fileAccess','callback'];
   const target=service.current(id).pages.find(p=>p.id===input.pageId)?.instances.find(i=>i.id===input.instanceId);
   if(input.imageRead||input.targetSnapshot?.type==='image'||target?.type==='image'||input.referenceIds?.length||['reference-analysis','component-generation','visual-draft'].includes(input.kind))requirements.push('imageRead');
@@ -297,8 +297,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const s=selection(id,{role,pageId:input.context?.pageId}),binding=s.slot.current;
   if(!binding||binding.id!==readiness.binding.id||binding.host!==readiness.binding.host||binding.projectId!==readiness.binding.projectId||(s.current.generation??0)!==readiness.bindingGeneration){const error=new ProjectError('工程或角色绑定已变化，请重新核对后单独开始',409);error.conversationWait={projectId:id,role,pageId:input.context?.pageId??null,reason:'binding-changed',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}
   const project=service.current(id),pageId=input.context?.pageId??null;
-  const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
-  return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
+  const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.current.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
+  return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.current.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
  }
  return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,history,receive,resolveTarget,preflight,candidates,refreshCandidates};
 }

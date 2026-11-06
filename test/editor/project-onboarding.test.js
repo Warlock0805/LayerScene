@@ -97,7 +97,7 @@ test('稍后绑定仍可本机导入88张图，规划与界面聊天按需保持
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.project.id}`,entries=Array.from({length:88},(_,i)=>({id:'image-'+i,name:`界面${i}.png`,relativePath:`界面${i}.png`,size:png.length}));
  const started=await s.call(base+'/image-import-batches',{operationId:'onboarding-88',sourceKind:'files',entries});assert.equal(started.status,200);
  for(const item of entries){const result=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:item.id,base64:png.toString('base64')});assert.equal(result.status,200);}
- const p=await s.call(base);assert.equal(p.pages.length,89);assert.equal(p.conversationBindings.planning.current,null);assert.ok(p.conversationBindings.interfaces.every(i=>i.editing.current===null&&i.editing.creations.length===0));assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.opened.length,0);
+ const p=await s.call(base);assert.equal(p.pages.length,89);assert.equal(p.conversationBindings.planning.current,null);assert.equal(p.conversationBindings.editing.current,null);assert.equal(p.conversationBindings.editing.creations.length,0);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.opened.length,0);
 });
 test('旧工程稍后保存等待时，新工程仍可独立选择稍后',async t=>{
  const f=await setup(t),other=await f.service.create({name:'独立选择工程',width:320,height:320}),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
@@ -118,28 +118,14 @@ test('稍后选择后首次Codex业务回到唯一绑定入口，受控回写后
  await page.click('#conversation-binding-check');await page.click('#conversation-back');assert.match(page.$('#project-onboarding-summary').textContent,/已保存核验绑定/);assert.equal(page.$('#codex-instruction').value,'保留当前修改与批准范围');await page.poll();assert.equal(f.envelopes.length,0);
 });
 
-test('稍后绑定后点击开始分析再次弹出绑定提示，取消保留分析输入且零派发',async t=>{
- const f=await setup(t),s=await f.start();
- const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+test('稍后绑定后开始分析展示原任务摘要，返回后保留输入且准备确认前零派发',async t=>{
+ const f=await setup(t),s=await f.start(),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await s.call(`/api/projects/${f.project.id}/references`,{pageId:f.project.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});
  const page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
- await page.click('#project-onboarding-later');await page.click('#reference-button');
- page.$('#planning-instruction').value='保留奖励图标和普通文字';page.$('#planning-instruction').oninput();
- await page.click('#continuous-adopt');
- assert.equal(page.$('#project-onboarding').hidden,false,'未绑定时点击分析必须弹出醒目的绑定提示');
- assert.match(page.$('#project-onboarding-title').textContent,/先绑定/);
- assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
- assert.equal(page.document.activeElement.id,'project-onboarding-bind');
- await page.click('#project-onboarding-later');
- assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.$('#reference-planning').hidden,false);
- assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
- await page.click('#continuous-adopt');assert.equal(page.$('#project-onboarding').hidden,false);
- await page.key('Escape');assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.$('#reference-planning').hidden,false);
- assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
- await page.click('#continuous-adopt');await page.click('#project-onboarding-bind');
- assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(page.document.activeElement.id,'conversation-bind-project');
- await page.click('#conversation-back');assert.equal(page.$('#reference-planning').hidden,false,'从绑定工作台返回原分析功能');assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
- assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ await page.click('#project-onboarding-later');await page.click('#reference-button');page.$('#planning-instruction').value='保留奖励图标和普通文字';page.$('#planning-instruction').oninput();await page.click('#continuous-adopt');
+ assert.equal(page.$('#conversation-workbench').hidden,false,JSON.stringify({notice:page.$('#notice').textContent,status:page.$('#planning-status')?.textContent,drafts:await s.call(`/api/projects/${f.project.id}/pending-drafts`)}));assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ const drafts=await s.call(`/api/projects/${f.project.id}/pending-drafts`),draft=drafts.drafts[0];assert.ok(page.$('#pending-draft-prepare-'+draft.id));assert.match(page.$('#pending-draft-summary-'+draft.id).textContent,/保留奖励图标和普通文字/);
+ await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
 });
 
 test('绑定状态暂时无法读取时仍可保存稍后选择，准确显示待核对并继续本地编辑',async t=>{

@@ -21,7 +21,7 @@ export function pendingResourceWork(p,referenceId){
   result.push({kind,pageId,pageName:page?.name??null,name:r.row?.name??null,requestId:r.requestId??null,reason,status:state,createdAt:r.createdAt,updatedAt:r.updatedAt,canCloseAnalysis:kind==='组件分析'&&state==='unknown'&&r.context?.kind==='reference-analysis'});
  }
  if(!referenceId){const bindings=p.conversationBindings;
-  for(const [kind,slot] of [['项目规划聊天连接',bindings?.planning],...(bindings?.interfaces??[]).map(i=>['界面编辑聊天连接',i.editing])])for(const c of slot?.creations??[])if(pending.has(c.status))result.push({kind,reason:c.status==='unknown'?'聊天创建结果尚未确认':'正在创建或关联聊天'});
+  for(const [kind,slot] of [['界面设计聊天连接',bindings?.planning],['组件制作聊天连接',bindings?.editing]])for(const c of slot?.creations??[])if(pending.has(c.status))result.push({kind,reason:c.status==='unknown'?'聊天创建结果尚未确认':'正在创建或关联聊天'});
  }
  return result;
 }

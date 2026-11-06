@@ -498,7 +498,7 @@ async function restorePendingDraft(draft,isCurrent){
 pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onPrepareBatch:prepareBatchDraft,
  onPending:(draft,error)=>{if(error?.conversationWait)return projectOnboarding.requireBinding({...error.conversationWait,draft});notice('草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。');const opening=openPanel('conversation-workbench',conversations,$('#conversation-button'));$('#conversation-more').open=true;return opening;},
  onReturn:restorePendingDraft,
- onResult:(result,draft)=>{if(project?.id!==draft.projectId||$('#editor').hidden)return;if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
+ onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
 conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await originalConversationOpen(...args);await pendingDraftWorkbench.refresh();};

@@ -151,6 +151,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return false;
   };
   const pendingDrafts=createPendingDrafts({service,
+    prepare:async draft=>{
+      const previous=draft.preparation.operation;
+      if(previous?.operation?.id)return manualBinding.inspect(draft.projectId);
+      if(previous?.operation?.operationId)return hostOperations.inspect(previous.operation.operationId);
+      const current=service.conversationState(draft.projectId);
+      if(!current.codexProject||!current.planning.current)return manualBinding.begin(draft.projectId,{confirmed:true,preparation:{draftId:draft.id,summary:draft.preparation.summary}});
+      return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});
+    },
     preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const path=draft.operation.path,body=draft.operation.input,kind=body.context?.kind??(/visual/.test(path)?'visual-draft':draft.role==='editing'&&path!=='/api/codex/requests'?'component-generation':draft.role==='planning'?'reference-analysis':undefined);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...body,...body.context,role:draft.role,pageId,kind});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
@@ -179,7 +187,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('连接回写过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('连接回写格式无效');}
         await manualBinding.authenticate(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1]);releaseMutation=await beginMutation();
-        return send(200,await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input));
+        const value=await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);if(value.bound){const drafts=await pendingDrafts.list(input.projectId);for(const draft of drafts.drafts)if(draft.stage==='preparing')await pendingDrafts.resume(input.projectId,draft.id);}return send(200,value);
       }
       hostOperations?.setOrigin(`http://${host}`);
       const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
@@ -229,8 +237,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel))?)?$/);
-      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET')return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action](id,draftId,body);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
+      const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);
+      if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET')return send(200,draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id));if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);

@@ -133,3 +133,10 @@ test('部分范围的页级收尾携带冻结保留项，单件与文字装配�
  const passed=await f.callback(review,{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,pageDigest:review.context.pageDigest,evidence:'受控整屏观察成员与文字完整，冻结范围仍仅部分',review:{status:'pass',reviewer:'受控整屏观察'}});
  assert.equal(passed.status,409);assert.match(passed.value.error,/完整界面|保留要求/);assert.notEqual((await f.call(`assembly-state/${f.b.id}`)).status,'complete');
 });
+
+test('组件制作职责发生变化后原页级请求只保全结果，不能沿旧批准装配',async t=>{
+ const f=await fixture(t,{coverage:'full'}),e=await f.wait(1),before=structuredClone(f.service.current(f.p.id).pages[0]);
+ await f.service.selectCodexProject(f.p.id,{actor:'user',host:'local',projectId:'changed-owner',name:'受控新职责项目'});
+ await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'new-page-owner',evidence:'受控用户重新选择组件制作职责',binding:{host:'local',projectId:'changed-owner',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
+ const result=await f.callback(e,observedPlan(f,e));assert.equal(result.status,409);assert.match(result.value.error,/职责归属已变化/);assert.deepEqual(f.service.current(f.p.id).pages[0],before);
+});

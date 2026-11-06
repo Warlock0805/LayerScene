@@ -5,6 +5,7 @@ import {planAssembly,applyAssembly,reviewAssembly} from './scene-assembly.js';
 import {isDeepStrictEqual} from 'node:util';
 import {join} from 'node:path';
 import {productionPreservationState} from './production-scope.js';
+import {assertBatchAuthorization} from './batch-authorization.js';
 
 const copy=value=>structuredClone(value);
 const samePage=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest;
@@ -24,7 +25,7 @@ export function pageCloseoutState(project,batch,assembly){
 export function createPageCloseout(service){
  const fail=message=>{throw service.editError(message,409);};
  const batchOf=(id,batchId)=>{const b=service.current(id).sceneAssembly?.batches.find(b=>b.id===batchId);if(!b)fail('页级收尾批次不存在');return b;};
- const assertCurrent=(id,b)=>{const p=service.current(id),d=p.referencePlanning?.versions.find(d=>d.digest===b.listDigest);if(!b.enabled)fail('本批已暂停，页级收尾保留原结果');if(!d||pageDraft(p,b.pageId)?.digest!==b.listDigest||!belongsToCurrentVersion(p,b.pageId,{...d.basis,interfaceVersionId:b.interfaceVersionId??basisVersionId(p,d.basis)}))fail('页级收尾的界面版本或清单已变化，请核对原范围');};
+ const assertCurrent=(id,b)=>{const p=service.current(id),d=p.referencePlanning?.versions.find(d=>d.digest===b.listDigest);assertBatchAuthorization(service,p,b);if(!b.enabled)fail('本批已暂停，页级收尾保留原结果');if(!d||pageDraft(p,b.pageId)?.digest!==b.listDigest||!belongsToCurrentVersion(p,b.pageId,{...d.basis,interfaceVersionId:b.interfaceVersionId??basisVersionId(p,d.basis)}))fail('页级收尾的界面版本或清单已变化，请核对原范围');};
  const hooks={
   async prepareRequest(input){return service.candidateOperation(input.context.projectId,async()=>{
    const c=input.context,id=c.projectId,b=batchOf(id,c.batchId),p=service.current(id),owner=ownerBatch(p,b),r=owner.closeout?.requests.find(r=>r.requestId===input.requestId);
@@ -65,6 +66,7 @@ export function createPageCloseout(service){
   const operation=prior.catch(()=>{}).then(async()=>{
    const b=batchOf(id,batchId),p=service.current(id),assembly=service.assemblyState(id,b.id);
    if(!b.enabled||assembly.status==='complete')return assembly;
+   assertCurrent(id,b);
    // 零调用本地复用可独立采用既有方案；尚无职责绑定时不因收尾创建聊天或请求。
    if(b.members.every(m=>m.kind==='qualified-version')&&!service.conversationState(id).editing.current)return assembly;
    if(assembly.members.some(m=>m.production!=='qualified'&&!m.dispatchError&&!['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(m.production)&&!['failed','unknown'].includes(m.requestStatus)))return assembly;

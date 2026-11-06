@@ -216,7 +216,7 @@ test('分析完成后的待确认总览显示当前完成状态，待观察和�
 async function selectVisuals(f,selectedIds=['a','b']){
  const {call,base,batchId,png}=f;
  await call(base+'/batch-visual/settings',{batchId,settings:{visualRequirements:'暖木',creationControls:{style:'change',layout:'preserve'},scope:'每图一份',maxCalls:1,stopCondition:'一份即停'}});
- const r=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
+ const r=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true,authorizationEvidence:'受控外部图片返回，逐图一份'});await call(base+'/batch-visual/advance',{batchId,reviewId:r.id});
  for(const e of f.sent.filter(e=>e.context.kind==='visual-draft')){
   const cb=(status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控返回',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});

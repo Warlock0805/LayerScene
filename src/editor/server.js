@@ -60,7 +60,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning);
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
-  const batchVisual=createBatchVisualCreation(service,visual);
+  const batchVisual=createBatchVisualCreation(service,visual,planning);
   const redesign=createSceneRedesign(service,{visual,planning});
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
@@ -316,7 +316,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           planningBridge.setOrigin(`http://${host}`);return send(200,await batchComponents[action](id,body,async v=>{await prepareDispatch(id,'editing',v.context.pageId,'reference-analysis');return planningBridge.submit({...v,targetThreadId:componentThreadId});}));
         }
       }
-      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|approve|advance|select))?$/);
+      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
         if(req.method==='GET'&&!action)return send(200,batchVisual.state(id));

@@ -245,6 +245,7 @@ test('制作内同步重新核对已编辑范围，选源和浏览不派发且�
  await service.transform(id,f.instances[2].instanceId,{x:309},f.instances[2].pageId);await service.undo(id);
  await page.click('#sync-apply');
  assert.match(page.$('#sync-notice').textContent,/已变化.*重新预览/);
+ assert.match(page.$('#sync-notice').textContent,/详情页 · 木牌 · 第 1 层/);
  assert.equal(service.current(id).versionSync.operations.length,0);
  assert.equal(requests.filter(r=>r.method==='POST'&&r.path.endsWith('/apply-version-sync')).length,0);
  assert.equal(page.document.activeElement.id,'sync-preview');

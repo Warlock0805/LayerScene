@@ -126,6 +126,21 @@ test('局部修订只审阅选中实例和独立新增额度，明确确认才�
  assert.equal($('#codex-instruction').value,'只加厚底板右边框');assert.equal($('#revision-budget').value,'1');assert.equal(f.envelopes.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.revisionApprovals.length,1);
 });
 
+test('局部范围返回期间切换实例或修改要求，旧审阅不进入当前选择且可继续准备',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
+ $('#codex-mode').value='image';$('#codex-mode').onchange();$('#codex-instruction').value='加厚边框';$('#codex-instruction').oninput();
+ const gate=page.delayNextResponse({path:`/api/projects/${f.project.id}/revision-proposal`}),preparing=submit(page);await gate.arrived;
+ await select(f,f.project.pages[0].instances[1].id);$('#codex-instruction').value='改变当前底板颜色';$('#codex-instruction').oninput();
+ gate.release();await preparing;
+ assert.equal($('#revision-approve').hidden,true);assert.equal($('#revision-review').textContent,'');assert.equal($('#codex-instruction').value,'改变当前底板颜色');
+ assert.equal(f.envelopes.length,0);assert.equal(f.service.current(f.project.id).componentGeneration.revisionApprovals?.length??0,0);
+ await submit(page);assert.match($('#revision-review').textContent,/其他底板.*改变当前底板颜色/);assert.equal($('#revision-approve').hidden,false);
+ const changed=page.delayNextResponse({path:`/api/projects/${f.project.id}/revision-proposal`}),rechecking=submit(page);await changed.arrived;
+ $('#codex-instruction').value='保留颜色，只加厚内边框';$('#codex-instruction').oninput();changed.release();await rechecking;
+ assert.equal($('#revision-approve').hidden,true);assert.equal($('#revision-review').textContent,'');assert.equal($('#codex-instruction').value,'保留颜色，只加厚内边框');
+ await submit(page);assert.match($('#revision-review').textContent,/保留颜色，只加厚内边框/);assert.equal(f.envelopes.length,0);
+});
+
 test('目标编辑和撤销后的候选保持冲突，迟到采用不覆盖新目标且跨页结果不进入当前对象区',async t=>{
  const f=await fixture(t),{page}=f,{$}=page;await select(f);await page.click('#generation-button');
  const oldAdopt=$(`#adopt-${f.candidate.id}`),form=$('#properties-form');form.elements.x.value='64';form.onsubmit({target:form,preventDefault(){}});await page.idle();await $('#history-actions').querySelector('button').onclick();await page.idle();

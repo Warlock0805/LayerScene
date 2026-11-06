@@ -48,10 +48,11 @@ export function initVersionSync({root,getProject,getPage,getSelection,api,accept
   if(!preview||!selection.size)throw new Error('请先预览并勾选实例');
   if(!operation){
    const current=await api(base());if(!own(key))return;acceptProject(current);
-   if(preview.targets.filter(t=>selection.has(t.instanceId)).some(t=>{
+   const changed=preview.targets.filter(t=>selection.has(t.instanceId)).filter(t=>{
     const instance=current.pages.find(p=>p.id===t.pageId)?.instances.find(i=>i.id===t.instanceId);
     return !instance||instance.versionId!==preview.source.id||String(current.targetVersions?.[t.instanceId]??0)!==t.targetVersion.split(':')[0];
-   })){invalidate();notice.textContent='所选对象已变化，请重新预览并核对范围。';focusAfter=previewButton;return;}
+   });
+   if(changed.length){invalidate();notice.textContent=`所选对象已变化：${changed.map(t=>`${t.pageName} · ${t.instanceName} · 第 ${t.layerNumber} 层`).join('；')}。请重新预览并核对范围。`;focusAfter=previewButton;return;}
   }
   const url=base();operation??={operationId:crypto.randomUUID(),previewId:preview.id,targets:preview.targets.filter(t=>selection.has(t.instanceId)).map(({pageId,instanceId})=>({pageId,instanceId}))};persist();
   const applied=await api(`${url}/apply-version-sync`,operation);if(!own(key))return;

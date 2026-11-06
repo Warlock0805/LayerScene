@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-06T07:21:24.696Z",
+  "results": [
+    {
+      "operationId": "probe-d6d90742c5cc3f8ecdd6a1e8435622d74bd12d88c6682d763b543b194e9910bb",
+      "state": "cancelled",
+      "message": "只读诊断已停止，原实际执行状态保留；不接受迟到回写"
+    },
+    {
+      "operationId": "probe-5fce5c2c355d4faaf7a3274e612e02e2656dbb4d45c99fe5a653c2fcfc8ec28e",
+      "state": "cancelled",
+      "message": "只读诊断已停止，原实际执行状态保留；不接受迟到回写"
+    }
+  ]
+}

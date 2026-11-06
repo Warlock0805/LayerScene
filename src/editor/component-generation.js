@@ -326,6 +326,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(p.componentGeneration?.tasks.some(t=>t.requestId===input.requestId))reject('原请求已持久化，请核对既有聊天及原账本，不重新提交');
   if(c.instanceId&&!local)reject('局部重生成需要独立审阅并确认本次新增批准');
   if(local&&(c.instanceId!==local.instanceId||input.text!==local.requirements||service.targetVersion(p.id,p.pages.find(page=>page.id===c.pageId)?.instances.find(i=>i.id===c.instanceId)??{})!==local.targetVersion))reject('局部批准的对象或修订要求已变化，请重新审阅新增范围');
+  if(local&&c.maxCalls!==local.maxCalls)reject('本次单实例修订额度与明确批准不符，请重新审阅新增范围');
   if(!a?.productionAuthorized||a.actor!=='user'||a.purpose!=='production'||a.route!=='transparent-first-v3'||a.maxCalls<1)throw new ProjectError('需要实际用户确认的生产范围、路线与组件预算');
   if(!d||a.digest!==d.digest||a.version!==d.version||c.pageId!==a.pageId||!p.pages.some(page=>page.id===c.pageId))reject('批准清单或目标页面已变化，请审阅当前清单');
   if(!local){guardRedesignProduction(service,p.id,c.pageId,d.digest);if(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest)reject('目标界面版本或清单已变化，请切换到原版本并核对清单后继续');}

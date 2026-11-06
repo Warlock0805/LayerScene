@@ -64,6 +64,20 @@ test('检查连接结果在原卡片明确显示核验能力缺口，重复检�
  assert.equal((await s.call(f.path)).operation.id,original);assert.equal((await s.call(f.path)).bound,false);
 });
 
+test('日常刷新优先提示连接单过期并保留原单，明确取消后重新连接才打开新说明',async t=>{
+ let now=Date.now();const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity,now:()=>now,ttlMs:100}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');const original=(await s.call(f.path)).operation.id;
+ now+=101;await editor.advanceTimers(1200);const expired=await s.call(f.path);
+ assert.equal(expired.operation.state,'awaiting-return');assert.equal(expired.operation.expired,true);assert.equal(expired.operation.resultReceived,false);
+ assert.match(editor.$('#conversation-binding-status').textContent,/已过期.*取消.*重新连接/);assert.doesNotMatch(editor.$('#conversation-binding-status').textContent,/手动发送|等待核验结果/);
+ assert.equal(editor.$('#conversation-bind-project').hidden,true);assert.equal(editor.$('#conversation-binding-cancel').hidden,false);
+ await editor.click('#conversation-binding-check');assert.match(editor.$('#conversation-binding-check-feedback').textContent,/已过期.*取消.*重新连接/);await editor.poll();
+ assert.equal((await s.call(f.path)).operation.id,original);assert.equal(f.opened.length,1);
+ await editor.click('#conversation-binding-cancel');assert.equal((await s.call(f.path)).operation.state,'cancelled');assert.equal(editor.$('#conversation-bind-project').disabled,false);
+ await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);await editor.click('#conversation-bind-project');
+ const next=await s.call(f.path);assert.notEqual(next.operation.id,original);assert.equal(next.operation.expired,false);assert.equal(f.opened.length,2);
+});
+
 test('检查连接结果区分未收到回写和检查请求失败，并恢复按钮',async t=>{
  const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');

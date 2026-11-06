@@ -1,0 +1,53 @@
+{
+  "revision": 15,
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "instances": 1
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "instances": 1
+    }
+  ],
+  "bindings": {
+    "planning": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+    "editing": "01a1af6f-e074-7171-9fa1-ba211c361047"
+  },
+  "analysis": [
+    {
+      "requestId": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+      "status": "completed",
+      "error": null,
+      "execution": {
+        "state": "completed",
+        "capacity": 2,
+        "capacityEvidence": "平台9个槽；协调者实查仅root运行，原合同maxConcurrency=2，本执行者为真实collaboration.spawn_agent临时执行槽；unknown回执明确原execution.state=queued",
+        "capacityReportedAt": "2026-11-06T08:21:50.362Z",
+        "executorId": "/root/reference_analysis_057f21d4",
+        "coordinatorThreadId": "01a1af6f-e074-7171-9fa1-ba211c361047",
+        "reservedAt": "2026-11-06T08:21:50.362Z",
+        "startedAt": "2026-11-06T08:22:08.194Z",
+        "startEvidence": "本实际临时执行者开始校验本信封manifest、冻结规则和reference原字节，再通过view_image实际观察941×1671原图；宿主为原conversation.hostId=local，图片调用0。",
+        "endedAt": "2026-11-06T08:27:31.175Z",
+        "endEvidence": {
+          "host": "local",
+          "interface": "codex queue + authenticated HTTP callback",
+          "responseId": "/root/reference_analysis_057f21d4/completed-01"
+        }
+      }
+    }
+  ],
+  "tasks": [],
+  "draft": {
+    "id": "3d35a7e3-cc8c-4ac1-b467-f6bdd36b1c03",
+    "stage": "submitted",
+    "role": "editing",
+    "path": "/api/projects/80b241b8-8aa7-442b-ad55-7d6efc693da4/continuous-create",
+    "requestId": "cb8c4718-61f1-4d1b-ac97-5809607cebf4",
+    "preparationStatus": "prepared",
+    "preparationMessage": "当前职责聊天的只读诊断已通过"
+  }
+}

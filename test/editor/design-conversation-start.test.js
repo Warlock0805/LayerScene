@@ -40,6 +40,16 @@ test('首次准备并开始冻结原任务，真实绑定保存后自动只提�
  await receive.send();await next.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});assert.equal(f.envelopes.length,1);assert.equal(f.opened.length,1);
 });
 
+test('已确认准备并开始的原任务提交后，聊天工作区显示已续交状态并保留原请求入口',async t=>{
+ const f=await fixture(t),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
+ await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);await receive.send();await delivered(f);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ assert.match(page.$('#conversation-selection-purpose').textContent,/原任务已.*提交|原任务已续交/);
+ assert.doesNotMatch(page.$('#conversation-binding-status').textContent,/返回原功能后请单独点击开始/);
+ assert.ok(page.$('#pending-draft-check-first-design'));assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
+ await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
 test('错误身份不派发，原输入和准备状态保留，原连接核验成功后继续同一次任务',async t=>{
  const f=await fixture(t),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
  await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);

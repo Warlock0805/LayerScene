@@ -140,6 +140,18 @@ test('停止候选等待后启动另一管理动作，不会恢复已停止的�
  await page.advanceTimers(700);assert.equal(!!page.$('#conversation-editing-choices'),false);assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
 });
 
+test('候选查询前台等待到期后原操作完成会更新可选聊天，且不再次派发查询',async t=>{
+ const f=await hostFixture(t),page=await openEditorPage({origin:f.s.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ const loading=page.click('#conversation-planning-candidates');await page.idle();const original=f.envelopes.at(-1),count=f.envelopes.length;
+ await page.advanceTimers(30000);await loading;assert.match(page.$('#conversation-status').textContent,/前台等待已到期/);
+ const auth={Authorization:'Bearer '+original.management.token},claim=await f.s.call(original.management.url+'/claim',{inputDigest:original.management.inputDigest},auth);
+ const returned=await f.s.call(original.management.url+'/result',{claimId:claim.claimId,inputDigest:original.management.inputDigest,status:'completed',result:{threads:[{threadId:'00000000-0000-0000-0000-000000000082',hostId:'local',projectId:'native-project',title:'可关联的界面设计聊天'}]}},auth);assert.equal(returned.status,200,JSON.stringify(returned));
+ await page.advanceTimers(1200);
+ assert.ok(page.$('#conversation-planning-choices'));assert.equal(page.$('#conversation-chats').disabled,false);assert.equal(page.$('#conversation-chats').children.some(n=>n.value==='00000000-0000-0000-0000-000000000082'),true);
+ assert.doesNotMatch(page.$('#conversation-status').textContent,/前台等待已到期/);assert.equal(f.envelopes.length,count);
+ await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
 async function controlledProjectWrite(){
  const {writeFile}=await import('node:fs/promises');let active=false,arrive,release;
  const arrived=new Promise(r=>arrive=r),hold=new Promise(r=>release=r);

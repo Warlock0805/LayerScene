@@ -24,15 +24,16 @@ async function fixture(t){
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};
  const binding=(await call('/api/component-codex/binding')).value;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- async function task(requestId,series='same',project=null){
+ async function task(requestId,series='same',project=null,targetPageId=null){
   const p=project??await service.create({name:requestId,width:512,height:512}),planning=createReferencePlanning(service);
+  const pageId=targetPageId??p.pages[0].id;
   const source=series==='same'?png:withSeries(png,series);
-  const uploaded=await planning.upload(p.id,{name:'源图.png',role:'structure',png:source.toString('base64')}),referenceId=uploaded.referencePlanning.references.at(-1).id;
-  const {context}=await planning.hooks.prepareRequest({requestId:`analysis-${requestId}`,text:'受控组件分析',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId}}});
-  await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'界面底板',description:'完整底板，排除领取文字',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
+  const uploaded=await planning.upload(p.id,{pageId,name:'源图.png',role:'structure',png:source.toString('base64')}),referenceId=uploaded.referencePlanning.references.at(-1).id;
+  const {context}=await planning.hooks.prepareRequest({requestId:`analysis-${requestId}`,text:'受控组件分析',context:{projectId:p.id,pageId,referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId}}});
+  await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId,inputDigest:context.inputDigest,rows:[{id:'C01',name:'界面底板',description:'完整底板，排除领取文字',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
   const draft=planning.state(p.id).draft;
-  await planning.approve(p.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'本件合格或达到一次调用即停止',actor:'user',purpose:'production'});
-  const input={requestId,targetThreadId:binding.targetThreadId,text:'受控制作，不调用真实图片',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:planning.state(p.id).approvals.at(-1).id,componentId:'C01',maxCalls:1}};
+  await planning.approve(p.id,{pageId,digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'本件合格或达到一次调用即停止',actor:'user',purpose:'production'});
+  const input={requestId,targetThreadId:binding.targetThreadId,text:'受控制作，不调用真实图片',context:{projectId:p.id,pageId,approvalId:planning.state(p.id).approvals.at(-1).id,componentId:'C01',maxCalls:1}};
   const submitted=await call('/api/component-codex/requests',input,{'x-layerscene-session':binding.sessionToken});assert.equal(submitted.status,202,JSON.stringify(submitted.value));
   await new Promise(r=>setImmediate(r));const envelope=envelopes.find(e=>e.requestId===requestId);let seq=0;
   const callback=(result,status='running',extra={})=>call(`/api/component-codex/callback/${requestId}`,{requestId,targetThreadId:envelope.targetThreadId,status,...(result?{result}:{}),...extra},{authorization:`Bearer ${envelope.callback.token}`});
@@ -109,4 +110,21 @@ test('同组件换用另一来源系列仍串行，迟到返回保存原任务�
  const next=await b.advance();assert.equal(next.value.application.dispatchGranted,true,JSON.stringify(next.value));
  assert.equal((await f.call(`/api/projects/${a.p.id}`)).value.referencePlanning.draft.digest,before);
  assert.equal((await a.state()).attempt.attempt_id,first.value.application.work.attempt_id);assert.notEqual((await a.state()).series,(await b.state()).series);
+});
+
+test('同工程跨界面按各自冻结批准推进，未知排队成员不被自动唤醒或阻断另一独立界面',async t=>{
+ const f=await fixture(t),a=await f.task('multi-page-first','source-a');
+ const add=async(name,operationId)=>(await f.call(`/api/projects/${a.p.id}/pages`,{name,operationId,width:512,height:512})).value.pages.at(-1);
+ const second=await add('第二界面','page-b'),third=await add('第三界面','page-c'),fourth=await add('第四界面','page-d');
+ const b=await f.task('multi-page-second','source-b',a.p,second.id),c=await f.task('multi-page-unknown','source-c',a.p,third.id),d=await f.task('multi-page-continue','source-d',a.p,fourth.id);
+ const wa=await a.advance(),wb=await b.advance();assert.equal(wa.value.application.dispatchGranted,true);assert.equal(wb.value.application.dispatchGranted,true);
+ assert.equal((await c.advance()).value.application.dispatchGranted,false);assert.equal((await d.advance()).value.application.dispatchGranted,false);
+ await c.callback(null,'unknown',{error:'受控第三界面执行回执未知，保留原请求'});
+ await a.save(wa.value.application.work);await f.waitForContinuation(d.envelope.requestId);
+ assert.equal(f.envelopes.some(e=>e.context.kind==='component-generation-continue'&&e.context.originalRequestId===c.envelope.requestId),false);
+ assert.equal((await c.state()).requestStatus,'unknown');assert.match((await c.state()).scheduling.queueReason,/未知/);
+ assert.equal((await d.advance()).value.application.dispatchGranted,true);
+ const summary=(await f.call(`/api/projects/${a.p.id}/check-generation`,{requestId:c.envelope.requestId})).value.tasks,unknown=summary.find(t=>t.requestId===c.envelope.requestId);
+ assert.equal(unknown.state,'unknown');assert.equal(unknown.remainingCalls,1);assert.equal(unknown.pageId,third.id);assert.equal(unknown.approvalId,c.envelope.context.approval.id);
+ assert.equal((await a.state()).approval.id,a.envelope.context.approval.id);assert.equal((await b.state()).inFlight,true);
 });

@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
+const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
 const fail=message=>{throw new ProjectError(message,409);};
 
 // 队列接收不占执行名额；未知执行继续占用原名额。
@@ -27,17 +28,17 @@ export function createPlanningScheduling(service) {
  const host=r=>r.conversation?.hostId??'local';
  async function progress(record,event){
   live.set(key(record),record);
-  const r=event.result,e=record.execution??={state:'queued',queueReason:'等待工程规划聊天安排实际执行者'};
+  const r=event.result,e=record.execution??={state:'queued',queueReason:`等待${role(record.context)}安排实际执行者`};
   if(r?.operation==='execution-wait'){
-   if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原规划聊天，且当前任务尚未领取执行名额');
+   if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原职责聊天，且当前任务尚未领取执行名额');
    Object.assign(e,{state:'queued',capacity:0,capacityReportedAt:new Date().toISOString(),capacityEvidence:r.evidence,queueReason:'执行容量受限：'+r.evidence});
    return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};
   }
   if(!['execution-claim','execution-start'].includes(r?.operation)){
-   if(!e.startedAt)fail('请先由原规划聊天安排执行者，领取名额并回写实际开始');
+   if(!e.startedAt)fail('请先由原职责聊天安排执行者，领取名额并回写实际开始');
    return null;
   }
-  if(r.coordinatorThreadId!==record.targetThreadId||typeof r.executorId!=='string'||!/^[-\w/]{1,180}$/.test(r.executorId)||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('执行证据须包含原规划聊天、真实执行者及实际依据');
+  if(r.coordinatorThreadId!==record.targetThreadId||typeof r.executorId!=='string'||!/^[-\w/]{1,180}$/.test(r.executorId)||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('执行证据须包含原职责聊天、真实执行者及实际依据');
   if(r.operation==='execution-start'){
    if(e.executorId!==r.executorId||!e.reservedAt)fail('执行开始须属于原已领取名额的执行者');
    if(!e.startedAt){e.startedAt=new Date().toISOString();e.startEvidence=r.evidence;e.state='running';delete e.queueReason;}
@@ -55,7 +56,7 @@ export function createPlanningScheduling(service) {
  }
  function hooks(original){return {
   ...original,
-  async prepareRequest(input){const prepared=await original.prepareRequest(input);if(!supported(prepared.context))return prepared;return {...prepared,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'},execution:{state:'queued',queueReason:'等待工程规划聊天安排实际执行者'}};},
+  async prepareRequest(input){const prepared=await original.prepareRequest(input);if(!supported(prepared.context))return prepared;return {...prepared,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'},execution:{state:'queued',queueReason:`等待${role(prepared.context)}安排实际执行者`}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
    const operation=transaction.catch(()=>{}).then(()=>progress(record,event));transaction=operation;

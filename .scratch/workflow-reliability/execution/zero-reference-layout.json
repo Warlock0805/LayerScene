@@ -1,0 +1,78 @@
+{
+  "schema": "layerscene-zero-layout-reference-v1",
+  "purpose": "技术零图接入示例",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "width": 640,
+  "height": 480,
+  "background": "transparent",
+  "imageCalls": 0,
+  "fontAvailable": true,
+  "images": [
+    {
+      "role": "主框",
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "x": 24,
+      "y": 60,
+      "width": 220,
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\assets\\ecc29e7a-d658-4925-99b6-98f7ab12c7b8.png",
+      "originalWidth": 1004,
+      "originalHeight": 1567,
+      "height": 343.36653386454185,
+      "z": 0
+    },
+    {
+      "role": "角色框",
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "x": 268,
+      "y": 168,
+      "width": 348,
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\assets\\ee73bb7d-361a-4816-b179-b950204f8807.png",
+      "originalWidth": 1762,
+      "originalHeight": 893,
+      "height": 176.37003405221338,
+      "z": 1
+    }
+  ],
+  "texts": [
+    {
+      "role": "ordinary",
+      "content": "宿主接入核验",
+      "x": 268,
+      "y": 88,
+      "width": 348,
+      "height": 44,
+      "z": 2,
+      "fontFamily": "Microsoft YaHei",
+      "fontSize": 28,
+      "color": "#1f4b45",
+      "textAlign": "center"
+    },
+    {
+      "role": "ordinary",
+      "content": "继续编辑",
+      "x": 268,
+      "y": 366,
+      "width": 348,
+      "height": 40,
+      "z": 3,
+      "fontFamily": "Microsoft YaHei",
+      "fontSize": 24,
+      "color": "#1f4b45",
+      "textAlign": "center"
+    }
+  ],
+  "reference": {
+    "svgPath": "E:\\LayerScene\\.scratch\\workflow-reliability\\execution\\zero-layout-reference.svg",
+    "svgSha256": "7b0ee2c01b9b65b139397624343aa370394398d81bc16e476df0a5f3376719c8",
+    "pngPath": "E:\\LayerScene\\.scratch\\workflow-reliability\\execution\\zero-layout-reference.png",
+    "pngSha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688"
+  },
+  "outsidePixel": [
+    0,
+    0,
+    0,
+    0
+  ]
+}

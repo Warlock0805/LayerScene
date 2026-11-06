@@ -1,0 +1,38 @@
+{
+  "at": "2026-11-06T11:42:29.708Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+  "applicationVersion": "d3d498a3b2414c7a0603d964e7af54c315f79e2b",
+  "status": "analysis-submitted",
+  "imageCalls": 0,
+  "referenceId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+  "referenceSha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688",
+  "resumedAt": "2026-11-06T11:44:24.342Z",
+  "result": {
+    "key": "04e27547a56af5b99a65eaa71d5db4fffcd8142c94e378d3c4224efd306b10d1",
+    "protocol": "continuous-analysis-v1",
+    "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+    "interfaceId": "efb672c7-da6d-43ae-a9b1-e1c778af1e2b",
+    "interfaceVersionId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+    "width": 640,
+    "height": 480,
+    "references": [
+      {
+        "id": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+        "sha256": "496df8c315c56f1a9d8c996ab7d468bf3b87646152d00506f9a9f28f79769688",
+        "role": "structure"
+      }
+    ],
+    "visualBasis": {
+      "mode": "uploaded",
+      "referenceId": "402b66e5-4b9e-495e-8084-26b959ec23cf"
+    },
+    "instructions": "这是已确认的独立恢复工程零生图验收，仅目标新页640×480。实际查看本次结构参考，形成新页独立清单：只含C01主框、C02角色框，两条独立普通文字逐字为“宿主接入核验”“继续编辑”。两个框均复用本工程现有归档合格版本：C01 ecc29e7a-d658-4925-99b6-98f7ab12c7b8，C02 ee73bb7d-361a-4816-b179-b950204f8807，不生成、不修图、图片调用上限0。参考图由原PNG的代码原生布局组合得到；两框保原比例，背景透明，文字保持独立。新页是技术接入演示，不能把旧代表页14条文字或旧清单digest移入，原页及原素材不改。按实际可见内容记录两件边界及观察；不要把普通导入素材登记合格，也不要写画布层或自行回填完成状态。此原分析请求只回写实际新页清单，待正式全复用批次冻结后，由组件协调职责沿页级请求统一提交布局与文字，装配后再独立实际审核整屏。先按原信封callback协议返回分析，HTTP及平台审批独立生效，凭据不输出；遇拒绝保留原操作和结果停止受影响项，不要求逐件重复业务授权。",
+    "analysisRevision": null,
+    "requestId": "bcd53d83-d22d-47f1-8a77-470bb8c43b6f",
+    "status": "submitting",
+    "reused": false,
+    "draft": null
+  }
+}

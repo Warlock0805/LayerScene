@@ -1,0 +1,37 @@
+{
+  "at": "2026-11-06T11:38:16.978Z",
+  "step": "component-diagnostic",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "probe-a5a7d34b2994117b7aa1a8949585669438236925a319043f440fb97cd8e96159",
+    "kind": "host-diagnostic",
+    "workspaceId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "role": "editing",
+    "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+    "state": "waiting",
+    "createdAt": 1793965096536,
+    "message": "只读诊断已投递，等待实际执行记录",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\AGENTS.md",
+        "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+      },
+      {
+        "path": "E:\\LayerScene\\CONTEXT.md",
+        "sha256": "13272254b2904062dcac8d326f639acb91bc4fbfde91ade562aa836cc85e6de8"
+      },
+      {
+        "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+        "sha256": "2ed748e1cc811aef82b4cd2d4c83b9fae416ef2f6ce097d3c014e6d94c9c73ea"
+      },
+      {
+        "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+        "sha256": "0b33c391e510bd85d6dd7c68d8d2fc2f707fc2f17e621d48cb19560c25b4698a"
+      }
+    ],
+    "capabilities": {}
+  },
+  "error": null,
+  "message": null
+}

@@ -1,0 +1,27 @@
+{
+  "at": "2026-11-06T11:35:27.048Z",
+  "step": "associate-components",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "zero-components-association-82304035",
+    "kind": "threads.inspect",
+    "state": "prepared",
+    "connectionGeneration": 0,
+    "inputDigest": "023ccb0cac306e16c199fc420c69cdf96a5c176a5715955f22f3fc78406a9e86",
+    "bindingGeneration": 1,
+    "createdAt": "2026-11-06T11:35:27.044Z",
+    "updatedAt": "2026-11-06T11:35:27.045Z",
+    "resultReceived": false,
+    "bindingSaved": false,
+    "delivery": {
+      "status": "submitting"
+    },
+    "workspaceId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "role": "editing",
+    "interfaceId": null,
+    "message": null
+  },
+  "error": null,
+  "message": null
+}

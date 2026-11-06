@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-06T11:14:09.472Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "operationId": "371c7add-1788-4244-bb9a-d8c922c9ef69",
+  "digest": "9b5a0080b4cbd18e4941dd3eadec22dddae9477bf260650a6e05793227877c46",
+  "state": "awaiting-return",
+  "expiresAt": 1793965448026,
+  "orderPath": "C:/Users/Administrator/AppData/Local/LayerScene/.connection-orders/371c7add-1788-4244-bb9a-d8c922c9ef69.json",
+  "deliverySource": "开发主代理按用户明确批准，经既有正式队列发送；不是人类亲手输入",
+  "replacesExpiredOperationId": "6e56cad6-139e-4d62-9c32-5f111d8538ad"
+}

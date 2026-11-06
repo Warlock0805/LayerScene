@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
@@ -57,11 +58,11 @@ test('跨页明确选择具体合格版本后可零调用建立原装配批次�
  state=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;
  assert.equal(state.cards[0].reuse.versionId,f.binding.versionId);
  assert.equal(state.scope.members[0].kind,'qualified-version');
- const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0});
+ const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0});
  assert.equal(made.status,200,JSON.stringify(made.value));
  assert.equal(made.value.batch.members[0].kind,'qualified-version');
  assert.equal(made.value.batch.members[0].assessment,assessment);
- const again=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0});
+ const again=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0});
  assert.equal(again.value.batch.id,made.value.batch.id);
  const after=(await f.call(f.base)).value;
  assert.deepEqual(after.referencePlanning.approvals,before.referencePlanning.approvals);
@@ -71,7 +72,7 @@ test('跨页明确选择具体合格版本后可零调用建立原装配批次�
 async function pick(f,extra={}){const s=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;return f.call(`${f.base}/continuous-reuse`,{pageId:f.target,listDigest:f.draft.digest,pageDigest:s.pageDigest,componentId:'C01',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,sha256:f.reference.sha256,assessment,...extra});}
 
 test('正式路由未绑定时零预算草稿复用具体合格素材可本地建立装配，不新增聊天或任务',async t=>{
- const f=await fixture(t,{routing:true});await pick(f);const before=structuredClone(f.service.current(f.id)),input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0};
+ const f=await fixture(t,{routing:true});await pick(f);const before=structuredClone(f.service.current(f.id)),input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0};
  const base=f.base+'/pending-drafts';assert.equal((await f.call(base,{id:'local-qualified',role:'editing',operation:{path:f.base+'/continuous-create',input}})).status,200);
  const checked=await f.call(base+'/local-qualified/review',{confirmed:true}),submitted=await f.call(base+'/local-qualified/submit',{confirmed:true,revision:checked.value.draft.revision});
  assert.equal(submitted.status,200);assert.equal(submitted.value.error,undefined,JSON.stringify(submitted.value));assert.equal(submitted.value.draft.stage,'submitted');assert.equal(submitted.value.result.batch.members[0].versionId,f.binding.versionId);assert.equal(submitted.value.result.batch.members[0].kind,'qualified-version');
@@ -79,19 +80,19 @@ test('正式路由未绑定时零预算草稿复用具体合格素材可本地�
 });
 
 test('正式路由新增素材草稿仍要求编辑聊天和真实能力，零预算不能绕过外部门禁',async t=>{
- const f=await fixture(t,{routing:true,mixed:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01','C02'],maxCalls:0};
+ const f=await fixture(t,{routing:true,mixed:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01','C02'],maxCalls:0};
  await f.call(base,{id:'external-required',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(base+'/external-required/review',{confirmed:true}),submitted=await f.call(base+'/external-required/submit',{confirmed:true,revision:checked.value.draft.revision});
  assert.equal(submitted.status,409);assert.equal((await f.call(base+'/external-required')).value.draft.requestId,undefined);assert.equal(f.sent.length,0);assert.equal(f.service.current(f.id).sceneAssembly?.batches?.some(b=>b.pageId===f.target)??false,false);
 });
 
 test('零调用草稿的合格版本原图失效时提交前拒绝，本地判定不采信客户端成员',async t=>{
- const f=await fixture(t,{routing:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0,members:[{kind:'qualified-version'}]};
+ const f=await fixture(t,{routing:true});await pick(f);const base=f.base+'/pending-drafts',input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0,members:[{kind:'qualified-version'}]};
  await f.call(base,{id:'invalid-qualified',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(base+'/invalid-qualified/review',{confirmed:true});await writeFile(join(f.service.directory(f.id),'assets',f.binding.versionId+'.png'),'失效原图');
  const submitted=await f.call(base+'/invalid-qualified/submit',{confirmed:true,revision:checked.value.draft.revision});assert.equal(submitted.status,409);assert.match(submitted.value.error,/原图摘要不符/);assert.equal((await f.call(base+'/invalid-qualified')).value.draft.requestId,undefined);assert.equal(f.sent.length,0);
 });
 test('零调用复用的当前完整装配在导航显示画布可编辑，过期页面及清单布局不能推进当前阶段',async t=>{
  const f=await fixture(t);assert.equal((await pick(f)).status,200);
- const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0}),b=made.value.batch;
+ const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0}),b=made.value.batch;
  const plan=await f.call(`${f.base}/assembly-plan`,{batchId:b.id,sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,evidence:'受控完整复用及独立文字布局',autoApply:true,images:[{componentId:'C01',versionId:f.binding.versionId,referenceBBox:[0,0,f.reference.width,f.reference.height],placement:{x:20,y:30,width:400,height:180},z:0,restoreMissing:true,evidence:'原合格背景主体'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'独立文字显示框'}]});assert.equal(plan.status,200);
  const review=async()=>{const state=(await f.call(`${f.base}/assembly-state/${b.id}`)).value;assert.equal((await f.call(`${f.base}/review-assembly`,{batchId:b.id,pageDigest:state.pageDigest,status:'pass',reviewer:'受控全屏布局观察',evidence:'独立原版背景与文字当前完整布局'})).status,200);};await review();
  assert.equal((await f.call(f.base)).value.referencePlanning.approvals.some(a=>a.pageId===f.target),false,'零调用复用没有创建生产批准');
@@ -107,7 +108,7 @@ test('一次确认按用户审阅的逐件额度冻结，重传幂等且改变�
  const f=await fixture(t,{mixed:true});await pick(f);
  const d=f.draft,{row,rowDigest,...observation}=d.observations[0],updated=await f.call(`${f.base}/plan`,{...d,baseDigest:d.digest,rows:[...d.rows,{id:'C03',name:'独立背景',description:'完整背景排除领取',outputType:'单图',englishName:'second-background'}],observations:[...d.observations,{...observation,componentId:'C03'}]});
  assert.equal(updated.status,200,JSON.stringify(updated.value));f.draft=updated.value.referencePlanning.draft;await pick(f);
- const input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C01','C02','C03'],maxCalls:4,memberBudgets:[{componentId:'C02',maxCalls:3},{componentId:'C03',maxCalls:1}],route:'transparent-first-v3',actor:'user',purpose:'production',stopCondition:'透明件最多三次，背景一次；合格即停，未知先核对'};
+ const input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01','C02','C03'],maxCalls:4,memberBudgets:[{componentId:'C02',maxCalls:3},{componentId:'C03',maxCalls:1}],route:'transparent-first-v3',actor:'user',purpose:'production',stopCondition:'透明件最多三次，背景一次；合格即停，未知先核对'};
  const made=await f.call(`${f.base}/continuous-create`,input);assert.equal(made.status,200,JSON.stringify(made.value));
  assert.deepEqual(made.value.batch.members.filter(m=>m.kind!=='qualified-version').map(m=>m.maxCalls),[3,1]);
  const receipt=made.value.project.referencePlanning.approvals.at(-1);assert.deepEqual(receipt.memberBudgets,input.memberBudgets);assert.equal(receipt.source,'local-editor-explicit-confirmation');
@@ -119,7 +120,7 @@ test('清单观察修订后须重新确认制作，旧批准记录保留且不�
  await f.call(`${f.base}/approve-plan`,{digest:d.digest,componentIds:['C02'],route:'transparent-first-v3',maxCalls:3,stopCondition:'原修订三次内合格停止',actor:'user',purpose:'production'});
  const updated=await f.call(`${f.base}/plan`,{...d,baseDigest:d.digest,observations:d.observations.map(o=>({...o,referenceBBox:[0,0,80,40],includes:'图标与完整光效'}))});assert.equal(updated.status,200,JSON.stringify(updated.value));
  const state=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;assert.deepEqual(state.scope.newComponentIds,['C02']);
- const denied=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:state.draft.digest,componentIds:['C02'],maxCalls:0});assert.equal(denied.status,400);
+ const denied=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:state.draft.digest,productionReview:fixtureProductionReview(state.draft,{coverage:'partial',componentId:'C02'}),componentIds:['C02'],maxCalls:0});assert.equal(denied.status,400);
  const p=(await f.call(f.base)).value;assert.equal(p.referencePlanning.approvals.length,2);assert.equal(f.sent.length,0);
 });
 test('复用候选按目标输出规格提供适配预览，真实选择自动形成依据并阻止不适配输出',async t=>{
@@ -145,7 +146,7 @@ test('制作审阅页逐件调额度并核对总数，用户只确认成员路�
 test('制作确认保存失败不派发，修复存储后重试只保存一次具体确认与成员请求',async t=>{
  const f=await fixture(t,{mixed:true}),file=join(f.service.directory(f.id),'project.json'),backup=join(f.service.directory(f.id),'project-backup.json');
  await rename(file,backup);await mkdir(file);
- const input={pageId:f.target,listDigest:f.draft.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],actor:'user',purpose:'production',stopCondition:'三次内合格停止，未知先核对'};
+ const input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft,{coverage:'partial',componentId:'C02'}),componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],actor:'user',purpose:'production',stopCondition:'三次内合格停止，未知先核对'};
  const failed=await f.call(`${f.base}/continuous-create`,input);assert.equal(failed.status,500);assert.match(failed.value.error,/保存失败/);assert.equal(f.sent.length,0);
  await rm(file,{recursive:true});await rename(backup,file);
  const retry=await f.call(`${f.base}/continuous-create`,input);assert.equal(retry.status,200,JSON.stringify(retry.value));assert.equal(retry.value.project.referencePlanning.approvals.length,2);assert.equal(retry.value.batch.members[0].maxCalls,3);
@@ -165,7 +166,7 @@ test('逐件额度必须与总额和成员一致，确认后其他公开执行�
 test('混合范围只批准和派发新增件，复用成员沿用具体原字节和零调用',async t=>{
  const f=await fixture(t,{mixed:true});assert.equal((await pick(f)).status,200);
  const state=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;assert.deepEqual(state.scope.newComponentIds,['C02']);assert.equal(state.scope.maxNewCalls,1);
- const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01','C02'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'新增图标一次，合格即停'});
+ const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01','C02'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'新增图标一次，合格即停'});
  assert.equal(made.status,200,JSON.stringify(made.value));
  assert.equal(made.value.batch.members[0].kind,'qualified-version');assert.equal(made.value.batch.members[0].approvalId,undefined);
  const p=(await f.call(f.base)).value;assert.deepEqual(p.referencePlanning.approvals.at(-1).componentIds,['C02']);assert.equal(p.referencePlanning.approvals.at(-1).maxCalls,1);
@@ -174,7 +175,7 @@ test('混合范围只批准和派发新增件，复用成员沿用具体原字�
 
 test('零调用复用经原装配与历史成为独立图片及文字，迟到方案保护人工编辑并能撤销恢复',async t=>{
  const f=await fixture(t);await pick(f);
- const original=(await f.call(f.base)).value.pages[0],made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0}),batch=made.value.batch;
+ const original=(await f.call(f.base)).value.pages[0],made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0}),batch=made.value.batch;
  const plan={batchId:batch.id,sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,evidence:'受控源图和交付主体分别观察',autoApply:true,images:[{componentId:'C01',versionId:f.binding.versionId,referenceBBox:[0,0,f.reference.width,f.reference.height],placement:{x:20,y:30,width:400,height:180},z:0,restoreMissing:true,evidence:'受控交付主体显示范围'}],texts:[{textRef:batch.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'独立领取文字范围'}]};
  const applied=await f.call(`${f.base}/assembly-plan`,plan);assert.equal(applied.status,200);
  let p=(await f.call(f.base)).value,target=p.pages.find(v=>v.id===f.target);assert.equal(target.instances.length,2);assert.deepEqual(target.instances.map(n=>n.type),['image','text']);assert.equal(target.instances[0].versionId,f.binding.versionId);assert.equal(target.instances[1].content,'领取');assert.deepEqual(p.pages[0],original);
@@ -196,13 +197,13 @@ test('复用选择拒绝缺依据、错摘要、过期页面和清单；原图�
  assert.equal((await pick(f,{listDigest:'stale'})).status,409);
  assert.equal((await pick(f)).status,200);
  await f.service.addText(f.id,{pageId:f.target,content:'人工文字'});
- const rejected=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0});
+ const rejected=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0});
  assert.equal(rejected.status,409);assert.match(rejected.value.error,/页面已变化/);
  assert.equal((await pick(f)).status,200);
- const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0});assert.equal(made.status,200);
+ const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0});assert.equal(made.status,200);
  const version=(await f.call(f.base)).value.versions.find(v=>v.id===f.binding.versionId);
  await writeFile(join(f.service.directory(f.id),version.originalFile),Buffer.from('changed asset'));
- const stale=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,componentIds:['C01'],maxCalls:0});
+ const stale=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0});
  assert.equal(stale.status,409);assert.match(stale.value.error,/摘要/);
  assert.equal(f.sent.length,0);assert.equal((await f.call(f.base)).value.componentGeneration.tasks.length,1);
 });

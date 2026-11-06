@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -64,7 +65,7 @@ test('已分析工程从制作画布明确准备新增资料，冻结两件各�
 
 test('一次批次业务确认冻结工程职责成员文字与成果范围，重开重传复用原批准，新增影响被拒绝',async t=>{
  const f=await fixture(t),d=await f.analyze(2,'单图');
- const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:3,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:2}],actor:'user',purpose:'production',stopCondition:'逐件合格即停，完成文字装配与保存；未知先核对'};
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:3,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:2}],actor:'user',purpose:'production',stopCondition:'逐件合格即停，完成文字装配与保存；未知先核对'};
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200,JSON.stringify(created.value));
  const a=created.value.batch.confirmation.authorization;
  assert.equal(a.projectId,f.p.id);assert.equal(a.pageId,f.p.pages[0].id);assert.equal(a.listDigest,d.digest);
@@ -82,7 +83,7 @@ test('一次批次业务确认冻结工程职责成员文字与成果范围，�
 
 test('原批次两个成员由同一协调者持续提交并装配独立文字，重开重复操作不建立新版本或批准',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(2,'单图');
- const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格成果与独立文字装配并保存即停'};
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格成果与独立文字装配并保存即停'};
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200);
  for(const [i,id]of ['C01','C02'].entries()){
   const e=await f.delivered('component-generation',id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
@@ -97,7 +98,7 @@ test('原批次两个成员由同一协调者持续提交并装配独立文字�
 
 test('本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
- const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格后装配与保存即停'});assert.equal(created.status,200);
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格后装配与保存即停'});assert.equal(created.status,200);
  const e=await f.delivered('component-generation');await f.claim(e,'paused-worker');await f.begin(e,'paused-worker');
  assert.equal((await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:false})).status,200);
  const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控在途原合格结果观察',image:{referenceBBox:[0,0,40,40],placement:{x:20,y:30,width:160,height:96},z:0,evidence:'受控主体位置'},texts:[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,createNew:true,evidence:'受控独立文字位置'}]};
@@ -112,7 +113,7 @@ test('本批暂停后保全在途原合格版本和观察且保持画布，重�
 
 test('更换组件制作职责须审阅新增归属影响，旧批次完成与重复开始均保留原成果和批准',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
- const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格即停'};
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格即停'};
  await f.call(f.base+'/continuous-create',input);const e=await f.delivered('component-generation');await f.claim(e,'original-owner-worker');await f.begin(e,'original-owner-worker');
  const old=(await f.call(f.base)).value.conversationBindings.editing.current;
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'controlled-owner-change',previousBindingId:old.id,evidence:'受控宿主切换真实绑定选择器',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
@@ -124,7 +125,7 @@ test('更换组件制作职责须审阅新增归属影响，旧批次完成与�
 
 test('组件制作由原职责聊天派发无历史执行者，缺委派或开始证据不能制作及完成，重开保持原执行身份',async t=>{
  const f=await fixture(t),d=await f.analyze();
- const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,memberBudgets:[{componentId:'C01',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'};
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,memberBudgets:[{componentId:'C01',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'};
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200,JSON.stringify(created.value));
  const e=await f.delivered('component-generation');assert.equal(e.targetThreadId,componentThread);
  assert.equal(e.executionContract?.protocol,'component-execution-v1');
@@ -149,7 +150,7 @@ test('组件制作由原职责聊天派发无历史执行者，缺委派或开�
 
 test('组件成果只接受原协调职责提交，限定执行者身份及缺少审核的原候选保持保护',async t=>{
  const f=await fixture(t),d=await f.analyze(1,'单图');
- await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});
+ await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});
  const e=await f.delivered('component-generation');
  assert.equal(e.executionContract.submissionOwner,'component-coordinator');
  await f.claim(e,'limited-worker');await f.begin(e,'limited-worker');
@@ -165,7 +166,7 @@ test('组件成果只接受原协调职责提交，限定执行者身份及缺�
 
 test('制作执行身份与装配冻结范围随工程保存重开和备份恢复保全，副本只能查看原许可来源',async t=>{
  const f=await fixture(t),draft=await f.analyze();
- const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:draft.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});assert.equal(created.status,200);
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:draft.digest,productionReview:fixtureProductionReview(draft),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});assert.equal(created.status,200);
  const e=await f.delivered('component-generation');await f.claim(e,'delivery-frozen-executor');await f.begin(e,'delivery-frozen-executor');
  const before=(await f.call(f.base)).value,task=before.componentGeneration.tasks[0];
  assert.equal(task.request.execution.executorId,'delivery-frozen-executor');assert.equal(task.assemblyScope.batchId,created.value.batch.id);
@@ -187,7 +188,7 @@ test('制作执行身份与装配冻结范围随工程保存重开和备份恢�
 
 test('原随附账本要求实际候选审核，内容失败与保存受阻均恢复原批准，合格后自动装配并停止调用',async t=>{
  const f=await fixture(t),d=await f.analyze(1,'单图'),sha=b=>createHash('sha256').update(b).digest('hex');
- const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:2,actor:'user',purpose:'production',stopCondition:'本件最多两次，合格即停'});assert.equal(created.status,200);
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:2,actor:'user',purpose:'production',stopCondition:'本件最多两次，合格即停'});assert.equal(created.status,200);
  const e=await f.delivered('component-generation');await f.claim(e,'fresh-reviewed');await f.begin(e,'fresh-reviewed');let seq=0;
  const op=async(operation,args={})=>{const r=await f.callback(e,{taskId:e.context.id,operationId:'production-'+(++seq),operation,arguments:args});assert.equal(r.status,200,JSON.stringify(r.value));return r.value.application;};
  const reference=(await op('reference',{box:[0,0,40,40]})).authority;
@@ -229,7 +230,7 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
 
 test('一件明确失败保留原因与原分配，后续已批准成员由同职责的新执行者完成并自动装配普通文字',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(2);
- const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，单件失败继续其他成员'});
+ const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，单件失败继续其他成员'});
  assert.equal(created.status,200,JSON.stringify(created.value));
  const first=await f.delivered('component-generation','C01');
  assert.equal((await f.claim(first,'fresh-failed')).value.application.executionGranted,true);await f.begin(first,'fresh-failed');
@@ -255,7 +256,7 @@ test('一件明确失败保留原因与原分配，后续已批准成员由同�
 
 test('多界面组件状态在画布持续更新，未知与失败独立可达，重开及迟到交付保留人工文字和原额度',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),first=f.p.pages[0],draft=await f.analyze(1,'单图');
- const submit=(pageId,listDigest)=>f.call(f.base+'/continuous-create',{pageId,listDigest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，独立界面继续'});
+ const submit=(pageId,listDigest)=>f.call(f.base+'/continuous-create',{pageId,listDigest,productionReview:fixtureProductionReview(f.service.current(f.p.id).referencePlanning.versions.find(d=>d.digest===listDigest)),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，独立界面继续'});
  assert.equal((await submit(first.id,draft.digest)).status,200);
  const second=(await f.call(f.base+'/pages',{operationId:'second-recovery-page',name:'独立奖励页',width:512,height:512})).value.pages.at(-1);
  const source=(await f.call(f.base+'/references',{pageId:second.id,name:'奖励页.png',role:'structure',png:f.png.toString('base64')})).value.referencePlanning.references.at(-1),otherDraft=await f.analyze(1,'单图',second.id,source);

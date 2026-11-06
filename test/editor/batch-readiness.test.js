@@ -7,6 +7,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 const planning='00000000-0000-0000-0000-000000000141',components='00000000-0000-0000-0000-000000000190';
 const bindComponents=f=>f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'analysis-components',evidence:'受控组件职责绑定',binding:{host:'local',projectId:'native-project',threadId:components,title:'组件制作'}});
 async function fixture(t,{probe}={}){
@@ -112,7 +113,8 @@ async function productionReview(f){
  assert.equal((await f.call(base+'/batch-components/analyze',{batchId:'current-pages',mode:'original',itemIds:ids})).status,200);
  for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,2);
  for(const e of f.envelopes){for(const operation of ['execution-claim','execution-start']){const claimed=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation,executorId:'worker-'+e.requestId,capacity:1,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行者已就绪，仅验证协议'}},{authorization:'Bearer '+e.callback.token});assert.equal(claimed.httpStatus,200,claimed.error);}const ref=e.context.references.find(r=>r.id===e.context.visualBasis.referenceId),result={projectId:f.p.id,pageId:e.context.pageId,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整底板，排除领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,Math.min(80,ref.width),Math.min(48,ref.height)],includes:'底板',excludes:'领取',evidence:'受控观察边界',observationMethod:'actual-image-review',status:'observed'}]};const returned=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控观察',source:{host:'local',interface:'test',responseId:e.requestId},result},{authorization:'Bearer '+e.callback.token});assert.equal(returned.httpStatus,200,returned.error);}
- assert.equal((await f.call(base+'/batch-components/settings',{batchId:'current-pages',settings:{maxCallsPerComponent:1,stopCondition:'合格即停，未知核对原请求'},overrides:{}})).status,200);
+ const overrides={};for(const pageId of ids){const state=await f.call(base+'/continuous-state/'+pageId);overrides[pageId]={productionReview:fixtureProductionReview(state.draft)};}
+ assert.equal((await f.call(base+'/batch-components/settings',{batchId:'current-pages',settings:{maxCallsPerComponent:1,stopCondition:'合格即停，未知核对原请求'},overrides})).status,200);
  const review=await f.call(base+'/batch-components/review',{batchId:'current-pages',itemIds:ids});assert.equal(review.status,200,review.error);return {ids,review:review.review,base};
 }
 test('正式批量制作HTTP必须经过独立总览与显式就绪范围，界面入口先准备不业务',async t=>{

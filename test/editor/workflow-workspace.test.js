@@ -27,6 +27,36 @@ async function fixture(t){
 
 async function changeSource(page,value){page.$('#visual-source-mode').value=value;await page.$('#visual-source-mode').onchange();await page.idle();}
 
+test('自然语言创作只填写一处要求即可审阅目标范围预算，文字锁定与修改进入实际请求',async t=>{
+ const {page,project,service,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ assert.equal($('#visual-advanced').open??false,false);
+ $('#visual-requirements').value='设计暖色木质奖励页，包含奖励展示、领取按钮和100金币';$('#visual-requirements').oninput();
+ await page.click('#visual-save-input');
+ assert.equal(service.current(project.id).visualDrafts.input.functions,'设计暖色木质奖励页，包含奖励展示、领取按钮和100金币');
+ assert.match($('#visual-input-review').textContent,/页面 1.*720.*1280/);
+ await page.click('#visual-step-input');$('#visual-text-control').value='change';$('#visual-text-control').onchange();
+ await page.click('#reference-button');await page.click('#visual-button');
+ assert.equal($('#visual-text-control').value,'change');assert.equal($('#visual-requirements').value,'设计暖色木质奖励页，包含奖励展示、领取按钮和100金币');
+ await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
+ assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.input.creationControls.text,'change');
+ assert.match(envelopes[0].context.parameters.prompt,/文字控制：按明确要求修改/);
+});
+
+test('截图保留风格布局时同一自然语言输入可明确修改文案，冻结原图与修改要求',async t=>{
+ const {page,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));$('#page-source-file').files=[{name:'奖励页.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
+ await page.click('#visual-button');$('#visual-style-control').value='preserve';$('#visual-style-control').onchange();
+ assert.equal($('#visual-requirements').parentElement.hidden,false);
+ $('#visual-text-control').value='change';$('#visual-text-control').onchange();await page.click('#visual-save-input');
+ assert.match($('#visual-status').textContent,/文字修改要求/);assert.equal(envelopes.length,0);
+ $('#visual-requirements').value='将领取按钮文案改为立即领取，其他文字保持';$('#visual-requirements').oninput();
+ await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
+ assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.structureReference.name,'奖励页.png');
+ assert.match(envelopes[0].context.parameters.prompt,/将领取按钮文案改为立即领取/);
+ assert.equal(envelopes[0].context.input.creationControls.layout,'preserve');
+});
+
 async function completeVisual(origin,envelope){
  const post=async(status,result)=>{const response=await fetch(origin+`/api/visual-codex/callback/${envelope.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控外部返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
  await post('running',{operation:'claim-dispatch',attemptId:envelope.context.attemptId,inputDigest:envelope.context.inputDigest,parameters:envelope.context.parameters});
@@ -121,9 +151,9 @@ test('素材管理保存的同页参考进入创作统一设置，原任务只�
  assert.deepEqual(service.current(project.id).visualDrafts.approvals.at(-1),approval);assert.equal(service.current(project.id).visualDrafts.attempts.length,1);assert.equal(envelopes.length,1);
 });
 
-test('创建工程和页面进入同一六功能工作台，各功能可查看并返回且不提交业务请求',async t=>{
+test('两个主工作区共享当前画布，风格素材任务与聊天持续可达且浏览不提交业务请求',async t=>{
  const {page,service,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
- const labels=['界面创作','组件分析','组件制作','风格管理','素材管理','任务中心'];
+ const labels=['界面设计','组件制作'];
  assert.deepEqual(Array.from($('#workflow-navigation').querySelectorAll('button'),n=>n.getAttribute('aria-label')),labels);
  assert.equal($('.layers').children[0],$('#workflow-navigation'));
  for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-import-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
@@ -186,9 +216,9 @@ test('工作台导航模块由真实服务提供，主导航键盘移动焦点�
  const {page,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const script=await fetch(origin+'/workspace-navigation.js');assert.equal(script.status,200);assert.match(script.headers.get('content-type'),/javascript/);
  await page.click('#visual-button');$('#visual-functions').value='键盘导航保留草稿';$('#visual-functions').oninput();
- $('#reference-button').focus();$('#workflow-navigation').onkeydown({key:'ArrowDown',preventDefault(){}});
+ $('#visual-button').focus();$('#workflow-navigation').onkeydown({key:'ArrowDown',preventDefault(){}});
  assert.equal(page.document.activeElement,$('#generation-button'));assert.equal($('#visual-drafts').hidden,false);
- $('#workflow-navigation').onkeydown({key:'End',preventDefault(){}});assert.equal(page.document.activeElement,$('#task-recovery-button'));
+ $('#workflow-navigation').onkeydown({key:'End',preventDefault(){}});assert.equal(page.document.activeElement,$('#generation-button'));
  $('#workflow-navigation').onkeydown({key:'Home',preventDefault(){}});assert.equal(page.document.activeElement?.id,'visual-button');
  assert.equal($('#visual-functions').value,'键盘导航保留草稿');assert.equal(envelopes.length,0);
 });

@@ -48,6 +48,7 @@ async function completeBatch(f){
 
 test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;
+ settings.creationControls.text='change';settings.creationControls.instructions='将按钮文案改为立即领取';
  await call(base+'/batch-visual/settings',{batchId,settings,overrides:{b:{visualRequirements:'石雕冷色',creationControls:{layout:'change',layoutRequirements:'将主按钮移到下方'}}}});
  const review=(await call(base+'/batch-visual/review',{batchId,itemIds:['a','b']})).review;
  assert.equal(review.totalMaxCalls,2);assert.equal(review.members[0].input.creationControls.layout,'preserve');assert.equal(review.members[1].input.creationControls.style,'change');assert.equal(review.members[1].input.creationControls.layout,'change');
@@ -57,6 +58,7 @@ test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置�
  assert.equal(submitted.review.members.length,2);assert.equal(new Set(submitted.review.members.map(m=>m.approvalId)).size,2);
  await new Promise(r=>setImmediate(r));assert.equal(f.envelopes.length,2);
  assert.ok(f.envelopes[0].context.parameters.prompt.includes('水彩暖色'));assert.ok(f.envelopes[1].context.parameters.prompt.includes('石雕冷色'));
+ assert.equal(f.envelopes[0].context.input.creationControls.text,'change');assert.match(f.envelopes[0].context.parameters.prompt,/将按钮文案改为立即领取/);
  await call(base+'/batch-visual/settings',{batchId,settings:{...settings,visualRequirements:'金色'},overrides:{}});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});assert.equal(f.envelopes.length,2);
  const e=f.envelopes[0];await call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'failed',error:'受控外部明确失败'},{authorization:`Bearer ${e.callback.token}`});

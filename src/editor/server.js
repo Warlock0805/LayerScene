@@ -210,7 +210,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const value=await manualBinding.receive(bindingReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);if(value.bound){const drafts=await pendingDrafts.list(input.projectId);for(const draft of drafts.drafts)if(draft.stage==='preparing')await pendingDrafts.resume(input.projectId,draft.id);wakePreparations(input.projectId);}return send(200,value);
       }
       hostOperations?.setOrigin(`http://${host}`);
-      const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|result)$/);
+      const hostResult=url.pathname.match(/^\/api\/host\/operations\/([^/]+)\/(claim|begin-create|begin-initialize|result)$/);
       if(hostResult&&req.method==='POST'){
         const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>1024*1024)throw new ProjectError('宿主结果过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('宿主结果格式不正确');}

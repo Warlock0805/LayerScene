@@ -61,6 +61,7 @@ async function claimed(f,e){
  assert.equal(result.status,200);return result.value;
 }
 async function result(f,e,c,result,status='completed'){
+ if(result?.thread&&c.request.kind==='threads.inspect')await f.call(e.management.url+'/begin-initialize',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  if(result?.thread){const proof=randomUUID();f.proofs.set(proof,{operationId:c.request.operationId,digest:c.inputDigest,host:result.thread.hostId,projectId:result.thread.projectId,threadId:result.thread.threadId});result={...result,proof};}
  return f.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:e.management.inputDigest,status,result},{authorization:`Bearer ${e.management.token}`});
 }
@@ -89,13 +90,13 @@ async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
  assert.equal(r.status,200,JSON.stringify(r.value));return r.value.binding;
 }
 
-test('未绑定工程点击业务只提示绑定并保留输入，可以在准备完成后单独开始',async t=>{
+test('未绑定工程点击业务保留草稿并展示准备入口，可返回原界面继续编辑',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'等待绑定',width:512,height:512});await f.service.addText(p.id,{content:'购买'});
  const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
  await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
- assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,false);assert.ok(page.$('#conversation-bind-project'));
- await page.click('#project-onboarding-bind');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
+ assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,true);assert.ok(page.$('#pending-drafts').querySelectorAll('button').some(node=>node.textContent==='准备聊天并开始'));assert.ok(page.$('#conversation-bind-project'));
+ await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });
 
@@ -745,4 +746,13 @@ test('已绑定聊天能力暂时不可用时保留绑定与原输入，恢复�
  const after=(await f.call(base)).value;
  assert.equal((await f.call(base+`/conversations?pageId=${pageId}`)).value.editing.creations.length,1);
  assert.equal(after.componentGeneration?.tasks?.length??0,0);assert.equal(after.visualDrafts?.attempts?.length??0,0);
+});
+
+test('关联既有聊天须领取单次零图片初始化并取得目标原生入站，元数据不能直接绑定',async t=>{
+ const f=await fixture(t),p=await selected(f),chosen=randomUUID(),base=`/api/projects/${p.id}/conversations`,previous=f.service.conversationState(p.id).planning.current;
+ await f.call(base+'/associate',{operationId:'existing-initialize-once',role:'planning',threadId:chosen,previousBindingId:previous.id});const e=f.envelopes.at(-1),c=await claimed(f,e),threadResult={thread:{threadId:chosen,hostId:'local',projectId:'real-project',title:'既有界面设计',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}},send=result=>f.call(e.management.url+'/result',{claimId:c.claimId,inputDigest:c.inputDigest,status:'completed',result},{authorization:`Bearer ${e.management.token}`});
+ assert.equal((await send(threadResult)).status,409,'尚未领取初始化时不能关联');
+ const permit=await f.call(e.management.url+'/begin-initialize',{claimId:c.claimId,inputDigest:c.inputDigest},{authorization:`Bearer ${e.management.token}`});assert.equal(permit.status,200);assert.equal(permit.value.execute,true);assert.equal(permit.value.initialization.imageCalls,0);assert.deepEqual(permit.value.initialization.identityChallenge,{operationId:c.request.operationId,inputDigest:c.inputDigest});assert.equal(permit.value.initialization.threadId,chosen);assert.equal(JSON.stringify(permit.value.initialization).includes(e.management.token),false);assert.equal((await f.call(e.management.url+'/begin-initialize',{claimId:c.claimId,inputDigest:c.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,false,'目标实际入站之前重放也不能再次投递');
+ assert.equal((await send(threadResult)).status,403,'许可与metadata不能代替目标实际入站');assert.equal(f.service.conversationState(p.id).planning.current.id,previous.id);
+ const proof=randomUUID();f.proofs.set(proof,{operationId:c.request.operationId,digest:c.inputDigest,host:'local',projectId:'real-project',threadId:chosen});assert.equal((await send({...threadResult,proof})).value.state,'bound');assert.equal((await f.call(e.management.url+'/begin-initialize',{claimId:c.claimId,inputDigest:c.inputDigest},{authorization:`Bearer ${e.management.token}`})).value.execute,false);assert.equal(f.service.conversationState(p.id).planning.current.threadId,chosen);
 });

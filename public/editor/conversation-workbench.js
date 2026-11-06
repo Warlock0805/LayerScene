@@ -27,7 +27,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const confirmSelection=button('确认绑定','conversation-confirm',confirmChosenChat);confirmSelection.className='primary';confirmSelection.disabled=true;
  selectionCard.className='card';selectionCard.tabIndex=-1;selectionCard.append(selectionPurpose,projectField,chatField,selectionProblem,status,confirmSelection);more.append(el('summary','更多选项：更换绑定、草稿与恢复'));
  const projectActions=el('section');projectActions.className='card';projectActions.append(el('h3','更新可选列表'),button('刷新项目列表','conversation-refresh-projects',refreshProjects),button('刷新聊天列表','conversation-refresh-chats',refreshChosenChats),button('保存项目选择','conversation-select-project',selectProject));
- const bindingSection=el('section'),bindingStatus=el('p',null,'conversation-binding-status');let bindingConfirmedFor=null,observedManualOperation=null;
+ const bindingSection=el('section'),bindingStatus=el('p',null,'conversation-binding-status'),bindingCheckFeedback=el('p',null,'conversation-binding-check-feedback');let bindingConfirmedFor=null,observedManualOperation=null,checkingBinding=false,checkSequence=0;
+ bindingCheckFeedback.hidden=true;bindingCheckFeedback.setAttribute('role','status');bindingCheckFeedback.setAttribute('aria-live','polite');
  bindingSection.className='card';bindingStatus.setAttribute('role','status');bindingStatus.setAttribute('aria-live','polite');
  const bindButton=button('查看连接说明','conversation-bind-project',async()=>{
   const id=getProject()?.id;if(!id)return;
@@ -39,15 +40,39 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const previous=getProject()?.conversationBindings,next=value.project?.conversationBindings;
   if(next&&previous){const retain=(a,b)=>{if(a?.current?.id===b?.current?.id&&b?.availability)a.availability=b.availability;};retain(next.planning,previous.planning);for(const item of next.interfaces??[])retain(item.editing,previous.interfaces?.find(i=>i.id===item.id)?.editing);}
   onMetadata(id,value);
+  bindingSection.dataset.identityVerification=value.identityVerification??'unknown';bindingSection.dataset.bound=value.bound?'true':'false';
   bindingStatus.dataset.pendingSave=value.operation?.state==='pending-save'?'true':'false';bindingStatus.dataset.active=value.operation&&!['bound','cancelled','expired','rejected'].includes(value.operation.state)?'true':'false';
   if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
   if(value.bound&&!operations.size&&(!value.operation||value.operation.state==='bound')){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
-  bindingStatus.textContent=value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.expired&&!value.bound?'连接已过期，请取消后重新连接。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=' 返回原功能后请单独点击开始。';
+  bindingStatus.textContent=value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':'')+(value.operation?.expired?'本次连接也已过期。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.expired&&!value.bound?'连接已过期，请取消后重新连接。':value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=' 返回原功能后请单独点击开始。';
  }
- async function checkBinding(){const id=getProject()?.id;if(id)acceptBinding(id,await api(`/api/projects/${id}/manual-binding`));}
- bindingSection.append(el('h3','在Codex中连接'),el('p','打开Codex后选择项目，在聊天中手动发送连接说明。这里收到并保存核验结果后，才完成连接。'),bindButton,bindingStatus,button('检查连接结果','conversation-binding-check',checkBinding),button('继续保存连接','conversation-binding-save',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/retry`,{}));}),button('取消本次连接','conversation-binding-cancel',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));bindingConfirmedFor=null;}));
+ async function checkBinding(explicit=false){
+  const own=currentScope(),viewEpoch=epoch;if(!own.projectId||explicit&&checkingBinding)return;
+  const turn=explicit?++checkSequence:checkSequence;let timeout;
+  if(explicit){checkingBinding=true;bindingCheckButton.disabled=true;bindingCheckButton.textContent='正在检查…';bindingCheckFeedback.hidden=false;bindingCheckFeedback.textContent='正在检查当前连接结果…';}
+  const current=()=>sameScope(own)&&viewEpoch===epoch&&!root.hidden;
+  try{
+   const request=api(`/api/projects/${own.projectId}/manual-binding`),value=await(explicit?Promise.race([request,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('连接检查超时，请稍后重试')),15000);})]):request);if(!current()||explicit&&turn!==checkSequence)return;acceptBinding(own.projectId,value);
+   if(explicit&&turn===checkSequence){
+    const operation=value.operation;let result;
+    if(value.bound)result='绑定已核验并保存，可以返回原功能，再单独开始任务。';
+    else if(value.identityVerification==='unavailable')result='当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(operation?.expired?'本次连接也已过期。':'')+'可返回原功能继续本地编辑。';
+    else if(operation?.expired)result='本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。';
+    else if(operation?.state==='pending-save')result='已收到并核验连接结果，绑定尚未保存。请点击继续保存连接。';
+    else if(['identity-rejected','rejected','open-failed','open-unknown','cancelled'].includes(operation?.state))result=operation.message??value.message;
+    else if(!operation)result='当前没有进行中的连接，请先查看连接说明。';
+    else if(!operation.resultReceived)result='尚未收到连接回写，当前仍未绑定。请先确认是否已在Codex选择项目并手动发送连接说明；已发送时可稍后再次检查。';
+    else result=value.message??operation.message??'连接结果尚未保存，请核对当前状态。';
+    bindingCheckFeedback.textContent='检查完成（'+new Date().toLocaleTimeString()+'）：'+result;
+   }
+  }catch(error){if(explicit){if(current()&&turn===checkSequence)bindingCheckFeedback.textContent='检查失败：'+error.message+'。原连接记录保留，可重试检查。';}else throw error;}
+  finally{clearTimeout(timeout);if(explicit&&turn===checkSequence){checkingBinding=false;bindingCheckButton.disabled=false;bindingCheckButton.textContent='检查连接结果';}}
+ }
+ const bindingCheckButton=button('检查连接结果','conversation-binding-check',()=>checkBinding(true));
+ function resetBindingCheck(){checkSequence++;checkingBinding=false;bindingCheckButton.disabled=false;bindingCheckButton.textContent='检查连接结果';bindingCheckFeedback.hidden=true;bindingCheckFeedback.textContent='';}
+ bindingSection.append(el('h3','在Codex中连接'),el('p','打开Codex后选择项目，在聊天中手动发送连接说明。这里收到并保存核验结果后，才完成连接。'),bindButton,bindingStatus,bindingCheckButton,bindingCheckFeedback,button('继续保存连接','conversation-binding-save',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/retry`,{}));}),button('取消本次连接','conversation-binding-cancel',async()=>{const id=getProject()?.id;acceptBinding(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));bindingConfirmedFor=null;}));
  const changeSection=el('section'),changeStatus=el('p',null,'conversation-change-status'),changeImpact=el('pre',null,'conversation-change-impact');let changeConfirmedFor=null,changePreview=null,changeProject=null;
  changeSection.className='card';changeStatus.setAttribute('role','status');changeStatus.setAttribute('aria-live','polite');
  const changeButton=button('更换Codex项目','conversation-change-project',async()=>{
@@ -114,7 +139,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'按需准备');
   summary.textContent=`Codex项目：${selected?.name??'待选择'} · 规划：${label(value?.planning)} · 当前界面：${label(editing)}${waiting?' · 原请求等待聊天就绪，可在项目与聊天核对':''}`;
   scope.textContent=`当前工程：${p.name} · 当前界面：${page?.name??''}`;
-  selectionProblem.textContent=selectionError;selectionProblem.hidden=!selectionError;status.textContent=messages.get(scopeKey(currentScope()))||(!selectionError?(chosenSlot?.current?`当前绑定：${selected?.name??''} / ${chosenSlot.current.title}。实际可用性在开始任务前核对。`:'请选择项目和聊天，再确认绑定。'):'');status.hidden=!status.textContent||backgroundMessages.has(scopeKey(currentScope()))&&!more.open;
+  const identityUnavailable=bindingSection.dataset.identityVerification==='unavailable'&&bindingSection.dataset.bound!=='true';selectionProblem.textContent=identityUnavailable?'当前版本的Codex连接功能尚未接通，暂时无法绑定项目和聊天。':selectionError;selectionProblem.hidden=!selectionProblem.textContent;status.textContent=messages.get(scopeKey(currentScope()))||(!selectionError?(chosenSlot?.current?`当前绑定：${selected?.name??''} / ${chosenSlot.current.title}。实际可用性在开始任务前核对。`:'请选择项目和聊天，再确认绑定。'):'');status.hidden=!status.textContent||backgroundMessages.has(scopeKey(currentScope()))&&!more.open;
   cancel.hidden=!waiting;
   if(choiceProject!==p.id){choiceProject=p.id;projects.value=projectChoices.get(p.id)??selected?.projectId??'';}
   const signature=JSON.stringify([p.id,page?.id,value]);
@@ -239,5 +264,5 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   for(const [id,previous]of operations){try{const next=await api(`/api/host/operations/${encodeURIComponent(id)}`);rememberOperation(next,previous.scope,previous.result.operation.kind!=='threads.inspect');if(JSON.stringify(next)!==JSON.stringify(previous.result))say(next.state==='bound'?'聊天绑定已保存，后续新请求使用当前聊天。':next.state==='completed'?'宿主已确认完成打开聊天。':next.state==='failed'?next.operation.message??'宿主操作失败，请恢复连接并核对原操作。':next.state==='pending-save'?next.operation.message??'原结果已保全，绑定待保存，请核对原操作。':next.state==='unknown'?'原宿主操作待核对，保留原操作与请求。':next.operation?.delivery?.status==='queued'?'管理消息已排队，尚未取得真实结果。':'管理消息交接结果待核对；原操作已保存。',previous.scope,previous.result.operation.kind!=='threads.inspect');if(['bound','completed','failed'].includes(next.state))operations.delete(id);}catch(e){say(e.message+'；原宿主操作保留。',previous.scope,previous.result.operation.kind!=='threads.inspect');}}
   if(turn!==epoch||root.hidden||!waitingEnabled||ownGeneration!==waitGeneration)return;await refresh();await checkBinding();await checkChange();watch();
  },1200);}
- return {bridge,request,resume,refresh,render:paint,close(){epoch++;chatSequence++;catalogSequence++;waitGeneration++;waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);for(const [stop,own] of foregroundActions)if(sameScope(own))stop();root.hidden=true;},async open(options={}){const scope=currentScope();epoch++;root.hidden=false;viewKey='';const nextRole=options.role==='editing'?'editing':'planning',nextScope=scopeKey(scope)+nextRole;if(selectionScope!==nextScope){selectionScope=nextScope;selectionRole=nextRole;catalogAvailable=false;selectionError='正在读取项目与聊天列表…';selectionCandidates=[];projects.disabled=true;fillChats([]);}more.open=false;paint();await refresh();try{await restoreOperations(true);await checkBinding();await checkChange();}catch(e){say(e.message,scope);}try{await catalog();}catch{}watch();}};
+ return {bridge,request,resume,refresh,render:paint,close(){epoch++;resetBindingCheck();chatSequence++;catalogSequence++;waitGeneration++;waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);for(const [stop,own] of foregroundActions)if(sameScope(own))stop();root.hidden=true;},async open(options={}){const scope=currentScope();epoch++;resetBindingCheck();root.hidden=false;viewKey='';const nextRole=options.role==='editing'?'editing':'planning',nextScope=scopeKey(scope)+nextRole;if(selectionScope!==nextScope){selectionScope=nextScope;selectionRole=nextRole;catalogAvailable=false;selectionError='正在读取项目与聊天列表…';selectionCandidates=[];projects.disabled=true;fillChats([]);}more.open=false;paint();await refresh();try{await restoreOperations(true);await checkBinding();await checkChange();}catch(e){say(e.message,scope);}try{await catalog();}catch{}watch();}};
 }

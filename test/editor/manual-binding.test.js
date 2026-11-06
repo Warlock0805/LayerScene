@@ -50,6 +50,48 @@ test('绑定入口先说明，再次点击保存连接单并只打开一次预�
  assert.deepEqual(f.service.conversationState(f.project.id).codexProject,null);
 });
 
+test('检查连接结果在原卡片明确显示核验能力缺口，重复检查不打开客户端',async t=>{
+ const f=await setup(t),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const original=(await s.call(f.path)).operation.id;
+ await editor.click('#conversation-binding-check');
+ const feedback=editor.$('#conversation-binding-check-feedback');
+ assert.ok(feedback,'检查结果应直接显示在所点按钮附近');assert.equal(feedback.hidden,false);
+ assert.match(feedback.textContent,/无法完成连接.*身份核验/);
+ assert.match(editor.$('#conversation-selection-problem').textContent,/暂时无法绑定/);
+ assert.doesNotMatch(feedback.textContent,/请.*手动发送|等待你/,'缺少核验能力时不能只要求用户继续等待或发送');
+ await editor.click('#conversation-binding-check');assert.equal(f.opened.length,1);
+ assert.equal((await s.call(f.path)).operation.id,original);assert.equal((await s.call(f.path)).bound,false);
+});
+
+test('检查连接结果区分未收到回写和检查请求失败，并恢复按钮',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ await editor.click('#conversation-binding-check');assert.match(editor.$('#conversation-binding-check-feedback').textContent,/尚未收到.*回写/);
+ await new Promise(resolve=>{s.server.closeAllConnections();s.server.close(resolve);});
+ await editor.click('#conversation-binding-check');assert.match(editor.$('#conversation-binding-check-feedback').textContent,/检查失败/);
+ assert.equal(editor.$('#conversation-binding-check').disabled,false);assert.equal(f.opened.length,1);
+});
+
+test('检查连接请求超时明确结束等待，迟到响应不覆盖失败提示且可再次检查',async t=>{
+ const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const gate=editor.delayNextResponse({path:f.path,method:'GET'}),checking=editor.click('#conversation-binding-check');await gate.arrived;
+ assert.equal(editor.$('#conversation-binding-check').disabled,true);assert.match(editor.$('#conversation-binding-check-feedback').textContent,/正在检查/);
+ await editor.advanceTimers(15000);const feedback=editor.$('#conversation-binding-check-feedback');assert.match(feedback.textContent,/检查失败.*超时/);
+ assert.equal(editor.$('#conversation-binding-check').disabled,false);gate.release();await checking;await editor.idle();assert.match(feedback.textContent,/检查失败.*超时/);
+ await editor.click('#conversation-binding-check');assert.match(feedback.textContent,/尚未收到.*回写/);assert.equal(f.opened.length,1);
+});
+
+test('检查等待期间切换工程，旧结果不覆盖新工程提示或按钮状态',async t=>{
+ const f=await setup(t),other=await f.service.create({name:'另一工程',width:320,height:320}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const gate=editor.delayNextResponse({path:f.path,method:'GET'}),checking=editor.click('#conversation-binding-check');await gate.arrived;
+ await editor.click('#home-button');const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#project-onboarding-bind');
+ gate.release();await checking;await editor.idle();
+ assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#conversation-binding-check-feedback').hidden,true);assert.equal(editor.$('#conversation-binding-check').disabled,false);assert.equal(f.opened.length,1);
+});
+
 test('实际接收侧受控签名核验后原子绑定项目与规划聊天，重复回写和返回不派发业务',async t=>{
  const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();
  const editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());

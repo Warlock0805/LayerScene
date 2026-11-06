@@ -102,6 +102,18 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   if(files.some(f=>!isAbsolute(f.path??'')||!/^[a-f0-9]{64}$/.test(f.sha256??''))||new Set(files.map(f=>pathKey(f.path))).size!==files.length)return null;
   let state,history,handle;
   try{
+   let executionCode=challenge.code;
+   if(challenge.loaderCode!==undefined){
+    const delivery=challenge.deliveryMessage;
+    if(typeof challenge.loaderCode!=='string'||!challenge.loaderCode||!messageDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??''))return null;
+    const [directory,path,details]=await Promise.all([realpath(messageDirectory),realpath(delivery.path),lstat(delivery.path)]);
+    if(dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024)return null;
+    const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==delivery.sha256)return null;
+    const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\n',index=source.lastIndexOf(marker);if(index<0)return null;
+    const envelope=JSON.parse(source.slice(index+marker.length));
+    if(envelope.context?.kind!=='host-diagnostic'||envelope.targetThreadId!==proof.threadId||envelope.diagnostic?.operationId!==challenge.operationId||envelope.diagnostic?.digest!==challenge.digest||envelope.diagnostic?.code!==challenge.code)return null;
+    executionCode=challenge.loaderCode;
+   }
    state=await openIndex(join(codexHome,'state_5.sqlite'));
    const row=state.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(proof.threadId);if(!row?.rollout_path)return null;
    const [path,home]=await Promise.all([realpath(row.rollout_path),realpath(codexHome)]),key=pathKey(path),base=pathKey(home);
@@ -109,7 +121,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    handle=await open(path,'r');const stat=await handle.stat(),offset=Math.max(0,stat.size-16*1024*1024),buffer=Buffer.alloc(stat.size-offset);await handle.read(buffer,0,buffer.length,offset);
    const lines=buffer.toString('utf8').split('\n');if(offset)lines.shift();
    const records=lines.flatMap(line=>{try{const r=JSON.parse(line),time=Date.parse(r.timestamp);return r.type==='response_item'&&time>=challenge.createdAt&&time<=challenge.expiresAt?[r]:[];}catch{return [];}});
-   const calls=records.filter(r=>r.payload?.type==='custom_tool_call'&&r.payload.name==='exec'&&r.payload.input?.trimEnd()===challenge.code.trimEnd());
+   const calls=records.filter(r=>r.payload?.type==='custom_tool_call'&&r.payload.name==='exec'&&r.payload.input?.trimEnd()===executionCode.trimEnd());
    history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
    for(const call of calls){
     const output=records.find(r=>r.payload?.type==='custom_tool_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(!Array.isArray(output?.payload?.output))continue;

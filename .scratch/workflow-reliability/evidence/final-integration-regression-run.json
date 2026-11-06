@@ -1,0 +1,15 @@
+{
+  "head": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "sourceHead": "f81e181fd99b740b2e69777a315a7ad86b6b2cea",
+  "command": "node --test",
+  "startedAt": "2026-11-06T12:37:54.8931378Z",
+  "temp": "E:\\LayerScene\\.scratch\\workflow-reliability\\test-temp-final",
+  "status": "interrupted",
+  "originalFailureLog": "final-regression.log",
+  "endedAt": "2026-11-06T12:40:28.4480196Z",
+  "elapsedMs": 153554.8818,
+  "exitCode": -1,
+  "finalHead": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "logSha256": "a13b4b1a34f8aebd25e51075d1bd19f9bcf1a76f156a94b746b30e3372e3c6ff",
+  "interruptionEvidence": "final-integration-sandbox-interruption.json"
+}

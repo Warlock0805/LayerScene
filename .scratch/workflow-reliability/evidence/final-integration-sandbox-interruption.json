@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-06T12:40:28.4361623Z",
+  "head": "16cbe57a1324cb866aae33a6101e2ea38b73f303",
+  "reason": "本轮默认沙箱拒绝本机HTTP临时端口；单例原环境EACCES、正常权限1/1通过；停止无效完整运行，原日志保留",
+  "runnerPid": 44796,
+  "stoppedProcessCount": 12,
+  "sandboxSingleCommand": "node --test --test-force-exit --test-name-pattern='桥重启后读取并恢复原请求凭据' test/bridge-resume.test.js",
+  "sandboxSingleExit": 1,
+  "normalSingleExit": 0,
+  "normalSinglePass": 1,
+  "imageCalls": 0
+}

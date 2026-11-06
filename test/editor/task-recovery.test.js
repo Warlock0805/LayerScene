@@ -7,6 +7,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {createHash} from 'node:crypto';
 import {createEditorServer} from '../../src/editor/server.js';
 const hash=b=>createHash('sha256').update(b).digest('hex');
+const content=n=>[n.textContent,...n.children.map(content)].join(' ');
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-task-recovery-')),envelopes=[];let server,origin,token;
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
@@ -16,8 +17,43 @@ async function fixture(t){
  const project=(await call('/api/projects',{name:'中断恢复',width:512,height:512})).value,base=`/api/projects/${project.id}`;
  async function visual(){let p=(await call(base+'/visual-input',{width:512,height:512,functions:'奖励底板及领取按钮',visualRequirements:'暖色木质'})).value;p=(await call(base+'/approve-visual',{inputDigest:p.visualDrafts.input.digest,scope:'一份整体视觉稿',maxCalls:1,stopCondition:'取得返回停止；未知核对原调用',actor:'user',purpose:'validation',authorizationSource:'prior-chat-approval',authorizationEvidence:'受控外部图片返回'})).value;const binding=(await call('/api/visual-codex/binding')).value;const payload={requestId:'recovery-visual',targetThreadId:binding.targetThreadId,text:'生成已确认整体视觉稿',context:{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals[0].id}};assert.equal((await call('/api/visual-codex/requests',payload,{'x-layerscene-session':binding.sessionToken})).status,202);await new Promise(r=>setImmediate(r));await call('/api/visual-codex/requests/'+payload.requestId,undefined,{'x-layerscene-session':binding.sessionToken});return {envelope:envelopes.at(-1),payload};}
  const callback=(e,status,result,extra={})=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控原图片返回',source:{host:'controlled',interface:'test',responseId:e.requestId}}:{}),...extra},{authorization:`Bearer ${e.callback.token}`});
- return {call,base,envelopes,visual,callback,async seed(patch){const p=(await call(base)).value;Object.assign(p,patch);await writeFile(join(root,project.id,'project.json'),JSON.stringify(p));return call(base+'/open',{});},get origin(){return origin;},source:async path=>{const r=await fetch(origin+path);return {status:r.status,text:await r.text()};},restart:async()=>{await close();await start();await call(base+'/open',{});}};
+ return {call,base,envelopes,visual,callback,directory:join(root,project.id),async seed(patch){const p=(await call(base)).value;Object.assign(p,patch);await writeFile(join(root,project.id,'project.json'),JSON.stringify(p));return call(base+'/open',{});},get origin(){return origin;},source:async path=>{const r=await fetch(origin+path);return {status:r.status,text:await r.text()};},restart:async()=>{await close();await start();await call(base+'/open',{});}};
 }
+
+test('界面任务摘要关联原草稿和视觉请求，重开保持同一批次并从摘要返回原任务',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),p=(await f.call(f.base)).value;
+ const saved=await f.call(f.base+'/pending-drafts',{id:'original-visual-draft',operation:{path:'/api/visual-codex/requests',input:{requestId:e.requestId,text:'奖励页整体视觉稿',context:{projectId:p.id,pageId:e.context.pageId,approvalId:e.context.approvalId}}}});assert.equal(saved.status,200);
+ const before=(await f.call(f.base+'/task-recovery')).value,summary=before.summaries.find(s=>s.requestIds.includes(e.requestId));
+ assert.equal(summary.pageName,p.pages[0].name);assert.equal(summary.drafts[0].id,'original-visual-draft');assert.equal(summary.nextAction.requestId,e.requestId);assert.equal(summary.nextAction.kind,'check_original_request');assert.equal(summary.budget.remainingCalls,1);
+ await f.restart();const after=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.requestIds.includes(e.requestId));assert.equal(after.batchId,summary.batchId);assert.equal(after.nextAction.requestId,e.requestId);assert.equal(f.envelopes.length,1);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-summaries')),/当前界面.*原批次/);
+ await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
+});
+
+test('草稿关联遵循原请求阶段，同名的其他职责请求保留各自批次',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),p=(await f.call(f.base)).value;
+ await f.call(f.base+'/pending-drafts',{id:'visual-only-draft',operation:{path:'/api/visual-codex/requests',input:{requestId:e.requestId,context:{projectId:p.id,pageId:e.context.pageId}}}});
+ await f.seed({componentGeneration:{tasks:[{id:'same-named-component',requestId:e.requestId,pageId:e.context.pageId,maxCalls:2,approval:{id:'component-only-approval'},status:'queued',requestStatus:'queued',events:[],request:{requestId:e.requestId,status:'queued',context:{projectId:p.id,pageId:e.context.pageId}}}]}});
+ const summaries=(await f.call(f.base+'/task-recovery')).value.summaries;assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='visual')).drafts.length,1);assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='component')).drafts.length,0);assert.equal(f.envelopes.length,1);
+});
+
+test('尚未派发的原草稿从界面摘要进入既有审阅入口，保留输入且不开始业务',async t=>{
+ const f=await fixture(t),p=(await f.call(f.base)).value,draftId='summary-preparation-draft';
+ assert.equal((await f.call(f.base+'/pending-drafts',{id:draftId,role:'editing',operation:{path:f.base+'/continuous-analysis',input:{pageId:p.pages[0].id,text:'分析奖励底板并保留文字'}}})).status,200);
+ const summary=(await f.call(f.base+'/task-recovery')).value.summaries[0];assert.equal(summary.nextAction.kind,'review_draft');assert.equal(summary.nextAction.draftId,draftId);assert.equal(summary.budget.remainingCalls,null);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');await page.click('#task-summary-next-'+summary.id);
+ assert.equal(page.$('#conversation-workbench').hidden,false);assert.match(content(page.$('#pending-drafts-items')),/分析奖励底板并保留文字/);assert.ok(page.$('#pending-draft-review-'+draftId));assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
+test('原草稿诊断受阻与损坏请求索引在摘要明确保留，读取不误报无任务或重新派发',async t=>{
+ const f=await fixture(t),p=(await f.call(f.base)).value,draftId='blocked-summary-draft';
+ await f.call(f.base+'/pending-drafts',{id:draftId,role:'editing',operation:{path:f.base+'/continuous-analysis',input:{pageId:p.pages[0].id,text:'保留原观察要求'}}});
+ const path=join(f.directory,'.pending-drafts',draftId+'.json'),draft=JSON.parse(await readFile(path,'utf8'));draft.stage='preparing';draft.preparation={status:'blocked',message:'原宿主诊断无法读取源图，业务尚未开始',operation:{operation:{kind:'host-diagnostic',state:'failed',operationId:'original-diagnostic'}}};await writeFile(path,JSON.stringify(draft));
+ const {mkdir}=await import('node:fs/promises'),refs=join(f.directory,'.pending-drafts',draftId+'.requests');await mkdir(refs);await writeFile(join(refs,'original.json'),'{broken');
+ const listed=(await f.call(f.base+'/pending-drafts')).value;assert.equal(listed.drafts[0].requestRefs,null);assert.match(listed.drafts[0].requestRefsError,/原请求索引待核对/);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-summaries')),/准备受阻.*原宿主诊断无法读取源图/);assert.match(content(page.$('#task-recovery-summaries')),/原请求索引待核对/);assert.equal(f.envelopes.length,0);
+ const original=JSON.parse(await readFile(path,'utf8'));assert.equal(original.stage,'preparing');assert.equal(original.preparation.status,'blocked');assert.equal(original.requestId,undefined);
+});
 test('服务重启后沿原视觉稿请求接收同一返回，保留冻结参数和一次额度且重复提交不再派发',async t=>{
  const f=await fixture(t),{envelope:e,payload}=await f.visual();
  assert.equal((await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).status,200);
@@ -120,14 +156,22 @@ test('重开历史完成记录区分拒绝、缺失成果及未审组件候选�
  const failed=(await f.call(f.base+'/task-recovery')).value.tasks.find(t=>t.requestId===rawTask.requestId);assert.equal(failed.state,'quality_failed');assert.equal(failed.reason,'受控原审核：底板缺少边框');
 });
 
-async function navigationFixture(t){
+async function navigationFixture(t,{draftBatch=false}={}){
  const f=await fixture(t),p=(await f.call(f.base)).value,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=(await f.call(f.base+'/references',{name:'导航源图.png',role:'structure',png:png.toString('base64')})).value,ref=uploaded.referencePlanning.references[0],binding=(await f.call('/api/planning-codex/binding')).value;
  await f.call('/api/planning-codex/requests',{requestId:'navigation-analysis',targetThreadId:binding.targetThreadId,text:'分析按钮与背景',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'x-layerscene-session':binding.sessionToken});await new Promise(r=>setImmediate(r));const analysis=f.envelopes.at(-1);
  const result={projectId:p.id,pageId:p.pages[0].id,inputDigest:analysis.context.inputDigest,rows:[{id:'C01',name:'按钮',description:'完整按钮',outputType:'透明PNG',englishName:'button'},{id:'C02',name:'背景',description:'完整背景',outputType:'单图',englishName:'background'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]};
+ if(draftBatch)result.observations=result.rows.map((row,i)=>({componentId:row.id,sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[i*40,0,i*40+40,40],includes:row.name,excludes:'普通文字',evidence:'受控独立边界观察',observationMethod:'actual-image-review',status:'observed'}));
  await f.call('/api/planning-codex/callback/'+analysis.requestId,{requestId:analysis.requestId,targetThreadId:analysis.targetThreadId,status:'completed',result,response:'受控导航分析',source:{host:'controlled',interface:'test',responseId:analysis.requestId}},{authorization:`Bearer ${analysis.callback.token}`});
  let project=(await f.call(f.base)).value,draft=project.referencePlanning.draft;project=(await f.call(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:4,memberBudgets:[{componentId:'C01',maxCalls:3},{componentId:'C02',maxCalls:1}],stopCondition:'合格或预算耗尽停止',actor:'user',purpose:'production'})).value;
  const approval=project.referencePlanning.approvals[0],cb=(await f.call('/api/component-codex/binding')).value;
+ if(draftBatch){
+  const input={pageId:p.pages[0].id,listDigest:draft.digest,componentIds:['C01','C02'],maxCalls:0,stopCondition:'合格或预算耗尽停止',actor:'user',purpose:'production'};
+  assert.equal((await f.call(f.base+'/pending-drafts',{id:'original-two-member-batch',role:'editing',operation:{path:f.base+'/continuous-create',input}})).status,200);
+  const reviewed=(await f.call(f.base+'/pending-drafts/original-two-member-batch/review',{confirmed:true})).value;
+  const started=await f.call(f.base+'/pending-drafts/original-two-member-batch/submit',{confirmed:true,revision:reviewed.draft.revision});assert.equal(started.status,200,JSON.stringify(started.value));assert.ok(started.value.result,JSON.stringify(started.value));
+  return {...f,project:p,draft,batch:started.value.result.batch};
+ }
  for(const [componentId,maxCalls]of [['C01',3],['C02',1]]){const response=await f.call('/api/component-codex/requests',{requestId:'navigation-'+componentId,targetThreadId:cb.targetThreadId,text:'制作'+componentId,context:{projectId:p.id,pageId:p.pages[0].id,approvalId:approval.id,componentId,maxCalls}},{'x-layerscene-session':cb.sessionToken});assert.equal(response.status,202);}await new Promise(r=>setImmediate(r));
  const target=f.envelopes.find(e=>e.requestId==='navigation-C02');let seq=0;const op=async(operation,args={})=>{const r=await f.call('/api/component-codex/callback/'+target.requestId,{requestId:target.requestId,targetThreadId:target.targetThreadId,status:'running',result:{taskId:target.context.id,operationId:'navigation-op-'+(++seq),operation,arguments:args}},{authorization:`Bearer ${target.callback.token}`});assert.equal(r.status,200,JSON.stringify(r.value));return r.value.application;};
  const reference=(await op('reference',{box:[0,0,160,96]})).authority;await op('initialize',{identity:{...reference,observation:{status:'observed',location:'受控导航完整背景',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(k=>[k,k==='exclusions'?'排除按钮与普通文字':'受控完整背景结构与边界'])),effects_kind:'none'}});await op('advance',{ready:{executor:'navigation-original',storage_verified:true}});
@@ -135,6 +179,22 @@ async function navigationFixture(t){
  const otherBatch=await f.call(f.base+'/assembly-batches',{operationId:'navigation-other-assembly',pageId:p.pages[0].id,listDigest:draft.digest,members:[{componentId:'C01',approvalId:approval.id,maxCalls:3}]});assert.equal(otherBatch.status,200);
  return {...f,project:p,draft,target,batch:batch.value};
 }
+
+test('多成员原草稿通过只读请求索引关联同一装配批次，重复GET不恢复或派发',async t=>{
+ const f=await navigationFixture(t,{draftBatch:true});
+ for(let i=0;i<100;i++){const p=(await f.call(f.base)).value;if(p.componentGeneration.tasks.every(t=>t.requestStatus==='queued'))break;await new Promise(r=>setTimeout(r,10));}
+ const listed=await f.call(f.base+'/pending-drafts');assert.equal(listed.value.drafts[0].requestRefs.length,1);
+ const before=(await f.call(f.base)).value,summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.batchId===f.batch.id);assert.equal(summary.requestIds.length,1);assert.equal(summary.progress.images.total,2);assert.equal(summary.budget.maxCalls,4);assert.equal(summary.budget.remainingCalls,null);assert.equal(summary.drafts[0].id,'original-two-member-batch');
+ await f.call(f.base+'/task-recovery');const after=(await f.call(f.base)).value;assert.deepEqual(after,before);assert.equal(f.envelopes.length,2);
+ await f.restart();const reopened=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.batchId===f.batch.id);assert.equal(reopened.drafts[0].id,'original-two-member-batch');assert.equal(f.envelopes.length,2);
+});
+
+test('界面摘要按原装配批次展示图片文字缺口，保留布局需调整并定位原制作页',async t=>{
+ const f=await navigationFixture(t),state=(await f.call(f.base+'/assembly-state/'+f.batch.id)).value;
+ const result=await f.call(f.base+'/review-assembly',{batchId:f.batch.id,status:'revise',reviewer:'受控布局审核',evidence:'奖励文字缺少底板，需要原批次调整',pageDigest:state.pageDigest});assert.equal(result.status,200,JSON.stringify(result.value));
+ const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.batchId===f.batch.id);assert.equal(summary.progress.images.total,2);assert.equal(summary.assembly.layout.status,'revise');assert.ok(summary.gaps.some(g=>g.kind==='layout'));assert.ok(summary.gaps.some(g=>g.kind==='image'));
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.target.context.projectId});t.after(()=>page.dispose());await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-summaries')),/图片.*2.*布局需调整/);await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#component-generation').hidden,false);assert.equal(page.$('#assembly-batch').value,f.batch.id);await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,3);
+});
 
 test('恢复组件入口按原任务选择背景及原额度并载入已有装配，旧批准任务只读定位且不派发',async t=>{
  const f=await navigationFixture(t),{openEditorPage}=await import('../../test-support/editor-page.js');let page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());

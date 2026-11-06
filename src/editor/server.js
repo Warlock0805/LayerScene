@@ -389,17 +389,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
-        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await taskRecovery(p,bridges));
+        const recoverySummary=async()=>{const current=service.current(id);return taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))});};
+        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
         if(req.method==='POST'&&recoveryRoute[2]==='check-generation'){
           assertRequestExecution(service,id,body.requestId);
           await generation.recover(id,{requestId:body.requestId});
-          return send(200,await taskRecovery(service.current(id),bridges));
+          return send(200,await recoverySummary());
         }
         if(req.method==='POST'&&recoveryRoute[2]==='recover-task-return'){
           assertRequestExecution(service,id,body.requestId);
           const bridge=bridges[body.stage],tasks=(await taskRecovery(p,bridges)).tasks;
           if(!bridge||!tasks.some(t=>t.stage===body.stage&&t.requestId===body.requestId))throw new ProjectError('原返回不属于当前工程与阶段',409);
-          await bridge.retryReturn(body.requestId);return send(200,await taskRecovery(service.current(id),bridges));
+          await bridge.retryReturn(body.requestId);return send(200,await recoverySummary());
         }
       }
       const portable=url.pathname.match(/^\/api\/projects\/([^/]+)\/(backup|recovery-status)$/);

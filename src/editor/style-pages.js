@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { freezeProductionReview } from './production-scope.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, validatePlan } from './reference-planning.js';
@@ -330,7 +331,14 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       const ids=input.componentIds??plan.rows.map(r=>r.id);if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!plan.rows.some(r=>r.id===id)))fail('请选择当前实际清单中的制作成员');
       const key='style-page-'+c.id+'-'+digest({listDigest:c.planReview.listDigest,ids:plan.rows.filter(r=>ids.includes(r.id)).map(r=>r.id)}).slice(0,32),batches=service.current(id).sceneAssembly?.batches??[];
       const prior=batches.find(b=>b.operationId===key)||(c.batchId?batches.find(b=>b.id===c.batchId&&b.listDigest===c.planReview.listDigest&&b.members.length===ids.length&&b.members.every(m=>ids.includes(m.componentId))):null);
-      if(prior){if(prior.confirmation&&((input.stopCondition!==undefined&&input.stopCondition!==prior.confirmation.stopCondition)||(input.route!==undefined&&input.route!==prior.confirmation.route)||(input.maxCalls!==0&&!isDeepStrictEqual(prior.confirmation,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))fail('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};}
+      const draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
+      const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview);
+      if(!prior&&!productionReview)fail('新制作批次须先完成覆盖与保留要求审阅');
+      if(prior){
+        if(prior.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview,next=freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview),{preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))fail('制作范围与保留要求已变化，请重新审阅新范围；原任务保留');}
+        const originalContract=prior.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(k=>[k,prior.confirmation[k]]));
+        if(originalContract&&((input.stopCondition!==undefined&&input.stopCondition!==originalContract.stopCondition)||(input.route!==undefined&&input.route!==originalContract.route)||(input.maxCalls!==0&&!isDeepStrictEqual(originalContract,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))fail('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};
+      }
       const earlier=batches.filter(b=>b.pageId===c.pageId&&b.listDigest===c.planReview.listDigest).flatMap(b=>b.members);
       if(!earlier.length)assertPlanTarget(id,c);
       const unresolved=plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage==='unresolved').map(m=>m.componentId),selected=plan.mappings.filter(m=>ids.includes(m.componentId)&&!unresolved.includes(m.componentId)),fresh=selected.filter(m=>m.usage==='new'&&!earlier.some(v=>v.componentId===m.componentId)),members=[];
@@ -347,7 +355,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       for (const m of selected.filter(m => m.usage === 'reuse')) members.push({ kind: 'qualified-version', componentId: m.componentId, sourceComponentId: m.sourceComponentId, versionId: m.versionId, assessment: m.assessment });
       for(const m of selected.filter(m=>m.usage==='new'&&earlier.some(v=>v.componentId===m.componentId)))members.push(copy(earlier.find(v=>v.componentId===m.componentId)));
       members.sort((a,b) => plan.rows.findIndex(r => r.id === a.componentId)-plan.rows.findIndex(r => r.id === b.componentId));
-      const batch = await createAssemblyBatch(service, id, { operationId: key, pageId: c.pageId, listDigest: c.planReview.listDigest, confirmation:{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null},members },{persist:false});
+      const batch = await createAssemblyBatch(service, id, { operationId: key, pageId: c.pageId, listDigest: c.planReview.listDigest, confirmation:{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null,productionReview},members },{persist:false});
       createdBatchId=batch.id;ownRevision++;changedCreation=c;previousCreation={batchId:c.batchId,status:c.status};c.batchId = batch.id; c.status = fresh.length ? 'creating_components' : 'awaiting_assembly';ownRevision++;await save(id); return { ...inspect(id, c.id), batch };
       }catch(error){if(service.current(id)===p){p.referencePlanning.approvals=p.referencePlanning.approvals.filter(a=>a.id!==createdApprovalId);if(p.sceneAssembly)p.sceneAssembly.batches=p.sceneAssembly.batches.filter(b=>b.id!==createdBatchId);if(changedCreation){if(previousCreation.batchId===undefined)delete changedCreation.batchId;else changedCreation.batchId=previousCreation.batchId;changedCreation.status=previousCreation.status;}p.revision-=ownRevision;}throw error;}
     });

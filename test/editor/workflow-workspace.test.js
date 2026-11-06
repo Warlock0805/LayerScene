@@ -1,3 +1,4 @@
+import {fillVisualReview} from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -71,7 +72,7 @@ test('选用整屏视觉稿只保存选择，查看、切换与重开不分析�
  await page.click('#visual-save-input');await page.click('#visual-approve');await page.click('#visual-submit');
  assert.equal(envelopes.length,1);await completeVisual(origin,envelopes[0]);await page.poll();
  const candidate=service.current(project.id).visualDrafts.candidates[0];$('#visual-choice').value=candidate.id;await $('#visual-choice').onchange();
- await page.click('#visual-select');
+ await fillVisualReview(page);await page.click('#visual-select');
  assert.equal($('#visual-drafts').hidden,false);assert.equal($('#reference-planning').hidden,true);
  assert.match($('#visual-status').textContent,/已.*保存/);assert.equal(envelopes.length,1);
  assert.equal(service.current(project.id).visualDrafts.selection.candidateId,candidate.id);

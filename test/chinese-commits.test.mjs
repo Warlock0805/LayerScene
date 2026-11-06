@@ -33,7 +33,7 @@ test('实际Git提交拒绝英文、接受中文，配置仅作用于临时仓�
 
 test('安装时保留已有自定义钩子和配置', async t => {
   const root = await mkdtemp(join(tmpdir(), 'layerscene-existing-hooks-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
   git(['init']);
   await writeFile(join(root, '.git', 'hooks', 'commit-msg'), '#!/bin/sh\nexit 0\n');

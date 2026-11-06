@@ -28,4 +28,6 @@
 
 独立临时工程通过公开 HTTP 创建原宿主操作、离线退役并冷启动；原操作的查询、领取、开始和回写均返回 409，记录字节保留。数据目录选择与冷启动覆盖本机连接单、根内宿主记录及私有宿主记录，错 `workspaceId`、未完整退役或不匹配回执继续阻止接入。
 
+冻结代码 `846ba0c`（已合入最新聊天管理与验收修复）验证 `data-location.test.js`、`host-routing.test.js`、`fresh-project-baseline.test.js`、`management-recovery.test.js`：76 项通过、失败 0、跳过 0，32.85 秒。[完整通过记录](retired-host-operation-regression.log)
+
 真实产品地址的数据目录选择、重启和后续创作由主代理验证；本记录不表示该外部操作已经执行。

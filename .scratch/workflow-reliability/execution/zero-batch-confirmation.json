@@ -1,0 +1,304 @@
+{
+  "at": "2026-11-06T12:04:11.820Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+  "originalsSha256": "41b92aeae1b4fa182172e453e94de5c1b14ae6281f52567ad7f856c0b92a60ee",
+  "imageCalls": 0,
+  "confirmationSource": "开发主代理执行用户已批准的限定零生图批次；不是人类亲手点击",
+  "body": {
+    "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+    "listDigest": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee",
+    "componentIds": [
+      "C01",
+      "C02"
+    ],
+    "maxCalls": 0,
+    "expectedPageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+    "expectedScope": {
+      "members": [
+        {
+          "kind": "qualified-version",
+          "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+          "listDigest": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee",
+          "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+          "componentId": "C01",
+          "sourceComponentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+          "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+          "assessment": "实际对照原透明PNG与结构参考：淡绿色水墨山形顶沿与竖向完整主框适合作为左栏技术展示，沿用原轮廓、绿色材质、空白固定内容及静态状态；保持原比例，不含新增普通文字。",
+          "qualified": true,
+          "remainingCalls": 0
+        },
+        {
+          "kind": "qualified-version",
+          "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+          "listDigest": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee",
+          "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+          "componentId": "C02",
+          "sourceComponentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+          "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+          "assessment": "实际对照原透明PNG与结构参考：横向金边水墨山水角色展示框适合作为右栏展示，沿用原轮廓、内置山水内容、暖金边缘、青绿材质及静态状态；保持原比例，两条新增普通文字位于框外独立承载。",
+          "qualified": true,
+          "remainingCalls": 0
+        }
+      ],
+      "blockedComponentIds": [],
+      "newComponentIds": []
+    },
+    "productionReview": {
+      "coverage": "full",
+      "preservation": {
+        "layout": "仅640×480新技术页两框原比例与两条文字，按结构参考装配；恢复原两页保持。",
+        "text": "宿主接入核验、继续编辑逐字保留，各为独立可编辑文字层。",
+        "values": "保持现有工程原数值，本技术页没有新增数值。",
+        "overlay": "新技术页透明背景，原两页面蒙层保持原状态。",
+        "artwork": "只复用两件指定归档合格原PNG的具体版本和原字节，不调用图片。",
+        "changeArea": "只作用于新技术页本清单四个对象，原两页及旧预算保持。"
+      },
+      "preservedLayerIds": [],
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "宿主接入核验",
+          "kind": "none"
+        },
+        {
+          "textIndex": 1,
+          "content": "继续编辑",
+          "kind": "none"
+        }
+      ]
+    }
+  },
+  "status": "batch-created",
+  "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+  "confirmation": {
+    "authorization": {
+      "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+      "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+      "interfaceId": "efb672c7-da6d-43ae-a9b1-e1c778af1e2b",
+      "interfaceVersionId": "402b66e5-4b9e-495e-8084-26b959ec23cf",
+      "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+      "listDigest": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee",
+      "conversation": {
+        "role": "editing",
+        "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+        "threadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+        "host": "local",
+        "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+      },
+      "members": [
+        {
+          "componentId": "C01",
+          "row": {
+            "id": "C01",
+            "name": "主框",
+            "description": "左侧竖向浅绿完整主框，包含切角外轮廓、青绿外缘与浅色细内线、框内浅绿色渐变纹理，以及顶端偏左凸出的青绿连山、浅色云带与卷曲端饰，框外透明。不包含人物，不包含右侧山水角色框，不包含独立普通文字“宿主接入核验”“继续编辑”。",
+            "outputType": "透明PNG",
+            "englishName": "main-frame"
+          },
+          "kind": "qualified-version",
+          "maxCalls": 0,
+          "sourceComponentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8"
+        },
+        {
+          "componentId": "C02",
+          "row": {
+            "id": "C02",
+            "name": "角色框",
+            "description": "右侧横向切角矩形角色框，包含米白宽边框与金色细内缘，框内为完整山水画面：橙色天空、太阳、浅云、层叠青绿山峰、左右红顶亭台、湖面及同心水波、下缘荷叶荷花；保留框缘可见细柔边，框外透明。不包含独立普通文字“宿主接入核验”“继续编辑”，不包含左侧主框。",
+            "outputType": "透明PNG",
+            "englishName": "character-frame"
+          },
+          "kind": "qualified-version",
+          "maxCalls": 0,
+          "sourceComponentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807"
+        }
+      ],
+      "texts": [
+        {
+          "content": "宿主接入核验",
+          "classification": "fixed",
+          "owner": "独立文字层"
+        },
+        {
+          "content": "继续编辑",
+          "classification": "fixed",
+          "owner": "独立文字层"
+        }
+      ],
+      "route": "transparent-first-v3",
+      "maxCalls": 0,
+      "additionalMaxCalls": 0,
+      "stopCondition": "沿用逐件原批准停止条件；合格成果装配并保存，未知先核对",
+      "operations": [
+        "qualified-assets",
+        "component-versions",
+        "image-placement",
+        "editable-text",
+        "assembly",
+        "save"
+      ],
+      "platformApproval": "independent"
+    },
+    "route": "transparent-first-v3",
+    "maxCalls": 0,
+    "memberBudgets": null,
+    "productionReview": {
+      "coverage": "full",
+      "componentIds": [
+        "C01",
+        "C02"
+      ],
+      "omittedComponentIds": [],
+      "reusedComponentIds": [
+        "C01",
+        "C02"
+      ],
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "宿主接入核验",
+          "kind": "none"
+        },
+        {
+          "textIndex": 1,
+          "content": "继续编辑",
+          "kind": "none"
+        }
+      ],
+      "unresolved": [],
+      "preservation": {
+        "layout": "仅640×480新技术页两框原比例与两条文字，按结构参考装配；恢复原两页保持。",
+        "text": "宿主接入核验、继续编辑逐字保留，各为独立可编辑文字层。",
+        "values": "保持现有工程原数值，本技术页没有新增数值。",
+        "overlay": "新技术页透明背景，原两页面蒙层保持原状态。",
+        "artwork": "只复用两件指定归档合格原PNG的具体版本和原字节，不调用图片。",
+        "changeArea": "只作用于新技术页本清单四个对象，原两页及旧预算保持。"
+      },
+      "preservedLayerIds": [],
+      "preservedLayers": []
+    }
+  },
+  "state": {
+    "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+    "pageId": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+    "pageDigest": "94091435fadee0e78b6ef15574908ea8d83e304d07340f26e74cb630497c31b6",
+    "members": [
+      {
+        "kind": "qualified-version",
+        "componentId": "C01",
+        "name": "主框",
+        "sourceComponentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+        "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+        "assessment": "实际对照原透明PNG与结构参考：淡绿色水墨山形顶沿与竖向完整主框适合作为左栏技术展示，沿用原轮廓、绿色材质、空白固定内容及静态状态；保持原比例，不含新增普通文字。",
+        "source": {
+          "taskId": "bcce318a-c544-464d-b55e-89339243f665",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+          "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656"
+        },
+        "sourceSpecification": {
+          "id": "C01",
+          "name": "绿色主外框",
+          "description": "包含整块竖向淡青绿主面板底板、深浅青绿叠层外缘、内侧浅色细线、右上斜切肩部、下方切角收边，以及左上连为一体的青绿山峰、浅色云形边和右侧卷曲山形装饰。底板遮挡处按同图裸露区域自然补齐。主体外轮廓之外透明；不包含整屏背景、顶部独立关闭按钮、资源槽及资源图标、红色提示标记、加号、标签按钮、角色展示子面板、信息条、技能与角色格子、下方操作按钮、人物、黑色竖墨条、全部前景图标及其附属效果；不包含“侠侣”“结伴”“羁绊”“重置”“归隐”“传功”“洗练”“上阵”“升级”“啊啊”“侠侣(0/6)”及数值“0”“10”“100”、问号和圆牌文字。",
+          "outputType": "透明PNG",
+          "englishName": "jade-main-panel"
+        },
+        "production": "qualified",
+        "error": null,
+        "execution": null,
+        "status": "pending_placement"
+      },
+      {
+        "kind": "qualified-version",
+        "componentId": "C02",
+        "name": "角色框",
+        "sourceComponentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+        "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+        "assessment": "实际对照原透明PNG与结构参考：横向金边水墨山水角色展示框适合作为右栏展示，沿用原轮廓、内置山水内容、暖金边缘、青绿材质及静态状态；保持原比例，两条新增普通文字位于框外独立承载。",
+        "source": {
+          "taskId": "4eb31750-e470-4d15-bcff-1d621da8937f",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+          "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9"
+        },
+        "sourceSpecification": {
+          "id": "C02",
+          "name": "角色展示框",
+          "description": "包含横向完整切角框体、米白沿边与内侧细金线，以及框内连续水乡湖景：暖桃色天空、橙红日轮、浅色横云、层叠青绿山峰、左右红柱亭阁、树木花树、中央远桥、青碧湖面、岸石荷叶与水中倒影。切角框外透明，框内保留完整景色。被前景遮挡处续接同一场景，保留水面中央原有同心椭圆水纹；既有组件规格已明确保留湖景和原有水纹，本次制作不要求判断其运行时归属。不包含左上垂直姓名旗、上方圆形稀有度牌及悬线、黑色竖墨条、角色及其附属效果、“重置”“归隐”按钮与文字、右下红色减号按钮、前景图标、姓名“啊啊”、圆牌文字和全部其他文字；不包含框外绿色主面板。",
+          "outputType": "透明PNG",
+          "englishName": "landscape-display-panel"
+        },
+        "production": "qualified",
+        "error": null,
+        "execution": null,
+        "status": "pending_placement"
+      }
+    ],
+    "texts": [
+      {
+        "content": "宿主接入核验",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001",
+        "status": "pending"
+      },
+      {
+        "content": "继续编辑",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002",
+        "status": "pending"
+      }
+    ],
+    "missing": [],
+    "qualified": 2,
+    "total": 2,
+    "status": "partial",
+    "layout": {
+      "status": "pending"
+    },
+    "preservation": {
+      "status": "pending-visual-review",
+      "coverage": "full",
+      "issues": [],
+      "preservedLayerIds": []
+    },
+    "closeout": {
+      "owner": "component-coordinator",
+      "ownerId": "1e67f965-c9ab-40e5-949b-7b5bc3bd87e8",
+      "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+      "requestId": "f911c331-4bf2-43c8-8b86-a11cda294ffa",
+      "status": "needs_input",
+      "nextAction": "resolve_gaps",
+      "gaps": [
+        {
+          "kind": "placement",
+          "componentId": "C01",
+          "message": "主框 待明确装配"
+        },
+        {
+          "kind": "placement",
+          "componentId": "C02",
+          "message": "角色框 待明确装配"
+        },
+        {
+          "kind": "text",
+          "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001",
+          "message": "普通文字“宿主接入核验”待独立关联"
+        },
+        {
+          "kind": "text",
+          "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002",
+          "message": "普通文字“继续编辑”待独立关联"
+        },
+        {
+          "kind": "review",
+          "message": "整屏待实际对照审核"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-06T11:50:50.264Z",
+  "httpStatus": 200,
+  "requestId": "bcd53d83-d22d-47f1-8a77-470bb8c43b6f",
+  "status": "queued",
+  "execution": {
+    "state": "queued",
+    "queueReason": "等待组件制作聊天安排实际执行者"
+  },
+  "application": null,
+  "error": null
+}

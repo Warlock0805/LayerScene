@@ -1,0 +1,7 @@
+{
+  "finishedAt": "2026-11-06T12:13:39.4764006Z",
+  "command": "node --test",
+  "startedAt": "2026-11-06T12:00:12.6405625Z",
+  "version": "cf5c90fa9c4089919b94cde4d1d16532f9511a2a",
+  "exitCode": 1
+}

@@ -532,6 +532,15 @@ test('已有清单的剩余额度不能直接授权选中实例的局部重生�
  assert.equal(f.gen.state(p.id).tasks.length,0);
 });
 
+test('单实例修订按本次明确批准的调用上限开始，不能以不同额度建立任务',async t=>{
+ const f=await generationFixture(t,2,'透明PNG',false,true);
+ await assert.rejects(f.gen.hooks.prepareRequest({...f.input,context:{...f.input.context,maxCalls:1}}),/本次.*额度/);
+ assert.equal(f.gen.state(f.p.id).tasks.length,0);
+ const prepared=await f.gen.hooks.prepareRequest(f.input);
+ assert.equal(prepared.context.maxCalls,2);assert.equal(prepared.context.approval.maxCalls,2);
+ assert.equal(prepared.context.instance.id,f.input.context.instanceId);
+});
+
 test('原skill协调等待期间撤销替换工程对象，派发回执仍登记到当前任务且不可重复领取',async t=>{
  const real=createSkillAdapter();let release,arrive;const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);
  const f=await generationFixture(t,1,'透明PNG',true,false,{adapter:async request=>{const result=await real(request);if(request.operation==='advance'){arrive();await gate;}return result;}});

@@ -154,7 +154,16 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     const selection = getSelection(); if (!selection || !input.value.trim()) { feedback('请选择对象并填写修改意见。'); return; }
     const { project, page, instance } = selection,owner=view;captureFields();
     if(mode.value==='image'){
-      owner.submitting=true;render();try{const proposal=await api(`/api/projects/${project.id}/revision-proposal`,{pageId:page.id,instanceId:instance.id,requirements:input.value.trim(),maxCalls:Number(budget.value),stopCondition:stop.value});owner.proposal=proposal;owner.reviewText=`仅修改 ${project.name} / ${proposal.pageName} / ${proposal.targetSnapshot.name}；原版本 ${proposal.versionNumber}，原素材 ${proposal.assetVersion.width} × ${proposal.assetVersion.height}。要求：${proposal.requirements}。透明优先；本次新增最多 ${proposal.maxCalls} 次；${proposal.stopCondition}。保留布局及其他引用；普通文字独立。确认后才会提交。`;if(owner===view){review.textContent=owner.reviewText;approve.hidden=false;approve.disabled=false;}feedback('请审阅本次新增制作范围与调用上限。',owner);}catch(error){feedback(`范围准备失败：${error.message}`,owner);}finally{owner.submitting=false;render();}return;
+      const ownSession=focusSession,submitted={pageId:page.id,instanceId:instance.id,requirements:input.value.trim(),maxCalls:Number(budget.value),stopCondition:stop.value};
+      owner.proposal=null;owner.reviewText='';review.textContent='';approve.hidden=true;
+      owner.submitting=true;render();try{
+        const proposal=await api(`/api/projects/${project.id}/revision-proposal`,submitted);
+        if(owner!==view||ownSession!==focusSession||keyOf(selection)!==keyOf(getSelection())||mode.value!=='image'||input.value.trim()!==submitted.requirements||Number(budget.value)!==submitted.maxCalls||stop.value!==submitted.stopCondition){
+          if(owner===view)feedback('当前对象或制作要求已变化，请重新审阅当前范围。',owner);return;
+        }
+        owner.proposal=proposal;owner.reviewText=`仅修改 ${project.name} / ${proposal.pageName} / ${proposal.targetSnapshot.name}；原版本 ${proposal.versionNumber}，原素材 ${proposal.assetVersion.width} × ${proposal.assetVersion.height}。要求：${proposal.requirements}。透明优先；本次新增最多 ${proposal.maxCalls} 次；${proposal.stopCondition}。保留布局及其他引用；普通文字独立。确认后才会提交。`;
+        review.textContent=owner.reviewText;approve.hidden=false;approve.disabled=false;feedback('请审阅本次新增制作范围与调用上限。',owner);
+      }catch(error){feedback(`范围准备失败：${error.message}`,owner);}finally{owner.submitting=false;render();}return;
     }
     view.current = { requestId: crypto.randomUUID(), targetThreadId: binding.targetThreadId, text: input.value, status: 'submitting', context: { projectId: project.id, pageId: page.id, instanceId: instance.id, inputRevision: project.revision, targetSnapshot: structuredClone(instance) } };
     const submitted = view.current;
@@ -193,11 +202,13 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       const selection=getSelection();
       if(options.instanceId&&options.instanceId!==selection?.instance.id||options.pageId&&options.pageId!==getContext()?.page.id)throw new Error('修订目标与当前选中对象不一致');
       focusSession++;syncScope();
-      if(options.mode!==undefined||options.requirements!==undefined){
+      if(options.mode!==undefined||options.requirements!==undefined||options.maxCalls!==undefined||options.stopCondition!==undefined){
         if(options.mode!==undefined&&!['edit','image'].includes(options.mode))throw new Error('不支持的对象修订方式');
         if(options.mode==='image'&&selection?.instance.type!=='image')throw new Error('重新制作需要选中图片实例');
         if(options.mode!==undefined)mode.value=options.mode;
         if(options.requirements!==undefined)input.value=String(options.requirements);
+        if(options.maxCalls!==undefined)budget.value=String(options.maxCalls);
+        if(options.stopCondition!==undefined)stop.value=String(options.stopCondition);
         view.proposal=null;view.reviewText='';review.textContent='';approve.hidden=true;captureFields();
       }
       root.hidden=false;await selectionChanged();

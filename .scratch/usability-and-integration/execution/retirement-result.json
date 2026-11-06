@@ -1,0 +1,56 @@
+{
+  "root": "E:\\LayerScene\\.runtime\\editor-projects",
+  "operationId": "1b076fa5-5741-4557-ba4a-fbcf0b71eda8",
+  "results": [
+    {
+      "id": "035c7ac6-fba7-49ce-9693-41364cdbc907",
+      "purged": true,
+      "backupsDeleted": 0,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "14f069ff-4cc0-4602-a2a0-c4623f5d304d",
+      "purged": true,
+      "backupsDeleted": 0,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "347f87d0-6c87-4efa-889e-8a877e526702",
+      "purged": true,
+      "backupsDeleted": 0,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "618b422f-79d6-4bc6-bcd5-65ae0d3128b5",
+      "purged": true,
+      "backupsDeleted": 1,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "62d7c327-242b-4ed0-af05-f16ff6071576",
+      "purged": true,
+      "backupsDeleted": 0,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "727b310d-2f58-42a6-8d6d-215821e48599",
+      "purged": true,
+      "backupsDeleted": 1,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "c5c2cfb0-9741-4135-94f2-86941bd97c75",
+      "purged": true,
+      "backupsDeleted": 0,
+      "unidentifiedBackups": 0
+    },
+    {
+      "id": "d08836dc-4afc-4d29-b157-b0ed5ef993fa",
+      "purged": true,
+      "backupsDeleted": 1,
+      "unidentifiedBackups": 0
+    }
+  ],
+  "remainingProjects": [],
+  "action": "可在统一产品地址重启服务，核对旧入口拒绝及新工程创建、保存和重开。"
+}

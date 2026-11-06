@@ -129,6 +129,18 @@ test('只有回写凭据和正文自报身份时拒绝绑定，提示可靠身�
  const state=await s.call(f.path);assert.equal(state.bound,false);assert.equal(state.operation.state,'identity-unavailable');assert.equal(state.project.conversationBindings.codexProject,null);
 });
 
+test('原生身份无法核验时保留原连接单并显示核验未通过，重复检查不要求重发',async t=>{
+ const f=await setup(t,{verifyIdentity:async()=>null}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const r=await receiver(f,s,{proof:{threadId:'unverified-thread',projectId:'unverified-project'}});
+ assert.equal((await r.send()).status,403);
+ const state=await s.call(f.path);assert.equal(state.operation.id,r.order.id);assert.equal(state.operation.state,'identity-rejected');assert.equal(state.bound,false);assert.equal(state.project.conversationBindings.codexProject,null);
+ await editor.click('#conversation-binding-check');const feedback=editor.$('#conversation-binding-check-feedback').textContent;
+ assert.match(feedback,/身份.*核验|核验.*身份/);assert.doesNotMatch(feedback,/尚未收到.*回写|请先确认.*手动发送/);
+ await editor.click('#conversation-binding-check');assert.equal(f.opened.length,1);assert.equal((await s.call(f.path)).operation.id,r.order.id);
+ const restarted=await f.start();assert.equal((await restarted.call(f.path)).operation.state,'identity-rejected');assert.equal((await restarted.call(f.path+'/begin',{confirmed:true})).operation.id,r.order.id);assert.equal(f.opened.length,1);
+});
+
 test('停止连接单后晚到可信回写只保留原结果而不能绑定',async t=>{
  const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);r.payload.proof=native.proof(r.order);
  await s.call(f.path+'/cancel',{});const result=await r.send();assert.equal(result.status,409);assert.equal((await s.call(f.path)).bound,false);

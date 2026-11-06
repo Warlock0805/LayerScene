@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">
+  <rect width="640" height="480" fill="#2060a0"/>
+  <path d="M0 350 140 220 220 295 390 135 640 340V480H0Z" fill="#307ab0"/>
+  <circle cx="570" cy="65" r="28" fill="#68add4"/>
+  <rect width="640" height="480" fill="#000" fill-opacity="0.5019607843"/>
+  <rect x="122" y="82" width="396" height="296" rx="22" fill="#123d66" stroke="#6fd5f2" stroke-width="4"/>
+  <path d="M145 96H495" stroke="#b6eaf4" stroke-width="2"/>
+  <rect x="221.5" y="277.5" width="197" height="53" rx="12.5" fill="#e69820" stroke="#ffce66" stroke-width="3"/>
+  <g fill="#fff" font-family="Microsoft YaHei, sans-serif" font-size="24" text-anchor="middle">
+    <text x="320" y="140">领取奖励</text>
+    <text x="320" y="220">金币 +100</text>
+    <text x="320" y="313">确认</text>
+  </g>
+</svg>

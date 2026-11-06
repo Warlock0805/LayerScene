@@ -100,6 +100,33 @@ test('首次检测到当前安装的历史目录时明确引导接入，保留�
  assert.deepEqual(await readFile(join(legacy,p.id,'assets','原始 素材.png')),Buffer.from([1,2,3,4]));
 });
 
+test('已退役工程的原连接单保留未知事实与失效凭据，明确接入该数据根并冷启动不受其阻塞',async t=>{
+ const f=await setup(t),legacy=join(f.options.installationRoot,'.runtime','editor-projects');await mkdir(legacy,{recursive:true});
+ const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:legacy},serverOptions:{bindingOptions:{privateDirectory:join(f.options.env.LOCALAPPDATA,'LayerScene'),openClient:async()=>({status:'opened'})}}});
+ const p=await(await old.request('/api/projects',{name:'待退役工程',width:160,height:96})).json();
+ const begun=await old.request(`/api/projects/${p.id}/manual-binding/begin`,{confirmed:true});assert.equal(begun.status,200);
+ const orderId=(await begun.json()).operation.id,orderPath=join(old.location.privateDirectory,'.connection-orders',orderId+'.json'),orderBytes=await readFile(orderPath),order=JSON.parse(orderBytes);
+ assert.equal(order.state,'awaiting-return');old.server.closeAllConnections();await new Promise(r=>old.server.close(r));
+ const first=await f.start();assert.equal(first.location.state().status,'selection-required');
+ assert.equal((await first.request('/api/data-location/existing',{directory:legacy})).status,409,'在途连接单仍属于可操作工程时须先核对');
+ const offline=new ProjectService(legacy),plan=await offline.previewProjectRetirement(p.id);
+ await offline.retireProject(p.id,{...plan,confirmed:true,deleteBackups:true,operationId:'retire-data-location-fixture'});
+ const fresh=await offline.create({name:'当前工程',width:160,height:96});await offline.addText(fresh.id,{content:'继续创作'});await offline.save(fresh.id);
+ const receiptPath=join(legacy,'.purged-projects',p.id+'.json'),receipt=JSON.parse(await readFile(receiptPath,'utf8'));
+ for(const invalid of [{...receipt,retired:false},{...receipt,state:'removing'},{...receipt,id:fresh.id}]){
+  await writeFile(receiptPath,JSON.stringify(invalid));
+  assert.equal((await first.request('/api/data-location/existing',{directory:legacy})).status,409,'只有同根完整退役回执可解除原连接单占用');
+ }
+ await writeFile(receiptPath,JSON.stringify(receipt));
+ const selected=await first.request('/api/data-location/existing',{directory:legacy});assert.equal(selected.status,200,await selected.text());
+ const next=await f.start();assert.equal(next.location.root,await realpath(legacy));assert.equal(next.location.state().status,'ready');
+ const reopened=await(await next.request(`/api/projects/${fresh.id}/open`,{})).json();assert.equal(reopened.pages[0].instances[0].content,'继续创作');
+ assert.deepEqual(await readFile(orderPath),orderBytes,'不伪造旧连接单状态或变更凭据');
+ const late=await fetch(next.origin+'/api/manual-binding/'+orderId+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:p.id,operationId:order.id,digest:order.digest,proof:{}})});
+ assert.equal(late.status,409);assert.match((await late.json()).error,/永久删除/);
+ assert.deepEqual(await readFile(orderPath),orderBytes);
+});
+
 test('未保存编辑和未打开工程的未知请求阻止选择，选择后新出现的未决原回写阻止冷启动切换',async t=>{
  const f=await setup(t),first=await f.start(),target=join(f.temporary,'目标 项目');await mkdir(target);
  const old=await f.start({env:{...f.options.env,LAYERSCENE_EDITOR_ROOT:target}});

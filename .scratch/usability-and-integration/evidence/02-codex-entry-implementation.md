@@ -29,7 +29,9 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 ## 本机真实证据
 
-当前安装的插件配置及当前可用工具中没有 LayerScene 插件。未安装或重启桌面，因此插件面板实际加载为**尚未验证**。官方说明支持本地 STDIO 与界面资源，不能据此声明当前面板已运行。
+主代理已实际注册 `layerscene-local` 来源并安装、启用 `layerscene@layerscene-local`，版本 `0.1.1`，缓存位于 `C:\Users\Administrator\.codex\plugins\cache\layerscene-local\layerscene\0.1.1`。已安装包通过显式范围实际读取了统一 `4325` 工程的页面尺寸与文字。正式 CLI 只读发现确认安装和启用状态，见[安装及加载证据](02-plugin-installation.json)。
+
+现有组件测试聊天在安装后的回合 `01a1af8a-4321-7ec2-992a-dcae1e95a647` 中仍未发现 LayerScene 工具。原生 `custom_tool_call` / `custom_tool_call_output` 配对 `call_a2029f13478b4ed08e2d3ac14c558c79` 的目录过滤结果确为 `[]`。未重启整个桌面，插件面板实际加载为**尚未验证**。当前正式 CLI 没有插件热重载子命令；新聊天可否直接加载仍需实测。
 
 主代理通过真实桌面工具创建两条测试聊天，以下身份由本机权威索引按精确 UUID 只读核对：
 
@@ -72,4 +74,8 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 候选 `0.1.1` 的工具元数据声明聊天面板与侧栏全屏入口，资源为 `ui://layerscene/canvas-v1.html`。最小画布使用同一工程服务的真实页面尺寸、当前文字目标、位置及基本文字样式；提供刷新与统一 `4325` 完整编辑器链接。此阶段呈现当前文字目标，所有图层及完整编辑工具由后续画布整合接续；不把只读目标预览当作完整编辑器已经嵌入。
 
-来源根目录为 `plugins/`，实际标准清单为 `plugins/.agents/plugins/marketplace.json`，与当前正式本机 bundled marketplace 的目录层级一致；source.path 相对来源根为 `./layerscene`。当前 CLI 具有 marketplace 注册与插件安装命令，但没有单独 validate 命令。仅进程配置覆盖下的只读 list 会读取尚未创建的受管 snapshot，不能代替真实来源注册；实际注册与新聊天加载由主代理记录。
+来源根目录为 `plugins/`，实际标准清单为 `plugins/.agents/plugins/marketplace.json`，与当前正式本机 bundled marketplace 的目录层级一致；source.path 相对来源根为 `./layerscene`。当前版本不会把来源根的 `marketplace.json` 识别为入口，首次注册因而返回 `marketplace root does not contain a supported manifest`；采用上述标准层级后正式注册及安装成功。
+
+当前 CLI 具有 marketplace 注册与插件安装命令，但没有单独 validate 命令。只读验证使用仅本次进程有效的两项覆盖：`marketplaces.layerscene-local.source_type="local"` 与 `marketplaces.layerscene-local.source` 指向实际来源根，再执行 `plugin list --marketplace layerscene-local --available --json`，已成功发现候选。需要同时指定来源类型；只覆盖 source 会按受管 snapshot 解析。
+
+Codex 当前已有 `open_in_codex` 的浏览器面板入口，可打开统一 `http://127.0.0.1:4325/` 共用完整画布，不依赖新插件加载。该浏览器承载方式不能证明 MCP Apps 插件面板已经加载，实际界面检查由主代理在统一产品验收中记录。

@@ -32,7 +32,7 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 
 ## 身份与宿主加载
 
-范围文件只是授权范围，工具返回的 `hostIdentity: unverified` 明确表示尚未从插件宿主取得当前调用聊天证明。现有业务入口仍执行生产核验。本机身份适配见 `src/editor/local-codex-identity.js`：仅允许明确登记的聊天，读取本机原生线程、项目关系与原操作接收事件，不向调用者返回聊天正文。此私有索引适配依赖当前 schema，漂移时返回未知；它不是官方公开身份 API。
+范围文件只是授权范围，工具返回的 `hostIdentity: unverified` 明确表示尚未从插件宿主取得当前调用聊天证明。现有业务入口仍执行生产核验。本机身份适配见 `src/editor/local-codex-identity.js`：仅查询原操作或绑定明确指定的线程，读取本机原生项目关系与接收事件，不向调用者返回聊天正文。此私有索引适配依赖当前 schema，漂移时返回未知；它不是官方公开身份 API。
 
 官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)提供本地安装方式。`plugins/.agents/plugins/marketplace.json` 提供 `layerscene-local` 本地来源；本机 CLI 从来源根下这一标准位置发现清单。当前安装版 `codex plugin marketplace add --help` 与 `codex plugin add --help` 已确认支持下列命令：
 
@@ -41,4 +41,6 @@ codex plugin marketplace add E:\LayerScene\plugins --json
 codex plugin add layerscene@layerscene-local --json
 ```
 
-这是待主代理执行的安装步骤，会更新用户级插件配置及缓存。先在新测试聊天检查工具发现和 UI 资源；是否可热加载须实测。官方说明对本地包更新要求重启桌面，不能根据 CLI 安装成功推断正在运行的桌面已经加载。本目录尚未安装，MCP 自动化成功不代表宿主面板已经加载。
+2026-11-06，主代理已按上述方式成功注册并安装 `layerscene@layerscene-local`，版本 `0.1.1`，安装缓存位于 `C:\Users\Administrator\.codex\plugins\cache\layerscene-local\layerscene\0.1.1`。正式 CLI 确认已启用，已安装包可通过同一公开工具读取批准工程。
+
+现有组件测试聊天在安装后的新回合中，实际工具目录过滤仍返回空数组。插件面板实际显示和新聊天加载继续验收。当前 CLI 没有插件重载命令；官方说明对本地包更新要求重启桌面，是否可在新聊天中直接加载须实测。完整画布当前可通过 Codex 已有浏览器面板打开统一 `4325` 地址；该入口与 MCP Apps 插件面板分别记录。

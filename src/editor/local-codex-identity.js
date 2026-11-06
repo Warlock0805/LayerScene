@@ -107,7 +107,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
      if(command!==challenge.command){const wrapper=typeof command==='string'?command.match(/^("(?:[^"\\]|\\.)*") -Command ("(?:[^"\\]|\\.)*")$/s):null;if(!wrapper)continue;const shell=JSON.parse(wrapper[1]);if(!/[\\/](?:pwsh|powershell)\.exe$/i.test(shell))continue;command=JSON.parse(wrapper[2]);}
      if(command!==challenge.command)continue;
      let stdout;try{stdout=JSON.parse(item.aggregatedOutput.trim());}catch{continue;}if(!exactFiles(stdout))continue;
-     const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'))?.tools;
+     const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'));
      return {status:'verified',files,nativeEvidence:{...identity.nativeEvidence,callId:call.payload.call_id,turnId,commandItemId:record.item_id,commandReceivedAt:record.created_at_ms,toolCompletedAt:Date.parse(output.timestamp)},...(catalog?{catalog}:{})};
     }
    }

@@ -22,6 +22,8 @@ test('固定宿主探测需原生代码调用、关联实际命令与原生输�
  await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
  const adapter=createLocalCodexIdentity({codexHome:home,now:()=>2500}),proof={threadId:'known-thread',projectId:'native-project'},challenge={operationId:'probe-original',digest:'approved-digest',createdAt:900,expiresAt:4000,expectedProject:'native-project',command,code,files};
  const verified=await adapter.verifyProbe({proof,challenge});assert.equal(verified.status,'verified');assert.deepEqual(verified.files,files);assert.equal(verified.nativeEvidence.commandItemId,'native-command');assert.equal(verified.nativeEvidence.callId,'native-call');
+ const catalog={operationId:'probe-original',digest:'approved-digest',tools:[{name:'image_gen__imagegen',description:'actual generation contract'},{name:'view_image',description:'actual image reading contract'}]};records[1].payload.output.push({type:'input_text',text:JSON.stringify(catalog)});await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ assert.deepEqual((await adapter.verifyProbe({proof,challenge})).catalog,catalog);
  assert.equal(await adapter.verifyProbe({proof,challenge:{...challenge,command:'different-command'}}),null);
  assert.equal(await adapter.verifyProbe({proof,challenge:{...challenge,files:[...files,{path:'E:\\LayerScene\\extra.txt',sha256:'b'.repeat(64)}]}}),null);
  records[1].payload.call_id='foreign-call';await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');assert.equal(await adapter.verifyProbe({proof,challenge}),null);

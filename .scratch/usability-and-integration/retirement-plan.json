@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "root": "E:\\LayerScene\\.runtime\\editor-projects",
+  "operationId": "1b076fa5-5741-4557-ba4a-fbcf0b71eda8",
+  "createdAt": "2026-11-06T05:59:24.428Z",
+  "projects": [
+    {
+      "id": "035c7ac6-fba7-49ce-9693-41364cdbc907",
+      "name": "test test",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\035c7ac6-fba7-49ce-9693-41364cdbc907",
+      "revision": 131,
+      "projectSha256": "3bc56607b59ff8d1eb379558ecf3399b7a3741f04b459679b3d2ef030d084df3",
+      "backups": {
+        "files": [],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 10
+    },
+    {
+      "id": "14f069ff-4cc0-4602-a2a0-c4623f5d304d",
+      "name": "原图图层验收-20261105",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\14f069ff-4cc0-4602-a2a0-c4623f5d304d",
+      "revision": 5,
+      "projectSha256": "c854219f10c0f206d8396219666589ed434b2d5a2370eef753b93463461ff463",
+      "backups": {
+        "files": [],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "347f87d0-6c87-4efa-889e-8a877e526702",
+      "name": "风格定稿 · 恢复副本",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\347f87d0-6c87-4efa-889e-8a877e526702",
+      "revision": 50,
+      "projectSha256": "4aabff5ba98a7cd187110c921edb4d25c27687f3376b68373cf2a68648037f5f",
+      "backups": {
+        "files": [],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "618b422f-79d6-4bc6-bcd5-65ae0d3128b5",
+      "name": "统一工作台验收-20261104",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\618b422f-79d6-4bc6-bcd5-65ae0d3128b5",
+      "revision": 2,
+      "projectSha256": "30a21c720f4b48aa06f7c0d0dfd8c89ef4a46dd11e6df3c22b2f56e2ff4cbf30",
+      "backups": {
+        "files": [
+          {
+            "file": "LayerScene-ee67600a-1709-408d-89ed-15f53efbb054.layerscene.json",
+            "sha256": "d7956e55e06717e13a3f7b973d34d9935455de75a4ddb17825e62785a639b968"
+          }
+        ],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "62d7c327-242b-4ed0-af05-f16ff6071576",
+      "name": "统一工作台验收-20261104 · 恢复副本",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\62d7c327-242b-4ed0-af05-f16ff6071576",
+      "revision": 35,
+      "projectSha256": "60d6cea64e02cacd3c47991a4de5f11fe86a3d0750a3174c68096bb3ae2bb4c4",
+      "backups": {
+        "files": [],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "727b310d-2f58-42a6-8d6d-215821e48599",
+      "name": "受控验收·跨页组件版本同步 · 恢复副本",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\727b310d-2f58-42a6-8d6d-215821e48599",
+      "revision": 26,
+      "projectSha256": "c1c9b6d0a6fe5833919d74dc894b2e256541e05828d9e25ad4c9400f5c89b953",
+      "backups": {
+        "files": [
+          {
+            "file": "LayerScene-1bfde460-75a8-49f5-a77c-8fd47ad2fc19.layerscene.json",
+            "sha256": "ca7f1acff33c968df398201926866b6c3c90b4240a0471eeb5ed965c84174e51"
+          }
+        ],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "c5c2cfb0-9741-4135-94f2-86941bd97c75",
+      "name": "批量创作 · 恢复副本",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\c5c2cfb0-9741-4135-94f2-86941bd97c75",
+      "revision": 28,
+      "projectSha256": "7525b2b7ac6f1b0cc607d5be87ae7e7aef76fa9cda9b61c437334891106edc19",
+      "backups": {
+        "files": [],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    },
+    {
+      "id": "d08836dc-4afc-4d29-b157-b0ed5ef993fa",
+      "name": "受控验收·跨页组件版本同步 · 恢复副本 · 恢复副本",
+      "directory": "E:\\LayerScene\\.runtime\\editor-projects\\d08836dc-4afc-4d29-b157-b0ed5ef993fa",
+      "revision": 26,
+      "projectSha256": "8a193af5bc4cb99bcf79f2c9fc93c70c2f3d874a958fb433a81c4dfc26176f6b",
+      "backups": {
+        "files": [
+          {
+            "file": "LayerScene-b23973ab-d704-4a0e-aced-70d4987c4066.layerscene.json",
+            "sha256": "ad300ed502db3e648fc58cb8a0311ff20e87df5ce043fc1da3e84c193d44c0ac"
+          }
+        ],
+        "unidentified": 0
+      },
+      "pendingWorkCount": 0
+    }
+  ]
+}

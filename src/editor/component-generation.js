@@ -221,6 +221,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   for(const lock of lockIssues)if(!(verifiedHistory&&lock.state==='expired'&&!lock.error))issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
+  try{const batch=service.current(id).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(id),batch);if(batch?.enabled===false)issues.push('本批已暂停，恢复本批后沿原任务继续；原返回仍可保全和审核');}catch(error){issues.push(error.message);}
   let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
@@ -403,7 +404,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }else{
    if(!t.initialized)reject('请先观察局部并冻结原skill契约');
    if(r.operation==='advance'){
-    assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
+    const batch=service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(t.projectId),batch);
+    if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');
     if(record.status==='unknown'||t.requestStatus==='unknown')reject('原请求结果未知，请先核对原执行者与原调用，禁止新增图片派发');
     protection=await store.tasks();
     if(allTasks().some(task=>!task||!Array.isArray(task.events)))reject('原任务记录损坏，跨工程调用状态待核对；已有素材及审核可继续');
@@ -441,7 +443,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    }
    const allowed=['advance','accept-return','commit-reviewed','reject-reviewed','inspect','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'];
    if(!allowed.includes(r.operation))reject('不支持的组件操作');
-   if(r.operation==='advance')assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
+   if(r.operation==='advance'){const batch=service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(t.projectId),batch);if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');}
    result=await invoke(t,r.operation,r.operationId,args,r);
    t=refresh();const native=result.result??result;
    if(native.prepared){
@@ -490,9 +492,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(t.binding)return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
   if(existingVersion&&!t.instance){
    const instance=service.current(projectId).pages.find(p=>p.id===t.pageId)?.instances.find(i=>i.versionId===existingVersion.id&&i.componentId===existingVersion.componentId);
-   if(!instance)return {status:'delivered',message:'原合格版本已保存，当前画布绑定保留用户编辑结果',project:copy(service.current(projectId))};
-   t.binding={componentId:existingVersion.componentId,versionId:existingVersion.id,instanceId:instance.id};if(!event.supplementalRevisionId)t.status='applied';await service.save(projectId);
-   return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
+   const paused=service.current(projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false;
+   if(!instance&&(!t.deferredApplication||paused))return {status:'delivered',message:'原合格版本已保存，当前画布绑定保留用户编辑结果',project:copy(service.current(projectId))};
+   if(instance){t.binding={componentId:existingVersion.componentId,versionId:existingVersion.id,instanceId:instance.id};if(!event.supplementalRevisionId)t.status='applied';await service.save(projectId);
+    return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};}
   }
   const delivery=await invoke(t,'delivery',randomUUID());
   if(existingVersion&&(existingVersion.sha256!==delivery.sha256||existingVersion.generation.contractSha256!==t.contractSha256||existingVersion.generation.attemptId!==t.attempt?.attempt_id))reject('原交付版本与当前权威不符');
@@ -502,26 +505,36 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   t=refresh();const p=service.current(projectId),page=p.pages.find(page=>page.id===t.pageId);
   assertBatchAuthorization(service,p,p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
   if(!page&&!t.instance)reject('目标页面已变化，合格原交付保留');
-  const componentId=t.instance?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
-  if(!t.instance)service.history.record(p);
+  const componentId=t.instance?.componentId??existingVersion?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
   if(!existingVersion)p.versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,interfaceId:t.interfaceId,interfaceVersionId:t.interfaceVersionId,analysisRequestId:t.analysisRequestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(!t.instance&&p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false){t.deferredApplication=true;t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'本批已暂停，原合格素材与观察保留；恢复本批后再应用原结果',project:copy(p)};}
   if(!t.instance&&(!belongsToCurrentVersion(p,t.pageId,{interfaceVersionId:t.interfaceVersionId??basisVersionId(p,{visualBasis:{referenceId:t.source.id}})})||pageDraft(p,t.pageId)?.digest!==t.listDigest)){t.deliveredVersionId=versionId;if(!event.supplementalRevisionId)t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'合格素材已保存到原界面版本与清单；当前版本画布保留用户编辑。',project:copy(p)};}
   if(t.instance){
    const candidate=await service.stageCandidate(projectId,{requestId:t.requestId,pageId:t.pageId,instanceId:t.instance.id,targetVersion:t.targetVersion,targetSnapshot:t.instance,...(t.detailTarget?{detailTarget:copy(t.detailTarget)}:{}),versionId,requirements:t.instructions,kind:'component-generation',source:{taskId:t.id,review:'原skill合格交付',completionSource:copy(event.source??null)}});
    t=refresh();t.candidateId=candidate.id;if(!event.supplementalRevisionId)t.status=candidate.status;await service.save(projectId);return {status:candidate.status,message:candidate.message,candidateId:candidate.id,candidate,project:copy(service.current(projectId))};
   }
-  page.instances.push({id:instanceId,type:'image',name:t.row.name,componentId,versionId,x:0,y:0,...size,rotation:0});
+  service.history.record(p);page.instances.push({id:instanceId,type:'image',name:t.row.name,componentId,versionId,x:0,y:0,...size,rotation:0});
   t.assemblyInitialTarget={instance:copy(page.instances.at(-1)),targetVersion:service.targetVersion(projectId,page.instances.at(-1))};
-  t.binding={componentId,versionId,instanceId};if(!event.supplementalRevisionId)t.status='applied';p.revision++;await service.save(projectId);
+  t.binding={componentId,versionId,instanceId};if(t.deferredApplication)t.deferredApplication=false;if(!event.supplementalRevisionId)t.status='applied';p.revision++;await service.save(projectId);
   return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
  }
  const complete=(record,event)=>exclusive('all-generation',async()=>{const result=await completeUnlocked(record,event);await captureProductionCorrection(service,record.context.projectId,record.context.id);return {...result,project:copy(service.current(record.context.projectId))};});
+ const resumePreservedDelivery=(id,batchId)=>exclusive('all-generation',async()=>{
+  const p=service.current(id),batch=p.sceneAssembly?.batches.find(b=>b.id===batchId),resumed=[];if(!batch?.enabled)return resumed;
+  assertBatchAuthorization(service,p,batch);
+  for(const task of (p.componentGeneration?.tasks??[]).filter(t=>t.deferredApplication&&batch.members.some(m=>m.requestId===t.requestId))){
+   if(task.requestStatus!=='completed'||task.request?.status!=='completed'||task.request.result?.taskId!==task.id)reject('原合格交付的完成记录仍待保存，请核对同一返回后恢复');
+   const result=await completeUnlocked(task.request,{result:copy(task.request.result),source:copy(task.request.source)});
+   if(result.status==='applied')resumed.push({taskId:task.id,observation:copy(task.request.result.assemblyObservation??null)});
+  }
+  return resumed;
+ });
  const hooks={prepareRequest:input=>exclusive('all-generation',()=>prepare(input)),progressRequest:progress,terminalProgressRequest:(record,event)=>progress(record,event,{preserveOnly:true}),completeRequest:complete,async onRecordChange(record){
   const {context}=record,p=service.current(context.projectId),tasks=state(p.id).tasks;let t=tasks.find(t=>t?.requestId===record.requestId);
   assertTaskExecution(service,p.id,t?.id??context.id);
   if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
   await service.save(p.id);
  },saveRequest:store.save,restoreRequest:store.restore,async lookupRequest(id){return (await store.restore(id))?.record??[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[]).find(t=>t?.requestId===id)?.request;}};
- return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,wakeQueue,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
+ return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,wakeQueue,resumePreservedDelivery,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
 }

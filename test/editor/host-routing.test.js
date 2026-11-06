@@ -94,8 +94,8 @@ test('未绑定工程点击业务只提示绑定并保留输入，可以在准�
  const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
  await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
- assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#workflow-panel').hidden,false);assert.ok(page.$('#conversation-bind-project'));
- await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
+ assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,false);assert.ok(page.$('#conversation-bind-project'));
+ await page.click('#project-onboarding-bind');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });
 
@@ -224,7 +224,7 @@ test('切工程后退出当前准备保留原工程在途请求，迟到成功�
  const c=await claimed(f,e);await f.call(e.management.url+'/begin-create',{claimId:c.claimId,inputDigest:e.management.inputDigest},{authorization:`Bearer ${e.management.token}`});
  await result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'原工程编辑',role:'editing',workspaceId:p.id,interfaceId:c.request.interfaceId},evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:thread,hostId:'local'}});
  await page.advanceTimers(1200);await first;
- assert.match($('#conversation-project').textContent,/绑定项目/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
+ assert.equal($('#conversation-projects').value,'');assert.match($('#conversation-status').textContent+$('#conversation-selection-problem').textContent,/绑定|连接|无法读取/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
  assert.equal(f.service.conversationState(other.id).codexProject,null);
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
  await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
@@ -319,6 +319,40 @@ test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求
  const resumed=await cold.call(base+'/continuous-analysis',input);assert.equal(resumed.status,200);assert.equal(resumed.value.requestId,original.requestId);
  assert.equal(cold.envelopes.length,1);assert.equal(cold.envelopes[0].requestId,original.requestId);
  assert.equal((await cold.call(base)).value.continuousCreation.analyses.length,1);
+});
+
+test('连接页以项目和聊天两项为主，首次列表不可用时明确提示且零外部派发',async t=>{
+ const f=await fixture(t),p=await f.service.create({name:'首次连接',width:512,height:512}),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ assert.ok(page.$('#conversation-chats'),'提供明确的聊天选择框');
+ assert.equal(page.$('#conversation-more').open,false,'管理与恢复操作默认收起');
+ assert.equal(page.$('#conversation-confirm').disabled,true,'没有真实列表时不能确认');
+ assert.match(page.$('#conversation-selection-problem').textContent,/无法读取|暂不可用/);
+ assert.equal(page.$('#conversation-projects').disabled,true);assert.equal(page.$('#conversation-chats').disabled,true);
+ assert.equal(f.envelopes.length,0);assert.equal(page.$('#conversation-change-project').parentElement.parentElement.id,'conversation-more');
+});
+
+test('两项选择使用实际候选，明确确认后核验同一聊天，保存前不显示绑定成功',async t=>{
+ const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}/conversations`,chosen=randomUUID();
+ await f.call(base+'/candidates',{operationId:'selector-candidates',role:'planning'});
+ const listing=f.envelopes.at(-1),claim=await claimed(f,listing);
+ await result(f,listing,claim,{threads:[{threadId:chosen,hostId:'local',projectId:'real-project',title:'美术规划'}]});
+ const before=f.envelopes.length,original=f.service.conversationState(p.id).planning.current;
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ assert.equal(page.$('#conversation-projects').value,'real-project');
+ assert.equal(page.$('#conversation-chats').value,original.threadId);
+ assert.ok(page.$('#conversation-chats').children.some(n=>n.value===chosen&&n.textContent==='美术规划'));
+ page.$('#conversation-chats').value=chosen;await page.$('#conversation-chats').onchange();
+ assert.equal(f.envelopes.length,before,'选择本身只读取列表');
+ await page.click('#conversation-confirm');
+ assert.equal(f.envelopes.length,before+1);const checking=f.envelopes.at(-1),checked=await claimed(f,checking);
+ assert.equal(checked.request.kind,'threads.inspect');assert.equal(checked.request.threadId,chosen);
+ assert.equal(f.service.conversationState(p.id).planning.current.id,original.id);
+ assert.doesNotMatch(page.$('#conversation-status').textContent,/绑定已保存/);
+ await result(f,checking,checked,{thread:{threadId:chosen,hostId:'local',projectId:'real-project',title:'美术规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}});
+ await page.advanceTimers(1200);assert.equal(f.service.conversationState(p.id).planning.current.threadId,chosen);
+ assert.equal(page.$('#conversation-status').hidden,false);assert.match(page.$('#conversation-status').textContent,/绑定已保存/);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
 });
 
 test('工作台按真实名称选择项目及候选聊天，核对关联并打开后返回原画布，不手填技术标识',async t=>{

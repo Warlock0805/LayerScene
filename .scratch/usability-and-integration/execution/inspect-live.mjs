@@ -9,4 +9,5 @@ const draftId=process.argv[2]??'1dd3f902-164b-4d80-be84-613fbbed5bc9';
 if(!/^[0-9a-f-]{36}$/.test(draftId))throw Error('草稿标识不符');
 const {draft}=await read('/api/projects/'+projectId+'/pending-drafts/'+draftId);
 summary.draft={id:draft.id,stage:draft.stage,role:draft.role,path:draft.operation.path,requestId:draft.requestId,preparationStatus:draft.preparation?.status,preparationMessage:draft.preparation?.message};
+if(process.argv.includes('--assembly'))summary.assembly=p.sceneAssembly?.batches.map(b=>({id:b.id,source:{id:b.source.id,sha256:b.source.sha256,width:b.source.width,height:b.source.height},texts:b.texts,textBindings:b.textBindings,imageBindings:b.imageBindings,appliedPlanDigest:b.appliedPlanDigest,plans:b.plans,review:b.review,page:p.pages.find(v=>v.id===b.pageId)}));
 console.log(JSON.stringify(summary,null,2));

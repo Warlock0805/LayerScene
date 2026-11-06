@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-06T09:34:15.292Z",
+  "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+  "exportId": "98ebf307-b6c5-463f-ae98-3f26b9062ff8",
+  "revision": 41,
+  "restoredProjectId": "5f89c495-1dff-4064-84e5-eda22f023692",
+  "fileDigestsVerified": 7,
+  "originalPngBytesUnchanged": true,
+  "preview": {
+    "width": 941,
+    "height": 1671,
+    "sha256": "7f2d36707490222a8b8e84e64ba6a41fc1cf4fb980e2e39f87ae420946d948b9"
+  },
+  "layers": {
+    "images": 3,
+    "texts": 14
+  },
+  "quality": "unreviewed",
+  "checksComplete": true,
+  "restoredBindings": {
+    "planning": null,
+    "editing": null
+  },
+  "historicalTasks": [
+    {
+      "id": "bcce318a-c544-464d-b55e-89339243f665",
+      "archived": true,
+      "issues": [
+        "历史状态保留；原冻结路径暂无官方迁移机制，请回原工程核对该执行项。"
+      ]
+    },
+    {
+      "id": "4eb31750-e470-4d15-bcff-1d621da8937f",
+      "archived": true,
+      "issues": [
+        "历史状态保留；原冻结路径暂无官方迁移机制，请回原工程核对该执行项。"
+      ]
+    }
+  ],
+  "distinctInterfaceIdentity": true,
+  "preservedTitleName": "标题 · 侠侣"
+}

@@ -25,3 +25,5 @@ Status: ready-for-agent
 2026-11-06：候选 `layerscene@layerscene-local 0.1.1` 已由主代理完成正式注册安装；现有聊天新回合仍未列出该插件工具，插件面板继续待验收。两条聊天的限定读取、queue 实际投递及原生身份已核对。固定本机入口 `local-runner-v1` 已完成真实认证回写、六文件摘要及一张原图读取的原生核验，见[诊断证据](../evidence/02-native-runner-probe.json)；图片生成能力仅由原生工具目录证明。当前任务保持开放，继续跟进实际业务成果回传与宿主入口验收。
 
 2026-11-06：当前开发会话实际发现三项 `mcp__layerscene` 工具，只读调用成功读取批准工程 revision 10 的同一文字目标。已安装包的 UI 元数据、资源清单与 HTML 资源读取亦已通过只读 STDIO 检查，见[插件加载证据](../evidence/02-plugin-live-discovery.json)。插件面板的宿主实际呈现、两条测试聊天当前是否加载及完整工作区采用继续保留待验收；本次未调用提交、未修改范围。
+
+- 2026-11-06：插件限定读取及浏览器共享工程有真实证据；完整MCP Apps面板与插件双职责提交仍未证明，保持开放。 当前结果与边界见[集成实现与产品验收](../evidence/15-final-implementation-check.md)。

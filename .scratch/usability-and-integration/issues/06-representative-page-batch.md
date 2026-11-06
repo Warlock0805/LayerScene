@@ -28,3 +28,5 @@ Status: ready-for-agent
 - 共同要求及逐图覆盖独立冻结。代表图仅用作整体风格参考，各成员继续使用自己的原图、功能、文字、尺寸和布局要求。重复采用、重复提交及服务重开沿用原记录，查看和待选不触发组件分析。
 - 自动化证据：`node --test test/editor/batch-visual-creation.test.js test/editor/batch-visual-overview.test.js test/editor/pending-drafts.test.js`，40/40 通过；关联导入 8/8 通过，覆盖坏图隔离、原字节与工作副本及备份恢复。关联组件批量 32/33 通过；其导航旧断言失败已在集成基线独立复现，由任务 05 修订。
 - 真实宿主、真实图片质量及统一产品地址下的实际浏览器流程仍由主代理统一验收；此处 HTTP 与浏览器边界替身结果不替代上述证据。
+
+- 2026-11-06：代表稿一次调用返回但未保留压暗，用户明确保持保留要求、暂不采用、不扩续页；原图组件独立完成，不能代替代表批次验收，保持开放。 当前结果与边界见[集成实现与产品验收](../evidence/15-final-implementation-check.md)。

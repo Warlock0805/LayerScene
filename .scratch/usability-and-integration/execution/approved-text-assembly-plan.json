@@ -1,0 +1,433 @@
+{
+  "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+  "sourceReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+  "sourceSha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+  "images": [
+    {
+      "referenceBBox": [
+        20,
+        125,
+        910,
+        1515
+      ],
+      "placement": {
+        "x": 20,
+        "y": 125,
+        "width": 894,
+        "height": 1395,
+        "rotation": 0
+      },
+      "z": 10,
+      "evidence": "候选左侧主体距画布约22px，山云最左约5px、顶约11px；以整体比例约0.89放置，使左上山饰约落在x25,y135、直立面板约x40、底边约1511，保留原PNG全部留白与像素。",
+      "componentId": "C01",
+      "instanceId": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "placeExisting": false,
+      "restoreMissing": false,
+      "targetSnapshot": {
+        "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+        "type": "image",
+        "name": "绿色主外框",
+        "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+        "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+        "x": 20,
+        "y": 125,
+        "width": 894,
+        "height": 1395,
+        "rotation": 0
+      },
+      "targetVersion": "1:62c037faf97c448a9369f3c7e818ab6e3cd327217cf901a5cee4fed9808c886d"
+    },
+    {
+      "referenceBBox": [
+        55,
+        334,
+        891,
+        758
+      ],
+      "placement": {
+        "x": 41.8,
+        "y": 318.2,
+        "width": 862,
+        "height": 454,
+        "rotation": 0
+      },
+      "z": 20,
+      "evidence": "对照源图米白切角框与交付实际主体边缘确定显示框，含交付原PNG上下左右透明留白；主体对齐源图原框区域。采用显示变换，原PNG尺寸、像素和alpha保持。",
+      "componentId": "C02",
+      "instanceId": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "placeExisting": false,
+      "restoreMissing": false,
+      "targetSnapshot": {
+        "id": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+        "type": "image",
+        "name": "角色展示框",
+        "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+        "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+        "x": 41.8,
+        "y": 318.2,
+        "width": 862,
+        "height": 454,
+        "rotation": 0
+      },
+      "targetVersion": "1:7d30d8e34bb04ecf7576197ee431071339b4c778ce90b9c085d4f35e27564988"
+    }
+  ],
+  "texts": [
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001",
+      "placement": {
+        "x": 65,
+        "y": 146,
+        "width": 163,
+        "height": 82,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 68,
+        "color": "#F3F2E7",
+        "textAlign": "center",
+        "fontWeight": 900,
+        "lineHeight": 1.1,
+        "stroke": {
+          "width": 4,
+          "color": "#172623"
+        },
+        "shadow": {
+          "offsetX": 1,
+          "offsetY": 3,
+          "blur": 0,
+          "color": "#172623"
+        }
+      },
+      "z": 30,
+      "evidence": "源图左上山云前方白色粗体标题“侠侣”，约x68..220,y150..221，深墨色描边；独立可编辑文字覆盖在山饰上。",
+      "createNew": false,
+      "instanceId": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+      "targetSnapshot": {
+        "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+        "type": "text",
+        "name": "标题 · 侠侣",
+        "content": "侠侣",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "Microsoft YaHei",
+          "fontSize": 68,
+          "color": "#f3f2e7",
+          "textAlign": "center",
+          "fontWeight": 900,
+          "lineHeight": 1.1,
+          "stroke": {
+            "width": 4,
+            "color": "#172623"
+          },
+          "shadow": {
+            "offsetX": 1,
+            "offsetY": 3,
+            "blur": 0,
+            "color": "#172623"
+          },
+          "gradient": null
+        },
+        "x": 65,
+        "y": 146,
+        "width": 163,
+        "height": 82,
+        "rotation": 0,
+        "assembly": {
+          "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+          "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+        }
+      },
+      "targetVersion": "3:76e3280215a260951aa4bfca6aeca1246062c90d96438ccfc3cd8ebd41adfde7"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T002",
+      "createNew": true,
+      "placement": {
+        "x": 432,
+        "y": 260,
+        "width": 100,
+        "height": 51,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 40,
+        "color": "#e8e9df",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 31,
+      "evidence": "实际对照冻结源图的“结伴”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T003",
+      "createNew": true,
+      "placement": {
+        "x": 700,
+        "y": 260,
+        "width": 101,
+        "height": 51,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 40,
+        "color": "#e8e9df",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 32,
+      "evidence": "实际对照冻结源图的“羁绊”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T004",
+      "createNew": true,
+      "placement": {
+        "x": 105,
+        "y": 696,
+        "width": 70,
+        "height": 43,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 31,
+        "color": "#f8f6e8",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1,
+        "stroke": {
+          "width": 2,
+          "color": "#202b23"
+        }
+      },
+      "z": 33,
+      "evidence": "实际对照冻结源图的“重置”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T005",
+      "createNew": true,
+      "placement": {
+        "x": 191,
+        "y": 696,
+        "width": 70,
+        "height": 43,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 31,
+        "color": "#f8f6e8",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1,
+        "stroke": {
+          "width": 2,
+          "color": "#202b23"
+        }
+      },
+      "z": 34,
+      "evidence": "实际对照冻结源图的“归隐”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T006",
+      "createNew": true,
+      "placement": {
+        "x": 237,
+        "y": 1018,
+        "width": 94,
+        "height": 55,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 43,
+        "color": "#e8e9df",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 35,
+      "evidence": "实际对照冻结源图的“传功”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T007",
+      "createNew": true,
+      "placement": {
+        "x": 641,
+        "y": 1018,
+        "width": 96,
+        "height": 55,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 43,
+        "color": "#e8e9df",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 36,
+      "evidence": "实际对照冻结源图的“洗练”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T008",
+      "createNew": true,
+      "placement": {
+        "x": 270,
+        "y": 1408,
+        "width": 92,
+        "height": 61,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 45,
+        "color": "#e8e9df",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 37,
+      "evidence": "实际对照冻结源图的“上阵”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T009",
+      "createNew": true,
+      "placement": {
+        "x": 557,
+        "y": 1408,
+        "width": 94,
+        "height": 62,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 45,
+        "color": "#231c0e",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 38,
+      "evidence": "实际对照冻结源图的“升级”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T010",
+      "createNew": true,
+      "placement": {
+        "x": 402,
+        "y": 196,
+        "width": 36,
+        "height": 45,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 31,
+        "color": "#e8d193",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 39,
+      "evidence": "实际对照冻结源图的“0”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T011",
+      "createNew": true,
+      "placement": {
+        "x": 730,
+        "y": 1418,
+        "width": 55,
+        "height": 46,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 34,
+        "color": "#231c0e",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 40,
+      "evidence": "实际对照冻结源图的“10”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T012",
+      "createNew": true,
+      "placement": {
+        "x": 786,
+        "y": 1185,
+        "width": 54,
+        "height": 36,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 24,
+        "color": "#cd2626",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 41,
+      "evidence": "实际对照冻结源图的“100”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T013",
+      "createNew": true,
+      "placement": {
+        "x": 405,
+        "y": 1096,
+        "width": 145,
+        "height": 49,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 30,
+        "color": "#1d211d",
+        "textAlign": "center",
+        "fontWeight": 700,
+        "lineHeight": 1.1
+      },
+      "z": 42,
+      "evidence": "实际对照冻结源图的“侠侣(0/6)”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    },
+    {
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T014",
+      "createNew": true,
+      "placement": {
+        "x": 191,
+        "y": 435,
+        "width": 38,
+        "height": 94,
+        "rotation": 0
+      },
+      "style": {
+        "fontFamily": "Microsoft YaHei",
+        "fontSize": 32,
+        "color": "#a32c24",
+        "textAlign": "center",
+        "fontWeight": 400,
+        "lineHeight": 1.1
+      },
+      "z": 43,
+      "evidence": "实际对照冻结源图的“啊啊”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+    }
+  ],
+  "evidence": "主代理实际查看冻结源图及两个已审核PNG后补齐原清单14项普通文字。沿用原两个图片的已应用显示框，保留人工修改的标题名称和内容；仅完成原批准范围的文字装配，不产生图片调用。",
+  "autoApply": false,
+  "pageWidth": 941,
+  "pageHeight": 1671,
+  "digest": "db76047a006dca47a100e9d9e511989f818022a6f66c6aa7afd86eb47ac3483d"
+}

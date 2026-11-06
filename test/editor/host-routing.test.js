@@ -350,7 +350,10 @@ test('两项选择使用实际候选，明确确认后核验同一聊天，保�
  assert.equal(checked.request.kind,'threads.inspect');assert.equal(checked.request.threadId,chosen);
  assert.equal(f.service.conversationState(p.id).planning.current.id,original.id);
  assert.doesNotMatch(page.$('#conversation-status').textContent,/绑定已保存/);
- await result(f,checking,checked,{thread:{threadId:chosen,hostId:'local',projectId:'real-project',title:'美术规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}});
+ const initialization=await f.call(checking.management.url+'/begin-initialize',{claimId:checked.claimId,inputDigest:checked.inputDigest},{authorization:`Bearer ${checking.management.token}`});assert.equal(initialization.value.execute,true);assert.equal(initialization.value.initialization.threadId,chosen);assert.equal(initialization.value.initialization.imageCalls,0);
+ const inspected={thread:{threadId:chosen,hostId:'local',projectId:'real-project',title:'美术规划',role:'planning',workspaceId:p.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}};
+ assert.equal((await f.call(checking.management.url+'/result',{claimId:checked.claimId,inputDigest:checked.inputDigest,status:'completed',result:inspected},{authorization:`Bearer ${checking.management.token}`})).status,403,'目标实际入站之前保持原绑定');assert.equal(f.service.conversationState(p.id).planning.current.id,original.id);assert.doesNotMatch(page.$('#conversation-status').textContent,/绑定已保存/);
+ await result(f,checking,checked,inspected);
  await page.advanceTimers(1200);assert.equal(f.service.conversationState(p.id).planning.current.threadId,chosen);
  assert.equal(page.$('#conversation-status').hidden,false);assert.match(page.$('#conversation-status').textContent,/绑定已保存/);
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);

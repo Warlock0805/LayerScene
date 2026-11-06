@@ -30,7 +30,7 @@ test/editor/fresh-project-baseline.test.js
 test/editor/project-save-contention.test.js
 ```
 
-上述范围共 80 项断言测试，最终各文件均通过；包含新加快照变更用例的独立复核。图片工具与外部宿主采用受控边界，未调用真实图片生成。
+合并集成提交 `0faac6a` 后，在任务分支 `ba39580` 执行上述全部文件：80 项测试通过，失败 0，跳过 0（37.46 秒）。图片工具与外部宿主采用受控边界，未调用真实图片生成。
 
 ## 待验范围
 

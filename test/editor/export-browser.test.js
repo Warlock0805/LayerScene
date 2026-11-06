@@ -12,11 +12,11 @@ import { createEditorServer } from '../../src/editor/server.js';
 
 const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-function coloredPng(r,g,b){
+function coloredPng(r,g,b,a=255){
  const crc=bytes=>{let c=0xffffffff;for(const v of bytes){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
  const header=Buffer.alloc(13);header.writeUInt32BE(4);header.writeUInt32BE(4,4);header[8]=8;header[9]=6;
- const pixels=Buffer.alloc(68);for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*17+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=x===0&&y===0?0:255;}
+ const pixels=Buffer.alloc(68);for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*17+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=x===0&&y===0?0:a;}
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 async function browser(t,root){
@@ -29,6 +29,36 @@ async function browser(t,root){
  await once(socket,'open');const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  return {call,async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();},async evaluate(expression){const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text+': '+result.exceptionDetails.exception?.description);return result.result.value;}};
 }
+
+test('选中美术层经真实画布聊天采用后，范围外导出像素、独立文字数值和压暗蒙层精确保留',async t=>{
+ try{await access(edge);}catch{t.skip('本机未安装用于真实绘制的 Edge');return;}
+ const root=await mkdtemp(join(tmpdir(),'ls-preservation-browser-')),service=new ProjectService(join(root,'projects')),envelopes=[];let b;
+ t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],headers={'Content-Type':'application/json','X-LayerScene-Token':token};
+ const call=async(path,body,extra={})=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)});const value=await response.json();assert.ok(response.ok,JSON.stringify({path,status:response.status,value}));return value;};
+ let p=await call('/api/projects',{name:'局部改造保留',width:160,height:96});const base='/api/projects/'+p.id;
+ const add=async(name,png,placement)=>{p=await call(base+'/import',{name,png:png.toString('base64')});const n=p.pages[0].instances.at(-1);p=await call(base+'/transform',{instanceId:n.id,changes:placement});return p.pages[0].instances.find(v=>v.id===n.id);};
+ const background=await add('原蓝色背景',coloredPng(0,0,255),{x:0,y:0,width:160,height:96});
+ const overlay=await add('弹窗外压暗蒙层',coloredPng(0,0,0,128),{x:0,y:0,width:160,height:96});
+ const artwork=await add('局部红色美术',coloredPng(255,0,0),{x:20,y:36,width:20,height:20});
+ p=await call(base+'/text',{name:'固定文案与数值',content:'领取100',role:'value',style:{fontFamily:'sans-serif',fontSize:14,color:'#00ff00'}});const text=p.pages[0].instances.at(-1);p=await call(base+'/transform',{instanceId:text.id,changes:{x:80,y:10,width:78,height:24}});const original=structuredClone(p.pages[0].instances);
+ await call(base+'/save',{});b=await browser(t,root);await b.call('Page.navigate',{url:origin});
+ const wait=async expression=>{for(let n=0;n<150;n++){if(await b.evaluate(expression))return;await delay(30);}throw new Error('浏览器等待失败：'+expression);};
+ await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
+ await wait(`document.querySelector('#export-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
+ const exported=async()=>{await b.evaluate(`document.querySelector('#export-button').click()`);await wait(`document.querySelector('#export-generate')?.disabled===false`);await b.evaluate(`document.querySelector('#export-generate').click()`);await wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);const pixels=await b.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const c=document.createElement('canvas');c.width=160;c.height=96;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);return [...ctx.getImageData(0,0,160,96).data];})()`);await b.evaluate(`document.querySelector('#export-back').click()`);return pixels;};
+ const before=await exported();
+ await b.evaluate(`document.querySelector('.instance[data-id="${artwork.id}"]').click();document.querySelector('#codex-instruction').value='仅将选中美术层移至 x=40；变化区域 x=20..60,y=36..56；保留其他图层、领取100和压暗蒙层';document.querySelector('#codex-submit').click()`);
+ for(let n=0;n<150&&!envelopes.length;n++)await delay(30);assert.equal(envelopes.length,1);const e=envelopes[0];assert.equal(e.context.instanceId,artwork.id);
+ const response=await call('/api/codex/callback/'+e.requestId,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'确定性布局候选，零图片调用',source:{host:'controlled',interface:'pixel-preservation-test',responseId:e.requestId},result:{projectId:p.id,pageId:p.pages[0].id,instanceId:artwork.id,inputRevision:e.context.inputRevision,targetVersion:e.context.targetVersion,commands:[{type:'transform',changes:{x:40}}]}},{Authorization:'Bearer '+e.callback.token});
+ const candidateId=response.application.candidateId;await wait(`!!document.querySelector('#adopt-${candidateId}')`);await b.evaluate(`document.querySelector('#adopt-${candidateId}').click()`);await wait(`/已采用/.test(document.querySelector('#codex-status').textContent)`);
+ const after=await exported();let outsideDifferences=0,insideDifferences=0;
+ for(let y=0;y<96;y++)for(let x=0;x<160;x++){const i=(y*160+x)*4,changed=before.slice(i,i+4).some((v,n)=>v!==after[i+n]);if(changed){if(x>=20&&x<60&&y>=36&&y<56)insideDifferences++;else outsideDifferences++;}}
+ assert.equal(outsideDifferences,0);assert.ok(insideDifferences>400,'明确变化区的实际画布像素发生变化');assert.deepEqual(after.slice((80*160+150)*4,(80*160+150)*4+4),[0,0,127,255],'外围蓝底仍被独立黑蒙层压暗');
+ p=await call(base+'/open',{});for(const id of [background.id,overlay.id,text.id])assert.deepEqual(p.pages[0].instances.find(n=>n.id===id),original.find(n=>n.id===id));assert.equal(p.pages[0].instances.find(n=>n.id===text.id).content,'领取100');assert.equal(p.visualDrafts?.attempts?.length??0,0);assert.equal(envelopes.length,1);
+});
 
 test('真实浏览器从顶部导出，预览按独立像素预期显示透明、图片变换、层次与普通文字',async t=>{
  try{await access(edge);}catch{t.skip('本机未安装用于真实绘制的 Edge');return;}

@@ -76,7 +76,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '仅在原skill实际合格投影与交付文件均核对成功时回写status="completed",response=真实说明,source={host:实际宿主,interface:"codex queue + authenticated HTTP callback",responseId:实际回复标识},result={taskId:context.taskId}；requestId仍为context.originalRequestId。',
         '核对后仍未知时回写status="unknown",error=实际原因；明确失败时回写status="failed",error=实际原因。排队接收回执不是原组件完成证据。',
       ] : component ? [
-        '这是LayerScene用户明确提交的单组件制作请求，在本条既有聊天执行。先完整读取docs/component-generation.md及context.workflow.skillFile所指的随附规则和当前阶段必要引用，核对context.workflow.version与fingerprint；按随附版本执行。',
+        '这是LayerScene用户明确提交的单组件制作请求，业务归属原组件制作聊天；executionContract存在时由该聊天协调无历史临时执行者处理。先完整读取docs/component-generation.md及context.workflow.skillFile所指的随附规则和当前阶段必要引用，核对context.workflow.version与fingerprint；按随附版本执行。',
         '只消费context中实际用户批准的组件范围与本件分配预算。先实际view_image观察已冻结源图/局部并核对摘要，普通文字独立排除。禁止直接修改工程或绕过原skill账本。',
         '通过callback.url与Bearer callback.token认证回写。running事件result={taskId:context.id,operationId:唯一安全标识,operation,arguments}，原样保留requestId、targetThreadId。',
         '按文档执行reference→实际局部观察→initialize→执行者及保存链路就绪→advance。仅application.dispatchGranted=true且本次work存在时才按work.frozen_input完整prompt、reference_path与tool_options调用当前内置image_gen。许可消费不等于调用已经发生；重复或未知一律不重发。',
@@ -139,7 +139,14 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '可先用 status="running" 回写；无法执行时用 status="failed" 和 error 说明实际原因。',
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
-      const executionInstructions=envelope.executionContract?[
+      const executionInstructions=envelope.executionContract?.protocol==='component-execution-v1'?[
+        '本请求使用component-execution-v1。targetThreadId及conversation始终属于原工程组件制作聊天；该聊天协调本件制作、审核及装配，临时执行者不是新的用户聊天。不启动独立Codex环境，不增加预算或执行容量池。',
+        '首次派发由组件制作聊天调用collaboration.spawn_agent，fork_turns="none"，仅传本次冻结信封、适用治理规则及必要文档路径。保留requestId、targetThreadId、context.id、工程、持续界面和版本；不附带其他界面、其他组件结果或历史讨论。创建后及时结束本次协调turn。',
+        '实际临时执行者先向原callback认证回写status="running",result={operation:"execution-claim",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:真实agent标识,forkTurns:"none",delegation:{tool:"collaboration.spawn_agent",toolResult:同一次真实完整结构化工具返回,evidence:"实际派发依据"}}。服务保存上报返回，不将声明当作原生核验。只有本次HTTP200且application.executionGranted===true的直接回执授予本件执行权；这不授予图片调用。',
+        '取得执行权后回写status="running",result={operation:"execution-start",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:原执行者标识,evidence:"实际开始读取本件冻结输入的依据"}，随后执行原组件事务。重复claim返回executionGranted=false；回执未知先核对原记录，不替换执行者重做。没有临时执行能力时回写execution-wait，保留同一taskId/coordinatorThreadId及真实原因，暂停该成员。',
+        '接续信封的execution.executorId存在时，通过collaboration.followup_task把同一原任务交回该执行者，保留原请求和原账本，不再次spawn或领取；原执行者不可用则报告核对原委派，不猜测旧执行已结束。execution.startedAt存在时不重复开始。继续协调不重新授予原图片许可。',
+        '临时执行者按随附工作流负责本件实际候选审核、预算内合法修正、合格交付及独立文字布局观察。每次alpha仍派发全新fork_turns="none"执行者，只传已审核中间图与冻结参数、attempt和保存路径；这不扩大原图片容量或额度。普通文字保持可编辑。',
+      ]:envelope.executionContract?[
         '本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程规划聊天；临时执行者不是用户可见聊天，不建立新规划聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。',
         '原规划聊天仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同规划聊天的下一信封能够被处理。不能将多个queue.submit回执声称为并发。',
         '只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原规划聊天认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。',

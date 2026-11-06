@@ -1,4 +1,6 @@
 import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { createLocalCodexIdentity } from './local-codex-identity.js';
 import { createConnection } from 'node:net';
 import { createEditorServer } from './server.js';
 import { openDataLocation } from './data-location.js';
@@ -13,6 +15,7 @@ try{await new Promise((accept,reject)=>{
  socket.setTimeout(2000,()=>{socket.destroy();reject(new Error('核对编辑器端口超时，数据位置配置保持不变。'));});
 });}catch(error){console.error(error.message);process.exit(1);}
 const dataLocation=await openDataLocation(),root=dataLocation.root;
-const server=createEditorServer({root,dataLocation,componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory:join(root,'.component-requests','queue-messages')})}});
+const messageDirectory=join(root,'.component-requests','queue-messages'),nativeIdentity=createLocalCodexIdentity({codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),messageDirectory});
+const server=createEditorServer({root,dataLocation,bindingOptions:{verifyIdentity:nativeIdentity.verifyIdentity},componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,verifyAvailability:nativeIdentity.verifyAvailability,verifyHostProbe:nativeIdentity.verifyProbe,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory})}});
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
 server.listen(port,'127.0.0.1',()=>console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`));

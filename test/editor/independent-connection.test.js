@@ -130,7 +130,7 @@ test('客户端设置与手动项目更换联动草稿重新审阅，重开多�
  await editor.click('#conversation-change-confirm');await editor.click('#conversation-back');
  const review=await s.call(base+'/pending-drafts/independent-switch/review',{});assert.equal(review.canStart,false);assert.match(review.changes.join('；'),/归属或绑定代次/);
  assert.equal((await s.call(base+'/pending-drafts/independent-switch/submit',{confirmed:true,revision:saved.draft.revision})).status,409);
- const changed=await s.call(base);assert.equal(changed.conversationBindings.codexProject.projectId,'project-b');assert.equal(changed.conversationBindings.interfaces[0].editing.current,null);
+ const changed=await s.call(base);assert.equal(changed.conversationBindings.codexProject.projectId,'project-b');assert.equal(changed.conversationBindings.editing.current,null);
  assert.equal(changed.pages[0].instances[0].content,'保留的本地标题');
  const newManagement=await f.prepareEditing(s,changed,replacementEditing,'independent-new-edit');assert.equal(newManagement.targetThreadId,replacementPlanning);
  const beforeBusiness=f.envelopes.length;assert.equal(beforeBusiness,2);
@@ -153,7 +153,7 @@ test('88张真实PNG导入后仅分析全部发往规划聊天，本地工作与
  const started=await s.call(base+'/image-import-batches',{operationId:'independent-88-local',sourceKind:'folder',entries});assert.equal(started.status,200);
  for(const entry of entries){const uploaded=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:entry.id,base64:png.toString('base64')});assert.equal(uploaded.item.status,'imported',uploaded.item.error);}
  const imported=await s.call(base);assert.equal(imported.pages.length,89);
- assert.ok(imported.conversationBindings.interfaces.every(item=>item.editing.current===null&&item.editing.creations.length===0));assert.equal(f.envelopes.length,0);
+ assert.equal(imported.conversationBindings.editing.current,null);assert.equal(imported.conversationBindings.editing.creations.length,0);assert.equal(f.envelopes.length,0);
  const firstPage=imported.imageImport.batches[0].items[0].pageId;
  assert.equal((await s.call(base+'/text',{pageId:firstPage,content:'本地添加的可编辑标题'})).status,200);
  assert.equal((await s.call(base+'/save',{})).status,200);assert.equal(f.envelopes.length,0);assert.equal(f.opened.length,1);
@@ -165,7 +165,7 @@ test('88张真实PNG导入后仅分析全部发往规划聊天，本地工作与
  assert.ok(f.envelopes.every(envelope=>!envelope.management&&envelope.targetThreadId===originalPlanning&&envelope.conversation.role==='planning'&&envelope.context.kind==='reference-analysis'));
  assert.equal(new Set(f.envelopes.map(envelope=>envelope.context.pageId)).size,88);
  const project=await s.call(base);assert.equal(project.conversationBindings.planning.current.threadId,originalPlanning);
- assert.ok(project.conversationBindings.interfaces.every(item=>item.editing.current===null&&item.editing.creations.length===0));assert.equal(project.referencePlanning.approvals.length,0);
+ assert.equal(project.conversationBindings.editing.current,null);assert.equal(project.conversationBindings.editing.creations.length,0);assert.equal(project.referencePlanning.approvals.length,0);
  assert.equal((await s.call(base+'/batch-components/analyze',input)).status,200);assert.equal(f.envelopes.length,88);
  for(const id of [entries[0].id,entries.at(-1).id]){const bytes=await(await s.request(base+'/image-import-source/'+started.batch.id+'?itemId='+id)).arrayBuffer();assert.deepEqual(Buffer.from(bytes),png);}
  assert.equal(f.opened.length,1);

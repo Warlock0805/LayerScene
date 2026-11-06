@@ -1,0 +1,12 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+const origin='http://127.0.0.1:4325';
+const archivePath='E:/LayerScene/.runtime/editor-projects/80b241b8-8aa7-442b-ad55-7d6efc693da4/exports/98ebf307-b6c5-463f-ae98-3f26b9062ff8/project.layerscene.json';
+const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+const archive=JSON.parse(await readFile(archivePath,'utf8'));
+const response=await fetch(origin+'/api/project-import',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({archive})});
+const value=await response.json();if(!response.ok)throw Error(response.status+' '+JSON.stringify(value));
+const p=value.project;
+const record={at:new Date().toISOString(),operation:'正式备份导入接口建立独立零生图验收副本',entry:'POST /api/project-import',archivePath,projectId:p.id,name:p.name,revision:p.revision,pages:p.pages.map(v=>({id:v.id,name:v.name,instances:v.instances.length})),bindings:{planning:p.conversationBindings?.planning?.current??null,editing:p.conversationBindings?.editing?.current??null},recoveryIssues:value.recovery.issues};
+await mkdir('E:/LayerScene/.scratch/workflow-reliability/execution',{recursive:true});
+await writeFile('E:/LayerScene/.scratch/workflow-reliability/execution/zero-asset-project.json',JSON.stringify(record,null,2)+'\n');
+console.log(JSON.stringify(record,null,2));

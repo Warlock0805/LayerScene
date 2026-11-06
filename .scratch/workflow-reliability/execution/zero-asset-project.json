@@ -1,0 +1,26 @@
+{
+  "at": "2026-11-06T10:32:12.239Z",
+  "operation": "正式备份导入接口建立独立零生图验收副本",
+  "entry": "POST /api/project-import",
+  "archivePath": "E:/LayerScene/.runtime/editor-projects/80b241b8-8aa7-442b-ad55-7d6efc693da4/exports/98ebf307-b6c5-463f-ae98-3f26b9062ff8/project.layerscene.json",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "name": "工作流验收 · 新工程 · 恢复副本",
+  "revision": 41,
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "instances": 1
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "instances": 17
+    }
+  ],
+  "bindings": {
+    "planning": null,
+    "editing": null
+  },
+  "recoveryIssues": []
+}

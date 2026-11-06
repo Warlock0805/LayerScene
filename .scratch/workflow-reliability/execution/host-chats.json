@@ -1,0 +1,21 @@
+{
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+  "hostId": "local",
+  "planningThreadId": "01a1b06c-1215-7082-9442-44e015500196",
+  "componentThreadId": "01a1b06c-522e-75c0-8ecf-cc5be4408fdd",
+  "authorization": {
+    "source": "用户在开发主聊天直接批准创建两个验收聊天及本工程零生图初始化、诊断和收尾消息",
+    "maxImageCalls": 0,
+    "texts": ["宿主接入核验", "继续编辑"],
+    "existingVersions": ["ecc29e7a-d658-4925-99b6-98f7ab12c7b8", "ee73bb7d-361a-4816-b179-b950204f8807"],
+    "operations": ["原批次入库", "装配", "保存", "重开"],
+    "platformApproval": "独立生效；本记录仅记录业务批准范围"
+  },
+  "planningConnection": {
+    "operationId": "6e56cad6-139e-4d62-9c32-5f111d8538ad",
+    "digest": "a1172faa37978fb23152deed7655ee430cd6156b305f978dbf3d3c006a6bbc9a",
+    "state": "awaiting-return",
+    "note": "已准备原连接单，等待首次直接用户连接说明。此状态是执行时快照，不代表当前状态。"
+  }
+}

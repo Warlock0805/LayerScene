@@ -70,7 +70,9 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 真实诊断 `probe-d6d90742c5cc3f8ecdd6a1e8435622d74bd12d88c6682d763b543b194e9910bb` 的原生入站身份、四个限定文件摘要及目录输出均已只读核对。当前宿主命令显示还会采用混合单/双引号的字面量拼接封套，并将已知 Bearer 值替为 `[REDACTED_SECRET]`。适配器仅解码这一确证的 PowerShell `-Command` 封套，不执行或展开 shell 表达式；只对冻结命令中的已知 Bearer 值采用宿主脱敏等价，其他值仍逐字比较。真实命令解包后匹配原冻结命令，见[诊断兼容证据](02-native-probe-compatibility.json)。
 
-该次实际外层代码采用读取受控消息文件后执行内层代码的凭据保护 loader，与原先冻结的内层 `code` 不同。因此订单继续保持待原生核验，未降低固定代码校验；后续由服务冻结确定的 loader 后对新诊断操作实测。运行订单及其结果未被此检查修改。
+该旧诊断的外层代码与原先冻结的内层 `code` 不同，原记录保留待原生核验。新协议使用独立操作及证据，不回写该旧记录。
+
+`local-runner-v1` 的真实诊断 `probe-86520f7c54eae42fcd9598593bae30ebf76dd4ad30927afb2abd7d0a5654783b` 已在设计聊天核验通过，见[固定入口原生证据](02-native-runner-probe.json)。再次只读调用生产 `verifyProbe` 返回 `verified`：原生回合 `01a1afbb-aa3e-7ea3-a59e-0d76df38352c`，固定公开代码精确匹配；原生调用、同回合完成命令和六个限定文件摘要全部关联。实际 `view_image` 输出为 `input_image`，字段为 `type,image_url,detail`，`image_url` 是 PNG 数据 URL；原生图片块为 1，核验结果 `viewedImages` 正确包含该原图。服务能力为 `imageRead/native-image-read` 与 `imageGeneration/native-tool-catalog`；后者只证明工具目录可用，诊断没有调用生图。证据文件保存消息及 runner 摘要、实际文件范围和原生事件标识，不保存执行代码、回写凭据或图片数据。
 
 ## 待验收项
 

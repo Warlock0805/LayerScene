@@ -42,15 +42,17 @@
 
 ### 组件聊天与临时执行者
 
-正式职责路由的制作请求携带 `executionContract.protocol="component-execution-v1"`。组件制作聊天用 `collaboration.spawn_agent`、`fork_turns="none"` 派发本件，仅交接冻结信封、适用治理规则和必要资料路径。工程、持续界面、具体版本、原请求和原批准保持原归属。图片容量、同组件及同源图顺序仍由原组件账本控制。
+正式职责路由的制作请求携带 `executionContract.protocol="component-execution-v1"`。组件制作聊天用 `collaboration.spawn_agent`、`fork_turns="none"` 派发本件，仅交接限定生成、实际观察及同次原返回保全所需的冻结输入、规则和必要资料路径。新契约包含 `submissionOwner="component-coordinator"` 与限定 `workerScope`；完整认证信封、callback、Bearer 及工程写入入口由原职责协调者持有。工程、持续界面、具体版本、原请求和原批准保持原归属。图片容量、同组件及同源图顺序仍由原组件账本控制。
 
-执行者向原 callback 回写 `status="running"`，`result={operation:"execution-claim",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:实际agent标识,forkTurns:"none",delegation:{tool:"collaboration.spawn_agent",toolResult:同一次完整结构化返回,evidence:实际派发依据}}`。服务保存 `execution.evidenceKind="reported-tool-result"`，该记录表示已上报委派，不替代宿主原生执行证据。只有此次直接 `application.executionGranted=true` 回执才授予本件执行权；重复领取返回 false，不能换执行者重做。
+协调者持有同一次实际委派返回，向原 callback 回写 `status="running"`，`result={operation:"execution-claim",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:实际agent标识,forkTurns:"none",delegation:{tool:"collaboration.spawn_agent",toolResult:同一次完整结构化返回,evidence:实际派发依据}}`。服务保存 `execution.evidenceKind="reported-tool-result"`，该记录表示已上报委派，不替代宿主原生执行证据。只有此次直接 `application.executionGranted=true` 回执才授予本件执行权；重复领取返回 false，不能换执行者重做。
 
-执行者实际开始读取冻结输入时，再回写 `result={operation:"execution-start",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:原agent标识,evidence:实际开始依据}`。缺少实际开始记录时，制作事务和完成声明被拒绝。临时执行能力受限时，用 `execution-wait` 回写同一 `taskId`、`coordinatorThreadId` 和具体 `evidence`，保留原成员等待。该协议不授予图片调用许可，后续仍遵守原 `advance` 与单件审核门禁。
+原执行者实际开始读取冻结输入并返回依据后，由协调者回写 `result={operation:"execution-start",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:原agent标识,evidence:实际开始依据}`。缺少实际开始记录时，制作事务和完成声明被拒绝。临时执行能力受限时，用 `execution-wait` 回写同一 `taskId`、`coordinatorThreadId` 和具体 `evidence`，保留原成员等待。该协议不授予图片调用许可，后续仍遵守原 `advance` 与单件审核门禁。
 
 制作接续携带原 `executionContract`、`execution` 与冻结界面身份和装配范围。组件制作聊天用 `collaboration.followup_task` 交回原执行者；原执行者不可用时核对原委派状态。结果未知、已保全返回、审核和剩余额度沿用原任务。alpha 阶段每次继续使用独立的全新无历史执行者及最小透明输入包。
 
 合格完成回写可附 `assemblyObservation`，登记对冻结源图、实际合格原 PNG 主体及普通文字的独立观察。服务自动应用该方案，保护已修改图层；装配完成后保留整屏布局待实际对照审核。单件失败、额度耗尽和装配冲突保留具体原因及已有成果，其他可独立的已批准成员继续；任务中心可核对相应原请求。
+
+每条制作事务和完成回写均由原职责协调者认证提交，`result` 另含原 `coordinatorThreadId` 和原 `execution.executorId`。服务拒绝缺失或不一致的提交归属；这些字段与持有 Bearer 只能核对工程原请求，不替代宿主原生身份核验或平台审批。临时执行者通过原 agent 返回实际观察及保全路径，不能直接登记工程素材、版本或图层。协调者取得一次直接图片许可后，才把对应原 `work` 交给限定执行者；实际开始依据登记成功后仅消费该次许可。
 
 每条协调回写为认证HTTP POST：
 
@@ -61,6 +63,8 @@
   "status": "running",
   "result": {
     "taskId": "context.id",
+    "coordinatorThreadId": "原绑定组件制作聊天UUID",
+    "executorId": "原execution.executorId",
     "operationId": "本次唯一安全标识",
     "operation": "操作名",
     "arguments": {}
@@ -124,7 +128,7 @@
 
 原结果保存等真实释放事件发生后，服务按等待先后重新核对原用户批准、冻结输入、规则版本、原事务安全位置和剩余额度。有效任务变为 `scheduling.state:"ready"`，通过已有制作接续协议通知原组件制作聊天。接续消息只提供重新领取机会；实际执行者就绪后，使用新的唯一 `operationId` 在原 callback 提交 `advance`，只有该次直接响应的 `dispatchGranted:true` 与 `work` 才能调用一次图片工具。停止、完成或材料损坏的成员分别保留停止/阻塞原因，其他独立有效成员继续。通知身份与原检查点沿用制作接续的持久去重规则；未知投递不盲目重发。
 
-取得许可后，执行者在实际启动图片工具时提交 `image-started`，参数为 `{attempt_id,executor,evidence}`：原 attempt、已分配的执行者和实际工具开始依据须一致。该操作记录 `scheduling.startedAt` 和 `startEvidence`，不授予新许可；原结果成功保存后记录 `scheduling.endedAt`。只有实际工具事件与起止时间能支持并发执行结论，许可预留与消息排队均不能替代真实开始。旧任务没有此字段时维持其已有证据，不补造开始时间。
+取得许可后，协调者依据原执行者实际开始回报提交 `image-started`，参数为 `{attempt_id,executor,evidence}`：原 attempt、已分配的执行者和实际工具开始依据须一致。该操作记录 `scheduling.startedAt` 和 `startEvidence`，不授予新许可；原结果成功保存后记录 `scheduling.endedAt`。只有实际工具事件与起止时间能支持并发执行结论，许可预留与消息排队均不能替代真实开始。旧任务没有此字段时维持其已有证据，不补造开始时间。
 
 制作面板按界面名称展示成员、排队/就绪原因、实际开始、原结果及独立恢复入口。任务的界面、批准、冻结输入、工作流版本和原组件制作聊天保持原归属，运行期间可继续切换界面及编辑。
 
@@ -138,7 +142,7 @@
 
 ### 跨服务重启恢复
 
-新请求的完整公开记录、原聊天、工程、任务及命名空间绑定保存在服务工程根的 `.component-requests/`。该目录只保存原Bearer及续作Bearer的SHA-256摘要，原Bearer不进入工程或普通GET结果。建立新的协调通道后，旧执行者的原Bearer仍可认证同一请求，摘要亦不进入公开响应。首次认证记录保存完成后才向聊天投递；读取、原请求去重和回调装载都不投递消息，也不启动新的等待时限。移交整个服务工程根可保留这些认证记录；只复制单个工程时按历史任务恢复协调。
+新请求的完整公开记录、原聊天、工程、任务及命名空间绑定保存在服务工程根的 `.component-requests/`。该目录只保存原Bearer及续作Bearer的SHA-256摘要，原Bearer不进入工程或普通GET结果。建立新的协调通道后，历史协议中的原Bearer仍可认证同一请求，摘要亦不进入公开响应。首次认证记录保存完成后才向聊天投递；读取、原请求去重和回调装载都不投递消息，也不启动新的等待时限。移交整个服务工程根可保留这些认证记录；只复制单个工程时按历史任务恢复协调。
 
 消息桥的 `saveRequest(record, token)`、`restoreRequest(id)`、`restoreCoordination(id,{record,evidence})` 与 `continueCoordination(id,{record,evidence})` 是可选公共扩展点。本实现仅为组件命名空间接入服务端持久存储，其他命名空间继续使用其自身现有协议。原请求的revision、receipt、source、result、inputContext及完成投影均保留；相同操作或完成回写跨重启幂等，冲突内容拒绝。认证恢复与图片调用许可分开。
 
@@ -210,3 +214,9 @@
 `generation/<taskId>/supplemental/<revisionId>/` 保留独立成品原字节、授权、规格修订和实际审核文件。原skill的 `standalone-acceptance.json` 绑定这些证据；应用中的 `reuseRevisions` 与 `supplementalDeliveries` 只记录修订、交付索引和绑定，不构造第二份质量账本。原任务的失败状态与原请求状态保留，原契约、生成阶段、JSON、PNG及额度保持；补充交付由原合格投影单列识别。重复登记及保存重开沿用同一交付与版本。等待期间目标有新编辑或编辑后撤销时，结果保留为冲突候选。
 
 原锁、运行库清单与证据有效性仍由适配器和原skill校验；阻塞时保全材料并核对原事务，登记接口不恢复派发许可。
+
+## 批次业务确认
+
+`continuous-create` 的原装配批次 `confirmation.authorization` 保存工程、持续界面及具体版本、清单与页摘要、组件制作职责绑定、逐件规格与额度、普通文字、路线、成果操作和停止条件。成果操作覆盖合格图片入库、组件版本、图片放置、可编辑文字、装配及保存；`platformApproval="independent"` 明确平台审批单独生效。该记录不构成新图片账本。
+
+原范围的重复开始、补存、保存与重开沿用原批次及批准。改变职责或工程归属会阻止旧批次派发和工程完成；成员与额度扩大继续走现有新增业务确认。生成任务和制作接续携带原 `assemblyScope.authorization` 与 `productionReview`，供协调者核对。原调用未知、失败、未审核及保存受阻仍分别处理，原结果保全不授予再次调用。

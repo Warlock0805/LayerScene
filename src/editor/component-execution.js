@@ -8,10 +8,16 @@ const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
 // 职责聊天协调、临时执行者处理单件；图片容量与许可仍由原组件账本管理。
 export function componentExecutionHooks(service,original){
  const store=createComponentRequestStore(service),claimedExecutors=new Set();let transaction=Promise.resolve();
+ function coordinatorSubmission(record,event){
+  if(record.executionContract?.submissionOwner!=='component-coordinator')return;
+  const r=event.result,e=record.execution;
+  if(r?.coordinatorThreadId!==record.targetThreadId||r?.executorId!==e?.executorId||!e?.startedAt)fail('成果操作须由原组件制作协调聊天提交，并关联原实际执行者');
+ }
  async function execution(record,event){
   const r=event.result,e=record.execution??={state:'queued'};
   if(!['execution-claim','execution-start','execution-wait'].includes(r?.operation)){
    if(!e.startedAt)fail('请先由组件制作聊天派发无历史执行者并登记实际开始');
+   coordinatorSubmission(record,event);
    return original.progressRequest?.(record,event);
   }
   if(r.taskId!==record.context.id||r.coordinatorThreadId!==record.targetThreadId)fail('组件执行回执须属于原任务及原组件制作聊天');
@@ -38,11 +44,17 @@ export function componentExecutionHooks(service,original){
   return {requestStatus:'queued',status:'execution-reserved',executionGranted:true,message:'本件执行权已领取；图片调用仍须原账本直接授予许可'};
  }
  return {...original,
-  async prepareRequest(input){const prepared=await original.prepareRequest(input);return {...prepared,executionContract:{protocol:'component-execution-v1',owner:'component-production-conversation',forkTurns:'none'},execution:{state:'queued',queueReason:'等待组件制作聊天派发无历史执行者'}};},
+  async prepareRequest(input){const prepared=await original.prepareRequest(input);return {...prepared,executionContract:{protocol:'component-execution-v1',owner:'component-production-conversation',submissionOwner:'component-coordinator',workerScope:['generation','actual-observation','preserve-original-return'],forkTurns:'none'},execution:{state:'queued',queueReason:'等待组件制作聊天派发无历史执行者'}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
    const operation=transaction.catch(()=>{}).then(()=>execution(record,event));transaction=operation;return operation;
   },
-  async completeRequest(record,event){if(record.executionContract&&!record.execution?.startedAt)fail('尚无组件执行者实际开始证据，不能登记完成');return original.completeRequest?.(record,event);}
+  async terminalProgressRequest(record,event){coordinatorSubmission(record,event);return original.terminalProgressRequest?.(record,event);},
+  async completeRequest(record,event){
+   if(record.executionContract&&!record.execution?.startedAt)fail('尚无组件执行者实际开始证据，不能登记完成');
+   coordinatorSubmission(record,event);
+   const submission=record.executionContract?.submissionOwner==='component-coordinator'?{submissionOwner:'component-coordinator',coordinatorThreadId:record.targetThreadId,executorId:record.execution.executorId}:null;
+   return original.completeRequest?.(record,submission?{...event,source:{...event.source,...submission}}:event);
+  }
  };
 }

@@ -43,4 +43,6 @@ codex plugin add layerscene@layerscene-local --json
 
 2026-11-06，主代理已按上述方式成功注册并安装 `layerscene@layerscene-local`，版本 `0.1.1`，安装缓存位于 `C:\Users\Administrator\.codex\plugins\cache\layerscene-local\layerscene\0.1.1`。正式 CLI 确认已启用，已安装包可通过同一公开工具读取批准工程。
 
-现有组件测试聊天在安装后的新回合中，实际工具目录过滤仍返回空数组。插件面板实际显示和新聊天加载继续验收。当前 CLI 没有插件重载命令；官方说明对本地包更新要求重启桌面，是否可在新聊天中直接加载须实测。完整画布当前可通过 Codex 已有浏览器面板打开统一 `4325` 地址；该入口与 MCP Apps 插件面板分别记录。
+当前开发会话的实际工具目录已列出 `layerscene_read_target`、`layerscene_request_state` 与 `layerscene_submit_text_edit`，并实际调用只读工具成功读取批准工程 revision 10 的同一文字目标。安装后曾观察到组件测试聊天一个新回合的工具目录为空；后续开发会话发现工具表明存在延迟加载，不能由此推定两条测试聊天均已加载。
+
+已安装包的 STDIO 资源清单与 `resources/read` 实际返回 `ui://layerscene/canvas-v1.html`，MIME 为 `text/html;profile=mcp-app`；读取工具声明聊天与全屏入口。上述事实证明工具可用及资源可读取，Codex 对该 UI 资源的实际获取、面板显示与完整工作区采用仍待验证。当前 CLI 没有插件重载命令。完整画布当前可通过 Codex 已有浏览器面板打开统一 `4325` 地址；该入口与 MCP Apps 插件面板分别记录。实际加载证据见 `.scratch/usability-and-integration/evidence/02-plugin-live-discovery.json`。

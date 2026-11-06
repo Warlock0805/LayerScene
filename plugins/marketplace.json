@@ -1,0 +1,12 @@
+{
+  "name": "layerscene-local",
+  "interface": { "displayName": "叠境本机接入" },
+  "plugins": [
+    {
+      "name": "layerscene",
+      "source": { "source": "local", "path": "./layerscene" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

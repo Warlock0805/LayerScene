@@ -145,7 +145,7 @@ test('客户端设置与手动项目更换联动草稿重新审阅，重开多�
  assert.equal(f.opened.length,2);
 });
 
-test('88张真实PNG导入后仅分析全部发往规划聊天，本地工作与批量分析均不预建编辑聊天',async t=>{
+test('88张真实PNG导入后共用组件聊天分析，本地工作不预建聊天且分析不建立逐界面聊天',async t=>{
  const f=await setup(t,{timeoutMs:120000}),s=await f.start(),p=await s.call('/api/projects',{name:'88张仅分析',width:320,height:480}),base=`/api/projects/${p.id}`;
  await s.call(base+'/manual-binding/begin',{confirmed:true});assert.equal((await(await f.receive(s,p.id)).send()).bound,true);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -158,15 +158,16 @@ test('88张真实PNG导入后仅分析全部发往规划聊天，本地工作与
  assert.equal((await s.call(base+'/text',{pageId:firstPage,content:'本地添加的可编辑标题'})).status,200);
  assert.equal((await s.call(base+'/save',{})).status,200);assert.equal(f.envelopes.length,0);assert.equal(f.opened.length,1);
  const input={batchId:started.batch.id,mode:'original',itemIds:entries.map(entry=>entry.id)};
+ await f.prepareEditing(s,p,originalEditing,'analysis-88-components');const preparedCount=f.envelopes.length;
  const analyzed=await s.call(base+'/batch-components/analyze',input);assert.equal(analyzed.status,200,analyzed.error);
  const members=analyzed.batch.analyses.at(-1).members;assert.equal(members.length,88);assert.ok(members.every(member=>member.requestId&&['submitting','queued','running','unknown'].includes(member.status)),JSON.stringify(members.filter(member=>!member.requestId||member.status==='failed').slice(0,2).map(member=>({name:member.name,status:member.status,error:member.error}))));
- await f.waitForDispatch(88);
- assert.equal(f.envelopes.length,88);
- assert.ok(f.envelopes.every(envelope=>!envelope.management&&envelope.targetThreadId===originalPlanning&&envelope.conversation.role==='planning'&&envelope.context.kind==='reference-analysis'));
- assert.equal(new Set(f.envelopes.map(envelope=>envelope.context.pageId)).size,88);
+ await f.waitForDispatch(preparedCount+88);
+ assert.equal(f.envelopes.length,preparedCount+88);
+ assert.ok(f.envelopes.filter(envelope=>!envelope.management).every(envelope=>envelope.targetThreadId===originalEditing&&envelope.conversation.role==='editing'&&envelope.context.kind==='reference-analysis'));
+ assert.equal(new Set(f.envelopes.filter(envelope=>!envelope.management).map(envelope=>envelope.context.pageId)).size,88);
  const project=await s.call(base);assert.equal(project.conversationBindings.planning.current.threadId,originalPlanning);
- assert.equal(project.conversationBindings.editing.current,null);assert.equal(project.conversationBindings.editing.creations.length,0);assert.equal(project.referencePlanning.approvals.length,0);
- assert.equal((await s.call(base+'/batch-components/analyze',input)).status,200);assert.equal(f.envelopes.length,88);
+ assert.equal(project.conversationBindings.editing.current.threadId,originalEditing);assert.equal(project.conversationBindings.editing.creations.length,1);assert.equal(project.referencePlanning.approvals.length,0);
+ assert.equal((await s.call(base+'/batch-components/analyze',input)).status,200);assert.equal(f.envelopes.length,preparedCount+88);
  for(const id of [entries[0].id,entries.at(-1).id]){const bytes=await(await s.request(base+'/image-import-source/'+started.batch.id+'?itemId='+id)).arrayBuffer();assert.deepEqual(Buffer.from(bytes),png);}
  assert.equal(f.opened.length,1);
 });

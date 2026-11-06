@@ -360,6 +360,17 @@ test('组件制作内查看当前清单匹配与原任务采用，启停回退�
  await page.click('#experience-back');assert.equal($('#component-generation').hidden,false);assert.equal(page.document.activeElement.id,'generation-back');
  await page.key('Escape');assert.equal(page.document.activeElement.id,'generation-button');
  await page.click('#task-recovery-button');await page.click('#task-recovery-open-sample');assert.equal($('#generation-component').disabled,true);
+ await page.click('#assets-button');assert.equal($('#assets-back').textContent,'返回组件制作');
+ $('#reuse-usage-'+made.versionId).value='state-variant';$('#reuse-usage-'+made.versionId).onchange?.();
+ $('#reuse-assessment-'+made.versionId).value='复用已核对的按下状态';$('#reuse-assessment-'+made.versionId).oninput();
+ await page.click('#style-button');await page.click('#style-back');
+ assert.equal($('#component-generation').hidden,false);assert.equal($('#generation-component').disabled,true,'风格与素材返回仍查看同一原任务');
+ assert.ok($('#generation-task-'+made.taskId));assert.equal($('#continuous-production-review').hidden,true);
+ await page.click('#assets-button');assert.equal($('#reuse-usage-'+made.versionId).value,'state-variant');
+ assert.equal($('#reuse-assessment-'+made.versionId).value,'复用已核对的按下状态');
+ await page.click('#place-version-'+made.versionId);const placed=f.service.current(f.project.id).pages[0].instances.at(-1);
+ assert.equal(placed.versionId,made.versionId);assert.equal(placed.reuse.usage,'state-variant');assert.match(placed.reuse.assessment,/复用已核对的按下状态/);
+ assert.deepEqual(f.service.current(f.project.id).componentGeneration,before.componentGeneration);await page.click('#assets-back');
  await page.click('#experience-button');await page.click('#experience-back');
  assert.equal($('#generation-component').disabled,true,'返回保留原任务的只读制作上下文');assert.equal($('#continuous-production-review').hidden,true);assert.ok($('#generation-task-'+made.taskId));
  await f.restart();const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());await reopened.click('#generation-button');await reopened.click('#experience-button');

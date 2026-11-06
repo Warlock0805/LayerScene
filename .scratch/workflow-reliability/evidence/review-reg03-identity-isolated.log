@@ -1,0 +1,9 @@
+✔ 错误身份不派发，原输入和准备状态保留，原连接核验成功后继续同一次任务 (218.715ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 368.0668

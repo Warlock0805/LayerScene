@@ -1,0 +1,121 @@
+{
+  "operationId": "probe-86520f7c54eae42fcd9598593bae30ebf76dd4ad30927afb2abd7d0a5654783b",
+  "recordState": "verified",
+  "executionProtocol": "local-runner-v1",
+  "binding": {
+    "host": "local",
+    "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "threadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b"
+  },
+  "createdAt": 1793949672642,
+  "expiresAt": 1793951472642,
+  "runner": {
+    "path": "E:\\LayerScene\\src\\bridge\\diagnostic-runner.mjs",
+    "sha256": "8b300aadea82b368434c608758b7f8126137b846e78099577510b3c3d5774aae"
+  },
+  "deliveryMessage": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\.component-requests\\queue-messages\\39b8abbad2ee15f94afd96bfad4bce7769c8d19a5009f293eb4562de6f0c26b1-198f1b21-74e0-40ce-8f84-aadf0ac9e9b8.txt",
+    "sha256": "eebc65d759fdf73b1b2a22b6eb76360bee8e8603f0f8cc3bb9ff12bf188e8bc6"
+  },
+  "files": [
+    {
+      "path": "E:\\LayerScene\\AGENTS.md",
+      "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+      "readable": true
+    },
+    {
+      "path": "E:\\LayerScene\\CONTEXT.md",
+      "sha256": "13272254b2904062dcac8d326f639acb91bc4fbfde91ade562aa836cc85e6de8",
+      "readable": true
+    },
+    {
+      "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+      "sha256": "2ed748e1cc811aef82b4cd2d4c83b9fae416ef2f6ce097d3c014e6d94c9c73ea",
+      "readable": true
+    },
+    {
+      "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+      "sha256": "0b33c391e510bd85d6dd7c68d8d2fc2f707fc2f17e621d48cb19560c25b4698a",
+      "readable": true
+    },
+    {
+      "path": "E:\\LayerScene\\docs\\visual-drafts.md",
+      "sha256": "2dacdd55ee5685c238201dbdd5075d700c716f8e887da9061e82cd93354c56a9",
+      "readable": true
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+      "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+      "readable": true
+    }
+  ],
+  "viewedImages": [
+    "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png"
+  ],
+  "nativeEvidence": {
+    "source": "local-codex-readonly-index",
+    "nativeProjectId": "01a18b7a-6d2b-7f81-95ad-c2229eab99cc",
+    "itemId": "01a1afbb-ac00-7141-96b3-cfc270d95dbc",
+    "turnId": "01a1afbb-aa3e-7ea3-a59e-0d76df38352c",
+    "receivedAt": 1793949674514,
+    "eventType": "userMessage",
+    "callId": "call_d0f1a40a77ed4129b9e8f0d006ed80ed",
+    "commandItemId": "exec-d8f9e4a3-90d8-41d8-a55b-e223d9cada55",
+    "commandReceivedAt": 1793949698351,
+    "toolCompletedAt": 1793949699158,
+    "imageBlocks": 1
+  },
+  "exactPublicCodeMatch": true,
+  "catalog": {
+    "operationId": "probe-86520f7c54eae42fcd9598593bae30ebf76dd4ad30927afb2abd7d0a5654783b",
+    "digest": "8d5a0e93a367c22c11a1d0c3df980f9ccc3dc7d258ca4da998128e0aad53e331",
+    "tools": [
+      {
+        "name": "image_gen__imagegen",
+        "description": "The `image_gen.imagegen` tool enables image generation from descriptions and editing of existing images based on specific instructions. Use it when:\r\n\r\n- The user requests an image based on a scene description, such as a diagram, portrait, comic, meme, or any other visual.\r\n- The user wants to modify an attached or previously generated image with specific changes, including adding or removing elements, altering colors, improving quality/resolution, or transforming the style (e.g., cartoon, oil painting).\r\n\r\nGuidelines:\r\n- imagegen needs a few minutes to finish. In code-mode, use the first-line @exec directive to give the initial call 120 seconds and the same yield for any waits that follow. Once it finishes, return the image with generatedImage(result).\r\n- Avoid printing the full result or its base64 image data with `text()` or `notify()`; print only small metadata when needed.\r\n- Set `transparent_background` to true when the request calls for a transparent background, including background removal or a cutout; set it to false otherwise. For edits, preserve existing transparency unless the user asks to change it.\r\n- Omit both `referenced_image_paths` and `num_last_images_to_include` when generating a brand new image.\r\n- For edits, use `referenced_image_paths` when every target image has a local file path.\r\n- If you have not seen a local image yet, use `view_image` to inspect it before editing.\r\n- Use `num_last_images_to_include` only when at least one target image has no local file path.\r\n- Set `num_last_images_to_include` to the smallest number of recent conversation images that includes every target image, up to 5.\r\n- Never provide both `referenced_image_paths` and `num_last_images_to_include`.\r\n- If neither mechanism can include every target image, ask the user to attach the missing images again.\r\n- Directly generate the image without reconfirmation or clarification unless required images must be attached again.\r\n- Always use this tool for image editing unless the user explicitly requests otherwise. Do not use the `python` tool for image editing unless specifically instructed.\r\n\n\nTools in the image_gen namespace.\n\nexec tool declaration:\n```ts\ndeclare const tools: { image_gen__imagegen(args: {\n  num_last_images_to_include?: number | null;\n  prompt: string;\n  referenced_image_paths?: Array<string> | null;\n  // Whether the output should have a transparent background. Defaults to false.\n  transparent_background?: boolean;\n}): Promise<unknown>; };\n```"
+      },
+      {
+        "name": "view_image",
+        "description": "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.\n\nexec tool declaration:\n```ts\ndeclare const tools: { view_image(args: {\n  // Local filesystem path to an image file.\n  path: string;\n}): Promise<{\n  // Data URL for the loaded image.\n  image_url: string;\n}>; };\n```"
+      }
+    ]
+  },
+  "nativeImageOutput": [
+    {
+      "type": "input_image",
+      "fieldNames": [
+        "type",
+        "image_url",
+        "detail"
+      ],
+      "mimeType": "image/png",
+      "dataUrl": true
+    }
+  ],
+  "capabilities": {
+    "identity": {
+      "status": "verified"
+    },
+    "messageDelivery": {
+      "status": "verified"
+    },
+    "fileAccess": {
+      "status": "verified"
+    },
+    "callback": {
+      "status": "verified"
+    },
+    "imageGeneration": {
+      "status": "verified",
+      "evidenceKind": "native-tool-catalog",
+      "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+    },
+    "imageRead": {
+      "status": "verified",
+      "evidenceKind": "native-image-read"
+    }
+  },
+  "actualImageGenerationCalls": 0,
+  "codeOrCredentialsIncluded": false,
+  "runtimeDataModified": false
+}

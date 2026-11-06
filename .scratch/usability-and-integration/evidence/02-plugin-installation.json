@@ -1,0 +1,33 @@
+{
+  "checkedAt": "2026-11-06T06:35:33.668Z",
+  "pluginId": "layerscene@layerscene-local",
+  "version": "0.1.1",
+  "installedPath": "C:\\Users\\Administrator\\.codex\\plugins\\cache\\layerscene-local\\layerscene\\0.1.1",
+  "enabled": true,
+  "installPolicy": "AVAILABLE",
+  "authPolicy": "ON_INSTALL",
+  "manifest": "plugins/.agents/plugins/marketplace.json",
+  "installedPackageRead": {
+    "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+    "revision": 3,
+    "content": "新工程验收文字",
+    "pageWidth": 720,
+    "pageHeight": 1280
+  },
+  "existingChatToolDiscovery": {
+    "threadId": "01a1af6f-e074-7171-9fa1-ba211c361047",
+    "callId": "call_a2029f13478b4ed08e2d3ac14c558c79",
+    "code": "text(ALL_TOOLS.filter(t=>/layerscene/i.test(t.name+\" \"+t.description)).map(t=>({name:t.name,description:t.description})))\n",
+    "output": [
+      {
+        "type": "input_text",
+        "text": "Script completed\nWall time 0.0 seconds\nOutput:\n"
+      },
+      {
+        "type": "input_text",
+        "text": "[]"
+      }
+    ]
+  },
+  "panelRendering": "unverified"
+}

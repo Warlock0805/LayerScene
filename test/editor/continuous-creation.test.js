@@ -16,7 +16,15 @@ async function fixture(t) {
  async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
   const html=await(await fetch(live.origin)).text();const token=html.match(/name="editor-token" content="([^"]+)/)[1];
   return async(path,input,headers={})=>{const r=await fetch(live.origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};}
- async function stop(){live.server.closeAllConnections();await new Promise(r=>live.server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);}
+ async function stop(){
+  // 停止本夹具的自动后续工作，先等待已登记的原请求持久化，再释放测试目录。
+  for(const p of service.projects.values())for(const b of p.sceneAssembly?.batches??[])b.enabled=false;
+  await new Promise(r=>setImmediate(r));
+  while(service.assemblyAdvances?.size||service.pageCloseoutAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.pageCloseoutAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);
+  const binding=await(await fetch(live.origin+'/api/component-codex/binding')).json();for(const e of sent.filter(e=>e.context.kind==='page-closeout'))await(await fetch(live.origin+'/api/component-codex/requests/'+e.requestId,{headers:{'X-LayerScene-Session':binding.sessionToken}})).json();
+  live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await new Promise(r=>setImmediate(r));
+  while(service.assemblyAdvances?.size||service.pageCloseoutAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.pageCloseoutAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);
+ }
  let call=await start();t.after(async()=>{await stop();await rm(root,{recursive:true,force:true});});
  const p=(await call('/api/projects',{name:'连续创建',width:512,height:512})).value,base=`/api/projects/${p.id}`;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -79,7 +87,7 @@ test('首次制作的原审核完成回写携带实际交付观察，图片与�
  const assemblyObservation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'实际对照源图与合格交付PNG的主体和透明留白',image:{referenceBBox:[0,0,80,48],placement:{x:50,y:60,width:200,height:100},z:0,evidence:'单独观察交付主体确定显示框'},texts:[{textRef,placement:{x:90,y:92,width:120,height:32},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,createNew:true,evidence:'实际源图文字框和样式'}]};
  const done=await f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'原单件已合格交付并实际观察布局',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{taskId:e.context.id,assemblyObservation}},{Authorization:`Bearer ${e.callback.token}`});assert.equal(done.status,200,JSON.stringify(done.value));
  const current=(await f.call(f.base)).value.pages[0].instances;assert.equal(current.length,2);assert.deepEqual(current.map(n=>[n.type,n.x,n.y]),[['image',50,60],['text',90,92]]);
- const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;assert.equal(state.assembly.status,'awaiting_layout_review');assert.equal(state.assembly.texts[0].status,'placed');assert.equal(f.sent.length,2);
+ const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;assert.equal(state.assembly.status,'awaiting_layout_review');assert.equal(state.assembly.texts[0].status,'placed');assert.equal(f.sent.filter(e=>e.context.kind!=='page-closeout').length,2);
  await f.call(`${f.base}/open`,{});assert.equal((await f.call(f.base)).value.pages[0].instances.length,2);
 });
 
@@ -100,7 +108,7 @@ test('合格结果按实际登记交付布局自动装配，历史失败不遮�
  await f.call(`${f.base}/transform`,{pageId:f.input.pageId,instanceId:current.id,changes:{x:77}});
  await f.call(`${f.base}/advance-assembly`,{batchId:batch.id});
  assert.equal((await f.call(f.base)).value.pages[0].instances[0].x,77);
- assert.equal(f.sent.length,1);
+ assert.equal(f.sent.filter(e=>e.context.kind!=='page-closeout').length,1);
 });
 
 test('最后成员完成的自动方案保留先前成员的人工移动，越界文字归属只暂停该文字且不替代布局审核',async t=>{
@@ -119,7 +127,7 @@ test('最后成员完成的自动方案保留先前成员的人工移动，越�
  const done=await finish(second,[{textRef:'foreign-page:T001',content:'越界文字',createNew:true,placement:{x:0,y:0,width:100,height:30},style:{fontSize:20},z:9,evidence:'错误归属'}]);
  assert.equal(done.status,200);assert.equal(done.value.status,'completed');assert.equal(done.value.application.status,'applied');assert.equal(done.value.application.layoutObservation.status,'partial');assert.match(done.value.application.layoutObservation.conflicts.join(''),/冻结当前页清单/);
  const current=(await f.call(f.base)).value.pages[0].instances;assert.equal(current.find(n=>n.id===original.id).x,111);assert.equal(current.filter(n=>n.type==='image').length,2);assert.equal(current.some(n=>n.content==='越界文字'),false);
- const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;assert.equal(state.assembly.qualified,2);assert.notEqual(state.assembly.layout.status,'pass');assert.equal(state.assembly.texts[0].status,'pending');assert.equal(f.sent.length,3);
+ const state=(await f.call(`${f.base}/continuous-state/${f.input.pageId}`)).value;assert.equal(state.assembly.qualified,2);assert.notEqual(state.assembly.layout.status,'pass');assert.equal(state.assembly.texts[0].status,'pending');assert.equal(f.sent.filter(e=>e.context.kind!=='page-closeout').length,3);
  const replay=await finish(second,[{textRef:'foreign-page:T001',content:'越界文字',createNew:true,placement:{x:0,y:0,width:100,height:30},style:{fontSize:20},z:9,evidence:'错误归属'}]);assert.equal(replay.status,200);assert.equal(replay.value.application.status,'applied');assert.equal((await f.call(f.base)).value.versions.length,2);assert.equal((await f.call(f.base)).value.pages[0].instances.length,2);
 });
 

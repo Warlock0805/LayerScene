@@ -7,6 +7,7 @@ import { guardRedesignProduction, guardRedesignLayers } from './scene-redesign.j
 import { checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.js';
 import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact } from './portable-project.js';
+import { pageCloseoutState } from './page-closeout.js';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(service,message)=>{throw service.editError(message,409);};
@@ -74,6 +75,9 @@ export async function createAssemblyBatch(service,id,input,{persist=true}={}){
  const source=planning.references.find(r=>r.id===d.basis.visualBasis.referenceId);if(!source)fail(service,'整体视觉依据缺失');
  const b={id:randomUUID(),operationId:input.operationId,input:copy(input),pageId:page.id,interfaceId:d.basis.interfaceId??p.conversationBindings.interfaces.find(i=>i.pageIds.includes(page.id))?.id,interfaceVersionId:basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,pageWidth:page.width,pageHeight:page.height,listDigest:d.digest,source:copy(source),members,texts:d.ordinaryTexts.map((v,i)=>({...copy(v),textRef:`${d.digest}:T${String(i+1).padStart(3,'0')}`})),plans:[],createdAt:new Date().toISOString()};
  if(input.confirmation)b.confirmation=copy(input.confirmation);
+ // 同页同版本的清单文字具有稳定身份；只沿用唯一且仍存在的明确关联。
+ const peers=s.batches.filter(prior=>prior.pageId===b.pageId&&prior.listDigest===b.listDigest&&prior.interfaceVersionId===b.interfaceVersionId);
+ for(const text of b.texts){const ids=new Set(peers.map(prior=>prior.textBindings?.[text.textRef]).filter(id=>page.instances.some(n=>n.id===id&&n.type==='text')));if(ids.size===1)(b.textBindings??={})[text.textRef]=[...ids][0];}
  s.batches.push(b);p.revision++;if(persist)await service.save(id);return copy(b);
 }
 export async function planAssembly(service,id,input){
@@ -106,7 +110,8 @@ export function assemblyState(service,id,batchId){
  const texts=b.texts.map((m,index)=>{const instanceId=associations[index].instanceId,n=page.instances.find(n=>n.id===instanceId);return {...copy(m),instanceId:n?.id,status:textConflicts.has(instanceId)?'conflict':n?.type==='text'?'placed':'pending'};});
  const missing=members.filter(m=>m.production!=='qualified').map(m=>m.componentId),complete=!missing.length&&members.every(m=>m.status==='placed')&&texts.every(m=>m.status==='placed');
  const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size?review.status:'pending',...(review?{review:copy(review)}:{})};
- return {batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout};
+ const result={batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout};
+ return {...result,closeout:pageCloseoutState(p,b,result)};
 }
 export async function applyAssembly(service,id,input){
  const p=service.current(id),s=state(service,id),b=batchOf(service,id,input.batchId);opId(service,input.operationId);

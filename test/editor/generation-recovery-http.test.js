@@ -145,6 +145,22 @@ test('任务恢复总览用实际已领取调用校正旧核对余额，不把�
  const item=(await response.json()).tasks.find(t=>t.requestId===task.record.requestId);assert.equal(item.usedCalls,1);assert.equal(item.remainingCalls,0);
 });
 
+test('界面摘要区分原账本预留与实际图片开始，未知原调用先核对且刷新不派发',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f),work=(await task.op('advance',{ready:{executor:'summary-executor',storage_verified:true}})).work;
+ const inspect=async()=>{const r=await fetch(`${f.origin}/api/projects/${f.project.id}/task-recovery`,{headers:{'X-LayerScene-Token':f.token}});assert.equal(r.status,200);return (await r.json()).summaries[0];};
+ const reserved=await inspect();assert.deepEqual(reserved.budget,{maxCalls:1,usedCalls:0,reservedCalls:1,unknownCalls:0,remainingCalls:0});
+ await task.op('image-started',{attempt_id:work.attempt_id,executor:'summary-executor',evidence:'受控外部图片工具已开始的回执'});
+ const started=await inspect();assert.equal(started.budget.usedCalls,1);assert.equal(started.budget.reservedCalls,0);
+ await f.restart();const restarted=await inspect();assert.equal(restarted.budget.usedCalls,1);assert.equal(restarted.nextAction.kind,'verify_original_call');
+ const panel=await openTaskCenter(t,f);const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(panel.elements.get('task-recovery-summaries')),/已用 1 次.*预留 0 次.*待核对 0 次/);assert.equal(f.submissions.length,0);
+});
+
+test('原预留事务回执缺失时摘要保留未知余额，旧核对余额不能开启续作',async t=>{
+ const f=await editorFixture(t),task=await queuedTask(f);await task.gen.recover(f.project.id,{requestId:task.record.requestId});
+ const original=f.service.current(f.project.id).componentGeneration.tasks[0];original.operations.push({operationId:'unacknowledged-original-reservation',operation:'advance',arguments:{ready:{executor:'interrupted-executor',storage_verified:true}}});await f.service.save(f.project.id);
+ const response=await fetch(`${f.origin}/api/projects/${f.project.id}/task-recovery`,{headers:{'X-LayerScene-Token':f.token}}),value=await response.json();assert.equal(response.status,200);assert.equal(value.summaries[0].budget.remainingCalls,null);assert.equal(value.summaries[0].budget.unknownCalls,null);assert.equal(value.tasks[0].actions.continueOriginal,false);assert.equal(value.summaries[0].nextAction.kind,'reconcile_evidence');assert.equal(value.tasks[0].recovery.canContinue,false);assert.equal(f.submissions.length,0);
+});
+
 test('恢复总览按真实组件交付归属区分未审核候选与已合格保存的素材',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f),work=(await task.op('advance',{ready:{executor:'classification-executor',storage_verified:true}})).work;
  const raw=JSON.stringify({image_url:`data:image/png;base64,${task.png.toString('base64')}`});await writeFile(work.rawResultPath,raw);

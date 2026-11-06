@@ -1,12 +1,12 @@
-export function initTaskRecovery({root,getProject,api,onBack,onTask,onCloseAnalysis,acceptProject}){
+export function initTaskRecovery({root,getProject,api,onBack,onTask,onDraft,onCloseAnalysis,acceptProject}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=action;return n;};
  const status=el('p','核对各阶段的原请求、已有成果与调用额度。','task-recovery-status');status.setAttribute('role','status');
- const list=el('div',null,'task-recovery-list'),evidenceDrafts=new Map();let session=0,busy=false;
- root.append(el('h1','任务中心'),button('返回画布','task-recovery-back',onBack),status,button('刷新任务状态','task-recovery-refresh',refresh),list);
+ const list=el('div',null,'task-recovery-list'),summaries=el('div',null,'task-recovery-summaries'),evidenceDrafts=new Map();let session=0,busy=false;
+ root.append(el('h1','任务中心'),button('返回画布','task-recovery-back',onBack),status,button('刷新任务状态','task-recovery-refresh',refresh),summaries,list);
  const stages={visual:'整体视觉稿',analysis:'组件分析',component:'组件制作'};
  const labels={candidate_ready:'候选已保存，待比较采用',result_unverified:'成果归属待核对，请查看原请求与返回',revision_required:'返回结果待核对与修订',queued:'已排队，尚未开始',running:'实际执行已开始',unknown:'结果未知，先核对原调用',save_failed:'原返回保存失败，恢复保存同一返回',awaiting_review:'原候选已保存，等待实际单件审核',quality_failed:'质量未通过，核对原审核与剩余额度',stopped:'已停止，保留原记录和成果',failed:'原请求明确失败，保留原因与原记录',closed:'已结束此次分析等待，原记录保留；这不代表远端执行已取消，迟到结果不会自动应用。',completed:'原成果已保存'};
- const nextActions={reconcile_evidence:'核对原记录与受阻证据',verify_original_call:'核对原调用，不重复派发',return_to_canvas:'返回画布查看已保存成果',complete_delivery:'恢复原任务协调，完成交付收尾',review_candidate:'在组件制作中审核原候选',stop_at_approved_limit:'原批准额度已用完，保留已有成果',review_repeated_failures:'核对失败历史与针对性修正依据',continue_original_task:'核对后使用原预算继续制作',check_original_request:'核对原请求',restore_return:'恢复保存同一原返回',revise_analysis:'在组件分析中修订原清单',view_original_record:'查看原记录',save_closed_record:'补存同一结束等待记录',review_failure:'查看原失败原因；新任务须回到对应功能明确提交'};
+ const nextActions={review_draft:'审阅原草稿与准备结果',review_page:'查看原批次并调整整屏布局',resolve_gaps:'查看原批次并处理图片、文字与装配缺口',continue_page_closeout:'继续原批次页级收尾',verify_original_request:'核对原页级收尾请求',reconcile_evidence:'核对原记录与受阻证据',verify_original_call:'核对原调用，不重复派发',return_to_canvas:'返回画布查看已保存成果',complete_delivery:'恢复原任务协调，完成交付收尾',review_candidate:'在组件制作中审核原候选',stop_at_approved_limit:'原批准额度已用完，保留已有成果',review_repeated_failures:'核对失败历史与针对性修正依据',continue_original_task:'核对后使用原预算继续制作',check_original_request:'核对原请求',restore_return:'恢复保存同一原返回',revise_analysis:'在组件分析中修订原清单',view_original_record:'查看原记录',save_closed_record:'补存同一结束等待记录',review_failure:'查看原失败原因；新任务须回到对应功能明确提交'};
  const active=(own,id)=>own===session&&!root.hidden&&getProject()?.id===id;
  function deliveryText(delivery,production=false){
   const states={queued:'已向既有聊天排队',submitted:'已向既有聊天发送',unknown:'投递结果待核实，请核对原聊天',failed:'投递已被明确拒绝，请核对原记录',submitting:'正在向既有聊天投递，等待核对结果'};
@@ -28,6 +28,17 @@ export function initTaskRecovery({root,getProject,api,onBack,onTask,onCloseAnaly
   finally{if(own===session)busy=false;}
  }
  function render(value,id){
+  summaries.replaceChildren();for(const summary of value.summaries??[]){const card=el('section');card.className='card';card.append(el('h2',`当前界面：${summary.pageName} · 原批次`),el('p',`已保存原成果 ${summary.tasks.filter(t=>t.state==='completed').length} 项；原请求 ${summary.tasks.length} 项；草稿 ${summary.drafts.length} 份。`));
+   const budget=summary.budget,count=n=>n===null?'待核对':`${n} 次`;card.append(el('p',`图片额度：已用 ${count(budget.usedCalls)}；预留 ${count(budget.reservedCalls)}；待核对 ${count(budget.unknownCalls)}；${budget.remainingCalls===null?'剩余待原账本核对':`剩余 ${budget.remainingCalls} 次`}；批准上限 ${count(budget.maxCalls)}。`));
+   const next=summary.nextAction,task=summary.tasks.find(t=>t.requestId===next?.requestId);card.append(el('p',`下一安全动作：${nextActions[next?.kind]??next?.kind??'查看原记录'}。`));
+   for(const original of summary.tasks){const member=summary.assembly?.members.find(m=>m.requestId===original.requestId);card.append(el('p',`${member?.name??member?.componentId??stages[original.stage]}：${labels[original.state]??original.state}。${original.reason??''}`));}
+   if(summary.progress){const p=summary.progress;card.append(el('p',`图片：合格 ${p.images.qualified}/${p.images.total}，已装配 ${p.images.placed}/${p.images.total}；普通文字：已关联 ${p.texts.placed}/${p.texts.total}；${p.layout==='pass'?'整屏布局已通过':p.layout==='revise'?'布局需调整':'整屏布局待审核'}。`));}for(const gap of summary.gaps??[])card.append(el('p',gap.message));
+   for(const draft of summary.drafts){const preparing=draft.preparation,state=preparing&&['blocked','failed','unknown'].includes(preparing.status)?'准备受阻':draft.stage==='submitted'?'原任务已登记':draft.stage==='rejected'?'准备失败，业务尚未派发':draft.stage==='unknown'?'原提交结果待核对':preparing?'原聊天准备待核对':'原草稿待审阅';card.append(el('p',`${state}。${preparing?.message??draft.message??''}`));if(draft.requestRefsError)card.append(el('p',draft.requestRefsError));}
+   if(task)card.append(button(nextActions[next.kind]??'查看原任务与结果',`task-summary-next-${summary.id}`,()=>next.kind==='restore_return'&&task.actions?.restoreReturn?action(id,'recover-task-return',{stage:task.stage,requestId:task.requestId},'原返回已恢复保存，可查看已有成果。'):['verify_original_call','reconcile_evidence'].includes(next.kind)&&task.actions?.check?task.stage==='component'?action(id,'check-generation',{requestId:task.requestId},'已核对原调用与账本。'):refresh():onTask({...task,...(summary.assembly?{batchId:summary.batchId}:{})})));
+   else if(next?.draftId&&onDraft)card.append(button('审阅原草稿与准备结果',`task-summary-next-${summary.id}`,()=>onDraft(summary.drafts.find(d=>d.id===next.draftId))));
+   else if(next?.batchId)card.append(button(nextActions[next.kind]??'查看原批次',`task-summary-next-${summary.id}`,()=>onTask({stage:'component',pageId:summary.pageId,batchId:summary.batchId})));
+   const detail=el('details');detail.append(el('summary','批次与原记录详情'),el('p',`原批次 ${summary.batchId}`));if(summary.assembly?.closeout)detail.append(el('p',`原页级收尾 ${summary.assembly.closeout.requestId??'尚未登记'}；${summary.assembly.closeout.status}。${summary.assembly.closeout.error??''}`));for(const draft of summary.drafts)detail.append(el('p',`原草稿 ${draft.id}；${draft.preparation?.message??draft.message??draft.stage}`));card.append(detail);summaries.append(card);
+  }
   list.replaceChildren();for(const task of value.tasks){const card=el('section'),page=getProject().pages.find(p=>p.id===task.pageId);
    card.append(el('h2',`${stages[task.stage]} · ${page?.name??'原界面'}`),el('p',task.closurePending?'结束等待记录待补存':task.state==='revision_required'&&task.stage==='analysis'?'分析结果待修订':labels[task.state]??task.state),el('p',`调用额度：${task.remainingCalls===null?'待原账本核对':`剩余 ${task.remainingCalls} 次`}；批准上限 ${task.maxCalls} 次。`));
    const detail=el('details');detail.append(el('summary','原请求与恢复依据'),el('p',`原请求 ${task.requestId}；原版本 ${task.interfaceVersionId??'初始版本'}；原聊天 ${task.targetThreadId??'待核对'}；原批准 ${task.approvalId??'分析不消费图片额度'}`));

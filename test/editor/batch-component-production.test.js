@@ -23,7 +23,7 @@ async function fixture(t,{differentSources=false,sameNames=false,naturalNames=fa
  let live=await startTestServer(create),token;
  const connect=async()=>{token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];};await connect();
  const stop=async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await new Promise(r=>setImmediate(r));await Promise.all([...service.assemblyAdvances?.values()??[]]);await Promise.all(service.saving.values());};
- t.after(async()=>{await stop();await rm(root,{recursive:true,force:true});});
+ t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:30});});
  const call=async(path,body,headers={})=>{const r=await fetch(live.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error),{status:r.status});return v;};
  const p=await call('/api/projects',{name:'批量组件',width:160,height:90}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const jpg=differentSources?await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)):png;
@@ -153,6 +153,7 @@ test('用户逐件分配完整冻结，重复确认和重开沿用原额度，�
  await f.call(f.base+'/batch-components/settings',{batchId:f.batchId,settings:{totalMaxCalls:0,stopCondition:'沿用原批准'}});
  const next=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;
  assert.equal(next.totalMaxCalls,0);assert.equal(next.recommendedMaxCalls,0);assert.equal(next.originalAllocatedMaxCalls,5);assert.deepEqual(next.members.map(m=>m.productionMembers[0].maxCalls),[1,4]);assert.equal(next.members[0].productionMembers[0].remainingCalls,1);
+ const repeated=(await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:next.id,reviewDigest:next.digest,confirmed:true})).review;assert.ok(repeated.members.every(m=>m.assemblyBatchId),'零新增总览继续引用已有批准和原装配');
  const p=await f.call(f.base);assert.equal(p.referencePlanning.approvals.length,2);assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,2);assert.equal(p.componentGeneration.tasks[0].maxCalls,1);
 });
 

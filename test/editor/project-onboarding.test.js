@@ -110,11 +110,36 @@ test('稍后选择后首次Codex业务回到唯一绑定入口，受控回写后
  const f=await setup(t,{verifyIdentity:async({proof,challenge})=>{assert.equal(proof,'受控回写');return {...challenge,host:'controlled-host',projectId:'controlled-project',projectName:'工程项目',threadId:'prepared-planning',threadTitle:'工程规划'};}});
  await f.service.addText(f.project.id,{content:'本地标题'});const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
  await page.click('#project-onboarding-later');await page.click('.instance');page.$('#codex-instruction').value='保留当前修改与批准范围';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
- assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ assert.equal(page.$('#project-onboarding').hidden,false);assert.match(page.$('#project-onboarding-title').textContent,/先绑定/);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ await page.click('#project-onboarding-bind');assert.equal(page.$('#conversation-workbench').hidden,false);
  await page.click('#conversation-bind-project');assert.equal(f.opened.length,0);await page.click('#conversation-bind-project');assert.equal(f.opened.length,1);
  const binding=await s.call(`/api/projects/${f.project.id}/manual-binding`),order=JSON.parse(await readFile(join(f.base,'private','.connection-orders',binding.operation.id+'.json'),'utf8'));
  const returned=await fetch(s.origin+'/api/manual-binding/'+order.id+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'受控回写'})});assert.equal(returned.status,200);
  await page.click('#conversation-binding-check');await page.click('#conversation-back');assert.match(page.$('#project-onboarding-summary').textContent,/已保存核验绑定/);assert.equal(page.$('#codex-instruction').value,'保留当前修改与批准范围');await page.poll();assert.equal(f.envelopes.length,0);
+});
+
+test('稍后绑定后点击开始分析再次弹出绑定提示，取消保留分析输入且零派发',async t=>{
+ const f=await setup(t),s=await f.start();
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await s.call(`/api/projects/${f.project.id}/references`,{pageId:f.project.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});
+ const page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-later');await page.click('#reference-button');
+ page.$('#planning-instruction').value='保留奖励图标和普通文字';page.$('#planning-instruction').oninput();
+ await page.click('#continuous-adopt');
+ assert.equal(page.$('#project-onboarding').hidden,false,'未绑定时点击分析必须弹出醒目的绑定提示');
+ assert.match(page.$('#project-onboarding-title').textContent,/先绑定/);
+ assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ assert.equal(page.document.activeElement.id,'project-onboarding-bind');
+ await page.click('#project-onboarding-later');
+ assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.$('#reference-planning').hidden,false);
+ assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
+ await page.click('#continuous-adopt');assert.equal(page.$('#project-onboarding').hidden,false);
+ await page.key('Escape');assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.$('#reference-planning').hidden,false);
+ assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
+ await page.click('#continuous-adopt');await page.click('#project-onboarding-bind');
+ assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(page.document.activeElement.id,'conversation-bind-project');
+ await page.click('#conversation-back');assert.equal(page.$('#reference-planning').hidden,false,'从绑定工作台返回原分析功能');assert.equal(page.$('#planning-instruction').value,'保留奖励图标和普通文字');
+ assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
 });
 
 test('绑定状态暂时无法读取时仍可保存稍后选择，准确显示待核对并继续本地编辑',async t=>{

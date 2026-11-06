@@ -88,6 +88,7 @@ test('更换组件制作职责须审阅新增归属影响，旧批次完成与�
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'controlled-owner-change',previousBindingId:old.id,evidence:'受控宿主切换真实绑定选择器',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
  const late=await f.callback(e,{taskId:e.context.id},'completed',{response:'旧职责迟到成果',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(late.status,409);assert.match(late.value.error,/职责归属已变化/);
  const replay=await f.call(f.base+'/continuous-create',input);assert.equal(replay.status,409);assert.match(replay.value.error,/审阅新增影响/);
+ const recovery=(await f.call(f.base+'/generation-recovery')).value.tasks.find(t=>t.task.requestId===e.requestId);assert.equal(recovery.canContinue,false);assert.match(recovery.issues.join('；'),/职责归属已变化/);
  const p=(await f.call(f.base)).value;assert.equal(p.versions.length,0);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.componentGeneration.tasks[0].request.execution.executorId,'original-owner-worker');
 });
 

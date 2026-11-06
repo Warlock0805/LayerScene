@@ -221,6 +221,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   for(const lock of lockIssues)if(!(verifiedHistory&&lock.state==='expired'&&!lock.error))issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
+  try{assertBatchAuthorization(service,service.current(id),service.current(id).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));}catch(error){issues.push(error.message);}
   let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{

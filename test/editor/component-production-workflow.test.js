@@ -80,6 +80,21 @@ test('一次批次业务确认冻结工程职责成员文字与成果范围，�
  const p=(await f.call(f.base)).value;assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,1);
 });
 
+test('原批次两个成员由同一协调者持续提交并装配独立文字，重开重复操作不建立新版本或批准',async t=>{
+ const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(2,'单图');
+ const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格成果与独立文字装配并保存即停'};
+ const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200);
+ for(const [i,id]of ['C01','C02'].entries()){
+  const e=await f.delivered('component-generation',id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
+  await f.claim(e,'two-member-'+id);await f.begin(e,'two-member-'+id);
+  const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控外部审核与布局返回，不作为实际图片质量证据',image:{referenceBBox:[i*40,0,i*40+40,40],placement:{x:20+i*190,y:20,width:160,height:96},z:i,evidence:'受控交付主体显示框'},texts:i?[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,createNew:true,evidence:'受控独立文字显示框'}]:[]};
+  const done=await f.callback(e,{taskId:e.context.id,assemblyObservation:observation},'completed',{response:'受控合格原成果协调提交',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(done.status,200,JSON.stringify(done.value));
+ }
+ await f.call(f.base+'/save',{});await f.restart();const replay=await f.call(f.base+'/continuous-create',input);assert.equal(replay.status,200,JSON.stringify(replay.value));
+ const p=(await f.call(f.base)).value;assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.componentGeneration.tasks.length,2);assert.equal(p.versions.length,2);assert.deepEqual(p.pages[0].instances.map(n=>n.type),['image','image','text']);assert.equal(p.pages[0].instances[2].content,'领取');assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.sceneAssembly.batches[0].id,created.value.batch.id);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,2);
+ assert.equal(p.componentGeneration.tasks.flatMap(t=>t.events).filter(e=>e.application.work).length,0,'受控交付替身不授予真实图片调用');
+});
+
 test('更换组件制作职责须审阅新增归属影响，旧批次完成与重复开始均保留原成果和批准',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
  const input={pageId:f.p.pages[0].id,listDigest:d.digest,componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格即停'};

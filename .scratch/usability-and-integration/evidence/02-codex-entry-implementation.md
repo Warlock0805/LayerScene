@@ -64,6 +64,8 @@ TDD 记录：首个 MCP 行为在服务缺失时失败，实现后通过；候�
 
 凭据保护加载入口由服务保存的 queue receipt 冻结为 `challenge.loaderCode`，同时传入服务保存的 `deliveryMessage:{path,sha256}`。此时原生 `exec` 输入须与 `loaderCode` 逐字一致（仅忽略末尾空白）；适配器重新读取限定消息目录内的常规文件，核对真实 SHA256、`context.kind=host-diagnostic`、目标线程、操作及摘要，并要求信封 `diagnostic.code` 与冻结内层 `challenge.code` 完全相等。缺失信封、改变外层或内层代码均拒绝。未带 `loaderCode` 的直接执行继续匹配 `challenge.code`。该契约不追认旧诊断的非冻结加载代码。
 
+当前执行协议为 `executionProtocol=local-runner-v1`：`challenge.code` 仅包含公开工具目录、固定本机 runner 命令和限定图片读取，`runner:{path,sha256}` 与 `deliveryMessage:{path,sha256}` 均由服务冻结。适配器核对封存信封中的协议、runner、操作、摘要、目标线程、有效期限及完整文件和图片列表，再核对本机 runner 常规文件的真实源码摘要。该协议禁止传入 `loaderCode`，不需要信封内的可执行代码。原生命令及同回合输出仍须精确匹配。runner 进程直接读取认证凭据并回写本机服务，只向工具输出操作、摘要及限定文件结果。
+
 `node:sqlite` 懒加载且仅以只读模式打开；旧 Node 无此可选模块、数据库不可读或 schema 漂移时返回未知，不在产品导入时抛出而阻断本地编辑器。回归已通过受控缺失模块测试。管理信封和 `context.kind=host-diagnostic` 的诊断信封均可使用同一受控消息文件规则；文件路径只能来自服务原队列回执。
 
 真实诊断 `probe-d6d90742c5cc3f8ecdd6a1e8435622d74bd12d88c6682d763b543b194e9910bb` 的原生入站身份、四个限定文件摘要及目录输出均已只读核对。当前宿主命令显示还会采用混合单/双引号的字面量拼接封套，并将已知 Bearer 值替为 `[REDACTED_SECRET]`。适配器仅解码这一确证的 PowerShell `-Command` 封套，不执行或展开 shell 表达式；只对冻结命令中的已知 Bearer 值采用宿主脱敏等价，其他值仍逐字比较。真实命令解包后匹配原冻结命令，见[诊断兼容证据](02-native-probe-compatibility.json)。

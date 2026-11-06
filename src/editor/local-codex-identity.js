@@ -103,6 +103,18 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   let state,history,handle;
   try{
    let executionCode=challenge.code;
+   if(challenge.executionProtocol!==undefined){
+    const delivery=challenge.deliveryMessage,runner=challenge.runner;
+    if(challenge.executionProtocol!=='local-runner-v1'||challenge.loaderCode!==undefined||!messageDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??'')||!isAbsolute(runner?.path??'')||!/^[a-f0-9]{64}$/.test(runner?.sha256??''))return null;
+    const [directory,path,details,runnerDetails]=await Promise.all([realpath(messageDirectory),realpath(delivery.path),lstat(delivery.path),lstat(runner.path)]);
+    if(dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024||runnerDetails.isSymbolicLink()||!runnerDetails.isFile()||runnerDetails.size>8*1024*1024)return null;
+    const [bytes,runnerBytes]=await Promise.all([readFile(path),readFile(runner.path)]);
+    if(createHash('sha256').update(bytes).digest('hex')!==delivery.sha256||createHash('sha256').update(runnerBytes).digest('hex')!==runner.sha256)return null;
+    const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\n',index=source.lastIndexOf(marker);if(index<0)return null;
+    const envelope=JSON.parse(source.slice(index+marker.length)),diagnostic=envelope.diagnostic,images=challenge.images??[];
+    if(envelope.context?.kind!=='host-diagnostic'||envelope.requestId!==challenge.operationId||envelope.targetThreadId!==proof.threadId||diagnostic?.executionProtocol!==challenge.executionProtocol||diagnostic.operationId!==challenge.operationId||diagnostic.digest!==challenge.digest||diagnostic.expiresAt!==challenge.expiresAt||diagnostic.runner?.path!==runner.path||diagnostic.runner?.sha256!==runner.sha256)return null;
+    if(!Array.isArray(diagnostic.files)||diagnostic.files.length!==files.length||!diagnostic.files.every((f,i)=>f?.path===files[i].path&&f.sha256===files[i].sha256)||!Array.isArray(images)||!Array.isArray(diagnostic.images)||diagnostic.images.length!==images.length||!diagnostic.images.every((path,i)=>path===images[i]))return null;
+   }
    if(challenge.loaderCode!==undefined){
     const delivery=challenge.deliveryMessage;
     if(typeof challenge.loaderCode!=='string'||!challenge.loaderCode||!messageDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??''))return null;

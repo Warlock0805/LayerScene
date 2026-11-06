@@ -53,6 +53,13 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
  assert.equal(await b.evaluate(`document.querySelector('#visual-advanced').open`),false);
+ await b.evaluate(`document.querySelector('#assets-button').click()`);await wait(`!document.querySelector('#assets-management').hidden`);
+ assert.equal(await b.evaluate(`document.querySelector('#assets-back').textContent`),'返回界面设计');
+ await b.evaluate(`document.querySelector('#style-button').click()`);await wait(`!document.querySelector('#style-versions').hidden`);
+ assert.equal(await b.evaluate(`document.querySelector('#style-back').textContent`),'返回界面设计');
+ await b.evaluate(`document.querySelector('#style-back').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
+ assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
+ assert.equal(await b.evaluate(`document.querySelector('#workspace-chat').textContent`),'界面设计聊天');
  const visible=await b.evaluate(`(()=>{const panel=document.querySelector('#workflow-panel').getBoundingClientRect(),nav=document.querySelector('#workflow-navigation').getBoundingClientRect();return {panelLeft:panel.left,panelRight:panel.right,panelBottom:panel.bottom,panelHeight:panel.height,navRight:nav.right,width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
  assert.equal(visible.overflow,false,JSON.stringify(visible));assert.ok(visible.panelRight<=460&&visible.panelBottom<=900&&visible.panelHeight>200,JSON.stringify(visible));
  await b.evaluate(`document.querySelector('#visual-back').click()`);await wait(`document.querySelector('#workflow-panel').hidden`);

@@ -1,17 +1,16 @@
-const shellQuote=value=>process.platform==='win32'?"'"+value.replaceAll("'","''")+"'":"'"+value.replaceAll("'","'\"'\"'")+"'";
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 
-// 加载代码只携带固定文件身份；实际诊断和凭据始终从已核验信封取得。
-export function diagnosticLoader({path,sha256,requestId,targetThreadId}){
- const reader=[
-  "const fs=require('node:fs'),crypto=require('node:crypto');",
-  'const bytes=fs.readFileSync('+JSON.stringify(path)+');',
-  "if(crypto.createHash('sha256').update(bytes).digest('hex')!=="+JSON.stringify(sha256)+")throw Error('诊断信封摘要不符');",
-  "const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\\n',index=source.lastIndexOf(marker);",
-  "if(index<0)throw Error('诊断信封格式不符');const request=JSON.parse(source.slice(index+marker.length));",
-  'if(request.requestId!=='+JSON.stringify(requestId)+'||request.targetThreadId!=='+JSON.stringify(targetThreadId)+"||request.context?.kind!=='host-diagnostic'||typeof request.diagnostic?.code!=='string'||typeof request.callback?.token!=='string')throw Error('诊断信封身份不符');",
-  'process.stdout.write(JSON.stringify({code:request.diagnostic.code,token:request.callback.token}));',
- ].join('');
- const encoded=Buffer.from(reader,'utf8').toString('base64'),entry="require('node:vm').runInThisContext(Buffer.from('"+encoded+"','base64').toString('utf8'))";
- const options={cmd:'node -e '+shellQuote(entry),sandbox_permissions:'require_escalated',justification:'允许只读本次已冻结的LayerScene诊断信封并核对摘要吗？'};
- return '// LayerScene诊断信封 SHA-256 '+sha256+'\nconst loaded=await tools.exec_command('+JSON.stringify(options)+');const request=JSON.parse(loaded.output);const safeText=value=>text(typeof value==="string"?value.replaceAll(request.token,"[已隐藏凭据]"):value);const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;await new AsyncFunction("tools","text","image","ALL_TOOLS",request.code)(tools,safeText,image,ALL_TOOLS);';
+export const diagnosticProtocol='local-runner-v1';
+const shellQuote=value=>process.platform==='win32'?"'"+value.replaceAll("'","''")+"'":"'"+value.replaceAll("'","'\"'\"'")+"'";
+export async function diagnosticRunner(){const path=fileURLToPath(new URL('./diagnostic-runner.mjs',import.meta.url));return {path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')};}
+
+// 公开代码只调用固定脚本；认证信息由脚本在本机进程内使用。
+export function diagnosticExecution({path,sha256,requestId,targetThreadId,diagnostic}){
+ const runner=diagnostic.runner,args=['--message-path',path,'--message-sha256',sha256,'--request-id',requestId,'--thread-id',targetThreadId,'--operation-id',diagnostic.operationId,'--digest',diagnostic.digest,'--runner-sha256',runner.sha256];
+ const command=[shellQuote(process.execPath),shellQuote(runner.path),...args.map(shellQuote)].join(' '),cmd=process.platform==='win32'?'& '+command:command;
+ const options={cmd,sandbox_permissions:'require_escalated',justification:'允许固定本机脚本核对已确认资料并向原本机诊断回写吗？'};
+ const code='text(JSON.stringify({operationId:'+JSON.stringify(diagnostic.operationId)+',digest:'+JSON.stringify(diagnostic.digest)+',tools:ALL_TOOLS.filter(t=>/image_gen|view_image/.test(t.name)).map(t=>({name:t.name,description:t.description}))}));const result=await tools.exec_command('+JSON.stringify(options)+');text(result.output);'+(diagnostic.images??[]).map((path,index)=>'const viewed'+index+'=await tools.view_image({path:'+JSON.stringify(path)+'});image(viewed'+index+'.image_url);').join('');
+ return {executionProtocol:diagnosticProtocol,runner,command:cmd,code};
 }

@@ -82,8 +82,8 @@ test('真实绑定保存受阻保留原确认，重开保存同一结果后继�
 
 test('等待准备时服务重开继续原连接，停止后核对不会再次打开或派发',async t=>{
  const f=await fixture(t),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
- await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);
- const next=await f.start(new ProjectService(f.root));assert.equal((await next.call(base)).draft.stage,'preparing');assert.equal(f.opened.length,1);
+ await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});await new Promise(resolve=>{s.server.closeAllConnections();s.server.close(resolve);});
+ const next=await f.start(new ProjectService(f.root));assert.equal((await next.call(base)).draft.stage,'preparing');assert.equal(f.opened.length,1);const receive=await receiver(f,next);
  await next.call(`/api/projects/${f.project.id}/manual-binding/cancel`,{});const stopped=await next.call(base);assert.equal(stopped.draft.preparation.status,'cancelled');await next.call(base);assert.equal(f.opened.length,1);assert.equal(f.envelopes.length,0);assert.equal((await receive.send()).status,409);
 });
 
@@ -91,4 +91,16 @@ test('准备期间原页面变化保留输入并停止自动开始，聊天核�
  const f=await fixture(t),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
  await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);await f.service.addText(f.project.id,{content:'准备后手动新增'});
  await receive.send();const state=await s.call(base);assert.equal(state.draft.stage,'preparing');assert.equal(state.draft.preparation.status,'blocked');assert.match(state.draft.preparation.message,/依据已变化/);assert.equal(f.envelopes.length,0);assert.equal(state.draft.operation.input.text,'制作已批准的奖励界面');assert.equal(f.service.current(f.project.id).pages[0].instances[0].content,'准备后手动新增');
+});
+
+test('准备中发生真实原图物化后明确重审再确认，沿原草稿和原批准只开始一次',async t=>{
+ const f=await fixture(t),s=await f.start(),png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),p=f.project,pageId=p.pages[0].id;
+ const referenced=await s.call(`/api/projects/${p.id}/references`,{pageId,name:'当前原图.png',role:'structure',png:png.toString('base64')}),ref=referenced.referencePlanning.references[0];
+ const review=await draft(f,s),base=`/api/projects/${p.id}/pending-drafts/first-design`,original=structuredClone(review.draft.operation),approvalId=original.input.context.approvalId;
+ await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);assert.equal((await s.call(`/api/projects/${p.id}/place-page-source`,{pageId,referenceId:ref.id,sourceSha256:ref.sha256})).status,200);await receive.send();
+ let state=await s.call(base);assert.equal(state.draft.preparation.status,'blocked');assert.match(state.draft.preparation.message,/页面来源或版本已变化/);assert.equal(f.envelopes.length,0);
+ const reviewed=await s.call(base+'/review',{confirmed:true});assert.equal(reviewed.canStart,true);assert.equal(reviewed.draft.stage,'ready');assert.equal((await s.call(base)).draft.requestId,undefined);assert.equal(f.envelopes.length,0,'重审本身不提交');
+ const unauthorized=await s.call(base+'/prepare-start',{confirmed:false,revision:reviewed.draft.revision});assert.equal(unauthorized.status,409);
+ const started=await s.call(base+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});assert.equal(started.draft.stage,'submitted');await delivered(f);assert.equal(f.envelopes.length,1);assert.deepEqual(started.draft.operation,original);assert.equal(started.draft.preparation.summary.budget.maxCalls,1);assert.equal(f.service.current(p.id).visualDrafts.approvals[0].id,approvalId);assert.equal(f.service.current(p.id).visualDrafts.approvals.length,1);
+ await s.call(base+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});assert.equal(f.envelopes.length,1);assert.equal(f.opened.length,1);
 });

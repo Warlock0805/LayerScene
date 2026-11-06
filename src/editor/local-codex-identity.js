@@ -7,6 +7,23 @@ async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSyn
 
 const pathKey=value=>typeof value==='string'?win32.normalize(value.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/,'').toLowerCase():'';
 
+// 只解码已观察到的 PowerShell -Command 显示封套，不执行或展开任何 shell 表达式。
+function nativeCommand(value){
+ const wrapper=typeof value==='string'?value.match(/^("(?:[^"\\]|\\.)*") -Command ([\s\S]+)$/):null;
+ if(!wrapper||!/[\\/](?:pwsh|powershell)\.exe$/i.test(JSON.parse(wrapper[1])))return null;
+ let remaining=wrapper[2],decoded='';
+ while(remaining){
+  let part;
+  if((part=remaining.match(/^'([^']*)'/s)))decoded+=part[1];
+  else if((part=remaining.match(/^"(?:[^"\\]|\\.)*"/s)))decoded+=JSON.parse(part[0]);
+  else if((part=remaining.match(/^\\([\\'"])/)))decoded+=part[1];
+  else if((part=remaining.match(/^[^\s'"\\;&|<>()$`]+/)))decoded+=part[0];
+  else return null;
+  remaining=remaining.slice(part[0].length);
+ }
+ return decoded;
+}
+
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
 export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,now=()=>Date.now()}={}){
@@ -85,6 +102,18 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   if(files.some(f=>!isAbsolute(f.path??'')||!/^[a-f0-9]{64}$/.test(f.sha256??''))||new Set(files.map(f=>pathKey(f.path))).size!==files.length)return null;
   let state,history,handle;
   try{
+   let executionCode=challenge.code;
+   if(challenge.loaderCode!==undefined){
+    const delivery=challenge.deliveryMessage;
+    if(typeof challenge.loaderCode!=='string'||!challenge.loaderCode||!messageDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??''))return null;
+    const [directory,path,details]=await Promise.all([realpath(messageDirectory),realpath(delivery.path),lstat(delivery.path)]);
+    if(dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024)return null;
+    const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==delivery.sha256)return null;
+    const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\n',index=source.lastIndexOf(marker);if(index<0)return null;
+    const envelope=JSON.parse(source.slice(index+marker.length));
+    if(envelope.context?.kind!=='host-diagnostic'||envelope.targetThreadId!==proof.threadId||envelope.diagnostic?.operationId!==challenge.operationId||envelope.diagnostic?.digest!==challenge.digest||envelope.diagnostic?.code!==challenge.code)return null;
+    executionCode=challenge.loaderCode;
+   }
    state=await openIndex(join(codexHome,'state_5.sqlite'));
    const row=state.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(proof.threadId);if(!row?.rollout_path)return null;
    const [path,home]=await Promise.all([realpath(row.rollout_path),realpath(codexHome)]),key=pathKey(path),base=pathKey(home);
@@ -92,7 +121,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    handle=await open(path,'r');const stat=await handle.stat(),offset=Math.max(0,stat.size-16*1024*1024),buffer=Buffer.alloc(stat.size-offset);await handle.read(buffer,0,buffer.length,offset);
    const lines=buffer.toString('utf8').split('\n');if(offset)lines.shift();
    const records=lines.flatMap(line=>{try{const r=JSON.parse(line),time=Date.parse(r.timestamp);return r.type==='response_item'&&time>=challenge.createdAt&&time<=challenge.expiresAt?[r]:[];}catch{return [];}});
-   const calls=records.filter(r=>r.payload?.type==='custom_tool_call'&&r.payload.name==='exec'&&r.payload.input?.trimEnd()===challenge.code.trimEnd());
+   const calls=records.filter(r=>r.payload?.type==='custom_tool_call'&&r.payload.name==='exec'&&r.payload.input?.trimEnd()===executionCode.trimEnd());
    history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
    for(const call of calls){
     const output=records.find(r=>r.payload?.type==='custom_tool_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(!Array.isArray(output?.payload?.output))continue;
@@ -103,9 +132,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
     const commands=history.prepare("SELECT item_id,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? AND item_type = 'commandExecution' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC LIMIT 32").all(proof.threadId,turnId,challenge.createdAt,challenge.expiresAt);
     for(const record of commands){
      const item=JSON.parse(record.item_json);if(item.type!=='commandExecution'||item.source!=='unifiedExecStartup'||item.status!=='completed'||item.exitCode!==0)continue;
-     let command=item.command;
-     if(command!==challenge.command){const wrapper=typeof command==='string'?command.match(/^("(?:[^"\\]|\\.)*") -Command ("(?:[^"\\]|\\.)*")$/s):null;if(!wrapper)continue;const shell=JSON.parse(wrapper[1]);if(!/[\\/](?:pwsh|powershell)\.exe$/i.test(shell))continue;command=JSON.parse(wrapper[2]);}
-     if(command!==challenge.command)continue;
+     const command=item.command===challenge.command?item.command:nativeCommand(item.command);
+     const secrets=[...challenge.command.matchAll(/\bBearer ([a-f0-9]{64})/g)].map(match=>match[1]);
+     const redact=value=>typeof value==='string'?secrets.reduce((text,secret)=>text.replaceAll(secret,'[REDACTED_SECRET]'),value):value;
+     if(redact(command)!==redact(challenge.command))continue;
      let stdout;try{stdout=JSON.parse(item.aggregatedOutput.trim());}catch{continue;}if(!exactFiles(stdout))continue;
      const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'));
      const images=challenge.images??[],imageBlocks=output.payload.output.filter(item=>(item.type==='input_image'&&typeof item.image_url==='string'&&item.image_url.startsWith('data:image/'))||(item.type==='image'&&typeof item.data==='string'&&item.data.length>0&&/^image\//.test(item.mimeType??''))).length;

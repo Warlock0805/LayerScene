@@ -1,0 +1,19 @@
+{
+  "operationId": "probe-d6d90742c5cc3f8ecdd6a1e8435622d74bd12d88c6682d763b543b194e9910bb",
+  "threadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+  "turnId": "01a1af9a-81cb-7dc1-9db5-421fbb9e2fde",
+  "callId": "call_3138199a1fc542a986bd402b4bf927b0",
+  "commandItemId": "exec-3a2316f7-d3de-4038-bff6-ca71cd59b7c7",
+  "originalRequestIdentity": "verified",
+  "actualFileCount": 4,
+  "fileHashesMatchFrozenScope": true,
+  "nativeCatalogTools": ["image_gen__imagegen", "view_image"],
+  "nativeCommandEnvelope": "PowerShell -Command with concatenated quoted literal fragments",
+  "decodedCommandMatchesAfterFrozenBearerRedaction": true,
+  "actualOuterCodeMatchesFrozenCode": false,
+  "outerCodeKind": "message digest check and credential-protecting loader",
+  "verification": "pending-native",
+  "requiredFollowup": "service-frozen loader and a new explicitly scoped diagnostic operation",
+  "runtimeOrderModified": false,
+  "imageCalls": 0
+}

@@ -1,0 +1,33 @@
+{
+  "at": "2026-11-06T11:50:35.179Z",
+  "step": "closeout-diagnostic",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "probe-1abdc8fd1039cce4a84bbd30055bcab4c29b14e0c073fb3b6e1e32944b0c8a3a",
+    "kind": "host-diagnostic",
+    "workspaceId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "role": "editing",
+    "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+    "state": "waiting",
+    "createdAt": 1793965834769,
+    "message": "只读诊断已投递，等待实际执行记录",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\docs\\scene-assembly.md",
+        "sha256": "4044e91dead11d21e6c11ecc1e16f3f935933ba9dce5939badb3af8867db3e09"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\assets\\ecc29e7a-d658-4925-99b6-98f7ab12c7b8.png",
+        "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\assets\\ee73bb7d-361a-4816-b179-b950204f8807.png",
+        "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9"
+      }
+    ],
+    "capabilities": {}
+  },
+  "error": null,
+  "message": null
+}

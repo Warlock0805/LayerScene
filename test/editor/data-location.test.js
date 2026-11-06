@@ -106,6 +106,8 @@ test('已退役工程的原连接单保留未知事实与失效凭据，明确�
  const p=await(await old.request('/api/projects',{name:'待退役工程',width:160,height:96})).json();
  const begun=await old.request(`/api/projects/${p.id}/manual-binding/begin`,{confirmed:true});assert.equal(begun.status,200);
  const orderId=(await begun.json()).operation.id,orderPath=join(old.location.privateDirectory,'.connection-orders',orderId+'.json'),orderBytes=await readFile(orderPath),order=JSON.parse(orderBytes);
+ const hostPath=join(legacy,'.host-operations','retired-host-operation.json');await mkdir(join(legacy,'.host-operations'),{recursive:true});
+ const hostBytes=Buffer.from(JSON.stringify({kind:'threads.create',operationId:'retired-host-operation',workspaceId:p.id,projectId:'codex-project-separate-from-workspace',state:'prepared',delivery:{status:'queued'},initialization:{projectFile:join(legacy,p.id,'project.json')}}));await writeFile(hostPath,hostBytes);
  assert.equal(order.state,'awaiting-return');old.server.closeAllConnections();await new Promise(r=>old.server.close(r));
  const first=await f.start();assert.equal(first.location.state().status,'selection-required');
  assert.equal((await first.request('/api/data-location/existing',{directory:legacy})).status,409,'在途连接单仍属于可操作工程时须先核对');
@@ -118,10 +120,15 @@ test('已退役工程的原连接单保留未知事实与失效凭据，明确�
   assert.equal((await first.request('/api/data-location/existing',{directory:legacy})).status,409,'只有同根完整退役回执可解除原连接单占用');
  }
  await writeFile(receiptPath,JSON.stringify(receipt));
+ const otherWorkspace={...JSON.parse(hostBytes),workspaceId:fresh.id,projectId:p.id,initialization:{projectFile:join(legacy,fresh.id,'project.json')}};
+ await writeFile(hostPath,JSON.stringify(otherWorkspace));assert.equal((await first.request('/api/data-location/existing',{directory:legacy})).status,409,'Codex projectId相同不能替代实际workspace归属');await writeFile(hostPath,hostBytes);
+ const privateHostPath=join(old.location.privateDirectory,'.host-operations','retired-private-host-operation.json');await mkdir(join(old.location.privateDirectory,'.host-operations'),{recursive:true});await writeFile(privateHostPath,hostBytes);
  const selected=await first.request('/api/data-location/existing',{directory:legacy});assert.equal(selected.status,200,await selected.text());
  const next=await f.start();assert.equal(next.location.root,await realpath(legacy));assert.equal(next.location.state().status,'ready');
  const reopened=await(await next.request(`/api/projects/${fresh.id}/open`,{})).json();assert.equal(reopened.pages[0].instances[0].content,'继续创作');
  assert.deepEqual(await readFile(orderPath),orderBytes,'不伪造旧连接单状态或变更凭据');
+ assert.deepEqual(await readFile(hostPath),hostBytes,'旧宿主操作按workspaceId归属核对，不改写prepared事实');
+ assert.deepEqual(await readFile(privateHostPath),hostBytes,'私有宿主记录必须有匹配原工程文件位置，且保留原字节');
  const late=await fetch(next.origin+'/api/manual-binding/'+orderId+'/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:p.id,operationId:order.id,digest:order.digest,proof:{}})});
  assert.equal(late.status,409);assert.match((await late.json()).error,/永久删除/);
  assert.deepEqual(await readFile(orderPath),orderBytes);

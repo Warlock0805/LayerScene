@@ -1,0 +1,16 @@
+{
+  "source": "40d7315",
+  "dataRoot": "E:/LayerScene/.runtime/editor-projects",
+  "privateDirectory": "C:/Users/Administrator/AppData/Local/LayerScene",
+  "results": [
+    {
+      "scope": "source-private",
+      "status": "safe"
+    },
+    {
+      "scope": "target-data",
+      "status": "blocked",
+      "message": "服务有在途、结果未确认或待保存的原操作，请先核对原请求。"
+    }
+  ]
+}

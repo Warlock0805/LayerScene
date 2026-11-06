@@ -100,6 +100,22 @@ test('未绑定工程点击业务保留草稿并展示准备入口，可返回�
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });
 
+test('工程退役后原宿主创建操作不能领取或执行，历史prepared记录与凭据保持原字节',async t=>{
+ const f=await fixture(t),p=await selected(f);
+ const started=await f.call(`/api/projects/${p.id}/conversations/ensure`,{operationId:'retired-host-create',role:'editing',confirmed:true,pageId:p.pages[0].id});assert.equal(started.status,200);
+ const e=f.envelopes.at(-1),path=new URL(e.management.url,f.origin).pathname,file=join(f.root,'.host-operations',createHash('sha256').update('retired-host-create').digest('hex')+'.json');
+ for(let i=0;i<100;i++){if((await f.call(path)).value.operation.delivery?.status==='queued')break;await new Promise(r=>setTimeout(r,10));}
+ const bytes=await readFile(file);assert.equal(JSON.parse(bytes).state,'prepared');assert.equal(JSON.parse(bytes).workspaceId,p.id);
+ await f.stop();const offline=new ProjectService(f.root),plan=await offline.previewProjectRetirement(p.id);
+ await offline.retireProject(p.id,{...plan,confirmed:true,deleteBackups:true,operationId:'retire-host-create-fixture'});
+ const cold=await fixture(t,f.root);await cold.service.create({name:'当前工程',width:160,height:96});
+ for(const action of ['claim','begin-create','result']){
+  const denied=await cold.call(path+'/'+action,{inputDigest:e.management.inputDigest,status:'completed',result:{}},{authorization:`Bearer ${e.management.token}`});
+  assert.equal(denied.status,409,JSON.stringify({action,value:denied.value}));assert.match(denied.value.error,/永久删除|退役/);
+ }
+ assert.equal((await cold.call(path)).status,409);assert.deepEqual(await readFile(file),bytes);assert.equal(cold.envelopes.length,0);
+});
+
 test('单张与批量组件分析未绑定时保留来源且不创建分析或占用图片预算',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'未绑定分析',width:160,height:96}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await f.call(base+'/references',{pageId:p.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#reference-button');await page.click('#continuous-adopt');

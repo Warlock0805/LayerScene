@@ -17,7 +17,7 @@ import {openDataLocation} from '../../src/editor/data-location.js';
 async function setup(t){
  const root=await realpath(await mkdtemp(join(tmpdir(),'叠境 资料-')));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const install=join(root,'工具 安装'),data=join(root,'本机 数据');
- await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
+ await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
  const service=new ProjectService(data),project=await service.create({name:'奖励弹窗',width:100,height:100});
  const binding={id:'binding-1',host:'host-1',projectId:'other-project',threadId:'thread-1',cwd:join(root,'其他 项目')};
  return {root,install,data,service,project,binding,id:project.id,input:{kind:'editing',role:'editing',pageId:project.pages[0].id}};

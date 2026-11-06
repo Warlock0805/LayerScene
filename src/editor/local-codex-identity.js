@@ -7,6 +7,23 @@ async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSyn
 
 const pathKey=value=>typeof value==='string'?win32.normalize(value.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/,'').toLowerCase():'';
 
+// 只解码已观察到的 PowerShell -Command 显示封套，不执行或展开任何 shell 表达式。
+function nativeCommand(value){
+ const wrapper=typeof value==='string'?value.match(/^("(?:[^"\\]|\\.)*") -Command ([\s\S]+)$/):null;
+ if(!wrapper||!/[\\/](?:pwsh|powershell)\.exe$/i.test(JSON.parse(wrapper[1])))return null;
+ let remaining=wrapper[2],decoded='';
+ while(remaining){
+  let part;
+  if((part=remaining.match(/^'([^']*)'/s)))decoded+=part[1];
+  else if((part=remaining.match(/^"(?:[^"\\]|\\.)*"/s)))decoded+=JSON.parse(part[0]);
+  else if((part=remaining.match(/^\\([\\'"])/)))decoded+=part[1];
+  else if((part=remaining.match(/^[^\s'"\\;&|<>()$`]+/)))decoded+=part[0];
+  else return null;
+  remaining=remaining.slice(part[0].length);
+ }
+ return decoded;
+}
+
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
 export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,now=()=>Date.now()}={}){
@@ -103,9 +120,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
     const commands=history.prepare("SELECT item_id,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? AND item_type = 'commandExecution' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC LIMIT 32").all(proof.threadId,turnId,challenge.createdAt,challenge.expiresAt);
     for(const record of commands){
      const item=JSON.parse(record.item_json);if(item.type!=='commandExecution'||item.source!=='unifiedExecStartup'||item.status!=='completed'||item.exitCode!==0)continue;
-     let command=item.command;
-     if(command!==challenge.command){const wrapper=typeof command==='string'?command.match(/^("(?:[^"\\]|\\.)*") -Command ("(?:[^"\\]|\\.)*")$/s):null;if(!wrapper)continue;const shell=JSON.parse(wrapper[1]);if(!/[\\/](?:pwsh|powershell)\.exe$/i.test(shell))continue;command=JSON.parse(wrapper[2]);}
-     if(command!==challenge.command)continue;
+     const command=item.command===challenge.command?item.command:nativeCommand(item.command);
+     const secrets=[...challenge.command.matchAll(/\bBearer ([a-f0-9]{64})/g)].map(match=>match[1]);
+     const redact=value=>typeof value==='string'?secrets.reduce((text,secret)=>text.replaceAll(secret,'[REDACTED_SECRET]'),value):value;
+     if(redact(command)!==redact(challenge.command))continue;
      let stdout;try{stdout=JSON.parse(item.aggregatedOutput.trim());}catch{continue;}if(!exactFiles(stdout))continue;
      const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'));
      const images=challenge.images??[],imageBlocks=output.payload.output.filter(item=>(item.type==='input_image'&&typeof item.image_url==='string'&&item.image_url.startsWith('data:image/'))||(item.type==='image'&&typeof item.data==='string'&&item.data.length>0&&/^image\//.test(item.mimeType??''))).length;

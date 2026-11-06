@@ -24,6 +24,9 @@ test('固定宿主探测需原生代码调用、关联实际命令与原生输�
  const verified=await adapter.verifyProbe({proof,challenge});assert.equal(verified.status,'verified');assert.deepEqual(verified.files,files);assert.equal(verified.nativeEvidence.commandItemId,'native-command');assert.equal(verified.nativeEvidence.callId,'native-call');
  const catalog={operationId:'probe-original',digest:'approved-digest',tools:[{name:'image_gen__imagegen',description:'actual generation contract'},{name:'view_image',description:'actual image reading contract'}]};records[1].payload.output.push({type:'input_text',text:JSON.stringify(catalog)});await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
  assert.deepEqual((await adapter.verifyProbe({proof,challenge})).catalog,catalog);
+ const reordered={digest:'approved-digest',files:[{readable:true,sha256:'a'.repeat(64),path:'E:\\LayerScene\\allowed.txt'}],operationId:'probe-original'};native.aggregatedOutput=JSON.stringify(reordered);
+ const reorderedDb=new DatabaseSync(join(home,'thread_history_1.sqlite'));reorderedDb.prepare('UPDATE thread_items SET item_json = ? WHERE item_id = ?').run(JSON.stringify(native),'native-command');reorderedDb.close();records[1].payload.output[0].text=JSON.stringify(reordered);await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ assert.deepEqual((await adapter.verifyProbe({proof,challenge})).files,files);
  assert.equal(await adapter.verifyProbe({proof,challenge:{...challenge,command:'different-command'}}),null);
  assert.equal(await adapter.verifyProbe({proof,challenge:{...challenge,files:[...files,{path:'E:\\LayerScene\\extra.txt',sha256:'b'.repeat(64)}]}}),null);
  records[1].payload.call_id='foreign-call';await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');assert.equal(await adapter.verifyProbe({proof,challenge}),null);

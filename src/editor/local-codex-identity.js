@@ -97,7 +97,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    for(const call of calls){
     const output=records.find(r=>r.payload?.type==='custom_tool_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(!Array.isArray(output?.payload?.output))continue;
     const values=output.payload.output.flatMap(item=>{try{return ['input_text','text'].includes(item.type)&&typeof item.text==='string'?[JSON.parse(item.text.trim())]:[];}catch{return [];}});
-    const exactFiles=value=>value&&value.operationId===challenge.operationId&&value.digest===challenge.digest&&Object.keys(value).every(k=>['operationId','digest','files'].includes(k))&&JSON.stringify(value.files)===JSON.stringify(files);
+    const exactFiles=value=>value&&value.operationId===challenge.operationId&&value.digest===challenge.digest&&Object.keys(value).every(k=>['operationId','digest','files'].includes(k))&&Array.isArray(value.files)&&value.files.length===files.length&&value.files.every((f,index)=>f&&Object.keys(f).length===3&&Object.keys(f).every(k=>['path','sha256','readable'].includes(k))&&f.path===files[index].path&&f.sha256===files[index].sha256&&f.readable===true);
     if(!values.some(exactFiles))continue;
     const turnId=call.payload.internal_chat_message_metadata_passthrough?.turn_id;if(!turnId||output.payload.internal_chat_message_metadata_passthrough?.turn_id!==turnId)continue;
     const commands=history.prepare("SELECT item_id,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? AND item_type = 'commandExecution' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC LIMIT 32").all(proof.threadId,turnId,challenge.createdAt,challenge.expiresAt);

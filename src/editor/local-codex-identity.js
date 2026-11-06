@@ -97,7 +97,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    for(const call of calls){
     const output=records.find(r=>r.payload?.type==='custom_tool_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(!Array.isArray(output?.payload?.output))continue;
     const values=output.payload.output.flatMap(item=>{try{return ['input_text','text'].includes(item.type)&&typeof item.text==='string'?[JSON.parse(item.text.trim())]:[];}catch{return [];}});
-    const exactFiles=value=>value&&value.operationId===challenge.operationId&&value.digest===challenge.digest&&Object.keys(value).every(k=>['operationId','digest','files'].includes(k))&&JSON.stringify(value.files)===JSON.stringify(files);
+    const exactFiles=value=>value&&value.operationId===challenge.operationId&&value.digest===challenge.digest&&Object.keys(value).every(k=>['operationId','digest','files'].includes(k))&&Array.isArray(value.files)&&value.files.length===files.length&&value.files.every((f,index)=>f&&Object.keys(f).length===3&&Object.keys(f).every(k=>['path','sha256','readable'].includes(k))&&f.path===files[index].path&&f.sha256===files[index].sha256&&f.readable===true);
     if(!values.some(exactFiles))continue;
     const turnId=call.payload.internal_chat_message_metadata_passthrough?.turn_id;if(!turnId||output.payload.internal_chat_message_metadata_passthrough?.turn_id!==turnId)continue;
     const commands=history.prepare("SELECT item_id,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? AND item_type = 'commandExecution' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC LIMIT 32").all(proof.threadId,turnId,challenge.createdAt,challenge.expiresAt);
@@ -108,7 +108,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
      if(command!==challenge.command)continue;
      let stdout;try{stdout=JSON.parse(item.aggregatedOutput.trim());}catch{continue;}if(!exactFiles(stdout))continue;
      const catalog=values.find(v=>v?.operationId===challenge.operationId&&v.digest===challenge.digest&&Array.isArray(v.tools)&&v.tools.every(t=>typeof t.name==='string'&&typeof t.description==='string'));
-     return {status:'verified',files,nativeEvidence:{...identity.nativeEvidence,callId:call.payload.call_id,turnId,commandItemId:record.item_id,commandReceivedAt:record.created_at_ms,toolCompletedAt:Date.parse(output.timestamp)},...(catalog?{catalog}:{})};
+     const images=challenge.images??[],imageBlocks=output.payload.output.filter(item=>(item.type==='input_image'&&typeof item.image_url==='string'&&item.image_url.startsWith('data:image/'))||(item.type==='image'&&typeof item.data==='string'&&item.data.length>0&&/^image\//.test(item.mimeType??''))).length;
+     const imagesAllowed=Array.isArray(images)&&new Set(images).size===images.length&&images.every(path=>files.some(file=>file.path===path)&&challenge.code.includes('tools.view_image({path:'+JSON.stringify(path)+'})'));
+     const viewedImages=imagesAllowed&&images.length===imageBlocks?[...images]:[];
+     return {status:'verified',files,viewedImages,nativeEvidence:{...identity.nativeEvidence,callId:call.payload.call_id,turnId,commandItemId:record.item_id,commandReceivedAt:record.created_at_ms,toolCompletedAt:Date.parse(output.timestamp),imageBlocks},...(catalog?{catalog}:{})};
     }
    }
    return null;

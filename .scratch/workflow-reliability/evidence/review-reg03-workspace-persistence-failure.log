@@ -1,0 +1,31 @@
+✖ 空白工程从截图上传后按原图和明确需求提交视觉稿，实际请求携带可核对的原图 (871.815ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1017.7748
+
+✖ failing tests:
+
+test at test\editor\workflow-workspace.test.js:255:1
+✖ 空白工程从截图上传后按原图和明确需求提交视觉稿，实际请求携带可核对的原图 (871.815ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '请求记录保存失败，请保留当前页面并检查工程目录权限。'
+  - undefined
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/wr-review-fixer/test/editor/workflow-workspace.test.js:268:209)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '请求记录保存失败，请保留当前页面并检查工程目录权限。',
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

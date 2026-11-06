@@ -1,0 +1,29 @@
+✖ 错误身份不派发，原输入和准备状态保留，原连接核验成功后继续同一次任务 (122.1307ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 271.3624
+
+✖ failing tests:
+
+test at test\editor\design-conversation-start.test.js:53:1
+✖ 错误身份不派发，原输入和准备状态保留，原连接核验成功后继续同一次任务 (122.1307ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 403
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/wr-review-fixer/test/editor/design-conversation-start.test.js:56:52)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

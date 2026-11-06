@@ -211,6 +211,9 @@ test('选中图片可先审阅具体新增范围，受控明确确认后只提�
  const before=service.current(project.id).pages[0].instances[1].versionId;
  await fresh.click('#revision-approve');assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.instance.versionId,before);assert.match(envelopes[0].context.row.description,/木牌深色一版/);
  assert.equal(service.current(project.id).pages[0].instances[1].versionId,before);assert.equal(service.current(project.id).componentGeneration.revisionApprovals.length,1);assert.match(fresh.$('#codex-status').textContent,/已提交/);
+ const binding=await(await fetch(`${f.origin}/api/component-codex/binding`)).json();
+ const response=await fetch(`${f.origin}/api/component-codex/requests/${envelopes[0].requestId}`,{headers:{'X-LayerScene-Session':binding.sessionToken}});assert.equal(response.status,200);
+ const request=await response.json();assert.equal(request.status,'queued');assert.equal(request.requestId,envelopes[0].requestId);assert.equal(request.targetThreadId,envelopes[0].targetThreadId);assert.equal(request.context.approval.id,service.current(project.id).componentGeneration.revisionApprovals[0].id);
 });
 
 

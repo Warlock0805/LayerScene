@@ -1,0 +1,15 @@
+✖ 选中图片可先审阅具体新增范围，受控明确确认后只提交冻结当前PNG的独立批准 (3540.4545ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4209.0572
+
+✖ failing tests:
+
+test at test\editor\canvas-workbench.test.js:204:1
+✖ 选中图片可先审阅具体新增范围，受控明确确认后只提交冻结当前PNG的独立批准 (3540.4545ms)
+  [Error: ENOTEMPTY: directory not empty, rmdir 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-workbench-89V8qa\9746a092-ccf3-4691-b9e0-8b9b61537d69'] { errno: -4051, code: 'ENOTEMPTY', syscall: 'rmdir', path: 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\ls-workbench-89V8qa\\9746a092-ccf3-4691-b9e0-8b9b61537d69' }

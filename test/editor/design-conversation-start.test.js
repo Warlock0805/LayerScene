@@ -8,10 +8,10 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t){
+async function fixture(t,{renameFile}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-design-start-')),privateDirectory=join(root,'.private'),service=new ProjectService(root),opened=[],envelopes=[],proofs=new Map();
  const start=async(activeService=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},verifyIdentity:async({proof,challenge})=>{const identity=proofs.get(proof);if(identity?.operationId!==challenge.operationId||identity.digest!==challenge.digest)throw Error('外部身份拒绝');return identity;}},codex:{routing:true,transport:{async submit(e){envelopes.push(e);return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async f=>({path:f.path,sha256:createHash('sha256').update(await readFile(f.path)).digest('hex'),readable:true})))}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified'}]))}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:activeService,bindingOptions:{privateDirectory,...(renameFile?{renameFile}:{}),openClient:async url=>{opened.push(url);return {status:'opened'};},verifyIdentity:async({proof,challenge})=>{const identity=proofs.get(proof);if(identity?.operationId!==challenge.operationId||identity.digest!==challenge.digest)throw Error('外部身份拒绝');return identity;}},codex:{routing:true,transport:{async submit(e){envelopes.push(e);return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async f=>({path:f.path,sha256:createHash('sha256').update(await readFile(f.path)).digest('hex'),readable:true})))}),checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified'}]))}}));
   t.after(()=>new Promise(r=>{running.server.closeAllConnections();running.server.close(r);}));
   const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const response=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,...await response.json()};};return {...running,call};
@@ -51,10 +51,18 @@ test('已确认准备并开始的原任务提交后，聊天工作区显示已�
 });
 
 test('错误身份不派发，原输入和准备状态保留，原连接核验成功后继续同一次任务',async t=>{
- const f=await fixture(t),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
+ const replacements=[];const f=await fixture(t,{renameFile:async(from,to)=>{if(JSON.parse(await readFile(from,'utf8')).state==='identity-rejected'){replacements.push({from,to});if(process.platform==='win32'&&replacements.length===1)throw Object.assign(new Error('受控原连接单短暂读占用'),{code:'EPERM'});}return rename(from,to);}}),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
  await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s);
  const wrong=await receive.send('未经可信宿主核验');assert.equal(wrong.status,403);let state=await s.call(base);assert.equal(state.draft.stage,'preparing');assert.equal(state.draft.operation.input.text,'制作已批准的奖励界面');assert.equal(state.draft.preparation.status,'identity-rejected');assert.equal(f.envelopes.length,0);assert.equal(f.opened.length,1);
+ assert.equal(replacements.length,process.platform==='win32'?2:1);assert.ok(replacements.every(item=>item.from===replacements[0].from&&item.to===replacements[0].to));
  assert.equal((await receive.send()).status,200);await delivered(f);state=await s.call(base);assert.equal(state.draft.stage,'submitted');assert.equal(f.envelopes.length,1);
+});
+
+test('原连接单身份拒绝保存持续受阻时保留原记录，恢复保存后核对同一返回',async t=>{
+ let blocked=true;const f=await fixture(t,{renameFile:async(from,to)=>{if(blocked&&JSON.parse(await readFile(from,'utf8')).state==='identity-rejected')throw Object.assign(new Error('受控原连接单持续保存受阻'),{code:'EPERM'});return rename(from,to);}}),s=await f.start(),review=await draft(f,s),base=`/api/projects/${f.project.id}/pending-drafts/first-design`;
+ await s.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});const receive=await receiver(f,s),before=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',receive.order.id+'.json'),'utf8'));
+ assert.equal((await receive.send('未经可信宿主核验')).status,500);const retained=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',receive.order.id+'.json'),'utf8'));assert.equal(retained.id,before.id);assert.equal(retained.state,before.state);assert.equal(retained.digest,before.digest);assert.equal(retained.identity,undefined);assert.equal(f.service.conversationState(f.project.id).planning.current,null);assert.equal(f.envelopes.length,0);assert.equal(f.opened.length,1);
+ blocked=false;assert.equal((await receive.send('未经可信宿主核验')).status,403);assert.equal((await s.call(base)).draft.preparation.status,'identity-rejected');assert.equal((await receive.send()).status,200);await delivered(f);assert.equal((await s.call(base)).draft.stage,'submitted');assert.equal(f.opened.length,1);assert.equal(f.envelopes.length,1);
 });
 
 test('工程两类职责聊天跨页面复用，持续界面身份仍各自独立且另一工程隔离',async t=>{

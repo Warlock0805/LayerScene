@@ -94,11 +94,13 @@ test('零调用复用的当前完整装配在导航显示画布可编辑，过�
  const f=await fixture(t);assert.equal((await pick(f)).status,200);
  const made=await f.call(`${f.base}/continuous-create`,{pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0}),b=made.value.batch;
  const plan=await f.call(`${f.base}/assembly-plan`,{batchId:b.id,sourceReferenceId:f.reference.id,sourceSha256:f.reference.sha256,evidence:'受控完整复用及独立文字布局',autoApply:true,images:[{componentId:'C01',versionId:f.binding.versionId,referenceBBox:[0,0,f.reference.width,f.reference.height],placement:{x:20,y:30,width:400,height:180},z:0,restoreMissing:true,evidence:'原合格背景主体'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'独立文字显示框'}]});assert.equal(plan.status,200);
- const review=async()=>{const state=(await f.call(`${f.base}/assembly-state/${b.id}`)).value;assert.equal((await f.call(`${f.base}/review-assembly`,{batchId:b.id,pageDigest:state.pageDigest,status:'pass',reviewer:'受控全屏布局观察',evidence:'独立原版背景与文字当前完整布局'})).status,200);};await review();
+ const review=async()=>{const state=(await f.call(`${f.base}/assembly-state/${b.id}`)).value;assert.equal((await f.call(`${f.base}/review-assembly`,{batchId:b.id,pageDigest:state.pageDigest,status:'pass',reviewer:'受控全屏布局观察',evidence:'独立原版背景与文字当前完整布局'})).status,200);};
  assert.equal((await f.call(f.base)).value.referencePlanning.approvals.some(a=>a.pageId===f.target),false,'零调用复用没有创建生产批准');
  let page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());const label=()=>page.$('#page-list').children[1].textContent;
- await page.waitFor(()=>/画布可编辑/.test(label()),'当前已确认复用装配的导航阶段');assert.match(label(),/画布可编辑/);
- const reopen=async()=>{page.dispose();page=await openEditorPage({origin:f.origin,projectId:f.id});};
+ await page.waitFor(()=>/待整屏审核/.test(label()),'当前零调用批次待整屏审核的导航阶段');assert.doesNotMatch(label(),/清单待确认/);
+ const current=(await f.call(`${f.base}/assembly-state/${b.id}`)).value;assert.equal((await f.call(`${f.base}/review-assembly`,{batchId:b.id,pageDigest:current.pageDigest,status:'revise',reviewer:'受控全屏布局观察',evidence:'当前完整装配中的数值位置需要调整'})).status,200);await f.call(`${f.base}/save`,{});
+ const reopen=async()=>{page.dispose();page=await openEditorPage({origin:f.origin,projectId:f.id});};await reopen();await page.waitFor(()=>/布局需调整/.test(label()),'保存重开保留当前零调用批次的调整结论');assert.doesNotMatch(label(),/清单待确认/);
+ await review();await reopen();await page.waitFor(()=>/画布可编辑/.test(label()),'当前已确认复用装配的导航阶段');assert.match(label(),/画布可编辑/);
  const target=(await f.call(f.base)).value.pages.find(p=>p.id===f.target);await f.call(`${f.base}/transform`,{pageId:f.target,instanceId:target.instances[0].id,changes:{x:99}});await f.call(`${f.base}/save`,{});await reopen();assert.match(label(),/清单待确认/,'页面摘要变化后保留待确认阶段');
  await review();await reopen();await page.waitFor(()=>/画布可编辑/.test(label()),'当前页面重新审核后的导航阶段');
  const revised=await f.call(`${f.base}/plan`,{...f.draft,baseDigest:f.draft.digest,rows:f.draft.rows.map(r=>({...r,description:'新版背景边界，排除领取'}))});assert.equal(revised.status,200);await reopen();assert.match(label(),/清单待确认/,'新清单不能借用历史装配审核');

@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formalStyleFixture } from '../../test-support/formal-style-fixture.js';
@@ -56,7 +57,7 @@ test('上传结构与正式外观分别冻结，逐项内容确认后零新增�
   c = f.pages.inspect(f.id, f.c.id).creation; await f.pages.confirmVisual(f.id, { creationId: c.id, previewSha256: c.preview.sha256, ...confirmation });
   await f.pages.confirmPlan(f.id, { creationId: c.id, planDigest: c.plan.digest, actor: 'user', evidence: confirmation.evidence });
   const before = f.service.current(f.id).componentGeneration.tasks.length;
-  await f.pages.create(f.id, { creationId: c.id, maxCalls: 0 }); const assembled = await f.pages.assemble(f.id, { creationId: c.id });
+  await f.pages.create(f.id, { creationId: c.id, productionReview: fixtureProductionReview(c.plan), maxCalls: 0 }); const assembled = await f.pages.assemble(f.id, { creationId: c.id });
   assert.equal(assembled.project.pages[1].instances.length, 4); assert.deepEqual(assembled.project.pages[1].instances.filter(n => n.type === 'text').map(n => n.content), ['奖励展示', '领取', '100']);
   assert.equal(f.service.current(f.id).componentGeneration.tasks.length, before);
   await f.pages.review(f.id, { creationId: c.id, pageDigest: assembled.state.pageDigest, status: 'pass', ...confirmation });
@@ -117,7 +118,7 @@ test('实际前端逐项对应、查看预览、独立确认、装配审核和�
   for (const i of [0, 1, 2]) { $(`#restyle-input-ordinaryTexts-${i + 1}-target`).value = String(i); $(`#restyle-input-ordinaryTexts-${i + 1}-evidence`).value = `受控原文和文字项${i + 1}逐项对应`; }
   $('#restyle-input-evidence').value = confirmation.contentEvidence; await page.click('#restyle-input-confirm-content'); assert.match($('#restyle-input-status').textContent, /对应已保存/);
   $('#restyle-page-content-check').checked = true; $('#restyle-page-style-check').checked = true; $('#restyle-page-content-evidence').value = confirmation.contentEvidence; $('#restyle-page-style-evidence').value = confirmation.styleEvidence; $('#restyle-page-evidence').value = confirmation.evidence;
-  await page.click('#restyle-page-confirm-visual'); await page.click('#restyle-page-confirm-plan');await page.click('#generation-button'); await page.click('#continuous-create'); await page.click('#restyle-page-assemble');
+  await page.click('#restyle-page-confirm-visual'); await page.click('#restyle-page-confirm-plan');await page.click('#generation-button'); $('#continuous-coverage').value='full';$('#continuous-coverage').onchange();for(let i=0;i<3;i++){$('#continuous-text-dependency-'+i).value='C01';$('#continuous-text-dependency-'+i).onchange();}await page.click('#continuous-create'); await page.click('#restyle-page-assemble');
   assert.equal($('#stage').querySelectorAll('.instance').length, 4); assert.match($('#page-size').textContent, /正式风格奖励/); $('#restyle-page-content-check').checked=$('#restyle-page-style-check').checked=true;$('#restyle-page-content-evidence').value=confirmation.contentEvidence;$('#restyle-page-style-evidence').value=confirmation.styleEvidence;$('#restyle-page-evidence').value=confirmation.evidence;await page.click('#restyle-page-review'); assert.match($('#restyle-page-status').textContent, /已完成实际确认/);
   await page.click('#restyle-page-source'); assert.match($('#page-size').textContent, /页面 1/); assert.equal($('#selected-name').textContent, selected); await page.click('#save-button'); await f.service.open(f.id);
   c = f.restyle.inspect(f.id, f.c.id).creation; assert.equal(c.status, 'complete'); assert.equal(c.restyleReview.matches.length, 4); assert.equal(f.service.current(f.id).pages[1].instances.length, 4);

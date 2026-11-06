@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, rename } from 'node:fs/promises';
@@ -23,7 +24,7 @@ async function fixture(t){
  const approval=planning.state(p.id).approvals[0],generation=createComponentGeneration(service,{adapter:delivery}),bindings=[];
  for(const componentId of ['C01','C02']){const request={requestId:`review-${componentId}`,text:'受控外部单件交付',context:{projectId:p.id,pageId,approvalId:approval.id,componentId,maxCalls:1}},record={...request,...await generation.hooks.prepareRequest(request)},result=await generation.hooks.completeRequest(record,{result:{taskId:record.context.id}});bindings.push(result.binding);}
  const members=['C01','C02'].map(componentId=>({componentId,approvalId:approval.id,maxCalls:1}));
- const batch=async(name,indices)=>post('assembly-batches',{operationId:name,pageId,listDigest:d.digest,members:indices.map(i=>members[i])});
+ const batch=async(name,indices)=>post('assembly-batches',{operationId:name,pageId,listDigest:d.digest,confirmation:{productionReview:fixtureProductionReview(d,{coverage:indices.length===members.length?'full':'partial'})},members:indices.map(i=>members[i])});
  const image=i=>({componentId:members[i].componentId,instanceId:bindings[i].instanceId,versionId:bindings[i].versionId,referenceBBox:[0,0,160,96],placement:{x:i*20,y:i*10,width:100,height:60},z:i,placeExisting:false,evidence:'受控交付主体显示框，保留当前人工布局'});
  const apply=async(b,images,texts,name)=>{const plan=await post('assembly-plan',{batchId:b.id,sourceReferenceId:ref.id,sourceSha256:ref.sha256,evidence:'受控完整布局关联',images,texts});return post('apply-assembly',{batchId:b.id,planDigest:plan.digest,operationId:name});};
  const first=await batch('first-button',[0]),texts=first.texts.map((text,i)=>({textRef:text.textRef,placement:{x:20,y:10+i*30,width:80,height:24},style:{fontSize:20},z:3,createNew:true,evidence:'受控独立文字布局'})),placed=await apply(first,[image(0)],texts,'first-apply'),textIds=placed.state.texts.map(v=>v.instanceId);
@@ -38,16 +39,16 @@ test('当前完整页面审核一次后导出合格，保留历史子批记录�
  const f=await fixture(t);await f.review();
  const snapshot=await f.prepare();
  assert.equal(snapshot.quality.status,'qualified');assert.deepEqual(snapshot.quality.currentBatchIds,[f.full.id]);
- assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.first.id).layout.status,'pending');assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.second.id).status,'partial');
+ assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.first.id).layout.status,'pending');assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.second.id).status,'awaiting_layout_review');assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.second.id).preservation.coverage,'partial');
  const result=await f.post('finish-export',{exportId:snapshot.id,png:f.png.toString('base64'),fonts:f.textIds.map(instanceId=>({instanceId,fontFamily:'sans-serif',available:true}))});
  assert.equal(result.quality.status,'qualified');
  const manifest=JSON.parse((await f.service.exportFile(f.p.id,result.id,'manifest.json')).bytes);assert.equal(manifest.quality.status,'qualified');assert.deepEqual(manifest.quality.currentBatchIds,[f.full.id]);
 });
 
-test('同一当前页面的小批审核合格不能放行未覆盖图片',async t=>{
- const f=await fixture(t);await f.review(f.first);
+test('当前页面部分成员保持待完整审核，导出核对全部图片范围',async t=>{
+ const f=await fixture(t);await assert.rejects(f.review(f.first),/完整界面保留要求尚未满足/);
  const snapshot=await f.prepare();assert.notEqual(snapshot.quality.status,'qualified');
- assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.first.id).status,'complete');
+ assert.equal(snapshot.quality.assembly.find(b=>b.batchId===f.first.id).status,'awaiting_layout_review');
  assert.equal(snapshot.layout.layers.filter(l=>l.type==='image').every(l=>l.quality==='qualified'),true);
 });
 

@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -42,7 +43,7 @@ async function fixture(t, { qualified = true, reviewed = true } = {}) {
   const request = { requestId: 'style-fixture', text: '制作', context: { projectId: id, pageId, approvalId: approval.id, componentId: 'C01', maxCalls: 1 } };
   const record = { ...request, ...await generation.hooks.prepareRequest(request) };
   const result = await generation.hooks.completeRequest(record, { result: { taskId: record.context.id } });
-  const batch = await service.createAssemblyBatch(id, { operationId: 'style-batch', pageId, listDigest: draft.digest, members: [{ componentId: 'C01', approvalId: approval.id, maxCalls: 1 }] });
+  const batch = await service.createAssemblyBatch(id, { operationId: 'style-batch', pageId, listDigest: draft.digest, confirmation: { productionReview: fixtureProductionReview(draft) }, members: [{ componentId: 'C01', approvalId: approval.id, maxCalls: 1 }] });
   const plan = await service.planAssembly(id, { batchId: batch.id, sourceReferenceId: reference.id, sourceSha256: reference.sha256, evidence: '受控布局观察', images: [{ componentId: 'C01', instanceId: result.binding.instanceId, versionId: result.binding.versionId, referenceBBox: [0, 0, reference.width, reference.height], placement: { x: 0, y: 0, width: 500, height: 250, rotation: 0 }, z: 0, evidence: '明确整图关联' }], texts: [] });
   await service.applyAssembly(id, { batchId: batch.id, planDigest: plan.digest, operationId: 'style-place' });
   const state = service.assemblyState(id, batch.id);

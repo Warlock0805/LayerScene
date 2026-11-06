@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
@@ -186,7 +187,7 @@ test('新分层版本经逐件与整屏验收才可采用，文字独立编辑�
  const generation=createComponentGeneration(f.service,{adapter:async()=>({path:f.planning.state(f.p.id).references.at(-1).path,sha256:hash(f.png),info:{controlled:true}})});
  const record={requestId:'component-redesign',text:'制作新布局组件',...await generation.hooks.prepareRequest({requestId:'component-redesign',text:'制作新布局组件',context:{projectId:f.p.id,pageId:v.pageId,approvalId:a.id,componentId:'C01',maxCalls:1}})};
  await generation.hooks.completeRequest(record,{result:{taskId:record.context.id},source:{host:'controlled',interface:'原skill合格交付边界替身',responseId:'component-redesign'}});
- const b=await f.service.createAssemblyBatch(f.p.id,{operationId:'redesign-batch',pageId:v.pageId,listDigest:d.digest,members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});
+ const b=await f.service.createAssemblyBatch(f.p.id,{operationId:'redesign-batch',pageId:v.pageId,listDigest:d.digest,confirmation:{productionReview:fixtureProductionReview(d)},members:[{componentId:'C01',approvalId:a.id,maxCalls:1}]});
  await assert.rejects(f.redesign.adopt(f.p.id,{redesignId:v.id,batchId:b.id,actor:'user',evidence:'过早采用'}),/布局|装配/);
  const n=f.service.current(f.p.id).pages.find(p=>p.id===v.pageId).instances[0];
  const plan=await f.service.planAssembly(f.p.id,{batchId:b.id,sourceReferenceId:b.source.id,sourceSha256:b.source.sha256,evidence:'受控整图布局对照',images:[{componentId:'C01',instanceId:n.id,versionId:n.versionId,referenceBBox:[0,0,b.source.width,b.source.height],placement:{x:150,y:80,width:200,height:80},z:0,placeExisting:true,evidence:'受控确认新位置'}],texts:b.texts.map((m,i)=>({textRef:m.textRef,placement:{x:150,y:90+i*35,width:200,height:30},style,z:i+1,evidence:'受控确认普通文字独立'}))});

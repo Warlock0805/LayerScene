@@ -1,3 +1,4 @@
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { comparisonReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -171,7 +172,7 @@ test('新页面清单用显式零调用合格版本成员装配，目标观察�
  await q.planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId,inputDigest:context.inputDigest,rows:[{...q.draft.rows[0],name:'详情底板'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
  const draft=q.planning.state(p.id).draft;
  await assert.rejects(service.createAssemblyBatch(p.id,{operationId:'missing-target-assessment',pageId,listDigest:draft.digest,members:[{kind:'qualified-version',componentId:'C01',sourceComponentId:q.componentId,versionId:q.versionId}]}),/复用依据/);
- const batch=await service.createAssemblyBatch(p.id,{operationId:'reuse-batch',pageId,listDigest:draft.digest,members:[{kind:'qualified-version',componentId:'C01',sourceComponentId:q.componentId,versionId:q.versionId,assessment}]});
+ const batch=await service.createAssemblyBatch(p.id,{operationId:'reuse-batch',pageId,listDigest:draft.digest,confirmation:{productionReview:fixtureProductionReview(draft)},members:[{kind:'qualified-version',componentId:'C01',sourceComponentId:q.componentId,versionId:q.versionId,assessment}]});
  assert.equal(batch.members[0].kind,'qualified-version');assert.equal(batch.members[0].maxCalls,undefined);assert.equal(batch.members[0].requestId,undefined);assert.equal(batch.members[0].approvalId,undefined);
  const {advanceAssemblyBatch}=await import('../../src/editor/scene-assembly.js');let dispatched=0;
  await advanceAssemblyBatch(service,p.id,{batchId:batch.id},async()=>{dispatched++;});assert.equal(dispatched,0);
@@ -201,7 +202,7 @@ test('混合复用与新增清单只为新增成员建立独立正额度批准',
  await q.planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:page.id,inputDigest:context.inputDigest,rows:[q.draft.rows[0],{id:'C02',name:'新图标',description:'蓝色星形，独立图标',outputType:'透明PNG',englishName:'new-star'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C02',sourceReferenceId:q.ref.id,sourceSha256:q.ref.sha256,referenceBBox:[0,0,40,40],includes:'独立星形',excludes:'底板',evidence:'实际受控观察',observationMethod:'actual-image-review',status:'observed'}]}});
  const draft=q.planning.state(p.id).draft;
  await service.createAssemblyBatch(p.id,{operationId:'existing-reference',pageId:page.id,listDigest:draft.digest,members:[{kind:'qualified-version',componentId:'C01',sourceComponentId:q.componentId,versionId:q.versionId,assessment}]});
- const continuous=createContinuousCreation(service,q.planning),result=await continuous.create(p.id,{pageId:page.id,listDigest:draft.digest,componentIds:['C01','C02'],maxCalls:3,actor:'user',purpose:'production',stopCondition:'新图标三次内合格停止'});
+ const continuous=createContinuousCreation(service,q.planning),result=await continuous.create(p.id,{pageId:page.id,listDigest:draft.digest,productionReview:fixtureProductionReview(draft),componentIds:['C01','C02'],maxCalls:3,actor:'user',purpose:'production',stopCondition:'新图标三次内合格停止'});
  assert.equal(result.batch.members[0].kind,'qualified-version');assert.equal(result.batch.members[0].approvalId,undefined);assert.equal(result.batch.members[0].maxCalls,undefined);
  assert.equal(result.batch.members[1].maxCalls,3);assert.deepEqual(service.current(p.id).referencePlanning.approvals.at(-1).componentIds,['C02']);assert.equal(service.current(p.id).componentGeneration.tasks.length,1);
 });

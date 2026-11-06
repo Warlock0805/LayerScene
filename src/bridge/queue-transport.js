@@ -162,6 +162,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '资料缺失、摘要不符或访问权限不能确认时停止受影响执行，报告具体路径与恢复动作；不得扫描无关目录、改写项目规则或扩大授权。manifest.project.file 是可变工程位置提示；实际任务依据为本信封冻结上下文，历史交接及批准保持原路径和指纹。',
       ]:[];
       const callbackConnectionInstructions=!management&&!diagnostic&&envelope.callback?[
+        '回写 source.host 使用实际 Codex 原生宿主的 hostId。先核对当前原生工具或运行时元数据中的宿主身份与 envelope.conversation.hostId 一致，再填写该已核验 hostId（例如 local）；不得按 Windows 机器名、OS hostname 或 cwd 推断，也不得为匹配字段而自报身份。元数据缺失或不一致时保留同次结果并由原协调者核对原请求；只纠正已有结果的真实来源元数据，不重新领取或制作。',
         '本地HTTP回写使用普通 Node 脚本，通过 exec_command 执行；受限 node_repl 的 fetch 出现 EACCES/EPERM 时，先使用正常可审批执行路径，必要时申请 sandbox_permissions=require_escalated。脚本仅连接本次指定本地服务，不初始化任何 Codex 环境，不修改系统安全设置或账号。',
         '领取前先向 new URL("/",callback.url) 发出不带凭据的 GET 连接检查，仅核对HTTP状态而不输出页面内容；连通后才通过原callback执行原领取或回写协议。GET不授予执行权或图片调用权，不扩发页面会话凭据。',
         'EACCES/EPERM且未取得HTTP响应表示本机连接受限，不等于平台审批拒绝。明确平台审批拒绝时保留原任务与结果，不得通过更换工具、通道或反复转述授权执行被拒动作。领取POST已发送但响应未知时先核对原记录，不得盲目重领、替换执行者或建立新任务；缺少查询权限时由原协调者核对同一请求。',

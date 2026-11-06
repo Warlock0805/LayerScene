@@ -10,15 +10,15 @@ export function createBatchReadinessWorkbench({api,getProject,onScope=async()=>{
  const confirm=button('一次确认准备范围','confirm',async()=>{startWait();await act('confirm',{confirmed:true,digest:batch.digest});status.textContent='准备范围已确认，等待真实结果与绑定保存。完成后请明确选择就绪业务范围。';watch();});
  const retry=button('重新核对当前范围','retry',async()=>{const r=await api(base(),{pageIds:batch.pageIds,retryFailed:batch.items.some(i=>i.state==='failed')});batch=r.batch;paint();status.textContent='请重新核对当前目标与数量，再明确确认准备。';});
  const select=button('确认所选就绪范围并返回','scope',async()=>{const readyPageIds=[...items.querySelectorAll('input')].filter(n=>n.dataset.pageId&&n.checked&&!n.disabled).map(n=>n.dataset.pageId);await act('scope',{confirmed:true,readyPageIds});const value=batch;const focusTarget=await (scopeCallback??onScope)(value.businessScope,value);if(focusTarget)returnFocus=focusTarget;close();});
- dialog.append(heading,back,el('p','仅准备本次所选持续界面的编辑聊天。关联与创建不会分析、制作、创建业务任务或新增图片预算。'),summary,status,confirm,refresh,reconcile,reconnect,stop,retry,items,select);root.append(dialog);document.body.append(root);
+ dialog.append(heading,back,el('p','准备本工程共用的组件制作聊天。关联与创建不会分析、制作、创建业务任务或新增图片预算。'),summary,status,confirm,refresh,reconcile,reconnect,stop,retry,items,select);root.append(dialog);document.body.append(root);
  function stopWait(){waiting=false;clearTimeout(timer);clearTimeout(deadline);}
  function startWait(){stopWait();waiting=true;deadline=setTimeout(()=>{stopWait();status.textContent='前台等待已到期，原操作待核对；可返回原功能，外部操作没有因此取消。';},30000);}
  function paint(){
   const selected=new Set([...items.querySelectorAll('input')].filter(n=>n.checked).map(n=>n.dataset.pageId));
-  summary.textContent=`工程：${getProject()?.name??projectId} · Codex项目：${batch.codexProject.name} · 所选 ${batch.pageIds.length} 个页面版本 / ${batch.items.length} 个持续界面 · 创建 ${batch.counts.create} 个 · 关联 ${batch.counts.associate} 个 · 复用 ${batch.counts.reuse} 个 · 已就绪 ${batch.counts.ready} 个`;
+  summary.textContent=`工程：${getProject()?.name??projectId} · Codex项目：${batch.codexProject.name} · 所选 ${batch.pageIds.length} 个页面版本 / ${batch.items.length} 类工程职责 · 创建 ${batch.counts.create} 个 · 关联 ${batch.counts.associate} 个 · 复用 ${batch.counts.reuse} 个 · 已就绪 ${batch.counts.ready} 个`;
   confirm.disabled=!!batch.confirmedAt;items.replaceChildren();const labels={pending:'待处理',processing:'处理中',unknown:'结果未知',failed:'失败','pending-save':'结果待保存',reused:'有效复用',bound:'已保存绑定',unverified:'能力待核实'};
   for(const item of batch.items){
-   const card=el('article');card.className='card';card.append(el('h3',item.name),el('p',`角色：界面编辑聊天 · 项目：${batch.codexProject.name} · 当前聊天：${item.binding?.title??'尚未绑定'} · ${labels[item.state]??'处理中'}${item.message?' · '+item.message:''}`));
+   const card=el('article');card.className='card';card.append(el('h3',item.name),el('p',`角色：组件制作聊天 · 项目：${batch.codexProject.name} · 当前聊天：${item.binding?.title??'尚未绑定'} · ${labels[item.state]??'处理中'}${item.message?' · '+item.message:''}`));
    if(!batch.confirmedAt&&['create','associate'].includes(item.action)){
     const choices=el('select',null,'batch-readiness-choice-'+item.interfaceId),create=el('option','明确创建新聊天');create.value='create';choices.append(create);if(item.action==='associate'){const chosen=el('option','关联：'+item.threadId);chosen.value=item.threadId;choices.append(chosen);choices.value=item.threadId;}
     const load=button('读取可关联聊天','candidates-'+item.interfaceId,async()=>{const r=await api(`/api/projects/${projectId}/conversations/candidates?role=editing&pageId=${encodeURIComponent(item.pageId)}`);for(const thread of r.threads){const o=el('option','关联：'+thread.title);o.value=thread.threadId;choices.append(o);}status.textContent=r.threads.length?'请选择已有聊天或明确创建，再核对创建与关联数量。':'尚无已核验候选；可在项目与聊天刷新实际目录，或明确创建。';});

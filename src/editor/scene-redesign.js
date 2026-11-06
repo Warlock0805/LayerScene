@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { visualPageState, pageDraft } from './page-state.js';
+import { assertVisualCandidateReviewed } from './visual-preservation.js';
 
 const copy=value=>structuredClone(value);
 const fail=message=>{throw new ProjectError(message,409);};
@@ -147,7 +148,7 @@ export function createSceneRedesign(service,{visual,planning}) {
   if(!Array.isArray(input.contentIds)||new Set(input.contentIds).size!==v.content.length||input.contentIds.length!==v.content.length||missing.length)fail(`视觉稿内容待确认：${missing.map(c=>c.content).join('、')||'内容归属不符'}；返回视觉稿修订后继续`);
   const previous=v.visualReview;
   v.visualReview={candidateId:input.candidateId,contentIds:copy(input.contentIds),evidence:input.evidence,layoutEvidence:input.layoutEvidence,actor:'user'};
-  try{await visual.select(id,{candidateId:input.candidateId,inputDigest:v.visualInput.digest,actor:'user',confirmationEvidence:input.evidence});}catch(error){v.visualReview=previous;throw error;}
+  try{await visual.select(id,{candidateId:input.candidateId,inputDigest:v.visualInput.digest,actor:'user',confirmationEvidence:input.evidence,...(input.review?{review:input.review}:{})});}catch(error){v.visualReview=previous;throw error;}
   v.workflow=flow(service.current(id),v.pageId);v.status='awaiting_plan';return {project:await save(id),pageId:v.pageId};
  });}
  async function confirmPlan(id,input){return service.candidateOperation(id,async()=>{
@@ -164,6 +165,7 @@ export function createSceneRedesign(service,{visual,planning}) {
   if(input.actor!=='user'||!text(input.evidence))fail('请记录用户对新分层版本的明确采用');
   if(!b||service.assemblyState(id,b.id).status!=='complete')fail('请先完成逐件合格交付、全部内容装配与整屏布局审核');
   guardRedesignLayers(service,id,b);
+  assertVisualCandidateReviewed(service,id,p.visualDrafts?.candidates.find(c=>c.id===v.visualReview?.candidateId));
   const pageDigest=service.assemblyState(id,b.id).pageDigest;
   v.adoption={batchId:b.id,pageDigest,actor:'user',evidence:input.evidence};v.status='adopted';
   return {project:await save(id),pageId:v.pageId};

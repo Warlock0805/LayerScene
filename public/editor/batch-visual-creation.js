@@ -61,7 +61,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
   const scope={projectId,batchId},effective={...d.settings,...d.overrides[itemId],creationControls:{...d.settings.creationControls,...d.overrides[itemId]?.creationControls}},page=getProject().pages.find(p=>p.id===item.pageId);
   return onEditSettings?.({batchId,pageId:item.pageId,itemId,...(!itemId?{dimensionPolicy:effective.width!==undefined||effective.height!==undefined?'explicit':'source'}:{}),settings:{source:{kind:'current-image',referenceId:item.referenceId},mode:'visual-draft',range:{kind:'single',pageIds:[item.pageId]},input:{width:page.width,height:page.height,...effective,detailTarget:effective.detailTarget??null,pageId:item.pageId,structureReferenceId:item.referenceId},approval:effective},onSettings:async value=>{
    if(!matchesScope(scope))throw new Error('原批次已切换，请返回原工程核对');
-   const {pageId,structureReferenceId,...input}=value.input,allowed=['width','height','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','detailTarget'];
+   const {pageId,structureReferenceId,...input}=value.input,allowed=['width','height','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','detailTarget','preservation'];
    const setting=Object.fromEntries(allowed.filter(k=>input[k]!==undefined).map(k=>[k,input[k]]));Object.assign(setting,{scope:value.approval.scope,maxCalls:value.approval.maxCalls,stopCondition:value.approval.stopCondition});
    if(itemId)d.overrides[itemId]=setting;else d.settings=setting;
    await request('settings',{settings:d.settings,overrides:d.overrides});

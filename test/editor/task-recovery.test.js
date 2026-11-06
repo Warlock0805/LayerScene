@@ -1,3 +1,4 @@
+import { comparisonReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -92,7 +93,7 @@ test('服务重启后沿原视觉稿请求接收同一返回，保留冻结参�
  assert.equal((await f.call('/api/visual-codex/requests',payload,{'x-layerscene-session':binding.sessionToken})).status,200);
  const p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts.filter(a=>a.dispatchedAt).length,1);assert.equal(f.envelopes.length,1);assert.equal(JSON.stringify(p).includes(e.callback.token),false);
  const candidate=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(candidate.state,'candidate_ready');assert.equal(candidate.nextAction,'view_candidate');
- await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确选用原视觉稿'});assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'completed');assert.equal(f.envelopes.length,1);
+ await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,review:comparisonReview(p.visualDrafts.candidates[0]),inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确选用原视觉稿'});assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'completed');assert.equal(f.envelopes.length,1);
 });
 
 test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不再生成且重复恢复只有一个候选',async t=>{

@@ -1,3 +1,4 @@
+import { comparisonReview } from '../../test-support/visual-review.js';
 import {deflateSync} from 'node:zlib';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -175,7 +176,7 @@ async function selectedVisual(f,{requestId,savedStyleId,png}={}){
  await visual.hooks.progressRequest(record,{result:{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters}});
  const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
  const completed=await visual.hooks.completeRequest(record,{result:{projectId,pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(png)}}});
- await visual.select(projectId,{pageId,candidateId:completed.candidateId,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控明确采用当前视觉稿'});
+ await visual.select(projectId,{pageId,candidateId:completed.candidateId,review:comparisonReview(visual.state(projectId).candidates.find(c=>c.id===completed.candidateId)),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控明确采用当前视觉稿'});
  const selection=visual.state(projectId).selection;return {candidateId:completed.candidateId,reference:planning.state(projectId).references.find(r=>r.id===selection.referenceId)};
 }
 const warmRules={palette:'暖金木棕',shape:'圆角厚边框',material:'木纹磨砂'};

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { visualPageState } from './page-state.js';
+import { assertVisualCandidateReviewed, visualArtifact } from './visual-preservation.js';
 import {importedProductionExperience,preserveImportedExperienceEvidence} from './production-experience.js';
 const copy=v=>structuredClone(v);
 const text=(v,max=10000)=>typeof v==='string'&&v.trim()&&v.length<=max;
@@ -17,14 +18,15 @@ async function bytes(s,id,ref){
  if(digest(data)!==ref.sha256||size.width!==ref.width||size.height!==ref.height)fail(s,'风格图片摘要或尺寸不符，请恢复原图');
  return data;
 }
-export async function resolveSavedStyle(s,id,styleId){
+export async function resolveSavedStyle(s,id,styleId,{forUse=true}={}){
  const style=styles(s,id).find(v=>v.id===styleId);if(!style)fail(s,'已保存风格不存在，请重新选用');
  const {digest:sha,...body}=style;if(digest(body)!==sha)fail(s,'已保存风格记录摘要不符，请恢复原记录');
+ if(forUse){const candidate=s.current(id).visualDrafts?.candidates.find(c=>c.id===style.source?.candidateId);if(candidate)assertVisualCandidateReviewed(s,id,candidate);}
  for(const ref of style.references)await bytes(s,id,ref);
  return copy(style);
 }
 export async function savedStyleImage(s,id,{styleId,referenceId}){
- const style=await resolveSavedStyle(s,id,styleId),ref=style.references.find(r=>r.id===referenceId);
+ const style=await resolveSavedStyle(s,id,styleId,{forUse:false}),ref=style.references.find(r=>r.id===referenceId);
  if(!ref)fail(s,'风格中未找到这张视觉依据');return bytes(s,id,ref);
 }
 export async function savedStyles(s,id){
@@ -82,13 +84,15 @@ export async function saveStyle(s,id,input){
  if(!text(input.name,120)||!input.rules||!['palette','shape','material'].every(k=>text(input.rules[k]))||Object.keys(input.rules).some(k=>!['palette','shape','material','effects'].includes(k))||input.rules.effects!==undefined&&!text(input.rules.effects))fail(s,'请填写风格名称、配色、造型和材质说明');
  const page=s.pageFor(p,input.pageId),state=visualPageState(p,page.id),candidate=state.candidates.find(c=>c.id===input.candidateId),attempt=p.visualDrafts?.attempts.find(a=>a.id===candidate?.attemptId);
  if(!candidate||state.selection?.candidateId!==candidate.id||!attempt?.context)fail(s,'请先明确选定当前界面的视觉稿，再保存其风格');
+ assertVisualCandidateReviewed(s,id,candidate);
  const ids=input.referenceIds??[];if(!Array.isArray(ids)||new Set(ids).size!==ids.length)fail(s,'请选择有效的风格参考');
  const refs=ids.map(refId=>{const ref=p.referencePlanning?.references.find(r=>r.id===refId&&!r.deletedAt&&r.role==='style');if(!ref)fail(s,'只能保存明确选用的风格参考，布局参考由新界面需求决定');return {...copy(ref),source:{projectId:id,referenceId:ref.id,originalFile:ref.file,sha256:ref.sha256}};});
  const inherited=attempt.context.savedStyle?.references??attempt.context.styleReferences??[];
  for(const ref of inherited)if(!refs.some(r=>r.sha256===ref.sha256))refs.push({...copy(ref),source:{projectId:id,savedStyleId:attempt.context.savedStyle?.id??null,referenceId:ref.id,originalFile:ref.file,sha256:ref.sha256}});
  const signature=JSON.stringify(p),styleId=randomUUID(),references=[];
  const source={projectId:id,pageId:page.id,interfaceId:candidate.interfaceId??attempt.context.interfaceId,interfaceVersionId:candidate.id,candidateId:candidate.id,attemptId:candidate.attemptId,requestId:candidate.requestId,inputDigest:candidate.inputDigest,sourceSha256:candidate.sha256};
- const sources=[{...candidate,name:'选定界面图',source:copy(source)},...refs];
+ source.sourceSha256=visualArtifact(candidate).sha256;
+ const sources=[{...visualArtifact(candidate),name:'选定界面图',source:copy(source)},...refs];
  for(const [index,ref]of sources.entries()){
   const data=await bytes(s,id,ref),refId=randomUUID(),file=`references/saved-styles/${styleId}/${index}.png`;
   await mkdir(dirname(resolve(s.directory(id),file)),{recursive:true});await writeFile(resolve(s.directory(id),file),data,{flag:'wx'});

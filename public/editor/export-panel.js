@@ -6,7 +6,8 @@ export function renderPagePreview(snapshot){return (async()=>{
  const {layout,assets}=snapshot;
  await document.fonts?.ready;
  const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
-  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;`;
+  const clip=layer.clip?`clip-path:inset(${layer.clip.y}px ${layer.width-layer.clip.x-layer.clip.width}px ${layer.height-layer.clip.y-layer.clip.height}px ${layer.clip.x}px);`:'';
+  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;${clip}`;
   if(layer.type==='image'){
    const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
    return `<div style="${position}"><img alt="" style="display:block;width:100%;height:100%" src="data:image/png;base64,${asset.png}" /></div>`;

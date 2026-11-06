@@ -1,3 +1,4 @@
+import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -43,6 +44,39 @@ async function callback(f,e,status,result,extra={}) {
  return f.call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控外部生图结果，仅测试保存协议',source:{host:'controlled',interface:'test image boundary',responseId:e.requestId}}:{}),...extra},{Authorization:`Bearer ${e.callback.token}`});
 }
 const claim=(f,e)=>callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
+
+test('新整体视觉稿冻结六项保留要求，实际审核失败或待核对阻止采用与保存风格，生成回写不能自报通过',async t=>{
+ const f=await fixture(t),context=await authorized(f),r=await submit(f,context,'preservation-review');await claim(f,r.envelope);
+ const returnedImage=await returned(f,r.envelope);await callback(f,r.envelope,'completed',{...returnedImage.result,preservationReview:{status:'pass'}});
+ let p=(await f.call(f.base)).value,c=p.visualDrafts.candidates[0];
+ assert.deepEqual(Object.keys(p.visualDrafts.input.preservation.rules),['layout','text','values','overlay','artwork','changeArea']);
+ assert.equal((await f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'笼统确认'})).status,409);
+ const review=status=>({candidateId:c.id,inputDigest:c.inputDigest,candidateSha256:c.sha256,actor:'user',reviewer:'独立实际查看者',observationMethod:'actual-image-comparison',items:Object.fromEntries(['layout','text','values','overlay','artwork','changeArea'].map(k=>[k,{status:k==='overlay'?status:'pass',evidence:'实际对照源图及当前候选的'+k}]))});
+ let result=await f.call(f.base+'/review-visual',review('failed'));assert.equal(result.status,200);assert.equal(result.value.visualDrafts.candidates[0].preservationReview.status,'failed');
+ const select=()=>f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'采用当前实际审核结果'});
+ assert.equal((await select()).status,409);await f.call(f.base+'/review-visual',review('uncertain'));assert.equal((await select()).status,409);
+ await f.call(f.base+'/review-visual',review('pass'));assert.equal((await select()).status,200);
+ p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.approvals[0].maxCalls,1);assert.equal(f.envelopes.length,1);
+ const savedStyle=await f.call(f.base+'/save-style',{operationId:'pass-before-recheck',pageId:p.pages[0].id,candidateId:c.id,name:'已审核视觉方向',rules:{palette:'蓝色',shape:'方形',material:'纸张'}});assert.equal(savedStyle.status,200);
+ await f.call(f.base+'/review-visual',review('failed'));
+ const style=await f.call(f.base+'/save-style',{operationId:'reject-failed-style',pageId:p.pages[0].id,candidateId:c.id,name:'待修订视觉方向',rules:{palette:'蓝色',shape:'方形',material:'纸张'}});assert.equal(style.status,409);assert.match(style.value.error,/保留要求未通过/);
+ const styles=await f.call(f.base+'/saved-styles');assert.equal(styles.value.styles[0].available,false);
+ const chosen=p.referencePlanning.references.find(r=>r.id===p.visualDrafts.selection.referenceId),placed=await f.call(f.base+'/place-page-source',{pageId:p.pages[0].id,referenceId:chosen.id,sourceSha256:chosen.sha256});assert.equal(placed.status,409);assert.match(placed.value.error,/保留要求未通过/);
+ const fake=await f.call(f.base+'/review-visual',{...review('pass'),actor:'agent-validation'});assert.equal(fake.status,409);
+});
+
+test('准确矩形与源层版本冻结，数值改变后拒绝旧调用且修改保留要求使旧批准失效',async t=>{
+ const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));let p=(await f.call(f.base+'/references',{name:'矩形原图.png',role:'structure',png:png.toString('base64')})).value;
+ p=(await f.call(f.base+'/text',{content:'100',role:'value'})).value;
+ const reference=p.referencePlanning.references[0],value={...input,pageId:p.pages[0].id,structureReferenceId:reference.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'仅修改中心区域',region:{x:20,y:30,width:70,height:40}}};
+ p=(await f.call(f.base+'/visual-input',value)).value;const frozen=p.visualDrafts.input;
+ assert.equal(frozen.preservation.layers[0].instance.content,'100');assert.deepEqual(frozen.preservation.region,{x:20,y:30,width:70,height:40});
+ p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:frozen.digest})).value;const r=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:frozen.digest,approvalId:p.visualDrafts.approvals[0].id},'rectangle-stale');
+ await f.call(f.base+'/text/'+p.pages[0].instances[0].id,{content:'101'});const denied=await claim(f,r.envelope);assert.equal(denied.status,409);assert.match(denied.value.error,/源图层|页面版本/);
+ const current=(await f.call(f.base)).value;assert.equal(current.visualDrafts.attempts[0].dispatchedAt,undefined);assert.equal(current.pages[0].instances[0].content,'101');
+ const revised=await f.call(f.base+'/visual-input',{...value,preservation:{rules:{...frozen.preservation.rules,overlay:'保留原压暗蒙层，缺失应判失败'}}});assert.equal(revised.status,200);assert.notEqual(revised.value.visualDrafts.input.digest,frozen.digest);
+ const oldApproval=await f.call(f.base+'/approve-visual',{...permission,inputDigest:frozen.digest});assert.equal(oldApproval.status,409);assert.equal(revised.value.visualDrafts.approvals.length,1);assert.equal(f.envelopes.length,1);
+});
 
 test('圈选细节冻结原图像素区域及外围保留要求，候选保留父版本并可恢复原目标',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -124,7 +158,7 @@ test('真实返回协议按明确指针接收未知schema，原JSON及PNG保持�
  assert.equal(s.attempts[0].status,'completed');assert.equal(c.status,'pending-user-review');assert.equal(s.selection,null);assert.deepEqual(p.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null},{references:[],requests:[],versions:[],approvals:[],draft:null});
  assert.deepEqual(await readFile(c.rawResultPath),saved.raw);assert.deepEqual(await readFile(c.path),saved.png);assert.notEqual(c.width,512);
  const response=await fetch(f.origin+f.base+'/visual-images/'+c.id,{headers:{'X-LayerScene-Token':f.token}});assert.equal(response.status,200);assert.deepEqual(Buffer.from(await response.arrayBuffer()),saved.png);
- p=(await f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:s.input.digest,actor:'user',confirmationEvidence:'受控测试的明确选择'})).value;
+ p=(await f.call(f.base+'/select-visual',{candidateId:c.id,review:comparisonReview(c),inputDigest:s.input.digest,actor:'user',confirmationEvidence:'受控测试的明确选择'})).value;
  assert.equal(p.visualDrafts.selection.candidateId,c.id);assert.equal(p.pages[0].width,512);assert.equal(p.pages[0].instances.length,0);
  const ref=p.referencePlanning.references[0];assert.equal(ref.source.kind,'visual-draft');assert.equal(ref.source.candidateId,c.id);assert.equal(ref.sha256,c.sha256);
  const binding=(await f.call('/api/planning-codex/binding')).value;
@@ -153,7 +187,7 @@ test('可以明确修订已有候选；新候选保留原版本，输入变化�
  p=(await f.call(f.base+'/visual-input',{...input,visualRequirements:'冷色金属'})).value;
  const second=await returned(f,next),late=await callback(f,next,'completed',second.result);assert.equal(late.value.application.status,'conflict');
  p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.candidates.length,2);assert.equal(p.visualDrafts.input.visualRequirements,'冷色金属');
- assert.equal((await f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'错误旧候选'})).status,409);
+ assert.equal((await f.call(f.base+'/select-visual',{candidateId:c.id,review:comparisonReview(c),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'错误旧候选'})).status,409);
  assert.equal((await submit(f,{...context,inputDigest:p.visualDrafts.input.digest},'stale-authority')).result.status,400);
  const undoText=await f.call(f.base+'/text',{content:'独立普通文字'});assert.equal(undoText.status,200);assert.equal((await f.call(f.base+'/undo',{})).value.visualDrafts.candidates.length,2);
 });
@@ -166,7 +200,7 @@ test('文字创作面板可填写、确认和明确提交，失败保留输入�
  await Promise.all([page.click('visual-submit'),page.click('visual-submit')]);assert.equal(f.envelopes.length,1);
  const e=f.envelopes[0];await claim(f,e);const saved=await returned(f,e);await callback(f,e,'completed',saved.result);await page.poll();
  const candidate=page.project.visualDrafts.candidates[0];assert.ok(n('visual-candidates').children.length);n('visual-choice').value=candidate.id;
- await page.click('visual-select');assert.equal(page.project.visualDrafts.selection.candidateId,candidate.id);
+ await fillVisualReview(page);await page.click('visual-select');assert.equal(page.project.visualDrafts.selection.candidateId,candidate.id);
  assert.equal(page.planning,null);assert.equal(page.elements.has('visual-to-plan'),false);
  n('visual-revision').value='木牌边框更厚';await page.click('visual-revise');assert.match(n('visual-status').textContent,/预算/);assert.equal(n('visual-revision').value,'木牌边框更厚');assert.equal(f.envelopes.length,1);
  await page.click('visual-back');assert.equal(page.back,true);assert.equal(page.root.hidden,true);
@@ -184,7 +218,7 @@ test('服务重启后保留冻结输入、已领取调用及原结果；恢复�
 });
 test('两窗口同时采用同一视觉稿只建立一个视觉依据，明确分析复用同一业务身份',async t=>{
  const f=await fixture(t),context=await authorized(f),r=await submit(f,context);await claim(f,r.envelope);const saved=await returned(f,r.envelope);await callback(f,r.envelope,'completed',saved.result);
- const p=(await f.call(f.base)).value,c=p.visualDrafts.candidates[0],selection={candidateId:c.id,inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'实际查看后明确采用'};
+ const p=(await f.call(f.base)).value,c=p.visualDrafts.candidates[0],selection={candidateId:c.id,review:comparisonReview(c),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'实际查看后明确采用'};
  const [a,b]=await Promise.all([f.call(f.base+'/select-visual',selection),f.call(f.base+'/select-visual',selection)]);assert.equal(a.status,200);assert.equal(b.status,200);
  const adopted=(await f.call(f.base)).value;assert.equal(adopted.referencePlanning.references.length,1);
  const referenceId=adopted.visualDrafts.selection.referenceId,input={pageId:p.pages[0].id,referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId},instructions:'实际看图分析'};
@@ -204,7 +238,7 @@ test('恢复历史视觉稿的冻结输入和修订目标后可明确采用，�
  assert.deepEqual(restored.value.visualDrafts.input,revision.envelope.context.input);
  assert.deepEqual(restored.value.visualDrafts.restoredRevision,{pageId:p.pages[0].id,candidateId:candidate.id,parentCandidateId:parent.id,revisionMessage:'木牌边框加厚',revisionScope:'within-approved-scope'});
  assert.equal(restored.value.visualDrafts.selection,null);
- const adopted=await f.call(f.base+'/select-visual',{candidateId:candidate.id,inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'比较后采用恢复的版本'});
+ const adopted=await f.call(f.base+'/select-visual',{candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'比较后采用恢复的版本'});
  assert.equal(adopted.status,200);assert.equal(adopted.value.visualDrafts.selection.candidateId,candidate.id);
  await f.call(f.base+'/text',{content:'随后添加的文字'});await f.call(f.base+'/undo',{});
  const reopened=(await f.call(f.base+'/open',{})).value;
@@ -238,7 +272,7 @@ test('采用新视觉稿后旧分析原回写归档到原版本，重复回写�
  await claim(f,a.envelope);await callback(f,a.envelope,'completed',(await returned(f,a.envelope)).result);
  const b=await submit(f,context,'version-b');await claim(f,b.envelope);await callback(f,b.envelope,'completed',(await returned(f,b.envelope)).result);
  let p=(await f.call(f.base)).value;const [first,second]=p.visualDrafts.candidates;
- const select=async candidate=>f.call(f.base+'/select-visual',{candidateId:candidate.id,inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'查看并比较后采用'});
+ const select=async candidate=>f.call(f.base+'/select-visual',{candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'查看并比较后采用'});
  p=(await select(first)).value;const ref=p.visualDrafts.selection.referenceId,binding=(await f.call('/api/planning-codex/binding')).value;
  const queued=await f.call('/api/planning-codex/requests',{requestId:'version-a-analysis',targetThreadId:binding.targetThreadId,text:'分析旧视觉稿',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref],visualBasis:{mode:'uploaded',referenceId:ref}}},{'X-LayerScene-Session':binding.sessionToken});assert.equal(queued.status,202);
  await new Promise(r=>setImmediate(r));const old=f.envelopes.at(-1);
@@ -251,14 +285,14 @@ test('采用新视觉稿后旧分析原回写归档到原版本，重复回写�
  const draft=p.referencePlanning.versions[0];assert.equal(draft.basis.interfaceVersionId,first.id);assert.equal(draft.basis.interfaceId,p.conversationBindings.interfaces[0].id);assert.equal(draft.basis.requestId,old.requestId);
  const state=(await f.call(f.base+'/continuous-state/'+p.pages[0].id)).value;assert.equal(state.draft,null);
  await f.call(f.base+'/undo',{});p=(await f.call(f.base+'/open',{})).value;assert.equal(p.referencePlanning.versions.length,1);assert.equal(p.visualDrafts.selection.candidateId,second.id);
- await select(first);const restored=(await f.call(f.base+'/continuous-state/'+p.pages[0].id)).value;assert.equal(restored.draft.digest,draft.digest);
+ const again=await select(first);assert.equal(again.status,200,JSON.stringify(again.value));const restored=(await f.call(f.base+'/continuous-state/'+p.pages[0].id)).value;assert.equal(restored.draft.digest,draft.digest);
 });
 
 test('切换视觉版本后原组件交付保存为素材，原装配计划不能写入新版本画布',async t=>{
  let delivery;const f=await fixture(t,{componentOptions:{adapter:async request=>{assert.equal(request.operation,'delivery');return delivery;}}}),context=await authorized(f,{maxCalls:2});
  for(const id of ['first-visual','second-visual']){const r=await submit(f,context,id);await claim(f,r.envelope);await callback(f,r.envelope,'completed',(await returned(f,r.envelope)).result);}
  let p=(await f.call(f.base)).value;const [first,second]=p.visualDrafts.candidates;
- const select=c=>f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'明确采用比较结果'});
+ const select=c=>f.call(f.base+'/select-visual',{candidateId:c.id,review:comparisonReview(c),inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'明确采用比较结果'});
  p=(await select(first)).value;const ref=p.referencePlanning.references[0];delivery={path:ref.path,sha256:ref.sha256,info:{controlled:true}};
  const planningBinding=(await f.call('/api/planning-codex/binding')).value;
  await f.call('/api/planning-codex/requests',{requestId:'component-list',targetThreadId:planningBinding.targetThreadId,text:'分析并保留普通文字',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}},{'X-LayerScene-Session':planningBinding.sessionToken});await new Promise(r=>setImmediate(r));const analysis=f.envelopes.at(-1);
@@ -312,7 +346,7 @@ test('截图仅改布局时从源图保留风格，冻结独立控制并经候�
  const e=request.envelope;assert.deepEqual(e.context.input.creationControls,creationControls);assert.match(e.context.parameters.prompt,/风格控制：保留/);assert.match(e.context.parameters.prompt,/布局控制：修改/);assert.match(e.context.parameters.prompt,/奖励图标位于面板左侧/);assert.doesNotMatch(e.context.parameters.prompt,/结构参考（保留实际原图的功能、内容、组织与已确认布局）/);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[ref.path]);await claim(f,e);await callback(f,e,'completed',(await returned(f,e)).result);
  p=(await f.call(f.base+'/open',{})).value;const c=p.visualDrafts.candidates[0];assert.equal(c.parentVersionId,null);
- const adopted=await f.call(f.base+'/select-visual',{candidateId:c.id,inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'比较布局候选后采用'});assert.equal(adopted.status,200);
+ const adopted=await f.call(f.base+'/select-visual',{candidateId:c.id,review:comparisonReview(c),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'比较布局候选后采用'});assert.equal(adopted.status,200);
  await f.call(f.base+'/visual-input',{...input,structureReferenceId:ref.id,creationControls:{style:'change',layout:'preserve',layoutRequirements:''}});
  p=(await f.call(f.base+'/restore-visual-input',{candidateId:c.id,pageId:p.pages[0].id})).value;assert.deepEqual(p.visualDrafts.input.creationControls,creationControls);assert.equal(p.visualDrafts.input.visualRequirements,'');assert.equal(f.envelopes.length,1);
 });
@@ -325,7 +359,7 @@ test('文字创作同时控制风格布局，采用后可仅改风格并冻结�
  const first=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id});assert.equal(first.result.status,202);
  assert.match(first.envelope.context.parameters.prompt,/创作入口：文字生成/);assert.match(first.envelope.context.parameters.prompt,/顶部标题，中间奖励图标/);assert.match(first.envelope.context.parameters.prompt,/风格控制：修改/);assert.equal(first.envelope.context.parameters.referenced_image_paths,undefined);
  await claim(f,first.envelope);await callback(f,first.envelope,'completed',(await returned(f,first.envelope)).result);p=(await f.call(f.base)).value;const candidate=p.visualDrafts.candidates[0];
- await f.call(f.base+'/select-visual',{candidateId:candidate.id,inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'采用文字生成结果'});
+ await f.call(f.base+'/select-visual',{candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'采用文字生成结果'});
  const saved=await f.call(f.base+'/visual-input',{...input,visualRequirements:'冷色金属',creationControls:{style:'change',layout:'preserve',layoutRequirements:''}});assert.equal(saved.status,200);p=saved.value;assert.equal(p.visualDrafts.input.sourceCandidateId,candidate.id);
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const next=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'style-only');assert.equal(next.result.status,202);

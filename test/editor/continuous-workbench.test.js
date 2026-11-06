@@ -1,3 +1,4 @@
+import { fillVisualReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -401,7 +402,7 @@ test('视觉稿选用与查看只更新选用状态，唯一开始分析后才�
  assert.equal(f.page.$('#reference-planning').hidden,true);
  assert.equal(f.page.$('#visual-drafts').hidden,false);
  assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
- await f.page.poll();await f.page.key('Escape');await f.page.click('#visual-button');await f.page.click('#visual-select');await f.page.idle();
+ await f.page.poll();await f.page.key('Escape');await f.page.click('#visual-button');await fillVisualReview(f.page);await f.page.click('#visual-select');await f.page.idle();
  assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);
  await f.page.click('#reference-button');assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,0);await f.page.click('#continuous-adopt');assert.equal(f.envelopes.filter(e=>e.context.kind==='reference-analysis').length,1);
  const state=f.service.current(f.project.id);assert.equal(state.visualDrafts.approvals.length,1);assert.equal(state.visualDrafts.attempts.length,1);assert.equal(state.referencePlanning.approvals.length,0);
@@ -409,7 +410,7 @@ test('视觉稿选用与查看只更新选用状态，唯一开始分析后才�
 
 test('视觉稿采用迟到时保留原页采用记录，不在新页自动分析或写入文字需求',{timeout:5000},async t=>{
  const f=await fixture(t,{multiplePages:true}),base=await visualFixture(f),{$}=f.page;
- await f.page.click('#visual-button');const gate=f.page.delayNextResponse({path:base+'/select-visual'}),selecting=f.page.click('#visual-select');await gate.arrived;
+ await f.page.click('#visual-button');await fillVisualReview(f.page);const gate=f.page.delayNextResponse({path:base+'/select-visual'}),selecting=f.page.click('#visual-select');await gate.arrived;
  await $('#page-list').children[1].onclick();await f.page.click('#visual-button');$('#visual-functions').value='详情页新需求';$('#visual-functions').oninput();
  gate.release();await selecting;await f.page.idle();
  assert.equal($('#visual-functions').value,'详情页新需求');assert.equal($('#visual-drafts').hidden,false);

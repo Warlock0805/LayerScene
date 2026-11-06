@@ -1,3 +1,4 @@
+import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,13 +71,13 @@ async function returnedVisual(f,v){
  const result=await f.visual.hooks.completeRequest(record,event);
  return {candidateId:result.candidateId,inputDigest:input.digest,record,event};
 }
-async function selectVisual(f,v){const c=await returnedVisual(f,v);await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,contentIds:v.content.map(c=>c.id),evidence:'受控观察全部功能与普通文字',layoutEvidence:'受控确认新的布局与外观',actor:'user'});return c;}
+async function selectVisual(f,v){const c=await returnedVisual(f,v);await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,review:comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===c.candidateId)),contentIds:v.content.map(c=>c.id),evidence:'受控观察全部功能与普通文字',layoutEvidence:'受控确认新的布局与外观',actor:'user'});return c;}
 test('显式再核对保留当前文字效果和布局，零调用继续原返回并保存独立核对记录',async t=>{
  const f=await fixture(t),v=await approved(f),c=await returnedVisual(f,v),frozen=structuredClone(v),ledger=structuredClone(f.visual.state(f.p.id));
  await f.service.updateText(f.p.id,v.content[1].id,{style:{fontWeight:700,color:'#ffcc00'}},v.sourcePage.id);
  await f.service.transform(f.p.id,v.content[0].id,{x:60},v.sourcePage.id);await f.service.undo(f.p.id);
  const currentPage=structuredClone(f.service.current(f.p.id).pages[0]);
- const selection={redesignId:v.id,candidateId:c.candidateId,contentIds:v.content.map(c=>c.id),actor:'user',evidence:'受控对照',layoutEvidence:'确认新布局'};
+ const selection={redesignId:v.id,candidateId:c.candidateId,review:comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===c.candidateId)),contentIds:v.content.map(c=>c.id),actor:'user',evidence:'受控对照',layoutEvidence:'确认新布局'};
  await assert.rejects(f.redesign.confirmVisual(f.p.id,selection),/原页面版本已变化/);
  const review=await f.redesign.reviewSource(f.p.id,{redesignId:v.id,candidateId:c.candidateId});
  assert.deepEqual(review.sourcePage,currentPage);assert.notEqual(review.sourceVersion,v.sourceVersion);
@@ -108,7 +109,7 @@ test('真实面板再核对当前原页并明确保留编辑，陈旧审阅拒�
  await page.click('#redesign-confirm-source');assert.match($('#redesign-status').textContent,/当前原页编辑已保留/);await page.click('#redesign-explore');
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
  $('#redesign-layout').checked=true;$('#redesign-evidence').value='已对照原页全部内容与已有候选的新布局';$('#visual-choice').value=c.candidateId;
- await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,c.candidateId);
+ await f.visual.review(f.p.id,comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===($('#visual-choice').value||c?.candidateId))));await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,c.candidateId);
  assert.equal(f.service.current(f.p.id).pages[0].instances[0].x,75);assert.equal(f.service.current(f.p.id).pages[0].instances[1].style.fontWeight,700);
  assert.equal(sent.length,0);assert.equal(f.visual.state(f.p.id).attempts.length,1);assert.equal(f.visual.state(f.p.id).approvals.length,1);
  await page.click('#visual-back');assert.equal($('#editor').hidden,false);
@@ -164,8 +165,8 @@ test('其他页面分析后返回重新设计页，内容映射和清单确认�
 test('视觉稿及内容映射分别确认，普通文字缺失会定位并阻止从原规划接口绕过制作门槛',async t=>{
  const f=await fixture(t),v=await approved(f),c=await returnedVisual(f,v);
  await assert.rejects(f.visual.select(f.p.id,{...c,actor:'user',confirmationEvidence:'跳过内容审阅'}),/内容.*布局/);
- await assert.rejects(f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,contentIds:[v.content[0].id],evidence:'未完整',layoutEvidence:'新布局',actor:'user'}),/领取|100/);
- await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,contentIds:v.content.map(c=>c.id),evidence:'已逐项对照',layoutEvidence:'已确认新布局',actor:'user'});
+ await assert.rejects(f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,review:comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===c.candidateId)),contentIds:[v.content[0].id],evidence:'未完整',layoutEvidence:'新布局',actor:'user'}),/领取|100/);
+ await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,review:comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===c.candidateId)),contentIds:v.content.map(c=>c.id),evidence:'已逐项对照',layoutEvidence:'已确认新布局',actor:'user'});
  const d=await analyze(f,v,{missing:true}),permission={digest:d.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格停止',actor:'user',purpose:'production'};
  await assert.rejects(f.planning.approve(f.p.id,permission),/内容.*清单/);
  await assert.rejects(f.redesign.confirmPlan(f.p.id,{redesignId:v.id,listDigest:d.digest,images:[{contentId:v.content[0].id,componentId:'C01'}],evidence:'核对新清单',actor:'user'}),/100/);
@@ -216,7 +217,7 @@ test('重复视觉稿完成回写只归档同一候选；切换原版本保留�
  const f=await fixture(t);await f.visual.saveInput(f.p.id,{pageId:f.p.pages[0].id,width:512,height:512,functions:'原页面领奖功能',visualRequirements:'原木质外观'});
  const sourceInput=structuredClone(f.visual.state(f.p.id).input),v=await approved(f),c=await returnedVisual(f,v);
  const duplicate=await f.visual.hooks.completeRequest(c.record,c.event);assert.equal(duplicate.candidateId,c.candidateId);assert.equal(f.visual.state(f.p.id).candidates.length,1);
- await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,contentIds:v.content.map(c=>c.id),actor:'user',evidence:'已对照全部内容',layoutEvidence:'已对照新布局'});
+ await f.redesign.confirmVisual(f.p.id,{redesignId:v.id,candidateId:c.candidateId,review:comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===c.candidateId)),contentIds:v.content.map(c=>c.id),actor:'user',evidence:'已对照全部内容',layoutEvidence:'已对照新布局'});
  const d=await analyze(f,v);await f.redesign.activate(f.p.id,{redesignId:v.id,version:'source'});
  assert.deepEqual(f.visual.state(f.p.id).input,sourceInput);assert.equal(f.planning.state(f.p.id).draft,null);
  await f.redesign.activate(f.p.id,{redesignId:v.id,version:'redesign'});assert.equal(f.planning.state(f.p.id).draft.digest,d.digest);assert.equal(f.visual.state(f.p.id).selection.candidateId,c.candidateId);
@@ -238,7 +239,7 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
  await page.click('#redesign-explore');await page.click('#visual-select');assert.equal($('#scene-redesign').hidden,false);
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
  $('#redesign-layout').checked=true;$('#redesign-evidence').value='受控逐项对照原功能、文字与新的布局';$('#visual-choice').value=visual.candidateId;
- await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,visual.candidateId);
+ await f.visual.review(f.p.id,comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===visual.candidateId)));await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,visual.candidateId);
  await analyze(f,version);await page.click('#redesign-refresh');await page.click('#reference-button');$('#redesign-plan-evidence').value='逐项核对实际组件清单';await page.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
  await openCreationMode(page,'scene-redesign');await page.click('#redesign-source');assert.equal($('#page-size').textContent.includes('512'),true);
  await page.click('#visual-back');await page.click('.instance');assert.ok($('#properties-form'));
@@ -322,7 +323,7 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  const candidate=f.service.current(p.id).visualDrafts.candidates.at(-1);$('#visual-choice').value=candidate.id;await $('#visual-choice').onchange();await page.click('#visual-select');
  assert.equal(page.document.activeElement.id,'redesign-layout');assert.equal(f.service.current(p.id).visualDrafts.selection,null);
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
- $('#redesign-layout').checked=true;$('#redesign-evidence').value='实际查看完整功能、普通文字与横排新布局';await page.click('#redesign-confirm-visual');
+ $('#redesign-layout').checked=true;$('#redesign-evidence').value='实际查看完整功能、普通文字与横排新布局';await fillVisualReview(page);await page.click('#redesign-confirm-visual');
  assert.equal(f.service.current(p.id).visualDrafts.selection.candidateId,candidate.id);assert.equal(sent.length,1);assert.equal(f.service.current(p.id).continuousCreation?.analyses.length??0,0);assert.deepEqual(f.service.current(p.id).pages[0],source);
  await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');
  const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.click('#visual-button');

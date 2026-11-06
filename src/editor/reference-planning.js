@@ -11,6 +11,7 @@ import { guardStylePagePlan } from './style-pages.js';
 import { createPlanningRequestStore } from './planning-request-store.js';
 import { validateObservations, rebaseObservations, validateAnnotations } from './component-observations.js';
 import { createWorkflowRuntime } from './component-runtime.js';
+import { assertVisualCandidateReviewed } from './visual-preservation.js';
 
 const clone = value => structuredClone(value);
 export const digest = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
@@ -136,6 +137,7 @@ export function createReferencePlanning(service) {
       const referenceIds=[...new Set([...c.referenceIds,...(usage.referenceBindings??[]).map(b=>b.referenceId)])];
       const references=await Promise.all(referenceIds.map(id=>{const r=plan.references.find(value=>value.id===id);if(!r||r.deletedAt)fail('选中的参考图已删除，请先恢复或重新选择');return freshReference(project.id,r);}));
       for(const ref of references)await image(project.id,ref.id);
+      for(const ref of references){const candidate=project.visualDrafts?.candidates.find(c=>c.id===ref.source?.candidateId);if(candidate)assertVisualCandidateReviewed(service,project.id,candidate);}
       if(!['uploaded','explore'].includes(c.visualBasis?.mode))fail('请明确直接采用上传图或先探索视觉稿');
       if(c.visualBasis.mode==='uploaded'&&!references.some(r=>r.id===c.visualBasis.referenceId))fail('请从选中参考中指定整体视觉依据');
       const workflow=await (service.workflowRuntime??runtime).requireWorkflow();

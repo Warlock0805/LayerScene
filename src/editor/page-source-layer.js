@@ -3,9 +3,11 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {pageSourceImage} from './page-state.js';
 import {pngSize} from './png.js';
+import {assertVisualCandidateReviewed} from './visual-preservation.js';
 
 export function placePageSource(service,planning,id,input){return service.candidateOperation(id,async()=>{
  const p=service.current(id),page=service.pageFor(p,input.pageId),source=pageSourceImage(p,page.id),revision=p.revision;
+ const reference=p.referencePlanning?.references.find(r=>r.id===input.referenceId),candidate=p.visualDrafts?.candidates.find(c=>c.id===reference?.source?.candidateId);if(candidate)assertVisualCandidateReviewed(service,id,candidate);
  if(!input.pageId||!input.referenceId||!input.sourceSha256)throw service.editError('请选择当前界面的完整原图',400);
  const prior=page.instances.find(n=>n.sourceImage?.referenceId===input.referenceId&&n.sourceImage.sha256===input.sourceSha256);
  if(prior)return {project:structuredClone(p),instanceId:prior.id,reused:true};

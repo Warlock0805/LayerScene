@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, validatePlan } from './reference-planning.js';
 import { ProjectError } from './project-service.js';
@@ -16,6 +17,7 @@ const fail = message => { throw new ProjectError(message, 409); };
 const text = (value, max = 10000) => typeof value === 'string' && !!value.trim() && value.length <= max;
 export const stylePageFor = (project, pageId) => project.stylePages?.creations.find(c => c.pageId === pageId);
 export function guardStylePageContent(service, id, c, action) {
+  const candidate=service.current(id).visualDrafts?.candidates.find(v=>v.id===c.visualSource?.candidateId);if(candidate)assertVisualCandidateReviewed(service,id,candidate);
   if (service.stylePageGuard) return service.stylePageGuard(c, { action, project: service.current(id) });
   if (c.mode === 'restyle') fail('上传转换须先在上传入口确认结构和内容对应');
 }
@@ -292,6 +294,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     return service.candidateOperation(id, async () => {
       const c = creation(id, input.creationId), state = visualPageState(service.current(id), c.pageId), selected = state.selection, candidate = state.candidates.find(v => v.id === selected?.candidateId);
       if (!candidate || state.input?.digest !== c.visualInputDigest || selected.inputDigest !== c.visualInputDigest || candidate.approvalId !== c.visualApprovalId) fail('请先在本页独立批准的视觉探索中明确选用实际视觉稿');
+      assertVisualCandidateReviewed(service,id,candidate);
       await visual.image(id, candidate.id);
       const ref = planning.state(id).references.find(r => r.id === selected.referenceId);
       if (!ref || ref.source?.candidateId !== candidate.id) fail('视觉稿原图与选用记录不符');

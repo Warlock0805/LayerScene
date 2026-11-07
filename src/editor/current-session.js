@@ -1,6 +1,6 @@
-import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename,readdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProjectError} from './project-service.js';
@@ -13,7 +13,7 @@ const validId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(valu
 const marker='current-session-open-v1:';
 
 // 当前聊天身份只由本机原生索引核验；会话凭据及交付记录均在工程之外。
-export function createCurrentSession({service,verifyCurrentSession,verifyAvailability,transport,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
+export function createCurrentSession({service,verifyCurrentSession,verifyAvailability,inspectThread,transport,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
  directory=resolve(directory);
  const challengeDirectory=join(directory,'challenges');
  let serial=Promise.resolve(),origin;
@@ -56,7 +56,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyAvailab
  async function complete(id,input){return lock(async()=>{
   requireVerifier();rejectClientIdentity(input);
   const r=await load(id,input.operationId);
-  if(input.role!==undefined&&input.role!==r.role)fail('接入操作的职责与冻结范围不符');
+  if(input.role!==undefined&&input.role!==r.role)fail('接入操作的职责与冻结范围不符');if(r.selection&&input.threadId!==r.selection.threadId)fail('当前接入只接受原先明确选择的主聊天',403);
   if(input.confirmed!==true||!validId(input.threadId))fail('请明确确认当前聊天接续，并提供当前聊天选择器',400);
   if(r.identity&&r.identity.threadId!==input.threadId)fail('原操作已有其他核验身份');
   await getConnectionGeneration();
@@ -139,6 +139,21 @@ export function createCurrentSession({service,verifyCurrentSession,verifyAvailab
   const {token,...session}=registered;Object.assign(record.additionalRoles[role],{session,state:'ready'});await save(record);
   return {operation:view(scopedRecord(record,role)),reused:true,...(token?{sessionToken:token}:{})};
  });}
+ const selectionView=r=>({state:r.state==='ready'?'bound':r.state==='pending-save'?'pending-save':r.selection?.notification?.status==='failed'?'failed':'pending',binding:r.binding??null,operation:{...view(r),kind:'threads.inspect',workspaceId:r.projectId,state:r.state==='ready'?'bound':r.state==='prepared'?'initializing':r.state,delivery:r.selection?.notification??null,message:r.state==='ready'?'所选主聊天已通过原生核验并保存。':r.selection?.message??'正在等待所选主聊天打开精确挑战并回写；业务尚未派发。'}});
+ async function inspectSelection(operationId){if(!validId(operationId))return null;const r=await read(operationId);return r?.selection?selectionView(r):null;}
+ async function selectionHistory(id){let names;try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return [];throw error;}const operations=[];for(const name of names.filter(name=>/^[a-f0-9]{64}\.json$/.test(name))){const r=JSON.parse(await readFile(join(directory,name),'utf8'));if(r.projectId===id&&r.selection)operations.push(selectionView(r).operation);}return operations;}
+ async function prepareSelected(id,input){
+  if(!inspectThread||!transport?.submit)fail('当前宿主尚未接入所选聊天的独立核验准备',503);
+  if(input.confirmed!==true||!validId(input.threadId))fail('请明确选择本工程主聊天',400);
+  await begin(id,{confirmed:true,role:input.role,operationId:input.operationId});
+  return lock(async()=>{const r=await load(id,input.operationId);if(r.selection){if(r.selection.threadId!==input.threadId)fail('原操作已经冻结其他主聊天');return selectionView(r);}assertFrozen(r);
+   const actual=await inspectThread({threadId:input.threadId,projectId:r.expectedProject.projectId});if(!actual||actual.archived||actual.host!=='local')fail('所选聊天的原生项目归属尚未核对',403);
+   if(verifyAvailability){const status=await verifyAvailability({binding:{host:actual.host,projectId:actual.projectId,threadId:actual.threadId},connectionGeneration:r.connectionGeneration});if(status?.status!=='available')fail(status?.message??'所选聊天的桌面连接尚未就绪；请恢复连接后核对原选择',503);}
+   const token=randomBytes(32).toString('hex');r.selection={threadId:input.threadId,tokenDigest:hash(token),notification:{status:'submitting'}};await save(r);
+   const dispatch=async()=>{let patch;try{await transport.submit({requestId:'prepare-'+hash(r.operationId),targetThreadId:r.selection.threadId,text:'核验用户选择的工程主聊天',context:{kind:'current-session-prepare',projectId:id,imageCalls:0},currentSessionPreparation:{challenge:copy(r.challenge),completion:{url:origin+'/api/projects/'+id+'/current-session/complete',token,body:{confirmed:true,operationId:r.operationId,role:r.role,threadId:r.selection.threadId}}}});patch={notification:{status:'queued'},message:'核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。'};}catch(error){patch={notification:{status:error.delivery==='rejected'?'failed':'unknown'},message:error.delivery==='rejected'?'所选主聊天未接收核验通知；原选择已保留，请恢复连接后核对。':'所选主聊天核验通知接收未知；请核对原操作，不重复选择或投递。'};}await lock(async()=>{const latest=await load(id,r.operationId);Object.assign(latest.selection,patch);await save(latest);});};setImmediate(()=>{void dispatch().catch(()=>{});});return selectionView(r);
+  });
+ }
+ async function completeSelected(id,bearer,input){const r=await load(id,input.operationId);if(!r.selection||typeof bearer!=='string'||!timingSafeEqual(Buffer.from(r.selection.tokenDigest),Buffer.from(hash(bearer))))fail('所选主聊天核验凭据不匹配',403);if(input.threadId!==r.selection.threadId)fail('核验回写不是原先选择的主聊天',403);return complete(id,input);}
  async function inspectBinding(projectId,bindingId){const r=await trustedRecord(projectId,bindingId);if(!r)return null;try{await getConnectionGeneration();assertFrozen(r,{bound:true});if(r.state!=='ready')fail('当前聊天直接交付尚未就绪，请核对原接入操作');return {verified:true,expiresAt:r.expiresAt,operationId:r.operationId};}catch(error){return {verified:false,operationId:r.operationId,message:error.message+'；请沿原接入记录重新核验。'};}}
- return {begin,complete,inspect,claim,submit,probeChallenge,inspectBinding,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
+ return {begin,complete,inspect,claim,submit,probeChallenge,inspectBinding,prepareSelected,completeSelected,inspectSelection,selectionHistory,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
 }

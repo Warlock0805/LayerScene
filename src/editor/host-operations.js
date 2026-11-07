@@ -21,7 +21,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -61,7 +61,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   void dispatch().catch(()=>{});
   return record;
  }
- async function projects(id){if(!id)return {projects:[],operation:null};managementBinding(id);const r=await read('projects-cache-'+hash(id));return {projects:r?.projects??[],operation:r?.operation??null};}
+ async function projects(id){if(!id)return {projects:[],operation:null};service.current(id);const r=await read('projects-cache-'+hash(id));if(r?.projects?.length)return {projects:r.projects,operation:r.operation??null};if(readProjectCatalog){const catalog=await readProjectCatalog();if(!catalog)fail('本机项目目录暂时无法核对；可使用连接说明入口完成原生核验。',503);return {...catalog,operation:null};}managementBinding(id);return {projects:[],operation:null};}
  async function refresh(input){return serial(async()=>view(await prepare(input.operationId,{kind:'projects.list',workspaceId:input.workspaceId})));}
  async function select(id,input){return serial(async()=>{
   const available=(await projects(id)).projects.find(p=>p.projectId===input.projectId&&p.hostId===input.host&&p.projectKind==='local');
@@ -93,9 +93,9 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return true;
  }
  async function candidates(id,input){
-  const {selected,interfaceId}=selection(id,input),cache=await read(candidateKey(selected)),threads=[];
-  for(const t of cache?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
-  return {threads,operation:cache?.operation??null};
+  const {selected,interfaceId}=selection(id,input),cache=await read(candidateKey(selected)),native=!cache?.threads?.length&&readProjectThreads?await readProjectThreads({projectId:selected.projectId}):null,threads=[];
+  for(const t of cache?.threads?.length?cache.threads:native?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
+  return {threads,operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
  }
  async function refreshCandidates(id,input){return serial(async()=>{
   const {selected,interfaceId}=selection(id,input);
@@ -185,10 +185,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return state(r);
  });}
  async function associate(id,input){return serial(async()=>{
-  const {selected,slot,interfaceId}=selection(id,input);
+  const {current,selected,slot,interfaceId}=selection(id,input);
   if(slot.creations.some(c=>['creating','unknown'].includes(c.status)))fail('原聊天创建待核对，请先核对原创建结果');
   if(!uuid(input.threadId))fail('请选择真实聊天',400);
   if(!await availableThread(id,input.role,interfaceId,selected.host,input.threadId))fail('该聊天已有其他工程或职责归属');
+  if(prepareSelectedCurrentSession&&(!current.planning.current&&!current.editing.current||slot.current?.currentSession?.operationId===input.operationId))return prepareSelectedCurrentSession(id,{confirmed:true,role:input.role,operationId:input.operationId,threadId:input.threadId});
   if(!await read(input.operationId)&&slot.current&&input.previousBindingId!==slot.current.id)fail('请明确确认原聊天后接续');
   return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
  });}
@@ -209,8 +210,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
  });}
  async function history(workspaceId){
   service.current(workspaceId);let names;
-  try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return {operations:[]};throw error;}
-  const operations=[];
+  try{names=await readdir(directory);}catch(error){if(error.code==='ENOENT')return {operations:await currentSessionSelectionHistory?.(workspaceId)??[]};throw error;}
+  const operations=await currentSessionSelectionHistory?.(workspaceId)??[];
   for(const name of names.filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
    let record;try{record=JSON.parse(await readFile(join(directory,name),'utf8'));}catch{fail('宿主管理记录损坏，请核对原操作');}
    if(record.workspaceId===workspaceId&&typeof record.kind==='string')operations.push(view(record));
@@ -219,7 +220,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return {operations};
  }
  async function assertWorkspaceActive(record){if(record.workspaceId&&await purgeReceipt(service,record.workspaceId))fail('工程已永久删除，原宿主管理操作已失效；历史状态保留。');}
- async function inspect(id){return serial(async()=>{const r=await read(id);if(!r||id==='projects-cache')fail('宿主操作不存在',404);await assertWorkspaceActive(r);return state(await finalize(r));});}
+ async function inspect(id){return serial(async()=>{const r=await read(id);if(!r){const selected=await inspectCurrentSessionSelection?.(id);if(selected)return selected;}if(!r||id==='projects-cache')fail('宿主操作不存在',404);await assertWorkspaceActive(r);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
   const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
   if(input.inputDigest!==r.inputDigest)fail('宿主操作摘要不匹配');await assertWorkspaceActive(r);return r;

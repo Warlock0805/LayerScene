@@ -17,7 +17,7 @@
 | R03 / [03](../issues/03-page-text-assembly-closeout.md) | [持续页级收尾](03-page-closeout-check.md)、[零图契约](03-zero-image-host-contract.md)、[原请求与实际收尾](01-real-host-zero-delivery.md) | 完成。原负责人持续处理缺口并提交实际整屏审核；当前 `needs_adjustment` 与布局 `revise` 明确保留，本项允许需要调整的终点 |
 | R04 / [04](../issues/04-task-summary-recovery.md) | [原任务恢复](04-task-summary-recovery.md)、[当前页及历史额度](04-summary-context-history-check.md)、[视觉状态](04-visual-review-summary-check.md)、[实际导航与下一动作](04-final-upgrade-check.md) | 完成。当前页、原批次、额度、缺口及下一动作与原记录一致；保存重开与服务重启保持，公开回归覆盖未知、失败和迟到保护 |
 | R05 / [05](../issues/05-production-scope-preservation.md) | [制作覆盖](05-production-scope-check.md)、[视觉保留门禁](05-visual-preservation-check.md)、[实际像素](05-pixel-preservation.md)、[消费者与最终修复](review-regression-03-fixes.md) | 完成。确定性素材证明精确保留及范围外保护，保留失败阻止采用；真实模型质量依批准样本另判 |
-| R06 / [06](../issues/06-complete-interface-delivery.md) | [完整受控交付](06-complete-interface-check.md) 17/17、[预览](06-controlled-preview.png)、[摘要](06-controlled-summary.json)；真实零图前置已成立 | 开放。[奖励确认弹窗样本](06-real-sample-brief.md)两件各最多 2 次、合计最多 4 次的新增额度待用户决定；实际生成质量、完整交付及独立恢复待验收 |
+| R06 / [06](../issues/06-complete-interface-delivery.md) | [完整受控交付](06-complete-interface-check.md) 17/17、[预览](06-controlled-preview.png)、[摘要](06-controlled-summary.json)；真实零图前置已成立；[新样本实际记录](06-reward-real-run.md) | 开放。用户已批准奖励确认弹窗每件 2 次、合计 4 次；新页、基线、真实分析与批次冻结成立。原协调聊天领取执行权被平台审批拒绝，实际生成 0，原批次暂停；质量、完整交付及独立恢复待验收 |
 | R07 / [07](../issues/07-plugin-entry-comparison.md) | [插件能力调查](07-plugin-entry-investigation.md)、[协议目录](07-plugin-protocol-inventory.json)、[会话工具目录](07-plugin-session-tools.json)、[同任务比较口径](07-same-task-comparison.md) | 开放。当前候选仅支持限定单文字目标；完整任务承载不支持，真实面板、完整回流与操作收益未验证；保留本地入口 |
 | R08 / [08](../issues/08-implementation-acceptance-docs.md) | 当前索引、规格进度、[双职责决策](../../../docs/adr/0006-design-and-component-conversations.md)、[运行基线](../../../docs/adr/0007-fresh-project-baseline.md)及各固定证据 | 开放。已同步当前状态；依赖 07 和真实完整样本的后续结论 |
 
@@ -50,7 +50,7 @@
 
 ## 后续实施条件
 
-任务 06 在用户明确决定新样本与额度后继续；原代表稿保持未采用，续页保持暂停，旧额度不转作新样本许可。完整样本通过后，任务 07 仍需具备同任务入口和真实操作记录，才能判断插件的便利程度；安装、限定读取和队列投递不形成采用结论。
+用户已批准新样本与额度；任务 06 的原聊天领取执行权被平台审批拒绝。用户要求当前开发聊天统一负责，不接受去其他聊天补发确认；按[当前聊天接入](../current-session-plan.md)先开发并验证可信同会话身份与零图片直接交付，旧请求和暂停批次保留。原代表稿保持未采用，续页保持暂停，旧额度不转作新样本许可。完整样本通过后，任务 07 仍需具备同任务入口和真实操作记录，才能判断插件的便利程度；安装、限定读取和队列投递不形成采用结论。
 
 恢复继续原请求；未知先核对，暂停与撤销约束后续应用，迟到结果保护当前人工编辑。持续工程、恢复副本、素材及历史预算保持。批次业务确认只覆盖冻结工程、成员、文字、额度、成果操作和停止条件，平台审批独立生效。
 

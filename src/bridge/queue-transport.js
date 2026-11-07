@@ -155,7 +155,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       ];
       const coordinatorRole=planning||stylePage||pageCloseout?'组件制作聊天':'界面设计聊天';
       const executionInstructions=envelope.executionContract?.protocol==='component-image-coordination-v1'?[
-        '本请求使用component-image-coordination-v1，原requestId/taskId/C01契约仍有效。先读docs/component-image-coordination.md及executionContract.taskPackage.path并核对SHA-256。工程主聊天只登记真实委派及读取图级状态；图级锁领取后由同一图片级协调者直接处理本图各原请求的事务与成果回写，不建立第二套可消费预算。',
+        '本请求使用component-image-coordination-v1，原requestId/taskId/C01契约仍有效。先读docs/component-image-coordination.md，查询原图片任务的最新taskPackage并核对SHA-256；接续时context.imageTaskPackage也提供该指针。工程主聊天只登记真实委派及读取图级状态；图级锁领取后由同一图片级协调者直接处理本图各原请求的事务与成果回写，不建立第二套可消费预算。',
         '首次用collaboration.spawn_agent、fork_turns="none"创建只负责本源图的协调者，传源图、权威清单、revision、完整批次确认路径与摘要、局部规格、任务包和本件范围callback。不能把多张源图交给同一个协调者。图片协调者可以持原callback完成原skill事务与原合格交付；不交工程通用写凭据。工程主聊天登记同一次实际spawn返回到execution-claim；仅application.executionGranted:true授予本件执行权，图片调用仍取原advance唯一直接许可。',
         '图片级协调者回写execution-start并在每次result中携带imageCoordinationId=context.imageCoordinationId、executorId=同一图片级owner、coordinatorThreadId=原targetThreadId。同图后续成员不得再次spawn：查询GET /api/projects/:projectId/image-coordination/:imageCoordinationId，把下件原请求与限定callback通过collaboration.followup_task交给原owner，沿用原真实delegation领取该件后顺序执行。父级持锁期间只查询进度、核对回执与缺件，不代写组件账本。',
         '同图当前候选保存审核或真实终态前不得进入下一件；未知及保存阻塞保留原attempt，禁止重发。保存阻塞回写return-blocked，arguments={attempt_id,phase,code:"blocked_save_failed"或"blocked_save_path_unavailable"或"blocked_ownership_uncertain",evidence:实际原因}；只补存同次对象并accept-return。不得把保存失败声明为内容失败。',

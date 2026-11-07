@@ -117,3 +117,16 @@ test('图片任务绑定完整整批确认原文件，核对本图修订与冻�
  await writeFile(otherListing,'独立后继图修订');assert.equal((await a.start()).status,200,'其他成员修订不拖停当前图');
  await writeFile(listingPath,'本图清单被改动');assert.equal((await a.op('reference',{box:[0,0,80,80]})).status,409);
 });
+
+test('direct实际质量失败达到本件一次上限后保留缺件，原owner可继续同图下一件并回传局部交付',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),b=await f.submit('C02'),prepared=await f.prepare(a),work=prepared.work;
+ await f.save(a,work);
+ const rejected=await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,candidate_sha256:sha(f.png),reason:'受控内容检查发现关键边框缺失',review:{content_status:'fail',details:'受控失败夹具，不代表真实图片质量'}});
+ assert.equal(rejected.value.application.status,'rejected_content');assert.equal((await b.claim()).status,409,'质量失败尚未提交原停止状态前不能越过');
+ const ended=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});assert.equal(ended.value.application.dispatchGranted,false);assert.equal(ended.value.application.status,'budget_exhausted',JSON.stringify(ended.value));
+ assert.equal((await f.complete(a)).status,409,'明确缺件不伪装合格完成');
+ const second=await f.prepare(b);await f.save(b,second.work);await f.review(b,second);await f.complete(b);
+ const image=(await f.call(`/api/projects/${f.p.id}/image-coordination/${a.e.context.imageCoordinationId}`)).value;
+ assert.equal(image.receipt.workflowEnded,true);assert.equal(image.receipt.allQualified,false);assert.equal(image.receipt.qualifiedCount,1);assert.deepEqual(image.receipt.missing,['C01']);assert.equal(image.receipt.members[0].status,'budget_exhausted');
+ assert.equal((await f.call(`/api/projects/${f.p.id}`)).value.versions.length,1);
+});

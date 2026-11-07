@@ -15,7 +15,7 @@ export function createComponentImageCoordination(service){
  const imageOf=(id,imageId)=>{const image=state(id).images.find(i=>i.id===imageId);if(!image)fail('图片级协调任务不存在');return image;};
  const taskOf=(image,member)=>service.current(image.projectId).componentGeneration?.tasks.find(t=>t.requestId===member.requestId);
  const finished=task=>task&&!task.inFlight&&task.requestStatus!=='unknown'&&(task.binding||task.candidateId||task.deliveredVersionId||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||task.requestStatus==='failed'&&!task.candidate);
- function memberStatus(image,member){const task=taskOf(image,member);return task?.requestStatus==='unknown'?'unknown':task?.inFlight?'in_flight':task?.status??'waiting';}
+ function memberStatus(image,member){const task=taskOf(image,member);return task?.requestStatus==='unknown'?'unknown':task?.returnBlock&&!task.returnBlock.resolvedAt?task.returnBlock.code:task?.inFlight?'in_flight':task?.status??'waiting';}
  function snapshot(id,imageId){
   const image=imageOf(id,imageId),members=image.members.map(m=>{const task=taskOf(image,m);return {...copy(m),status:memberStatus(image,m),...(task?{taskId:task.id,requestStatus:task.requestStatus,attemptId:task.attempt?.attempt_id??null,qualified:!!(task.binding||task.candidateId||task.deliveredVersionId),...(task.returnBlock?{returnBlock:copy(task.returnBlock)}:{}),...(task.binding?{binding:copy(task.binding)}:{})}:{})};});
   return {...copy(image),members,dispatchGranted:false};
@@ -51,6 +51,7 @@ export function createComponentImageCoordination(service){
  }
  async function claim(record,result){
   const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);await validate(record);
+  if(image.members.some(m=>!Number.isInteger(m.maxCalls)||m.maxCalls<1))fail('本图逐件原分配尚未完整，先核对原批准与全部成员，不领取不完整图片任务');
   if(image.owner){
    if(image.owner.executorId!==result.executorId)fail('同一源图已由原图片级协调者持锁，不能更换逐件执行者');
    if(result.delegation&&!isDeepStrictEqual(image.owner.delegation,result.delegation))fail('图片级协调者须沿用原实际委派回执');
@@ -75,7 +76,7 @@ export function createComponentImageCoordination(service){
   if(!entry||sha(await readFile(full.listingPath))!==entry.component_list_sha256)fail('原批次本图权威清单已变化，停止受影响派发');
  }
  async function confirmation(id,input){
-  const image=imageOf(id,input.imageCoordinationId);
+  const image=imageOf(id,input.imageCoordinationId);assertTaskExecution(service,id,image.members.find(m=>m.taskId)?.taskId);
   const binding=input.confirmation;if(!binding||!isAbsolute(binding.path??'')||!/^[a-f0-9]{64}$/.test(binding.sha256??'')||!isAbsolute(binding.listingPath??''))fail('请提供完整整批确认路径、摘要及本图权威清单路径');
   const bytes=await readFile(binding.path);if(sha(bytes)!==binding.sha256)fail('完整批次确认文件摘要不符');
   const receipt=JSON.parse(bytes),entry=receipt.entries?.find(e=>e.component_list_path===binding.listingPath);

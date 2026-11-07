@@ -1,0 +1,133 @@
+{
+  "capturedAt": "2026-11-07T03:45:24.601Z",
+  "requestId": "bdc00d48-ff57-4881-981b-015cc140ebc6",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "conversationRole": "editing",
+  "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+  "inputRevision": 5,
+  "originalContent": "继续",
+  "resultContent": "继续创作",
+  "httpStatus": 200,
+  "application": {
+    "status": "candidate",
+    "message": "候选已保存，请比较后明确采用。",
+    "candidate": {
+      "requestId": "bdc00d48-ff57-4881-981b-015cc140ebc6",
+      "pageId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "instanceId": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+      "targetVersion": "1:34431a229edf72545023d5afdaf89c1cfd1bf80304224a275e4e8cc8433ceffe",
+      "targetSnapshot": {
+        "id": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+        "type": "text",
+        "name": "普通文字",
+        "content": "继续",
+        "role": "ordinary",
+        "x": 24,
+        "y": 24,
+        "width": 240,
+        "height": 80,
+        "rotation": 0,
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 32,
+          "color": "#ffffff",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2,
+          "gradient": null,
+          "stroke": null,
+          "shadow": null
+        }
+      },
+      "detailTarget": {
+        "kind": "layer",
+        "description": "将选中文字“继续”改为“继续创作”，只修改这一个文字内容。",
+        "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+        "pageId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+        "interfaceVersionId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+        "instanceId": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+        "targetVersion": "1:34431a229edf72545023d5afdaf89c1cfd1bf80304224a275e4e8cc8433ceffe",
+        "sourceVersionId": null,
+        "bounds": {
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0
+        },
+        "targetSnapshot": {
+          "id": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+          "type": "text",
+          "name": "普通文字",
+          "content": "继续",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        },
+        "preserveOutside": {
+          "content": true,
+          "layout": true,
+          "style": true
+        },
+        "instanceScope": "selected-instance"
+      },
+      "command": {
+        "type": "updateText",
+        "changes": {
+          "content": "继续创作"
+        }
+      },
+      "requirements": "将选中文字“继续”改为“继续创作”，只修改这一个文字内容。",
+      "source": {
+        "host": "local",
+        "interface": "真实当前工程主聊天 + authenticated HTTP callback",
+        "responseId": "bdc00d48-ff57-4881-981b-015cc140ebc6:root-text-result"
+      },
+      "kind": "codex-edit",
+      "id": "fca08831-6479-4861-b8ea-fcd4390331af",
+      "preview": {
+        "id": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+        "type": "text",
+        "name": "普通文字",
+        "content": "继续创作",
+        "role": "ordinary",
+        "x": 24,
+        "y": 24,
+        "width": 240,
+        "height": 80,
+        "rotation": 0,
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 32,
+          "color": "#ffffff",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2,
+          "gradient": null,
+          "stroke": null,
+          "shadow": null
+        },
+        "locked": false
+      },
+      "createdAt": "2026-11-07T03:45:24.596Z",
+      "status": "candidate",
+      "message": "候选已保存，请比较后明确采用。"
+    },
+    "candidateId": "fca08831-6479-4861-b8ea-fcd4390331af"
+  },
+  "status": "completed"
+}

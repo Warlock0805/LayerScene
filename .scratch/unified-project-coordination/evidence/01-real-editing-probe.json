@@ -1,0 +1,60 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "probe-a96adf8b2b29110d5f7aa75906ea186740d7d7a186d7ae773ca16bb704756135",
+      "kind": "host-diagnostic",
+      "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "editing",
+      "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "state": "verified",
+      "createdAt": 1794023030830,
+      "message": "当前职责聊天的只读诊断已通过",
+      "requiredFiles": [
+        {
+          "path": "E:\\LayerScene\\AGENTS.md",
+          "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+        },
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\codex-editing.md",
+          "sha256": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e"
+        }
+      ],
+      "capabilities": {
+        "identity": {
+          "status": "verified"
+        },
+        "messageDelivery": {
+          "status": "verified"
+        },
+        "fileAccess": {
+          "status": "verified"
+        },
+        "callback": {
+          "status": "verified"
+        },
+        "imageGeneration": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog",
+          "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+        },
+        "imageRead": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog"
+        }
+      }
+    }
+  }
+}

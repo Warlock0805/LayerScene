@@ -28,5 +28,6 @@ for (const meta of entries) {
 }
 const snapshot = { capturedAt: new Date().toISOString(), origin, dataRoot, projects };
 await mkdir('E:/LayerScene/.scratch/unified-project-coordination/evidence', { recursive: true });
-await writeFile('E:/LayerScene/.scratch/unified-project-coordination/evidence/intake-service.json', JSON.stringify(snapshot, null, 2) + '\n');
+const snapshotPath = process.argv[2] ?? `E:/LayerScene/.scratch/unified-project-coordination/evidence/service-${Date.now()}.json`;
+await writeFile(snapshotPath, JSON.stringify(snapshot, null, 2) + '\n', { flag: 'wx' });
 console.log(JSON.stringify(snapshot, null, 2));

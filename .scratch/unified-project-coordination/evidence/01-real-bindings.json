@@ -1,0 +1,123 @@
+{
+  "status": 200,
+  "body": {
+    "schemaVersion": 2,
+    "codexProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "name": "叠境 · LayerScene"
+    },
+    "planning": {
+      "current": {
+        "id": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "title": "实施工程主聊天与分层执行",
+        "role": "planning",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T03:42:38.804Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "role": "planning",
+          "operationId": "upc-real-planning-01",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "digest": "b2e6ecdcdfd6507449c79239146feee5497d7a989a49963f02aa2aa675d5ae4d"
+        }
+      },
+      "history": [],
+      "creations": [],
+      "associations": [
+        {
+          "operationId": "upc-real-planning-01",
+          "input": {
+            "actor": "user",
+            "role": "planning",
+            "operationId": "upc-real-planning-01",
+            "evidence": "current-session-open-v1:upc-real-planning-01",
+            "binding": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+              "title": "实施工程主聊天与分层执行"
+            }
+          },
+          "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b"
+        }
+      ],
+      "availability": {
+        "status": "unknown",
+        "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+        "checkedAt": null,
+        "lastKnownStatus": null,
+        "connectionGeneration": 0,
+        "needsVerification": true,
+        "message": "聊天当前可用性待核对，已保存绑定不代表当前可用。"
+      }
+    },
+    "editing": {
+      "current": {
+        "id": "35aca6ba-05c0-4340-90cb-4fd162538693",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "title": "实施工程主聊天与分层执行",
+        "role": "editing",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T03:43:06.609Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "role": "editing",
+          "operationId": "upc-real-editing-01",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "digest": "d2c6ee3b773524e1117235ab0840cfff2d26a48be4943cbaccfc228641851493"
+        }
+      },
+      "history": [],
+      "creations": [],
+      "associations": [
+        {
+          "operationId": "upc-real-editing-01",
+          "input": {
+            "actor": "user",
+            "role": "editing",
+            "operationId": "upc-real-editing-01",
+            "evidence": "current-session-open-v1:upc-real-editing-01",
+            "binding": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+              "title": "实施工程主聊天与分层执行"
+            }
+          },
+          "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693"
+        }
+      ],
+      "availability": {
+        "status": "unknown",
+        "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+        "checkedAt": null,
+        "lastKnownStatus": null,
+        "connectionGeneration": 0,
+        "needsVerification": true,
+        "message": "聊天当前可用性待核对，已保存绑定不代表当前可用。"
+      }
+    },
+    "interfaces": [
+      {
+        "id": "a449c388-0958-4bdf-ba31-9c86ceb58d9c",
+        "pageIds": [
+          "4552e610-541c-49f2-84e2-aa20f4802f55"
+        ]
+      }
+    ],
+    "sources": [],
+    "interfaceId": null
+  }
+}

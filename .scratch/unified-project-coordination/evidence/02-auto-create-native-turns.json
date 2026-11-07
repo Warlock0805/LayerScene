@@ -1,0 +1,51 @@
+{
+  "capturedAt": "2026-11-07T07:22:33.582Z",
+  "tool": "wait_threads",
+  "actualResult": {
+    "timedOut": false,
+    "wake": {
+      "reason": "turnCompleted",
+      "turnId": "01a1b4db-8847-7241-b48f-a50c11dfe28f",
+      "threadId": "01a1b4d8-a926-7bd3-a918-dedc84fca96a",
+      "hostId": "local"
+    },
+    "polls": [
+      {
+        "schemaVersion": 1,
+        "cursor": "ca5438c4-466f-4bf1-b81c-db57b8b2d14e:4",
+        "revision": 4,
+        "changed": true,
+        "thread": {
+          "id": "01a1b4d8-a926-7bd3-a918-dedc84fca96a",
+          "hostId": "local",
+          "status": {
+            "type": "idle"
+          }
+        },
+        "latestTurn": {
+          "id": "01a1b4db-8847-7241-b48f-a50c11dfe28f",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1794035648,
+          "completedAt": 1794035866,
+          "durationMs": 217733
+        },
+        "latestAssistantMessageId": "msg_0790b7d30a439a6a016aeed09973ac87d094a653816e3121e7",
+        "latestAssistantMessage": {
+          "id": "msg_0790b7d30a439a6a016aeed09973ac87d094a653816e3121e7",
+          "turnId": "01a1b4db-8847-7241-b48f-a50c11dfe28f",
+          "phase": "final_answer",
+          "text": "两条建议已保存，服务端确认 completed： 文字框调整为 320×64，保留 32px 字号，让“自动创建主聊天”单行显示。 文字框左上角设为（160，208），文字水平、垂直居中，使标题位于页面中央。"
+        },
+        "latestToolMarkerId": "exec-a9f39f12-9049-4633-87ae-4bc9381e05f9",
+        "latestToolMarker": {
+          "id": "exec-a9f39f12-9049-4633-87ae-4bc9381e05f9",
+          "turnId": "01a1b4db-8847-7241-b48f-a50c11dfe28f",
+          "type": "commandExecution",
+          "name": "commandExecution",
+          "status": "completed"
+        }
+      }
+    ]
+  }
+}

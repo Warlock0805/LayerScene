@@ -32,6 +32,7 @@ test('批次界面明确停止未开始范围，显示持久停止反馈且可�
  const page=await openEditorPage({origin:running.origin,projectId:f.id});t.after(()=>page.dispose());
  if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('#generation-button');
+ const pageButton=()=>page.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId);assert.match(pageButton().textContent,/排队中/);
  assert.ok(page.$('#assembly-retire'),'暂停批次提供明确停止入口');
  assert.equal(page.$('#assembly-retire').disabled,false);
  page.$('#assembly-retire-evidence').value='实际核对原请求未取得执行权，停止本批原许可';
@@ -39,11 +40,15 @@ test('批次界面明确停止未开始范围，显示持久停止反馈且可�
  assert.match(page.$('#assembly-notice').textContent,/永久停止.*原批准.*保留/);
  assert.equal(page.$('#assembly-retire').disabled,true);assert.equal(page.$('#assembly-closeout-continue').disabled,true);
  await page.key('Escape');assert.equal(page.$('#editor').hidden,false);
+ assert.match(pageButton().textContent,/已停止/);assert.doesNotMatch(pageButton().textContent,/排队中|等待工程主聊天派发/);
  assert.equal(f.service.current(f.id).executionStops.length,1);assert.equal(f.service.current(f.id).sceneAssembly.batches[0].enabled,false);
+ assert.equal(f.service.current(f.id).componentGeneration.tasks[0].requestStatus,'queued');
  await page.click('#task-recovery-button');
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],recovery=await(await fetch(`${running.origin}/api/projects/${f.id}/task-recovery`,{headers:{'X-LayerScene-Token':token}})).json(),task=recovery.tasks.find(t=>t.requestId===f.record.requestId);
  assert.equal(task.state,'stopped');assert.equal(task.nextAction,'view_original_record');assert.equal(task.actions.check,false);assert.equal(task.actions.coordinate,false);assert.equal(task.actions.continueOriginal,false);
  assert.equal(page.$('#task-recovery-check-'+f.record.requestId),null);
+ const reopened=await openEditorPage({origin:running.origin,projectId:f.id});t.after(()=>reopened.dispose());
+ assert.match(reopened.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId).textContent,/已停止/);
 });
 
 test('未知执行记录从界面拒绝停止并说明原因，暂停状态和原批准保持',async t=>{
@@ -78,6 +83,11 @@ test('永久停止后重新审阅只使用新批准，旧批准与其未开始�
  const fresh=created.batch.members[0];assert.notEqual(fresh.approvalId,f.a.id);assert.equal(fresh.maxCalls,1);
  for(const componentId of ['C01','C02'])await assert.rejects(f.hooks.prepareRequest({...f.input,requestId:'retired-resubmit-'+componentId,context:{...f.input.context,componentId}}),/永久停止/);
  const prepared=await f.hooks.prepareRequest({requestId:fresh.requestId,text:'新范围原请求',context:{projectId:f.id,pageId:f.pageId,batchId:created.batch.id,approvalId:fresh.approvalId,componentId:'C01',maxCalls:1}});assert.equal(prepared.context.maxCalls,1);assert.equal(prepared.context.approval.id,fresh.approvalId);
+ const record={requestId:fresh.requestId,text:'新范围原请求',targetThreadId:coordinator,...prepared,status:'queued',createdAt:new Date().toISOString()};await f.hooks.onRecordChange(record);await f.hooks.saveRequest(record,'controlled-fresh-secret');
+ const running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:coordinator,transport:{async submit(){throw new Error('页面投影验收不得派发');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const page=await openEditorPage({origin:running.origin,projectId:f.id});t.after(()=>page.dispose());
+ assert.match(page.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId).textContent,/排队中/);
 });
 
 async function fixture(t){

@@ -241,8 +241,10 @@ function currentAssemblyProgress(page){
 function pageProgress(page){
  const labels={submitting:'正在提交',queued:'排队中',running:'制作中',dispatched:'等待原返回',unknown:'结果待核实',failed:'需要处理',closed:'分析已结束'};
  const retired=t=>(project.executionStops??[]).some(stop=>stop.kind==='unstarted-batch'&&(stop.members.some(m=>m.taskId===t.id||m.requestId===t.requestId)||stop.approvals.some(a=>a.approvalId===t.approval?.id)));
- const componentRequests=(project.componentGeneration?.tasks??[]).map(t=>({...t.request,pageId:t.pageId,status:retired(t)?'stopped':t.requestStatus??t.request?.status,execution:['waiting','ready'].includes(t.scheduling?.state)?t.scheduling:t.request?.execution}));
- const requests=[...(project.visualDrafts?.requests??[]),...(project.referencePlanning?.requests??[]),...componentRequests].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
+ const componentRequests=(project.componentGeneration?.tasks??[]).map(t=>({...t.request,requestId:t.requestId??t.request?.requestId,pageId:t.pageId,status:retired(t)?'stopped':t.requestStatus??t.request?.status,execution:['waiting','ready'].includes(t.scheduling?.state)?t.scheduling:t.request?.execution}));
+ const pageRequests=[...(project.visualDrafts?.requests??[]),...(project.referencePlanning?.requests??[]),...componentRequests].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
+ const requests=pageRequests.filter(r=>!project.portableRecovery?.requestIds?.includes(r.requestId));
+ if(!requests.length&&pageRequests.length)return '历史记录';
  const active=requests.filter(r=>!['completed','failed','closed','stopped'].includes(r.status)).at(-1);
  if(active)return active.status==='queued'&&active.execution?.queueReason?'排队中 · '+active.execution.queueReason:labels[active.status]??'处理中';
  if(requests.at(-1)?.status==='stopped')return '已停止';

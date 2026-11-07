@@ -1,0 +1,45 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "upc-idle-main-02",
+      "kind": "current-session",
+      "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+      "role": "planning",
+      "state": "prepared",
+      "createdAt": 1794029694644,
+      "expiresAt": 1794031494644,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": null,
+      "session": null,
+      "message": null,
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "upc-idle-main-02",
+        "digest": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6",
+        "createdAt": 1794029694644,
+        "expiresAt": 1794031494644,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\6a1f89cd-4db9-4776-9147-0457cabaaf91.json",
+          "sha256": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6"
+        }
+      }
+    },
+    "instructions": {
+      "tool": "open_in_codex",
+      "arguments": {
+        "target": {
+          "type": "file",
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\6a1f89cd-4db9-4776-9147-0457cabaaf91.json"
+        }
+      },
+      "message": "在当前聊天打开精确挑战文件；使用默认当前聊天目标，然后提交当前聊天选择器核验。"
+    }
+  }
+}

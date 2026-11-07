@@ -1,0 +1,60 @@
+{
+  "capturedAt": "2026-11-07T05:58:52.256Z",
+  "origin": "http://127.0.0.1:4325",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "projects": [
+    {
+      "id": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+      "open": true,
+      "revision": 6,
+      "diskRevision": 6,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+      "open": true,
+      "revision": 62,
+      "diskRevision": 62,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+      "open": true,
+      "revision": 11,
+      "diskRevision": 11,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+      "status": 404,
+      "open": false
+    },
+    {
+      "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "open": true,
+      "revision": 16,
+      "diskRevision": 16,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "open": true,
+      "revision": 33,
+      "diskRevision": 33,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "f2a79ce2-8e5c-403c-8c76-308fc9721d86",
+      "open": true,
+      "revision": 9,
+      "diskRevision": 9,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    }
+  ]
+}

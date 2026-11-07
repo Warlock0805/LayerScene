@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,mkdir,rmdir,rename} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,mkdir,rmdir,rename} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -11,23 +11,120 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 // 只使用受控外部委派回执，不启动模型、图片工具或产品服务。
-async function fixture(t,{verifyTaskRecovery=async()=>null}={}){
+async function fixture(t,{verifyTaskRecovery=async()=>null,timeoutMs=600000,maxCalls=1}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-task-continuation-')),envelopes=[];let service=new ProjectService(root),server,origin,token;
- async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,verifyTaskRecovery,transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
+ async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,verifyTaskRecovery,transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
  await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};
  const p=await service.create({name:'恢复原执行记录',width:512,height:512}),planning=createReferencePlanning(service),png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),uploaded=await planning.upload(p.id,{name:'原图.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references[0];
  const {context}=await planning.hooks.prepareRequest({text:'受控清单',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
  await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整独立底板',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
- await planning.approve(p.id,{digest:planning.state(p.id).draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格即停，未知不重发',actor:'user',purpose:'production'});
+ await planning.approve(p.id,{digest:planning.state(p.id).draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls,stopCondition:'合格即停，未知不重发',actor:'user',purpose:'production'});
  const binding=(await call('/api/component-codex/binding')).value,requestId='original-continuation';
- assert.equal((await call('/api/component-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'受控原任务，零图片调用',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:planning.state(p.id).approvals[0].id,componentId:'C01',maxCalls:1}},{'x-layerscene-session':binding.sessionToken})).status,202);
+ assert.equal((await call('/api/component-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'受控原任务，零图片调用',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:planning.state(p.id).approvals[0].id,componentId:'C01',maxCalls}},{'x-layerscene-session':binding.sessionToken})).status,202);
  const e=envelopes[0],base='/api/projects/'+p.id;
  const callback=(result,status='running',extra={})=>call('/api/component-codex/callback/'+requestId,{requestId,targetThreadId:e.targetThreadId,status,result,...extra},{authorization:'Bearer '+e.callback.token});
  const claim=async()=>{assert.equal((await callback({operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:'/root/controlled-original-owner',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:'/root/controlled-original-owner'},evidence:'受控外部委派夹具，非真实模型执行'}})).status,200);assert.equal((await callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:'/root/controlled-original-owner',imageCoordinationId:e.context.imageCoordinationId,evidence:'受控原执行开始夹具'})).status,200);};
- return {p,e,base,call,envelopes,callback,claim,get service(){return service;},get origin(){return origin;},async restart(){await close();service=new ProjectService(root);await service.open(p.id);await start();}};
+ let operation=0;
+ const op=(name,args={})=>callback({taskId:e.context.id,operationId:'controlled-'+(++operation),operation:name,arguments:args,coordinatorThreadId:e.targetThreadId,executorId:'/root/controlled-original-owner',imageCoordinationId:e.context.imageCoordinationId});
+ return {p,e,base,call,envelopes,callback,claim,op,png,get service(){return service;},get origin(){return origin;},async restart(){await close();service=new ProjectService(root);await service.open(p.id);await start();}};
 }
+
+async function candidateFixture(t,options={}){
+ const f=await fixture(t,{...options,verifyTaskRecovery:async({challenge})=>({operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:'original-owner-completed'}})});await f.claim();
+ const reference=await f.op('reference',{box:[0,0,80,80]});assert.equal(reference.status,200,JSON.stringify(reference.value));
+ const ids=['subject','geometry','appearance','details','exclusions','completion','effects'],identity={...reference.value.application.authority,observation:{status:'observed',location:'受控独立主体观察，非真实模型验收',reference_sha256:reference.value.application.authority.reference_sha256},visual_spec:Object.fromEntries(ids.map(id=>[id,'受控完整独立主体，排除相邻组件及普通文字'])),effects_kind:'none'};
+ assert.equal((await f.op('initialize',{identity,fallback:{background:'black',reason:'受控浅色主体在黑底边缘清晰'}})).status,200);
+ const work=(await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}})).value.application.work;
+ assert.ok(work);
+ assert.equal((await f.op('return-blocked',{attempt_id:work.attempt_id,phase:work.phase,code:'blocked_save_failed',evidence:'受控原返回暂未保存'})).status,200);
+ const raw={image_url:'data:image/png;base64,'+f.png.toString('base64')},sha=v=>createHash('sha256').update(v).digest('hex');await writeFile(work.rawResultPath,JSON.stringify(raw));
+ assert.equal((await f.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(f.png),forwarded:true})).status,200);
+ const reconcile=async()=>{const c=(await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation;return f.callback({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:c.original.executorId,imageCoordinationId:c.original.imageCoordinationId,runId:c.original.runId,proof:{operationId:c.operationId,digest:c.challenge.digest}});};
+ return Object.assign(f,{work,reconcile});
+}
+
+test('原保存阻塞已解决且候选已核对后，零剩余额度仍可唯一接续原owner审核',async t=>{
+ const f=await candidateFixture(t);await f.restart();
+ const r=await f.reconcile();assert.equal(r.status,200,JSON.stringify(r.value));
+ const task=f.service.current(f.p.id).componentGeneration.tasks[0];
+ assert.equal(r.value.application.resumeGranted,true,JSON.stringify({candidate:task.candidate,status:task.status,recovery:task.recovery,receipt:task.events.findLast(e=>e.rawResultSha256)}));assert.equal(r.value.application.ownerContinuation.imageCallsAuthorized,false);
+ assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].remainingCalls,0);
+ assert.equal((await f.reconcile()).value.application.ownerContinuation,undefined);
+});
+
+test('已知候选恢复先保持未知，原有效审核解除对应未知后按原批准预留下一阶段',async t=>{
+ const f=await candidateFixture(t,{maxCalls:2});assert.equal((await f.callback(undefined,'unknown',{error:'原主聊天执行结束状态尚待核对'})).status,200);await f.restart();
+ const r=await f.reconcile();assert.equal(r.status,200);assert.equal(r.value.application.resumeGranted,true,JSON.stringify(r.value.application.continuation));
+ assert.equal(r.value.application.ownerContinuation.scope,'candidate-review');assert.equal(r.value.application.ownerContinuation.attemptId,f.work.attempt_id);
+ assert.equal(r.value.status,'unknown');assert.equal((await f.op('inspect')).value.status,'unknown');
+ assert.equal((await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}})).status,409);
+ const rejected=await f.op('reject-reviewed',{component_id:'C01',phase:f.work.phase,attempt_id:f.work.attempt_id,candidate_sha256:createHash('sha256').update(f.png).digest('hex'),reason:'受控候选边框确实缺失',review:{content_status:'fail',details:'受控外部观察夹具质量失败'}});assert.equal(rejected.status,200);assert.equal(rejected.value.status,'running');
+ await f.restart();const advanced=await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}});assert.equal(advanced.status,200,JSON.stringify(advanced.value.application));assert.equal(advanced.value.application.dispatchGranted,true);assert.equal(advanced.value.application.work.phase,'solid');assert.notEqual(advanced.value.application.work.attempt_id,f.work.attempt_id);
+ const task=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(task.remainingCalls,0);assert.equal(task.budget.usedCalls,1);assert.equal(task.budget.reservedCalls,1);
+ assert.equal((await f.callback(undefined,'unknown',{error:'后续新attempt实际返回未知'})).status,200);
+ const oldReview=f.service.current(f.p.id).componentGeneration.tasks[0].events.findLast(e=>e.input.operation==='reject-reviewed').input;
+ assert.equal((await f.callback(oldReview)).value.status,'unknown','旧候选审核重放不能解除后续attempt未知');
+});
+
+test('同owner已知候选过期锁只经真实completed核对授权后由原callback官方恢复',async t=>{
+ const f=await candidateFixture(t,{maxCalls:2}),task=f.service.current(f.p.id).componentGeneration.tasks[0],directory=join(f.service.directory(f.p.id),'generation',task.id,'workflow'),paths=[join(directory,'.workflow.lock'),join(directory,'stages','C01','direct','.workflow.lock')];
+ const originals=await Promise.all(paths.map(async path=>{const lock=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...lock,lease_until:1}));return {path,lock,bytes:await readFile(path)};}));
+ await f.restart();
+ assert.equal((await f.op('resume',{executor_ended:true,evidence:'自报旧执行者结束，尚无真实核对'})).status,409);
+ const r=await f.reconcile();assert.equal(r.status,200);assert.equal(r.value.application.resumeGranted,true,JSON.stringify(r.value.application.continuation));assert.equal(r.value.application.ownerContinuation.requiresResume,true);
+ for(const item of originals)assert.deepEqual(await readFile(item.path),item.bytes,'核对本身不写原锁');
+ const operationId=r.value.application.continuation.operationId;
+ assert.equal((await f.op('resume',{executor_ended:true,evidence:'受控真实完成核对',recovery_operation_id:'wrong-challenge'})).status,409);
+ const resumed=await f.op('resume',{executor_ended:true,evidence:'受控真实completed及原候选完整核对',recovery_operation_id:operationId});assert.equal(resumed.status,200,JSON.stringify(resumed.value.application));assert.equal(resumed.value.application.dispatchGranted,false);
+ for(const item of originals){const lock=JSON.parse(await readFile(item.path,'utf8'));assert.equal(lock.owner,item.lock.owner);assert.equal(lock.run_id,item.lock.run_id);assert.ok(lock.lease_until>Date.now()/1000);}
+ assert.deepEqual(await readFile(task.candidate.candidate_path),f.png);
+ const rejected=await f.op('reject-reviewed',{component_id:'C01',phase:f.work.phase,attempt_id:f.work.attempt_id,candidate_sha256:createHash('sha256').update(f.png).digest('hex'),reason:'受控候选边框缺失',review:{content_status:'fail',details:'受控独立观察夹具审核失败'}});assert.equal(rejected.status,200);
+ assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].budget.usedCalls,1);
+ const next=await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}});assert.equal(next.status,200,JSON.stringify(next.value));assert.equal(next.value.application.dispatchGranted,true);assert.equal(next.value.application.work.phase,'solid');
+ assert.equal((await f.op('pause')).status,200);
+ const paused=await readFile(join(directory,'workflow-paused.json'));
+ assert.equal((await f.op('resume',{executor_ended:true,evidence:'迟到原恢复授权',recovery_operation_id:operationId})).status,409);
+ assert.deepEqual(await readFile(join(directory,'workflow-paused.json')),paused);
+});
+
+test('已知候选的原锁缺失或身份不符时保持阻塞，不把完成证明当作接管许可',async t=>{
+ const f=await candidateFixture(t),task=f.service.current(f.p.id).componentGeneration.tasks[0],path=join(f.service.directory(f.p.id),'generation',task.id,'workflow','.workflow.lock'),bytes=await readFile(path),lock=JSON.parse(bytes);
+ for(const replacement of [null,{...lock,owner:'different-owner'},{...lock,run_id:'different-run',lease_until:1}]){
+  if(replacement)await writeFile(path,JSON.stringify(replacement));else await rename(path,path+'.controlled-backup');
+  const result=await f.reconcile();assert.equal(result.status,200);assert.equal(result.value.application.resumeGranted,false);assert.equal(result.value.application.ownerContinuation,undefined);
+  if(replacement)assert.deepEqual(JSON.parse(await readFile(path,'utf8')),replacement);else await rename(path+'.controlled-backup',path);
+  assert.deepEqual(await readFile(task.candidate.candidate_path),f.png);
+ }
+ await writeFile(path,bytes);assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].budget.usedCalls,1);
+});
+
+test('认证执行开始结束初始聊天等待，长事务不被原响应超时覆盖且真实未知保持阻塞',async t=>{
+ const f=await fixture(t,{timeoutMs:500});await f.claim();
+ await new Promise(r=>setTimeout(r,650));
+ const binding=(await f.call('/api/component-codex/binding')).value;
+ const task=(await f.call('/api/component-codex/requests/'+f.e.requestId,undefined,{'x-layerscene-session':binding.sessionToken})).value;
+ assert.equal(task.status,'running');
+ assert.equal(task.responseWait.status,'acknowledged');
+ assert.equal(f.envelopes.length,1);
+ assert.equal((await f.callback(undefined,'unknown',{error:'实际工具返回仍待核对'})).status,200);
+ const replayed=await f.callback({operation:'execution-start',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:'/root/controlled-original-owner',imageCoordinationId:f.e.context.imageCoordinationId,evidence:'重复原执行开始，未核对原调用'});assert.equal(replayed.value.status,'unknown');
+ await f.restart();const unknown=(await f.call(f.base+'/task-recovery')).value.tasks[0];
+ assert.equal(unknown.status,'unknown');assert.match(unknown.reason,/实际工具返回/);
+ assert.equal(unknown.actions.continueOriginal,false);
+});
+
+test('排队与仅领取保留初始超时，自报执行开始不能解除等待',async t=>{
+ for(const claimed of [false,true]){
+  const f=await fixture(t,{timeoutMs:500});
+  if(claimed)assert.equal((await f.callback({operation:'execution-claim',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:'/root/controlled-original-owner',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{task_name:'/root/controlled-original-owner'},evidence:'受控领取，尚未执行开始'}})).status,200);
+  assert.equal((await f.callback({operation:'execution-start',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:'/root/unclaimed-owner',imageCoordinationId:f.e.context.imageCoordinationId,evidence:'自报执行开始'})).status,409);
+  await new Promise(r=>setTimeout(r,650));
+  const binding=(await f.call('/api/component-codex/binding')).value,record=(await f.call('/api/component-codex/requests/'+f.e.requestId,undefined,{'x-layerscene-session':binding.sessionToken})).value;
+  assert.equal(record.status,'unknown');assert.equal(record.reasonCode,'response-timeout');assert.equal(record.responseWait.status,'expired');assert.equal(f.envelopes.length,1);
+ }
+});
 
 test('一次继续先向原聊天提交零图片核对，重复点击和冷重开保持同一核对与原owner',async t=>{
  const f=await fixture(t);await f.claim();

@@ -81,6 +81,12 @@
 
 受控 HTTP、界面模块和服务冷重开回归属于软件验证；真实关闭聊天视图、退出宿主与重开、原生执行者接续及实际浏览器验收分别取证。
 
+初始聊天响应等待只覆盖尚未成功登记执行开始的阶段。原限定 callback 的 `execution-start` 经服务端身份、原领取及图级 owner 检查成功后解除该等待；排队、仅领取或自报进度继续受初始超时约束。`reasonCode:"response-timeout"` 与实际执行未知的 `execution-unknown` 分别记录，解除初始等待不证明模型持续在线，也不续租原 skill 锁。
+
+当前 attempt 的原 PNG、完整返回、候选摘要和原阶段保存状态全部核验成功且没有在途调用时，真实 completed 证明可允许同 owner 审核已有候选。原请求仍未知时，接续范围为 `candidate-review`，普通检查或运行回写保持未知；只有同 attempt、同候选摘要的有效 `commit-reviewed` 或 `reject-reviewed` 服务端回执才解除对应未知。后续阶段继续经过原 `advance`、原批准额度和隔离门禁，不重发原 attempt。
+
+已知候选的过期锁仅在身份匹配、原范围有效且未暂停时准备官方恢复。直接接续回执携带 `requiresResume:true` 与 `resumeArguments`；主聊天只唤起同一原 owner，由该 owner 沿原 callback 提交 `resume`。服务再次核对候选、检查点和暂停后调用既有官方恢复，核对过程本身不写图级账本。原锁缺失、损坏、身份不符或方向已替换时保持阻塞；迟到恢复授权不解除明确暂停。冻结工作流版本与文件内容保持。
+
 ## 制作与交付
 
 工程主聊天核对范围与完整批次确认后，按[单图协调](component-image-coordination.md)、[多图系列调度](component-batch-scheduling.md)和[透明回退隔离](component-alpha-isolation.md)组织执行。合格素材与独立文字沿[界面装配](scene-assembly.md)进入原工程；素材合格、缺件和整屏需要调整分别表达。[方向替换](direction-replacement.md)从两个工作区的任务中心进入，只影响明确的旧范围。真实调用、实际浏览器与受控验证的完成情况统一见[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。

@@ -341,3 +341,37 @@ test('单成员方向替换的合格旧返回完成后，正式图级查询释�
  const image=(await f.call(imagePath)).value;assert.equal(image.receipt?.workflowEnded,true,JSON.stringify(image));assert.equal(image.receipt.allQualified,true);assert.equal(image.owner.state,'released');assert.equal(image.receipt.members[0].versionId,completed.value.application.versionId);assert.equal(image.receipt.members[0].attemptId,prepared.work.attempt_id);
  const capacity=(await f.call(base+'/image-coordination/capacity')).value;assert.equal(capacity.occupied.some(v=>v.id===image.id),false);assert.equal((await f.call(base)).value.pages[0].instances.length,0);
 });
+
+test('方向替换的原版合格交付重开后显示已保存成果，合格素材与当前待装配分别投影',async t=>{
+ const f=await fixture(t,{single:true}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;
+ const created=await f.call(base+'/assembly-batches',{operationId:'old-version-assembly',pageId:f.p.pages[0].id,listDigest:a.e.context.listDigest,members:[{componentId:'C01',approvalId:a.e.context.approval.id,maxCalls:1}]});assert.equal(created.status,200,JSON.stringify(created.value));
+ await f.call(base+'/direction-replacements',{operationId:'old-version-projection',intent:'replace',confirmed:true,requirements:'采用新方向，原合格返回保留旧版本',targets:[{requestId:a.e.requestId}]});
+ await f.save(a,prepared.work);await f.review(a,prepared);const delivered=await f.complete(a);assert.equal(delivered.status,200);const versionId=delivered.value.application.versionId;
+ await f.service.save(f.p.id);await f.service.open(f.p.id);
+ const recovery=(await f.call(base+'/task-recovery')).value,task=recovery.tasks.find(t=>t.requestId===a.e.requestId),summary=recovery.summaries.find(s=>s.batchId===created.value.id);
+ assert.equal(task.state,'completed','有效原审核与原版本交付优先于旧候选快照');assert.match(task.result,/已保存.*原版本|原版本.*已保存/);
+ assert.equal(task.actions.coordinate,false);assert.equal(task.actions.continueOriginal,false);assert.equal(task.nextAction,'view_result');
+ assert.equal(summary.progress.images.qualified,1);assert.equal(summary.progress.images.placed,0);assert.equal(summary.progress.layout,'pending');
+ assert.equal(summary.nextAction.kind,'view_result','已替换的原成果只提供查看，不恢复旧批次收尾');
+ const assembly=(await f.call(base+'/assembly-state/'+created.value.id)).value;
+ assert.equal(assembly.qualified,1);assert.equal(assembly.members[0].versionId,versionId);assert.equal(assembly.members[0].status,'pending_placement');assert.equal(assembly.status,'partial');
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
+ const text=n=>[n.textContent,...n.children.map(text)].join(' '),shown=text(page.$('#task-recovery-list'));
+ assert.match(shown,/原成果已保存|原版本.*已保存|已保存.*原版本/);assert.doesNotMatch(shown,/原候选待审核|原候选待实际审核/);assert.equal(page.$('#task-recovery-resume-'+a.e.requestId),null);
+ assert.match(text(page.$('#task-recovery-summaries')),/合格 1\/1/);
+ assert.match(page.$('#task-summary-next-'+summary.id).textContent,/查看已保存的原成果/);
+ assert.doesNotMatch(shown,/继续审核交付/);
+ await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#component-generation').hidden,false);
+ const image=page.$('#generation-result-'+a.e.context.id);assert.ok(image,'查看原成果须提供已保存原版本PNG入口');assert.match(image.href,new RegExp('/assets/'+versionId+'$'));
+ await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+ const p=(await f.call(base)).value;assert.equal(p.pages[0].instances.length,0);assert.equal(p.componentGeneration.tasks[0].deliveredVersionId,versionId);assert.equal(f.envelopes.length,1);
+ assert.deepEqual(await f.service.asset(f.p.id,versionId),f.png);
+ const generation=structuredClone(p.versions.find(v=>v.id===versionId).generation);
+ for(const key of ['taskId','requestId','approvalId','componentId','contractSha256','attemptId','listDigest','interfaceVersionId']){
+  f.service.current(f.p.id).versions.find(v=>v.id===versionId).generation={...generation,[key]:'other-'+key};
+  const invalid=(await f.call(base+'/task-recovery')).value.tasks.find(t=>t.requestId===a.e.requestId);
+  assert.notEqual(invalid.state,'completed',`原版本${key}不符不能投影成已保存原成果`);
+  assert.equal((await f.call(base+'/assembly-state/'+created.value.id)).value.qualified,0,`原版本${key}不符不能计为本成员合格`);
+ }
+ f.service.current(f.p.id).versions.find(v=>v.id===versionId).generation=generation;
+});

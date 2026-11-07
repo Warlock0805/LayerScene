@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { changedLayerIds, assertEditable, validateLayerOrganization } from './layer-operations.js';
 import { isDeepStrictEqual } from 'node:util';
 import { guardRedesignProduction, guardRedesignLayers } from './scene-redesign.js';
-import { checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.js';
+import { checkedQualifiedVersion, checkReuseAssessment, deliveredComponentVersion } from './version-reuse.js';
 import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact, assertBatchExecution } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
@@ -109,7 +109,7 @@ export async function planAssembly(service,id,input){
 }
 export function assemblyState(service,id,batchId){
  const p=service.current(id),b=batchOf(service,id,batchId),page=service.pageFor(p,b.pageId),tasks=p.componentGeneration?.tasks??[];
- const members=b.members.map(m=>{const t=m.kind==='qualified-version'?null:tasks.find(t=>t.requestId===m.requestId),version=p.versions.find(v=>v.id===(b.imageVersions?.[m.componentId]??(m.kind==='qualified-version'?m.versionId:t?.binding?.versionId??(t?.deferredApplication?t.deliveredVersionId:undefined)))),instance=page.instances.find(n=>n.assembly?.batchId===b.id&&n.assembly.componentId===m.componentId)??page.instances.find(n=>n.id===(b.imageBindings?.[m.componentId]??t?.binding?.instanceId));return {...copy(m),taskId:t?.id??m.taskId,production:m.assetError?'asset_missing':version?'qualified':t?.status??'not_dispatched',requestStatus:t?.requestStatus,error:t?.error??m.assetError??m.dispatchError??null,execution:copy(t?.request?.execution??null),dispatchError:m.dispatchError,versionId:version?.id,instanceId:instance?.id,status:version&&!m.assetError?(instance?.versionId===version.id&&b.imageBindings?.[m.componentId]===instance?.id?'placed':'pending_placement'):'missing'};});
+ const members=b.members.map(m=>{const t=m.kind==='qualified-version'?null:tasks.find(t=>t.requestId===m.requestId),version=p.versions.find(v=>v.id===(b.imageVersions?.[m.componentId]??(m.kind==='qualified-version'?m.versionId:t?.binding?.versionId??(t?.deferredApplication?t.deliveredVersionId:deliveredComponentVersion(p,t)?.id)))),instance=page.instances.find(n=>n.assembly?.batchId===b.id&&n.assembly.componentId===m.componentId)??page.instances.find(n=>n.id===(b.imageBindings?.[m.componentId]??t?.binding?.instanceId));return {...copy(m),taskId:t?.id??m.taskId,production:m.assetError?'asset_missing':version?'qualified':t?.status??'not_dispatched',requestStatus:t?.requestStatus,error:t?.error??m.assetError??m.dispatchError??null,execution:copy(t?.request?.execution??null),dispatchError:m.dispatchError,versionId:version?.id,instanceId:instance?.id,status:version&&!m.assetError?(instance?.versionId===version.id&&b.imageBindings?.[m.componentId]===instance?.id?'placed':'pending_placement'):'missing'};});
  const associations=textAssociations(b,page),textConflicts=textAssociationConflicts(associations);
  const texts=b.texts.map((m,index)=>{const instanceId=associations[index].instanceId,n=page.instances.find(n=>n.id===instanceId);return {...copy(m),instanceId:n?.id,status:textConflicts.has(instanceId)?'conflict':n?.type==='text'?'placed':'pending'};});
  const missing=members.filter(m=>m.production!=='qualified').map(m=>m.componentId),complete=!missing.length&&members.every(m=>m.status==='placed')&&texts.every(m=>m.status==='placed');

@@ -1,3 +1,4 @@
+import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
 import {assertBatchAuthorization,assertBatchResultAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
@@ -248,7 +249,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
   try{const batch=assertOriginalExecutionScope(t);if(batch?.enabled===false)issues.push('本批已暂停，恢复本批后沿原任务继续；原返回仍可保全和审核');}catch(error){issues.push(error.message);}
-  let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
+  let canContinue=!directionReplacementFor(service.current(id),t)&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
     protection=await store.tasks();const global=allTasks();
@@ -392,6 +393,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
   const prior=t.events.find(e=>e.operationId===r.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),...(prior.application.requestStatus==='queued'&&!['waiting','ready'].includes(t.scheduling?.state)?{requestStatus:record.status}:{}),dispatchGranted:false,replayed:true};}
+  if(['advance','image-started','resume','requeue-timeout'].includes(r.operation))assertDirectionDispatch(service.current(t.projectId),t);
   const args=copy(r.arguments??{});let result;
   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);
   await checkedFile(t.listing,t.listingSha256);
@@ -563,6 +565,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const componentId=t.instance?.componentId??existingVersion?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
   if(!existingVersion)p.versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,interfaceId:t.interfaceId,interfaceVersionId:t.interfaceVersionId,analysisRequestId:t.analysisRequestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(directionReplacementFor(p,t)){t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'原方向合格素材已保存到原请求与版本；当前画布与新方向继续保留。',project:copy(p)};}
   if(!currentBinding){t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'工程主聊天已接续；原合格素材、批准和执行归属已保存，可查看与编辑，当前画布保持。',project:copy(p)};}
   if(!t.instance&&p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false){t.deferredApplication=true;t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'本批已暂停，原合格素材与观察保留；恢复本批后再应用原结果',project:copy(p)};}
   if(!t.instance&&(!belongsToCurrentVersion(p,t.pageId,{interfaceVersionId:t.interfaceVersionId??basisVersionId(p,{visualBasis:{referenceId:t.source.id}})})||pageDraft(p,t.pageId)?.digest!==t.listDigest)){t.deliveredVersionId=versionId;if(!event.supplementalRevisionId)t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'合格素材已保存到原界面版本与清单；当前版本画布保留用户编辑。',project:copy(p)};}

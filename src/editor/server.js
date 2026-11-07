@@ -21,6 +21,7 @@ import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
+import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
@@ -77,6 +78,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const componentBatches=createComponentBatchScheduling(service);
+  const directions=createDirectionReplacement(service);
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
   const hostOperations=codex.routing!==false?createHostOperations({service,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
@@ -467,6 +469,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
         if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,body.phase==='design-advice'?'suite-plan':'reference-analysis');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
       }
+      const directionRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/direction-replacements$/);
+      if(directionRoute&&req.method==='GET')return send(200,directions.list(directionRoute[1]));
+      if(directionRoute&&req.method==='POST')return send(200,await directions.submit(directionRoute[1],body));
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
         if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});

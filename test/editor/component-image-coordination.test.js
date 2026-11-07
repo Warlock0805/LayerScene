@@ -232,6 +232,7 @@ test('替换后的旧direct质量失败保留原审核与已用预算，solid回
  assert.equal((await a.op('resume',{executor_ended:true,evidence:'原执行者结束'})).status,409);
  const p=(await f.call(base)).value,t0=p.componentGeneration.tasks[0];assert.equal(t0.events.filter(e=>e.application.work).length,1);assert.equal(t0.maxCalls,4);assert.equal(t0.status,'rejected_content');
  assert.equal((await a.op('inspect')).value.application.authority.result.summary.reserved_calls,1);
+ const recovered=(await f.call(base+'/task-recovery')).value.tasks.find(t=>t.requestId===a.e.requestId);assert.equal(recovered.state,'quality_failed');assert.equal(recovered.directionReplacement.requirements,'改变底板方向');assert.equal(recovered.actions.continueOriginal,false);assert.equal(recovered.budgetTransferable,false);assert.equal(recovered.nextAction,'review_failed_candidate');
 });
 
 import {deflateSync} from 'node:zlib';

@@ -3,6 +3,7 @@ import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { copyConversationSources } from './conversation-bindings.js';
 import { rebindProductionExperienceImages } from './production-experience.js';
+import { executionStopped, retainObservedExecution } from './unstarted-batch-retirement.js';
 
 export const PORTABLE_LIMIT = 256 * 1024 * 1024;
 const digest = b => createHash('sha256').update(b).digest('hex');
@@ -37,19 +38,23 @@ async function noLinks(s, path) {
 function portable(s, id) { return s.current(id).portableRecovery; }
 export function archivedTask(s, id, taskId) { return portable(s,id)?.taskIds?.includes(taskId) === true; }
 export function assertTaskExecution(s, id, taskId) {
+ if (executionStopped(s.current(id),'task',taskId)) fail(s,'该未开始任务已永久停止；原批准、请求与预算记录保留供核对，不能恢复执行。');
  if (archivedTask(s,id,taskId)) fail(s, '该历史任务的冻结路径属于原工程；请回原工程核对。副本可编辑、恢复素材与使用正式风格，原执行项尚无官方迁移机制。');
 }
 export function assertApprovalExecution(s, id, approvalId) {
+ if (executionStopped(s.current(id),'approval',approvalId)) fail(s,'该原批准已永久停止，不再授予执行或图片调用许可。');
  if (portable(s,id)?.approvalIds?.includes(approvalId)) fail(s, '原工程的历史批准不授予副本派发权；请为副本当前范围另行确认新增预算。');
 }
 export function assertRequestExecution(s,id,requestId) {
+ if(executionStopped(s.current(id),'request',requestId))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
  if(portable(s,id)?.requestIds?.includes(requestId))fail(s,'该历史请求属于原工程；副本保留其状态，请回原工程核对，不重新投递原请求。');
 }
 export function portableHooks(s,hooks) {
  const result={...hooks};
  for(const key of ['prepareRequest','progressRequest','terminalProgressRequest','completeRequest','onRecordChange'])if(typeof hooks[key]==='function')result[key]=async(record,...args)=>{
-  if(typeof record?.context?.projectId==='string')assertRequestExecution(s,record.context.projectId,record.requestId);
-  return hooks[key](record,...args);
+  const invoke=async()=>{if(typeof record?.context?.projectId==='string')assertRequestExecution(s,record.context.projectId,record.requestId);try{return await hooks[key](record,...args);}finally{if(typeof record?.context?.projectId==='string')retainObservedExecution(s,record);}};
+  // 执行权领取与未开始批次停止共用工程锁，避免异步检查后迟到领取。
+  return key==='progressRequest'&&['execution-claim','execution-start','execution-wait'].includes(args[0]?.result?.operation)&&typeof record?.context?.projectId==='string'?s.candidateOperation(record.context.projectId,invoke):invoke();
  };
  return result;
 }

@@ -88,9 +88,9 @@
 test at test\editor\continuous-reuse.test.js:32:1
 ✖ 制作唯一界面零调用复用原版并装配普通文字，冷重开保留审核且新清单独立审阅 (1703.2725ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /页面布局合格/. Input:
-  
+
   '合格 1/1 · 缺件 已齐备 · 待关联文字 0 · 整屏布局合格'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix/test/editor/continuous-reuse.test.js:42:168)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {

@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {ProjectError} from './project-service.js';
 import {assertRequestExecution} from './portable-project.js';
 
-const copy=value=>structuredClone(value),sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const copy=value=>structuredClone(value),sha=value=>createHash('sha256').update(JSON.stringify(value)??'null').digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
 
 // 继续只核对原契约；不转移 owner、不解锁、不恢复暂停、不产生图片许可。
@@ -19,6 +19,7 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
   return {projectId:id,requestId:task.requestId,taskId:task.id??record.context?.id??null,targetThreadId:record.targetThreadId,executorId:image?.owner?.executorId??e?.executorId??null,runId:image?.owner?.runId??e?.runId??null,imageCoordinationId:image?.id??null,ownerState:image?.owner?.state??null,attemptId:task.attempt?.attempt_id??null,approvalId:task.approval?.id??record.context?.approvalId??null,approvalSha256:sha(task.approval??null),interfaceVersionId:task.interfaceVersionId??null,listDigest:task.listDigest??null,listingSha256:task.listingSha256??null,sourceSha256:task.source?.sha256??null,maxCalls:task.maxCalls??null,stopCondition:task.stopCondition??null,contractSha256:task.contractSha256??null,bindingGeneration:record.conversation?.bindingGeneration??null,workflow:copy(task.workflow??record.context?.workflow??null),expectedHost:record.conversation?.hostId??null,expectedProject:record.conversation?.codexProjectId??null};
  }
  const paused=(id,task)=>task.paused===true||service.current(id).sceneAssembly?.batches.some(b=>b.id===task.assemblyScope?.batchId&&b.enabled===false);
+ const frozenMatches=(task,record)=>['id','projectId','requestId','pageId','interfaceVersionId','listDigest','listingSha256','source','references','approval','maxCalls','stopCondition','workflow','row','approvedRows','ordinaryTexts','assemblyScope','instance','targetEpoch','targetVersion'].every(key=>!Object.hasOwn(record.context??{},key)||sha(record.context[key])===sha(task[key]));
  async function save(id,key,value){records(id)[key]=value;await service.save(id);return {continuation:copy(value),dispatchGranted:false};}
  async function begin(id,{stage='component',requestId},origin){
   const key=stage+':'+requestId,lock=id+':'+key;if(transactions.has(lock))return transactions.get(lock);
@@ -32,6 +33,7 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
    if(paused(id,task))return save(id,key,{...base,status:'paused',message:'原范围已明确暂停；继续核对保留暂停、原批准与素材。'});
    if(['completed','failed','closed'].includes(record.status))return save(id,key,{...base,status:'ended',message:'原请求已有确定结果，保留原素材、预算与执行记录。'});
    if(stage!=='component')return save(id,key,{...base,status:record.status==='unknown'||record.restored?'blocked':'waiting_original',message:record.status==='unknown'||record.restored?'原请求或调用结果未知，请在原主聊天核对；不会重新派发。':'原请求仍等待原主聊天处理；关闭或切换视图不改变执行状态。'});
+   if(!frozenMatches(task,record))return save(id,key,{...base,status:'blocked',message:'原请求与任务的冻结输入、工作流或批准索引不一致，保留原 owner 和原契约。'});
    // 原 owner 尚未结束时，原请求、图锁与 runId 必须一致；不可凭当前主聊天在线接管。
    if(snapshot.executorId){
     const e=record.execution;

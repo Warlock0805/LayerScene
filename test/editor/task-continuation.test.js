@@ -130,3 +130,9 @@ test('撤销和重做画布编辑不能撤回已发放的原owner接续记录',a
  await f.call(f.base+'/undo',{});const undone=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.ok(undone.continuation?.ownerContinuationGrantedAt);
  await f.call(f.base+'/redo',{});const repeated=await f.callback(r);assert.equal(repeated.value.application.resumeGranted,false);assert.equal(repeated.value.application.ownerContinuation,undefined);assert.equal(f.envelopes.length,2);
 });
+
+test('原任务冻结索引与原request不一致时不能以新继续建立替代恢复契约',async t=>{
+ const f=await fixture(t);await f.claim();const task=f.service.current(f.p.id).componentGeneration.tasks[0];task.listDigest='changed-original-index';await f.service.save(f.p.id);
+ const result=await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId});assert.equal(result.status,200);assert.equal(result.value.continuation.status,'blocked');assert.match(result.value.continuation.message,/原请求.*冻结/);assert.equal(f.envelopes.length,1);
+ task.listDigest=f.e.context.listDigest;delete task.row;await f.service.save(f.p.id);const missing=await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId});assert.equal(missing.status,200);assert.equal(missing.value.continuation.status,'blocked');assert.equal(f.envelopes.length,1);
+});

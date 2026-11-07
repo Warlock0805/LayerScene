@@ -72,3 +72,9 @@ TDD 红测先确认：已认证开始仍被初始 timer 改为 unknown；resolve
 - 既有 generation 定向 6/6：原预留回执丢失、末次原返回零余额审核、原阶段候选恢复、明确暂停、无 owner 的原余额队列接续、已审核 solid 续 alpha。命令为 `node --test --test-force-exit --test-name-pattern='原solid交付后的再次中断|面板按原余额接续|最后一次原返回已保存|原阶段已保存而历史|暂停只停止新增调用|原预留已发生但外层回执丢失' test/editor/component-generation.test.js`。
 
 本轮图片调用为 0，未操作正式工程、产品服务、浏览器或原图片执行者。受控 Node 服务冷重开属于软件验证；真实宿主退出重开、原桌面管道更新、原会话续期、原 owner 可见性与真实 followup 接续仍由 root 单独取证，任务保持开放。
+
+## 真实宿主重开与原owner完成
+
+[重开保全](05-real-host-reopen-preservation.json)记录用户实际重开、新旧工具连接、原进程退出及原请求/attempt/owner/run/批准/原返回与画布保全。观察器先到期、offlineObserved=false，不据此证明离线提示。沿同一次继续发放一次授权后，通用send明确拒绝，主协调者核对同一原child和canonical再由原协作通道接续；原owner官方resume恢复原锁generation2、真实原PNG审核、commit及原completed回写完成、owner释放。原child最后回合completed，恢复新增图片调用0。见[原生最终状态](05-original-owner-native-final.json)、[图级最终回执](amber-runtime/16-image-closeout.json)及[父级最终核对](08-original-batch-final.json)。
+
+完成回写曾因审批范围理解而暂停，授权来源和冻结payload逐项核对后才提交；中间记录[14](amber-runtime/14-recovery-receipt.json)与[15](amber-runtime/15-completion-authorization-check.json)保留，最终完成依据[13](amber-runtime/13-completed-response-public.json)与16。受控暂停、未知、锁身份、唯一授权和冷重开证据继续适用，不把所有故障都记为真实发生。实际浏览器终态显示成果已保存，历史核对可展开而不覆盖当前结果，返回画布并保存有效；任务05八项正式条件满足，02离线提示与07真实alpha独立开放。

@@ -50,3 +50,7 @@ Status: ready-for-agent
 集成 `b3587bd564f180846768bd4994d7aa8778bf6c09`，产品 `13cf8b6`。01、03、04、09、10已完成；02、05、06、07、08保持开放。09浏览器原成果查看与返回、保存重开后原版本/画布/独立amber保持，以及两轴最终复核均通过，见[矩阵](evidence/06-acceptance-matrix.md)、[任务09](issues/09-direction-replacement.md)。
 
 剩余仅为真实宿主退出重开与一次原owner继续、amber原候选审核及图级/批次收尾、合法真实alpha。真实图片仍4/7，前三次已审核；原批准及停止条件保持。06当前只同步快照，不作最终完成声明。
+
+### 2026-11-07 原owner恢复与原批次收尾
+
+集成文档基线 `600c5cb9218a1ee9f3b1902ce9c851eb19663b2e`。05八项恢复与08八项批次条件已满足并关闭；当前01/03/04/05/08/09/10完成，02/06/07开放。真实宿主重开后同一原owner完成原候选审核、回写和释放，新增图片调用0。原批次结束、3/4合格、原调用4/7，teal/C01缺件及amber unused3保留；图级区间重叠，图片工具没有重叠。见[矩阵](evidence/06-acceptance-matrix.md)、[恢复](issues/05-history-recovery.md)、[批次](issues/08-multi-image-scheduling.md)。02真实离线提示与07独立violet合法alpha继续补证，06保持开放。

@@ -92,3 +92,12 @@
 - 三项审查修复与原版本展示增量两轴最终复核均通过，见 `evidence/review-spec-recheck.md`、`evidence/review-standards-recheck.md`；不再作为当前未完成项。
 - 01/03/04/09/10完成；02/05/06/07/08开放。当前只剩真实宿主退出重开及一次原owner继续、amber原候选审核与最终批次回执、合法真实alpha。真实图片累计4/7，前三次已审核；原生图片工具没有重叠，两个图片级workflow实际区间重叠，待最终回执汇总。
 - 原奖励未打开或恢复；`evidence/reward-protection-before-host-reopen.json`摘要仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`，原暂停、未知与批准保持。本快照不替代实际宿主重开，不声明06完成。
+
+## 2026-11-07 原owner恢复与原批次最终快照
+
+当前文档基线 `600c5cb9218a1ee9f3b1902ce9c851eb19663b2e`；真实终态浏览器产品版本 `1fdbfe5`，明确提交前拒绝原ID接续软件 `2654304` 已合入，运行与合入版本分别保留。
+
+- 同一原child最终completed，原owner官方resume HTTP200/generation2、原候选审核/commit/completed闭环、owner释放，新增调用0；通用send明确拒绝、原协作通道接续和审批范围核对分别保留真实证据。
+- 原批次revision57结束、3/4合格、4/7实际调用；teal/C01原预算缺件，amber direct合格unused3不转移，teal2原版本保留且画布0实例。两图级区间重叠，原生图片工具不重叠gap4110ms，整屏审核保持独立。
+- 01/03/04/05/08/09/10完成；02/06/07开放。observer offlineObserved=false不变，02真实离线提示仍缺适用证据。07新violet独立批准最多4次、分析阶段没有真实alpha证据，原样本预算不移用。
+- 核对入口：`evidence/05-original-owner-native-final.json`、`evidence/amber-runtime/16-image-closeout.json`、`evidence/08-original-batch-final.json`；产品行为见 `docs/current-session.md` 与ADR-0008。原奖励SHA仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`。

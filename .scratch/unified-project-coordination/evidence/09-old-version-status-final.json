@@ -1,0 +1,57 @@
+{
+  "observedAt": "2026-11-07T08:06:19.957Z",
+  "sourceHead": "13cf8b69d95da74fb198798859e04c0c0cdf1e25",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+  "batchId": "e0b0bb35-8062-4c4a-9809-da4ac817fe73",
+  "task": {
+    "state": "completed",
+    "result": "原方向合格素材已保存到原版本",
+    "nextAction": "view_result",
+    "budget": {
+      "maxCalls": 1,
+      "usedCalls": 1,
+      "reservedCalls": 0,
+      "unknownCalls": 0,
+      "remainingCalls": 0
+    },
+    "actions": {
+      "check": true,
+      "restoreReturn": false,
+      "closeAnalysis": false,
+      "coordinate": false,
+      "continueOriginal": false
+    },
+    "budgetTransferable": false
+  },
+  "summary": {
+    "nextAction": {
+      "kind": "view_result",
+      "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+      "stage": "component"
+    },
+    "progress": {
+      "images": {
+        "qualified": 1,
+        "placed": 0,
+        "total": 1
+      },
+      "texts": {
+        "placed": 0,
+        "total": 3
+      },
+      "layout": "pending"
+    }
+  },
+  "asset": {
+    "httpStatus": 200,
+    "imageSha256": "faf1d3afe1417f29fda3298d958b8ae8fede31a436d60c15e622a8db6854cbe5"
+  },
+  "browserEvidence": [
+    "09-browser-old-version-final.ax.txt",
+    "09-browser-old-version-final.jpg",
+    "09-browser-old-version-result.ax.txt",
+    "09-browser-old-version-result.jpg"
+  ],
+  "scope": "实际浏览器任务中心查看原成果并返回原画布；正式服务核对原PNG可读取且字节不变，不重复模型视觉审核"
+}

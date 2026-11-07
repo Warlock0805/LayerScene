@@ -1,0 +1,175 @@
+Browser tab: 3, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+1 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	2 container
+		3 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		4 text 工程主聊天专项验收
+		266 text 已保存
+		6 container Description: 工程操作, ID: project-actions
+			7 button 工程列表, ID: home-button
+			8 container Description: 编辑历史, ID: history-actions
+				9 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				10 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			11 button 保存工程, ID: save-button
+			12 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			13 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			14 button 图片与组件依赖, ID: runtime-settings-button
+			15 button Codex连接设置, ID: client-settings-button
+			16 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			17 button 设置, ID: settings-button
+	18 text 工程已打开。可在画布或左侧选择图层。
+	19 container editor
+		20 container
+			21 container Description: 主工作区, ID: workflow-navigation
+				22 heading 工作区, Value: 2
+					23 text 工作区
+				24 button (collapsed) Description: 界面设计, ID: visual-button, Secondary Actions: Expand
+				25 button (expanded) Description: 组件制作, ID: generation-button, Secondary Actions: Collapse
+			26 container Description: 当前画布工具, ID: workspace-context-tools
+				27 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				28 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				29 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				30 button (collapsed) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Expand
+				31 button 工程主聊天, Help: 工程主聊天：实施工程主聊天与分层执行 · 已保存绑定；业务开始前核验可用性, ID: workspace-chat
+			32 container 页面与图层
+				33 heading 界面与进度, Value: 2
+					34 text 界面与进度
+				35 container
+					36 text 页面排序
+					37 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						38 menu
+							39 (selected) 按页面创建时间
+							40 按页面名称
+				41 container Description: 工程页面, ID: page-list
+					146 button 页面 1 · 画布可编辑, Help: 640 × 480 像素 · 1 个对象
+					147 button teal · 画布可编辑, Help: 640 × 480 像素 · 3 个对象
+					148 button teal2 · 组件制作, Help: 640 × 480 像素 · 0 个对象
+					149 button amber · 结果待核实, Help: 640 × 480 像素 · 0 个对象
+				46 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				47 button 新建页面, ID: new-page-button
+				48 button 删除页面, ID: batch-delete-pages
+				49 heading 图层, Value: 2
+					50 text 图层
+				51 button 添加普通文字, ID: add-text
+				52 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				53 container 图层操作
+					54 button 上移
+					55 button 下移
+					56 button 显示 / 隐藏
+					57 button 锁定 / 解锁
+					58 button 编组
+					59 button 解组
+					60 button 选择页面
+					61 button 删除选中图层, ID: delete-layer
+				62 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+				150 checkbox 原图 · teal2, Value: 0, ID: page-source-layer
+		64 container
+			151 text teal2 · 640 × 480 像素
+			66 button Description: 缩小画布, ID: zoom-out
+			67 text 90%
+			68 button Description: 放大画布, ID: zoom-in
+			69 button 适合窗口, ID: fit-button
+			70 container Description: 当前界面原图, ID: page-source-tools
+				152 text 原图预览 · teal2 · 可继续修改或分析组件
+				72 button 更换原图, ID: page-source-choose
+			153 button Description: 选择原图：teal2, ID: page-source-preview
+		74 container Description: 创作面板, ID: workflow-panel
+			75 button (expanded) 收回侧栏, ID: workflow-size, Secondary Actions: Collapse
+			154 text 工程主聊天专项验收 · teal2 · 640 × 480 像素 · 当前原图：teal2 · 已选 0 个对象
+			77 container Description: 当前功能工具, ID: function-tools
+				155 container production-tools
+					156 button (collapsed) 制作经验, ID: experience-button, Secondary Actions: Expand
+					157 container
+						158 text 处理范围
+						159 pop up button (collapsed, settable) 处理范围, ID: production-scope, Secondary Actions: Expand
+			160 container component-generation
+				161 container
+					162 heading 组件制作与审核, Value: 1
+						163 text 组件制作与审核
+					164 button 返回画布, ID: generation-back
+				165 container codex-panel
+					166 heading 选中对象修订与候选, Value: 2
+						167 text 选中对象修订与候选
+					267 text 请先选择文字或图片对象
+					268 text 在画布选择一个对象后，回到组件制作查看本对象的修订与候选。
+					170 container
+						171 text 修改方式
+						172 pop up button (disabled, collapsed, settable) 修改方式, Value: 文字或布局修改, ID: codex-mode, Secondary Actions: Expand
+							173 menu
+								174 (disabled) 文字或布局修改
+								175 (disabled) 重新制作选中图片
+						176 text 修改意见
+						177 text entry area (settable) 修改意见, ID: codex-instruction
+						178 button (disabled) 提交修改建议, ID: codex-submit
+						179 button 新建请求, ID: codex-new
+						180 button 恢复连接, ID: codex-recover
+					269 text 输入修改意见并明确提交后才会发送。
+					182 button (collapsed) 查看请求上下文与候选, Secondary Actions: Expand
+						183 text 查看请求上下文与候选
+				184 container version-sync
+					185 heading 指定范围同步组件版本, Value: 3
+						186 text 指定范围同步组件版本
+					187 text 选择源版本和目标版本，预览后逐项勾选本次范围。实例保留各自布局。
+					188 container
+						189 text 组件
+						190 pop up button (collapsed, settable) 组件, ID: sync-component, Secondary Actions: Expand
+					191 container
+						192 text 当前使用的源版本
+						193 pop up button (collapsed, settable) 当前使用的源版本, ID: sync-source, Secondary Actions: Expand
+					194 container
+						195 text 同步到目标版本
+						196 pop up button (collapsed, settable) 同步到目标版本, ID: sync-target, Secondary Actions: Expand
+					197 button (collapsed) 版本来源详情, Secondary Actions: Expand
+						198 text 版本来源详情
+					199 button (disabled) 预览受影响实例, ID: sync-preview
+					200 text 请预览并勾选本次需要同步的实例。
+					201 button (disabled) 同步勾选的实例, ID: sync-apply
+					202 text 当前尚无同一组件的两个合格版本。完成局部制作后可在此同步。
+				248 text teal2 · 青绿按下按钮底板：原版本合格素材已保存；当前画布尚未装配；分配上限 1 次；已用额度 1/1 次；实际剩余额度 0 次；已冻结采用 0 条制作经验。 历史任务只读查看，当前批准与画布保持。
+				249 text 组件运行依赖已就绪，可继续制作。
+				205 button 检查组件运行依赖, ID: generation-check-dependencies
+				206 button (disabled) 图片与组件依赖设置, ID: generation-prepare-dependencies
+				250 text 原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。
+				208 container
+					209 text 查看已批准组件的制作记录
+					210 pop up button (disabled, collapsed, settable) 查看已批准组件的制作记录, Value: C01 · 青绿按下按钮底板 · 透明PNG · 批准 2026-11-07 06:47:43 · 总上限 1 次 · 已有制作记录, ID: generation-component, Secondary Actions: Expand
+						211 menu
+							251 (disabled) C01 · 青绿按下按钮底板 · 透明PNG · 批准 2026-11-07 06:47:43 · 总上限 1 次 · 已有制作记录
+				213 container generation-history
+					252 text teal2 · 青绿按下按钮底板：原版本合格素材已保存；当前画布尚未装配；分配上限 1 次；已用额度 1/1 次；实际剩余额度 0 次；已冻结采用 0 条制作经验。
+					253 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						254 text 查看制作身份、冻结规格与审核摘要
+					255 link Description: 查看原候选 PNG, ID: generation-candidate-7a220622-e73d-433d-b63b-a09e97aada66, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/7a220622-e73d-433d-b63b-a09e97aada66
+					256 link Description: 查看已保存素材 PNG, ID: generation-result-7a220622-e73d-433d-b63b-a09e97aada66, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/866bddd1-aa11-4bf8-b5ba-e55159d6076b
+					257 link Description: 查看原尺寸浅底预览, ID: generation-preview-light-7a220622-e73d-433d-b63b-a09e97aada66, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/7a220622-e73d-433d-b63b-a09e97aada66?background=light
+					258 link Description: 查看原尺寸深底预览, ID: generation-preview-dark-7a220622-e73d-433d-b63b-a09e97aada66, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/7a220622-e73d-433d-b63b-a09e97aada66?background=dark
+				224 container scene-assembly
+					225 heading 装配与布局审核, Value: 2
+						226 text 装配与布局审核
+					227 text 沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。
+					228 container
+						229 text 本页装配批次
+						230 pop up button (collapsed, settable) 本页装配批次, Value: 批次 2026-11-07 06:47:43 · 1 件图片, ID: assembly-batch, Secondary Actions: Expand
+							259 menu
+								270 (selected) 批次 2026-11-07 06:47:43 · 1 件图片
+					271 text 合格 1/1 · 缺件 已齐备 · 待关联文字 3 · 部分成果 · 整屏待实际对照审核
+					272 text 本批复用 0 件 · 尚未提交 0 件 · 沿用分配上限 1 次 · 原账本已领取调用 1 次。排队不计实际调用；每件达到原上限停止。
+					273 text C01 · 青绿按下按钮底板：合格结果可复用；待装配
+					274 text 普通文字与页级收尾负责人：组件制作协调者 · 待开始
+					265 container assembly-closeout-gaps
+						275 text 青绿按下按钮底板 待明确装配
+						276 text 普通文字“导航 · 按下状态”待独立关联
+						277 text 普通文字“继续”待独立关联
+						278 text 普通文字“状态与标题使用独立文字层”待独立关联
+						279 text 整屏待实际对照审核
+					232 button (disabled) 继续本页文字与装配, ID: assembly-closeout-continue
+					233 button (disabled) 暂停本批后续提交, ID: assembly-pause
+					236 button (collapsed) 查看布局来源、明确关联与显示框, Secondary Actions: Expand
+						237 text 查看布局来源、明确关联与显示框
+					238 button (disabled) 采用已记录布局, ID: assembly-apply
+					239 container
+						240 text 全屏对照与微调观察
+						241 text entry area (disabled) 全屏对照与微调观察, ID: assembly-review-evidence
+					242 button (disabled) 记录布局合格, ID: assembly-pass
+					243 button (disabled) 记录需要微调, ID: assembly-revise
+
+The focused UI element is 253 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand

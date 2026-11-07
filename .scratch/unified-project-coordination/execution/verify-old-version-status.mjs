@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {localApi} from './local-api.mjs';
+const projectId='dc7daf79-1057-486a-8633-ed49b722933c',requestId='aa3e9bbb-c92b-4930-96b5-4719ca306b62',batchId='e0b0bb35-8062-4c4a-9809-da4ac817fe73';
+const call=await localApi(),response=await call(`/api/projects/${projectId}/task-recovery`);
+assert.equal(response.status,200);
+const task=response.body.tasks.find(t=>t.requestId===requestId),summary=response.body.summaries.find(s=>s.batchId===batchId);
+assert.equal(task.state,'completed');assert.equal(task.nextAction,'view_result');assert.equal(task.actions.coordinate,false);assert.equal(task.actions.continueOriginal,false);assert.equal(task.budgetTransferable,false);
+assert.deepEqual(summary.progress.images,{qualified:1,placed:0,total:1});assert.equal(summary.nextAction.kind,'view_result');
+const originalAsset='http://127.0.0.1:4325/api/projects/'+projectId+'/assets/866bddd1-aa11-4bf8-b5ba-e55159d6076b';
+const home=await fetch('http://127.0.0.1:4325/'),token=(await home.text()).match(/name="editor-token" content="([^"]+)"/)?.[1];
+assert.ok(token);
+const assetResponse=await fetch(originalAsset,{headers:{'X-LayerScene-Token':token}});assert.equal(assetResponse.status,200);
+const imageSha256=createHash('sha256').update(Buffer.from(await assetResponse.arrayBuffer())).digest('hex');assert.equal(imageSha256,'faf1d3afe1417f29fda3298d958b8ae8fede31a436d60c15e622a8db6854cbe5');
+const record={observedAt:new Date().toISOString(),sourceHead:'13cf8b69d95da74fb198798859e04c0c0cdf1e25',projectId,requestId,batchId,task:{state:task.state,result:task.result,nextAction:task.nextAction,budget:task.budget,actions:task.actions,budgetTransferable:task.budgetTransferable},summary:{nextAction:summary.nextAction,progress:summary.progress},asset:{httpStatus:assetResponse.status,imageSha256},browserEvidence:['09-browser-old-version-final.ax.txt','09-browser-old-version-final.jpg','09-browser-old-version-result.ax.txt','09-browser-old-version-result.jpg'],scope:'实际浏览器任务中心查看原成果并返回原画布；正式服务核对原PNG可读取且字节不变，不重复模型视觉审核'};
+await writeFile(new URL('../evidence/09-old-version-status-final.json',import.meta.url),JSON.stringify(record,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(record,null,2));

@@ -1,0 +1,147 @@
+Browser tab: 3, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+1 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	2 container
+		3 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		4 text 工程主聊天专项验收
+		145 text 已保存
+		6 container Description: 工程操作, ID: project-actions
+			7 button 工程列表, ID: home-button
+			8 container Description: 编辑历史, ID: history-actions
+				9 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				10 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			11 button 保存工程, ID: save-button
+			12 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			13 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			14 button 图片与组件依赖, ID: runtime-settings-button
+			15 button Codex连接设置, ID: client-settings-button
+			16 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			17 button 设置, ID: settings-button
+	18 text 工程已打开。可在画布或左侧选择图层。
+	19 container editor
+		20 container
+			21 container Description: 主工作区, ID: workflow-navigation
+				22 heading 工作区, Value: 2
+					23 text 工作区
+				24 button (collapsed) Description: 界面设计, ID: visual-button, Secondary Actions: Expand
+				25 button (collapsed) Description: 组件制作, ID: generation-button, Secondary Actions: Expand
+			26 container Description: 当前画布工具, ID: workspace-context-tools
+				27 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				28 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				29 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				30 button (expanded) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Collapse
+				31 button 工程主聊天, Help: 工程主聊天：实施工程主聊天与分层执行 · 已保存绑定；业务开始前核验可用性, ID: workspace-chat
+			32 container 页面与图层
+				33 heading 界面与进度, Value: 2
+					34 text 界面与进度
+				35 container
+					36 text 页面排序
+					37 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						38 menu
+							39 (selected) 按页面创建时间
+							40 按页面名称
+				41 container Description: 工程页面, ID: page-list
+					42 button 页面 1 · 画布可编辑, Help: 640 × 480 像素 · 1 个对象
+					43 button teal · 画布可编辑, Help: 640 × 480 像素 · 3 个对象
+					44 button teal2 · 组件制作, Help: 640 × 480 像素 · 0 个对象
+					45 button amber · 结果待核实, Help: 640 × 480 像素 · 0 个对象
+				46 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				47 button 新建页面, ID: new-page-button
+				48 button 删除页面, ID: batch-delete-pages
+				49 heading 图层, Value: 2
+					50 text 图层
+				51 button 添加普通文字, ID: add-text
+				52 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				53 container 图层操作
+					54 button 上移
+					55 button 下移
+					56 button 显示 / 隐藏
+					57 button 锁定 / 解锁
+					58 button 编组
+					59 button 解组
+					60 button 选择页面
+					61 button 删除选中图层, ID: delete-layer
+				62 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+				63 checkbox 原图 · teal2, Value: 0, ID: page-source-layer
+		64 container
+			65 text teal2 · 640 × 480 像素
+			66 button Description: 缩小画布, ID: zoom-out
+			67 text 90%
+			68 button Description: 放大画布, ID: zoom-in
+			69 button 适合窗口, ID: fit-button
+			70 container Description: 当前界面原图, ID: page-source-tools
+				71 text 原图预览 · teal2 · 可继续修改或分析组件
+				72 button 更换原图, ID: page-source-choose
+			73 button Description: 选择原图：teal2, ID: page-source-preview
+		74 container Description: 创作面板, ID: workflow-panel
+			75 button (collapsed) 展开宽视图, ID: workflow-size, Secondary Actions: Expand
+			76 text 工程主聊天专项验收 · teal2 · 640 × 480 像素 · 当前原图：teal2 · 已选 0 个对象
+			77 container Description: 当前功能工具, ID: function-tools
+			78 container task-recovery
+				79 heading 任务中心, Value: 1
+					80 text 任务中心
+				81 button 返回画布, ID: task-recovery-back
+				82 text 已读取原任务。核对、恢复保存与原预算续作分别明确执行；新任务请在对应功能中确认范围后提交。
+				83 button 刷新任务状态, ID: task-recovery-refresh
+				84 container task-recovery-summaries
+					85 container task-recovery-current-summaries
+						86 container
+							87 heading 当前界面：teal2 · 原批次, Value: 2
+								88 text 当前界面：teal2 · 原批次
+							89 text 已保存原成果 1 项；原请求 1 项；草稿 1 份。 图片额度：已用 1 次；预留 0 次；待核对 0 次；剩余 0 次；批准上限 1 次。 下一安全动作：查看已保存的原成果。 青绿按下按钮底板：原成果已保存。 图片：合格 1/1，已装配 0/1；普通文字：已关联 0/3；整屏布局待审核。 青绿按下按钮底板 待明确装配 普通文字“导航 · 按下状态”待独立关联 普通文字“继续”待独立关联 普通文字“状态与标题使用独立文字层”待独立关联 整屏待实际对照审核 原任务已登记。当前职责聊天的只读诊断已通过
+							90 button 查看已保存的原成果, ID: task-summary-next-00f4f685-3a12-457e-b9fc-beb1718f4ebd--e0b0bb35-8062-4c4a-9809-da4ac817fe73
+							91 button (collapsed) 批次与原记录详情, Secondary Actions: Expand
+								92 text 批次与原记录详情
+						93 container
+							94 heading 当前界面：teal2 · 原批次, Value: 2
+								95 text 当前界面：teal2 · 原批次
+							96 text 已保存原成果 1 项；原请求 1 项；草稿 0 份。 图片额度：已用 0 次；预留 0 次；待核对 0 次；剩余 0 次；批准上限 0 次。 下一安全动作：查看已保存的原成果。 组件分析：原成果已保存。
+							97 button 查看已保存的原成果, ID: task-summary-next-00f4f685-3a12-457e-b9fc-beb1718f4ebd--d4749168-be2f-45fa-ba43-34f41691b205
+							98 button (collapsed) 批次与原记录详情, Secondary Actions: Expand
+								99 text 批次与原记录详情
+					100 button (collapsed) 其他界面的任务 · 7 个批次, Secondary Actions: Expand
+						101 text 其他界面的任务 · 7 个批次
+				102 container task-recovery-list
+					103 container task-recovery-current-records
+						104 container
+							105 heading 组件分析 · teal2, Value: 2
+								106 text 组件分析 · teal2
+							107 text 原成果已保存 调用额度：剩余 0 次；批准上限 0 次。
+							108 button (collapsed) 原请求与恢复依据, Secondary Actions: Expand
+								109 text 原请求与恢复依据
+							110 button 核对原请求与调用状态, ID: task-recovery-check-d4749168-be2f-45fa-ba43-34f41691b205
+							111 button 查看原任务与结果, ID: task-recovery-open-d4749168-be2f-45fa-ba43-34f41691b205
+						112 container
+							113 heading 组件制作 · teal2, Value: 2
+								114 text 组件制作 · teal2
+							115 text 原成果已保存 调用额度：剩余 0 次；批准上限 1 次。
+							116 button (collapsed) 原请求与恢复依据, Secondary Actions: Expand
+								117 text 原请求与恢复依据
+							118 text 原方向已替换：按下按钮改为蓝色金属方向；本次仅替换 teal2 原方向，等待新范围与预算审阅。已发出的原返回归旧版本，保留人工画布；独立 amber 继续。新方向图片额度为0。。原合格成果保存在原版本，新生成与重试保持暂停。
+							119 button 核对原请求与调用状态, ID: task-recovery-check-aa3e9bbb-c92b-4930-96b5-4719ca306b62
+							120 button 查看原任务与结果, ID: task-recovery-open-aa3e9bbb-c92b-4930-96b5-4719ca306b62
+					121 button (collapsed) 其他界面的原请求详情, Secondary Actions: Expand
+						122 text 其他界面的原请求详情
+				123 container direction-replacement
+					124 heading 创作方向, Value: 2
+						125 text 创作方向
+					126 container
+						127 text 本次要求
+						128 text entry area (settable) 本次要求, Value: 按下按钮改为蓝色金属方向；本次仅替换 teal2 原方向，等待新范围与预算审阅。已发出的原返回归旧版本，保留人工画布；独立 amber 继续。新方向图片额度为0。, ID: direction-requirements
+					129 container
+						130 text 处理方式
+						131 pop up button (collapsed, settable) 处理方式, Value: 独立备选, ID: direction-intent, Secondary Actions: Expand
+							132 menu
+								133 未提交草稿
+								134 (selected) 独立备选
+								135 替换旧方向
+					136 container
+						137 text 目标原任务
+						138 pop up button (collapsed, settable) 目标原任务, Value: 组件制作 · aa3e9bbb-c92b-4930-96b5-4719ca306b62 · 已替换, ID: direction-target, Secondary Actions: Expand
+							139 menu
+								140 (selected) 组件制作 · aa3e9bbb-c92b-4930-96b5-4719ca306b62 · 已替换
+					141 checkbox (settable, integer) Description: 确认替换所选原任务及其实际依赖，保留在途返回, Value: 0, ID: direction-confirm
+					142 button 保存草稿或备选, ID: direction-save
+					143 button 提交方向替换, ID: direction-submit
+					144 text 原方向已替换：按下按钮改为蓝色金属方向；本次仅替换 teal2 原方向，等待新范围与预算审阅。已发出的原返回归旧版本，保留人工画布；独立 amber 继续。新方向图片额度为0。。新方向待核对变化范围与预算，原已用和剩余额度保留。
+
+The focused UI element is 81 button 返回画布, ID: task-recovery-back

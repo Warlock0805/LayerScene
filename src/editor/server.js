@@ -436,7 +436,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-scope')return send(200,await service.saveSuiteScope(id,body));
         if(req.method==='POST'&&action==='suite-revise')return send(200,await service.reviseSuitePlan(id,body));
         if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
-        if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
+        if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,body.phase==='design-advice'?'suite-plan':'reference-analysis');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
       }
       const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
       if(continuousMatch&&req.method==='POST'){if(body.batchSource!==undefined)throw new ProjectError('请从批量组件入口指定批次分析来源');await prepareDispatch(continuousMatch[1],'editing',body.pageId,'reference-analysis');planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}

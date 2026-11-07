@@ -38,6 +38,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'request.kind=threads.open：只对冻结threadId调用navigate_to_codex_page，不附带业务消息；result={threadId:原threadId,hostId:原expectedHostId,evidence:{tool:"navigate_to_codex_page"}}。',
         '完成后POST同一管理地址+"/result"，JSON={claimId,inputDigest:management.inputDigest,status:"completed",result}；创建返回必须先在当前操作范围保全原结构化结果，HTTP保存失败只重送完全相同result，不能再调用create_thread。queue接收不代表管理完成，绑定落盘由服务确认。',
         '无法完成时回写同一/result，JSON={claimId,inputDigest,status:"failed",error:实际原因}；可能已创建而结果未知使用status:"unknown"，保留原操作待核对。任何管理消息均不授予业务派发、图片调用或新预算。',
+      ] : suite&&envelope.context.phase==='design-advice' ? [
+        '这是 LayerScene 用户明确提交的零图片设计建议请求。只在原工程主聊天处理；先读取 docs/suite-plan.md 的设计建议协议。',
+        '根据 context.instructions 与冻结的 context.page 提供文字设计建议；maxCalls:0、productionAuthorized:false。不调用图片生成，不改工程图层，不创建制作任务、批准或预算。',
+        '沿原 callback.url 认证回写，Authorization=Bearer 加 callback.token。凭据不展示、不写工程。requestId、targetThreadId 和实际 source.host 保持原归属。',
+        '完成回写 {requestId,targetThreadId,status:"completed",response:"实际建议说明",source:{host:"实际宿主",interface:"authenticated HTTP callback",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:"非空文字设计建议"}}。result 仅包含这四个字段。',
+        '失败回写原请求 status:"failed" 与真实 error，未知保留原请求核对，不重新派发。',
       ] : suite ? [
         '这是 LayerScene 用户明确提交的整套 UI 规划请求。只在本条同一既有聊天处理，不创建新聊天或独立 Codex 环境。先读取 docs/suite-plan.md。',
         '仅规划，图片调用上限0。不调用生图，不创建组件制作任务、批准、账本或锁，不直接修改工程文件。状态建议不能成为默认派发任务。',

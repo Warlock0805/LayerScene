@@ -319,6 +319,7 @@ export class ProjectService {
     if(before.visualDrafts)p.visualDrafts=copy(before.visualDrafts);
     if(before.continuousCreation)p.continuousCreation=copy(before.continuousCreation);
     if(before.executionStops)p.executionStops=copy(before.executionStops);
+    if(before.taskContinuation)p.taskContinuation=copy(before.taskContinuation);
     if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
     if(before.conversationBindings)p.conversationBindings=before.conversationBindings;
     if(before.onboarding)p.onboarding=before.onboarding;

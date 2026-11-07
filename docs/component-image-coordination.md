@@ -53,6 +53,26 @@ POST /api/projects/:projectId/image-coordination/confirmation
 
 图片任务只负责本图顺序、写入归属与交付映射；跨图系列依赖和共享宿主容量由批次调度负责。恢复原 owner、显式接管和隔离 alpha 沿各自协议扩展，不能借新图片任务重新初始化旧件、回补原额度或重发未知调用。
 
+## 原 owner 恢复核对
+
+任务中心的一次继续使用 `docs/current-session.md` 的恢复协议。原主聊天收到 `context.recoveryProbe` 时只实际核对原执行者，不领取图片许可、创建替代 owner 或修改图级账本。
+
+实际 `collaboration.list_agents` 后，用原限定 callback 认证回写：
+
+```text
+{requestId:context.originalRequestId,targetThreadId:原主聊天,status:"running",
+ result:{operation:"execution-reconcile",taskId:context.taskId,
+ coordinatorThreadId:原主聊天,executorId:recoveryProbe.original.executorId,
+ imageCoordinationId:recoveryProbe.original.imageCoordinationId,
+ runId:recoveryProbe.original.runId,
+ proof:{operationId:recoveryProbe.operationId,digest:recoveryProbe.digest,
+ tool:"collaboration.list_agents",toolResult:同一次完整真实工具返回}}}
+```
+
+服务以原生调用记录核验工具返回，客户端提交的对象本身不证明存活。回执的 `requestStatus` 保留原业务状态；`dispatchGranted:false` 始终不授予图片调用。原 owner 仍运行时等待其原事件。只有当前直接响应的 `application.ownerContinuation` 存在时，才能向其精确 `target` 调用一次 `collaboration.followup_task`，沿原任务包、限定 callback、原批准与冻结工作流接续。
+
+原生工具未列出原 owner、原 owner 已释放、原调用未知或原锁失效时，保留具体阻塞和已有素材。更换入口、重开服务、继续核对和接续通知均不产生新契约或新额度。
+
 ## 普通文字分类排除
 
 已冻结图片描述明确排除“标题”“说明”等类别时，可在对应 `ordinaryTexts` 项增加：

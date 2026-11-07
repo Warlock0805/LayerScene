@@ -1,0 +1,18 @@
+{
+  "observedAt": "2026-11-07T05:41:55.357Z",
+  "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+  "revision": 4,
+  "requests": [],
+  "drafts": [
+    {
+      "id": "2db47d1f-8423-4b86-a31a-280b4d75817a",
+      "stage": "preparing",
+      "requestRefs": [],
+      "preparation": {
+        "status": "pending-native",
+        "message": "已收到诊断回写，等待核对当前聊天的实际执行记录",
+        "operationId": "draft-2db47d1f-8423-4b86-a31a-280b4d75817a-revision-3"
+      }
+    }
+  ]
+}

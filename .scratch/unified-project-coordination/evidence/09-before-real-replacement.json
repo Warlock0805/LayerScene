@@ -1,0 +1,194 @@
+{
+  "observedAt": "2026-11-07T06:53:01.749Z",
+  "directions": {
+    "status": 200,
+    "body": {
+      "replacements": [],
+      "dispatchGranted": false
+    }
+  },
+  "capacity": {
+    "status": 200,
+    "body": {
+      "limit": 2,
+      "occupied": [
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "58d96edc-646a-4642-a5d6-eacc37e8f67a",
+          "state": "running"
+        },
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+          "state": "running"
+        }
+      ],
+      "available": 0,
+      "intervals": [
+        {
+          "kind": "planning",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "bcd53d83-d22d-47f1-8a77-470bb8c43b6f",
+          "startedAt": "2026-11-06T11:52:19.170Z",
+          "endedAt": "2026-11-06T12:02:16.646Z",
+          "evidence": "HTTP 200 direct execution-claim receipt granted execution-reserved at 2026-11-06T11:51:55.613Z. Actual temporary executor now starts frozen document hash checks and actual-image-review of reference 402b66e5-4b9e-495e-8084-26b959ec23cf, inputDigest 6dc2a3be858448604d862f31587f959b5c91623634ecf4d79c0820a6ddda4aa0; host PC00001, Codex local workspace E:/LayerScene."
+        },
+        {
+          "kind": "planning",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+          "startedAt": "2026-11-06T08:22:08.194Z",
+          "endedAt": "2026-11-06T08:27:31.175Z",
+          "evidence": "本实际临时执行者开始校验本信封manifest、冻结规则和reference原字节，再通过view_image实际观察941×1671原图；宿主为原conversation.hostId=local，图片调用0。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+          "startedAt": "2026-11-07T05:21:11.868Z",
+          "endedAt": "2026-11-07T05:22:50.649Z",
+          "evidence": "真实临时执行者 /root/runtime_amber_analysis 收到原callback直接executionGranted:true后，开始读取已核对摘要的本图冻结PNG与revision1五列清单，随后调用functions.view_image实际观察；本机local宿主，图片生成调用0。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "c9f58645-222a-48f9-bbe1-e64775e2f680",
+          "startedAt": "2026-11-07T01:59:13.198Z",
+          "endedAt": "2026-11-07T02:00:59.784Z",
+          "evidence": "唯一直接领取回执 HTTP200，application.executionGranted=true；现在开始核对冻结manifest、精确随附规则和原始结构图，并实际view_image观察。原生list_threads确认原目标聊天hostId=local。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "45cbf0d0-0958-44ec-a593-909674c472be",
+          "startedAt": "2026-11-07T04:14:43.999Z",
+          "endedAt": "2026-11-07T04:35:37.063Z",
+          "evidence": "实际本机原生执行宿主 local 已由协调者核验；临时执行者 /root/runtime_teal_analysis 已读取原冻结信封及已批准 teal 五列清单，核对信封、源图及清单 SHA256；收到原 request execution-claim 的直接 executionGranted:true 回执后，开始本图冻结源图的实际观察与零图片调用分析。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "d4749168-be2f-45fa-ba43-34f41691b205",
+          "startedAt": "2026-11-07T05:21:18.981Z",
+          "endedAt": "2026-11-07T05:22:41.796Z",
+          "evidence": "实际执行者已核对原信封、teal2源PNG SHA和revision1权威五列表，收到父级原callback直接executionGranted:true后，于2026-11-07T05:21:18.976038+00:00开始本图零图片实际观察分析。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "535463a0-5af4-473a-bb5e-d6ab804d94b5",
+          "startedAt": "2026-11-06T07:24:20.843Z",
+          "endedAt": "2026-11-06T07:38:33.142Z",
+          "evidence": "收到本次 execution-claim 直接 HTTP200 application.executionGranted=true；在当前内置临时执行者开始核验原冻结信封 manifest、规则与参考图，按已批准参数制作代表页视觉稿。"
+        },
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "41662392-e731-4970-a8df-876797540a9a",
+          "startedAt": "2026-11-07T05:03:30.153Z",
+          "endedAt": "2026-11-07T05:15:34.674Z",
+          "evidence": null
+        },
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "58d96edc-646a-4642-a5d6-eacc37e8f67a",
+          "startedAt": "2026-11-07T06:52:26.780Z",
+          "endedAt": null,
+          "evidence": "本图真实协调者已核对冻结包、源PNG、五列表和完整v2确认；按root直接executionGranted回执开始本图准备，尚未advance。"
+        },
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+          "startedAt": "2026-11-07T06:52:17.426Z",
+          "endedAt": null,
+          "evidence": "原图片协调者已核对冻结任务包、SHA256与本图清单并实际查看源图；按root直接executionGranted授权登记开始。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "ad4b8242d87f48669177d5bb3bd75fc8",
+          "startedAt": "2026-11-07T05:04:43.322Z",
+          "endedAt": "2026-11-07T05:08:39.920Z",
+          "evidence": "已直接取得本次advance dispatchGranted:true及完整work，冻结原局部已实际查看；Node REPL有界UTF16分片保存并UTF8字节偏移回读自检通过，即将仅调用一次内置image_gen完整toolArguments。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "b89762ea9702425ab4a44bbab8a11728",
+          "startedAt": "2026-11-07T05:12:11.869Z",
+          "endedAt": "2026-11-07T05:14:10.358Z",
+          "evidence": "本件advance直接HTTP200且dispatchGranted:true，已实际查看原图与C02局部，复用同环境已通过的Node REPL有界保存通道，即将原样调用一次完整toolArguments。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "5f89c495-1dff-4064-84e5-eda22f023692",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "5f89c495-1dff-4064-84e5-eda22f023692",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        }
+      ],
+      "dispatchGranted": false
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "probe-2a67b0f1673179729c201c10888ab549bb93191c48f457e734872288efa3148a",
+      "kind": "host-diagnostic",
+      "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "editing",
+      "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "state": "verified",
+      "createdAt": 1794034018679,
+      "message": "当前职责聊天的只读诊断已通过",
+      "requiredFiles": [
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "sha256": "41535e41071f0be8b9b854f3b7488eddf4fa2b5e5fe2f4abd2a913c944599a66"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\component-generation.md",
+          "sha256": "01f5f1053f7a04a9029da25072648d78f80b64cf45c2d3d872938a35cef5f8d2"
+        }
+      ],
+      "capabilities": {
+        "identity": {
+          "status": "verified"
+        },
+        "messageDelivery": {
+          "status": "verified"
+        },
+        "fileAccess": {
+          "status": "verified"
+        },
+        "callback": {
+          "status": "verified"
+        },
+        "imageGeneration": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog",
+          "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+        },
+        "imageRead": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog"
+        }
+      }
+    }
+  }
+}

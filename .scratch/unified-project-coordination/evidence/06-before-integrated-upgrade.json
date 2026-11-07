@@ -1,0 +1,54 @@
+{
+  "capturedAt": "2026-11-07T06:32:57.356Z",
+  "origin": "http://127.0.0.1:4325",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "projects": [
+    {
+      "id": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+      "open": true,
+      "revision": 6,
+      "diskRevision": 6,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+      "status": 404,
+      "open": false
+    },
+    {
+      "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+      "status": 404,
+      "open": false
+    },
+    {
+      "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+      "status": 404,
+      "open": false
+    },
+    {
+      "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "open": true,
+      "revision": 22,
+      "diskRevision": 22,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "open": true,
+      "revision": 33,
+      "diskRevision": 33,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    },
+    {
+      "id": "f2a79ce2-8e5c-403c-8c76-308fc9721d86",
+      "open": true,
+      "revision": 10,
+      "diskRevision": 10,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    }
+  ]
+}

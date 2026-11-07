@@ -85,8 +85,7 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
    record.recoveryRestriction={scope:'candidate-review',...copy(task.reviewOnlyRecovery)};
   }
   if(safe&&candidateRecovery?.requiresResume)task.candidateLeaseRecovery={operationId:value.operationId,checkpoint:recovery.checkpoint,...copy(candidateRecovery)};
-  const ownerTransport=verified.ownerTransport??{tool:'collaboration.followup_task'};
-  if(ownerTransport.tool!=='collaboration.followup_task'&&(ownerTransport.tool!=='codex_app.send_message_to_thread'||ownerTransport.hostId!==value.original.expectedHost||typeof ownerTransport.threadId!=='string'||!ownerTransport.threadId))fail('原生恢复通道未能证明同一原执行者，保留原锁与候选');
+  const ownerTransport={tool:'collaboration.followup_task'};
   const status=verified.status==='running'?'waiting_original':safe?'owner_checked':'blocked';
   const message=status==='waiting_original'?'原生记录确认原执行者仍在运行，等待同一执行者；关闭视图不暂停工作。':safe?candidateRecovery?.requiresResume?'原候选与完整返回已核对；原锁已过期，等待同一 owner 使用官方恢复后审核。':candidateSafe?'原执行者回合已结束，原候选与完整返回已核对；先由同一 owner 审核，后续仍遵守原批准和唯一许可。':'原执行者本回合已结束，原锁与账本已核对；由主聊天沿同一 owner 接续合法剩余工作。':'原执行者回合已结束，原调用或账本仍待核对；未知调用不重新派发。';
   const response=await save(id,key,{...value,status,message,checkedAt:new Date(now()).toISOString(),nativeEvidence:copy(verified.nativeEvidence),issues:recovery.issues,remainingCalls:recovery.remainingCalls,nextAction:safe?'followup_original_owner':verified.status==='running'?'wait_original_owner':'verify_original_call',...(safe?{ownerContinuationGrantedAt:new Date(now()).toISOString(),ownerTransport:copy(ownerTransport)}: {})});

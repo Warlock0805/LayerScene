@@ -50,3 +50,11 @@ Status: ready-for-agent
 当前01/03/04/09/10完成，02/05/06/07/08开放。剩余条件为真实宿主退出重开与一次原owner继续、amber原候选实际审核及最终批次回执、合法真实alpha；当前真实图片仍4/7、前三次已审核。PID40112在4325加载13cf8b6，renew5保留原binding/session；原奖励摘要在宿主重开前仍与接手基线相同，证据见[矩阵](../evidence/06-acceptance-matrix.md)。本次仅同步当前证据及检查链接/状态，不运行产品测试；06完整组合尚未满足，不填写Resolution。
 
 本次四文件123个相对链接均存在，A01至A13各一行；01/03/04/09/10的关闭状态及02/05/06/07/08的开放状态与独立任务一致，`git diff --check`通过。
+
+### 2026-11-07 原owner与原批次闭环
+
+文档基线 `600c5cb9218a1ee9f3b1902ce9c851eb19663b2e`，已逐项核对并关闭05与08，当前01/03/04/05/08/09/10完成、02/06/07开放。原owner真实重开恢复后沿同一原callback审核并完成原请求、释放图级owner，新增调用0；原批次结束3/4合格，缺件与unused3均按原条件保留，不以全部素材合格或整屏定稿作为05/08额外条件。依据见[原child最终回合](../evidence/05-original-owner-native-final.json)、[图级收尾](../evidence/amber-runtime/16-image-closeout.json)、[批次核对](../evidence/08-original-batch-final.json)。
+
+实际浏览器终态、展开历史及返回画布保存已核对；观察器offlineObserved=false如实保留，02真实离线提示仍需补证。07原amber direct合格即停，不制造失败；新violet独立最多4次已批准，但真实alpha尚未发生。产品文档与ADR同步恢复适配、唯一授权、明确预检拒绝原ID接续及未知不重发。06完整组合仍开放，不填写Resolution。
+
+本次仅同步10份文档，179个相对链接均存在，A01至A13各一行；05/08各8项全部勾选且关闭状态与公开证据一致，02/06/07保持开放，原回调仅链接公开白名单摘要。`git diff --check`通过，未运行产品测试。

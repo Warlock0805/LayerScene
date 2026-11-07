@@ -112,6 +112,12 @@ test('已替换的原候选经completed核对恢复过期原锁并审核到原�
  const terminal=await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}});assert.equal(terminal.status,200);assert.equal(terminal.value.application?.dispatchGranted===true,false);assert.equal(terminal.value.application?.work,undefined);
  assert.equal((await f.call(f.base+'/image-coordination/capacity')).value.occupied.length,0);
  assert.deepEqual(await readFile(task.candidate.candidate_path),f.png);
+ const history=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(history.state,'completed');assert.equal(history.nextAction,'view_result');assert.match(history.continuation.message,/原锁已过期/);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#task-recovery-button');
+ const card=page.$('#task-recovery-current-records').children[0],visible=node=>node.tagName==='DETAILS'&&!node.open?'':[node.textContent,...node.children.map(visible)].join(' ');
+ assert.doesNotMatch(visible(card),/原锁已过期|等待同一 owner|下一安全动作：核对原记录并确认下一步/);
+ const originalState=page.$('#task-recovery-resume-state-'+f.e.requestId);assert.equal(originalState.parentElement.tagName,'DETAILS');assert.match(originalState.textContent,/原锁已过期/);assert.equal(page.$('#task-recovery-resume-'+f.e.requestId),null);originalState.parentElement.open=true;assert.match(visible(card),/历史恢复核对.*原锁已过期/);assert.match(visible(card),/历史核对动作/);
+ await page.click('#task-recovery-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.deepEqual((await f.call(f.base+'/task-recovery')).value.tasks[0].continuation,history.continuation);
 });
 
 test('已知候选的原锁缺失或身份不符时保持阻塞，不把完成证明当作接管许可',async t=>{

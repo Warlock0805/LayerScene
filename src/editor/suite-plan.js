@@ -152,8 +152,25 @@ async function storePlan(service, id, result, context) {
 
 export function createSuitePlanning(service) {
   const store = createSuiteRequestStore(service);
+  async function requestAdvice(id,input,submit){
+    if(!text(input.instructions))fail(service,'请填写需要讨论的页面内容或设计要求');
+    const p=service.current(id),page=service.pageFor(p,input.pageId),s=state(service,id);
+    const frozen={kind:'suite-plan',phase:'design-advice',projectId:id,pageId:page.id,page:copy(page),instructions:input.instructions.trim(),maxCalls:0,productionAuthorized:false};
+    const key=hash(frozen),prior=s.requests.find(r=>r.key===key);
+    if(prior){
+      await service.save(id);
+      if(prior.status==='preparing'&&!prior.targetThreadId){const record=await submit({requestId:prior.requestId,text:prior.text,context:{projectId:id,requestKey:key}});return {request:copy({...prior,...record}),reused:true,project:copy(service.current(id))};}
+      return {request:copy(prior),reused:true,project:copy(service.current(id))};
+    }
+    const requestId=`suite-${key}`,context={...frozen,inputDigest:hash(frozen)};
+    const entry={key,requestId,context,text:'根据冻结的当前页面与 context.instructions 提供文字设计建议；不生成或修改图片，不改工程图层，不授予制作许可。图片调用上限为0。完成后沿原 callback 回写 result，仅包含 projectId、pageId、inputDigest 与非空 advice 字符串。',status:'preparing'};
+    s.requests.push(entry);p.revision++;await service.save(id);
+    const record=await submit({requestId,text:entry.text,context:{projectId:id,requestKey:key}});
+    return {request:copy({...entry,...record}),reused:false,project:copy(service.current(id))};
+  }
   async function request(id, input, submit) {
     return service.candidateOperation(id, async () => {
+      if(input.phase==='design-advice')return requestAdvice(id,input,submit);
       const s = state(service, id), scope = s.scope;
       if (!scope || scope.digest !== input.scopeDigest) fail(service, '页面范围已变化，请查看当前草案');
       if (!['pages', 'components'].includes(input.phase)) fail(service, '规划阶段无效');
@@ -203,6 +220,10 @@ export function createSuitePlanning(service) {
       return service.candidateOperation(record.context.projectId, async () => {
         const c = record.context, result = event.result, s = state(service, c.projectId);
         const reject = message => ({ status: 'rejected', message, candidate: copy(result ?? null) });
+        if(c.phase==='design-advice'){
+          if(!result||result.projectId!==c.projectId||result.pageId!==c.pageId||result.inputDigest!==c.inputDigest||!text(result.advice)||Object.keys(result).some(key=>!['projectId','pageId','inputDigest','advice'].includes(key)))return reject('设计建议须匹配原工程、页面与冻结输入，且只包含文字建议');
+          return {status:'applied',message:'设计建议已保存，可继续讨论或返回画布编辑。',advice:result.advice};
+        }
         if (!result || result.projectId !== c.projectId || result.inputDigest !== c.inputDigest || result.scopeDigest !== c.scopeDigest || result.styleVersionId !== c.styleVersionId || result.styleDigest !== c.styleDigest) return reject('回写工程、页面范围或正式风格冻结身份不符');
         const currentDigest = () => s.draft?.scopeDigest === c.scopeDigest ? s.draft.digest : null;
         if (s.scope?.digest !== c.scopeDigest || currentDigest() !== c.previousPlanDigest) return { status: 'conflict', message: '规划期间页面范围或清单已修订，迟到结果保留为候选', candidate: copy(result) };

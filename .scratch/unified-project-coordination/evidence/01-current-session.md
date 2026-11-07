@@ -33,7 +33,21 @@ node --test --test-concurrency=1 test/editor/current-session.test.js test/editor
 
 160/160 通过，退出 0。覆盖请求与令牌隔离、重复领取、原队列互斥、原生身份及精确文件核验、工作区导航、草稿和保存重开。
 
-接入与绑定相关复验 36/36 通过，退出 0。交付同步已合入集成分支 `65ba06539ecfe020d1f8dbe95464a005e4ce6ab4`，对应合并提交 `551e984cc0cba220efebb5548c0e9a3cb41425f2`，包含专项样本批准与正式确认回执。相对实现提交 `8d50fa0`，`src/`、`public/`、`test/` 与 `test-support/` 无差异，原 160 项回归和 36 项复验仍适用；新增样本材料不触发产品执行。合并祖先检查及 `git diff --check` 通过。
+首轮接入与绑定相关复验 36/36 通过，退出 0。当时同步至集成分支 `65ba06539ecfe020d1f8dbe95464a005e4ce6ab4`，对应合并提交 `551e984cc0cba220efebb5548c0e9a3cb41425f2`。设计建议追加实现的同步及回归结果见下文。
+
+## 设计建议追加实现与验证
+
+空白工程从界面设计的现有要求草稿提交零图片文字建议。复用 `/suite-request`、`/api/suite-codex` 及原请求认证存储，`phase:'design-advice'` 不进入正式风格及范围批准路径。服务冻结当前页快照与要求，图片上限固定为 0，保存建议不修改图层。普通队列与当前聊天直接领取都使用相同文字建议协议。
+
+TDD 先验证设计工作区缺少入口的红灯，再补齐按钮、planning 请求、回写及展示。提交后按钮持续禁用的问题由可观察按钮状态测试暴露并修正。普通队列测试先暴露旧整套协议仍要求正式风格原图，再补齐设计建议专用交付规则。空输入反馈、重复请求、受控原生当前聊天领取、原 callback、冷重开和拒绝编辑命令均有公开行为断言。
+
+```text
+node --test --test-concurrency=1 test/editor/current-session.test.js test/editor/suite-plan.test.js test/editor/workflow-workspace.test.js test/editor/host-routing.test.js test/bridge/current-session-delivery.test.js
+```
+
+107/107 通过，退出 0。协议文档更新并补充拒绝反馈验证后，`node --test --test-concurrency=1 test/editor/current-session.test.js` 27/27 通过，退出 0。
+
+交付前已实际合入集成 `09d080b2e5a3a46c39b0c4240ad877bf73689ecf`，对应合并提交 `d731dca1a29090616506968da06f67af8805ebd6`。该次新增只有真实验收与批准材料；实现代码没有合并冲突。既有文件的 CRLF 保持原格式，`git -c core.whitespace=cr-at-eol diff --check` 检查本次差异。
 
 ## 真实零图片验收操作
 
@@ -45,11 +59,13 @@ node --test --test-concurrency=1 test/editor/current-session.test.js test/editor
 4. 调用 `POST /api/projects/:id/current-session/complete`，携带原 `operationId`、`confirmed:true`、当前真实 `threadId` 选择器与相同职责。只有原生核验通过才能返回 `ready`；单独保管仅首回返回的该职责 `sessionToken`。通过公开 `/conversations` 确认项目与首职责绑定已共同保存。
 5. 对 `editing` 用另一 `operationId` 重复同一挑战及核验流程。两侧必须为同一真实宿主、项目和聊天。各自 binding/sessionToken 独立；不可把一侧凭据用于另一侧。
 6. 分别提交 `POST /api/projects/:id/conversations/diagnostics`（`confirmed:true`、职责、稳定 `operationId`）。在对应 current-session 状态中定位原诊断，用该职责 `claim` 取得交接。诊断 `.../diagnostics/:operationId/instructions` 返回的固定 `code` 在真实聊天原样执行一次；公开查询须由 pending-native 变为 verified，HTTP callback 本身不构成宿主证据。
-7. 设计职责可采用 `/suite-scope` → `/suite-request` 的 `phase:"pages"` 零图片页面建议路径；该既有入口需要工程已有正式风格，可在专项工程主动导入已有可追溯风格。提交前只确认页面规划，冻结 `maxCalls:0`、`productionAuthorized:false`。不为建立测试条件生成新图片。也可使用已有零图片只读规划入口，保留原输入与原请求。
+7. 设计职责从“界面设计”的页面需求步骤填写创作要求，点击“获取设计建议（零图片）”。公开提交为 `/suite-request` 的 `{phase:"design-advice",pageId,instructions}`，空白工程可用。服务冻结 `maxCalls:0`、`productionAuthorized:false`，沿原 `planning` 绑定及 `/api/suite-codex` 回写。`result` 仅包含原 `projectId`、`pageId`、`inputDigest` 和非空 `advice` 字符串；文字建议显示在同一设计工作区并随原请求保存。该路径诊断使用 `context:{kind:'suite-plan',pageId}`。
 8. 组件职责从画布选择独立文字，提交 `/api/codex/requests` 的文案修改。通过相应职责 `current-session/claim` 领取；先核对完整交接文件 SHA-256，再沿原 callback 回写，保留原 requestId、targetThreadId、host 和冻结 context。文字结果应为 candidate，用户可在画布比较并采用；设计建议回写应为 applied。
 9. 对两个原请求重复 `claim` 应为 `claimGranted:false`；不能重复业务或自动改走普通队列。使用另一职责令牌、错误项目或伪造身份应明确拒绝。保存并重新打开工程，核对设计建议、文字结果和两个绑定；两个工作区均显示同一工程主聊天，输入保留，可返回画布。
 10. 记录公开请求号、绑定号、原生事件/回执标识、实际运行结果、保存修订及重开观察。私有认证明文不进入证据。图片生成、alpha 隔离及真实并行未调用，保持未验证。
 
 ## 待真实验收
 
-真实当前聊天的首次项目接入、两职责诊断与零图片回流、实际浏览器入口及反馈、保存重开由主代理执行。受控 160 项通过不等于以上真实路径已完成。本任务未填写 `Resolution: completed`。空闲自动唤起属于任务 02。
+主代理已为专项工程 `dc7daf79-1057-486a-8633-ed49b722933c` 取得同一真实主聊天的两职责接入，并完成 editing 原生诊断、文字候选回流、浏览器采用及返回画布。可核对[真实绑定](01-real-bindings.json)、[editing 诊断](01-real-editing-probe.json)、[文字回流](01-real-editing-return.json)和[画布截图](01-real-text-canvas.jpg)。
+
+planning 诊断与设计建议的真实提交、领取、回流及保存重开仍由主代理继续验收。受控测试不能替代该真实链路。本任务未填写 `Resolution: completed`。空闲自动唤起属于任务 02。

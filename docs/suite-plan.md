@@ -1,5 +1,13 @@
 # 按正式风格规划整套 UI
 
+## 当前界面设计建议
+
+界面设计工作区的页面需求步骤提供“获取设计建议（零图片）”。该入口读取当前页面和创作要求草稿，返回文字建议；空白工程可直接使用。建议不会修改图层、生成图片或建立制作批准，保存与重开后可在相同页面查看。
+
+公开提交为 `POST /api/projects/:projectId/suite-request`，正文为 `{phase:'design-advice',pageId,instructions}`。服务冻结 `kind:'suite-plan'`、`phase:'design-advice'`、当前 `page`、`pageId`、`instructions` 与 `inputDigest`，固定 `maxCalls:0`、`productionAuthorized:false`。相同页面快照和要求复用原请求，处理中或结果未知时只核对原记录。
+
+建议沿工程原 `planning` 绑定及 `/api/suite-codex` 的认证 callback 回流。完成信封保持原 `requestId`、`targetThreadId` 和真实 `source`；`result` 仅含 `{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:'非空文字建议'}`。服务只保存建议与请求状态，不执行编辑命令。建议协议不包含正式风格字段或图片观察要求。下述整套规划协议适用于 `pages` 与 `components` 阶段。
+
 ## 工作台操作
 
 在顶部“定稿为项目风格”打开正式风格库，选择可用的具体正式版本，点击“规划整套 UI”。整套规划在常驻画布旁展开，显示该基准的真实组件原图。关闭面板返回当前画布，保留页面、选择和未保存表单。

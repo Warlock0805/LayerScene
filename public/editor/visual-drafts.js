@@ -80,6 +80,21 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const extra=[modeField,modeSummary,savedStyle.parentElement,savedStyleSummary,savedStylePreview,formalFields,sizePolicyField,width.parentElement,height.parentElement,functions.parentElement,styleControl.parentElement,layoutField,referenceRoot,preservationPanel,preservationSummary];
  for(const node of [...common,...extra])if(node?.parentElement)node.remove();
  source.replaceChildren(el('h2','1 · 图片与创作要求'));source.append(...common);advanced.append(...extra);source.append(advanced,save);
+ const adviceSection=el('section',null,'visual-advice'),adviceStatus=el('p',null,'visual-advice-status'),adviceResults=el('pre',null,'visual-advice-results');adviceStatus.setAttribute('role','status');adviceStatus.setAttribute('aria-live','polite');
+ const adviceSubmit=button('visual-request-advice','获取设计建议（零图片）',()=>guarded(async target=>{
+  const instructions=[requirements.value.trim(),functions.value.trim(),layoutRequirements.value.trim()].filter(Boolean).join('\n');
+  if(!instructions)throw new Error('请先填写页面内容或设计要求');
+  const value=await api(target.base+'/suite-request',{phase:'design-advice',pageId:target.pageId,instructions});
+  if(!current(target))return;acceptProject(value.project);renderAdvice(value.project);
+ }));
+ adviceSection.append(el('h3','设计建议'),el('p','根据当前要求提供文字建议，图片调用上限为 0。'),adviceSubmit,adviceStatus,adviceResults);source.append(adviceSection);
+ function renderAdvice(p){
+  adviceSection.hidden=!!settingsSession||!!focusTask||creationMode.value!=='visual-draft';
+  const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId).at(-1);
+  adviceSubmit.disabled=busy;
+  adviceStatus.textContent=request?(request.application?.message??request.error??labels[request.status]??'原请求已保存，等待处理'):'';
+  adviceResults.textContent=request?.application?.advice??'';
+ }
  const freeze=()=>({session,projectId,pageId,base:base()}),current=t=>t.session===session&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id&&!root.hidden;
  function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
  function showDimensions(){sizePolicyField.hidden=!settingsSession?.dimensionPolicy;width.disabled=height.disabled=registeredModes.has(creationMode.value)||!!settingsSession?.dimensionPolicy&&sizePolicy.value==='source';}
@@ -92,6 +107,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function approvalFor(s){if(batchResult())return s.approvals.find(a=>a.id===resultContext.range.approvalId&&a.inputDigest===s.input?.digest);if(resultContext){const candidate=s.candidates.find(c=>c.id===choice.value)??s.candidates.find(c=>c.id===resultContext.candidateId);return s.approvals.find(a=>a.id===candidate?.approvalId&&a.inputDigest===s.input?.digest);}return s.approvals.filter(a=>a.inputDigest===s.input?.digest).at(-1);}
  function showModeFeedback(){const mode=registeredModes.get(creationMode.value),feedback=mode?.feedback?.(),next=typeof mode?.defaultScope==='function'?mode.defaultScope():mode?.defaultScope;if(next&&(scope.value===defaults.scope||scope.value===automaticScope)){scope.value=next;automaticScope=next;}else if(!mode&&scope.value===automaticScope){scope.value=defaults.scope;automaticScope=null;}if(feedback){inputReview.textContent=feedback.input;summary.textContent=feedback.budget;}}
  function updateAvailability(){showModeFeedback();
+  renderAdvice(getProject());
   const s=candidateState(getProject(),pageId),a=approvalFor(s),candidate=s.candidates.find(c=>c.id===choice.value),used=a?s.attempts.filter(t=>t.approvalId===a.id&&t.dispatchedAt).length:0,readOnly=focusTask?'原请求仅供查看，请返回正常创作界面。':settingsSession?'请先应用批次设置并返回总览。':'';
   let inputReason='';try{ensureSaved();}catch(error){inputReason=error.message;}
   const v=approvalValue(),budgetChanged=a&&['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]);
@@ -111,6 +127,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function render(p,initial=false){preserveDetails(root,projectId+':'+getPage().id,()=>renderContent(p,initial));locateOriginal();}
  function renderContent(p,initial=false){
   if(p.id!==projectId||getProject()?.id!==projectId)return;
+  renderAdvice(p);
   const s=candidateState(p,pageId);
   const saved=s.input;inputReview.textContent=saved?`来源：${saved.structureReference?.name??(saved.sourceCandidateId?'已选视觉稿版本':'文字描述')}；当前界面 ${getPage().name} · ${saved.width} × ${saved.height}；风格：${saved.creationControls?.style==='preserve'?'保留':'修改'}；文字：${saved.creationControls?.text==='change'?'按要求修改':'保留'}；布局：${(saved.creationControls?.layout??(saved.structureReferenceId?'preserve':'change'))==='preserve'?'保留':'调整'}。结果为当前界面的整屏视觉稿候选。`:'请先保存当前界面的创作需求，再审阅范围与预算。';
   const target=s.input?.detailTarget,detailText=target?`本次细节修改：${target.description}；${target.kind==='region'?`原图像素区域 x=${target.region.x}，y=${target.region.y}，width=${target.region.width}，height=${target.region.height}`:'按文字定位目标'}；外围内容、布局与风格保留。`:'';detailReview.textContent=detailExecution.textContent=detailText;detailReview.hidden=detailExecution.hidden=!target;

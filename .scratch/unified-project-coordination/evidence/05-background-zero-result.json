@@ -1,0 +1,663 @@
+{
+  "observedAt": "2026-11-07T06:24:49.239Z",
+  "scope": "实际浏览器提交、真实宿主在用户切回后后台完成；等待浏览器比较采用",
+  "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+  "revision": 21,
+  "bindings": {
+    "schemaVersion": 2,
+    "codexProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "name": "叠境 · LayerScene"
+    },
+    "planning": {
+      "current": {
+        "id": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+        "title": "历史副本主聊天接入验收",
+        "role": "planning",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T06:11:51.713Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "role": "planning",
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+          "digest": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9"
+        }
+      },
+      "history": [],
+      "creations": [],
+      "associations": [
+        {
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "input": {
+            "actor": "user",
+            "role": "planning",
+            "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "evidence": "current-session-open-v1:ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "binding": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+              "title": "历史副本主聊天接入验收"
+            }
+          },
+          "bindingId": "9c1cff29-5741-463c-b2fa-ed4d83f6364f"
+        }
+      ]
+    },
+    "editing": {
+      "current": {
+        "id": "53e9a432-9d4a-4a2f-aedc-67c6c3f0ca5a",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+        "title": "历史副本主聊天接入验收",
+        "role": "editing",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T06:21:51.750Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "role": "editing",
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+          "digest": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9"
+        }
+      },
+      "history": [],
+      "creations": [],
+      "associations": [
+        {
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "input": {
+            "actor": "user",
+            "role": "editing",
+            "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "evidence": "current-session-open-v1:ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "binding": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+              "title": "历史副本主聊天接入验收"
+            }
+          },
+          "bindingId": "53e9a432-9d4a-4a2f-aedc-67c6c3f0ca5a"
+        }
+      ]
+    },
+    "interfaces": [
+      {
+        "id": "588b05bd-2109-4d73-bd7b-aaa1e77fd748",
+        "pageIds": [
+          "ab3c5833-69fa-4789-968c-81519b36e4b2"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+        "archiveId": "08574e7f-ea9a-4f09-b942-a47810bd112f",
+        "codexProject": {
+          "host": "local",
+          "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+          "name": "隔离历史工程归属"
+        },
+        "planning": {
+          "current": {
+            "id": "04676976-0056-4a1c-b3e2-64e68bd2a5f1",
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+            "title": "历史设计聊天",
+            "role": "planning",
+            "interfaceId": null,
+            "boundAt": "2026-11-07T04:37:12.748Z"
+          },
+          "history": [],
+          "creations": [],
+          "associations": [
+            {
+              "operationId": "fixture-planning",
+              "input": {
+                "actor": "user",
+                "role": "planning",
+                "operationId": "fixture-planning",
+                "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                "binding": {
+                  "host": "local",
+                  "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+                  "title": "历史设计聊天"
+                }
+              },
+              "bindingId": "04676976-0056-4a1c-b3e2-64e68bd2a5f1"
+            }
+          ]
+        },
+        "editing": {
+          "current": {
+            "id": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96",
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+            "title": "历史制作聊天",
+            "role": "editing",
+            "interfaceId": null,
+            "boundAt": "2026-11-07T04:37:12.864Z"
+          },
+          "history": [],
+          "creations": [],
+          "associations": [
+            {
+              "operationId": "fixture-editing",
+              "input": {
+                "actor": "user",
+                "role": "editing",
+                "operationId": "fixture-editing",
+                "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                "binding": {
+                  "host": "local",
+                  "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                  "title": "历史制作聊天"
+                }
+              },
+              "bindingId": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96"
+            }
+          ]
+        },
+        "interfaces": [
+          {
+            "id": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+            "pageIds": [
+              "ab3c5833-69fa-4789-968c-81519b36e4b2"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "request": {
+    "requestId": "3c719a73-a4b0-4086-a9fd-080c7b4d65d6",
+    "targetThreadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+    "conversation": {
+      "hostId": "local",
+      "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "targetThreadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+      "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "interfaceId": "588b05bd-2109-4d73-bd7b-aaa1e77fd748",
+      "role": "editing",
+      "bindingGeneration": "53e9a432-9d4a-4a2f-aedc-67c6c3f0ca5a",
+      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+      "handoff": {
+        "artifacts": {
+          "schema": "layerscene-scoped-artifacts-v1",
+          "kind": "editing",
+          "locations": {
+            "installation": "E:\\LayerScene",
+            "data": "E:\\LayerScene\\.runtime\\editor-projects",
+            "project": "E:\\LayerScene\\.runtime\\editor-projects\\d24954e0-d6ea-4f87-87bb-71208b0786ec",
+            "codexWorkspace": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "directory": null
+            }
+          },
+          "project": {
+            "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+            "file": "E:\\LayerScene\\.runtime\\editor-projects\\d24954e0-d6ea-4f87-87bb-71208b0786ec\\project.json",
+            "revision": 20,
+            "mutable": true
+          },
+          "files": [
+            {
+              "path": "E:\\LayerScene\\AGENTS.md",
+              "source": "installation",
+              "relativePath": "AGENTS.md",
+              "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+              "bytes": 2023,
+              "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+            },
+            {
+              "path": "E:\\LayerScene\\CONTEXT.md",
+              "source": "installation",
+              "relativePath": "CONTEXT.md",
+              "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b",
+              "bytes": 7427,
+              "version": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+            },
+            {
+              "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+              "source": "installation",
+              "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+              "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d",
+              "bytes": 3446,
+              "version": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+            },
+            {
+              "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+              "source": "installation",
+              "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+              "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b",
+              "bytes": 3180,
+              "version": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+            },
+            {
+              "path": "E:\\LayerScene\\docs\\codex-editing.md",
+              "source": "installation",
+              "relativePath": "docs/codex-editing.md",
+              "sha256": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e",
+              "bytes": 9086,
+              "version": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e"
+            }
+          ],
+          "digest": "37f89dd616d14b7dffc1cdd3378edcf175ddd260a630270ee55b6b7681bc8908"
+        },
+        "schemaVersion": 1,
+        "projectFile": "E:\\LayerScene\\.runtime\\editor-projects\\d24954e0-d6ea-4f87-87bb-71208b0786ec\\project.json",
+        "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+        "revision": 20,
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "interfaceId": "588b05bd-2109-4d73-bd7b-aaa1e77fd748",
+        "role": "editing",
+        "planningBindingId": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+        "editingBindingId": "53e9a432-9d4a-4a2f-aedc-67c6c3f0ca5a",
+        "rulesDocuments": [
+          "E:\\LayerScene\\AGENTS.md",
+          "E:\\LayerScene\\CONTEXT.md",
+          "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "E:\\LayerScene\\docs\\codex-editing.md"
+        ],
+        "formalStyleVersionId": null,
+        "referenceIds": [
+          "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+        ],
+        "planDigests": [
+          "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39"
+        ],
+        "approvalIds": [
+          "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73"
+        ],
+        "assetVersionIds": [
+          "089dd967-a5cc-47a4-b2fa-602c0e5f92e8"
+        ],
+        "tasks": [
+          {
+            "id": "87d236d4-676f-49df-aa00-8300a53a5faf",
+            "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "status": "queued",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73"
+          }
+        ]
+      }
+    },
+    "text": "仅将当前普通文字改为“历史副本后台验证”，保留现有字号、样式、位置与显示框。提交可比较文字候选，图片调用0；不执行任何历史制作请求、不改原工程或预算。",
+    "status": "completed",
+    "revision": 3,
+    "lastConfirmedStatus": "completed",
+    "response": "已提交文字候选“历史副本后台验证”，沿用原字号、样式、位置与显示框，供比较和采用。",
+    "error": null,
+    "createdAt": "2026-11-07T06:22:55.147Z",
+    "updatedAt": "2026-11-07T06:24:05.183Z",
+    "context": {
+      "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+      "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+      "inputRevision": 20,
+      "targetVersion": "7:fc89d77ac4ed2eee800f49f7d99c2dd6f1c0a2e7b610c67fb97b2665a8ef6d5c",
+      "targetSnapshot": {
+        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+        "type": "text",
+        "name": "普通文字",
+        "content": "独立副本文案·浏览器",
+        "role": "ordinary",
+        "x": 24,
+        "y": 24,
+        "width": 240,
+        "height": 80,
+        "rotation": 0,
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 32,
+          "color": "#ffffff",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2,
+          "gradient": null,
+          "stroke": null,
+          "shadow": null
+        }
+      },
+      "project": {
+        "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+        "name": "历史保护验收·未开始 · 恢复副本",
+        "revision": 20
+      },
+      "page": {
+        "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "name": "页面 1",
+        "width": 512,
+        "height": 512
+      },
+      "component": null,
+      "assetVersion": null,
+      "references": [],
+      "detailTarget": {
+        "kind": "layer",
+        "description": "仅将当前普通文字改为“历史副本后台验证”，保留现有字号、样式、位置与显示框。提交可比较文字候选，图片调用0；不执行任何历史制作请求、不改原工程或预算。",
+        "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "interfaceVersionId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+        "targetVersion": "7:fc89d77ac4ed2eee800f49f7d99c2dd6f1c0a2e7b610c67fb97b2665a8ef6d5c",
+        "sourceVersionId": null,
+        "bounds": {
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0
+        },
+        "targetSnapshot": {
+          "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+          "type": "text",
+          "name": "普通文字",
+          "content": "独立副本文案·浏览器",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        },
+        "preserveOutside": {
+          "content": true,
+          "layout": true,
+          "style": true
+        },
+        "instanceScope": "selected-instance"
+      },
+      "taskRef": ".scratch/layerscene/issues/12-instance-regeneration-history.md",
+      "artifactManifest": {
+        "schema": "layerscene-scoped-artifacts-v1",
+        "kind": "editing",
+        "locations": {
+          "installation": "E:\\LayerScene",
+          "data": "E:\\LayerScene\\.runtime\\editor-projects",
+          "project": "E:\\LayerScene\\.runtime\\editor-projects\\d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "codexWorkspace": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "directory": null
+          }
+        },
+        "project": {
+          "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "file": "E:\\LayerScene\\.runtime\\editor-projects\\d24954e0-d6ea-4f87-87bb-71208b0786ec\\project.json",
+          "revision": 20,
+          "mutable": true
+        },
+        "files": [
+          {
+            "path": "E:\\LayerScene\\AGENTS.md",
+            "source": "installation",
+            "relativePath": "AGENTS.md",
+            "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+            "bytes": 2023,
+            "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+          },
+          {
+            "path": "E:\\LayerScene\\CONTEXT.md",
+            "source": "installation",
+            "relativePath": "CONTEXT.md",
+            "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b",
+            "bytes": 7427,
+            "version": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+          },
+          {
+            "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+            "source": "installation",
+            "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+            "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d",
+            "bytes": 3446,
+            "version": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+          },
+          {
+            "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+            "source": "installation",
+            "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+            "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b",
+            "bytes": 3180,
+            "version": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+          },
+          {
+            "path": "E:\\LayerScene\\docs\\codex-editing.md",
+            "source": "installation",
+            "relativePath": "docs/codex-editing.md",
+            "sha256": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e",
+            "bytes": 9086,
+            "version": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e"
+          }
+        ],
+        "digest": "37f89dd616d14b7dffc1cdd3378edcf175ddd260a630270ee55b6b7681bc8908"
+      }
+    },
+    "inputContext": {
+      "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+      "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+      "inputRevision": 19,
+      "targetSnapshot": {
+        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+        "type": "text",
+        "name": "普通文字",
+        "content": "独立副本文案·浏览器",
+        "role": "ordinary",
+        "x": 24,
+        "y": 24,
+        "width": 240,
+        "height": 80,
+        "rotation": 0,
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 32,
+          "color": "#ffffff",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2,
+          "gradient": null,
+          "stroke": null,
+          "shadow": null
+        }
+      }
+    },
+    "receipt": {
+      "accepted": true,
+      "delivery": "direct",
+      "requestId": "3c719a73-a4b0-4086-a9fd-080c7b4d65d6",
+      "sessionId": "e0d75cf1-0ef5-4c1c-adf3-32ee2af9dada",
+      "status": "accepted"
+    },
+    "reasonCode": null,
+    "queuedAt": "2026-11-07T06:22:55.199Z",
+    "source": {
+      "responseId": "64fd57ec-7ebd-4fbc-843d-640e64a87ccd",
+      "interface": "codex queue + authenticated HTTP callback",
+      "host": "local"
+    },
+    "result": {
+      "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "commands": [
+        {
+          "type": "updateText",
+          "changes": {
+            "content": "历史副本后台验证"
+          }
+        }
+      ],
+      "targetVersion": "7:fc89d77ac4ed2eee800f49f7d99c2dd6f1c0a2e7b610c67fb97b2665a8ef6d5c",
+      "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+      "inputRevision": 20,
+      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2"
+    },
+    "application": {
+      "status": "candidate",
+      "message": "候选已保存，请比较后明确采用。",
+      "candidate": {
+        "requestId": "3c719a73-a4b0-4086-a9fd-080c7b4d65d6",
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+        "targetVersion": "7:fc89d77ac4ed2eee800f49f7d99c2dd6f1c0a2e7b610c67fb97b2665a8ef6d5c",
+        "targetSnapshot": {
+          "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+          "type": "text",
+          "name": "普通文字",
+          "content": "独立副本文案·浏览器",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        },
+        "detailTarget": {
+          "kind": "layer",
+          "description": "仅将当前普通文字改为“历史副本后台验证”，保留现有字号、样式、位置与显示框。提交可比较文字候选，图片调用0；不执行任何历史制作请求、不改原工程或预算。",
+          "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+          "interfaceVersionId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+          "instanceId": "8418f8a5-f975-4487-ba37-07a5decbec20",
+          "targetVersion": "7:fc89d77ac4ed2eee800f49f7d99c2dd6f1c0a2e7b610c67fb97b2665a8ef6d5c",
+          "sourceVersionId": null,
+          "bounds": {
+            "x": 24,
+            "y": 24,
+            "width": 240,
+            "height": 80,
+            "rotation": 0
+          },
+          "targetSnapshot": {
+            "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+            "type": "text",
+            "name": "普通文字",
+            "content": "独立副本文案·浏览器",
+            "role": "ordinary",
+            "x": 24,
+            "y": 24,
+            "width": 240,
+            "height": 80,
+            "rotation": 0,
+            "style": {
+              "fontFamily": "sans-serif",
+              "fontSize": 32,
+              "color": "#ffffff",
+              "textAlign": "left",
+              "fontWeight": 400,
+              "lineHeight": 1.2,
+              "gradient": null,
+              "stroke": null,
+              "shadow": null
+            }
+          },
+          "preserveOutside": {
+            "content": true,
+            "layout": true,
+            "style": true
+          },
+          "instanceScope": "selected-instance"
+        },
+        "command": {
+          "type": "updateText",
+          "changes": {
+            "content": "历史副本后台验证"
+          }
+        },
+        "requirements": "仅将当前普通文字改为“历史副本后台验证”，保留现有字号、样式、位置与显示框。提交可比较文字候选，图片调用0；不执行任何历史制作请求、不改原工程或预算。",
+        "source": {
+          "responseId": "64fd57ec-7ebd-4fbc-843d-640e64a87ccd",
+          "interface": "codex queue + authenticated HTTP callback",
+          "host": "local"
+        },
+        "kind": "codex-edit",
+        "id": "4027b314-84b6-48f2-8eec-a3786f718989",
+        "preview": {
+          "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+          "type": "text",
+          "name": "普通文字",
+          "content": "历史副本后台验证",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          },
+          "locked": false
+        },
+        "createdAt": "2026-11-07T06:24:05.180Z",
+        "status": "candidate",
+        "message": "候选已保存，请比较后明确采用。"
+      },
+      "candidateId": "4027b314-84b6-48f2-8eec-a3786f718989"
+    }
+  },
+  "portableRecovery": {
+    "archiveId": "08574e7f-ea9a-4f09-b942-a47810bd112f",
+    "sourceProjectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+    "sourceDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+    "indexSha256": "c83bf8ab2a8bdbcd02c19f7bdcee0cc4890e7e552d9bb3b7ba4fa6e08595b13e",
+    "taskIds": [
+      "87d236d4-676f-49df-aa00-8300a53a5faf"
+    ],
+    "approvalIds": [
+      "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73"
+    ],
+    "requestIds": [
+      "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+      "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+      "5f0da480-a647-44a3-ae3f-88d14f422a35"
+    ]
+  }
+}

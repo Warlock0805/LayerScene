@@ -33,7 +33,7 @@ node --test --test-concurrency=1 test/editor/current-session.test.js test/editor
 
 160/160 通过，退出 0。覆盖请求与令牌隔离、重复领取、原队列互斥、原生身份及精确文件核验、工作区导航、草稿和保存重开。
 
-交付前执行 `git merge --no-edit codex/unified-project-coordination`，结果为 Already up to date，集成 tip `64463f8`。随后当前聊天与绑定相关复验 36/36 通过，退出 0。`git diff --check` 通过。
+接入与绑定相关复验 36/36 通过，退出 0。交付同步已合入集成分支 `65ba06539ecfe020d1f8dbe95464a005e4ce6ab4`，对应合并提交 `551e984cc0cba220efebb5548c0e9a3cb41425f2`，包含专项样本批准与正式确认回执。相对实现提交 `8d50fa0`，`src/`、`public/`、`test/` 与 `test-support/` 无差异，原 160 项回归和 36 项复验仍适用；新增样本材料不触发产品执行。合并祖先检查及 `git diff --check` 通过。
 
 ## 真实零图片验收操作
 

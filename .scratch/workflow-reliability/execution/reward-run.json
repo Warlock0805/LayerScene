@@ -1,0 +1,124 @@
+{
+  "clientDate": "2026-11-07",
+  "startedAt": "2026-11-07T01:53:32.955Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "status": "paused-platform-approval",
+  "authorization": {
+    "source": "用户在开发主聊天直接批准奖励确认弹窗样本，两件各最多2次、合计最多4次；复用原两个验收聊天完成制作、文字、装配、审核、保存、导出及独立恢复",
+    "members": [
+      {
+        "id": "C01",
+        "name": "弹窗底板",
+        "maxCalls": 2
+      },
+      {
+        "id": "C02",
+        "name": "确认按钮底板",
+        "maxCalls": 2
+      }
+    ],
+    "maxCalls": 4,
+    "texts": [
+      "领取奖励",
+      "金币 +100",
+      "确认"
+    ],
+    "stopConditions": [
+      "单件合格",
+      "本件或总额耗尽",
+      "结果未知",
+      "平台拒绝",
+      "身份或界面版本改变",
+      "保留失败"
+    ],
+    "platformApproval": "独立生效"
+  },
+  "events": [
+    {
+      "at": "2026-11-07T01:53:33.042Z",
+      "method": "GET",
+      "path": "",
+      "httpStatus": 200,
+      "elapsedMs": 54
+    },
+    {
+      "at": "2026-11-07T01:53:33.102Z",
+      "method": "POST",
+      "path": "/pages",
+      "httpStatus": 200,
+      "elapsedMs": 58
+    },
+    {
+      "at": "2026-11-07T01:53:33.144Z",
+      "method": "POST",
+      "path": "/import",
+      "httpStatus": 200,
+      "elapsedMs": 39
+    },
+    {
+      "at": "2026-11-07T01:53:33.179Z",
+      "method": "POST",
+      "path": "/import",
+      "httpStatus": 200,
+      "elapsedMs": 35
+    },
+    {
+      "at": "2026-11-07T01:53:33.247Z",
+      "method": "POST",
+      "path": "/references",
+      "httpStatus": 200,
+      "elapsedMs": 67
+    }
+  ],
+  "originalsSha256": "32584cca7f957c554deb27136ab7be3b678e22e242da27a5172db048e802f559",
+  "originalPageIds": [
+    "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+    "a0e6f8fe-e37e-43fd-9813-166284704c12"
+  ],
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "baseline": [
+    {
+      "kind": "background",
+      "instanceId": "a684faf4-f652-4465-bbe3-5607e40d0f20",
+      "componentId": "69f0ffb2-fb62-43de-8c48-77325b679524",
+      "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+      "sha256": "58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913"
+    },
+    {
+      "kind": "overlay",
+      "instanceId": "1d44c1ff-7c73-4144-9f35-87a9a41aa48d",
+      "componentId": "42a3f51a-cd12-4fae-8ccb-befea8eda10d",
+      "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+      "sha256": "ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff"
+    }
+  ],
+  "referenceId": "3b4188ce-2170-48d6-b507-aa63ebde444a",
+  "referenceSha256": "841e400d741defc5896ccf2b4aecefa0b8a3e6cd5e593fce14c1200d855ac3a3",
+  "revision": 60,
+  "imageCalls": 0,
+  "preparationRecoveries": [
+    {
+      "at": "2026-11-07T01:54:18.317Z",
+      "reason": "实际结构参考未找到",
+      "action": "核对已上传原参考source.pageId字段并保存；未重新上传或创建页面"
+    }
+  ],
+  "analysisDiagnosticId": "probe-16ea044f460fb65c6a2b4d95aea36d10b1d4f9b20ba4c889f3dbb3de8ff2708b",
+  "baselineExportId": "e5639aeb-d9ed-495b-8f7a-a7cd2a965a51",
+  "baselineExportDirectory": ".scratch/workflow-reliability/execution/reward-baseline-export",
+  "baselineExportQuality": "unreviewed",
+  "analysisRequestId": "c9f58645-222a-48f9-bbe1-e64775e2f680",
+  "productionDiagnosticId": "probe-0fe21022bc7003cf3583ae85091327b3ffd44690f0699ff1434923ab2a1e6af9",
+  "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+  "platformBlock": {
+    "at": "2026-11-07T02:08:11.226Z",
+    "action": "execution-claim",
+    "scope": "C01制作执行权领取",
+    "reason": "组件协调聊天报告自动审批仍将可信授权判定为旧零生图范围，原执行进程未运行、HTTP未发送",
+    "coordinatorTurnId": "01a1b3be-eec4-7663-836d-93c2722d2d3b",
+    "coordinatorMessageId": "msg_0b1c336375a5495a016aee87b0fff887d0895c0f43e5f7166f",
+    "source": "原聊天实际完成消息",
+    "retry": false
+  }
+}

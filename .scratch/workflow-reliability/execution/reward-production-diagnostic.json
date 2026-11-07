@@ -1,0 +1,20 @@
+{
+  "at": "2026-11-07T02:02:33.593Z",
+  "operation": {
+    "operationId": "probe-0fe21022bc7003cf3583ae85091327b3ffd44690f0699ff1434923ab2a1e6af9",
+    "kind": "host-diagnostic",
+    "workspaceId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "role": "editing",
+    "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+    "state": "waiting",
+    "createdAt": 1794016953003,
+    "message": "只读诊断已投递，等待实际执行记录",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\docs\\component-generation.md",
+        "sha256": "621b0649ab39724f03ec12a9a9de0c71b81f600b8a0cbe06acbf20d83e380894"
+      }
+    ],
+    "capabilities": {}
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "at": "2026-11-07T02:03:14.420Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "confirmationSource": "主代理执行用户已直接批准的两件新样本批次；不是人类亲手点击",
+  "status": "batch-created",
+  "body": {
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "listDigest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+    "componentIds": [
+      "C01",
+      "C02"
+    ],
+    "actor": "user",
+    "purpose": "production",
+    "route": "transparent-first-v3",
+    "maxCalls": 4,
+    "memberBudgets": [
+      {
+        "componentId": "C01",
+        "maxCalls": 2
+      },
+      {
+        "componentId": "C02",
+        "maxCalls": 2
+      }
+    ],
+    "stopCondition": "单件合格即停；每件最多2次、总计最多4次；调用结果未知、平台拒绝、身份或界面版本变化、保留失败时停止对应新增调用，保全原结果，不转移旧额度。",
+    "expectedPageDigest": "77af327be302de7c4026586831ed4f878acbf3325a0e2f487adae96ccd91feba",
+    "expectedScope": {
+      "members": [
+        {
+          "componentId": "C01"
+        },
+        {
+          "componentId": "C02"
+        }
+      ],
+      "blockedComponentIds": [],
+      "newComponentIds": [
+        "C01",
+        "C02"
+      ]
+    },
+    "productionReview": {
+      "coverage": "full",
+      "preservation": {
+        "layout": "640×480；C01显示框x120,y80,w400,h300；C02显示框x220,y276,w200,h56；按实际PNG主体透明留白确定placement，两个保留层固定在最底部。",
+        "text": "三条独立文字领取奖励、金币 +100、确认；Microsoft YaHei 24px居中白色；文字框依次160,110,320,40；180,190,280,40；250,286,140,36。",
+        "values": "数值金币 +100逐字保留，属于独立可编辑文字，不进入图片。",
+        "overlay": "独立黑色Alpha128蒙层及游戏底图保持原始PNG字节、位置0,0、尺寸640×480、旋转0及底图在下蒙层在上的层级。",
+        "artwork": "两件透明PNG仅完整蓝色圆角底板青蓝边框顶部线、橙金圆角按钮底板浅金边框；保留原参考造型色彩和连续平面，排除普通文字、背景、蒙层与外围装饰。",
+        "changeArea": "新图层可见像素仅在[120,80,520,380)；区域外RGBA须与正式基线一致；原三页、旧素材与预算保持。"
+      },
+      "preservedLayerIds": [
+        "a684faf4-f652-4465-bbe3-5607e40d0f20",
+        "1d44c1ff-7c73-4144-9f35-87a9a41aa48d"
+      ],
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "领取奖励",
+          "kind": "component",
+          "componentId": "C01"
+        },
+        {
+          "textIndex": 1,
+          "content": "金币 +100",
+          "kind": "component",
+          "componentId": "C01"
+        },
+        {
+          "textIndex": 2,
+          "content": "确认",
+          "kind": "component",
+          "componentId": "C02"
+        }
+      ]
+    }
+  },
+  "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+  "state": {
+    "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "pageDigest": "77af327be302de7c4026586831ed4f878acbf3325a0e2f487adae96ccd91feba",
+    "members": [
+      {
+        "componentId": "C01",
+        "name": "弹窗底板",
+        "approvalId": "6c074d91-ee15-42ab-9256-5713d63a9b9e",
+        "listDigest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+        "maxCalls": 2,
+        "requestId": "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
+        "taskId": "c3e4989e-a894-4f11-af65-40f793da99e3",
+        "production": "queued",
+        "requestStatus": "submitting",
+        "error": null,
+        "execution": {
+          "state": "queued",
+          "queueReason": "等待组件制作聊天派发无历史执行者"
+        },
+        "status": "missing"
+      },
+      {
+        "componentId": "C02",
+        "name": "确认按钮底板",
+        "approvalId": "6c074d91-ee15-42ab-9256-5713d63a9b9e",
+        "listDigest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+        "maxCalls": 2,
+        "requestId": "e264ed8d-ade6-48b7-8f61-683a7e287be5",
+        "taskId": null,
+        "production": "not_dispatched",
+        "error": null,
+        "execution": null,
+        "status": "missing"
+      }
+    ],
+    "texts": [
+      {
+        "content": "领取奖励",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T001",
+        "status": "pending"
+      },
+      {
+        "content": "金币 +100",
+        "classification": "variable",
+        "owner": "独立文字层",
+        "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T002",
+        "status": "pending"
+      },
+      {
+        "content": "确认",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T003",
+        "status": "pending"
+      }
+    ],
+    "missing": [
+      "C01",
+      "C02"
+    ],
+    "qualified": 0,
+    "total": 2,
+    "status": "partial",
+    "layout": {
+      "status": "pending"
+    },
+    "preservation": {
+      "status": "pending-visual-review",
+      "coverage": "full",
+      "issues": [],
+      "preservedLayerIds": [
+        "a684faf4-f652-4465-bbe3-5607e40d0f20",
+        "1d44c1ff-7c73-4144-9f35-87a9a41aa48d"
+      ]
+    },
+    "closeout": {
+      "owner": "component-coordinator",
+      "ownerId": null,
+      "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+      "requestId": null,
+      "status": "not_started",
+      "nextAction": "continue_page_closeout",
+      "gaps": [
+        {
+          "kind": "component",
+          "componentId": "C01",
+          "message": "弹窗底板 尚无合格素材"
+        },
+        {
+          "kind": "component",
+          "componentId": "C02",
+          "message": "确认按钮底板 尚无合格素材"
+        },
+        {
+          "kind": "text",
+          "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T001",
+          "message": "普通文字“领取奖励”待独立关联"
+        },
+        {
+          "kind": "text",
+          "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T002",
+          "message": "普通文字“金币 +100”待独立关联"
+        },
+        {
+          "kind": "text",
+          "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T003",
+          "message": "普通文字“确认”待独立关联"
+        },
+        {
+          "kind": "review",
+          "message": "整屏待实际对照审核"
+        }
+      ]
+    }
+  }
+}

@@ -21,7 +21,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -165,7 +165,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   await save(r);return r;
  }
  async function ensure(id,input,continuation=false){return serial(async()=>{
-  const {selected,slot,interfaceId}=selection(id,input);
+  const {current,selected,slot,interfaceId}=selection(id,input);
+  if(!continuation&&input.confirmed===true&&createCurrentSession&&!current.planning.current&&!current.editing.current)return createCurrentSession(id,input);
   managementBinding(id);
   const available=(await projects(id)).projects.find(p=>p.projectId===selected.projectId&&p.hostId===selected.host&&p.projectKind==='local');
   if(continuation&&!text(input.previousBindingId))fail('请明确确认原聊天后建立接续');

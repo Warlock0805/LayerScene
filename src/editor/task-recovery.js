@@ -24,7 +24,7 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   const visualSelected=stage==='visual'&&candidate&&(project.visualDrafts?.selection?.candidateId===candidate.id||Object.values(project.visualDrafts?.pageSelections??{}).some(s=>s.candidateId===candidate.id));
   const candidateReady=stage==='visual'?!!candidate&&!visualSelected&&!visualReviewIssue:stage==='component'&&qualified&&!!candidate&&!bound;
   const currentReview=stage==='component'&&item.attempt?.attempt_id?(item.events??[]).findLast(e=>!e.lateReturn&&!e.application?.authority?.error&&e.input?.arguments?.attempt_id===item.attempt.attempt_id&&['accept-return','commit-reviewed','reject-reviewed'].includes(e.input?.operation)):null;
-  const rejected=stage==='component'&&(['rejected_content','needs_targeted_review'].includes(item.status)||currentReview?.input.operation==='reject-reviewed');
+  const rejected=stage==='component'&&(['rejected_content','needs_targeted_review'].includes(item.status)||['budget_exhausted','ended_with_missing'].includes(item.status)&&currentReview?.input.operation==='reject-reviewed');
   const rejectionReason=rejected?(currentReview?.input.operation==='reject-reviewed'?currentReview:(item.events??[]).findLast(e=>e.input?.operation==='reject-reviewed'&&!e.application?.authority?.error))?.input.arguments?.reason:null;
   const awaitingReview=visualReviewPending||stage==='component'&&!qualified&&!rejected&&(!!candidate||!!item.candidate||['saved_pending_review','reviewed'].includes(item.status));
   const completed=!revisionRequired&&!visualReviewPending&&(stage==='component'?bound:status==='completed'&&(stage==='analysis'?analysisSaved:visualSelected));

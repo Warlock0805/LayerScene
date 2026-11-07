@@ -1,0 +1,51 @@
+{
+  "approvedAt": "2026-11-07T03:37:59Z",
+  "source": "当前聊天用户对专项样本预算问题的明确回复：批准该样本与最多 7 次新额度",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "scope": "工程主聊天专项验收",
+  "plan": "E:/LayerScene/.scratch/unified-project-coordination/samples/sample-plan.md",
+  "entries": [
+    {
+      "source": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal.png",
+      "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "list": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal(组件列表).md",
+      "listSha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+      "revision": 1
+    },
+    {
+      "source": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal2.png",
+      "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+      "list": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal2(组件列表).md",
+      "listSha256": "fc77e25ea40553ad87f61e4a402fae3aa0cda73ec42d216bb8906ffa079d0354",
+      "revision": 1
+    },
+    {
+      "source": "E:/LayerScene/.scratch/unified-project-coordination/samples/amber.png",
+      "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "list": "E:/LayerScene/.scratch/unified-project-coordination/samples/amber(组件列表).md",
+      "listSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+      "revision": 1
+    }
+  ],
+  "callLimits": {
+    "teal/C01": 1,
+    "teal/C02": 1,
+    "teal2/C01": 1,
+    "amber/C01": 4
+  },
+  "phaseCallLimits": {
+    "directOnly": {
+      "direct": 1,
+      "solid": 0,
+      "alpha": 0
+    },
+    "amber": {
+      "direct": 1,
+      "solid": 1,
+      "alpha": 2
+    }
+  },
+  "totalLimit": 7,
+  "visualDraftLimit": 0,
+  "stopConditions": "见已批准 sample-plan.md；成功即停；未知、保存失败不重生；不额外超时回补；原奖励额度独立保留"
+}

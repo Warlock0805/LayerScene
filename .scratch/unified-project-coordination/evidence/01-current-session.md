@@ -69,3 +69,17 @@ node --test --test-concurrency=1 test/editor/current-session.test.js test/editor
 主代理已为专项工程 `dc7daf79-1057-486a-8633-ed49b722933c` 取得同一真实主聊天的两职责接入，并完成 editing 原生诊断、文字候选回流、浏览器采用及返回画布。可核对[真实绑定](01-real-bindings.json)、[editing 诊断](01-real-editing-probe.json)、[文字回流](01-real-editing-return.json)和[画布截图](01-real-text-canvas.jpg)。
 
 planning 诊断与设计建议的真实提交、领取、回流及保存重开仍由主代理继续验收。受控测试不能替代该真实链路。本任务未填写 `Resolution: completed`。空闲自动唤起属于任务 02。
+
+## 设计建议草稿恢复验证
+
+设计建议的待提交草稿按 `phase:'design-advice'` 恢复到原页界面设计，填回 `visual-requirements`，展示“零图片设计建议草稿已恢复”及原零调用边界。恢复期间不派发；“开始原操作”继续使用原草稿和原要求，提交后显示真实请求状态。同一页面其他设计建议记录不会替代当前恢复草稿的状态。普通 `pages/components` 的整套规划恢复路径继续适用。
+
+真实页面模块测试先复现恢复后界面设计仍隐藏的红灯，再补齐按阶段恢复及原要求/状态展示。通过命令：
+
+```text
+node --test --test-concurrency=1 test/editor/pending-drafts.test.js test/editor/current-session.test.js test/editor/workflow-workspace.test.js
+```
+
+71/71 通过，退出 0。包含普通整套规划草稿恢复、双标签原请求一次派发、工程切换晚到保护、设计建议原操作与零图片边界、工作区草稿保留及返回画布。
+
+本次交付已同步集成 `22df370a1716aef49649664c38f457536458561d`，对应合并提交 `2b4050f`，祖先检查通过。协议文档及其摘要保持当前版本，实际产品服务与真实浏览器恢复由主代理验收。

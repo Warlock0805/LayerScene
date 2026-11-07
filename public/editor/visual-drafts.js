@@ -65,7 +65,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const settingsApply=button('visual-settings-apply','应用设置并返回批次',async()=>{if(!settingsSession||settingsApply.disabled)return;const editor=settingsSession,target=freeze(),back=returnTo;settingsApply.disabled=true;try{const settings=readSettings();cache();await editor.onSettings(settings);if(!current(target)||settingsSession!==editor)return;localStorage.removeItem(key());editor.applied=true;await back?.();}catch(error){if(current(target))message(error.message+'。设置保留，请核对后重新应用。');}finally{if(current(target))settingsApply.disabled=false;}});
  root.append(heading,status,rangeTools,steps,source,approval,execution,history,settingsApply);
  if(previewRoot)previewRoot.append(gallery);
- let projectId=null,pageId=null,binding=null,busy=false,timer=null,active=null,candidateKey=null,session=0,focusTask=null,focusLocated=false,entryMode='text',sourceKey=null,cachedWorkspace=null,settingsSession=null,returnTo=null,resultContext=null;
+ let projectId=null,pageId=null,binding=null,busy=false,timer=null,active=null,candidateKey=null,session=0,focusTask=null,focusLocated=false,entryMode='text',sourceKey=null,cachedWorkspace=null,settingsSession=null,returnTo=null,resultContext=null,adviceDraft=null;
  const controls={creationMode,pageName,formalStyle,ordinaryContent,artworkContent,savedStyleId:savedStyle,styleControl,layoutControl,textControl,layoutRequirements,structureReferenceId:sourceReference,width,height,functions,visualRequirements:requirements,scope,maxCalls:budget,stopCondition:stop,parentCandidateId:revisionSource,revisionMessage:revision};
  for(const [k,n]of Object.entries(preservationControls))controls['preserve_'+k]=n;
 
@@ -90,9 +90,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  adviceSection.append(el('h3','设计建议'),el('p','根据当前要求提供文字建议，图片调用上限为 0。'),adviceSubmit,adviceStatus,adviceResults);source.append(adviceSection);
  function renderAdvice(p){
   adviceSection.hidden=!!settingsSession||!!focusTask||creationMode.value!=='visual-draft';
-  const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId).at(-1);
+  const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId&&(adviceDraft===null||r.context.instructions===adviceDraft.trim())).at(-1);
   adviceSubmit.disabled=busy;
-  adviceStatus.textContent=request?(request.application?.message??request.error??labels[request.status]??'原请求已保存，等待处理'):'';
+  adviceStatus.textContent=request?(request.application?.message??request.error??labels[request.status]??'原请求已保存，等待处理'):adviceDraft!==null?'零图片设计建议草稿已恢复；请单独开始原操作，图片调用上限为 0。':'';
   adviceResults.textContent=request?.application?.advice??'';
  }
  const freeze=()=>({session,projectId,pageId,base:base()}),current=t=>t.session===session&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id&&!root.hidden;
@@ -208,7 +208,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   visibleStep='input';render(getProject());cache();message('单项设置已载入，请保存需求并审阅本次范围与预算。');
  }
  return {readSettings,loadSettings,registerCreationMode,refreshModeFeedback:showModeFeedback,close(){cache();clearTimeout(timer);session++;busy=false;root.hidden=true;if(previewRoot)previewRoot.hidden=true;},async open(options={}){
-  cache();clearTimeout(timer);resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;returnTo=options.onReturn??null;
+  cache();clearTimeout(timer);adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;returnTo=options.onReturn??null;
   heading.querySelector('button').textContent=returnTo?'返回批量总览':'返回画布';
 
   focusTask=options.requestId?options:null;focusLocated=false;for(const n of [save,approve,submit,revise,restore,select,...Object.values(stepButtons)])n.disabled=false;choice.disabled=revisionSource.disabled=false;
@@ -223,6 +223,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   range.value=batchResult()?'batch':'single';if(batchResult())batchChoice.value=resultContext.range.batchId;range.disabled=batchChoice.disabled=batchResult();range.onchange();batchOpen.disabled=batchResult()||!batchChoice.children.length;
   if(options.sourceReferenceId){sourceReference.value=options.sourceReferenceId;if(!functions.value.trim())functions.value='保留当前原图的全部功能内容、普通文案与数值';if(visualPageState(getProject(),pageId).input?.structureReferenceId!==options.sourceReferenceId){visibleStep='input';showStep();}renderDetail(getProject());cache();}
   if(options.settings&&!(settingsSession&&localStorage.getItem(key())))loadSettings(options.settings);
+  if(adviceDraft!==null){requirements.value=adviceDraft;visibleStep='input';showStep();cache();}
   if(options.savedStyleId){creationMode.value='visual-draft';if((getProject().savedStyles?.styles??[]).some(s=>s.id===options.savedStyleId)){savedStyle.value=options.savedStyleId;visibleStep='input';renderSavedPreview();showStep();cache();}else{message('所选风格在当前工程中不可用，请从风格管理核对。');return;}}
   if(settingsSession){settingsApply.textContent=options.settingsLabel??'应用设置并返回批次';message('在同一创作表单编辑本项设置，应用后返回批次总览审阅。');showStep();return;}
   if(options.results){if(options.candidateId&&visualPageState(getProject(),pageId).candidates.some(c=>c.id===options.candidateId)){choice.value=revisionSource.value=options.candidateId;}visibleStep='execution';showStep();}

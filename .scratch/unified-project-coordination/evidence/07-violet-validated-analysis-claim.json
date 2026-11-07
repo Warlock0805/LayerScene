@@ -1,0 +1,17 @@
+{
+  "observedAt": "2026-11-07T09:42:51.180Z",
+  "httpStatus": 200,
+  "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "claimGranted": true,
+  "handoff": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\9d0a47e0-fb96-46b3-9fe5-19baabe81146.envelope.json",
+    "sha256": "acb69e1d0ebbd42784fdd7a20ae09fd68b7ffa4cfb0de2a600c161acfb6510a4"
+  },
+  "capacity": {
+    "status": 200,
+    "limit": 2,
+    "available": 2,
+    "occupied": []
+  }
+}

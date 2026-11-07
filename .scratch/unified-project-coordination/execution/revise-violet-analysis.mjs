@@ -1,0 +1,12 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {localApi} from './local-api.mjs';
+const call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',requestId='ea9fa3c3-b063-4f75-9dd8-e2c256859504';
+const connection=(await call('/api/planning-codex/binding')).body;
+const original=await call(`/api/planning-codex/requests/${requestId}`,undefined,{'X-LayerScene-Session':connection.sessionToken});
+if(original.status!==200||original.body.status!=='completed'||original.body.application?.status!=='rejected'||!original.body.application.message.includes('普通文字'))throw Error('原结果尚非确定的文字排除拒收，不创建修订');
+const old=JSON.parse(await readFile('.scratch/unified-project-coordination/evidence/07-violet-analysis-start.json','utf8'));
+const input={...old.input,analysisRevision:'violet-text-exclusions-01',instructions:old.input.instructions+'\n本次是原已完成但应用层拒收的零图片分析修订，只补正式C01 description中的两条完整文案排除：标题“紫晶徽章 · 透明组件”和说明“齿缘与钥匙孔使用透明背景”。沿用已实际观察的本图源、局部、身份、1个成员及2条独立普通文字，不改变视觉规格、路线或批准预算。保留原拒收候选和原requestId来源，不重新领取原请求。'};
+const result=await call(`/api/projects/${projectId}/continuous-analysis`,input);
+const record={observedAt:new Date().toISOString(),projectId,pageId:old.pageId,predecessor:{requestId,status:original.body.status,applicationStatus:original.body.application.status,message:original.body.application.message},httpStatus:result.status,requestId:result.body.requestId,status:result.body.status,error:result.body.error,input,imageCalls:0};
+await writeFile('.scratch/unified-project-coordination/evidence/07-violet-analysis-text-revision.json',JSON.stringify(record,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(record,null,2));
+if(result.status!==200||!record.requestId)throw Error('修订尚未提交，保留本次记录');

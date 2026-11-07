@@ -1,0 +1,27 @@
+{
+  "capturedAt": "2026-11-07T09:57:36.550Z",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "codexHome": "C:/Users/Administrator/.codex",
+  "pipeSha256": "239935a10f47e46feb16ac48188202c024736f40cf9a88dde757eacb5547bac6",
+  "availability": {
+    "ready": true,
+    "availability": {
+      "status": "available",
+      "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "checkedAt": "2026-11-07T09:57:36.545Z",
+      "lastKnownStatus": "available",
+      "connectionGeneration": 0,
+      "needsVerification": false,
+      "message": "工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。",
+      "activity": {
+        "state": "busy",
+        "turnId": "01a1b521-0d9b-7be1-a3ca-d49e6f7888f1"
+      }
+    }
+  },
+  "privatePath": "C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/real-host-connection-before-offline.json",
+  "windowsSandbox": "elevated",
+  "newCodexEnvironments": 0,
+  "newImageCalls": 0,
+  "scope": "仅供本专项真实宿主重开后验证上次真实连接失效；不初始化或启动Codex环境，不更改持久连接设置。"
+}

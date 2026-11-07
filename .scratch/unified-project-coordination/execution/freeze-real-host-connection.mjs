@@ -1,0 +1,15 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {localApi} from './local-api.mjs';
+const pipe=process.env.CODEX_APP_TOOLS_PIPE_PATH,threadId=process.env.CODEX_THREAD_ID;
+assert(pipe?.startsWith('\\\\.\\pipe\\'));assert.equal(threadId,'01a1b40e-a7d4-7b20-9b74-a8a631366c26');
+const sha=b=>createHash('sha256').update(b).digest('hex'),call=await localApi();
+const availability=await call('/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/conversations/availability',{role:'editing'});
+assert.equal(availability.status,200);assert.equal(availability.body.availability?.status,'available');
+const privatePath='C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/real-host-connection-before-offline.json';
+const record={capturedAt:new Date().toISOString(),pipe,pipeSha256:sha(pipe),threadId,codexHome:process.env.CODEX_HOME||'C:/Users/Administrator/.codex',scope:'仅供本专项真实宿主重开后验证上次真实连接失效；不初始化或启动Codex环境，不更改持久连接设置。'};
+await writeFile(privatePath,JSON.stringify(record,null,2)+'\n',{flag:'wx',mode:0o600});
+const config=await readFile('C:/Users/Administrator/.codex/config.toml','utf8');assert(/\[windows\][\s\S]*?sandbox\s*=\s*"elevated"/.test(config));
+const proof={capturedAt:record.capturedAt,threadId,codexHome:record.codexHome,pipeSha256:record.pipeSha256,availability:availability.body,privatePath,windowsSandbox:'elevated',newCodexEnvironments:0,newImageCalls:0,scope:record.scope};
+await writeFile('.scratch/unified-project-coordination/evidence/02-real-connection-before-offline.json',JSON.stringify(proof,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(proof,null,2));

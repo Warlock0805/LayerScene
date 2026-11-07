@@ -1,0 +1,60 @@
+{
+  "observedAt": "2026-11-07T09:53:09.745Z",
+  "status": 200,
+  "body": {
+    "batch": {
+      "id": "d1db42b4-7baf-40c5-b9a9-d96afa1a55ea",
+      "schema": "component-batch-scheduling-v1",
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "confirmation": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/runtime-list-v2/confirmation-receipt.json",
+        "sha256": "e340093af4b1c1194c2cb3f05389f0f4f41b26f7837885cefc1250ba0c7886a6",
+        "confirmationId": "87ddd4dba442471bb4807302721c0755",
+        "batchScopeSha256": "79d3f015609ff8dff8096768cc74f634fcbd3cbce885a56c43fc1b2443aba7e1",
+        "receiptSha256": "d47d0bc1c0c778bff9e6dcde68561255df2f357476e3064fd932a5b94afe74c8"
+      },
+      "members": [
+        {
+          "key": "violet",
+          "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+          "referenceId": "80128f48-a421-481d-ba4e-7716f18bad15",
+          "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+          "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+          "listingPath": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\runtime-list-v2\\violet(组件列表).md",
+          "revision": 2,
+          "series": "violet",
+          "order": 0,
+          "dependsOn": [],
+          "reuses": [],
+          "listVersion": 4,
+          "listingSha256": "e5d1039739a150c55a1999b29a5f33ff5ad060c9de66ea6bcd727408c56510c8",
+          "componentIds": [
+            "C01"
+          ],
+          "imageCoordinationId": null,
+          "receipt": null,
+          "state": "queued",
+          "queueReason": null,
+          "qualifiedCount": 0,
+          "missing": [
+            "C01"
+          ]
+        }
+      ],
+      "createdAt": "2026-11-07T09:53:09.637Z",
+      "total": 1,
+      "qualifiedCount": 0,
+      "missing": [
+        {
+          "key": "violet",
+          "componentId": "C01"
+        }
+      ],
+      "workflowEnded": false,
+      "allQualified": false,
+      "actualCalls": null,
+      "dispatchGranted": false
+    },
+    "dispatchGranted": false
+  }
+}

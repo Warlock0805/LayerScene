@@ -1,0 +1,27 @@
+{
+  "observedAt": "2026-11-07T09:42:30.438Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+  "predecessor": {
+    "requestId": "4e8c4275-98b4-4e07-b843-2c229bf1fa46",
+    "status": "completed",
+    "applicationStatus": "rejected",
+    "message": "普通文字“紫晶徽章 · 透明组件”须在图片描述中明确排除"
+  },
+  "httpStatus": 200,
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "status": "submitting",
+  "input": {
+    "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+    "referenceIds": [
+      "80128f48-a421-481d-ba4e-7716f18bad15"
+    ],
+    "visualBasis": {
+      "mode": "uploaded",
+      "referenceId": "80128f48-a421-481d-ba4e-7716f18bad15"
+    },
+    "instructions": "已批准独立透明回退样本proposal.md版本1。只做零图片真实观察：采用violet原图，仅识别C01紫晶钥匙孔徽章，主体局部[216,136,424,344]。按权威清单保留八组外齿、紫色实心内层、浅紫描边及中央上圆下梯形钥匙孔，孔洞和主体外透明。标题与说明为两条独立普通文字。输出正式rows/ordinaryTexts/observations与必要局部身份规格，逐项记录实际源图观察，不新建批准或调用图片。\n本次是原已完成但应用层拒收的零图片分析修订，只补正式C01 description中的两条完整文案排除：标题“紫晶徽章 · 透明组件”和说明“齿缘与钥匙孔使用透明背景”。沿用已实际观察的本图源、局部、身份、1个成员及2条独立普通文字，不改变视觉规格、路线或批准预算。保留原拒收候选和原requestId来源，不重新领取原请求。\n协议格式修订：正式C01描述明确写“排除页面背景、标题‘紫晶徽章 · 透明组件’与说明‘齿缘与钥匙孔使用透明背景’”。沿用同一次实际观察及已通过validatePlan和validateObservations的候选，不改变其他字段或预算。",
+    "analysisRevision": "violet-validated-exclusions-02"
+  },
+  "imageCalls": 0
+}

@@ -1,0 +1,19 @@
+{
+  "observedAt": "2026-11-07T09:44:16.487Z",
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "httpStatus": 200,
+  "fullResponseSha256": "e37a74424d59e0d70a26e3c158d0a06350f3bb8607f0d25986fc9f2f1e4765a1",
+  "status": "queued",
+  "application": {
+    "status": "execution-reserved",
+    "message": "仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可",
+    "executionGranted": true
+  },
+  "execution": {
+    "state": "reserved",
+    "executorId": "/root/runtime_violet_image",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "reservedAt": "2026-11-07T09:44:16.407Z"
+  },
+  "newImageCalls": 0
+}

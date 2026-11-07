@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T09:44:16.911Z",
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "httpStatus": 200,
+  "fullResponseSha256": "33d4658aa99aeacb08f96a3e24c49d5aaa9c14db69bf0ef4a1cbf110abe8ff08",
+  "status": "completed",
+  "application": {
+    "status": "applied",
+    "message": "分析已形成清单草稿，请逐项检查后另行确认规划范围。"
+  },
+  "execution": {
+    "state": "completed",
+    "executorId": "/root/runtime_violet_image",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "reservedAt": "2026-11-07T09:44:16.407Z",
+    "startedAt": "2026-11-07T09:44:16.501Z",
+    "endedAt": "2026-11-07T09:44:16.700Z"
+  },
+  "newImageCalls": 0
+}

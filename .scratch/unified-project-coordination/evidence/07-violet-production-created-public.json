@@ -1,0 +1,37 @@
+{
+  "observedAt": "2026-11-07T09:53:10.914Z",
+  "status": 200,
+  "batchId": "11dcddda-76d7-486d-8a0d-695416edfdd6",
+  "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+  "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+  "members": [
+    {
+      "componentId": "C01",
+      "name": "紫晶钥匙孔徽章",
+      "approvalId": "f5687d87-d3fe-4e22-9e89-b00a9f539eea",
+      "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+      "maxCalls": 4,
+      "requestId": "f1736f4c-8765-42ae-933c-029737af90df",
+      "taskId": null
+    }
+  ],
+  "maxCalls": 4,
+  "memberBudgets": [
+    {
+      "componentId": "C01",
+      "maxCalls": 4,
+      "phaseCallLimits": {
+        "direct": 1,
+        "solid": 1,
+        "alpha": 2
+      }
+    }
+  ],
+  "stopCondition": "依据用户批准的独立proposal.md版本1，violet/C01最多4次：direct最多1次，真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离。合格即停；solid不合格停止；未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止新派发。原样本及奖励预算独立，未触发alpha则保持该真实路径未验证。",
+  "rawLocalEvidence": {
+    "file": ".scratch/unified-project-coordination/evidence/07-violet-production-created.json",
+    "bytes": 10369388,
+    "sha256": "b7a33794a57545588fb58f0f07dd88e1c4efa27d6e31572d6836cab46c6f3834"
+  },
+  "scope": "正式创建接口返回的公开字段白名单；完整响应仅保留本地，不加入Git。"
+}

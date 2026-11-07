@@ -1,0 +1,51 @@
+{
+  "createdAt": "2026-11-07T09:53:09.747Z",
+  "input": {
+    "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+    "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+    "componentIds": [
+      "C01"
+    ],
+    "expectedPageDigest": "cb4d674d3eca42ab2f34c9da14956d9b1d66deb60f478288285b17eba6214bd6",
+    "productionReview": {
+      "coverage": "partial",
+      "preservedLayerIds": [],
+      "preservation": {
+        "layout": "保留原界面布局；新件依据实际观察装配",
+        "text": "全部文案使用独立可编辑文字层，核对原文",
+        "values": "保留原数值，使用独立文字层",
+        "overlay": "复用画布已有独立蒙层；缺少图层时须单独核对",
+        "artwork": "仅制作已选择的组件，复用明确选择的合格版本",
+        "changeArea": "仅限已选组件的已观察内容边界"
+      },
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "紫晶徽章 · 透明组件",
+          "kind": "none"
+        },
+        {
+          "textIndex": 1,
+          "content": "齿缘与钥匙孔使用透明背景",
+          "kind": "none"
+        }
+      ]
+    },
+    "maxCalls": 4,
+    "memberBudgets": [
+      {
+        "componentId": "C01",
+        "maxCalls": 4,
+        "phaseCallLimits": {
+          "direct": 1,
+          "solid": 1,
+          "alpha": 2
+        }
+      }
+    ],
+    "route": "transparent-first-v3",
+    "actor": "user",
+    "purpose": "production",
+    "stopCondition": "依据用户批准的独立proposal.md版本1，violet/C01最多4次：direct最多1次，真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离。合格即停；solid不合格停止；未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止新派发。原样本及奖励预算独立，未触发alpha则保持该真实路径未验证。"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "recordedAt": "2026-11-07T09:48:14.745Z",
+  "originalApproval": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/approval.json",
+    "sha256": "9f3426b6de8976cfcad0c85dbe3fe946765dc8ff74b4554d36961051b534de6f",
+    "approvedAt": "2026-11-07T09:15:44.656Z"
+  },
+  "authorizationEvidence": ".scratch/unified-project-coordination/evidence/07-violet-native-user-approval.json",
+  "scopeChanged": false,
+  "componentIds": [
+    "C01"
+  ],
+  "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+  "listRevision": 2,
+  "applicationListVersion": 4,
+  "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+  "listingSha256": "e5d1039739a150c55a1999b29a5f33ff5ad060c9de66ea6bcd727408c56510c8",
+  "totalLimit": 4,
+  "phaseCallLimits": {
+    "direct": 1,
+    "solid": 1,
+    "alpha": 2
+  },
+  "clarification": "将原已批准“排除标题和说明”逐字写出两条原文，以满足应用文字排除协议；主体、源图、1个成员、身份规格、路线、预算和停止条件均沿原批准。原v1文件与确认保持原字节。"
+}

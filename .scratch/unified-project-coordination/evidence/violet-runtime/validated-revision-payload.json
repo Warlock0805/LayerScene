@@ -1,0 +1,61 @@
+{
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "completed",
+  "response": "已完成零图片分析修订：C01图片描述排除标题与说明的完整文案，保留原图实际观察和两条独立普通文字。图片调用0。",
+  "source": {
+    "host": "local",
+    "interface": "codex queue + authenticated HTTP callback",
+    "responseId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146"
+  },
+  "result": {
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+    "inputDigest": "8607f69d30d65b731bbfe79ea65cf627b7ad0358220d637aa503605d3071480b",
+    "rows": [
+      {
+        "id": "C01",
+        "name": "紫晶钥匙孔徽章",
+        "description": "单个紫晶金属圆形徽章，八组外齿、浅紫外描边、内层深紫圆面与细描边；中央钥匙孔上圆下梯形，孔洞和主体外透明，保留紫色实心面及主要结构比例。排除页面背景、标题“紫晶徽章 · 透明组件”与说明“齿缘与钥匙孔使用透明背景”。",
+        "outputType": "透明PNG",
+        "englishName": "violet-keyhole-badge"
+      }
+    ],
+    "ordinaryTexts": [
+      {
+        "content": "紫晶徽章 · 透明组件",
+        "classification": "fixed",
+        "owner": "独立文字层"
+      },
+      {
+        "content": "齿缘与钥匙孔使用透明背景",
+        "classification": "fixed",
+        "owner": "独立文字层"
+      }
+    ],
+    "artworkTexts": [],
+    "completions": [],
+    "ambiguities": [],
+    "visualNotes": "直接采用本图上传原图。八组外齿、中紫外圈、深紫实心内面、浅紫细描边及上圆下梯形钥匙孔均实际可见；源图孔内与主体外为页面底色，目标透明PNG按已批准范围去除这些底色。标题与说明分别由独立普通文字层承载。图片调用0。",
+    "observations": [
+      {
+        "componentId": "C01",
+        "sourceReferenceId": "80128f48-a421-481d-ba4e-7716f18bad15",
+        "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+        "referenceBBox": [
+          216,
+          136,
+          424,
+          344
+        ],
+        "includes": "单个紫晶钥匙孔徽章，包含不可分割的八组外齿、圆形实心内面及中央钥匙孔边线。",
+        "excludes": "排除页面深蓝灰背景、标题“紫晶徽章 · 透明组件”、说明“齿缘与钥匙孔使用透明背景”及其他页面内容；钥匙孔内和主体外不保留页面底色。",
+        "evidence": "实际使用 view_image 查看 640×480 原图和 [216,136,424,344] 未改动局部。可见主体约占原图 [232,152,409,329]，参考框含少量页面底色留白。 原图不透明；透明区域语义依据已批准权威清单，深紫圆面属徽章实心内容。",
+        "observationMethod": "actual-image-review",
+        "status": "observed"
+      }
+    ],
+    "executorId": "/root/runtime_violet_image",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26"
+  }
+}

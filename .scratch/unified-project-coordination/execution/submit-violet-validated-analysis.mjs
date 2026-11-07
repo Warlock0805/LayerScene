@@ -1,0 +1,15 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {localApi} from './local-api.mjs';
+import {validatePlan} from '../../../src/editor/reference-planning.js';
+const call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',priorId='4e8c4275-98b4-4e07-b843-2c229bf1fa46';
+const candidate=JSON.parse(await readFile('.scratch/unified-project-coordination/evidence/violet-runtime/analysis-validated-candidate.json','utf8'));
+const result=candidate.result??candidate;validatePlan(result);
+const connection=(await call('/api/planning-codex/binding')).body;
+const prior=await call(`/api/planning-codex/requests/${priorId}`,undefined,{'X-LayerScene-Session':connection.sessionToken});
+if(prior.status!==200||prior.body.status!=='completed'||prior.body.application?.status!=='rejected')throw Error('前一修订未有确定拒收结果');
+const old=JSON.parse(await readFile('.scratch/unified-project-coordination/evidence/07-violet-analysis-text-revision.json','utf8'));
+const input={...old.input,analysisRevision:'violet-validated-exclusions-02',instructions:old.input.instructions+'\n协议格式修订：正式C01描述明确写“排除页面背景、标题‘紫晶徽章 · 透明组件’与说明‘齿缘与钥匙孔使用透明背景’”。沿用同一次实际观察及已通过validatePlan和validateObservations的候选，不改变其他字段或预算。'};
+const submitted=await call(`/api/projects/${projectId}/continuous-analysis`,input);
+const record={observedAt:new Date().toISOString(),projectId,pageId:old.pageId,predecessor:{requestId:priorId,status:prior.body.status,applicationStatus:prior.body.application.status,message:prior.body.application.message},httpStatus:submitted.status,requestId:submitted.body.requestId,status:submitted.body.status,error:submitted.body.error,input,imageCalls:0};
+await writeFile('.scratch/unified-project-coordination/evidence/07-violet-validated-analysis-submitted.json',JSON.stringify(record,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(record,null,2));
+if(submitted.status!==200||!record.requestId)throw Error('格式修订尚未完成提交，保留原记录');

@@ -1,0 +1,17 @@
+{
+  "validatedAt": "2026-11-07T09:44:16.611Z",
+  "requestId": "9d0a47e0-fb96-46b3-9fe5-19baabe81146",
+  "inputDigest": "8607f69d30d65b731bbfe79ea65cf627b7ad0358220d637aa503605d3071480b",
+  "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+  "validators": [
+    "validatePlan",
+    "validateObservations"
+  ],
+  "basisPageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+  "observationProtocol": "actual-image-review-v1",
+  "status": "pass",
+  "rows": 1,
+  "ordinaryTexts": 2,
+  "observations": 1,
+  "newImageCalls": 0
+}

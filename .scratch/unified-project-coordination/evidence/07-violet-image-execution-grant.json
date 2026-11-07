@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T09:53:51.047Z",
+  "requestId": "f1736f4c-8765-42ae-933c-029737af90df",
+  "taskId": "1dfd686e-984d-415e-8bac-fb6db840242e",
+  "handoff": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\f1736f4c-8765-42ae-933c-029737af90df.envelope.json",
+    "sha256": "02cc343ec217953a0b9814fd280ae46031f9b79ce0a84f95f420591b4e068c37"
+  },
+  "claimGranted": true,
+  "executorId": "/root/runtime_violet_image",
+  "httpStatus": 200,
+  "application": {
+    "requestStatus": "queued",
+    "status": "execution-reserved",
+    "executionGranted": true,
+    "message": "本件执行权已领取；图片调用仍须原账本直接授予许可"
+  },
+  "error": null,
+  "newImageCalls": 0
+}

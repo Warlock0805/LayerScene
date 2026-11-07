@@ -485,6 +485,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const directionRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/direction-replacements$/);
       if(directionRoute&&req.method==='GET')return send(200,directions.list(directionRoute[1]));
       if(directionRoute&&req.method==='POST')return send(200,await directions.submit(directionRoute[1],body));
+      const fallbackSuccessor=url.pathname.match(/^\/api\/projects\/([^/]+)\/fallback-successor(?:\/(proposal|approve|start))?$/);
+      if(fallbackSuccessor){const [,id,action]=fallbackSuccessor;
+        if(req.method==='GET')return send(200,generation.successors.list(id));
+        if(req.method==='POST'&&action==='proposal')return send(200,await generation.successors.propose(id,body));
+        if(req.method==='POST'&&action==='approve')return send(200,await generation.successors.approve(id,body));
+        if(req.method==='POST'&&action==='start'){
+          const input=generation.successors.requestInput(id,body.approvalId);
+          await prepareDispatch(id,'editing',input.context.pageId);componentBridge.setOrigin(`http://${host}`);
+          const request=await componentBridge.submit({...input,targetThreadId:componentThreadId});
+          return send(200,{request,project:structuredClone(service.current(id)),dispatchGranted:false});
+        }
+      }
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
         if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});

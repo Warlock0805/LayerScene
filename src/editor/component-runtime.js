@@ -9,6 +9,7 @@ const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.m
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const probe=fileURLToPath(new URL('./component-runtime-probe.py',import.meta.url));
 const version='black-white-pair-ui-assets-2026-10-27',fingerprint='b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24';
+const successorVersion='black-white-pair-ui-assets-2026-11-07-successor',successorFingerprint='7669e5735542fdb2c90311a46b7b4541b033fe45acf609e03dd9f4716cac101a';
 
 function run(executable,args,{timeoutMs=30000}={}) {
  return new Promise((resolve,reject)=>{
@@ -20,7 +21,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
+export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;
@@ -171,5 +172,5 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   const result=await settingsStatus();if(operation.phase!=='failed')progress(result.ready?'ready':'failed',result.ready?'图片与组件依赖已就绪，可以继续导入和组件制作':'准备完成，部分能力仍不可用；请查看各项检查结果');
   return {...result,operation:{...operation}};
  }
- return {check,requireReady,requireWorkflow,prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
+ return {check,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

@@ -94,7 +94,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const reason=shortReason(correction?.sources?.at(-1)?.reason);
   return `${attempts.size?`；已用额度 ${attempts.size}/${task.maxCalls} 次`:''}${reason?`；修正依据：${reason}`:''}`;
  }
- function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'';return `${historical(task)?'历史记录 · 原工程：':''}${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}。${taskReason(task)}${historical(task)?' 副本不继承原请求、批准与预算的执行权；请回原工程核对。':''}`;}
+ function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'',predecessor=task.predecessor,lineage=predecessor?`；原批准已用 ${predecessor.originalBudget.used}/${predecessor.originalBudget.maxCalls} 次；本次独立新增上限3次（纯色1、透明化2）；谱系总上限 ${predecessor.lineageCallLimit} 次`:'';return `${historical(task)?'历史记录 · 原工程：':''}${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}${lineage}。${taskReason(task)}${historical(task)?' 副本不继承原请求、批准与预算的执行权；请回原工程核对。':''}`;}
  function evidenceText(value,limit=1200){if(value===undefined||value===null)return null;const text=String(value).replace(/data:[^\s"']+;base64,[A-Za-z0-9+/=]+/gi,'[图片数据保存在原返回文件]').replace(/Bearer\s+[^\s"',}]+/gi,'[认证信息保留在服务端]');return text.length>limit?text.slice(0,limit)+'…（完整记录保存在磁盘）':text;}
  function taskEvidence(task){
   const image=getProject().componentImageCoordination?.images?.find(i=>i.id===task.imageCoordinationId);
@@ -122,9 +122,28 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
     if(!task.candidate.previews[background])continue;
     const preview=el('a',label,`generation-preview-${background}-${task.id}`);preview.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}?background=${background}`;preview.target='_blank';preview.rel='noopener noreferrer';list.append(preview);
    }
-   if(!focusTask&&!historical(task)&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
+   if(!focusTask&&!historical(task)&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);
+   if(!historical(task)&&!task.predecessor&&task.requestStatus==='failed'&&atApprovedLimit(task)&&task.attempt?.phase==='direct'&&!hasQualifiedResult(task))renderSuccessor(task);}
   selectionStatus();
   if(!options.length&&!focusTask)message('当前页面尚无适用制作记录；请在上方清单审阅范围、复用、路线与预算后明确执行。');
+ }
+ function renderSuccessor(task){
+  const approved=getProject().componentGeneration?.successorApprovals?.find(a=>a.predecessorTaskId===task.id),successor=validTasks().find(t=>t.predecessor?.taskId===task.id),box=el('div',null,'successor-'+task.id);
+  box.append(el('p',successor?'独立回退续作已登记；可在本页查看新增额度、审核及交付。':'可审阅同一缺件的独立回退续作范围与新增额度。'));
+  if(successor){box.append(el('p',taskSummary(successor)));list.append(box);return;}
+  const start=async approval=>{const result=await api(`/api/projects/${projectId}/fallback-successor/start`,{approvalId:approval.id});acceptProject(result.project);render();message('独立后继已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。');};
+  if(approved){box.append(button('继续已批准的独立回退',`successor-start-${task.id}`,()=>guarded(()=>start(approved))));list.append(box);return;}
+  box.append(button('审阅独立回退续作',`successor-propose-${task.id}`,()=>guarded(async()=>{
+   const proposal=await api(`/api/projects/${projectId}/fallback-successor/proposal`,{predecessorTaskId:task.id});
+   const review=el('div',null,`successor-review-${task.id}`);
+   review.append(el('p',`${proposal.row.name}：沿原源图、原清单与单件质量规格补缺。原批准已用 ${proposal.originalBudget.used}/${proposal.originalBudget.maxCalls} 次；独立新增最多3次（纯色1、透明化2）；谱系总上限 ${proposal.lineageCallLimit} 次。`),el('p',proposal.stopCondition));
+   const evidence=el('textarea',null,`successor-evidence-${task.id}`);evidence.maxLength=12000;review.append(field('本次独立新增范围与额度的批准依据',evidence));
+   review.append(button('批准新增3次并开始回退',`successor-approve-${task.id}`,()=>guarded(async()=>{
+    const approval=await api(`/api/projects/${projectId}/fallback-successor/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:evidence.value});
+    acceptProject(await api(`/api/projects/${projectId}`));await start(approval);
+   })),button('返回制作记录',`successor-return-${task.id}`,()=>{render();message('已返回制作记录，独立新增额度尚待明确批准。');}));
+   box.append(review);message('请核对独立新增额度与停止条件，确认后从纯色阶段开始。');
+  })));list.append(box);
  }
  function renderReuse(task){
   const suffix=task.id,box=el('details'),content=el('div'),existing=task.reuseRevisions?.at(-1);box.dataset.disclosureKey='reuse-task:'+task.id;box.append(el('summary',`${task.row.name} · 复核已有候选（0次新增调用）`),content);

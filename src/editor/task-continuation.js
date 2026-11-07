@@ -21,11 +21,16 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
  const paused=(id,task)=>task.paused===true||service.current(id).sceneAssembly?.batches.some(b=>b.id===task.assemblyScope?.batchId&&b.enabled===false);
  const frozenMatches=(task,record)=>['id','projectId','requestId','pageId','interfaceVersionId','listDigest','listingSha256','source','references','approval','maxCalls','stopCondition','workflow','row','approvedRows','ordinaryTexts','assemblyScope','instance','targetEpoch','targetVersion'].every(key=>!Object.hasOwn(record.context??{},key)||sha(record.context[key])===sha(task[key]));
  async function save(id,key,value){records(id)[key]=value;await service.save(id);return {continuation:copy(value),dispatchGranted:false};}
+ async function renewVerification(id,key,value,connectionGeneration){
+  const createdAt=now(),challenge={operationId:value.operationId,createdAt,expiresAt:createdAt+30*60*1000,connectionGeneration,original:copy(value.original)};challenge.digest=sha(challenge);
+  const previous=value.challenge;
+  return {...await save(id,key,{...value,challenge,verificationRound:(value.verificationRound??1)+1,verificationHistory:[...(value.verificationHistory??[]),{digest:previous.digest,createdAt:previous.createdAt,expiresAt:previous.expiresAt,connectionGeneration:previous.connectionGeneration}],status:'awaiting_owner_check',message:'原核验窗口已更新，等待原主聊天重新核对同一执行者与原调用。',checkedAt:new Date(createdAt).toISOString()}),reverificationRequired:true,resumeGranted:false};
+ }
  async function begin(id,{stage='component',requestId},origin){
   const key=stage+':'+requestId,lock=id+':'+key;if(transactions.has(lock))return transactions.get(lock);
   const operation=(async()=>{
    let task=locate(id,stage,requestId),record=await bridges[stage].inspectRequest(requestId)??task.request??task;
-   const prior=records(id)[key];let snapshot=original(id,task,record);const base={stage,requestId,original:snapshot,checkedAt:new Date(now()).toISOString()};
+   const prior=records(id)[key];let snapshot=original(id,task,record);const base={...prior,stage,requestId,original:snapshot,checkedAt:new Date(now()).toISOString()};
    if(record.pendingReturn||record.persistenceError){
     await bridges[stage].retryReturn(requestId);
     return save(id,key,{...base,status:'return_preserved',message:'同一原返回已恢复保存；已有素材和原审核继续沿原版本处理。'});
@@ -45,10 +50,15 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
    snapshot=original(id,task,record);base.original=snapshot;
    if(!snapshot.executorId)return save(id,key,{...base,status:'waiting_original',message:record.status==='unknown'||record.restored?'原请求已中断，尚无可核对的原执行者；原领取与调用保持待核对，不创建替代执行者。':'原请求已保存，等待原主聊天唯一领取；关闭或切换视图不会撤回请求。',issues:recovery.issues});
    if(recovery.authentication!=='original_callback')return save(id,key,{...base,status:'blocked',message:'原请求的私有认证记录缺失或待核对；保留原 owner 与账本，不自动创建新的回写凭据。',issues:recovery.issues});
-   if(prior?.operationId&&sha(prior.original)===sha(snapshot))return {continuation:copy(prior),dispatchGranted:false};
+   if(prior?.ownerContinuationGrantedAt)return {continuation:copy(prior),dispatchGranted:false};
+   if(prior?.operationId&&sha(prior.original)===sha(snapshot)){
+    const connectionGeneration=await getConnectionGeneration();
+    if(now()>prior.challenge.expiresAt||connectionGeneration!==prior.challenge.connectionGeneration)return renewVerification(id,key,prior,connectionGeneration);
+    return {continuation:copy(prior),dispatchGranted:false};
+   }
    const createdAt=now(),operationId=randomUUID(),connectionGeneration=await getConnectionGeneration(),challenge={operationId,createdAt,expiresAt:createdAt+30*60*1000,connectionGeneration,original:snapshot};
    challenge.digest=sha(challenge);
-   const value={...base,operationId,challenge,status:'submitting',message:'正在向原主聊天提交零图片核对；尚未证明原执行者可恢复。',issues:recovery.issues};
+   const value={...base,operationId,challenge,verificationRound:1,status:'submitting',message:'正在向原主聊天提交零图片核对；尚未证明原执行者可恢复。',issues:recovery.issues};
    await save(id,key,value);
    const evidence='一次继续：先实际核对原执行者、原attempt、返回与图锁；未知不重发，原暂停和原预算保持。';
    try{
@@ -64,19 +74,27 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
  async function reconcileUnlocked(record,event){
   const id=record.context.projectId,key='component:'+record.requestId,r=event.result,value=records(id)[key];let task=locate(id,'component',record.requestId);
   if(!value?.challenge||r.taskId!==value.original.taskId||r.coordinatorThreadId!==value.original.targetThreadId||r.executorId!==value.original.executorId||r.imageCoordinationId!==value.original.imageCoordinationId||r.runId!==value.original.runId||r.proof?.operationId!==value.operationId||r.proof?.digest!==value.challenge.digest)fail('恢复核对须绑定原请求、attempt、owner、runId 和本次挑战');
-  if(sha(original(id,task,record))!==sha(value.original)||await getConnectionGeneration()!==value.challenge.connectionGeneration||now()>value.challenge.expiresAt)fail('原执行范围、owner 或连接代次已变化；旧恢复回执保持冻结');
+  if(sha(original(id,task,record))!==sha(value.original))fail('原执行范围或 owner 已变化；旧恢复回执保持冻结');
   if(paused(id,task)){await save(id,key,{...value,status:'paused',message:'原范围已明确暂停，核对不会自动恢复执行。'});fail('原范围已暂停，请保留原返回并按原范围处理');}
   if(value.ownerContinuationGrantedAt)return {continuation:copy(value),status:'execution-reconciled',requestStatus:record.status,dispatchGranted:false,resumeGranted:false};
+  const connectionGeneration=await getConnectionGeneration();
+  if(now()>value.challenge.expiresAt||connectionGeneration!==value.challenge.connectionGeneration){
+   const e=record.execution;
+   if(!frozenMatches(task,record)||value.original.ownerState!=='held'||e?.executorId!==value.original.executorId||e.runId!==value.original.runId||e.imageCoordinationId!==value.original.imageCoordinationId||e.coordinatorThreadId!==value.original.targetThreadId)fail('原冻结范围或执行者已变化，保留原核验与原锁');
+   const recovery=await generation.recover(id,{requestId:record.requestId});task=locate(id,'component',record.requestId);
+   if(recovery.authentication!=='original_callback'||sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==connectionGeneration)fail('原认证、范围或连接代次待核对，保留原核验与原锁');
+   return {...await renewVerification(id,key,value,connectionGeneration),status:'execution-reverification-required',requestStatus:record.status};
+  }
   if(!verifyTaskRecovery)fail('当前宿主尚不支持原生执行者恢复核验，保留原请求与素材');
   const verified=await verifyTaskRecovery({proof:r.proof,challenge:copy(value.challenge)});
   if(verified?.operationId!==value.operationId||verified.digest!==value.challenge.digest||verified.executorId!==value.original.executorId||!['running','completed'].includes(verified.status)||!verified.nativeEvidence){
    const message='原生工具记录未能证明原执行者状态，请保留原锁并核对原聊天';await save(id,key,{...value,status:'blocked',message,checkedAt:new Date(now()).toISOString()});fail(message);
   }
   task=locate(id,'component',record.requestId);
-  if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration)fail('核对期间原执行范围、暂停或连接代次变化，旧回执不生效');
+  if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration||now()>value.challenge.expiresAt)fail('核对期间原执行范围、暂停、连接代次或有效期变化，旧回执不生效');
   const recovery=await generation.recover(id,{requestId:record.requestId});
   task=locate(id,'component',record.requestId);
-  if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration)fail('原账本核对期间执行范围变化，旧恢复回执不生效');
+  if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration||now()>value.challenge.expiresAt)fail('原账本核对期间执行范围或有效期变化，旧恢复回执不生效');
   const candidateRecovery=recovery.candidateRecovery;
   const candidateSafe=!!candidateRecovery;
   const safe=verified.status==='completed'&&!task.inFlight&&(!task.returnBlock||!!task.returnBlock.resolvedAt)&&recovery.authentication==='original_callback'&&(candidateSafe||record.status!=='unknown'&&recovery.issues.length===0&&(recovery.canContinue||task.status==='delivered'));

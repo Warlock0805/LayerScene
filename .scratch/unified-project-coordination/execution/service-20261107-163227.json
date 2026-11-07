@@ -1,0 +1,11 @@
+{
+  "startedAt": "2026-11-07T08:32:27.0657140Z",
+  "pid": 50520,
+  "sourceHead": "b5f84a32d50cd6a3a963fee9311b3ca892072c55",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "reason": "用户真实宿主重开后，原普通产品进程已退出；按退出前保存证据恢复同址产品服务",
+  "previousSavedEvidence": "evidence/05-all-projects-saved-before-host.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-163227.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-163227.err.log"
+}

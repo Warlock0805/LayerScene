@@ -1,0 +1,26 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+
+const [encodedProof,destination,callId]=process.argv.slice(2);
+if(!encodedProof||!destination)throw Error('需要同一次原生完整返回与新证据路径');
+const toolResult=JSON.parse(Buffer.from(encodedProof,'base64').toString('utf8'));
+const projectId='dc7daf79-1057-486a-8633-ed49b722933c';
+const requestId='6a29e251-1989-43e4-8290-dcb8353a7bc3';
+const threadId='01a1b4c6-01e4-7c83-a7d7-7509b377bc4f';
+const p=JSON.parse(await readFile(`.runtime/editor-projects/${projectId}/project.json`,'utf8'));
+const value=p.taskContinuation.requests[`component:${requestId}`];
+if(value.operationId!=='7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204'||value.ownerContinuationGrantedAt||Date.now()>value.challenge.expiresAt)throw Error('原一次核验已过期或接续已经授予，停止');
+const envelope=JSON.parse(await readFile('C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/amber-image-envelope.json','utf8'));
+if(envelope.requestId!==requestId||envelope.targetThreadId!==value.original.targetThreadId||envelope.context.id!==value.original.taskId)throw Error('原请求身份不符');
+const callback=new URL(envelope.callback.url);
+if(callback.origin!=='http://127.0.0.1:4325')throw Error('回写地址不符');
+const original=value.original;
+const event={requestId,targetThreadId:original.targetThreadId,status:'running',result:{operation:'execution-reconcile',taskId:original.taskId,coordinatorThreadId:original.targetThreadId,executorId:original.executorId,imageCoordinationId:original.imageCoordinationId,runId:original.runId,proof:{operationId:value.operationId,digest:value.challenge.digest,tool:'codex_app.read_thread',threadId,toolResult,...(callId?{callId}:{})}}};
+const response=await fetch(callback,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify(event)});
+const body=await response.json();
+const application=body.application;
+const record={observedAt:new Date().toISOString(),requestId,httpStatus:response.status,operationId:value.operationId,resumeGranted:application?.resumeGranted===true,ownerContinuation:application?.ownerContinuation??null,continuation:application?.continuation??null,message:body.error??body.message??null,scope:'真实宿主重开后同一次继续，以实际官方读取原child的完整原生返回核验；本步骤图片调用0'};
+await writeFile(resolve(destination),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify(record,null,2));
+if(response.status!==200||!application?.ownerContinuation)throw Error('未获直接原执行者接续许可；保留同一原请求');
+if(application.ownerContinuation.tool!=='codex_app.send_message_to_thread'||application.ownerContinuation.hostId!=='local'||application.ownerContinuation.threadId!==threadId||application.ownerContinuation.target!==original.executorId)throw Error('直接许可的原执行者通道不符');

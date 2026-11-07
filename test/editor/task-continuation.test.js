@@ -179,6 +179,16 @@ test('原callback只接受原生核验的精确owner核对，running保持等待
  await f.restart();assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].continuation.status,'waiting_original');
 });
 
+test('一次继续的原生核验失败持久显示具体阻塞并可沿同一挑战补充真实证据',async t=>{
+ const f=await fixture(t);await f.claim();
+ const c=(await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation;
+ const result={operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:c.original.executorId,imageCoordinationId:c.original.imageCoordinationId,runId:c.original.runId,proof:{operationId:c.operationId,digest:c.challenge.digest,tool:'collaboration.list_agents',toolResult:{agents:[]}}};
+ assert.equal((await f.callback(result)).status,409);
+ let task=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(task.continuation.status,'blocked');assert.match(task.continuation.message,/原生.*未能证明.*保留原锁/);assert.equal(task.continuation.operationId,c.operationId);
+ await f.restart();task=(await f.call(f.base+'/task-recovery')).value.tasks[0];assert.equal(task.continuation.status,'blocked');assert.equal(task.budget.usedCalls,0);assert.equal(task.continuation.ownerContinuationGrantedAt,undefined);assert.equal(f.envelopes.length,2);
+ assert.equal((await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation.operationId,c.operationId);assert.equal(f.envelopes.length,2);
+});
+
 test('任务中心一次继续展示待真实核对，离开视图和返回画布保留原owner与编辑',async t=>{
  const f=await fixture(t);await f.claim();
  const text=await f.call(f.base+'/text',{operationId:'manual-text',pageId:f.p.pages[0].id,name:'人工文字',content:'保留编辑',x:10,y:20,width:100,height:40});assert.equal(text.status,200,JSON.stringify(text.value));
@@ -197,6 +207,17 @@ test('原owner回合结束后仅一次允许接续同一owner，重复继续与�
  const first=await f.callback(r);assert.equal(first.status,200,JSON.stringify(first.value));assert.equal(first.value.application.ownerContinuation.target,c.original.executorId);assert.equal(first.value.application.ownerContinuation.imageCallsAuthorized,false);
  const again=await f.callback(r);assert.equal(again.status,200);assert.equal(again.value.application.ownerContinuation,undefined);assert.equal(again.value.application.resumeGranted,false);
  await f.restart();assert.equal((await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation.operationId,c.operationId);assert.equal(f.envelopes.length,2);
+});
+
+test('宿主重开后两种原生证明竞争仅发放一次同child接续并保留原owner契约',async t=>{
+ const f=await fixture(t,{verifyTaskRecovery:async({proof,challenge})=>({operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:proof.callId},...(proof.tool==='codex_app.read_thread'?{ownerTransport:{tool:'codex_app.send_message_to_thread',hostId:challenge.original.expectedHost,threadId:'original-native-child'}}:{})})});await f.claim();
+ const before=(await f.call(f.base+'/image-coordination/'+f.e.context.imageCoordinationId)).value;
+ const c=(await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation;
+ const result=tool=>({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:c.original.executorId,imageCoordinationId:c.original.imageCoordinationId,runId:c.original.runId,proof:{operationId:c.operationId,digest:c.challenge.digest,tool,callId:tool+'-call'}});
+ const first=await f.callback(result('codex_app.read_thread'));assert.equal(first.status,200,JSON.stringify(first.value));
+ const owner=first.value.application.ownerContinuation;assert.equal(owner.tool,'codex_app.send_message_to_thread');assert.equal(owner.hostId,c.original.expectedHost);assert.equal(owner.threadId,'original-native-child');assert.equal(owner.target,c.original.executorId);assert.deepEqual(owner.original,c.original);assert.equal(owner.imageCallsAuthorized,false);
+ const competing=await Promise.all([f.callback(result('collaboration.list_agents')),f.callback(result('codex_app.read_thread'))]);for(const r of competing){assert.equal(r.status,200);assert.equal(r.value.application.resumeGranted,false);assert.equal(r.value.application.ownerContinuation,undefined);}
+ await f.restart();assert.equal((await f.callback(result('codex_app.read_thread'))).value.application.ownerContinuation,undefined);const after=(await f.call(f.base+'/image-coordination/'+f.e.context.imageCoordinationId)).value;assert.deepEqual(after.owner,before.owner);assert.equal(after.confirmation.approval.id,before.confirmation.approval.id);assert.equal(f.envelopes.length,2);
 });
 
 test('旧恢复回执在冻结范围变化后拒绝，原暂停在冷重开后继续保持',async t=>{

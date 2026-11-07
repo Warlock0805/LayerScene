@@ -1,0 +1,65 @@
+{
+  "capturedAt": "2026-11-07T04:07:33.850Z",
+  "scope": "read-only-existing-asset-metadata",
+  "sourceProjectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+  "sourceProjectName": "工作流验收 · 新工程",
+  "assets": [
+    {
+      "componentId": "C01",
+      "componentUuid": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+      "name": "绿色主外框",
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "taskId": "bcce318a-c544-464d-b55e-89339243f665",
+      "requestId": "3ea18937-9d65-443e-9dd7-1cfe2dbd9e99",
+      "attemptId": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "expectedSha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "width": 1004,
+      "height": 1567,
+      "pngPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\assets\\ecc29e7a-d658-4925-99b6-98f7ab12c7b8.png",
+      "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\bcce318a-c544-464d-b55e-89339243f665\\returns\\eb28fc338fb14da3bc87c10a5d4fbdc2.json",
+      "progressPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\bcce318a-c544-464d-b55e-89339243f665\\workflow\\stages\\C01\\direct\\component-progress.json",
+      "progress": [
+        {
+          "status": "done",
+          "outputSha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+          "reviewSchema": "single-component-evidence-v1",
+          "reviewSha256": "328883fd8aa4b26f67112dcc1fa26799868527ff14ed3b7ad757a3d11e4d366b",
+          "identityStatus": "pass",
+          "identityReviewer": "/root/component_c01_bcce318a",
+          "contentStatus": "pass",
+          "outputStatus": "pass"
+        }
+      ]
+    },
+    {
+      "componentId": "C02",
+      "componentUuid": "1848530a-014a-401c-b536-ce4eb1b17359",
+      "name": "角色展示框",
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "taskId": "4eb31750-e470-4d15-bcff-1d621da8937f",
+      "requestId": "a1b9073a-499c-439f-ae87-4006167813c0",
+      "attemptId": "2d669250d90f4ae9b33b4fd2785e386d",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "expectedSha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "width": 1762,
+      "height": 893,
+      "pngPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\assets\\ee73bb7d-361a-4816-b179-b950204f8807.png",
+      "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\4eb31750-e470-4d15-bcff-1d621da8937f\\returns\\2d669250d90f4ae9b33b4fd2785e386d.json",
+      "progressPath": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\4eb31750-e470-4d15-bcff-1d621da8937f\\workflow\\stages\\C01\\direct\\component-progress.json",
+      "progress": [
+        {
+          "status": "done",
+          "outputSha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+          "reviewSchema": "single-component-evidence-v1",
+          "reviewSha256": "45a45e2424580ebe1fa91703b79ae9f31eb135425583a04b1c04b286f35b22c4",
+          "identityStatus": "pass",
+          "identityReviewer": "/root/component_c02_4eb31750",
+          "contentStatus": "pass",
+          "outputStatus": "pass"
+        }
+      ]
+    }
+  ],
+  "note": "只读核对原素材字节与已保存来源。这里不是新的视觉审核或外部调用次数认证；正式复用仍经过应用服务校验原合格档案。"
+}

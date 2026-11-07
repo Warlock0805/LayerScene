@@ -113,7 +113,7 @@ export function assemblyState(service,id,batchId){
  const texts=b.texts.map((m,index)=>{const instanceId=associations[index].instanceId,n=page.instances.find(n=>n.id===instanceId);return {...copy(m),instanceId:n?.id,status:textConflicts.has(instanceId)?'conflict':n?.type==='text'?'placed':'pending'};});
  const missing=members.filter(m=>m.production!=='qualified').map(m=>m.componentId),complete=!missing.length&&members.every(m=>m.status==='placed')&&texts.every(m=>m.status==='placed');
  const preservation=productionPreservationState(service,id,b),preservationBlocked=(b.productionReviewRequired||b.confirmation?.productionReview)&&(preservation.status==='failed'||preservation.coverage!=='full'||preservation.issues.length);
- const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size&&!(review.status==='pass'&&preservationBlocked)?review.status:'pending',...(review?{review:copy(review)}:{})};
+ const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size&&!(review.status==='pass'&&(!complete||preservationBlocked))?review.status:'pending',...(review?{review:copy(review)}:{})};
  const result={batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout,preservation};
  return {...result,closeout:pageCloseoutState(p,b,result)};
 }
@@ -179,7 +179,8 @@ export async function applyAssembly(service,id,input){
   ordered.splice(index,0,next.instances.find(n=>n.id===item.id));ranks.set(item.id,item.z);
  }
  next.instances=ordered;validateLayerOrganization(next,service.errorClass);
- service.history.record(p);for(const [componentId,error] of assetErrors){const member=b.members.find(m=>m.componentId===componentId);if(error)member.assetError=error;else delete member.assetError;}p.pages[p.pages.indexOf(page)]=next;b.textBindings=bindings;b.imageBindings=imageBindings;b.imageVersions=imageVersions;b.appliedPlanDigest=plan.digest;s.operations.push({operationId:input.operationId,input:copy(input)});p.revision++;service.bumpTargets(id,changedLayerIds(page,next));await service.save(id);
+ if(!isDeepStrictEqual(page,next))service.history.record(p);
+ for(const [componentId,error] of assetErrors){const member=b.members.find(m=>m.componentId===componentId);if(error)member.assetError=error;else delete member.assetError;}p.pages[p.pages.indexOf(page)]=next;b.textBindings=bindings;b.imageBindings=imageBindings;b.imageVersions=imageVersions;b.appliedPlanDigest=plan.digest;s.operations.push({operationId:input.operationId,input:copy(input)});p.revision++;service.bumpTargets(id,changedLayerIds(page,next));await service.save(id);
  return {project:copy(service.current(id)),state:assemblyState(service,id,b.id)};
 }
 

@@ -20,6 +20,8 @@ import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
+import {createComponentBatchScheduling} from './component-batch-scheduling.js';
+import {hostImageCapacity} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -51,7 +53,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -74,9 +76,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
+  const componentBatches=createComponentBatchScheduling(service);
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const hostOperations=codex.routing!==false?createHostOperations({service,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const hostOperations=codex.routing!==false?createHostOperations({service,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope){
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
@@ -233,6 +236,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const url=new URL(req.url,`http://${host}`);
       if(req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-token']))draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
       currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
+      const nativeSessionComplete=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/complete$/);
+      if(nativeSessionComplete&&req.method==='POST'&&req.headers.authorization){
+        const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('主聊天核验回写过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('主聊天核验回写格式无效');}
+        const result=await currentSession.completeSelected(nativeSessionComplete[1],/^Bearer (.+)$/.exec(req.headers.authorization)?.[1],input);wakePreparations(nativeSessionComplete[1]);return send(200,result);
+      }
       const nativeSessionClaim=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/claim$/);
       if(nativeSessionClaim&&req.method==='POST'&&req.headers.authorization){
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('当前聊天领取请求过大',413);chunks.push(chunk);}
@@ -460,6 +469,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
+        if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
+        if(req.method==='GET'&&imageId==='capacity')return send(200,await hostImageCapacity(service));
+        if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatches.register(id,body));
         if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
         if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));
       }

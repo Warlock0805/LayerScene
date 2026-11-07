@@ -171,3 +171,10 @@ test('收到但未通过的分析在界面列表和面板持续显示修订原�
  await page.poll();assert.match($('#planning-status').textContent,/分析结果未通过/);
  assert.equal(f.envelopes.length,1);assert.equal((await f.call(f.base)).value.referencePlanning.versions.length,0);
 });
+
+test('未领取的未知请求保持持久排队且不占真实宿主执行容量',async t=>{
+ const f=await fixture(t),unclaimed=await f.submit(1,'unclaimed-unknown');await f.callback(unclaimed.envelope,'unknown',undefined,{error:'受控投递结果未知，尚未领取任何执行权'});
+ const a=await f.submit(0,'actual-planning');assert.equal((await f.execution(a.envelope,'execution-claim','actual-planning-owner',2)).value.application.executionGranted,true);await f.execution(a.envelope,'execution-start','actual-planning-owner',2);
+ const visual=await f.visual(1,'actual-visual'),e=visual.envelope;const granted=await f.call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation:'execution-claim',coordinatorThreadId:e.targetThreadId,executorId:'actual-visual-owner',capacity:2,evidence:'受控实际设计执行者就绪'}},{authorization:'Bearer '+e.callback.token});assert.equal(granted.value.application.executionGranted,true);
+ const capacity=(await f.call(f.base+'/image-coordination/capacity')).value;assert.equal(capacity.occupied.length,2);assert.equal(capacity.occupied.some(v=>v.id==='unclaimed-unknown'),false);
+});

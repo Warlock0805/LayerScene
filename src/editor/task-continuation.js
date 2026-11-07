@@ -25,7 +25,7 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
   const key=stage+':'+requestId,lock=id+':'+key;if(transactions.has(lock))return transactions.get(lock);
   const operation=(async()=>{
    let task=locate(id,stage,requestId),record=await bridges[stage].inspectRequest(requestId)??task.request??task;
-   const prior=records(id)[key],snapshot=original(id,task,record),base={stage,requestId,original:snapshot,checkedAt:new Date(now()).toISOString()};
+   const prior=records(id)[key];let snapshot=original(id,task,record);const base={stage,requestId,original:snapshot,checkedAt:new Date(now()).toISOString()};
    if(record.pendingReturn||record.persistenceError){
     await bridges[stage].retryReturn(requestId);
     return save(id,key,{...base,status:'return_preserved',message:'同一原返回已恢复保存；已有素材和原审核继续沿原版本处理。'});
@@ -41,9 +41,11 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
     if(snapshot.ownerState!=='held')return save(id,key,{...base,status:'blocked',message:'原图片级 owner 已释放或状态不支持恢复，保留原素材与账本。'});
     if(typeof verifyTaskRecovery!=='function')return save(id,key,{...base,status:'blocked',message:'当前宿主不支持原生执行者恢复核验，保留原 owner、素材与独立编辑。'});
    }
-   if(prior?.operationId&&sha(prior.original)===sha(snapshot))return {continuation:copy(prior),dispatchGranted:false};
    const recovery=await generation.recover(id,{requestId});task=locate(id,stage,requestId);
+   snapshot=original(id,task,record);base.original=snapshot;
    if(!snapshot.executorId)return save(id,key,{...base,status:'waiting_original',message:record.status==='unknown'||record.restored?'原请求已中断，尚无可核对的原执行者；原领取与调用保持待核对，不创建替代执行者。':'原请求已保存，等待原主聊天唯一领取；关闭或切换视图不会撤回请求。',issues:recovery.issues});
+   if(recovery.authentication!=='original_callback')return save(id,key,{...base,status:'blocked',message:'原请求的私有认证记录缺失或待核对；保留原 owner 与账本，不自动创建新的回写凭据。',issues:recovery.issues});
+   if(prior?.operationId&&sha(prior.original)===sha(snapshot))return {continuation:copy(prior),dispatchGranted:false};
    const createdAt=now(),operationId=randomUUID(),connectionGeneration=await getConnectionGeneration(),challenge={operationId,createdAt,expiresAt:createdAt+30*60*1000,connectionGeneration,original:snapshot};
    challenge.digest=sha(challenge);
    const value={...base,operationId,challenge,status:'submitting',message:'正在向原主聊天提交零图片核对；尚未证明原执行者可恢复。',issues:recovery.issues};
@@ -73,7 +75,7 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
   const recovery=await generation.recover(id,{requestId:record.requestId});
   task=locate(id,'component',record.requestId);
   if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration)fail('原账本核对期间执行范围变化，旧恢复回执不生效');
-  const safe=verified.status==='completed'&&!task.inFlight&&!task.returnBlock&&record.status!=='unknown'&&recovery.issues.length===0&&(recovery.canContinue||['saved_pending_review','reviewed','delivered'].includes(task.status));
+  const safe=verified.status==='completed'&&!task.inFlight&&!task.returnBlock&&record.status!=='unknown'&&recovery.authentication==='original_callback'&&recovery.issues.length===0&&(recovery.canContinue||['saved_pending_review','reviewed','delivered'].includes(task.status));
   const status=verified.status==='running'?'waiting_original':safe?'owner_checked':'blocked';
   const message=status==='waiting_original'?'原生记录确认原执行者仍在运行，等待同一执行者；关闭视图不暂停工作。':safe?'原执行者本回合已结束，原锁与账本已核对；由主聊天沿同一 owner 接续合法剩余工作。':'原执行者回合已结束，原调用或账本仍待核对；未知调用不重新派发。';
   const response=await save(id,key,{...value,status,message,checkedAt:new Date(now()).toISOString(),nativeEvidence:copy(verified.nativeEvidence),issues:recovery.issues,remainingCalls:recovery.remainingCalls,nextAction:safe?'followup_original_owner':verified.status==='running'?'wait_original_owner':'verify_original_call',...(safe?{ownerContinuationGrantedAt:new Date(now()).toISOString()}: {})});

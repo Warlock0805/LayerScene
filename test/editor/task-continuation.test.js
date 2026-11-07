@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,mkdir,rmdir} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,mkdir,rmdir,rename} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -135,4 +136,10 @@ test('原任务冻结索引与原request不一致时不能以新继续建立替�
  const f=await fixture(t);await f.claim();const task=f.service.current(f.p.id).componentGeneration.tasks[0];task.listDigest='changed-original-index';await f.service.save(f.p.id);
  const result=await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId});assert.equal(result.status,200);assert.equal(result.value.continuation.status,'blocked');assert.match(result.value.continuation.message,/原请求.*冻结/);assert.equal(f.envelopes.length,1);
  task.listDigest=f.e.context.listDigest;delete task.row;await f.service.save(f.p.id);const missing=await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId});assert.equal(missing.status,200);assert.equal(missing.value.continuation.status,'blocked');assert.equal(f.envelopes.length,1);
+});
+
+test('冷重开原认证缺失时继续仅阻塞，不新建callback凭据或重新投递',async t=>{
+ const f=await fixture(t);await f.claim();const name=createHash('sha256').update(f.e.requestId).digest('hex')+'.json';
+ for(const path of [join(f.service.root,'.component-requests',name),join(f.service.root,'.routed-requests','component',name)])await rename(path,path+'.controlled-backup');
+ await f.restart();const result=await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId});assert.equal(result.status,200);assert.equal(result.value.continuation.status,'blocked');assert.match(result.value.continuation.message,/原.*认证/);assert.equal(f.envelopes.length,1);
 });

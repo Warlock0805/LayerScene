@@ -2,7 +2,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectService } from '../../src/editor/project-service.js';
@@ -75,6 +75,21 @@ test('相同成果的重复收尾保留人工文字的重做，下一次撤销�
  await f.service.undo(f.p.id);await f.service.undo(f.p.id);
  assert.equal(f.service.current(f.p.id).pages[0].instances.filter(n=>n.type==='text').length,0);
  assert.deepEqual(await f.service.asset(f.p.id,q.binding.versionId),f.png);
+});
+
+test('整屏通过后原PNG失效仍保留历史审核，当前缺件投影不能继续显示布局合格',async t=>{
+ const f=await fixture(t),q=await qualified(f),b=await batch(f),input=layout(f,b);
+ input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(0,0,500,250),z:0,evidence:'明确关联原合格素材'}];
+ const plan=await f.service.planAssembly(f.p.id,input);
+ const applied=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'reviewed-closeout'});
+ await f.service.reviewAssembly(f.p.id,{batchId:b.id,pageDigest:applied.state.pageDigest,status:'pass',reviewer:'受控整屏观察',evidence:'完整底板与两条独立文字已实际对照'});
+ assert.equal(f.service.assemblyState(f.p.id,b.id).status,'complete');
+ const image=join(f.service.directory(f.p.id),'assets',q.binding.versionId+'.png');await rename(image,image+'.unavailable');
+ const result=await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'verify-missing-original'});
+ assert.deepEqual(result.state.missing,['C01']);assert.equal(result.state.status,'partial');
+ assert.equal(result.state.layout.status,'pending');assert.equal(result.state.layout.review.status,'pass');
+ assert.equal(result.state.closeout.status,'not_started');
+ assert.equal(result.project.pages[0].instances.filter(n=>n.type==='text').length,2);
 });
 
 test('新装配缺少结构化审阅时不能整页合格，真实历史装配仍能恢复原审核',async t=>{

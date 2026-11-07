@@ -113,7 +113,7 @@ export function assemblyState(service,id,batchId){
  const texts=b.texts.map((m,index)=>{const instanceId=associations[index].instanceId,n=page.instances.find(n=>n.id===instanceId);return {...copy(m),instanceId:n?.id,status:textConflicts.has(instanceId)?'conflict':n?.type==='text'?'placed':'pending'};});
  const missing=members.filter(m=>m.production!=='qualified').map(m=>m.componentId),complete=!missing.length&&members.every(m=>m.status==='placed')&&texts.every(m=>m.status==='placed');
  const preservation=productionPreservationState(service,id,b),preservationBlocked=(b.productionReviewRequired||b.confirmation?.productionReview)&&(preservation.status==='failed'||preservation.coverage!=='full'||preservation.issues.length);
- const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size&&!(review.status==='pass'&&preservationBlocked)?review.status:'pending',...(review?{review:copy(review)}:{})};
+ const review=b.review,layout={status:review&&review.pageDigest===pageHash(page)&&review.planDigest===b.appliedPlanDigest&&!textConflicts.size&&!(review.status==='pass'&&(!complete||preservationBlocked))?review.status:'pending',...(review?{review:copy(review)}:{})};
  const result={batchId:b.id,pageId:b.pageId,pageDigest:pageHash(page),members,texts,missing,qualified:members.filter(m=>m.production==='qualified').length,total:members.length,status:complete?(layout.status==='pass'?'complete':'awaiting_layout_review'):'partial',layout,preservation};
  return {...result,closeout:pageCloseoutState(p,b,result)};
 }

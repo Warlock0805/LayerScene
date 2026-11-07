@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
@@ -49,6 +49,49 @@ async function fixture(t,{maxCalls=1,single=false}={}){
  const complete=a=>a.callback({taskId:a.e.context.id,coordinatorThreadId:a.e.targetThreadId,executorId:'image-owner',imageCoordinationId:a.e.context.imageCoordinationId},'completed',{response:'受控原合格交付',source:{host:'local',interface:'controlled-test',responseId:a.e.requestId}});
  return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes,origin,token};
 }
+
+test('独立历史副本保留原任务且不重复占用宿主实际容量',async t=>{
+ const f=await fixture(t,{single:true}),a=await f.submit('C01'),prepared=await f.prepare(a);
+ const archive=await f.service.backupProject(f.p.id),copy=await f.service.importProject({archive});
+ const base=`/api/projects/${f.p.id}`,capacity=(await f.call(base+'/image-coordination/capacity')).value;
+ assert.equal(capacity.occupied.length,1,'历史owner和在途快照不能占用第二个真实执行位置');
+ assert.equal(capacity.occupied[0].projectId,f.p.id);
+ assert.equal(capacity.intervals.filter(i=>i.kind==='component-image').length,1);
+ const historical=(await f.call(`/api/projects/${copy.project.id}`)).value.componentGeneration.tasks[0];
+ assert.equal(historical.inFlight,true,'原调用账本继续保留');
+ assert.equal((await a.op('inspect')).status,200);
+ const source=structuredClone((await f.call(base)).value),sourceFile=join(f.service.directory(f.p.id),'project.json'),sourceWrittenAt=(await stat(sourceFile)).mtimeMs;
+ assert.equal((await f.call(`/api/projects/${copy.project.id}/direction-replacements`,{operationId:'copy-local-direction',intent:'replace',confirmed:true,requirements:'副本使用新的独立方向',targets:[{requestId:a.e.requestId}]})).status,200);
+ assert.deepEqual((await f.call(base)).value,source,'副本的本地方向决定不能写回原工程的图片记录');
+ assert.equal((await stat(sourceFile)).mtimeMs,sourceWrittenAt,'副本方向替换不重写原工程文件');
+ await f.save(a,prepared.work);await f.review(a,prepared);assert.equal((await f.complete(a)).status,200);
+ assert.equal((await f.call(base+'/image-coordination/capacity')).value.occupied.length,0,'原任务完成后副本历史inFlight也不转为独立调用占位');
+});
+
+test('整图替换在尚无调用许可时完成原图收尾并释放实际容量',async t=>{
+ const f=await fixture(t),a=await f.submit('C01');await f.prepare(a,{dispatch:false});
+ const base=`/api/projects/${f.p.id}`,input={operationId:'replace-before-first-call',intent:'replace',confirmed:true,requirements:'整图采用新方向',targets:[{imageCoordinationId:a.e.context.imageCoordinationId}]};
+ assert.equal((await f.call(base+'/direction-replacements',input)).status,200);
+ const image=(await f.call(base+'/image-coordination/'+a.e.context.imageCoordinationId)).value;
+ assert.equal(image.receipt?.workflowEnded,true,'无在途和待审返回时，替换事务完成原图收尾');
+ assert.equal(image.owner.state,'released');assert.deepEqual(image.receipt.missing,['C01','C02']);
+ assert.equal(image.receipt.members[0].reservedCalls,0);
+ const capacity=(await f.call(base+'/image-coordination/capacity')).value;
+ assert.equal(capacity.occupied.length,0);assert.ok(capacity.intervals.find(i=>i.id===image.id).endedAt);
+ assert.equal((await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}})).status,409);
+ assert.equal((await f.call(base+'/direction-replacements',input)).value.replayed,true);
+ assert.equal((await f.call(base+'/image-coordination/'+image.id)).value.receipt.id,image.receipt.id);
+});
+
+test('整图替换保留明确暂停的已保存候选和原owner直到完成审核',async t=>{
+ const f=await fixture(t,{single:true}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;
+ await f.save(a,prepared.work);assert.equal((await a.op('pause')).status,200);
+ assert.equal((await f.call(base+'/direction-replacements',{operationId:'replace-paused-candidate',intent:'replace',confirmed:true,requirements:'采用新方向并保全旧返回',targets:[{imageCoordinationId:a.e.context.imageCoordinationId}]})).status,200);
+ const image=(await f.call(base+'/image-coordination/'+a.e.context.imageCoordinationId)).value;
+ assert.equal(image.receipt,undefined,'暂停不会代替原候选审核');assert.equal(image.owner.state,'held');
+ assert.equal((await f.call(base)).value.componentGeneration.tasks[0].paused,true);
+ assert.equal((await f.call(base+'/image-coordination/capacity')).value.occupied.length,1);
+});
 
 test('一张已批准源图只有一个图片级协调者，原逐件映射与顺序在公开服务保持',async t=>{
  const f=await fixture(t),a=await f.submit('C01'),b=await f.submit('C02');

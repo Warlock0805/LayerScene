@@ -45,6 +45,26 @@ async function callback(f,e,status,result,extra={}) {
 }
 const claim=(f,e)=>callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
 
+test('独立副本的历史视觉稿许可不占宿主容量，原返回完成后实际位置释放',async t=>{
+ const f=await fixture(t),context=await authorized(f),r=await submit(f,context,'portable-visual-capacity');
+ assert.equal((await claim(f,r.envelope)).value.application.dispatchGranted,true);
+ const archive=(await f.call(f.base+'/backup',{})).value,imported=await f.call('/api/project-import',{archive});assert.equal(imported.status,201);
+ let capacity=(await f.call(f.base+'/image-coordination/capacity')).value;
+ assert.equal(capacity.occupied.length,1);assert.equal(capacity.occupied[0].projectId,f.project.id);
+ const copyBase=`/api/projects/${imported.value.project.id}`,copyFixture={...f,base:copyBase,project:imported.value.project};
+ const page=(await f.call(copyBase+'/pages',{operationId:'copy-independent-page',name:'独立新方向页面',width:512,height:512})).value.pages.at(-1);
+ let copyInput=(await f.call(copyBase+'/visual-input',{...input,pageId:page.id})).value;
+ copyInput=(await f.call(copyBase+'/approve-visual',{...permission,inputDigest:copyInput.visualDrafts.input.digest,authorizationSource:'prior-chat-approval'})).value;
+ const independent=await submit(copyFixture,{projectId:imported.value.project.id,pageId:page.id,inputDigest:copyInput.visualDrafts.input.digest,approvalId:copyInput.visualDrafts.approvals.at(-1).id},'copy-new-visual-capacity');
+ assert.equal(independent.result.status,202,JSON.stringify(independent.result.value));
+ assert.equal((await claim(copyFixture,independent.envelope)).value.application.dispatchGranted,true);
+ capacity=(await f.call(f.base+'/image-coordination/capacity')).value;assert.equal(capacity.occupied.length,2,'副本独立新批准的实际调用继续占用容量');
+ await callback(f,r.envelope,'completed',(await returned(f,r.envelope)).result);
+ capacity=(await f.call(f.base+'/image-coordination/capacity')).value;assert.equal(capacity.occupied.length,1);assert.equal(capacity.occupied[0].projectId,imported.value.project.id);
+ const copy=(await f.call(copyBase)).value;
+ assert.equal(copy.visualDrafts.attempts[0].id,r.envelope.context.attemptId);assert.ok(copy.visualDrafts.attempts[0].dispatchedAt);
+});
+
 test('新整体视觉稿冻结六项保留要求，实际审核失败或待核对阻止采用与保存风格，生成回写不能自报通过',async t=>{
  const f=await fixture(t),context=await authorized(f),r=await submit(f,context,'preservation-review');await claim(f,r.envelope);
  const returnedImage=await returned(f,r.envelope);await callback(f,r.envelope,'completed',{...returnedImage.result,preservationReview:{status:'pass'}});

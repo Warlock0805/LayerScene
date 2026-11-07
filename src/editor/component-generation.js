@@ -398,7 +398,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
   const prior=t.events.find(e=>e.operationId===r.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),...(prior.application.requestStatus==='queued'&&!['waiting','ready'].includes(t.scheduling?.state)?{requestStatus:record.status}:{}),dispatchGranted:false,replayed:true};}
-  if(['advance','image-started','resume','requeue-timeout'].includes(r.operation))assertDirectionDispatch(service.current(t.projectId),t);
+  if(['advance','image-started','requeue-timeout'].includes(r.operation)||r.operation==='resume'&&r.arguments?.recovery_operation_id===undefined)assertDirectionDispatch(service.current(t.projectId),t);
   if(t.reviewOnlyRecovery&&['advance','image-started','requeue-timeout'].includes(r.operation))reject('原请求执行结果未知，本次继续仅审核已核对的原候选，禁止新增图片派发');
   const args=copy(r.arguments??{});let result,unknownReconciled;
   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);

@@ -18,14 +18,16 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   let entries;try{entries=await readdir(join(service.root,directory));}catch(error){if(error.code==='ENOENT')continue;throw error;}
   for(const file of entries.filter(f=>/^[a-f0-9]{64}\.json$/.test(f))){const r=JSON.parse(await readFile(join(service.root,directory,file),'utf8')).record;if(r?.executionContract?.protocol==='planning-execution-v1')remember(r);}
  }
- for(const p of projects)for(const r of [...p.referencePlanning?.requests??[],...p.visualDrafts?.requests??[]])if(r.executionContract?.protocol==='planning-execution-v1')remember(r);
+ for(const p of projects)for(const r of [...p.referencePlanning?.requests??[],...p.visualDrafts?.requests??[]])if(!p.portableRecovery?.requestIds?.includes(r.requestId)&&r.executionContract?.protocol==='planning-execution-v1')remember(r);
  for(const [,r]of planningRecords.get(service)??[])remember(r);
  for(const r of planning.values()){
   if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??null,evidence:r.execution.startEvidence});
   if(r.requestId!==excludePlanningRequestId&&r.execution?.reservedAt&&!r.execution.endedAt)occupied.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,state:r.execution.startedAt?'running':'reserved_or_unknown'});
  }
  for(const p of projects){
-  const images=p.componentImageCoordination?.images??[],tasks=p.componentGeneration?.tasks??[];
+  const historicalRequest=id=>p.portableRecovery?.requestIds?.includes(id)===true;
+  const tasks=(p.componentGeneration?.tasks??[]).filter(t=>!p.portableRecovery?.taskIds?.includes(t.id)&&!historicalRequest(t.requestId));
+  const images=(p.componentImageCoordination?.images??[]).filter(i=>!i.members?.some(m=>historicalRequest(m.requestId))||tasks.some(t=>t.imageCoordinationId===i.id));
   for(const image of images){
    const startedAt=image.owner?.startedAt??tasks.find(t=>t.imageCoordinationId===image.id&&t.request?.execution?.startedAt)?.request.execution.startedAt;
    if(startedAt)intervals.push({kind:'component-image',projectId:p.id,id:image.id,startedAt,endedAt:image.receipt?.createdAt??null,evidence:image.owner?.startEvidence??null});
@@ -40,6 +42,7 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
    }
   }
   for(const attempt of p.visualDrafts?.attempts??[]){
+   if(historicalRequest(attempt.requestId))continue;
    if(attempt.startedAt)intervals.push({kind:'visual',projectId:p.id,id:attempt.id,startedAt:attempt.startedAt,endedAt:attempt.completedAt??null,evidence:attempt.startEvidence});
    if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','result-rejected'].includes(attempt.status)&&!occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId))occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
   }

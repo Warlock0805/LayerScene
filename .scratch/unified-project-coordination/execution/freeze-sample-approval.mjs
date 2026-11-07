@@ -21,10 +21,15 @@ const approval = {
   visualDraftLimit: 0,
   stopConditions: '见已批准 sample-plan.md；成功即停；未知、保存失败不重生；不额外超时回补；原奖励额度独立保留',
 };
-await writeFile(`${root}/samples/approval.json`, JSON.stringify(approval, null, 2) + '\n', { flag: 'wx' });
+const frozenApproval = JSON.stringify(approval, null, 2) + '\n';
+try {
+  await writeFile(`${root}/samples/approval.json`, frozenApproval, { flag: 'wx' });
+} catch (error) {
+  if (error.code !== 'EEXIST' || JSON.stringify(JSON.parse(await readFile(`${root}/samples/approval.json`, 'utf8'))) !== JSON.stringify(approval)) throw error;
+}
 const args = ['resources/component-workflow/black-white-pair-ui-assets-2026-10-27/scripts/workflow_guard.py', 'confirmation-receipt'];
 for (const entry of entries) args.push('--entry', entry.list, '1');
-args.push('--evidence-ref', `${root}/samples/approval.json`, '--confirmed-at', approval.approvedAt, '--output-policy', 'transparent-first-v3');
+args.push('--evidence-ref', `${root}/samples/approval.json`, '--confirmed-at', String(Math.floor(Date.parse(approval.approvedAt) / 1000)), '--output-policy', 'transparent-first-v3');
 const raw = execFileSync('python', args, { cwd: 'E:/LayerScene', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
 const receipt = JSON.parse(raw.toString('utf8'));
 await writeFile(`${root}/samples/confirmation-receipt.json`, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });

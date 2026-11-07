@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { guardRedesignProduction, guardRedesignLayers } from './scene-redesign.js';
 import { checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.js';
 import { guardStylePageMembers } from './style-pages.js';
-import { requestArtifact } from './portable-project.js';
+import { requestArtifact, assertBatchExecution } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
 import { freezeProductionReview, productionPreservationState } from './production-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -195,10 +195,11 @@ export async function reviewAssembly(service,id,input){
 }
 
 export async function advanceAssemblyBatch(service,id,input,submit){
- const b=batchOf(service,id,input.batchId);if(!input.automatic)b.enabled=input.enabled!==false;
+ const b=batchOf(service,id,input.batchId);if(input.automatic||input.enabled!==false){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}if(!input.automatic)b.enabled=input.enabled!==false;
  service.assemblyAdvances??=new Map();const prior=service.assemblyAdvances.get(id)??Promise.resolve();
  const operation=prior.catch(()=>{}).then(async()=>{
   const p=service.current(id),b=batchOf(service,id,input.batchId);
+  if(b.enabled){assertBatchExecution(service,id,b);assertBatchAuthorization(service,p,b);}
   await service.save(id);
   if(!b.enabled)return assemblyState(service,id,b.id);
   for(const member of b.members){

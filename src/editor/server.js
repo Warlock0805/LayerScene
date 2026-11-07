@@ -41,6 +41,7 @@ import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
+import {createTaskContinuation} from './task-continuation.js';
 import { createBatchComponentProduction } from './batch-component-production.js';
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
@@ -148,7 +149,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     progressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.progressRequest(record,event),
     terminalProgressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.terminalProgressRequest(record,event),
     completeRequest:(record,event)=>isCloseout(record)?pageCloseout.hooks.completeRequest(record,event):productionHooks.completeRequest(record,event)};
-  const finalComponentHooks={...componentHooks,async completeRequest(record,event){
+  const finalComponentHooks={...componentHooks,progressRequest:(record,event)=>event.result?.operation==='execution-reconcile'?taskContinuation.reconcile(record,event):componentHooks.progressRequest(record,event),async completeRequest(record,event){
     const result=await componentHooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
       try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
@@ -171,6 +172,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
+  const taskContinuation=createTaskContinuation({service,generation,bridges:{component:componentBridge,visual:visualBridge,analysis:planningBridge},verifyTaskRecovery:codex.verifyTaskRecovery,getConnectionGeneration:clientConnection.getConnectionGeneration});
   // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
   const localDraft=async draft=>{
     const {path,input}=draft.operation,p=service.current(draft.projectId);
@@ -425,12 +427,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
-      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return)$/);
+      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return|continue-task)$/);
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
         const recoverySummary=async()=>{const current=service.current(id);return taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))});};
         if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
+        if(req.method==='POST'&&recoveryRoute[2]==='continue-task')return send(200,await taskContinuation.begin(id,body,`http://${host}`));
         if(req.method==='POST'&&recoveryRoute[2]==='check-generation'){
           assertRequestExecution(service,id,body.requestId);
           await generation.recover(id,{requestId:body.requestId});
@@ -525,6 +528,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='generation-recovery')return send(200,await generation.recoverAll(id));
         if(req.method==='GET'&&action==='generation-candidate'&&assetId)return send(200,await generation.candidateImage(id,assetId,url.searchParams.get('background')),'image/png');
         if(req.method==='POST'&&action==='continue-generation'){
+          if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           if(recovery.canContinue!==true)throw new ProjectError('当前原任务未通过原预算续作核对，请先核对原调用、证据与剩余额度',409);
           const record=await generation.coordinationRecord(id,body);
@@ -534,6 +538,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,{...recovery,...coordination,dispatchGranted:false});
         }
         if(req.method==='POST'&&action==='recover-generation'){
+          if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           const record=await generation.coordinationRecord(id,body);
           if(!hostOperations&&record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);

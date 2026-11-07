@@ -24,3 +24,5 @@ Status: ready-for-agent
 ## Comments
 
 故障注入与真实重开证据分别记录。
+
+2026-11-07：已实现任务中心一次继续、持久恢复核对与原 callback 原生执行者核验。公开 API/UI、并发点击、冷服务重开、暂停、原返回补存、旧范围冻结、未知请求与旧入口共用门禁通过受控零图片回归。原生适配采用授权 root 线程实际观察到的 `namespace:collaboration/name:list_agents` 调用与完整返回结构；只按精确 canonical owner、原请求/runId 与本次挑战核对。证据和真实验收步骤见 [05 恢复证据](../evidence/05-history-recovery.md)。真实关闭聊天视图、真实宿主退出重开、原 owner 接续与实际浏览器验收保持开放；未填写 Resolution。

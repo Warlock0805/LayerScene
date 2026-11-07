@@ -58,3 +58,5 @@
 纯编辑器首次准备目前沿连接单打开 Codex 预填说明，并准确提示用户在宿主选择项目及发送。当前已核对的桌面接口尚未建立无需执行器聊天上下文的自动创建契约；一键自动创建及真实空闲执行保持待验收。任务 02 的当前证据与宿主能力边界见[实施证据](../.scratch/unified-project-coordination/evidence/02-coordinator-routing.md)。
 
 诊断的唯一领取响应还包含 `instructions:{tool:'functions.exec',code}`。仅本次 `claimGranted:true` 的接收者原样执行此固定公开代码；重复领取不返回执行指令。代码通过既有诊断 runner 处理限定资料及原 callback，不在通知中展开认证信封。
+
+客户端连接代次变化时，`renew-begin` 为当前代次冻结全新挑战；`renew-complete` 要求该代次未再次变化且重新核验原宿主、项目及聊天一致，才更新私有连接代次并续接原请求。原绑定与业务批准保持，未经新核验的旧会话继续拒绝领取。

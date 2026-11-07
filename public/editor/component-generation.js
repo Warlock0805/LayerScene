@@ -32,9 +32,13 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  function supplementalStatus(task){const delivery=task.supplementalDeliveries?.at(-1);return delivery?(task.reuseRevisions?.find(r=>r.id===delivery.revisionId)?.status??(task.binding?'applied':'qualified')):null;}
  function hasQualifiedResult(task){return !!supplementalStatus(task)||['applied','delivered','candidate','conflict','adopted'].includes(task.status);}
  function hasUnknownCall(task){return task.inFlight===true||task.requestStatus==='unknown';}
+ function originalVersion(task){
+  const p=getProject(),version=p.versions?.find(v=>v.id===task.deliveredVersionId),g=version?.generation;
+  return version?.sha256&&g&&task.contractSha256&&task.attempt?.attempt_id&&g.taskId===task.id&&g.requestId===task.requestId&&g.approvalId===task.approval?.id&&g.componentId===task.componentId&&g.contractSha256===task.contractSha256&&g.attemptId===task.attempt.attempt_id&&g.listDigest===task.listDigest&&g.interfaceVersionId===task.interfaceVersionId&&p.components?.some(c=>c.id===version.componentId)?version:null;
+ }
  function qualifiedLabel(task){
   const p=getProject(),candidate=p.instanceEditing?.candidates?.find(c=>c.id===task.candidateId),binding=task.binding;
-  const versionId=candidate?.versionId??binding?.versionId,version=p.versions?.find(v=>v.id===versionId);
+  const preserved=originalVersion(task),versionId=candidate?.versionId??binding?.versionId??preserved?.id,version=p.versions?.find(v=>v.id===versionId);
   if(versionId&&Array.isArray(p.versions)&&!version)return '合格结果记录保留，素材版本缺失，请核对';
   const instanceId=candidate?.instanceId??binding?.instanceId,pageId=candidate?.pageId??task.pageId;
   const instance=p.pages.filter(page=>!pageId||page.id===pageId).flatMap(page=>page.instances??[]).find(i=>i.id===instanceId);
@@ -46,6 +50,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   }
   if(task.status==='conflict'||supplementalStatus(task)==='conflict')return labels.conflict;
   if(binding&&version)return instance?'合格版本已保留，当前画布使用其他版本':'合格版本已保留，当前画布绑定待核对';
+  if(preserved)return '原版本合格素材已保存；当前画布尚未装配';
   return '合格结果已保留，当前使用情况待核对';
  }
  function taskLabel(task){
@@ -112,7 +117,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   choices.value=String(Math.max(0,options.findIndex(item=>item.approval.id===previous?.approval.id&&item.row.id===previous?.row.id)));
   if(focusTask){const task=originalTask();let selected=task?options.findIndex(o=>o.approval.id===task.approval.id&&o.row.id===task.componentId):-1;if(task&&selected<0){selected=options.length;options.push({approval:task.approval,row:task.row});const option=el('option',`${task.row.name} · 历史任务（只读）`);option.value=String(selected);choices.append(option);}choices.value=selected<0?'':String(selected);}choices.disabled=!!focusTask;
   list.replaceChildren();for(const [index,task] of (p.componentGeneration?.tasks??[]).entries()){if(!task?.row||!task?.approval||!Array.isArray(task.events)){list.append(el('p',`第 ${index+1} 条任务记录损坏，请核对原工程文件；其他任务保留。`));continue;}if(focusTask&&task!==originalTask())continue;if(!focusTask&&(task.pageId&&task.pageId!==getPage().id||task.interfaceVersionId&&!belongsToCurrentVersion(p,getPage().id,task)))continue;const line=el('p',taskSummary(task)),details=el('details'),evidence=el('pre');details.id='generation-task-'+task.id;details.tabIndex=-1;details.dataset.disclosureKey='task:'+task.id;evidence.textContent=taskEvidence(task);details.append(el('summary','查看制作身份、冻结规格与审核摘要'),evidence,el('p','完整原返回与账本保存在原工程及任务磁盘记录中，图片数据及认证不在面板展开。'));list.append(line,details);if(task.candidate){const candidate=el('a','查看原候选 PNG',`generation-candidate-${task.id}`);candidate.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}`;candidate.target='_blank';candidate.rel='noopener noreferrer';list.append(candidate);}
-   const versionId=task.binding?.versionId??p.instanceEditing?.candidates?.find(c=>c.id===task.candidateId)?.versionId;if(versionId&&p.versions?.some(v=>v.id===versionId)){const image=el('a','查看已保存素材 PNG',`generation-result-${task.id}`);image.href=`/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(versionId)}`;image.target='_blank';image.rel='noopener noreferrer';list.append(image);}
+   const versionId=task.binding?.versionId??p.instanceEditing?.candidates?.find(c=>c.id===task.candidateId)?.versionId??originalVersion(task)?.id;if(versionId&&p.versions?.some(v=>v.id===versionId)){const image=el('a','查看已保存素材 PNG',`generation-result-${task.id}`);image.href=`/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(versionId)}`;image.target='_blank';image.rel='noopener noreferrer';list.append(image);}
    if(task.candidate?.previews)for(const [background,label] of [['light','查看原尺寸浅底预览'],['dark','查看原尺寸深底预览']]){
     if(!task.candidate.previews[background])continue;
     const preview=el('a',label,`generation-preview-${background}-${task.id}`);preview.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}?background=${background}`;preview.target='_blank';preview.rel='noopener noreferrer';list.append(preview);

@@ -7,6 +7,11 @@ import { archivedQualification } from './portable-project.js';
 import { pngSize } from './png.js';
 const copy=v=>structuredClone(v);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+export function deliveredComponentVersion(project,task){
+ if(!task?.deliveredVersionId)return null;
+ const version=project.versions?.find(v=>v.id===task?.deliveredVersionId),g=version?.generation;
+ return version?.sha256&&g&&task.contractSha256&&task.attempt?.attempt_id&&g.taskId===task.id&&g.requestId===task.requestId&&g.approvalId===task.approval?.id&&g.componentId===task.componentId&&g.contractSha256===task.contractSha256&&g.attemptId===task.attempt.attempt_id&&g.listDigest===task.listDigest&&g.interfaceVersionId===task.interfaceVersionId&&project.components?.some(c=>c.id===version.componentId)?version:null;
+}
 export function qualifiedVersion(service,id,componentId,versionId) {
  const p=service.current(id),version=p.versions.find(v=>v.id===versionId&&v.componentId===componentId),g=version?.generation;
  const task=p.componentGeneration?.tasks.find(t=>t.id===g?.taskId);

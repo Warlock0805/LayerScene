@@ -87,9 +87,10 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     if(loadingCandidates){const pending=loadingCandidates,same=loadingKey===key;await pending;if(key!==keyOf(getSelection()))return;if(same)return;return loadCandidates();}
     let release;loadingKey=key;loadingCandidates=new Promise(resolve=>{release=resolve;});
     try{const value=await api(`/api/projects/${selection.project.id}/instance-candidates?pageId=${selection.page.id}&instanceId=${selection.instance.id}`);if(key!==keyOf(getSelection()))return;
-      const owner=view,restoreCurrent=!view.current&&!saved.some(r=>recordScope(r)===view.key)&&!input.value.trim();
+      const owner=view,preparation=owner.pendingPreparation,restoreCurrent=!view.current&&!saved.some(r=>recordScope(r)===view.key)&&!input.value.trim();
       for(const record of value.requests??[]){if(['completed','failed'].includes(record.status)||!binding)remember(record);else try{remember(await read(`/requests/${encodeURIComponent(record.requestId)}`));}catch{}}
       if(key!==keyOf(getSelection()))return;
+      if(preparation&&owner.pendingPreparation===preparation&&!owner.current&&owner.actionMessage===preparation.message&&input.value===preparation.text&&selection.instance.id===preparation.instanceId){const original=saved.find(r=>r.requestId===preparation.requestId&&recordScope(r)===owner.key);if(original){owner.current=original;owner.actionMessage='';owner.pendingPreparation=null;persist();render();}}
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
       const renderKey=JSON.stringify([key,value,view.pendingAdoptions,view.pendingRestores]);if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(selection,value);}}catch(error){candidateRenderKey='';if(key===keyOf(getSelection()))candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}finally{loadingCandidates=null;release();}
   }
@@ -150,7 +151,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     } finally { busy = false; clearTimeout(timer); timer = setTimeout(poll, 1200); }
   }
   form.onsubmit = async event => {
-    event.preventDefault();syncScope();view.actionMessage='';if (view.submitting || (view.current&&mode.value!=='image') || !binding) return;
+    event.preventDefault();syncScope();view.actionMessage='';view.pendingPreparation=null;if (view.submitting || (view.current&&mode.value!=='image') || !binding) return;
     const selection = getSelection(); if (!selection || !input.value.trim()) { feedback('请选择对象并填写修改意见。'); return; }
     const { project, page, instance } = selection,owner=view;captureFields();
     if(mode.value==='image'){
@@ -170,7 +171,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     saved.push(view.current); persist(); view.submitting = true; render();
     try { remember(await read('/requests', submitted)); }
     catch (error) {
-      if(error.preparationRequired){saved=saved.filter(r=>r!==submitted);owner.current=null;feedback(error.message,owner);}
+      if(error.preparationRequired){saved=saved.filter(r=>r!==submitted);owner.current=null;owner.pendingPreparation={requestId:submitted.requestId,instanceId:instance.id,text:submitted.text,message:error.message};feedback(error.message,owner);}
       else if (error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
       else Object.assign(submitted, { status: 'unknown', connectionError: `提交结果待核实：${error.message}。请恢复连接核对原请求。` });
       persist();
@@ -188,7 +189,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       else{const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':b.sessionToken},body:JSON.stringify(record)});const value=await response.json();if(!response.ok)throw new Error(value.error);}feedback('局部制作已提交；原绑定保持，可在候选与历史中核对进度。',owner);owner.proposal=null;owner.reviewText='';if(owner===view)approve.hidden=true;await loadCandidates();
     }catch(error){feedback(`局部制作提交${record?'结果待核对':'失败'}：${error.message}。请查看已有记录，不重复派发。`,owner);}finally{owner.submitting=false;render();}
   };
-  fresh.onclick = () => { view.actionMessage='';view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';view.current = null; input.value = '';captureFields(); render(); input.focus(); };
+  fresh.onclick = () => { view.actionMessage='';view.pendingPreparation=null;view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';view.current = null; input.value = '';captureFields(); render(); input.focus(); };
   recover.onclick = () => { if (binding) poll(); else connect(); };
   async function connect() {
     try { binding = await api('/api/codex/binding'); bindingLabel.textContent = binding.routing==='project-conversations'?'按工程和当前界面路由；首次提交后创建聊天':`绑定聊天：${binding.targetThreadId}`; render(); poll(); }

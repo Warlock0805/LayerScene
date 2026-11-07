@@ -21,7 +21,8 @@ export function createComponentImageCoordination(service){
   const scope={projectId:image.projectId,pageId:image.pageId,requestId:member.requestId,componentId:member.componentId,approval:{id:member.approvalId??image.confirmation.approval.id}};
   return directionReplacementFor(p,scope)?{...scope,status:'direction_replaced',inFlight:false,events:[],maxCalls:member.maxCalls}:undefined;
  };
- const finished=task=>task&&!task.inFlight&&task.requestStatus!=='unknown'&&(directionReplacementFor(service.current(task.projectId),task)&&!['saved_pending_review','delivered'].includes(task.status)||task.binding||task.candidateId||task.deliveredVersionId||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||task.requestStatus==='failed'&&!task.candidate);
+ const pendingReview=task=>task.candidate&&!task.events.some(e=>['commit-reviewed','reject-reviewed'].includes(e.input?.operation)&&e.input.arguments?.attempt_id===task.attempt?.attempt_id&&!e.application?.authority?.error);
+ const finished=task=>task&&!task.inFlight&&task.requestStatus!=='unknown'&&(!task.returnBlock||task.returnBlock.resolvedAt)&&!pendingReview(task)&&(directionReplacementFor(service.current(task.projectId),task)&&!['saved_pending_review','delivered'].includes(task.status)||task.binding||task.candidateId||task.deliveredVersionId||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||task.requestStatus==='failed'&&!task.candidate);
  function memberStatus(image,member){const task=taskOf(image,member);return task?.requestStatus==='unknown'?'unknown':task?.returnBlock&&!task.returnBlock.resolvedAt?task.returnBlock.code:task?.inFlight?'in_flight':task?.status??'waiting';}
  function snapshot(id,imageId){
   const image=imageOf(id,imageId),members=image.members.map(m=>{const task=taskOf(image,m);return {...copy(m),status:memberStatus(image,m),...(task?{taskId:task.id,requestStatus:task.requestStatus,attemptId:task.attempt?.attempt_id??null,qualified:!!(task.binding||task.candidateId||task.deliveredVersionId),...(task.returnBlock?{returnBlock:copy(task.returnBlock)}:{}),...(task.binding?{binding:copy(task.binding)}:{})}:{})};});
@@ -112,6 +113,7 @@ export function createComponentImageCoordination(service){
  async function changed(record){
   if(!record.context.imageCoordinationId)return;
   const image=imageOf(record.context.projectId,record.context.imageCoordinationId);
+  if(image.projectId!==record.context.projectId)return;
   if(!image.receipt&&image.members.every(m=>finished(taskOf(image,m)))){
    const p=service.current(image.projectId),members=[];
    for(const member of image.members){

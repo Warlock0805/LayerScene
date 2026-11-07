@@ -79,7 +79,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
   const componentBatches=createComponentBatchScheduling(service);
-  const directions=createDirectionReplacement(service);
+  const directions=createDirectionReplacement(service,{async onReplaced(id,replacement){
+    for(const imageCoordinationId of new Set(replacement.affected.map(a=>a.imageCoordinationId).filter(Boolean)))await componentImages.changed({context:{projectId:id,imageCoordinationId}});
+    setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
+  }});
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
   const hostOperations=codex.routing!==false?createHostOperations({service,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;

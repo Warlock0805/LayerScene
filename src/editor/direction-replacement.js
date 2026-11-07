@@ -11,13 +11,13 @@ export function directionReplacementFor(p,t){
  return records(p).find(r=>r.affected.some(a=>a.requestId&&a.requestId===t.requestId||a.stage==='component'&&a.approvalId===approvalId(t)&&a.pageId===t.pageId&&a.componentId===t.componentId||a.stage==='visual'&&a.approvalId===approvalId(t)&&a.pageId===t.pageId));
 }
 export function assertDirectionDispatch(p,t){if(directionReplacementFor(p,t))fail('原方向已替换，停止该范围的新生成与重试；已发出的返回继续归原版本保存和审核');}
-export function createDirectionReplacement(service){
+export function createDirectionReplacement(service,{onReplaced=async()=>{}}={}){
  function candidates(p){return [...(p.componentGeneration?.tasks??[]).map(t=>({stage:'component',requestId:t.requestId,taskId:t.id,pageId:t.pageId,interfaceVersionId:t.interfaceVersionId??null,imageCoordinationId:t.imageCoordinationId??null,batchId:t.assemblyScope?.batchId??null,listDigest:t.listDigest,componentId:t.componentId,approvalId:t.approval.id,maxCalls:t.maxCalls,attemptId:t.attempt?.attempt_id??null,inFlight:!!t.inFlight})),...(p.visualDrafts?.attempts??[]).map(a=>({stage:'visual',requestId:a.requestId,taskId:a.id,pageId:a.context?.pageId,interfaceVersionId:a.context?.interfaceVersionId??null,approvalId:a.approvalId,maxCalls:p.visualDrafts.approvals.find(v=>v.id===a.approvalId)?.maxCalls??null,attemptId:a.id,inFlight:!!a.dispatchedAt&&!a.completedAt}))];}
  async function submit(id,input){return withHostImageAdmission(service,async()=>{
   const p=service.current(id);
   if(input.intent!=='replace'||input.confirmed!==true||typeof input.operationId!=='string'||!/^[-\w]{1,100}$/.test(input.operationId)||typeof input.requirements!=='string'||!input.requirements.trim()||input.requirements.length>4000||!Array.isArray(input.targets)||!input.targets.length)fail('请明确提交替换要求、确认及具体原请求或版本范围；草稿与独立备选沿原入口保存');
   const prior=records(p).find(r=>r.operationId===input.operationId);
-  if(prior){if(!isDeepStrictEqual(prior.input,input))fail('同一替换操作已有不同范围或要求');return {replacement:copy(prior),dispatchGranted:false,replayed:true};}
+  if(prior){if(!isDeepStrictEqual(prior.input,input))fail('同一替换操作已有不同范围或要求');await onReplaced(id,prior);return {replacement:copy(prior),dispatchGranted:false,replayed:true};}
   const all=candidates(p),affected=[];
   for(const approval of p.referencePlanning?.approvals??[]){
    if(!approval.productionAuthorized)continue;
@@ -43,6 +43,7 @@ export function createDirectionReplacement(service){
   const unique=[...new Map(affected.map(a=>[scopeKey(a),a])).values()],replacement={id:randomUUID(),schema:'direction-replacement-v1',operationId:input.operationId,input:copy(input),requirements:input.requirements,targets:copy(input.targets),affected:copy(unique),createdAt:new Date().toISOString(),newDirection:{status:'requires_scope_and_budget_review',budgetGranted:false}};
   p.directionReplacements??={records:[]};p.directionReplacements.records.push(replacement);p.revision++;
   try{await service.save(id);}catch(error){p.directionReplacements.records=p.directionReplacements.records.filter(r=>r!==replacement);throw error;}
+  await onReplaced(id,replacement);
   return {replacement:copy(replacement),project:copy(p),dispatchGranted:false};
  });}
  return {submit,list:id=>({replacements:copy(records(service.current(id))),dispatchGranted:false})};

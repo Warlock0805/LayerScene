@@ -89,6 +89,31 @@ test('同owner已知候选过期锁只经真实completed核对授权后由原cal
  assert.deepEqual(await readFile(join(directory,'workflow-paused.json')),paused);
 });
 
+test('已替换的原候选经completed核对恢复过期原锁并审核到原版本，旧范围继续冻结',async t=>{
+ const f=await candidateFixture(t,{maxCalls:2}),task=f.service.current(f.p.id).componentGeneration.tasks[0];
+ assert.equal((await f.call(f.base+'/direction-replacements',{operationId:'replace-before-original-review',intent:'replace',confirmed:true,requirements:'采用新的按钮方向，保留原返回',targets:[{requestId:f.e.requestId}]})).status,200);
+ const directory=join(f.service.directory(f.p.id),'generation',task.id,'workflow'),paths=[join(directory,'.workflow.lock'),join(directory,'stages','C01','direct','.workflow.lock')];
+ const locks=await Promise.all(paths.map(async path=>{const lock=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...lock,lease_until:1}));return {path,lock,bytes:await readFile(path)};}));
+ await f.restart();const checked=await f.reconcile();assert.equal(checked.status,200);
+ assert.equal(checked.value.application.resumeGranted,true,'替换范围仍允许同owner恢复原候选所需锁');
+ assert.equal(checked.value.application.ownerContinuation.scope,'candidate-review');
+ assert.equal(checked.value.application.ownerContinuation.imageCallsAuthorized,false);
+ for(const item of locks)assert.deepEqual(await readFile(item.path),item.bytes);
+ assert.equal((await f.op('resume',{executor_ended:true,evidence:'未绑定本次核对'})).status,409);
+ assert.equal((await f.op('resume',checked.value.application.ownerContinuation.resumeArguments)).status,200);
+ for(const item of locks){const lock=JSON.parse(await readFile(item.path,'utf8'));assert.equal(lock.owner,item.lock.owner);assert.equal(lock.run_id,item.lock.run_id);}
+ assert.equal((await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}})).status,409);
+ const ids=['subject','geometry','appearance','details','exclusions','completion','effects'],sha=v=>createHash('sha256').update(v).digest('hex');
+ const reviewed=await f.op('commit-reviewed',{component_id:'C01',phase:f.work.phase,attempt_id:f.work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控独立观察，非真实视觉验收',candidate_sha256:sha(f.png),identity_sha256:task.identitySha256,checks:Object.fromEntries(ids.map(id=>[id,{status:'pass',observed:'受控独立预期相符'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控原图边缘透明观察'}]))},output:{mode:'透明PNG',status:'pass',details:'受控旧返回输出完整，符合原冻结透明PNG规格'}}});
+ assert.equal(reviewed.status,200,JSON.stringify(reviewed.value));assert.equal(!!reviewed.value.application.authority.error,false,JSON.stringify(reviewed.value.application));
+ const delivered=await f.callback({taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:'/root/controlled-original-owner',imageCoordinationId:f.e.context.imageCoordinationId},'completed',{response:'原候选审核归档',source:{host:'controlled',interface:'test',responseId:f.e.requestId}});
+ assert.equal(delivered.status,200,JSON.stringify(delivered.value));assert.equal(delivered.value.application.status,'delivered');
+ const p=(await f.call(f.base)).value;assert.equal(p.pages[0].instances.length,0);assert.equal(p.componentGeneration.tasks[0].deliveredVersionId,delivered.value.application.versionId);
+ const terminal=await f.op('advance',{ready:{executor:'/root/controlled-original-owner',storage_verified:true}});assert.equal(terminal.status,200);assert.equal(terminal.value.application?.dispatchGranted===true,false);assert.equal(terminal.value.application?.work,undefined);
+ assert.equal((await f.call(f.base+'/image-coordination/capacity')).value.occupied.length,0);
+ assert.deepEqual(await readFile(task.candidate.candidate_path),f.png);
+});
+
 test('已知候选的原锁缺失或身份不符时保持阻塞，不把完成证明当作接管许可',async t=>{
  const f=await candidateFixture(t),task=f.service.current(f.p.id).componentGeneration.tasks[0],path=join(f.service.directory(f.p.id),'generation',task.id,'workflow','.workflow.lock'),bytes=await readFile(path),lock=JSON.parse(bytes);
  for(const replacement of [null,{...lock,owner:'different-owner'},{...lock,run_id:'different-run',lease_until:1}]){

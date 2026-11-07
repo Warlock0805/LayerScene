@@ -73,7 +73,7 @@ export class ProjectService {
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
   suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
-  constructor(root, { styleAdapter, reuseAdapter, projectFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  constructor(root, { styleAdapter, reuseAdapter, projectFileIO, requestFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.requestFileIO=requestFileIO??{rename};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }
   recoveryStatus(id) { return recoveryStatus(this,id); }
@@ -318,11 +318,13 @@ export class ProjectService {
     if(before.resourceBatchOperations)p.resourceBatchOperations=copy(before.resourceBatchOperations);
     if(before.visualDrafts)p.visualDrafts=copy(before.visualDrafts);
     if(before.continuousCreation)p.continuousCreation=copy(before.continuousCreation);
+    if(before.executionStops)p.executionStops=copy(before.executionStops);
     if(before.sceneRedesign)p.sceneRedesign=before.sceneRedesign;
     if(before.conversationBindings)p.conversationBindings=before.conversationBindings;
     if(before.onboarding)p.onboarding=before.onboarding;
     if(before.stylePages)p.stylePages=before.stylePages;
     if(before.componentGeneration){
+      if(before.componentImageCoordination)p.componentImageCoordination=copy(before.componentImageCoordination);
       p.componentGeneration=before.componentGeneration;
       for(const version of before.versions.filter(v=>v.generation)){
         if(!p.versions.some(v=>v.id===version.id))p.versions.push(copy(version));
@@ -349,7 +351,9 @@ export class ProjectService {
   }
   async writeProject(id,bindingChange) {
     const current=this.current(id),revision=current.revision;
-    const p=bindingChange?{...copy(current),conversationBindings:copy(bindingChange.conversationBindings),revision:revision+1}:current;
+    const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
+    if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
+    const p=bindingChange?{...copy(current),...(stopping?{executionStops:copy(bindingChange.executionStops)}:{conversationBindings:copy(bindingChange.conversationBindings)}),revision:revision+1}:current;
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
@@ -360,9 +364,9 @@ export class ProjectService {
         try{
           if(bindingChange){
             bindingChange.validate?.();
-            if(this.current(id)!==current||current.revision!==revision)throw new ProjectError('工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
+            if(this.current(id)!==current||current.revision!==revision)throw new ProjectError(stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 校验、原子替换与绑定发布在同一同步窗口，读取方不会看到待保存绑定。
-            renameSync(temp,destination);current.conversationBindings=p.conversationBindings;current.revision=p.revision;
+            renameSync(temp,destination);if(stopping)current.executionStops=p.executionStops;else current.conversationBindings=p.conversationBindings;current.revision=p.revision;
           }else await rename(temp,destination);
           break;
         }

@@ -1,0 +1,80 @@
+✔ 已分析工程从制作画布明确准备新增资料，冻结两件各两次与原图后只派发原制作 (2123.7104ms)
+✔ 一次批次业务确认冻结工程职责成员文字与成果范围，重开重传复用原批准，新增影响被拒绝 (648.0008ms)
+✔ 原批次两个成员由同一协调者持续提交并装配独立文字，重开重复操作不建立新版本或批准 (1820.4155ms)
+✔ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (1213.8694ms)
+✔ 更换主聊天后合法迟到交付保存原版本，旧执行权与批准保持且新派发须核对 (1146.6354ms)
+BRIDGE_DIAGNOSTIC Error: EPERM: operation not permitted, rename 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-production-workflow-oBhqKd\.routed-requests\planning\1488568b-eaca-4454-bda4-4894cf1a51c7.tmp' -> 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-production-workflow-oBhqKd\.routed-requests\planning\e9ab8c078a4938eb5164febf134a0f8246a678da6289606c9d4d460054e97ebf.json'
+    at async rename (node:internal/fs/promises:1491:10)
+    at async Object.saveRequest (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/routed-request-store.js:17:187)
+    at async saveRequest (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/server.js:106:89)
+    at async file:///E:/LayerScene/.scratch/worktrees/upc-10/src/bridge/server.js:328:124
+    at async Object.handle (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/bridge/server.js:329:31)
+✖ 主聊天接续后原已领取执行者继续冻结初始化与唯一许可，新聊天不能冒领或增加预算 (202.1641ms)
+✔ 组件制作由原职责聊天派发无历史执行者，缺委派或开始证据不能制作及完成，重开保持原执行身份 (2020.1333ms)
+✔ 组件成果只接受原协调职责提交，限定执行者身份及缺少审核的原候选保持保护 (1877.8823ms)
+✔ 制作执行身份与装配冻结范围随工程保存重开和备份恢复保全，副本只能查看原许可来源 (793.1556ms)
+BRIDGE_DIAGNOSTIC Error: EEXIST: file already exists, mkdir 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-production-workflow-tK0eaR\f2e3778d-c65a-456a-b73d-75af92b603cc\assets'
+    at async mkdir (node:internal/fs/promises:1571:10)
+    at async completeUnlocked (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/component-generation.js:512:24)
+    at async file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/component-generation.js:532:83
+    at async exclusive (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/component-generation.js:118:159)
+    at async Object.completeRequest (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/server.js:150:18)
+    at async invoke (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/portable-project.js:63:153)
+    at async Object.handle (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/bridge/server.js:329:31)
+✔ 原随附账本要求实际候选审核，内容失败与保存受阻均恢复原批准，合格后自动装配并停止调用 (21839.0174ms)
+BRIDGE_DIAGNOSTIC Error: EPERM: operation not permitted, rename 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-production-workflow-1yFtBa\.routed-requests\planning\cd636ea4-6925-4622-96a1-dbc681d7e7bc.tmp' -> 'C:\Users\ADMINI~1\AppData\Local\Temp\ls-production-workflow-1yFtBa\.routed-requests\planning\f595e53a8003d2d34732f31ee28ab4b10646f615d23068a4fdd58373cbdeba38.json'
+    at async rename (node:internal/fs/promises:1491:10)
+    at async Object.saveRequest (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/routed-request-store.js:17:187)
+    at async saveRequest (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/editor/server.js:106:89)
+    at async file:///E:/LayerScene/.scratch/worktrees/upc-10/src/bridge/server.js:328:124
+    at async Object.handle (file:///E:/LayerScene/.scratch/worktrees/upc-10/src/bridge/server.js:329:31)
+✖ 一件明确失败保留原因与原分配，后续已批准成员由同职责的新执行者完成并自动装配普通文字 (389.7553ms)
+✔ 多界面组件状态在画布持续更新，未知与失败独立可达，重开及迟到交付保留人工文字和原额度 (2852.93ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 10
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37112.6846
+
+✖ failing tests:
+
+test at test\editor\component-production-workflow.test.js:140:1
+✖ 主聊天接续后原已领取执行者继续冻结初始化与唯一许可，新聊天不能冒领或增加预算 (202.1641ms)
+  AssertionError [ERR_ASSERTION]: {"error":"本地服务暂时无法处理请求。"}
+  
+  500 !== 200
+  
+      at Object.analyze (file:///E:/LayerScene/.scratch/worktrees/upc-10/test/editor/component-production-workflow.test.js:37:299)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/upc-10/test/editor/component-production-workflow.test.js:141:29)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\editor\component-production-workflow.test.js:262:1
+✖ 一件明确失败保留原因与原分配，后续已批准成员由同职责的新执行者完成并自动装配普通文字 (389.7553ms)
+  AssertionError [ERR_ASSERTION]: {"error":"本地服务暂时无法处理请求。"}
+  
+  500 !== 200
+  
+      at Object.analyze (file:///E:/LayerScene/.scratch/worktrees/upc-10/test/editor/component-production-workflow.test.js:37:299)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/upc-10/test/editor/component-production-workflow.test.js:263:55)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

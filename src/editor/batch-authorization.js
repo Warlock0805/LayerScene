@@ -21,3 +21,10 @@ export function assertBatchAuthorization(service,project,batch){
  const frozen=batch?.confirmation?.authorization;if(!frozen)return;
  if(frozen.projectId!==project.id||frozen.pageId!==batch.pageId||frozen.listDigest!==batch.listDigest||!isDeepStrictEqual(frozen.conversation,conversation(project)))throw service.editError('批次工程或组件制作职责归属已变化，请审阅新增影响；原批准、调用与返回保留',409);
 }
+
+// 原请求的认证交付沿冻结范围入库；当前聊天的切换只限制后续执行和自动应用。
+export function assertBatchResultAuthorization(service,project,batch,authorization){
+ const frozen=batch?.confirmation?.authorization;if(!frozen)return true;
+ if(frozen.projectId!==project.id||frozen.pageId!==batch.pageId||frozen.listDigest!==batch.listDigest||!isDeepStrictEqual(frozen,authorization))throw service.editError('原交付与冻结批次范围不符，请核对原请求及批准',409);
+ return isDeepStrictEqual(frozen.conversation,conversation(project));
+}

@@ -1,4 +1,4 @@
-import {assertBatchAuthorization} from './batch-authorization.js';
+import {assertBatchAuthorization,assertBatchResultAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { mkdir, readFile, writeFile, realpath, lstat } from 'node:fs/promises';
@@ -46,6 +46,18 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const state=id=>{const p=service.current(id);return p.componentGeneration??={tasks:[]};};
  const taskOf=(id,requestId)=>{const t=state(id).tasks.find(t=>t?.requestId===requestId);if(!t)reject('组件请求不存在');return t;};
  const rootOf=t=>resolve(service.directory(t.projectId),'generation',t.id);
+ function assertOriginalExecutionScope(t){
+  const p=service.current(t.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);
+  if(!assertBatchResultAuthorization(service,p,batch,t.assemblyScope?.authorization)){
+   const r=t.request,e=r?.execution;
+   if(!['component-execution-v1','component-image-coordination-v1'].includes(r?.executionContract?.protocol)||!e?.reservedAt||!e.startedAt||e.requestId!==t.requestId||e.taskId!==t.id||e.coordinatorThreadId!==r.targetThreadId)reject('主聊天已接续，原执行权尚未核实；请核对原聊天与已领取执行者');
+   if(r.executionContract.protocol==='component-image-coordination-v1'){
+    const image=p.componentImageCoordination?.images.find(image=>image.id===t.imageCoordinationId);
+    if(!image?.owner||image.owner.executorId!==e.executorId||image.owner.coordinatorThreadId!==r.targetThreadId||image.owner.runId!==e.runId||e.imageCoordinationId!==image.id)reject('主聊天已接续，原图片级 owner 与执行锁归属尚未核实');
+   }
+  }
+  return batch;
+ }
  async function invoke(t,operation,operationId,args={},input){
   assertTaskExecution(service,t.projectId,t.id);
   await runtime.requireReady(t.workflow,{requireBinding:true});
@@ -221,7 +233,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   for(const lock of lockIssues)if(!(verifiedHistory&&lock.state==='expired'&&!lock.error))issues.push(lock.error??lock.diagnostic??`原锁${lock.state}，需核对旧执行者后恢复`);
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
-  try{const batch=service.current(id).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(id),batch);if(batch?.enabled===false)issues.push('本批已暂停，恢复本批后沿原任务继续；原返回仍可保全和审核');}catch(error){issues.push(error.message);}
+  try{const batch=assertOriginalExecutionScope(t);if(batch?.enabled===false)issues.push('本批已暂停，恢复本批后沿原任务继续；原返回仍可保全和审核');}catch(error){issues.push(error.message);}
   let canContinue=issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
@@ -373,6 +385,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    const destination=join(rootOf(t),'reference.png');await mkdir(rootOf(t),{recursive:true});
    result=await invoke(t,'reference',r.operationId,{source:t.source.path,destination,box:args.box});
   }else if(r.operation==='initialize'){
+   assertOriginalExecutionScope(t);
    if(t.initialized)reject('原skill账本已存在，请恢复，禁止重置');
    if(!args.identity?.reference_path||(await realpath(args.identity.reference_path))!==(await realpath(join(rootOf(t),'reference.png'))))reject('局部参考不属于当前任务');
    if(typeof args.identity.visual_spec?.exclusions!=='string')reject('单件规格须完整填写排除内容');
@@ -408,7 +421,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }else{
    if(!t.initialized)reject('请先观察局部并冻结原skill契约');
    if(r.operation==='advance'){
-    const batch=service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(t.projectId),batch);
+    const batch=assertOriginalExecutionScope(t);
     if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');
     if(record.status==='unknown'||t.requestStatus==='unknown')reject('原请求结果未知，请先核对原执行者与原调用，禁止新增图片派发');
     protection=await store.tasks();
@@ -447,7 +460,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    }
    const allowed=['advance','accept-return','commit-reviewed','reject-reviewed','inspect','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'];
    if(!allowed.includes(r.operation))reject('不支持的组件操作');
-   if(r.operation==='advance'){const batch=service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);assertBatchAuthorization(service,service.current(t.projectId),batch);if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');}
+   if(r.operation==='advance'){const batch=assertOriginalExecutionScope(t);if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');}
    result=await invoke(t,r.operation,r.operationId,args,r);
    t=refresh();const native=result.result??result;
    if(native.prepared){
@@ -483,7 +496,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);
-  assertBatchAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
+  assertBatchResultAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId),t.assemblyScope?.authorization);
   const projectId=t.projectId,requestId=t.requestId,taskId=t.id;
   const refresh=()=>{const current=taskOf(projectId,requestId);if(current.id!==taskId)reject('完成回写的任务已变化，请核对原记录');return current;};
   if(event.result?.taskId!==taskId)reject('完成回写不属于当前组件任务');
@@ -507,11 +520,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!existingVersion){await mkdir(join(service.directory(projectId),'assets'),{recursive:true});await writeFile(join(service.directory(projectId),'assets',`${versionId}.png`),bytes,{flag:'wx'});}
   // 文件I/O期间可发生撤销或重开；只向当前工程及当前任务登记交付。
   t=refresh();const p=service.current(projectId),page=p.pages.find(page=>page.id===t.pageId);
-  assertBatchAuthorization(service,p,p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId));
+  const currentBinding=assertBatchResultAuthorization(service,p,p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId),t.assemblyScope?.authorization);
   if(!page&&!t.instance)reject('目标页面已变化，合格原交付保留');
   const componentId=t.instance?.componentId??existingVersion?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
   if(!existingVersion)p.versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,interfaceId:t.interfaceId,interfaceVersionId:t.interfaceVersionId,analysisRequestId:t.analysisRequestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
+  if(!currentBinding){t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'工程主聊天已接续；原合格素材、批准和执行归属已保存，可查看与编辑，当前画布保持。',project:copy(p)};}
   if(!t.instance&&p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false){t.deferredApplication=true;t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'本批已暂停，原合格素材与观察保留；恢复本批后再应用原结果',project:copy(p)};}
   if(!t.instance&&(!belongsToCurrentVersion(p,t.pageId,{interfaceVersionId:t.interfaceVersionId??basisVersionId(p,{visualBasis:{referenceId:t.source.id}})})||pageDraft(p,t.pageId)?.digest!==t.listDigest)){t.deliveredVersionId=versionId;if(!event.supplementalRevisionId)t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'合格素材已保存到原界面版本与清单；当前版本画布保留用户编辑。',project:copy(p)};}
   if(t.instance){

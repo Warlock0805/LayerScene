@@ -122,16 +122,37 @@ test('本批暂停后保全在途原合格版本和观察且保持画布，重�
  await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});const repeated=(await f.call(f.base)).value;assert.equal(repeated.versions.length,1);assert.equal(repeated.pages[0].instances.length,2);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,1);assert.equal(p.componentGeneration.tasks.flatMap(t=>t.events).filter(e=>e.application.work).length,0);
 });
 
-test('更换组件制作职责须审阅新增归属影响，旧批次完成与重复开始均保留原成果和批准',async t=>{
+test('更换主聊天后合法迟到交付保存原版本，旧执行权与批准保持且新派发须核对',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(1,'单图');
  const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'一次，合格即停'};
  await f.call(f.base+'/continuous-create',input);const e=await f.delivered('component-generation');await f.claim(e,'original-owner-worker');await f.begin(e,'original-owner-worker');
- const old=(await f.call(f.base)).value.conversationBindings.editing.current;
+ const before=(await f.call(f.base)).value,old=before.conversationBindings.editing.current,original=structuredClone(before.componentGeneration.tasks[0]);
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'controlled-owner-change',previousBindingId:old.id,evidence:'受控宿主切换真实绑定选择器',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'新组件制作聊天'}});
- const late=await f.callback(e,{taskId:e.context.id},'completed',{response:'旧职责迟到成果',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(late.status,409);assert.match(late.value.error,/职责归属已变化/);
+ const forged=await f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:'00000000-0000-0000-0000-000000000073',status:'completed',response:'新聊天不能冒领旧请求',source:{host:'local',interface:'controlled-test',responseId:e.requestId},result:{taskId:e.context.id}},{authorization:'Bearer '+e.callback.token});assert.equal(forged.status,409);
+ const late=await f.callback(e,{taskId:e.context.id},'completed',{response:'旧职责迟到成果',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(late.status,200,JSON.stringify(late.value));
  const replay=await f.call(f.base+'/continuous-create',input);assert.equal(replay.status,409);assert.match(replay.value.error,/审阅新增影响/);
- const recovery=(await f.call(f.base+'/generation-recovery')).value.tasks.find(t=>t.task.requestId===e.requestId);assert.equal(recovery.canContinue,false);assert.match(recovery.issues.join('；'),/职责归属已变化/);
- const p=(await f.call(f.base)).value;assert.equal(p.versions.length,0);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.componentGeneration.tasks[0].request.execution.executorId,'original-owner-worker');
+ const recovery=(await f.call(f.base+'/generation-recovery')).value.tasks.find(t=>t.task.requestId===e.requestId);assert.equal(recovery.canContinue,false);assert.doesNotMatch(recovery.issues.join('；'),/职责归属已变化/);
+ const p=(await f.call(f.base)).value;assert.equal(p.versions.length,1);assert.equal(p.pages[0].instances.length,0);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.sceneAssembly.batches.length,1);assert.equal(p.componentGeneration.tasks[0].request.execution.executorId,'original-owner-worker');
+ assert.equal(p.componentGeneration.tasks[0].request.targetThreadId,e.targetThreadId);assert.deepEqual(p.componentGeneration.tasks[0].request.conversation,original.request.conversation);assert.deepEqual(p.componentGeneration.tasks[0].workflow,original.workflow);assert.deepEqual(p.referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(await f.service.asset(f.p.id,p.versions[0].id),f.png);
+ await f.call(f.base+'/save',{});await f.restart();const reopened=(await f.call(f.base+'/open',{})).value;assert.equal(reopened.versions.length,1);assert.equal(reopened.componentGeneration.tasks[0].request.targetThreadId,e.targetThreadId);assert.deepEqual(reopened.componentGeneration.tasks[0].workflow,original.workflow);
+});
+
+test('主聊天接续后原已领取执行者继续冻结初始化与唯一许可，新聊天不能冒领或增加预算',async t=>{
+ const f=await fixture(t),d=await f.analyze(1,'单图'),created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'原范围最多一次，未知必须核对'});
+ assert.equal(created.status,200);const e=await f.delivered('component-generation');await f.call(f.base+'/text',{content:'可撤销用户编辑'});await f.claim(e,'historical-owner');await f.begin(e,'historical-owner');
+ const undone=await f.call(f.base+'/undo',{});assert.equal(undone.status,200);assert.equal(undone.value.componentImageCoordination.images[0].owner?.executorId,'historical-owner');
+ const original=(await f.call(f.base)).value,old=original.conversationBindings.editing.current;
+ await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'historical-owner-continuation',previousBindingId:old.id,evidence:'受控明确接续，只改变后续新请求归属',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'接续主聊天'}});
+ let seq=0;const op=async(operation,args={},extra={})=>f.callback(e,{taskId:e.context.id,operationId:'historical-op-'+(++seq),operation,arguments:args,...extra});
+ const ref=await op('reference',{box:[0,0,40,40]});assert.equal(ref.status,200);
+ const keys=['subject','geometry','appearance','details','exclusions','completion','effects'],identity={...ref.value.application.authority,observation:{status:'observed',location:'受控历史原边界',reference_sha256:ref.value.application.authority.reference_sha256},visual_spec:Object.fromEntries(keys.map(k=>[k,k==='exclusions'?'排除普通文字领取':'受控原规格主体已知外观'])),effects_kind:'none'};
+ const initialized=await op('initialize',{identity});assert.equal(initialized.status,200,JSON.stringify(initialized.value));
+ const recovered=(await f.call(f.base+'/generation-recovery')).value.tasks.find(t=>t.task.requestId===e.requestId);assert.equal(recovered.canContinue,true,JSON.stringify(recovered.issues));
+ const wrongOwner=await op('advance',{ready:{executor:'new-owner',storage_verified:true}},{executorId:'new-owner'});assert.equal(wrongOwner.status,409);
+ const input={taskId:e.context.id,operationId:'historical-one-permit',operation:'advance',arguments:{ready:{executor:'historical-owner',storage_verified:true}}},reserved=await f.callback(e,input);assert.equal(reserved.status,200,JSON.stringify(reserved.value));assert.equal(reserved.value.application.dispatchGranted,true);
+ const duplicate=await f.callback(e,input);assert.equal(duplicate.status,200);assert.equal(duplicate.value.application.dispatchGranted,false);
+ const after=(await f.call(f.base)).value,task=after.componentGeneration.tasks[0];assert.equal(task.events.filter(v=>v.application.work).length,1);assert.equal(task.attempt.attempt_id,reserved.value.application.work.attempt_id);assert.equal(task.request.execution.executorId,'historical-owner');assert.deepEqual(task.workflow,original.componentGeneration.tasks[0].workflow);assert.deepEqual(after.referencePlanning.approvals,original.referencePlanning.approvals);
+ assert.equal((await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true})).status,409);
 });
 
 test('组件制作由原职责聊天派发无历史执行者，缺委派或开始证据不能制作及完成，重开保持原执行身份',async t=>{

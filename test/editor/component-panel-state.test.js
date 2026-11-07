@@ -38,6 +38,11 @@ async function feedbackPanel(tasks,deliveryState={}){
   await panel.open();return {elements,panel};
 }
 
+test('原返回保存阻塞优先显示补存与审核，和未知调用及质量失败分别表达',async()=>{
+ const tasks=[{id:'save-blocked',componentId:'C01',approval:{id:'approved'},row:{name:'按钮底板'},maxCalls:1,status:'blocked_save_failed',requestStatus:'unknown',inFlight:true,scheduling:{state:'running'},returnBlock:{code:'blocked_save_failed',evidence:'受控同一原返回保存通道失败'},events:[]}];
+ const {elements}=await feedbackPanel(tasks);assert.match(elements.get('generation-status').textContent,/原调用结果待核实.*原返回保存受阻.*同一次结果/);assert.doesNotMatch(elements.get('generation-status').textContent,/内容未通过|图片工具已实际开始/);
+});
+
 test('合格历史任务按当前素材绑定与候选采用记录显示使用状态，旧执行锁归折叠详情',async()=>{
   const tasks=[
     {id:'applied-current',status:'applied',binding:{versionId:'plate-v1',instanceId:'plate'}},

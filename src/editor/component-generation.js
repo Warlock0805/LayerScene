@@ -397,6 +397,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
    result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls},r);
    t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
+  }else if(r.operation==='return-blocked'){
+   if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.phase!==t.attempt.phase||!['blocked_save_path_unavailable','blocked_ownership_uncertain','blocked_save_failed'].includes(args.code)||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('保存阻塞须绑定原在途attempt、阶段及真实原因；不能作为质量失败或重发依据');
+   t.returnBlock={attemptId:args.attempt_id,phase:args.phase,code:args.code,evidence:args.evidence,at:new Date().toISOString()};t.status=args.code;
+   result={return_preserved:false,attempt_id:args.attempt_id,code:args.code,next_action:'preserve_same_return_no_resend'};
   }else if(r.operation==='image-started'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.executor!==t.attempt?.executor||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('图片开始证据须属于原在途attempt与执行者，并包含实际工具开始依据');
    t.scheduling={...t.scheduling,state:'running',startedAt:t.scheduling?.startedAt??new Date().toISOString(),startEvidence:args.evidence};
@@ -457,7 +461,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     t.attempt={...prepared,...correctionFor(t,prepared.phase),sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
     t.executors.push(args.ready.executor);t.inFlight=true;t.status='permission_consumed';
     t.scheduling={...(t.scheduling?.queuedAt?{queuedAt:t.scheduling.queuedAt}:{}),state:'reserved',attemptId:t.attempt.attempt_id,reservedAt:new Date().toISOString()};
-   }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);t.scheduling={...t.scheduling,state:'result_saved',endedAt:new Date().toISOString()};}
+   }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);if(t.returnBlock)t.returnBlock={...t.returnBlock,resolvedAt:new Date().toISOString()};t.scheduling={...t.scheduling,state:'result_saved',endedAt:new Date().toISOString()};}
    else if(r.operation==='reject-reviewed'&&!result.error)t.status='rejected_content';
    else if(r.operation==='timeout'){t.inFlight=false;t.status='infrastructure_timeout';}
    else if(r.operation==='pause'&&!result.error){t.paused=true;t.pauseStatus=t.status;t.status='paused';}

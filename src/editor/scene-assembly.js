@@ -1,3 +1,4 @@
+import {directionReplacementFor} from './direction-replacement.js';
 import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -206,6 +207,7 @@ export async function advanceAssemblyBatch(service,id,input,submit){
    if(member.kind==='qualified-version')continue;
    const tasks=p.componentGeneration?.tasks??[],task=tasks.find(t=>t.requestId===member.requestId);
    if(task){member.taskId=task.id;
+    if(directionReplacementFor(p,task)&&!task.inFlight)continue;
     if(task.binding||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||['failed','unknown'].includes(task.requestStatus)&&!task.inFlight)continue;
     // 复用同一持久任务。聊天/工具仍在处理时，不创建新请求绕过串行边界。
     return assemblyState(service,id,b.id);

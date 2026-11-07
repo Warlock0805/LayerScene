@@ -8,10 +8,11 @@ import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const specIds=['subject','geometry','appearance','details','exclusions','completion','effects'];
 
-async function fixture(t){
+async function fixture(t,{maxCalls=1}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-image-coordination-')),service=new ProjectService(root),envelopes=[];
  const server=createEditorServer({root,service,codex:{routing:false,componentExecution:true,executionScheduling:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{async submit(e){envelopes.push(e);return {};}}}});
  server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -23,10 +24,10 @@ async function fixture(t){
  const {context}=await planning.hooks.prepareRequest({requestId:'analysis',text:'受控外部分析',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
  await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'普通底板',description:'完整独立普通底板',outputType:'透明PNG',englishName:'plate'},{id:'C02',name:'关闭按钮',description:'独立关闭按钮',outputType:'透明PNG',englishName:'close'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
  const d=planning.state(p.id).draft;
- await planning.approve(p.id,{pageId:p.pages[0].id,digest:d.digest,componentIds:['C01','C02'],memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',maxCalls:2,stopCondition:'逐件合格即停，未知不重发',actor:'user',purpose:'production'});
+ await planning.approve(p.id,{pageId:p.pages[0].id,digest:d.digest,componentIds:['C01','C02'],memberBudgets:[{componentId:'C01',maxCalls},{componentId:'C02',maxCalls}],route:'transparent-first-v3',maxCalls:2*maxCalls,stopCondition:'逐件合格即停，未知不重发',actor:'user',purpose:'production'});
  const binding=(await call('/api/component-codex/binding')).value;
  async function submit(componentId,{pageId=p.pages[0].id,approvalId=planning.state(p.id).approvals[0].id,owner='image-owner',suffix=''}={}){
-  const requestId='image-'+componentId+suffix,input={requestId,targetThreadId:binding.targetThreadId,text:'受控单图制作，不调用真实图片',context:{projectId:p.id,pageId,approvalId,componentId,maxCalls:1}};
+  const requestId='image-'+componentId+suffix,input={requestId,targetThreadId:binding.targetThreadId,text:'受控单图制作，不调用真实图片',context:{projectId:p.id,pageId,approvalId,componentId,maxCalls}};
   const result=await call('/api/component-codex/requests',input,{'x-layerscene-session':binding.sessionToken});assert.equal(result.status,202,JSON.stringify(result.value));
   const e=envelopes.find(v=>v.requestId===requestId);assert.ok(e);let n=0;
   const callback=(result,status='running',extra={})=>call(`/api/component-codex/callback/${requestId}`,{requestId,targetThreadId:e.targetThreadId,status,result,...extra},{authorization:'Bearer '+e.callback.token});
@@ -34,18 +35,19 @@ async function fixture(t){
   const op=(operation,args={},extra={})=>callback({taskId:e.context.id,operationId:'op-'+componentId+suffix+'-'+(++n),operation,arguments:args,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,...extra});
   return {e,callback,claim,op,owner,start:()=>callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,evidence:'受控图片级协调者开始本图顺序成员'})};
  }
- async function prepare(a){
+ async function prepare(a,{dispatch=true}={}){
   assert.equal((await a.claim()).status,200);assert.equal((await a.start()).status,200);
   const r=await a.op('reference',{box:[0,0,80,80]});assert.equal(r.status,200,JSON.stringify(r.value));
   const identity={...r.value.application.authority,observation:{status:'observed',location:'受控外部观察独立主体',reference_sha256:r.value.application.authority.reference_sha256},visual_spec:Object.fromEntries(specIds.map(id=>[id,id==='exclusions'?'排除普通文字和相邻组件':'受控夹具独立主体完整结构外观'])),effects_kind:'none'};
   const initialized=await a.op('initialize',{identity,fallback:{background:'black',reason:'受控浅色主体边缘在黑底清晰'}});assert.equal(initialized.status,200,JSON.stringify(initialized.value));
+  if(!dispatch)return {identitySha256:initialized.value.application.authority.identity_sha256};
   const advanced=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});assert.equal(advanced.status,200,JSON.stringify(advanced.value));assert.equal(advanced.value.application.dispatchGranted,true);
   return {work:advanced.value.application.work,identitySha256:initialized.value.application.authority.identity_sha256};
  }
- async function save(a,work){const raw={image_url:`data:image/png;base64,${png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return a.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(png),forwarded:true});}
- async function review(a,prepared){return a.op('commit-reviewed',{component_id:'C01',phase:prepared.work.phase,attempt_id:prepared.work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控外部观察夹具，非真实视觉验收',candidate_sha256:sha(png),identity_sha256:prepared.identitySha256,checks:Object.fromEntries(specIds.map(id=>[id,{status:'pass',observed:'受控夹具符合本项独立预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控原尺寸深浅底与边缘夹具'}]))},output:{mode:'透明PNG',status:'pass',details:'受控输出，不代表模型质量'}}});}
+ async function save(a,work,pngBytes=png){const raw={image_url:`data:image/png;base64,${pngBytes.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return a.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(pngBytes),forwarded:true});}
+ async function review(a,prepared,pngBytes=png){return a.op('commit-reviewed',{component_id:'C01',phase:prepared.work.phase,attempt_id:prepared.work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控外部观察夹具，非真实视觉验收',candidate_sha256:sha(pngBytes),identity_sha256:prepared.identitySha256,checks:Object.fromEntries(specIds.map(id=>[id,{status:'pass',observed:'受控夹具符合本项独立预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控原尺寸深浅底与边缘夹具'}]))},output:{mode:prepared.work.phase==='solid'?'单图':'透明PNG',status:'pass',details:'受控输出，不代表模型质量'}}});}
  const complete=a=>a.callback({taskId:a.e.context.id,coordinatorThreadId:a.e.targetThreadId,executorId:'image-owner',imageCoordinationId:a.e.context.imageCoordinationId},'completed',{response:'受控原合格交付',source:{host:'local',interface:'controlled-test',responseId:a.e.requestId}});
- return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes};
+ return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes,origin,token};
 }
 
 test('一张已批准源图只有一个图片级协调者，原逐件映射与顺序在公开服务保持',async t=>{
@@ -125,10 +127,18 @@ test('direct实际质量失败达到本件一次上限后保留缺件，原owner
  assert.equal(rejected.value.application.status,'rejected_content');assert.equal((await b.claim()).status,409,'质量失败尚未提交原停止状态前不能越过');
  const ended=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});assert.equal(ended.value.application.dispatchGranted,false);assert.equal(ended.value.application.status,'budget_exhausted',JSON.stringify(ended.value));
  assert.equal((await f.complete(a)).status,409,'明确缺件不伪装合格完成');
+ assert.equal((await a.callback(undefined,'failed',{error:'受控内容检查发现关键边框缺失；本件批准额度已用完'})).status,200);
  const second=await f.prepare(b);await f.save(b,second.work);await f.review(b,second);await f.complete(b);
  const image=(await f.call(`/api/projects/${f.p.id}/image-coordination/${a.e.context.imageCoordinationId}`)).value;
  assert.equal(image.receipt.workflowEnded,true);assert.equal(image.receipt.allQualified,false);assert.equal(image.receipt.qualifiedCount,1);assert.deepEqual(image.receipt.missing,['C01']);assert.equal(image.receipt.members[0].status,'budget_exhausted');
  assert.equal((await f.call(`/api/projects/${f.p.id}`)).value.versions.length,1);
+ const recovery=(await f.call(`/api/projects/${f.p.id}/task-recovery`)).value,task=recovery.tasks.find(t=>t.requestId===a.e.requestId);
+ assert.equal(task.state,'quality_failed');assert.equal(task.remainingCalls,0);assert.equal(task.nextAction,'stop_at_approved_limit');assert.equal(task.actions.continueOriginal,false);assert.match(task.reason,/关键边框缺失/);assert.match(task.result,/批准额度已用完/);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#task-recovery-button');
+ const text=n=>[n.textContent,...n.children.map(text)].join(' ');for(const area of ['#task-recovery-summaries','#task-recovery-list']){const value=text(page.$(area));assert.match(value,/质量未通过/);assert.match(value,/批准额度已用完/);assert.doesNotMatch(value,/原候选已保存，等待实际单件审核|在组件制作中审核原候选/);}
+ assert.ok(page.$('#task-recovery-open-'+a.e.requestId));assert.equal(page.$('#task-recovery-continue-'+a.e.requestId),null);
+ const original=await fetch(`${f.origin}/api/projects/${f.p.id}/generation-candidate/${a.e.context.id}`,{headers:{'x-layerscene-token':f.token}});assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),f.png);
+ await page.click('#task-recovery-open-'+a.e.requestId);assert.equal(page.$('#component-generation').hidden,false);await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);
 });
 
 test('同系列前图确定缺件后只阻塞实际失败依赖，合格跨图复用与独立系列继续且共享真实容量',async t=>{
@@ -149,4 +159,134 @@ test('同系列前图确定缺件后只阻塞实际失败依赖，合格跨图�
  const reuse=state.batches[0].members.find(m=>m.key==='teal2').reuses[0];assert.equal(reuse.qualified,true);assert.ok(reuse.versionId);assert.equal(reuse.targetPageId,others[0].task.e.context.pageId);assert.deepEqual(state.batches[0].members.find(m=>m.key==='teal2').componentIds,['C01']);
  const created=await f.call(base+'/pages',{operationId:'planning-shared-page',name:'独立设计',width:512,height:512}),page=created.value.pages.at(-1),planningBinding=(await f.call('/api/planning-codex/binding')).value,requestId='planning-shared-capacity';await f.call('/api/planning-codex/requests',{requestId,targetThreadId:planningBinding.targetThreadId,text:'受控零图片独立分析',context:{projectId:f.p.id,pageId:page.id,referenceIds:[a.e.context.source.id],visualBasis:{mode:'uploaded',referenceId:a.e.context.source.id}}},{'x-layerscene-session':planningBinding.sessionToken});const e=f.envelopes.find(v=>v.requestId===requestId);assert.ok(e);
  const waiting=await f.call(`/api/planning-codex/callback/${requestId}`,{requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation:'execution-claim',executorId:'planning-owner',coordinatorThreadId:e.targetThreadId,capacity:2,evidence:'受控实际规划执行者就绪，核对共享宿主容量'}},{authorization:'Bearer '+e.callback.token});assert.equal(waiting.status,200,JSON.stringify(waiting.value));assert.equal(waiting.value.application.executionGranted,false);assert.match(waiting.value.execution.queueReason,/共享执行容量/);
+ const replacement=await f.call(base+'/direction-replacements',{operationId:'replace-shared-source',intent:'replace',confirmed:true,requirements:'替换关闭按钮方向及实际复用',targets:[{requestId:b.e.requestId}]});assert.equal(replacement.status,200,JSON.stringify(replacement.value));
+ assert.deepEqual(replacement.value.replacement.affected.map(m=>m.requestId).sort(),[b.e.requestId,others[0].task.e.requestId].sort(),'只传播到实际复用的后继图');
+ assert.equal((await others[0].task.op('advance',{ready:{executor:'owner-teal2',storage_verified:true}})).status,409);
+ assert.equal((await others[1].task.op('reference',{box:[0,0,80,80]})).status,200,'独立系列继续准备原局部');
+});
+
+test('明确替换只停止指定旧成员的新派发，原批准保留且独立成员继续',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),b=await f.submit('C02'),base=`/api/projects/${f.p.id}`;
+ const before=(await f.call(base)).value;
+ const input={operationId:'replace-old-plate',intent:'replace',confirmed:true,requirements:'底板改为蓝色金属，替换当前底板方向',targets:[{requestId:a.e.requestId}]};
+ const changed=await f.call(base+'/direction-replacements',input);
+ assert.equal(changed.status,200,JSON.stringify(changed.value));
+ assert.deepEqual(changed.value.replacement.affected.map(v=>v.requestId),[a.e.requestId]);
+ assert.equal(changed.value.dispatchGranted,false);
+ assert.equal((await a.claim()).status,409);
+ const next=await b.claim();assert.equal(next.status,200,JSON.stringify(next.value));assert.equal(next.value.application.executionGranted,true,'独立成员可以越过已替换的未派发旧成员');
+ assert.deepEqual((await f.call(base)).value.referencePlanning.approvals,before.referencePlanning.approvals);
+ assert.equal((await f.call(base+'/direction-replacements',input)).value.replayed,true);
+ await f.service.save(f.p.id);await f.service.open(f.p.id);
+ assert.equal((await a.claim()).status,409,'保存重开保留替换门禁');
+});
+
+test('在途旧返回经原owner保存审核并归原版本，替换与人工编辑在保存重开和撤销后保持',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;
+ const input={operationId:'replace-in-flight',intent:'replace',confirmed:true,requirements:'新方向采用蓝色金属底板',targets:[{requestId:a.e.requestId}]};
+ assert.equal((await f.call(base+'/direction-replacements',input)).status,200);
+ assert.equal((await a.op('image-started',{attempt_id:prepared.work.attempt_id,executor:'image-owner',evidence:'替换后尚未开始的调用'})).status,409);
+ const edited=await f.call(base+'/text',{operationId:'manual-title',pageId:f.p.pages[0].id,content:'人工新标题',x:10,y:20,width:100,height:30});
+ assert.equal(edited.status,200,JSON.stringify(edited.value));
+ const canvas=(await f.call(base)).value.pages;
+ assert.equal((await f.save(a,prepared.work)).value.application.status,'saved_pending_review');
+ assert.equal((await f.review(a,prepared)).value.application.status,'delivered');
+ const completed=await f.complete(a);assert.equal(completed.status,200,JSON.stringify(completed.value));
+ assert.equal(completed.value.application.status,'delivered');
+ const project=(await f.call(base)).value;assert.deepEqual(project.pages,canvas);assert.equal(project.versions.length,1);
+ assert.equal(project.versions[0].generation.requestId,a.e.requestId);assert.equal(project.versions[0].generation.attemptId,prepared.work.attempt_id);
+ assert.equal(project.versions[0].generation.interfaceVersionId,a.e.context.interfaceVersionId);
+ assert.deepEqual(await f.service.asset(f.p.id,project.versions[0].id),f.png);
+ await f.service.undo(f.p.id);await f.service.save(f.p.id);await f.service.open(f.p.id);
+ assert.equal((await f.call(base+'/direction-replacements')).value.replacements[0].id,completed.value.application.project.directionReplacements.records[0].id);
+ const retry=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});assert.equal(retry.value.application?.dispatchGranted??false,false);
+});
+
+test('草稿和独立备选不提交替换，旧批准不能通过新request复制剩余额度',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),base=`/api/projects/${f.p.id}`;
+ for(const intent of ['draft','alternative'])assert.equal((await f.call(base+'/direction-replacements',{operationId:intent,intent,confirmed:true,requirements:'探索蓝色',targets:[{requestId:a.e.requestId}]})).status,409);
+ assert.deepEqual((await f.call(base+'/direction-replacements')).value.replacements,[]);
+ assert.equal((await a.claim()).value.application.executionGranted,true);
+ assert.equal((await f.call(base+'/direction-replacements',{operationId:'replace-budget',intent:'replace',confirmed:true,requirements:'替换旧制作方向',targets:[{requestId:a.e.requestId}]})).status,200);
+ const binding=(await f.call('/api/component-codex/binding')).value;
+ const duplicate=await f.call('/api/component-codex/requests',{requestId:'new-budget-copy',targetThreadId:binding.targetThreadId,text:'复用旧额度',context:{projectId:f.p.id,pageId:f.p.pages[0].id,approvalId:a.e.context.approval.id,componentId:'C01',maxCalls:1}},{'x-layerscene-session':binding.sessionToken});
+ assert.equal(duplicate.status,409,'同一旧批准的新请求不能重新消费剩余额度');
+ assert.equal((await a.start()).status,409);
+});
+
+test('方向替换与实际派发竞争使用同一许可边界，返回成功后不能再消费旧direct',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),base=`/api/projects/${f.p.id}`;await f.prepare(a,{dispatch:false});
+ const [replaced,advanced]=await Promise.all([f.call(base+'/direction-replacements',{operationId:'replace-race',intent:'replace',confirmed:true,requirements:'替换旧底板',targets:[{requestId:a.e.requestId}]}),a.op('advance',{ready:{executor:'image-owner',storage_verified:true}})]);
+ assert.equal(replaced.status,200,JSON.stringify(replaced.value));
+ if(advanced.status===200){assert.equal(advanced.value.application.dispatchGranted,true);const p=(await f.call(base)).value,task=p.componentGeneration.tasks.find(t=>t.requestId===a.e.requestId);assert.ok(task.events.find(e=>e.application.work)?.at<=replaced.value.replacement.createdAt,'获准的旧许可必须先于替换生效');}
+ else assert.equal(advanced.status,409,JSON.stringify(advanced.value));
+ assert.equal((await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}})).status,409);
+ const p=(await f.call(base)).value;assert.ok(p.componentGeneration.tasks[0].events.filter(e=>e.application.work).length<=1);
+});
+
+test('替换后的旧direct质量失败保留原审核与已用预算，solid回退和重试不再派发',async t=>{
+ const f=await fixture(t,{maxCalls:4}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;
+ await f.call(base+'/direction-replacements',{operationId:'replace-before-fallback',intent:'replace',confirmed:true,requirements:'改变底板方向',targets:[{requestId:a.e.requestId}]});
+ await f.save(a,prepared.work);const rejected=await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:prepared.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控边框缺失',review:{content_status:'fail',details:'旧返回确实缺少完整边框'}});assert.equal(rejected.status,200,JSON.stringify(rejected.value));
+ assert.equal((await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}})).status,409);
+ assert.equal((await a.op('resume',{executor_ended:true,evidence:'原执行者结束'})).status,409);
+ const p=(await f.call(base)).value,t0=p.componentGeneration.tasks[0];assert.equal(t0.events.filter(e=>e.application.work).length,1);assert.equal(t0.maxCalls,4);assert.equal(t0.status,'rejected_content');
+ assert.equal((await a.op('inspect')).value.application.authority.result.summary.reserved_calls,1);
+ const recovered=(await f.call(base+'/task-recovery')).value.tasks.find(t=>t.requestId===a.e.requestId);assert.equal(recovered.state,'quality_failed');assert.equal(recovered.directionReplacement.requirements,'改变底板方向');assert.equal(recovered.actions.continueOriginal,false);assert.equal(recovered.budgetTransferable,false);assert.equal(recovered.nextAction,'review_failed_candidate');
+});
+
+import {deflateSync} from 'node:zlib';
+function fixturePng(transparent=false){
+ const crc=bytes=>{let c=0xffffffff;for(const b of bytes){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+ const chunk=(type,data)=>{const name=Buffer.from(type),body=Buffer.concat([name,data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
+ const header=Buffer.alloc(13);header.writeUInt32BE(16);header.writeUInt32BE(16,4);header[8]=8;header[9]=6;
+ const pixels=Buffer.alloc(16*(16*4+1));for(let y=0;y<16;y++)for(let x=0;x<16;x++){const i=y*65+1+x*4,inside=x>=4&&x<12&&y>=4&&y<12;pixels[i]=pixels[i+1]=pixels[i+2]=inside?255:0;pixels[i+3]=inside||!transparent?255:0;}
+ return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+}
+test('solid合格后的替换阻止alpha许可且保留原合格中间图和剩余批准',async t=>{
+ const f=await fixture(t,{maxCalls:4}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;await f.save(a,prepared.work);
+ await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:prepared.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控direct边框缺失',review:{content_status:'fail',details:'实际候选结构失败的受控外部观察'}});
+ const advanced=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}}),solid=advanced.value.application.work;assert.equal(solid.phase,'solid');
+ const intermediate=fixturePng();assert.equal((await f.save(a,solid,intermediate)).status,200);const reviewed=await f.review(a,{work:solid,identitySha256:prepared.identitySha256},intermediate);assert.equal(reviewed.value.application.status,'stage_done',JSON.stringify(reviewed.value));
+ await f.call(base+'/direction-replacements',{operationId:'replace-before-alpha',intent:'replace',confirmed:true,requirements:'改用另一材质方向',targets:[{requestId:a.e.requestId}]});
+ const alpha=await a.op('advance',{ready:{executor:'fresh-alpha',storage_verified:true,fork_turns:'none',fresh:true,delegation:{tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:'fresh-alpha'},evidence:'受控隔离委派'}}});assert.equal(alpha.status,409);
+ const ledger=(await a.op('inspect')).value.application.authority;assert.equal(ledger.result.summary.reserved_calls,2);
+ const p=(await f.call(base)).value;assert.equal(p.componentGeneration.tasks[0].attempt.phase,'solid');assert.equal(p.referencePlanning.approvals[0].maxCalls,8);assert.equal(p.componentGeneration.tasks[0].maxCalls,4);
+});
+
+test('整图方向替换后在途候选仍须原审核入库才形成准确图级回执',async t=>{
+ const f=await fixture(t),a=await f.submit('C01');await f.submit('C02');const prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;
+ await f.call(base+'/direction-replacements',{operationId:'replace-entire-image',intent:'replace',confirmed:true,requirements:'整图切换材质方向',targets:[{imageCoordinationId:a.e.context.imageCoordinationId}]});
+ await f.save(a,prepared.work);assert.equal((await f.call(base+'/image-coordination/'+a.e.context.imageCoordinationId)).value.receipt,undefined,'尚未审核的原候选不能提前生成缺件回执或释放owner');
+ await f.review(a,prepared);await f.complete(a);
+ const image=(await f.call(base+'/image-coordination/'+a.e.context.imageCoordinationId)).value;assert.equal(image.receipt.qualifiedCount,1);assert.deepEqual(image.receipt.missing,['C02']);assert.equal(image.receipt.members[0].attemptId,prepared.work.attempt_id);
+});
+
+import {saveAlphaReturn} from '../../src/editor/component-alpha-isolation.js';
+test('已发出的隔离alpha在替换后沿原身份接收审核，合法alpha重试也停止',async t=>{
+ const f=await fixture(t,{maxCalls:4}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`;await f.save(a,prepared.work);
+ await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:prepared.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控direct不完整',review:{content_status:'fail',details:'受控direct边框缺失'}});
+ const solid=(await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}})).value.application.work,intermediate=fixturePng();await f.save(a,solid,intermediate);await f.review(a,{work:solid,identitySha256:prepared.identitySha256},intermediate);
+ const ready={executor:'isolated-alpha',storage_verified:true,fork_turns:'none',fresh:true,delegation:{tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:'isolated-alpha'},evidence:'受控完整无历史委派回执'}},granted=await a.op('advance',{ready}),work=granted.value.application.work;assert.equal(work.phase,'alpha');
+ const started=await a.op('image-started',{attempt_id:work.attempt_id,executor:work.executor,evidence:'受控外部图片调用开始',package_sha256:work.alphaIsolation.sha256,observed_reference_sha256:work.frozen_input.reference_sha256});assert.equal(started.status,200,JSON.stringify(started.value));
+ await f.call(base+'/direction-replacements',{operationId:'replace-after-alpha-start',intent:'replace',confirmed:true,requirements:'停止旧材质后续尝试',targets:[{requestId:a.e.requestId}]});
+ const receipt=await saveAlphaReturn({packetPath:work.alphaIsolation.path,packageSha256:work.alphaIsolation.sha256,executorId:work.executor,toolArguments:work.toolArguments,rawResult:{image_url:'data:image/png;base64,'+f.png.toString('base64')},observedReferenceSha256:work.frozen_input.reference_sha256,forwarded:true});
+ const saved=await a.op('accept-return',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,result_json_path:receipt.resultJsonPath,expected_result_fingerprint:receipt.resultFingerprint,expected_image_sha256:receipt.imageSha256,forwarded:true,alpha_receipt_path:work.alphaIsolation.save.receiptPath});assert.equal(saved.value.application.status,'saved_pending_review',JSON.stringify(saved.value));
+ const rejected=await a.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,candidate_sha256:sha(f.png),reason:'受控alpha孔洞不完整',review:{content_status:'fail',details:'旧返回孔洞透明结构不合格'}});assert.equal(rejected.status,200,JSON.stringify(rejected.value));
+ const retry=await a.op('advance',{ready:{...ready,executor:'new-alpha',delegation:{...ready.delegation,toolResult:{task_name:'new-alpha'}}}});assert.equal(retry.status,409);
+ assert.equal((await a.op('inspect')).value.application.authority.result.summary.reserved_calls,3);
+ assert.equal((await f.call(base)).value.componentGeneration.tasks[0].attempt.attempt_id,work.attempt_id);
+});
+
+test('替换整图覆盖尚未建立逐件请求的原批准成员',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),base=`/api/projects/${f.p.id}`;
+ const replacement=await f.call(base+'/direction-replacements',{operationId:'replace-unprepared-image-members',intent:'replace',confirmed:true,requirements:'原图所有组件采用新方向',targets:[{imageCoordinationId:a.e.context.imageCoordinationId}]});assert.equal(replacement.status,200);
+ const b=await f.submit('C02');assert.equal((await b.claim()).status,409,'未准备的旧成员也不能绕过已替换的整图范围');
+ assert.deepEqual(replacement.value.replacement.affected.map(v=>v.componentId).sort(),['C01','C02']);
+});
+
+test('页面替换未开始的前序成员后，独立后序原成员无需创建旧前序请求即可继续',async t=>{
+ const f=await fixture(t),b=await f.submit('C02'),base=`/api/projects/${f.p.id}`;
+ const replacement=await f.call(base+'/direction-replacements',{operationId:'replace-unrequested-first',intent:'replace',confirmed:true,requirements:'底板改为另一方向，关闭按钮继续',targets:[{pageId:f.p.pages[0].id,componentIds:['C01']}]});assert.equal(replacement.status,200);
+ const claimed=await b.claim();assert.equal(claimed.status,200,JSON.stringify(claimed.value));assert.equal(claimed.value.application.executionGranted,true);
 });

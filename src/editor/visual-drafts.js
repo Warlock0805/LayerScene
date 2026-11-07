@@ -1,3 +1,4 @@
+import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -211,6 +212,7 @@ export function createVisualDrafts(service,planning) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId),r=event.result;
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
+   if(['claim-dispatch','image-started'].includes(r.operation))assertDirectionDispatch(service.current(c.projectId),{...c,requestId:record.requestId});
    if(r.operation==='image-started'){
     if(r.attemptId!==attempt.id||!attempt.dispatchedAt||attempt.completedAt||typeof r.evidence!=='string'||!r.evidence.trim())fail('视觉工具实际开始须绑定已领取的原attempt及真实依据',409);
     attempt.startedAt??=new Date().toISOString();attempt.startEvidence??=r.evidence;await service.save(c.projectId);return {status:'image-started',dispatchGranted:false};
@@ -273,7 +275,7 @@ export function createVisualDrafts(service,planning) {
    if(existing){if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);await service.save(c.projectId);return {status:'applied',candidateId:existing.id,message:'同一原返回已归档，保留已有候选归属。'};}
    const candidate={id:c.interfaceVersionId??randomUUID(),reviewRequired:true,pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
    s.candidates.push(candidate);attempt.status='completed';attempt.candidateId=candidate.id;attempt.completedAt=new Date().toISOString();delete attempt.error;
-   const conflict=inputFor(s,c.pageId)?.digest!==c.inputDigest;await changed(c.projectId);
+   const conflict=!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;await changed(c.projectId);
    return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
   },
  };
@@ -286,7 +288,7 @@ export function createVisualDrafts(service,planning) {
   await checkPreservationAssets(p.id,i);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
-  if(s.attempts.some(a=>a.context?.pageId===page.id&&!['completed','failed','result-rejected'].includes(a.status)))fail('原视觉稿请求仍待核实，停止新的调用');
+  if(s.attempts.some(a=>a.context?.pageId===page.id&&!directionReplacementFor(p,{...a.context,requestId:a.requestId})&&!['completed','failed','result-rejected'].includes(a.status)))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');
   if(c.revisionMessage!==undefined&&!text(c.revisionMessage,4000))fail('请填写具体视觉稿修订意见');
   const parent=c.parentCandidateId?visualArtifact(s.candidates.find(a=>a.id===c.parentCandidateId)):null;

@@ -73,3 +73,14 @@
 - teal2 原草稿 `a6f267a6-dd6b-4b14-8557-01713acffe5e` 由实际浏览器审阅逐件 1 次、文字依赖与停止条件，点击准备后自动提交原请求 `aa3e9bbb-c92b-4930-96b5-4719ca306b62`。amber 原请求 `6a29e251-1989-43e4-8290-dcb8353a7bc3` 经正式应用接口按已批准 direct1/solid1/alpha2、总4准备，API 与浏览器范围分别记录。
 - 两名真实 `fork_turns="none"` 图级协调者 `/root/runtime_teal2_image`、`/root/runtime_amber_image` 沿各自原 callback 获得直接 `executionGranted:true`；各自只接收本图来源、清单、最小包及完整确认引用。teal2 外部清单 revision1 与工程 version2、amber 外部 revision1 与工程 version3 分别保留。唯一图片许可仍依赖其后原 advance；调用次数以实际工具与原返回另行记录。
 - 方向替换的浏览器草稿及独立备选均已保存并明确反馈原方向继续；本快照尚未提交替换，见 `09-before-real-replacement.json`、`09-browser-alternative-preserves-original.jpg`。后续真实工具在途与替换须另存时间及原返回证据。
+
+## 2026-11-07 验收文档当前快照
+
+- 实际集成基线为 `83147935ac1986e76127723be23eb20486c4c24c`；验收文档独立分支 `codex/upc-acceptance-docs`、工作树 `.scratch/worktrees/upc-acceptance-docs` 从 `b099ab3` 建立并在交付前同步该尖端。仅同步06矩阵、06任务、实施索引和本状态文件；产品服务继续仅由root维护。
+- 01/03/04/10按各自正式条件闭合。02自动创建原任务全链见 `evidence/02-auto-created-advice-verification.json`；03零新增调用浏览器复核见 `evidence/03-zero-call-browser-verification.json`；04最终实际浏览器导出为revision62，见 `evidence/04-final-browser-export.json`；10八项结论已随 `3b67bec` 合入。
+- 真实图片累计4/7：teal两次、teal2一次、amber direct一次。前三次已审核；teal/C01失败到限、teal/C02与teal2/C01合格；amber同次原对象与PNG已保存，待原owner审核。alpha尚未发生；剩余阶段额度及停止条件不变，不跨件转移。
+- 两图片级workflow实际开始区间重叠；原生图片工具没有重叠：amber为06:56:17.439–06:56:45.951Z，teal2为06:56:50.061–06:57:06.199Z。账本component-call区间包含返回保存，不能替代原生工具起止。
+- 09替换登记06:58:35.936Z，teal2原accept-return为06:58:39.134Z，原工具此前已结束。现有证据覆盖真实已发出业务在途返回的接收、审核与入旧版本；独立amber继续保存，原画布不装配旧返回、新方向无新增预算。正式规格未要求工具等待期间替换；修复后保存重开核对仍待root补齐。
+- 两轴审查中的三项规格发现及同源规范发现已由唯一fresh修复者完成，`becf91d` 随 `3c09462` 合入；公开回归98/98及合后定向4/4通过，见 `evidence/review-fixes.md`。最终两轴定向复核继续记录。真实宿主退出/重开与一次继续待用户实际操作；不以普通Node服务重启替代。02/05/06/07/08/09保持开放。
+- 原奖励工程未打开或恢复；`evidence/reward-protection-after-review.json`记录SHA-256仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`，暂停、未知与原批准保持。
+- 当前证据类型、精确时间与未完成项统一见 `evidence/06-acceptance-matrix.md`；后续宿主、amber及修复结果作为增量同步，不把当前快照当作最终完成。

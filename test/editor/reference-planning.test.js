@@ -59,6 +59,33 @@ test('本图实际普通文字通过明确分类排除协议保持冻结五列�
  assert.equal((await revise({ordinaryTexts:[{...ordinary,exclusion:{...ordinary.exclusion,componentIds:['C99']}}]})).status,400);
  const listing=await readFile(join(f.root,p.id,d.historyFile),'utf8');assert.ok(listing.includes(frozenRow.description));assert.ok(!listing.includes(ordinary.content));
 });
+
+test('制作浏览器保留未编辑普通文字的分类排除证据，直接制作与其他清单修订可保存',async t=>{
+ const f=await fixture(t),r=await request(f,'category-browser'),source=r.envelope.context.references[0];
+ const ordinary={content:'导航 · 普通状态',classification:'fixed',owner:'独立文字层',exclusion:{protocol:'ordinary-text-exclusion-v1',sourceReferenceId:source.id,sourceSha256:source.sha256,componentIds:['C01'],category:'标题',evidence:'受控本图实际标题观察，保持独立文字层'}};
+ const rows=[{...row,description:'完整独立底板，不包含页面标题、说明和背景；主体外透明。'}],observation={componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[0,0,80,48],includes:'独立底板',excludes:'页面标题、说明',evidence:'受控源图边界已观察',observationMethod:'actual-image-review',status:'observed'};
+ assert.equal((await complete(f,r.envelope,{rows,ordinaryTexts:[ordinary],artworkTexts:[],completions:[],ambiguities:[],observations:[observation]})).value.application.status,'applied');
+ const original=(await f.call(f.base)).value.referencePlanning.draft;
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#generation-button');await page.click('#continuous-create');
+ assert.doesNotMatch(page.$('#planning-status').textContent,/尚未保存|先保存清单/);
+ const created=(await f.call(f.base)).value;assert.equal(created.referencePlanning.approvals.length,1);assert.equal(created.referencePlanning.draft.digest,original.digest);
+ await page.key('Escape');await page.click('#reference-button');
+ page.$('#component-name-C01').value='底板的新名称';page.$('#component-name-C01').oninput();await page.click('#continuous-save');
+ const revised=(await f.call(f.base)).value.referencePlanning.draft;assert.equal(revised.rows[0].name,'底板的新名称');assert.deepEqual(revised.ordinaryTexts,[ordinary]);
+});
+
+test('浏览器改变实际文字或分类后须重新建立排除依据，原普通文字与源观察保持',async t=>{
+ const f=await fixture(t),r=await request(f,'category-edit-browser'),source=r.envelope.context.references[0];
+ const ordinary={content:'导航 · 普通状态',classification:'fixed',owner:'独立文字层',exclusion:{protocol:'ordinary-text-exclusion-v1',sourceReferenceId:source.id,sourceSha256:source.sha256,componentIds:['C01'],category:'标题',evidence:'受控原固定标题观察'}};
+ assert.equal((await complete(f,r.envelope,{rows:[{...row,description:'完整底板，不包含页面标题、说明和背景。'}],ordinaryTexts:[ordinary],artworkTexts:[],completions:[],ambiguities:[]})).value.application.status,'applied');
+ const original=(await f.call(f.base)).value.referencePlanning.draft;
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('#reference-button');
+ const content=page.$('#plan-ordinaryTexts-0-content'),classification=page.$('#plan-ordinaryTexts-0-classification');
+ content.value='新的标题文字';content.oninput();await page.click('#continuous-save');assert.match(page.$('#planning-status').textContent,/普通文字.*新的标题文字.*须.*明确排除/);
+ content.value=ordinary.content;content.oninput();classification.value='variable';classification.oninput();await page.click('#continuous-save');assert.match(page.$('#planning-status').textContent,/普通文字.*须.*明确排除/);
+ const current=(await f.call(f.base)).value.referencePlanning;assert.equal(current.versions.length,1);assert.equal(current.draft.digest,original.digest);assert.deepEqual(current.draft.ordinaryTexts,[ordinary]);
+});
 test('分析明确冻结两类参考路径、摘要及请求；认证结果形成可修订五列草稿并保存历史',async t=>{
   const f=await fixture(t),r=await request(f);assert.equal(r.result.status,202);
   assert.deepEqual(r.envelope.context.references.map(ref=>ref.role),['structure','style']);

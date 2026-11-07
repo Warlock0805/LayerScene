@@ -3,7 +3,7 @@ export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const overlay=el('div',null,'project-onboarding'),card=el('section'),title=el('h2','开始工程创作','project-onboarding-title');
  const scope=el('p'),description=el('p'),status=el('p',null,'project-onboarding-status'),bind=el('button','前往绑定项目','project-onboarding-bind'),later=el('button','稍后绑定，先本地编辑','project-onboarding-later'),retry=el('button','重新核对引导状态','project-onboarding-retry');
- const introduction='可先在本机查看、导入图片、手动编辑、保存及导出。使用Codex前，先绑定项目和界面设计聊天；组件制作聊天在对应任务中按需准备。';description.textContent=introduction;
+ const introduction='可先在本机查看、导入图片、手动编辑、保存及导出。使用Codex前，准备本工程主聊天；界面设计与组件制作共用主聊天，并按当前任务核对所需能力。';description.textContent=introduction;
  overlay.className='resource-purge-overlay';overlay.hidden=true;overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-labelledby',title.id);card.className='card';
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');for(const n of [bind,later,retry])n.type='button';
  card.append(title,scope,description,status,bind,later,retry);overlay.append(card);document.body.append(overlay);

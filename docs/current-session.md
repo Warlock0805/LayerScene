@@ -38,3 +38,21 @@
 `start.js` 选择一个 `.current-sessions` 基目录：正常数据位置使用 `dataLocation.privateDirectory`，环境变量指定数据位置时使用工程根目录。挑战文件保存在其 `challenges` 子目录，直接交付信封保存在 `delivery` 子目录。原生身份适配器分别接收这两个精确目录，服务控制器使用同一基目录。挑战、私有接入记录、明文会话令牌和 callback 凭据保持在私有目录。有限 `current-session-open-v1` 模式证明随职责绑定保存于工程，其中只有工程、职责、操作、宿主、项目、聊天与挑战摘要，不包含明文凭据。
 
 修改服务由主代理保存打开工程后在原地址重启。独立回归使用临时目录和随机本机端口；当前聊天两职责接入的受控行为及真实验收操作见[任务 01 证据](../.scratch/unified-project-coordination/evidence/01-current-session.md)。
+
+## 主聊天复用、唤醒与连接续期
+
+已核验当前主聊天可通过 `POST /api/projects/:projectId/current-session/reuse`，正文 `{confirmed:true,role}`，为尚未绑定的另一职责保存独立绑定与交付会话。服务复核原生挑战及当前工程归属，并发准备沿同一记录复用；已有其他职责聊天须走明确接续。准备原草稿时会优先使用该路径，输入、批准和原请求身份保持原记录。
+
+当前聊天直接交付保存冻结信封后，通过既有 `codex queue` 向同一聊天发送领取通知。通知只携带原请求的限定领取入口，凭据保存在私有消息文件。原生通知使用 `Authorization: Bearer <限定领取凭据>` 访问原 `current-session/claim`，正文为 `operationId`、`role`、`requestId`。该凭据只能领取这一个请求；编辑器直接领取与通知领取共用持久互斥。`claimGranted:false` 表示原请求已领取，接收者结束该通知。队列回执、唯一领取和实际业务开始分别记录；实际业务仍以原 callback 的认证回写为准。
+
+生产服务通过宿主明确提供的 `CODEX_APP_TOOLS_PIPE_PATH` 对既有桌面连接执行只读 `tools/list`，不携带执行器聊天身份；没有连接、断连及响应结构不兼容分别返回待连接、不可达及待核对。限定聊天的原生 `thread_turns` 提供最近忙闲状态。主聊天忙碌时保留排队；空闲时由既有桌面的队列唤醒机制处理。同一客户端重开后，仍先核对原在途请求与未知结果。
+
+连接到期后，按以下原操作续期，不重新提交业务：
+
+1. `POST .../current-session/renew-begin`，正文 `{confirmed:true,operationId:原接入操作}`。
+2. 在同一工程主聊天执行返回的 `open_in_codex` 默认目标参数，打开精确新挑战文件。
+3. `POST .../current-session/renew-complete`，正文 `{confirmed:true,operationId:原接入操作,threadId:原主聊天}`。
+
+续期保持原 `binding.id`、原会话凭据及已排队请求，只延长经过新原生证据核验的交付有效期。由同一原接入记录复用的职责一并续期；原先分别登记的职责按各自原接入记录核验。Windows 私有记录短暂读占用仅有界重试同一临时文件，持续失败沿原续期操作核对。
+
+纯编辑器首次准备目前沿连接单打开 Codex 预填说明，并准确提示用户在宿主选择项目及发送。当前已核对的桌面接口尚未建立无需执行器聊天上下文的自动创建契约；一键自动创建及真实空闲执行保持待验收。任务 02 的当前证据与宿主能力边界见[实施证据](../.scratch/unified-project-coordination/evidence/02-coordinator-routing.md)。

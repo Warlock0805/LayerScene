@@ -1,0 +1,63 @@
+{
+  "marker": "UPC02_QUEUE_ONCE_20261107",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "requestId": "suite-b51153e62c8a2e3f1aa5898b04b284e515399b1467e448617bf266a5d566ebab",
+  "executable": "C:/Users/Administrator/AppData/Local/OpenAI/Codex/bin/896a0166b774037a/codex.exe",
+  "codexHome": "C:/Users/Administrator/.codex",
+  "action": "once-notification",
+  "before": {
+    "time": "2026-11-07T04:13:57.094Z",
+    "queue": [],
+    "processes": [
+      {
+        "pid": 28492,
+        "parentPid": 30300,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      },
+      {
+        "pid": 32956,
+        "parentPid": 49020,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      },
+      {
+        "pid": 56104,
+        "parentPid": 27560,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      }
+    ]
+  },
+  "result": {
+    "status": "returned",
+    "stdout": "Queued message 01a1b436-9e1c-7a52-854f-cb448bfc15aa for thread 01a1b40e-a7d4-7b20-9b74-a8a631366c26.\n",
+    "stderr": ""
+  },
+  "after": {
+    "time": "2026-11-07T04:14:01.072Z",
+    "queue": [
+      {
+        "id": "01a1b436-9e1c-7a52-854f-cb448bfc15aa",
+        "thread_id": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "queue_order": 0,
+        "created_at_ms": 1794024840732,
+        "updated_at_ms": 1794024840732
+      }
+    ],
+    "processes": [
+      {
+        "pid": 28492,
+        "parentPid": 30300,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      },
+      {
+        "pid": 32956,
+        "parentPid": 49020,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      },
+      {
+        "pid": 56104,
+        "parentPid": 27560,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\OpenAI\\Codex\\bin\\896a0166b774037a\\codex.exe"
+      }
+    ]
+  }
+}

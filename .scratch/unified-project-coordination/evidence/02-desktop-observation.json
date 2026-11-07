@@ -1,0 +1,34 @@
+{
+  "observedAt": "2026-11-07T04:24:04.981Z",
+  "availability": {
+    "host": "local",
+    "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "connectionGeneration": 0,
+    "checkedAt": "2026-11-07T04:24:04.904Z",
+    "status": "available",
+    "activity": {
+      "state": "busy",
+      "turnId": "01a1b40e-af10-7ad1-a63f-ebca7d399577"
+    },
+    "message": "工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。"
+  },
+  "events": [],
+  "turns": [
+    {
+      "turn_id": "01a1b40e-af10-7ad1-a63f-ebca7d399577",
+      "status": "inProgress",
+      "started_at": 1794022223,
+      "completed_at": null
+    }
+  ],
+  "queued": [
+    {
+      "id": "01a1b436-9e1c-7a52-854f-cb448bfc15aa",
+      "thread_id": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+      "queue_order": 0,
+      "created_at_ms": 1794024840732,
+      "updated_at_ms": 1794024840732
+    }
+  ]
+}

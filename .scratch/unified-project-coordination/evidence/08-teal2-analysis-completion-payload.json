@@ -1,0 +1,89 @@
+{
+  "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "completed",
+  "response": "已实际查看并核对teal2原PNG及SHA，保持revision1原五列唯一C01青绿按下按钮底板；记录完整主体bbox、包含与排除边界、三条独立普通文字及去字补全同图依据。零图片调用。",
+  "source": {
+    "host": "local",
+    "interface": "collaboration sub-agent + functions.view_image + authenticated HTTP callback",
+    "responseId": "/root/runtime_teal2_analysis"
+  },
+  "result": {
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+    "inputDigest": "2d8de88e705cf39fcf2e464b2f904c46557b8cbdfac1ebfc8e1ab9623b9e6e7a",
+    "rows": [
+      {
+        "id": "C01",
+        "name": "青绿按下按钮底板",
+        "description": "单个横向圆角深青绿实心按钮，青绿粗外缘，内上方一条浅青细高光。保持宽高比例和圆角，颜色体现按下状态。不包含“继续”、标题、说明、复用的关闭按钮或深蓝页面背景；主体外透明。",
+        "outputType": "透明PNG",
+        "englishName": "teal-pressed-button"
+      }
+    ],
+    "ordinaryTexts": [
+      {
+        "content": "导航 · 按下状态",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+          "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+          "componentIds": [
+            "C01"
+          ],
+          "category": "标题",
+          "evidence": "实际查看本图后确认，左上方白色“导航 · 按下状态”为普通页面标题，位于C01按钮外，独立于图片底板；C01原描述明确排除“标题”。"
+        }
+      },
+      {
+        "content": "继续",
+        "classification": "fixed",
+        "owner": "独立文字层"
+      },
+      {
+        "content": "状态与标题使用独立文字层",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+          "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+          "componentIds": [
+            "C01"
+          ],
+          "category": "说明",
+          "evidence": "实际查看本图后确认，按钮下方灰色“状态与标题使用独立文字层”为普通说明，位于C01按钮外，由独立文字层承载；C01原描述明确排除“说明”。"
+        }
+      }
+    ],
+    "artworkTexts": [],
+    "completions": [
+      {
+        "componentId": "C01",
+        "basis": "实际查看原图，中央“继续”为独立普通文字，覆盖在按钮内部均匀深青绿底色上；去字后的局部依据同一按钮文字左右及下方连续可见的深青绿纯色补齐，保留上方浅青细高光和完整圆角外缘。"
+      }
+    ],
+    "ambiguities": [],
+    "visualNotes": "直接采用本图作为整体视觉依据。640×480深蓝页面中，C01为横向圆角深青绿按下状态按钮，青绿粗外缘与内上方浅青细高光可见；原五列清单唯一成员及文字保持不变。右上关闭按钮为父级已确定的teal/C02复用项，当前观察不新增图片成员。",
+    "observations": [
+      {
+        "componentId": "C01",
+        "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+        "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+        "referenceBBox": [
+          120,
+          180,
+          441,
+          261
+        ],
+        "includes": "完整横向圆角深青绿实心按钮，青绿粗外缘，内上方横向浅青细高光；包含底板完整外轮廓及其原宽高比例。",
+        "excludes": "普通文字“继续”、左上标题“导航 · 按下状态”、下方说明“状态与标题使用独立文字层”、右上复用关闭按钮以及深蓝页面背景；底板主体外透明。",
+        "evidence": "本执行者在原execution-start成功后，真实调用functions.view_image查看原冻结teal2 PNG（640×480，来源及SHA绑定本条）。实际可见按钮位于画面中部偏上，原像素完整外轮廓约x=120至440、y=180至260；referenceBBox使用右下开坐标[120,180,441,261]。中心白色“继续”及按钮外标题、说明均是普通文字，分别记录完整content并归入独立文字层。",
+        "observationMethod": "actual-image-review",
+        "status": "observed"
+      }
+    ]
+  }
+}

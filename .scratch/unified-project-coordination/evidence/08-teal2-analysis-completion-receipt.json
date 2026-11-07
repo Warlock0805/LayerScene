@@ -1,0 +1,47 @@
+{
+  "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+  "executorId": "/root/runtime_teal2_analysis",
+  "completedSubmittedAt": "2026-11-07T05:22:41.765985+00:00",
+  "httpStatus": 200,
+  "status": "completed",
+  "application": {
+    "status": "applied",
+    "message": "分析已形成清单草稿，请逐项检查后另行确认规划范围。"
+  },
+  "execution": {
+    "state": "completed",
+    "capacity": 2,
+    "capacityEvidence": "主聊天本机实际通过collaboration.spawn_agent fork_turns=none分别创建/root/runtime_teal2_analysis与/root/runtime_amber_analysis，两个独立零图片临时分析执行者已获宿主运行槽。teal图级执行已ended/released；本轮产品规划/制作没有其他活跃执行。仅报告当前两项实际可用容量，原调度器仍核对所有既有host占用，不凭排队或agent名称认定开始。",
+    "capacityReportedAt": "2026-11-07T05:20:24.282Z",
+    "executorId": "/root/runtime_teal2_analysis",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "reservedAt": "2026-11-07T05:20:24.282Z",
+    "startedAt": "2026-11-07T05:21:18.981Z",
+    "startEvidence": "实际执行者已核对原信封、teal2源PNG SHA和revision1权威五列表，收到父级原callback直接executionGranted:true后，于2026-11-07T05:21:18.976038+00:00开始本图零图片实际观察分析。",
+    "endedAt": "2026-11-07T05:22:41.796Z",
+    "endEvidence": {
+      "host": "local",
+      "interface": "collaboration sub-agent + functions.view_image + authenticated HTTP callback",
+      "responseId": "/root/runtime_teal2_analysis"
+    }
+  },
+  "error": null,
+  "payloadSha256": "8002984a6175888cb7cd3851011a704138a8f415b9c7554132545e4cf3a390b2",
+  "applied": {
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "projectRevision": 32,
+    "draftVersion": 2,
+    "draftDigest": "4c89c08d5b3072d20353868847ee5fd4ab694d4e0bb035f98f44a1ca0b2b5452",
+    "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+    "inputDigest": "2d8de88e705cf39fcf2e464b2f904c46557b8cbdfac1ebfc8e1ab9623b9e6e7a",
+    "componentIds": [
+      "C01"
+    ],
+    "ordinaryTextContents": [
+      "导航 · 按下状态",
+      "继续",
+      "状态与标题使用独立文字层"
+    ],
+    "observationCount": 1
+  }
+}

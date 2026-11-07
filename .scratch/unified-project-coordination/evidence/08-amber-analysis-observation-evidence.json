@@ -1,0 +1,24 @@
+{
+  "requestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "executorId": "/root/runtime_amber_analysis",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+  "referenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+  "inputDigest": "be18a08b51ee5f98743359aa5d3705a99d89adb9ee0a9d6bf320a51039348a15",
+  "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+  "listingPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/amber(组件列表).md",
+  "listingSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+  "listingRevision": 1,
+  "envelopeSha256": "97cca5dc0c8bf26bc8c4732d2106263c9ba2e4698c45d1d57448f22cd7a24ea2",
+  "actualViewImageAt": "2026-11-07T05:21:16Z",
+  "actualTool": "functions.view_image",
+  "referenceBBox": [
+    208,
+    126,
+    433,
+    351
+  ],
+  "imageGenerationCalls": 0,
+  "analysisPreparedAt": "2026-11-07T05:22:31.006Z"
+}

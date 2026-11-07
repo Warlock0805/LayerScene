@@ -1,0 +1,167 @@
+{
+  "status": 200,
+  "body": {
+    "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "pageDigest": "04b768852ab3014fde3132e761a1c580be75c48281979a2ade3673152ac41818",
+    "members": [
+      {
+        "componentId": "C01",
+        "name": "青绿普通按钮底板",
+        "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+        "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "maxCalls": 1,
+        "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+        "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "production": "budget_exhausted",
+        "requestStatus": "failed",
+        "error": "C01唯一direct已真实返回并完整保存。实际原候选及深浅底审核确认中央实心青绿底板出现大面积不规则透明孔洞，平涂内面变为雾化渐变，内容与透明失败。原advance直接返回budget_exhausted、stop_at_approved_limit，无未知调用；按批准上限保留缺件。",
+        "execution": {
+          "state": "failed",
+          "executorId": "/root/runtime_teal_image",
+          "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+          "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+          "forkTurns": "none",
+          "delegation": {
+            "tool": "collaboration.spawn_agent",
+            "toolResult": {
+              "task_name": "/root/runtime_teal_image"
+            },
+            "evidence": "2026-11-07 主聊天实际调用 collaboration.spawn_agent fork_turns=none 返回完整结构化对象 {task_name:/root/runtime_teal_image}。同一执行者仅持本图任务包和原C01限定callback，按已批准teal两件串行，不继承工程通用凭据。"
+          },
+          "evidenceKind": "reported-tool-result",
+          "reservedAt": "2026-11-07T05:01:35.134Z",
+          "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+          "runId": "dfac52cb-86e9-4d07-b201-7d9dfc6da327",
+          "startedAt": "2026-11-07T05:03:30.153Z",
+          "startEvidence": "本图片级协调者已实际读取冻结任务包、完整批准和原图，已收到直接executionGranted:true；此前请求因缺少顶层目标字段被409拒绝，尚无图片许可或调用。",
+          "endedAt": "2026-11-07T05:09:47.554Z",
+          "endEvidence": {
+            "error": "C01唯一direct已真实返回并完整保存。实际原候选及深浅底审核确认中央实心青绿底板出现大面积不规则透明孔洞，平涂内面变为雾化渐变，内容与透明失败。原advance直接返回budget_exhausted、stop_at_approved_limit，无未知调用；按批准上限保留缺件。"
+          }
+        },
+        "status": "missing"
+      },
+      {
+        "componentId": "C02",
+        "name": "蓝灰关闭按钮",
+        "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+        "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "maxCalls": 1,
+        "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+        "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+        "production": "queued",
+        "requestStatus": "queued",
+        "error": null,
+        "execution": {
+          "state": "queued",
+          "queueReason": "等待原图片级协调者顺序接续"
+        },
+        "status": "missing"
+      }
+    ],
+    "texts": [
+      {
+        "content": "导航 · 普通状态",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+          "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "componentIds": [
+            "C01",
+            "C02"
+          ],
+          "category": "标题",
+          "evidence": "实际 view_image 可见“导航 · 普通状态”独立位于页面左上，完全在两件按钮观察框之外；批准 C01 明确不包含标题，C02 明确不包含页面标题。完整普通标题归入独立文字层。"
+        },
+        "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001",
+        "status": "pending"
+      },
+      {
+        "content": "继续",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T002",
+        "status": "pending"
+      },
+      {
+        "content": "状态与标题使用独立文字层",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+          "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "componentIds": [
+            "C01",
+            "C02"
+          ],
+          "category": "说明",
+          "evidence": "实际 view_image 可见完整灰蓝说明位于页面按钮下方，完全在 C01/C02 两观察框之外；两条批准图片描述均明确不包含说明。此说明归入独立文字层。"
+        },
+        "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003",
+        "status": "pending"
+      }
+    ],
+    "missing": [
+      "C01",
+      "C02"
+    ],
+    "qualified": 0,
+    "total": 2,
+    "status": "partial",
+    "layout": {
+      "status": "pending"
+    },
+    "preservation": {
+      "status": "pending-visual-review",
+      "coverage": "partial",
+      "issues": [
+        "本批为部分成员，不能作为完整界面合格"
+      ],
+      "preservedLayerIds": []
+    },
+    "closeout": {
+      "owner": "component-coordinator",
+      "ownerId": null,
+      "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+      "requestId": null,
+      "status": "not_started",
+      "nextAction": "continue_page_closeout",
+      "gaps": [
+        {
+          "kind": "component",
+          "componentId": "C01",
+          "message": "C01唯一direct已真实返回并完整保存。实际原候选及深浅底审核确认中央实心青绿底板出现大面积不规则透明孔洞，平涂内面变为雾化渐变，内容与透明失败。原advance直接返回budget_exhausted、stop_at_approved_limit，无未知调用；按批准上限保留缺件。"
+        },
+        {
+          "kind": "component",
+          "componentId": "C02",
+          "message": "蓝灰关闭按钮 尚无合格素材"
+        },
+        {
+          "kind": "text",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001",
+          "message": "普通文字“导航 · 普通状态”待独立关联"
+        },
+        {
+          "kind": "text",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T002",
+          "message": "普通文字“继续”待独立关联"
+        },
+        {
+          "kind": "text",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003",
+          "message": "普通文字“状态与标题使用独立文字层”待独立关联"
+        },
+        {
+          "kind": "review",
+          "message": "整屏待实际对照审核"
+        }
+      ]
+    }
+  }
+}

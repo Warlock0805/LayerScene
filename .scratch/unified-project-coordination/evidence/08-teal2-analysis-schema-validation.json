@@ -1,0 +1,10 @@
+{
+  "validatePlan": "passed",
+  "validateObservations": "passed",
+  "rows": [
+    "C01"
+  ],
+  "observations": 1,
+  "ordinaryTexts": 3,
+  "imageCalls": 0
+}

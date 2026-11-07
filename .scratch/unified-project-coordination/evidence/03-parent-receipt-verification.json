@@ -1,0 +1,53 @@
+{
+  "observedAt": "2026-11-07T05:16:51.185Z",
+  "scope": "父级仅核对短回执归属、数量、原对象摘要和入库PNG原字节；不重复单件视觉审核",
+  "receiptFile": ".scratch/unified-project-coordination/evidence/03-teal-image-final-receipt.json",
+  "receiptSha256": "35b68a0362fe19ee70d89bc2dd5f93d28217bc3503a5c269786e1a3ac446ef62",
+  "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+  "ownerRunId": "dfac52cb-86e9-4d07-b201-7d9dfc6da327",
+  "ownerState": "released",
+  "checked": [
+    {
+      "componentId": "C01",
+      "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+      "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+      "attemptId": "ad4b8242d87f48669177d5bb3bd75fc8",
+      "qualified": false,
+      "rawResultSha256": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8",
+      "resultFingerprint": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8",
+      "pngSha256": "d5ef8ffb6358ad02aea9cc6aecb256228c0048b339d8f83265040bf0a97f8dc2"
+    },
+    {
+      "componentId": "C02",
+      "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+      "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+      "attemptId": "b89762ea9702425ab4a44bbab8a11728",
+      "qualified": true,
+      "rawResultSha256": "46582e83c8e01846fad48a5204a86659b4aefb9d93d2fc7934f1dc9931423514",
+      "resultFingerprint": "46582e83c8e01846fad48a5204a86659b4aefb9d93d2fc7934f1dc9931423514",
+      "pngSha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+      "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+      "width": 1254,
+      "height": 1254,
+      "originalPngBytesEqual": true
+    }
+  ],
+  "workflowEnded": true,
+  "allQualified": false,
+  "qualifiedCount": 1,
+  "total": 2,
+  "missing": [
+    "C01"
+  ],
+  "actualCallsInLocalReceipt": null,
+  "actualToolCallsReportedByExecutor": 2,
+  "remainingApproval": {
+    "teal2C01Direct": 1,
+    "amberC01": {
+      "direct": 1,
+      "solid": 1,
+      "alpha": 2
+    },
+    "total": 5
+  }
+}

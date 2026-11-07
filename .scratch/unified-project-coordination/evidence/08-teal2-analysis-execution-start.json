@@ -1,0 +1,24 @@
+{
+  "operation": "execution-start",
+  "executorId": "/root/runtime_teal2_analysis",
+  "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+  "actualStartSubmittedAt": "2026-11-07T05:21:18.976038+00:00",
+  "httpStatus": 200,
+  "application": {
+    "requestStatus": "running",
+    "executionGranted": false,
+    "status": "execution-started",
+    "message": "实际执行者已开始处理冻结任务"
+  },
+  "execution": {
+    "state": "running",
+    "capacity": 2,
+    "capacityEvidence": "主聊天本机实际通过collaboration.spawn_agent fork_turns=none分别创建/root/runtime_teal2_analysis与/root/runtime_amber_analysis，两个独立零图片临时分析执行者已获宿主运行槽。teal图级执行已ended/released；本轮产品规划/制作没有其他活跃执行。仅报告当前两项实际可用容量，原调度器仍核对所有既有host占用，不凭排队或agent名称认定开始。",
+    "capacityReportedAt": "2026-11-07T05:20:24.282Z",
+    "executorId": "/root/runtime_teal2_analysis",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "reservedAt": "2026-11-07T05:20:24.282Z",
+    "startedAt": "2026-11-07T05:21:18.981Z",
+    "startEvidence": "实际执行者已核对原信封、teal2源PNG SHA和revision1权威五列表，收到父级原callback直接executionGranted:true后，于2026-11-07T05:21:18.976038+00:00开始本图零图片实际观察分析。"
+  }
+}

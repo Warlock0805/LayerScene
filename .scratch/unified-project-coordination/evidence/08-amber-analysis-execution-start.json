@@ -1,0 +1,23 @@
+{
+  "sentAt": "2026-11-07T05:21:11.840Z",
+  "httpStatus": 200,
+  "requestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+  "status": "running",
+  "application": {
+    "requestStatus": "running",
+    "executionGranted": false,
+    "status": "execution-started",
+    "message": "实际执行者已开始处理冻结任务"
+  },
+  "execution": {
+    "state": "running",
+    "capacity": 2,
+    "capacityEvidence": "主聊天本机实际通过collaboration.spawn_agent fork_turns=none分别创建/root/runtime_teal2_analysis与/root/runtime_amber_analysis，两个独立零图片临时分析执行者已获宿主运行槽。teal图级执行已ended/released；本轮产品规划/制作没有其他活跃执行。仅报告当前两项实际可用容量，原调度器仍核对所有既有host占用，不凭排队或agent名称认定开始。",
+    "capacityReportedAt": "2026-11-07T05:20:24.388Z",
+    "executorId": "/root/runtime_amber_analysis",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "reservedAt": "2026-11-07T05:20:24.388Z",
+    "startedAt": "2026-11-07T05:21:11.868Z",
+    "startEvidence": "真实临时执行者 /root/runtime_amber_analysis 收到原callback直接executionGranted:true后，开始读取已核对摘要的本图冻结PNG与revision1五列清单，随后调用functions.view_image实际观察；本机local宿主，图片生成调用0。"
+  }
+}

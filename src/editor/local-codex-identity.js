@@ -9,6 +9,12 @@ async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSyn
 
 const pathKey=value=>typeof value==='string'?win32.normalize(value.replace(/^\\\\\?\\/, '')).replace(/[\\/]+$/,'').toLowerCase():'';
 
+// MCP 调用包装与原生持久化仅在 false/缺省错误标记及 null/缺省字段上等价。
+function equivalentToolResult(left,right){
+ const normalize=value=>value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.content)&&Object.keys(value).every(k=>['content','isError','structuredContent','_meta'].includes(k))&&(value.isError===undefined||value.isError===false)?{content:value.content,structuredContent:value.structuredContent??null,_meta:value._meta??null}:null;
+ const a=normalize(left),b=normalize(right);return a!==null&&b!==null&&isDeepStrictEqual(a,b);
+}
+
 // 只解码已观察到的 PowerShell -Command 显示封套，不执行或展开任何 shell 表达式。
 function nativeCommand(value){
  const wrapper=typeof value==='string'?value.match(/^("(?:[^"\\]|\\.)*") -Command ([\s\S]+)$/):null;
@@ -282,7 +288,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    for(const event of events){
     const item=JSON.parse(event.item_json),args=item.arguments;
     if(item.type!=='mcpToolCall'||item.server!=='codex_app'||item.tool!=='read_thread'||item.status!=='completed'||item.error!==null||typeof item.id!=='string'||item.id!==event.item_id||!event.turn_id||(proof.callId&&item.id!==proof.callId)||!Number.isSafeInteger(event.created_at_ms)||!Number.isFinite(item.durationMs)||item.durationMs<0||event.created_at_ms+item.durationMs>Math.min(now(),challenge.expiresAt))continue;
-    if(args?.threadId!==child.id||args.hostId!=='local'||args.turnLimit!==1||args.cursor!==undefined||Object.keys(args).some(k=>!['threadId','hostId','turnLimit','includeOutputs','maxOutputCharsPerItem'].includes(k))||!isDeepStrictEqual(item.result,proof.toolResult))continue;
+    if(args?.threadId!==child.id||args.hostId!=='local'||args.turnLimit!==1||args.cursor!==undefined||Object.keys(args).some(k=>!['threadId','hostId','turnLimit','includeOutputs','maxOutputCharsPerItem'].includes(k))||!equivalentToolResult(item.result,proof.toolResult))continue;
     if(!Array.isArray(item.result?.content)||item.result.content.length!==1||item.result.content[0]?.type!=='text'||typeof item.result.content[0].text!=='string')continue;
     const receipt=JSON.parse(item.result.content[0].text);
     if(receipt?.schemaVersion!==1||receipt.thread?.id!==child.id||receipt.thread.kind!=='codex'||receipt.thread.hostId!=='local'||pathKey(receipt.thread.cwd)!==pathKey(actual.cwd)||!['notLoaded','idle'].includes(receipt.thread.status?.type)||receipt.page?.order!=='newest_first'||receipt.page.limit!==1||receipt.turns?.length!==1||(item.result.structuredContent!=null&&!isDeepStrictEqual(item.result.structuredContent,receipt)))continue;

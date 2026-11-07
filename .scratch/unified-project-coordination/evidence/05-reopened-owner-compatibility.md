@@ -64,3 +64,9 @@ Windows 沙箱内 HTTP 测试出现 `connect EACCES` 时，改用允许审批的
 省略 `callId` 时必须只有一个完整匹配的原生调用；重复读取得到相同对象时须使用精确 `callId` 消除歧义。服务只读取指定 root/child 的原生日志，root 全量读取上限 64 MiB，child 来源头部上限 128 KiB；缺失、超限、归档、关系冲突或结构漂移均安全拒绝。
 
 只有直接 `application.ownerContinuation` 才允许按其 tool、hostId/threadId 或 target 唤起一次原执行者。消息拒绝、响应丢失或接收未知保持原记录并核对，不更换通道重发。该接续不授予图片调用；原 advance 的唯一直接许可、预算与审核门禁继续有效。
+
+## MCP 工具包装兼容
+
+集成 `4b1c76d` 后，真实 `functions` 工具对象为 `{content,isError:false}`，原生历史持久化对象为 `{content,structuredContent:null,_meta:null}`。适配器仅将 `isError:false` 与缺省、两个可选字段的 null 与缺省视为等价；完整 content 以及非 null 的 structuredContent、_meta 保持逐值一致，错误标记 true、未知字段和内容变化均拒绝。
+
+新增真实形状测试修改前为 `undefined !== completed`，修改后通过。命令 `node --test test/editor/task-recovery-native.test.js test/editor/local-codex-identity.test.js test/editor/local-codex-probe.test.js`：`tests 59 / pass 59 / fail 0`。本次原生 read 的精确标识为 `exec-cd088331-df56-4e6a-a459-95d7472f93fa`；两次 read 的完整持久结果相同，选择器仍须精确 callId。本轮仅修复本机适配器、对应测试和本证据，不执行正式恢复回写。

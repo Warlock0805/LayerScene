@@ -37,3 +37,4 @@ Status: ready-for-agent
 - 图级短回执 `03-teal-image-final-receipt.json` 为 workflowEnded、qualifiedCount 1/2、missing C01、allQualified false，owner 已释放；本地 receipt 的 actualCalls 仍为 null，真实工具计数由实际执行记录另证。父级仅核对原对象与原 PNG 字节、归属、摘要及缺件，见 `03-parent-receipt-verification.json`。C02 原 completed 同时记录合法装配观察，标题与说明独立入画布，依赖 C01 的“继续”保持待处理，整屏 partial/pending。
 - 真实服务与 direct 路径已验证，07/08 所需软件接口具备；03 浏览器制作提交与最终状态操作仍待恢复浏览器输入后完成，任务保持开放，不将 API 操作记为浏览器点击成功。
 - 原批次零新增调用接续：已提交草稿按冻结范围关联原批次和原成员请求；全量合格版本本地复用保存明确回执。原明确失败与合格分别保留，只有未知提交意图时不推定成功、不重投。相关公开 HTTP 与实际编辑器模块回归 72/72、正常退出 0，见[接续验证](../evidence/03-zero-call-continuation.md)；正式原草稿浏览器复验由主代理继续。
+- 最终同步实际集成 `fa397715` 至 `622253d` 后，草稿完整回归 23/23、原终态及复用交叠复验 5/5，均退出 0；范围有重复，原正式草稿核对入口与日志见同一接续验证。

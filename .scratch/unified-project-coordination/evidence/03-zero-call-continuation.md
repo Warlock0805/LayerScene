@@ -15,6 +15,8 @@
 
 首次完整相关回归：`node --test --test-concurrency=1 test/editor/pending-drafts.test.js test/editor/batch-component-production.test.js`，72/72 通过，退出 0。原始日志见 [完整回归](03-zero-call-continuation-tests.txt)。全部使用独立临时工程和 `listen(0)`，本软件修复新增真实图片调用 0。
 
+最终同步实际集成 `fa3977159781a4c7f919ecd51332819c7ae4059c`，合并点 `622253d`，保留方向替换和质量状态两侧实现。同步后草稿完整回归 23/23、原终态及复用交叠回归 5/5，均正常退出 0；日志见[草稿最终复验](03-zero-call-pending-final.txt)、[批次最终复验](03-zero-call-batch-final.txt)。回归范围有重复。
+
 ## 原草稿核对入口
 
 升级后沿原编辑器的“核对原请求”操作，或主代理读取原路径：

@@ -1,0 +1,163 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,mkdir,writeFile,readFile,rename} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {DatabaseSync} from 'node:sqlite';
+import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createHash} from 'node:crypto';
+
+const currentThread='00000000-0000-0000-0000-000000000152';
+async function nativeFixture(t,options={}){
+ const home=await mkdtemp(join(tmpdir(),'ls-current-native-')),privateDirectory=join(home,'private'),sessionDirectory=join(privateDirectory,'.current-sessions'),queue=[];
+ t.after(()=>rm(home,{recursive:true,force:true,maxRetries:4,retryDelay:30}));
+ const state=new DatabaseSync(join(home,'state_5.sqlite'));
+ state.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,project_id TEXT,cwd TEXT,archived INTEGER,name TEXT,rollout_path TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE project_roots(project_id TEXT,path TEXT,position INTEGER)');
+ for(const thread of [currentThread,'00000000-0000-0000-0000-000000000151'])state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?)').run(thread,'native-project','E:\\LayerScene',0,'受控聊天',null);
+ state.prepare('INSERT INTO projects VALUES(?,?)').run('native-project','宿主项目');state.prepare('INSERT INTO project_roots VALUES(?,?,?)').run('native-project','E:\\LayerScene',0);state.close();
+ await writeFile(join(home,'.codex-global-state.json'),'{}');
+ const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
+ const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery')});
+ const f=await fixture(t,{...options,currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
+ async function open(operation,{explicitThread=false,projectId='native-project'}={}){
+  const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=Date.now();
+  const args={target:{type:'file',path:operation.challenge.artifact.path},...(explicitThread?{threadId:currentThread}:{})};
+  db.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?)').run(currentThread,'native-open-'+operation.operationId,'native-turn',time,'mcpToolCall',JSON.stringify({id:'open-'+operation.operationId,type:'mcpToolCall',server:'codex_app',tool:'open_in_codex',arguments:args,status:'completed',error:null,durationMs:0,result:{content:[{type:'text',text:JSON.stringify({status:'queued',threadId:currentThread})}]}}),1);db.close();
+  if(projectId!=='native-project'){const changed=new DatabaseSync(join(home,'state_5.sqlite'));changed.prepare('UPDATE threads SET project_id=? WHERE id=?').run(projectId,currentThread);changed.close();}
+ }
+ return {...f,home,native,queue,sessionDirectory,open};
+}
+const begin=f=>f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId:'current-open'});
+const complete=f=>f.call(f.base+'/complete',{confirmed:true,operationId:'current-open',threadId:currentThread});
+
+async function fixture(t,{codex={},currentSessionOptions={},clientOptions={}}={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-current-session-')),service=new ProjectService(root),project=await service.create({name:'当前聊天工程',width:256,height:256});
+ await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});
+ const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},clientOptions,currentSessionOptions,codex:{routing:true,...codex}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
+ const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
+ return {...running,root,service,project,call,base:`/api/projects/${project.id}/current-session`};
+}
+
+test('缺少独立原生核验器时当前聊天接入明确失败，保留原组件制作聊天',async t=>{
+ const f=await fixture(t),before=f.service.conversationState(f.project.id);
+ const result=await f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId:'current-open'});
+ assert.equal(result.status,503);assert.match(result.error,/核验/);assert.deepEqual(f.service.conversationState(f.project.id),before);
+});
+
+test('真实受控原生文件请求接续组件制作职责，重入保持原绑定且只首回返回会话凭据',async t=>{
+ const f=await nativeFixture(t),before=f.service.conversationState(f.project.id).editing.current,prepared=await begin(f);
+ assert.equal(prepared.status,200);assert.equal(prepared.instructions.arguments.threadId,undefined);
+ assert.equal((await complete(f)).status,403,'客户端选择器不构成真实原生记录');
+ await f.open(prepared.operation);
+ const result=await complete(f);assert.equal(result.status,200);assert.equal(result.operation.state,'ready',result.operation.message);assert.match(result.sessionToken,/^[a-f0-9]{64}$/);
+ const current=(await f.call(`/api/projects/${f.project.id}/conversations`)).editing;assert.equal(current.current.threadId,currentThread);assert.deepEqual(current.history,[before]);
+ const replay=await complete(f);assert.equal(replay.operation.binding.id,result.operation.binding.id);assert.equal(replay.sessionToken,undefined);assert.equal(replay.operation.expiresAt,result.operation.expiresAt);
+ assert.equal((await f.call(f.base+'/status?operationId=current-open')).operation.state,'ready');
+ const saved=await readFile(join(f.service.directory(f.project.id),'project.json'),'utf8');assert.equal(saved.includes(result.sessionToken),false);assert.equal(saved.includes('artifact'),false);
+ assert.equal(f.queue.length,0);
+});
+
+for(const scenario of ['explicit-thread','wrong-project','client-identity','changed-binding','expired','cross-role'])test('当前聊天拒绝不匹配接入：'+scenario,async t=>{
+ let clock=Date.now();const f=await nativeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000}}),before=f.service.conversationState(f.project.id),prepared=await begin(f);
+ await f.open(prepared.operation,{explicitThread:scenario==='explicit-thread',projectId:scenario==='wrong-project'?'other-project':'native-project'});
+ if(scenario==='changed-binding')await f.service.bindConversation(f.project.id,{actor:'user',role:'editing',operationId:'other-editing',evidence:'独立接续',previousBindingId:before.editing.current.id,binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000153',title:'另一组件制作聊天'}});
+ if(scenario==='expired')clock+=60001;
+ if(scenario==='cross-role')await f.service.bindConversation(f.project.id,{actor:'user',role:'planning',operationId:'planning-owned',evidence:'同线程已有规划职责',binding:{host:'local',projectId:'native-project',threadId:currentThread,title:'规划聊天'}});
+ const current=f.service.conversationState(f.project.id),result=scenario==='client-identity'?await f.call(f.base+'/complete',{confirmed:true,operationId:'current-open',threadId:currentThread,toolResult:{status:'queued',threadId:currentThread},identity:{host:'local'}}):await complete(f);
+ assert.ok([400,403,409].includes(result.status),JSON.stringify(result));assert.deepEqual(f.service.conversationState(f.project.id),current);assert.equal(f.queue.length,0);
+});
+
+test('本机连接代次改变后拒绝发布当前聊天绑定',async t=>{
+ const f=await nativeFixture(t,{clientOptions:{discover:async()=>null,inspectProgram:async executable=>({executable,reachable:true,identity:'受控本机程序',version:'1',capabilities:{open:{status:'verified'}}})}}),prepared=await begin(f),before=f.service.conversationState(f.project.id);
+ await f.open(prepared.operation);assert.equal((await f.call('/api/client-connection/program',{executable:process.execPath})).httpStatus,200);
+ const result=await complete(f);assert.equal(result.status,409);assert.match(result.error,/连接代次/);assert.deepEqual(f.service.conversationState(f.project.id),before);
+});
+
+test('原子保存失败保持原绑定，重试原操作仅保存已核验身份',async t=>{
+ const f=await nativeFixture(t),prepared=await begin(f),before=f.service.conversationState(f.project.id);
+ await f.open(prepared.operation);
+ const write=f.service.projectFileIO.writeFile;let blocked=true;
+ f.service.projectFileIO.writeFile=async(...args)=>{if(blocked)throw Object.assign(new Error('受控磁盘写入失败'),{code:'EIO'});return write(...args);};
+ const failed=await complete(f);assert.equal(failed.operation.state,'pending-save');assert.deepEqual(f.service.conversationState(f.project.id),before);
+ blocked=false;const recovered=await complete(f);assert.equal(recovered.operation.state,'ready');assert.equal(recovered.operation.binding.previousBindingId,before.editing.current.id);
+});
+
+test('当前聊天公开接口继承编辑器凭据和来源保护',async t=>{
+ const f=await nativeFixture(t);
+ assert.equal((await f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId:'blocked'},{Origin:'https://untrusted.example'})).status,403);
+ assert.equal((await f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId:'blocked'},{'X-LayerScene-Token':'wrong'})).status,403);
+ assert.equal((await f.call(f.base+'?operationId=blocked',undefined,{'X-LayerScene-Token':'wrong'})).status,403);
+});
+
+test('同一聊天已承担界面设计职责时不能再接续组件制作职责',async t=>{
+ const f=await nativeFixture(t);
+ await f.service.bindConversation(f.project.id,{actor:'user',role:'planning',operationId:'planning-current',evidence:'已核验界面设计职责',binding:{host:'local',projectId:'native-project',threadId:currentThread,title:'界面设计聊天'}});
+ const prepared=await begin(f),before=f.service.conversationState(f.project.id);await f.open(prepared.operation);
+ const result=await complete(f);assert.equal(result.httpStatus,409);assert.match(result.error,/角色/);assert.deepEqual(f.service.conversationState(f.project.id),before);
+});
+
+test('直接交付登记失败后诊断阻止派发，原接入重试成功才允许当前聊天领取',async t=>{
+ const f=await nativeFixture(t),prepared=await begin(f);await f.open(prepared.operation);
+ const delivery=join(f.sessionDirectory,'delivery');await writeFile(delivery,'受控目录故障');
+ const failed=await complete(f);assert.equal(failed.operation.state,'pending-delivery');assert.equal(failed.sessionToken,undefined);
+ const diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'blocked-direct'});
+ assert.equal(diagnosis.operation.state,'failed');assert.equal(f.queue.length,0);
+ await rename(delivery,delivery+'.blocked');const recovered=await complete(f);assert.equal(recovered.operation.state,'ready');assert.match(recovered.sessionToken,/^[a-f0-9]{64}$/);assert.equal(f.queue.length,0);
+});
+
+test('过期当前聊天会话不能领取已冻结诊断，状态明确显示到期且不转队列',async t=>{
+ let clock=Date.now();const f=await nativeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000}}),prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
+ const diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'expiring-direct'});assert.equal(diagnosis.operation.state,'waiting');
+ clock+=60001;const result=await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:diagnosis.operation.operationId});assert.equal(result.httpStatus,409);assert.match(result.error,/过期/);
+ assert.equal((await f.call(f.base+'?operationId=current-open')).operation.expired,true);assert.equal(f.queue.length,0);
+});
+
+test('当前聊天领取诊断并以原生执行证据建立能力，零图片文字候选按原callback回流且不进入队列',async t=>{
+ const f=await nativeFixture(t);await f.service.addText(f.project.id,{content:'领取'});
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);assert.equal(connected.operation.state,'ready');
+ const diagnosticPath=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(diagnosticPath,{confirmed:true,role:'editing',operationId:'zero-edit-diagnostic',context:{kind:'editing',pageId:f.project.pages[0].id}});
+ assert.equal(diagnosis.operation.state,'waiting');
+ const requestId=diagnosis.operation.operationId,claim=token=>f.call(f.base+'/claim',{operationId:'current-open',sessionToken:token,requestId});
+ assert.equal((await claim('a'.repeat(64))).httpStatus,403);const claimed=await claim(connected.sessionToken);assert.equal(claimed.claimGranted,true);assert.equal((await claim(connected.sessionToken)).claimGranted,false);
+ const frozen=JSON.parse((await readFile(claimed.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);assert.equal(frozen.context.projectId,f.project.id);assert.equal(frozen.conversation.bindingGeneration,connected.operation.binding.id);
+ const instructions=await f.call(diagnosticPath+'/'+requestId+'/instructions'),output=[];let executedCommand,stdout;
+ const execute=promisify(execFile),AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ await new AsyncFunction('tools','text','image','ALL_TOOLS',instructions.code)({exec_command:async({cmd})=>{executedCommand=cmd;const result=await execute(process.platform==='win32'?'powershell.exe':'/bin/sh',process.platform==='win32'?['-NoProfile','-NonInteractive','-Command',cmd]:['-c',cmd],{windowsHide:true});stdout=result.stdout;return {output:stdout};}},value=>output.push({type:'input_text',text:value}),()=>{},[]);
+ assert.equal((await f.call(diagnosticPath+'/'+requestId)).operation.state,'pending-native','HTTP回写本身不能自报宿主能力');
+ const time=Date.now(),turn='diagnostic-native-turn',rollout=join(f.home,'sessions','diagnostic.jsonl');await mkdir(join(f.home,'sessions'));
+ await writeFile(rollout,[{timestamp:new Date(time).toISOString(),type:'response_item',payload:{type:'custom_tool_call',name:'exec',call_id:'native-exec',input:instructions.code,internal_chat_message_metadata_passthrough:{turn_id:turn}}},{timestamp:new Date(time).toISOString(),type:'response_item',payload:{type:'custom_tool_call_output',call_id:'native-exec',output,internal_chat_message_metadata_passthrough:{turn_id:turn}}}].map(r=>JSON.stringify(r)).join('\n'));
+ const state=new DatabaseSync(join(f.home,'state_5.sqlite'));state.prepare('UPDATE threads SET rollout_path=? WHERE id=?').run(rollout,currentThread);state.close();
+ const history=new DatabaseSync(join(f.home,'thread_history_1.sqlite'));history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?)').run(currentThread,'native-diagnostic-command',turn,time,'commandExecution',JSON.stringify({type:'commandExecution',source:'unifiedExecStartup',status:'completed',exitCode:0,command:executedCommand,aggregatedOutput:stdout}),2);history.close();
+ assert.equal((await f.call(diagnosticPath+'/'+requestId)).operation.state,'verified');
+ const preflight=await f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing',pageId:f.project.pages[0].id});assert.equal(preflight.ready,true,JSON.stringify(preflight));
+ const p=f.service.current(f.project.id),instance=p.pages[0].instances[0],bridge=await f.call('/api/codex/binding'),editingId='direct-zero-edit';
+ const submitted=await f.call('/api/codex/requests',{requestId:editingId,text:'将领取改为立即领取',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}},{'X-LayerScene-Session':bridge.sessionToken});assert.equal(submitted.httpStatus,202,JSON.stringify(submitted));
+ let status;for(let n=0;n<100;n++){status=await f.call(f.base+'?operationId=current-open');if(status.delivery.deliveries.some(r=>r.requestId===editingId))break;await new Promise(r=>setTimeout(r,10));}
+ const editClaim=await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:editingId});assert.equal(editClaim.claimGranted,true);
+ const envelope=JSON.parse((await readFile(editClaim.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);assert.equal(envelope.targetThreadId,currentThread);
+ const result=await f.call(envelope.callback.url,{requestId:editingId,targetThreadId:currentThread,status:'completed',response:'文字候选已完成',source:{host:'local',interface:'受控当前聊天',responseId:'zero-native-response'},result:{projectId:p.id,pageId:envelope.context.pageId,instanceId:envelope.context.instanceId,inputRevision:envelope.context.inputRevision,targetVersion:envelope.context.targetVersion,commands:[{type:'updateText',changes:{content:'立即领取'}}]}},{Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(result.httpStatus,200,JSON.stringify(result));assert.equal(result.application.status,'candidate');assert.equal(result.targetThreadId,currentThread);assert.equal(f.queue.length,0);
+ assert.equal((await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:editingId})).claimGranted,false);
+});
+
+test('接续前旧请求保持旧聊天和原callback凭据，当前会话不能领取旧请求',async t=>{
+ const f=await nativeFixture(t,{codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})))})}});
+ await f.service.addText(f.project.id,{content:'旧请求文字'});const p=f.service.current(f.project.id),instance=p.pages[0].instances[0],bridge=await f.call('/api/codex/binding');
+ const input={requestId:'original-queue-edit',text:'旧请求文案',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}};
+ assert.equal((await f.call('/api/codex/requests',input,{'X-LayerScene-Session':bridge.sessionToken})).httpStatus,202);
+ for(let n=0;n<100&&!f.queue.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.queue.length,1);
+ const original=f.queue[0],oldBinding=f.service.conversationState(p.id).editing.current;
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);assert.equal(connected.operation.state,'ready');
+ assert.equal((await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:input.requestId})).httpStatus,409);
+ const result=await f.call(original.callback.url,{requestId:input.requestId,targetThreadId:oldBinding.threadId,status:'completed',response:'旧请求候选',source:{host:'local',interface:'旧聊天',responseId:'original-response'},result:{projectId:p.id,pageId:original.context.pageId,instanceId:original.context.instanceId,inputRevision:original.context.inputRevision,targetVersion:original.context.targetVersion,commands:[{type:'updateText',changes:{content:'旧候选已完成'}}]}},{Authorization:'Bearer '+original.callback.token});
+ assert.equal(result.httpStatus,200);assert.equal(result.application.status,'candidate');assert.equal(result.targetThreadId,oldBinding.threadId);assert.equal(result.conversation.bindingGeneration,oldBinding.id);
+ const replay=await f.call('/api/codex/requests',input,{'X-LayerScene-Session':bridge.sessionToken});assert.equal(replay.httpStatus,200);assert.equal(replay.targetThreadId,oldBinding.threadId);assert.equal(f.queue.length,1);
+});

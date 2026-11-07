@@ -33,6 +33,7 @@ import {createProjectOnboarding} from './project-onboarding.js';
 import {businessOperationKind,componentAnalysisOperation} from '../../public/editor/business-operation.js';
 import {createPendingDrafts} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
+import {createCurrentSession} from './current-session.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -41,17 +42,19 @@ import { createBatchComponentProduction } from './batch-component-production.js'
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={} } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={} } = {}) {
   root=service.root;
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
   const conversationAvailability=createConversationAvailability({service,verifyAvailability:codex.verifyAvailability,checkCapabilities,connectionGeneration:codex.connectionGeneration??clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.conversation-availability')}:{})});
   const draftContext=new AsyncLocalStorage();
   const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:context=>codex.verifyHostAccess?codex.verifyHostAccess(context):hostDiagnostics?.verifyHostAccess(context),...artifactOptions});
-  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:codex.transport,verifyProbe:codex.verifyHostProbe,checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
+  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
   const manualBinding=createManualBinding({service,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
@@ -75,7 +78,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
     const result=await scopedArtifacts.verifyFrozen({id:envelope.context?.projectId,binding:c?{id:c.bindingGeneration,host:c.hostId,projectId:c.codexProjectId,threadId:c.targetThreadId,role:c.role}:null,manifest,input:envelope.context});
     const invalid=result.checks.filter(check=>!check.ready);if(invalid.length)throw Object.assign(new ProjectError(invalid.map(check=>check.detail+'；'+check.files.map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(check.action??'重新检查')).join('。'),409),{delivery:'rejected',reasonCode:'scoped-artifacts-unavailable'});
-    return codex.transport.submit(envelope);
+    return effectiveTransport.submit(envelope);
   }}:undefined;
   const routing=(role,namespace,hooks)=>{
    const store=routedRequestStore(service,namespace);
@@ -139,7 +142,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     progressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.progressRequest(record,event),
     terminalProgressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.terminalProgressRequest(record,event),
     completeRequest:(record,event)=>isCloseout(record)?pageCloseout.hooks.completeRequest(record,event):productionHooks.completeRequest(record,event)};
-  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',componentHooks),async completeRequest(record,event){
+  const finalComponentHooks={...componentHooks,async completeRequest(record,event){
     const result=await componentHooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
       try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
@@ -159,7 +162,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       // 持久回写完成后继续批次；不等待正在提交的同一调度锁。
       void advance(record.context.projectId,{batchId:batch.id,automatic:true}).then(()=>continuous.assemble(record.context.projectId,batch.id)).catch(error=>{batch.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
     }
-  }});
+  }};
+  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
   // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
   const localDraft=async draft=>{
     const {path,input}=draft.operation,p=service.current(draft.projectId);
@@ -309,6 +313,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
+      const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|status))?$/);
+      if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
       const onboardingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/onboarding$/);
       if(onboardingAction){const id=onboardingAction[1];if(req.method==='GET')return send(200,await onboarding.inspect(id));if(req.method==='POST')return send(200,await onboarding.defer(id,body));}
       const diagnosticRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/conversations\/diagnostics(?:\/(probe-[a-f0-9]{64})(?:\/(instructions|cancel))?)?$/);

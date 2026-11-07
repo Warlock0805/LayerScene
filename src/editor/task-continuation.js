@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {ProjectError} from './project-service.js';
 import {assertRequestExecution} from './portable-project.js';
+import {directionReplacementFor} from './direction-replacement.js';
 
 const copy=value=>structuredClone(value),sha=value=>createHash('sha256').update(JSON.stringify(value)??'null').digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -75,11 +76,18 @@ export function createTaskContinuation({service,generation,bridges,verifyTaskRec
   const recovery=await generation.recover(id,{requestId:record.requestId});
   task=locate(id,'component',record.requestId);
   if(sha(original(id,task,record))!==sha(value.original)||paused(id,task)||await getConnectionGeneration()!==value.challenge.connectionGeneration)fail('原账本核对期间执行范围变化，旧恢复回执不生效');
-  const safe=verified.status==='completed'&&!task.inFlight&&!task.returnBlock&&record.status!=='unknown'&&recovery.authentication==='original_callback'&&recovery.issues.length===0&&(recovery.canContinue||['saved_pending_review','reviewed','delivered'].includes(task.status));
+  const candidateRecovery=recovery.candidateRecovery;
+  const candidateSafe=!!candidateRecovery&&(!candidateRecovery.requiresResume||!directionReplacementFor(service.current(id),task));
+  const safe=verified.status==='completed'&&!task.inFlight&&(!task.returnBlock||!!task.returnBlock.resolvedAt)&&recovery.authentication==='original_callback'&&(candidateSafe||record.status!=='unknown'&&recovery.issues.length===0&&(recovery.canContinue||task.status==='delivered'));
+  if(safe&&candidateSafe&&record.status==='unknown'){
+   task.reviewOnlyRecovery={operationId:value.operationId,...copy(candidateRecovery)};
+   record.recoveryRestriction={scope:'candidate-review',...copy(task.reviewOnlyRecovery)};
+  }
+  if(safe&&candidateRecovery?.requiresResume)task.candidateLeaseRecovery={operationId:value.operationId,checkpoint:recovery.checkpoint,...copy(candidateRecovery)};
   const status=verified.status==='running'?'waiting_original':safe?'owner_checked':'blocked';
-  const message=status==='waiting_original'?'原生记录确认原执行者仍在运行，等待同一执行者；关闭视图不暂停工作。':safe?'原执行者本回合已结束，原锁与账本已核对；由主聊天沿同一 owner 接续合法剩余工作。':'原执行者回合已结束，原调用或账本仍待核对；未知调用不重新派发。';
+  const message=status==='waiting_original'?'原生记录确认原执行者仍在运行，等待同一执行者；关闭视图不暂停工作。':safe?candidateRecovery?.requiresResume?'原候选与完整返回已核对；原锁已过期，等待同一 owner 使用官方恢复后审核。':candidateSafe?'原执行者回合已结束，原候选与完整返回已核对；先由同一 owner 审核，后续仍遵守原批准和唯一许可。':'原执行者本回合已结束，原锁与账本已核对；由主聊天沿同一 owner 接续合法剩余工作。':'原执行者回合已结束，原调用或账本仍待核对；未知调用不重新派发。';
   const response=await save(id,key,{...value,status,message,checkedAt:new Date(now()).toISOString(),nativeEvidence:copy(verified.nativeEvidence),issues:recovery.issues,remainingCalls:recovery.remainingCalls,nextAction:safe?'followup_original_owner':verified.status==='running'?'wait_original_owner':'verify_original_call',...(safe?{ownerContinuationGrantedAt:new Date(now()).toISOString()}: {})});
-  return {...response,status:'execution-reconciled',requestStatus:record.status,resumeGranted:safe,...(safe?{ownerContinuation:{tool:'collaboration.followup_task',target:value.original.executorId,original:copy(value.original),imageCallsAuthorized:false,instructions:'沿同一原请求、原owner/runId和冻结工作流接续；先保全原返回或审核已有候选。未知attempt禁止重发；任何新图片调用仍须原advance唯一直接许可。'}}:{})};
+  return {...response,status:'execution-reconciled',requestStatus:record.status,resumeGranted:safe,...(safe?{ownerContinuation:{tool:'collaboration.followup_task',target:value.original.executorId,original:copy(value.original),imageCallsAuthorized:false,...(candidateSafe?{scope:'candidate-review',...copy(candidateRecovery)}:{}),...(candidateRecovery?.requiresResume?{resumeArguments:{executor_ended:true,evidence:'原生 completed 与当前原候选已核对',recovery_operation_id:value.operationId}}:{}),instructions:(candidateRecovery?.requiresResume?'先由同一原owner沿原callback提交resumeArguments给官方resume，仅恢复原锁；原暂停或方向变化时停止，不清除暂停。':'')+(task.reviewOnlyRecovery?'先审核本次已核对的原候选，inspect不解除未知；仅该候选有效审核可核对对应未知。后续图片仍须原advance唯一直接许可。':'沿同一原请求、原owner/runId和冻结工作流接续；先保全原返回或审核已有候选。未知attempt禁止重发；任何新图片调用仍须原advance唯一直接许可。')}}:{})};
  }
  async function reconcile(record,event){
   const key=record.context.projectId+':component:'+record.requestId,prior=transactions.get(key),operation=Promise.resolve(prior).catch(()=>{}).then(()=>reconcileUnlocked(record,event));transactions.set(key,operation);

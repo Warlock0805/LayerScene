@@ -71,7 +71,7 @@ POST /api/projects/:projectId/image-coordination/confirmation
 
 服务以原生调用记录核验工具返回，客户端提交的对象本身不证明存活。回执的 `requestStatus` 保留原业务状态；`dispatchGranted:false` 始终不授予图片调用。原 owner 仍运行时等待其原事件。只有当前直接响应的 `application.ownerContinuation` 存在时，才能向其精确 `target` 调用一次 `collaboration.followup_task`，沿原任务包、限定 callback、原批准与冻结工作流接续。
 
-原生工具未列出原 owner、原 owner 已释放、原调用未知或原锁失效时，保留具体阻塞和已有素材。更换入口、重开服务、继续核对和接续通知均不产生新契约或新额度。
+原生工具未列出原 owner、原 owner 已释放或原调用仍未知时，保留具体阻塞和已有素材。已保全当前候选可按[一次继续协议](current-session.md#离开视图与一次继续)单独恢复原候选审核；同身份过期锁只能由已核验的原 owner 沿直接授权使用既有官方恢复。更换入口、重开服务、继续核对和接续通知均不产生新契约或新额度。
 
 ## 普通文字分类排除
 

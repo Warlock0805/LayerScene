@@ -249,6 +249,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const stored=await store.read(requestId).catch(e=>{issues.push(e.message);return null;});
   const nativeAction=inspected?.status?.next_action;
   try{const batch=assertOriginalExecutionScope(t);if(batch?.enabled===false)issues.push('本批已暂停，恢复本批后沿原任务继续；原返回仍可保全和审核');}catch(error){issues.push(error.message);}
+  const candidateStage=inspected?.stages?.find(stage=>stage.phase===t.attempt?.phase)?.progress?.components?.find(c=>c.attempt_id===t.attempt?.attempt_id);
+  const candidateReceipt=t.events?.findLast(e=>e.input?.operation==='accept-return'&&!e.lateReturn&&!e.application?.authority?.error&&e.rawResultSha256&&e.input.arguments?.attempt_id===t.attempt?.attempt_id);
+  const candidateLocks=[inspected?.locks?.parent,inspected?.locks?.stages?.find(lock=>lock.phase===t.attempt?.phase)];
+  const candidateRecovery=issues.length===lockIssues.length&&!t.paused&&!t.inFlight&&['saved_pending_review','reviewed'].includes(t.status)&&candidateReceipt&&candidateStage&&['saved','reviewed'].includes(candidateStage.status)&&candidateStage.candidate_sha256===(t.candidate?.candidate_sha256??t.candidate?.image_sha256)&&candidateStage.candidate_path===t.candidate?.candidate_path&&candidateLocks.every(lock=>lock?.owner_match===true&&!lock.error&&['active','expired'].includes(lock.state))&&lockIssues.every(lock=>lock.state==='expired'&&lock.owner_match===true&&!lock.error)
+   ?{attemptId:t.attempt.attempt_id,phase:t.attempt.phase,candidateSha256:candidateStage.candidate_sha256,requiresResume:lockIssues.length>0}:null;
   let canContinue=!directionReplacementFor(service.current(id),t)&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
@@ -260,7 +265,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
   const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
-  const recovery={issues,remainingCalls,canContinue,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
+  const recovery={issues,remainingCalls,canContinue,candidateRecovery,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
   t.recovery=recovery;await service.save(id);
   return {task:copy(t),...recovery,authority:inspected??null,dispatchGranted:false,request:copy(t.request??null)};
  }
@@ -394,7 +399,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const prior=t.events.find(e=>e.operationId===r.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),...(prior.application.requestStatus==='queued'&&!['waiting','ready'].includes(t.scheduling?.state)?{requestStatus:record.status}:{}),dispatchGranted:false,replayed:true};}
   if(['advance','image-started','resume','requeue-timeout'].includes(r.operation))assertDirectionDispatch(service.current(t.projectId),t);
-  const args=copy(r.arguments??{});let result;
+  if(t.reviewOnlyRecovery&&['advance','image-started','requeue-timeout'].includes(r.operation))reject('原请求执行结果未知，本次继续仅审核已核对的原候选，禁止新增图片派发');
+  const args=copy(r.arguments??{});let result,unknownReconciled;
   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);
   await checkedFile(t.listing,t.listingSha256);
   if(r.operation==='reference'){
@@ -495,6 +501,13 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    }
    const allowed=['advance','accept-return','commit-reviewed','reject-reviewed','inspect','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'];
    if(!allowed.includes(r.operation))reject('不支持的组件操作');
+   if(r.operation==='resume'&&args.recovery_operation_id!==undefined&&t.paused)reject('原范围已明确暂停，旧候选恢复授权不会解除暂停');
+   if(r.operation==='resume'&&(args.recovery_operation_id!==undefined||!t.paused&&t.candidate&&!t.inFlight&&['saved_pending_review','reviewed'].includes(t.status))){
+    const authorization=t.candidateLeaseRecovery;
+    if(!authorization||args.recovery_operation_id!==authorization.operationId||args.circuit_reset_reason!==undefined)reject('原候选锁恢复需要本次真实completed核对的直接授权');
+    const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=refresh();
+    if(t.paused||assertOriginalExecutionScope(t)?.enabled===false||recovery.checkpoint!==authorization.checkpoint||!recovery.candidateRecovery?.requiresResume||recovery.candidateRecovery.attemptId!==authorization.attemptId||recovery.candidateRecovery.candidateSha256!==authorization.candidateSha256)reject('原暂停、候选或锁状态变化，保留原锁并重新核对');
+   }
    if(r.operation==='advance'){const batch=assertOriginalExecutionScope(t);if(batch?.enabled===false)reject('本批已暂停，停止新增图片调用；原返回仍可保全和审核');}
    result=await invoke(t,r.operation,r.operationId,args,r);
    t=refresh();const native=result.result??result;
@@ -518,7 +531,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    else if(r.operation==='reject-reviewed'&&!result.error)t.status='rejected_content';
    else if(r.operation==='timeout'){t.inFlight=false;t.status='infrastructure_timeout';}
    else if(r.operation==='pause'&&!result.error){t.paused=true;t.pauseStatus=t.status;t.status='paused';}
-   else if(r.operation==='resume'&&!result.error){t.paused=false;if(t.status==='paused')t.status=t.pauseStatus??(t.inFlight?'permission_consumed':t.candidate?'saved_pending_review':'prepared');}
+   else if(r.operation==='resume'&&!result.error){t.paused=false;if(t.candidateLeaseRecovery)t.candidateLeaseRecovery.resumedAt=new Date().toISOString();if(t.status==='paused')t.status=t.pauseStatus??(t.inFlight?'permission_consumed':t.candidate?'saved_pending_review':'prepared');}
    else if(r.operation==='commit-reviewed'&&!result.error)t.status=native.delivered?'delivered':'stage_done';
    else if(r.operation==='block-undispatched'&&!result.error){t.inFlight=false;t.status='blocked_undispatched';}
    else if(r.operation==='advance'&&native.boundary==='finished'&&native.summary?.all_components_delivered){if(!t.binding&&!t.candidateId)t.status='delivered';}
@@ -527,11 +540,21 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    else if(r.operation==='advance'&&native.boundary==='paused')t.status='paused';
    else if(r.operation==='advance'&&native.boundary==='finished'&&!t.binding)t.status=native.summary?.all_components_delivered?'delivered':'ended_with_missing';
    if(result.error)t.status='reconcile';
+   const reviewRecovery=t.reviewOnlyRecovery;
+   if(reviewRecovery&&!result.error&&['commit-reviewed','reject-reviewed'].includes(r.operation)&&args.attempt_id===reviewRecovery.attemptId&&args.phase===reviewRecovery.phase&&(args.candidate_sha256??args.review_note?.identity_review?.candidate_sha256)===reviewRecovery.candidateSha256){
+    const at=new Date().toISOString();
+    record.reconciledUnknown={...copy(reviewRecovery),reasonCode:record.reasonCode,error:record.error,reviewOperationId:r.operationId,reconciledAt:at};
+    record.recoveryRestriction={...record.recoveryRestriction,releasedAt:at,reviewOperationId:r.operationId};
+    unknownReconciled={attemptId:reviewRecovery.attemptId,reviewOperationId:r.operationId};
+    delete t.reviewOnlyRecovery;
+   }
   }
   const rawResultSha256=r.operation==='accept-return'&&!result.error?hash(await readFile(args.result_json_path)):null;
-  t=refresh();const application={status:t.status,taskId:t.id,dispatchGranted:!!(result.result?.prepared),authority:result,...(result.result?.prepared?{work:copy(t.attempt)}:{})};
+  t=refresh();const application={status:t.status,taskId:t.id,dispatchGranted:!!(result.result?.prepared),authority:result,...(result.result?.prepared?{work:copy(t.attempt)}:{}),...(unknownReconciled?{unknownReconciled}:{})};
   t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),...(rawResultSha256?{rawResultSha256}:{}),at:new Date().toISOString()});
-  service.current(t.projectId).revision++;await service.save(t.projectId);return application;
+  service.current(t.projectId).revision++;await service.save(t.projectId);
+  if(r.operation==='resume'&&!result.error&&args.recovery_operation_id!==undefined)await recoverUnlocked(t.projectId,{requestId:t.requestId});
+  return application;
  }));}
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);

@@ -58,6 +58,13 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const terminal = (r) => ['completed', 'failed', 'closed'].includes(r.status);
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
+    const reviewed=patch.application?.unknownReconciled,unknownReconciled=reviewed&&!r.reconciledUnknown?.appliedAt&&reviewed.reviewOperationId===r.reconciledUnknown?.reviewOperationId&&reviewed.attemptId===r.reconciledUnknown?.attemptId;
+    const firstExecutionStart=patch.application?.status==='execution-started'&&r.lastConfirmedStatus!=='running';
+    if((r.recoveryRestriction?.scope==='candidate-review'&&!r.recoveryRestriction.releasedAt||r.executionContract&&r.status==='unknown'&&!firstExecutionStart&&!unknownReconciled)&&['running','queued'].includes(status)){
+      status='unknown';patch={...patch};delete patch.reasonCode;delete patch.error;
+    }
+    if(status==='unknown'&&r.status==='unknown'&&patch.application?.requestStatus==='unknown'&&patch.reasonCode===null){patch={...patch};delete patch.reasonCode;}
+    if(unknownReconciled)r.reconciledUnknown.appliedAt=new Date().toISOString();
     restoredRequests.delete(r.requestId);
     Object.assign(r, patch, { status, revision: r.revision + 1, updatedAt: new Date().toISOString() });
     if(status==='queued')r.queuedAt??=r.updatedAt;
@@ -105,7 +112,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       catch { requests.delete(record.requestId); throw bad(503, '请求记录保存失败，尚未提交至聊天。'); }
     }
     if (onRecordChange) await onRecordChange(view(record));
-    record.timer = setTimeout(() => finish(record, 'unknown', { error: '等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。' }), timeoutMs);
+    record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
+    record.timer = setTimeout(() => finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error: '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。' }), timeoutMs);
     timers.add(record.timer);
     record.timer.unref();
     Promise.resolve().then(() => {
@@ -113,7 +121,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
     }).then((receipt) => {
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
-      else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: queueReason(receipt?.reasonCode) });
+      else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: record.reasonCode==='response-timeout'?'response-timeout':queueReason(receipt?.reasonCode) });
     }).catch((error) => {
       if (record.lastConfirmedStatus === 'submitting') finish(record, error.delivery === 'rejected' ? 'failed' : 'unknown', { reasonCode: error.reasonCode ?? 'delivery-unknown', error: `提交结果${error.delivery === 'rejected' ? '未接收' : '待核实'}：${error.message}` });
     });
@@ -322,6 +330,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if (event.status === 'running' && progressRequest) {
           record.processing = Promise.resolve().then(() => progressRequest(record, event));
           try { application = await record.processing; } finally { record.processing = null; }
+          if(event.result?.operation==='execution-start'&&application?.status==='execution-started'&&record.execution?.startedAt&&record.execution.executorId===event.result.executorId){
+            clearTimeout(record.timer);timers.delete(record.timer);
+            record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
+          }
         }
         if (event.status === 'completed' && completeRequest) {
           if(record.pendingReturn&&!isDeepStrictEqual(record.pendingReturn.event,event))throw bad(409,'原返回尚待保存，禁止用其他结果替换。');

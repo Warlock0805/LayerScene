@@ -59,6 +59,7 @@ export async function retireUnstartedBatch(service,id,input){
   const batch=p.sceneAssembly?.batches.find(b=>b.id===input.batchId);
   if(p.portableRecovery?.requestIds?.some(requestId=>batch?.members.some(m=>m.requestId===requestId)))fail(service,'历史批次执行权属于原工程，请回原工程核对；副本素材仍可编辑与导出');
   if(!batch||batch.enabled!==false||batch.pageId!==input.expectedPageId||!p.pages.some(page=>page.id===batch.pageId)||digest(batch)!==input.expectedBatchDigest||!isDeepStrictEqual(batch.members.map(m=>m.requestId),input.expectedMemberRequestIds))fail(service,'批次须仍存在、精确暂停且保持原页面与成员范围');
+  if(rows(p.componentImageCoordination?.images).some(image=>image.confirmation?.batchId===batch.id&&present(image.owner)))fail(service,'图片级执行权已有领取记录，须保留原 owner 并核对原账本');
   if(!batch.members.length||batch.members.some(m=>m.kind&&m.kind!=='production'||!validId(m.approvalId)||!validId(m.requestId)||!Number.isInteger(m.maxCalls)||m.maxCalls<1))fail(service,'停止范围须全为原生产成员');
   if(rows(batch.plans).length||rows(batch.deliveryObservations).length||rows(p.sceneAssembly.operations).some(o=>o.batchId===batch.id||o.input?.batchId===batch.id)||batch.appliedPlanDigest||Object.keys(batch.imageBindings??{}).length||Object.keys(batch.imageVersions??{}).length||Object.keys(batch.textBindings??{}).length)fail(service,'批次已有布局、操作、交付或素材绑定');
   const approvalIds=[...new Set(batch.members.map(m=>m.approvalId))],tasks=rows(p.componentGeneration?.tasks),affected=tasks.filter(t=>approvalIds.includes(t.approval?.id));

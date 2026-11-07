@@ -70,6 +70,16 @@ test('独立备份不能接管或停止原请求，拒绝继续保留暂停，�
  assert.deepEqual(f.service.current(f.id),original);assert.equal(original.executionStops,undefined);
 });
 
+test('永久停止后重新审阅只使用新批准，旧批准与其未开始成员不能保留可消费许可',async t=>{
+ const f=await fixture(t),input=f.stopInput();await retireUnstartedBatch(f.service,f.id,input);
+ const creation=createContinuousCreation(f.service,f.planning),d=f.planning.state(f.id).draft;
+ const created=await creation.create(f.id,{pageId:f.pageId,listDigest:d.digest,componentIds:['C01','C02'],productionReview:fixtureProductionReview(d),route:'transparent-first-v3',maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],stopCondition:'新范围每件一次，合格即停',actor:'user',purpose:'production'});
+ assert.notEqual(created.batch.id,f.batch.id);assert.equal(f.service.current(f.id).referencePlanning.approvals.length,2);assert.equal(f.service.current(f.id).executionStops.length,1);
+ const fresh=created.batch.members[0];assert.notEqual(fresh.approvalId,f.a.id);assert.equal(fresh.maxCalls,1);
+ for(const componentId of ['C01','C02'])await assert.rejects(f.hooks.prepareRequest({...f.input,requestId:'retired-resubmit-'+componentId,context:{...f.input.context,componentId}}),/永久停止/);
+ const prepared=await f.hooks.prepareRequest({requestId:fresh.requestId,text:'新范围原请求',context:{projectId:f.id,pageId:f.pageId,batchId:created.batch.id,approvalId:fresh.approvalId,componentId:'C01',maxCalls:1}});assert.equal(prepared.context.maxCalls,1);assert.equal(prepared.context.approval.id,fresh.approvalId);
+});
+
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-unstarted-stop-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const service=new ProjectService(root),p=await service.create({name:'独立停止验收',width:512,height:512}),id=p.id,pageId=p.pages[0].id,planning=createReferencePlanning(service);
@@ -166,6 +176,8 @@ const refused=[
  ['已有工具许可',f=>{f.service.current(f.id).componentGeneration.tasks[0].attempt={attempt_id:'reserved-image'};}],
  ['已有初始化',f=>{f.service.current(f.id).componentGeneration.tasks[0].initialized=true;}],
  ['已有在途调用',f=>{f.service.current(f.id).componentGeneration.tasks[0].inFlight=true;}],
+ ['图片级owner已领取但单件回执尚未保存',f=>{f.service.current(f.id).componentImageCoordination={images:[{confirmation:{batchId:f.batch.id},owner:{state:'held',executorId:'image-owner'}}]};}],
+ ['图片级owner已释放但已有领取历史',f=>{f.service.current(f.id).componentImageCoordination={images:[{confirmation:{batchId:f.batch.id},owner:{state:'released',executorId:'image-owner'}}]};}],
 ];
 for(const [name,mutate]of refused)test(`${name}拒绝停止且保留原状态`,async t=>{
  const f=await fixture(t);mutate(f);const before=structuredClone(f.service.current(f.id));

@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const specIds=['subject','geometry','appearance','details','exclusions','completion','effects'];
 
@@ -46,7 +47,7 @@ async function fixture(t,{maxCalls=1}={}){
  async function save(a,work,pngBytes=png){const raw={image_url:`data:image/png;base64,${pngBytes.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return a.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(pngBytes),forwarded:true});}
  async function review(a,prepared,pngBytes=png){return a.op('commit-reviewed',{component_id:'C01',phase:prepared.work.phase,attempt_id:prepared.work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控外部观察夹具，非真实视觉验收',candidate_sha256:sha(pngBytes),identity_sha256:prepared.identitySha256,checks:Object.fromEntries(specIds.map(id=>[id,{status:'pass',observed:'受控夹具符合本项独立预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控原尺寸深浅底与边缘夹具'}]))},output:{mode:prepared.work.phase==='solid'?'单图':'透明PNG',status:'pass',details:'受控输出，不代表模型质量'}}});}
  const complete=a=>a.callback({taskId:a.e.context.id,coordinatorThreadId:a.e.targetThreadId,executorId:'image-owner',imageCoordinationId:a.e.context.imageCoordinationId},'completed',{response:'受控原合格交付',source:{host:'local',interface:'controlled-test',responseId:a.e.requestId}});
- return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes};
+ return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes,origin,token};
 }
 
 test('一张已批准源图只有一个图片级协调者，原逐件映射与顺序在公开服务保持',async t=>{
@@ -126,10 +127,18 @@ test('direct实际质量失败达到本件一次上限后保留缺件，原owner
  assert.equal(rejected.value.application.status,'rejected_content');assert.equal((await b.claim()).status,409,'质量失败尚未提交原停止状态前不能越过');
  const ended=await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});assert.equal(ended.value.application.dispatchGranted,false);assert.equal(ended.value.application.status,'budget_exhausted',JSON.stringify(ended.value));
  assert.equal((await f.complete(a)).status,409,'明确缺件不伪装合格完成');
+ assert.equal((await a.callback(undefined,'failed',{error:'受控内容检查发现关键边框缺失；本件批准额度已用完'})).status,200);
  const second=await f.prepare(b);await f.save(b,second.work);await f.review(b,second);await f.complete(b);
  const image=(await f.call(`/api/projects/${f.p.id}/image-coordination/${a.e.context.imageCoordinationId}`)).value;
  assert.equal(image.receipt.workflowEnded,true);assert.equal(image.receipt.allQualified,false);assert.equal(image.receipt.qualifiedCount,1);assert.deepEqual(image.receipt.missing,['C01']);assert.equal(image.receipt.members[0].status,'budget_exhausted');
  assert.equal((await f.call(`/api/projects/${f.p.id}`)).value.versions.length,1);
+ const recovery=(await f.call(`/api/projects/${f.p.id}/task-recovery`)).value,task=recovery.tasks.find(t=>t.requestId===a.e.requestId);
+ assert.equal(task.state,'quality_failed');assert.equal(task.remainingCalls,0);assert.equal(task.nextAction,'stop_at_approved_limit');assert.equal(task.actions.continueOriginal,false);assert.match(task.reason,/关键边框缺失/);assert.match(task.result,/批准额度已用完/);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#task-recovery-button');
+ const text=n=>[n.textContent,...n.children.map(text)].join(' ');for(const area of ['#task-recovery-summaries','#task-recovery-list']){const value=text(page.$(area));assert.match(value,/质量未通过/);assert.match(value,/批准额度已用完/);assert.doesNotMatch(value,/原候选已保存，等待实际单件审核|在组件制作中审核原候选/);}
+ assert.ok(page.$('#task-recovery-open-'+a.e.requestId));assert.equal(page.$('#task-recovery-continue-'+a.e.requestId),null);
+ const original=await fetch(`${f.origin}/api/projects/${f.p.id}/generation-candidate/${a.e.context.id}`,{headers:{'x-layerscene-token':f.token}});assert.equal(original.status,200);assert.deepEqual(Buffer.from(await original.arrayBuffer()),f.png);
+ await page.click('#task-recovery-open-'+a.e.requestId);assert.equal(page.$('#component-generation').hidden,false);await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);
 });
 
 test('同系列前图确定缺件后只阻塞实际失败依赖，合格跨图复用与独立系列继续且共享真实容量',async t=>{

@@ -1,0 +1,41 @@
+import {createHash} from 'node:crypto';
+import {checkedQualifiedVersion} from './version-reuse.js';
+
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sameMembers=(a,b)=>Array.isArray(a)&&a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
+
+// 关联已成功应用的原批次；提交意图未知时不据工程现状补造成功。
+export async function pendingComponentResult(service,draft){
+ if(draft.stage!=='submitted')return null;
+ const p=service.current(draft.projectId),{path,input}=draft.operation,all=p.sceneAssembly?.batches??[];
+ if(!path.startsWith(`/api/projects/${p.id}/`))return null;
+ let batches;
+ if(/\/continuous-create$/.test(path))batches=all.filter(b=>b.pageId===input.pageId&&b.listDigest===input.listDigest&&sameMembers(input.componentIds,b.members.map(m=>m.componentId)));
+ else if(/\/(?:style|restyle)-page-create$/.test(path)){
+  const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);batches=all.filter(b=>b.id===creation?.batchId&&b.pageId===creation.pageId&&sameMembers(input.componentIds??creation.planReview?.componentIds,b.members.map(m=>m.componentId)));
+ }else if(/\/advance-assembly$/.test(path))batches=all.filter(b=>b.id===input.batchId);
+ else if(/\/batch-components\/advance$/.test(path)){
+  const review=p.batchComponentProduction?.batches.find(b=>b.batchId===input.batchId)?.reviews.find(r=>r.id===input.reviewId);
+  if(!review?.confirmedAt)return null;
+  const selected=draft.scope.readyPageIds,members=review.members.filter(m=>selected.includes(m.source.pageId));
+  if(!members.length||members.some(m=>!m.assemblyBatchId))return null;
+  batches=members.map(m=>all.find(b=>b.id===m.assemblyBatchId&&b.pageId===m.source.pageId&&b.listDigest===m.frozen?.listDigest));
+ }else return null;
+ const prior=draft.submissionReceipt;
+ if(prior){
+  if(prior.schema!=='pending-component-result-v1'||prior.projectId!==p.id||prior.draftId!==draft.id||prior.intentRequestId!==draft.requestId||prior.operationSha256!==hash(draft.operation)||!Array.isArray(prior.batchIds)||!prior.batchIds.length)return null;
+  batches=batches.filter(b=>prior.batchIds.includes(b?.id));
+ }
+ if(!batches.length||batches.some(b=>!b)||!/\/batch-components\/advance$/.test(path)&&batches.length!==1)return null;
+ if(prior&&!sameMembers(prior.batchIds,batches.map(b=>b.id)))return null;
+ if(batches.some(b=>!draft.scope.readyPageIds.includes(b.pageId)||!b.members.length))return null;
+ const references=[];let local=true;
+ for(const batch of batches)for(const member of batch.members){
+  if(member.kind==='qualified-version'){await checkedQualifiedVersion(service,p.id,member.sourceComponentId,member.versionId);continue;}
+  local=false;
+  const task=p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId&&t.projectId===p.id&&t.pageId===batch.pageId&&t.componentId===member.componentId&&t.approval?.id===member.approvalId&&t.source?.sha256===batch.source.sha256&&t.listDigest===(member.listDigest??batch.listDigest));
+  if(!task)return null;
+  references.push({namespace:'component',requestId:task.requestId});
+ }
+ return {references,receipt:{schema:'pending-component-result-v1',projectId:p.id,draftId:draft.id,intentRequestId:draft.requestId,operationSha256:hash(draft.operation),batchIds:batches.map(b=>b.id),kind:local?'local-component-reuse':'original-component-batch'}};
+}

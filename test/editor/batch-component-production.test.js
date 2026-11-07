@@ -458,6 +458,38 @@ async function finished(f,e){
  const a=e.context.assemblyScope,s=a.source;
  return f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控合格交付与实际布局',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{taskId:e.context.id,assemblyObservation:{observationMethod:'actual-image-review',sourceReferenceId:s.id,sourceSha256:s.sha256,evidence:'受控源图与独立交付主体分别观察',image:{referenceBBox:[0,0,Math.min(80,s.width),Math.min(48,s.height)],placement:{x:10,y:20,width:100,height:60},z:0,evidence:'受控交付主体显示框'},texts:a.texts.map(text=>({textRef:text.textRef,placement:{x:20,y:35,width:50,height:20},style:{fontFamily:'sans-serif',fontSize:16,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,evidence:'受控独立普通文字框',createNew:true}))}}},{authorization:`Bearer ${e.callback.token}`});
 }
+test('已终态原批次零新增接续经准备提交后显示原结果，重开与重复开始保持唯一提交意图',async t=>{
+ const f=await fixture(t),review=await ready(f,['a']),original=f.sent.find(e=>e.context.kind==='component-generation');await finished(f,original);
+ const p=await f.call(f.base),pageId=original.context.pageId,draft=p.referencePlanning.versions.find(d=>d.digest===original.context.listDigest),batchId=original.context.assemblyScope.batchId;
+ await f.call(f.base+'/advance-assembly',{batchId});
+ const path=f.base+'/pending-drafts',input={pageId,listDigest:draft.digest,componentIds:['C01'],maxCalls:0},submittedBefore=f.sent.filter(e=>e.context.kind==='component-generation').length;
+ await f.call(path,{id:'terminal-zero-continue',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(path+'/terminal-zero-continue/review',{confirmed:true});
+ const first=await f.call(path+'/terminal-zero-continue/prepare-start',{confirmed:true,revision:checked.draft.revision});assert.equal(first.draft.stage,'submitted');
+ const savedPath=join(f.root,f.p.id,'.pending-drafts','terminal-zero-continue.json'),saved=JSON.parse(await readFile(savedPath,'utf8'));delete saved.submissionReceipt;await writeFile(savedPath,JSON.stringify(saved));await rm(join(f.root,f.p.id,'.pending-drafts','terminal-zero-continue.requests'),{recursive:true,force:true});
+ const inspected=await f.call(path+'/terminal-zero-continue');assert.equal(inspected.request.status,'submitted',JSON.stringify(inspected.request));assert.ok(inspected.request.requests.some(r=>r.requestId===original.requestId&&r.status==='completed'));
+ const intent=inspected.draft.intent;assert.equal((await f.call(path+'/terminal-zero-continue/submit',{confirmed:true})).reused,true);await f.restart();const reopened=await f.call(path+'/terminal-zero-continue');assert.equal(reopened.request.status,'submitted');assert.deepEqual(reopened.draft.intent,intent);
+ assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,submittedBefore);assert.equal((await f.call(f.base)).sceneAssembly.batches.filter(b=>b.id===batchId).length,1);
+});
+test('原批次失败与合格成员零新增接续保留各自终态，只有未知意图时不补造结果或重投',async t=>{
+ const f=await fixture(t,{differentSources:true}),review=await ready(f),made=f.sent.filter(e=>e.context.kind==='component-generation'),a=made[0],b=made[1];
+ await f.call(`/api/component-codex/callback/${a.requestId}`,{requestId:a.requestId,targetThreadId:a.targetThreadId,status:'failed',error:'受控原件明确失败，保留缺件'},{authorization:`Bearer ${a.callback.token}`});await finished(f,b);
+ const path=f.base+'/pending-drafts',operation={path:f.base+'/batch-components/advance',input:{batchId:f.batchId,reviewId:review.id}},count=f.sent.filter(e=>e.context.kind==='component-generation').length;
+ await f.call(path,{id:'mixed-zero',role:'editing',operation});const checked=await f.call(path+'/mixed-zero/review',{confirmed:true});await f.call(path+'/mixed-zero/prepare-start',{confirmed:true,revision:checked.draft.revision});
+ const result=await f.call(path+'/mixed-zero');assert.equal(result.request.status,'submitted');assert.equal(result.request.requests.find(r=>r.requestId===a.requestId).status,'failed');assert.equal(result.request.requests.find(r=>r.requestId===b.requestId).status,'completed');assert.equal(result.draft.requestRefs.length,2);
+ await f.call(path,{id:'unknown-old-batch',role:'editing',operation});await writeFile(join(f.root,f.p.id,'.pending-drafts','unknown-old-batch.intent'),JSON.stringify({requestId:'original-unknown-zero-intent',registeredAt:'2026-11-07T00:00:00.000Z'}));
+ const unknown=await f.call(path+'/unknown-old-batch');assert.equal(unknown.draft.stage,'unknown');assert.equal(unknown.request.status,'unknown');assert.deepEqual(unknown.draft.requestRefs,[]);assert.equal((await f.call(path+'/unknown-old-batch/submit',{confirmed:true})).reused,true);assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,count);
+});
+test('全复用本地零新增提交在HTTP与浏览器显示原素材结果，没有聊天请求也可保存重开',async t=>{
+ const f=await fixture(t);await ready(f,['a']);await finished(f,f.sent.find(e=>e.context.kind==='component-generation'));
+ await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['b']});await analyzed(f,f.sent.filter(e=>e.context.kind==='reference-analysis').at(-1));
+ const p=await f.call(f.base),target=p.imageImport.batches[0].items[1],s=await f.call(f.base+'/continuous-state/'+target.pageId),candidate=s.cards[0].reuseCandidates[0];
+ await f.call(f.base+'/continuous-reuse',{pageId:target.pageId,listDigest:s.draft.digest,pageDigest:s.pageDigest,componentId:'C01',sourceComponentId:candidate.sourceComponentId,versionId:candidate.versionId,sha256:candidate.sha256,assessment:'形状完整底板；功能一致；固定内容无；颜色暖木；材质木纹；状态普通'});
+ const path=f.base+'/pending-drafts',input={pageId:target.pageId,listDigest:s.draft.digest,componentIds:['C01'],maxCalls:0,productionReview:fixtureProductionReview(s.draft)},count=f.sent.filter(e=>e.context.kind==='component-generation').length;
+ await f.call(path,{id:'all-local-reuse',role:'editing',operation:{path:f.base+'/continuous-create',input}});const checked=await f.call(path+'/all-local-reuse/review',{confirmed:true});await f.call(path+'/all-local-reuse/prepare-start',{confirmed:true,revision:checked.draft.revision});
+ const result=await f.call(path+'/all-local-reuse');assert.equal(result.request.status,'submitted');assert.deepEqual(result.draft.requestRefs,[]);assert.equal(result.draft.submissionReceipt.kind,'local-component-reuse');assert.match(result.request.message,/合格素材已复用/);
+ const page=await editor(f);t.after(()=>page.dispose());await page.click('#conversation-button');await page.click('#pending-draft-check-all-local-reuse');assert.match(page.$('#pending-drafts-status').textContent,/合格素材已复用/);assert.doesNotMatch(page.$('#pending-drafts-items').querySelectorAll('p').map(p=>p.textContent).join(' '),/原业务请求待核对/);
+ await f.restart();assert.equal((await f.call(path+'/all-local-reuse')).request.status,'submitted');assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,count);
+});
 test('JPG原字节与工作副本分别绑定；独立图项在未知后继续，冷重开及迟到合格交付保留旧版本归属',async t=>{
  const f=await fixture(t,{differentSources:true}),r=await ready(f),made=f.sent.filter(e=>e.context.kind==='component-generation');assert.equal(made.length,2,JSON.stringify(r.members.map(m=>({status:m.status,error:m.error,input:m.input}))));
  let p=await f.call(f.base),jpg=p.imageImport.batches[0].items[1];assert.notEqual(jpg.source.sha256,jpg.working.sha256);assert.equal(r.members[1].source.sha256,jpg.working.sha256);assert.equal(r.members[1].source.rawSha256,jpg.source.sha256);

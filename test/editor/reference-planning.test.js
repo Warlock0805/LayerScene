@@ -46,6 +46,19 @@ async function request(f,id='analyze-1') {
 async function complete(f,envelope,result=analysis) {
   return f.call(`/api/planning-codex/callback/${envelope.requestId}`,{requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status:'completed',response:'受控外部分析结果，用于本地协议测试',source:{host:'controlled',interface:'test external queue',responseId:envelope.requestId},result:{projectId:envelope.context.projectId,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,...result}},{Authorization:`Bearer ${envelope.callback.token}`});
 }
+test('本图实际普通文字通过明确分类排除协议保持冻结五列表，错误来源或排除归属被拒绝',async t=>{
+ const f=await fixture(t),r=await request(f,'category-exclusion'),source=r.envelope.context.references[0];
+ const frozenRow={...row,description:'完整青绿底板，不包含页面标题、说明和背景；主体外透明。'},ordinary={content:'导航 · 普通状态',classification:'fixed',owner:'独立文字层',exclusion:{protocol:'ordinary-text-exclusion-v1',sourceReferenceId:source.id,sourceSha256:source.sha256,componentIds:['C01'],category:'标题',evidence:'受控本图实际观察：文字位于独立页标题，图片只制作底板'}};
+ const input={rows:[frozenRow],ordinaryTexts:[ordinary],artworkTexts:[],completions:[],ambiguities:[]};
+ const done=await complete(f,r.envelope,input);assert.equal(done.value.application.status,'applied',JSON.stringify(done.value));
+ const p=(await f.call(f.base)).value,d=p.referencePlanning.draft;assert.deepEqual(d.rows,[frozenRow]);assert.deepEqual(d.ordinaryTexts,[ordinary]);
+ const revise=changes=>f.call(f.base+'/plan',{...input,baseDigest:d.digest,...changes});
+ assert.equal((await revise({ordinaryTexts:[{...ordinary,exclusion:{...ordinary.exclusion,sourceSha256:'0'.repeat(64)}}]})).status,400);
+ assert.equal((await revise({ordinaryTexts:[{...ordinary,exclusion:{...ordinary.exclusion,componentIds:[]}}]})).status,400);
+ assert.equal((await revise({rows:[{...frozenRow,description:'完整底板，页面标题与说明均保留'}]})).status,400);
+ assert.equal((await revise({ordinaryTexts:[{...ordinary,exclusion:{...ordinary.exclusion,componentIds:['C99']}}]})).status,400);
+ const listing=await readFile(join(f.root,p.id,d.historyFile),'utf8');assert.ok(listing.includes(frozenRow.description));assert.ok(!listing.includes(ordinary.content));
+});
 test('分析明确冻结两类参考路径、摘要及请求；认证结果形成可修订五列草稿并保存历史',async t=>{
   const f=await fixture(t),r=await request(f);assert.equal(r.result.status,202);
   assert.deepEqual(r.envelope.context.references.map(ref=>ref.role),['structure','style']);

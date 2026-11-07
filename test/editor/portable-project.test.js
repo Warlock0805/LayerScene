@@ -326,12 +326,14 @@ test('HTTP统一门禁拦截stylePages旧分析请求，新副本明确的新分
  const {root,service,p,png}=await fixture(t,{cleanup:false}),planning=createReferencePlanning(service),uploaded=await planning.upload(p.id,{name:'structure.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references[0];
  service.current(p.id).stylePages={creations:[{id:randomUUID(),analyses:[{requestId:'old-style-page-analysis',status:'reserved'}]}]};
  const archive=await service.backupProject(p.id),migrated=new ProjectService(join(root,'destination')),{project}=await migrated.importProject({archive}),envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:300,transport:{name:'受控队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{await new Promise(r=>{server.closeAllConnections();server.close(r);});await rm(root,{recursive:true,force:true});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:migrated.root,service:migrated,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控队列',async submit(e){envelopes.push(e);return {};}}}}));t.after(async()=>{await new Promise(r=>{server.closeAllConnections();server.close(r);});await rm(root,{recursive:true,force:true});});
  const binding=await(await fetch(origin+'/api/planning-codex/binding')).json(),headers={'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken};
  const body={requestId:'old-style-page-analysis',targetThreadId:binding.targetThreadId,text:'分析现有结构',context:{projectId:project.id,pageId:project.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}};
  const denied=await fetch(origin+'/api/planning-codex/requests',{method:'POST',headers,body:JSON.stringify(body)}),deniedBody=await denied.json();assert.equal(denied.status,409,JSON.stringify(deniedBody));assert.match(deniedBody.error,/历史请求|原工程/);assert.equal(envelopes.length,0);
  const fresh=await fetch(origin+'/api/planning-codex/requests',{method:'POST',headers,body:JSON.stringify({...body,requestId:'new-copy-analysis'})});await fresh.json();assert.equal(fresh.status,202);assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.projectId,project.id);
  const settled=await(await fetch(origin+'/api/planning-codex/requests/new-copy-analysis',{headers})).json();assert.equal(settled.status,'queued');
+ const page=await openEditorPage({origin,projectId:project.id});t.after(()=>page.dispose());
+ assert.match(page.$('#page-list').children.find(button=>button.dataset.pageId===project.pages[0].id).textContent,/排队中/);
 });
 
 test('正式风格与历史版本按原字节档案恢复，复用与版本恢复不运行原事务',async t=>{

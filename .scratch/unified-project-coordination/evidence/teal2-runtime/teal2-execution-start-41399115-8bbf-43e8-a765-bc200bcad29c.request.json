@@ -1,0 +1,15 @@
+{
+  "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "7a220622-e73d-433d-b63b-a09e97aada66",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal2_image",
+    "imageCoordinationId": "58d96edc-646a-4642-a5d6-eacc37e8f67a",
+    "operationId": "teal2-execution-start-41399115-8bbf-43e8-a765-bc200bcad29c",
+    "operation": "execution-start",
+    "arguments": {},
+    "evidence": "本图真实协调者已核对冻结包、源PNG、五列表和完整v2确认；按root直接executionGranted回执开始本图准备，尚未advance。"
+  }
+}

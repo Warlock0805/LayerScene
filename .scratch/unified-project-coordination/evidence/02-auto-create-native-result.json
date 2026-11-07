@@ -1,0 +1,24 @@
+{
+  "observedAt": "2026-11-07T07:18:38.564Z",
+  "operationId": "first-main-c8e93d6fab65f7e7ea33743f9dc6f5978cbc477bf0bdb88a966ff81ebea609c2",
+  "projectId": "6d5f6f71-0849-4e86-bd90-c95203d23dec",
+  "role": "planning",
+  "state": "ready",
+  "creationState": "created",
+  "createdTarget": {
+    "threadId": "01a1b4d8-a926-7bd3-a918-dedc84fca96a",
+    "hostId": "local",
+    "resultSha256": "f54db4b750ad4deff005c5868d738a4c18c243bbd10a52dcd787fee06f59db56"
+  },
+  "selectionThreadId": "01a1b4d8-a926-7bd3-a918-dedc84fca96a",
+  "binding": {
+    "id": "f5e88a1d-3d84-4366-9c88-2cb2c0b69c4e",
+    "host": "local",
+    "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "threadId": "01a1b4d8-a926-7bd3-a918-dedc84fca96a"
+  },
+  "privateOperationSha256": "51b438107b16e25e902e71cf4be5c3c93f4cab40d50f74848fc2da099ee6ae3a",
+  "privateOperationPath": "C:/Users/Administrator/AppData/Local/LayerScene/.current-sessions/d0d7e9abe2403c557030182ba3badb219d6d9bad5fe8c4d1b72ee7ee163d5ae4.json",
+  "approval": "用户批准新增1个零图片自动创建验收聊天",
+  "nativeTargetId": "01a1b4d8-a926-7bd3-a918-dedc84fca96a"
+}

@@ -12,7 +12,7 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const specIds=['subject','geometry','appearance','details','exclusions','completion','effects'];
 
-async function fixture(t,{maxCalls=1}={}){
+async function fixture(t,{maxCalls=1,single=false}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-image-coordination-')),service=new ProjectService(root),envelopes=[];
  const server=createEditorServer({root,service,codex:{routing:false,componentExecution:true,executionScheduling:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{async submit(e){envelopes.push(e);return {};}}}});
  server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -22,9 +22,9 @@ async function fixture(t,{maxCalls=1}={}){
  const p=await service.create({name:'单图顺序制作协议',width:512,height:512}),planning=createReferencePlanning(service),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=await planning.upload(p.id,{pageId:p.pages[0].id,name:'源图.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references.at(-1);
  const {context}=await planning.hooks.prepareRequest({requestId:'analysis',text:'受控外部分析',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
- await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'普通底板',description:'完整独立普通底板',outputType:'透明PNG',englishName:'plate'},{id:'C02',name:'关闭按钮',description:'独立关闭按钮',outputType:'透明PNG',englishName:'close'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
+ await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'普通底板',description:'完整独立普通底板',outputType:'透明PNG',englishName:'plate'},{id:'C02',name:'关闭按钮',description:'独立关闭按钮',outputType:'透明PNG',englishName:'close'}].filter(row=>!single||row.id==='C01'),ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});
  const d=planning.state(p.id).draft;
- await planning.approve(p.id,{pageId:p.pages[0].id,digest:d.digest,componentIds:['C01','C02'],memberBudgets:[{componentId:'C01',maxCalls},{componentId:'C02',maxCalls}],route:'transparent-first-v3',maxCalls:2*maxCalls,stopCondition:'逐件合格即停，未知不重发',actor:'user',purpose:'production'});
+ await planning.approve(p.id,{pageId:p.pages[0].id,digest:d.digest,componentIds:single?['C01']:['C01','C02'],memberBudgets:[{componentId:'C01',maxCalls},{componentId:'C02',maxCalls}].filter(m=>!single||m.componentId==='C01'),route:'transparent-first-v3',maxCalls:(single?1:2)*maxCalls,stopCondition:'逐件合格即停，未知不重发',actor:'user',purpose:'production'});
  const binding=(await call('/api/component-codex/binding')).value;
  async function submit(componentId,{pageId=p.pages[0].id,approvalId=planning.state(p.id).approvals[0].id,owner='image-owner',suffix=''}={}){
   const requestId='image-'+componentId+suffix,input={requestId,targetThreadId:binding.targetThreadId,text:'受控单图制作，不调用真实图片',context:{projectId:p.id,pageId,approvalId,componentId,maxCalls}};
@@ -289,4 +289,12 @@ test('页面替换未开始的前序成员后，独立后序原成员无需创�
  const f=await fixture(t),b=await f.submit('C02'),base=`/api/projects/${f.p.id}`;
  const replacement=await f.call(base+'/direction-replacements',{operationId:'replace-unrequested-first',intent:'replace',confirmed:true,requirements:'底板改为另一方向，关闭按钮继续',targets:[{pageId:f.p.pages[0].id,componentIds:['C01']}]});assert.equal(replacement.status,200);
  const claimed=await b.claim();assert.equal(claimed.status,200,JSON.stringify(claimed.value));assert.equal(claimed.value.application.executionGranted,true);
+});
+
+test('单成员方向替换的合格旧返回完成后，正式图级查询释放owner并返回原版本回执',async t=>{
+ const f=await fixture(t,{single:true}),a=await f.submit('C01'),prepared=await f.prepare(a),base=`/api/projects/${f.p.id}`,imagePath=base+'/image-coordination/'+a.e.context.imageCoordinationId;
+ await f.call(base+'/direction-replacements',{operationId:'single-replaced-delivery',intent:'replace',confirmed:true,requirements:'采用另一按钮方向',targets:[{requestId:a.e.requestId}]});
+ await f.save(a,prepared.work);await f.review(a,prepared);const completed=await f.complete(a);assert.equal(completed.status,200,JSON.stringify(completed.value));assert.equal(completed.value.application.status,'delivered');
+ const image=(await f.call(imagePath)).value;assert.equal(image.receipt?.workflowEnded,true,JSON.stringify(image));assert.equal(image.receipt.allQualified,true);assert.equal(image.owner.state,'released');assert.equal(image.receipt.members[0].versionId,completed.value.application.versionId);assert.equal(image.receipt.members[0].attemptId,prepared.work.attempt_id);
+ const capacity=(await f.call(base+'/image-coordination/capacity')).value;assert.equal(capacity.occupied.some(v=>v.id===image.id),false);assert.equal((await f.call(base)).value.pages[0].instances.length,0);
 });

@@ -1,0 +1,14 @@
+{
+  "result": {
+    "operationId": "amber-reference-01",
+    "operation": "reference",
+    "arguments": {
+      "box": [
+        200,
+        120,
+        440,
+        345
+      ]
+    }
+  }
+}

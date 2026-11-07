@@ -1,0 +1,17 @@
+{
+  "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "completed",
+  "response": "C01 青绿按下按钮底板已按原冻结规格完成一次direct透明PNG生成，原PNG经源图、七项内容及原尺寸深浅底审核通过并由原skill交付。",
+  "source": {
+    "host": "local",
+    "interface": "image_gen.imagegen",
+    "responseId": "exec-0ad7cfc8-8918-4110-a88d-226bcddf0323"
+  },
+  "result": {
+    "taskId": "7a220622-e73d-433d-b63b-a09e97aada66",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal2_image",
+    "imageCoordinationId": "58d96edc-646a-4642-a5d6-eacc37e8f67a"
+  }
+}

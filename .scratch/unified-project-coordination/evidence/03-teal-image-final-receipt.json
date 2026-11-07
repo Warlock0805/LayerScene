@@ -1,0 +1,84 @@
+{
+  "source": "project.componentImageCoordination.images.receipt",
+  "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+  "owner": {
+    "executorId": "/root/runtime_teal_image",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "runId": "dfac52cb-86e9-4d07-b201-7d9dfc6da327",
+    "delegation": {
+      "tool": "collaboration.spawn_agent",
+      "toolResult": {
+        "task_name": "/root/runtime_teal_image"
+      },
+      "evidence": "2026-11-07 主聊天实际调用 collaboration.spawn_agent fork_turns=none 返回完整结构化对象 {task_name:/root/runtime_teal_image}。同一执行者仅持本图任务包和原C01限定callback，按已批准teal两件串行，不继承工程通用凭据。"
+    },
+    "claimedAt": "2026-11-07T05:01:35.129Z",
+    "state": "released",
+    "releasedAt": "2026-11-07T05:15:34.674Z"
+  },
+  "receipt": {
+    "schema": "component-image-receipt-v1",
+    "id": "3f4a141c-a023-452a-955a-7ee24e71417f",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+    "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+    "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "confirmationId": "6ee50b36bdfa4ce6a0e614743e21fd7e",
+    "members": [
+      {
+        "componentId": "C01",
+        "internalComponentId": "C01",
+        "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+        "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "attemptId": "ad4b8242d87f48669177d5bb3bd75fc8",
+        "status": "budget_exhausted",
+        "qualified": false,
+        "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\4d52ddce-87ab-401a-84f9-fb175b0e11a0\\returns\\ad4b8242d87f48669177d5bb3bd75fc8.json",
+        "rawResultSha256": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8",
+        "resultFingerprint": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8",
+        "reservedCalls": 1
+      },
+      {
+        "componentId": "C02",
+        "internalComponentId": "C01",
+        "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+        "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+        "attemptId": "b89762ea9702425ab4a44bbab8a11728",
+        "status": "applied",
+        "qualified": true,
+        "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\assets\\c3369419-5144-428c-bcc5-8d2113183a18.png",
+        "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+        "width": 1254,
+        "height": 1254,
+        "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3\\returns\\b89762ea9702425ab4a44bbab8a11728.json",
+        "rawResultSha256": "46582e83c8e01846fad48a5204a86659b4aefb9d93d2fc7934f1dc9931423514",
+        "resultFingerprint": "46582e83c8e01846fad48a5204a86659b4aefb9d93d2fc7934f1dc9931423514",
+        "reservedCalls": 1
+      }
+    ],
+    "qualifiedCount": 1,
+    "total": 2,
+    "missing": [
+      "C01"
+    ],
+    "workflowEnded": true,
+    "allQualified": false,
+    "actualCalls": null,
+    "evidenceScope": "original_local_ledgers",
+    "createdAt": "2026-11-07T05:15:34.674Z"
+  },
+  "actualToolCalls": {
+    "count": 2,
+    "budget": 2,
+    "evidence": [
+      "03-teal-image-advance-5.json",
+      "03-teal-image-image-started-6.json",
+      "03-teal-image-c02-advance-4.json",
+      "03-teal-image-c02-image-started-5.json"
+    ],
+    "scope": "本执行者实际内置image_gen调用记录；本地回执actualCalls仍为null"
+  }
+}

@@ -17,6 +17,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
     async wake(envelope){return {...await this.submit(envelope),accepted:true,delivery:'queued'};},
     async submit(envelope) {
       const wake=envelope.context?.kind==='current-session-wake';
+      const selection=envelope.context?.kind==='current-session-prepare';
       const planning=envelope.context?.kind==='reference-analysis';
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';
       const stylePage=envelope.context?.kind==='style-page-analysis';
@@ -27,7 +28,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const componentResume=envelope.context?.kind==='component-generation-resume';
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
-      const instructions=wake?[
+      const instructions=selection?[
+        '这是用户在 LayerScene 首次选择现有工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备；业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
+        '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256，然后用当前聊天原生桌面 open_in_codex 打开 challenge.artifact.path，target={type:"file",path:精确原路径}。只接受当前聊天工具返回的真实 opened 或 queued 回执；没有该工具或返回未知则保留原操作并报告，不能自报成功。',
+        '原生工具完成后只对 currentSessionPreparation.completion.url 指定的本机127.0.0.1地址认证 POST，Authorization=Bearer 加 completion.token，正文原样使用 completion.body。凭据不展示、不写工程、不转发。服务会独立核验原生调用、项目及原选择，不以队列回执或本聊天自报代替绑定证明。',
+        '回写失败或未知只核对同一原操作，不重复选择、不重派通知、不创建聊天。排队仅表示通知接收，后续业务须沿产品原请求与批准单独执行。',
+      ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
         '先对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文为currentSessionClaim除url和sessionToken之外的字段。sessionToken仅用于此次领取，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。',
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
@@ -199,9 +205,9 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       let message=[...artifactInstructions,...workflowVerificationInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage,diagnosticMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
-      const redact = value => String(value).replaceAll(management?envelope.management.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
+      const redact = value => String(value).replaceAll(management?envelope.management.token:selection?envelope.currentSessionPreparation.completion.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (management || diagnostic || wake || commandSize(executable, args()) > commandLimit) {
+      if (management || diagnostic || wake || selection || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });

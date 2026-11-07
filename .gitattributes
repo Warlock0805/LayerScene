@@ -1,2 +1,3 @@
 /.githooks/commit-msg text eol=lf
 /resources/component-workflow/** -text
+/.scratch/unified-project-coordination/samples/** -text

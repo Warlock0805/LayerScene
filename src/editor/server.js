@@ -20,6 +20,7 @@ import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
+import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity} from './host-image-capacity.js';
@@ -216,9 +217,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
-      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched')error.notDispatched=true;throw error;}return value;
+      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched')error.notDispatched=true;throw error;}
+      const original=await pendingComponentResult(service,{...draft,stage:'submitted'});
+      if(original){for(const ref of original.references)await pendingDrafts.registerRequest(draft.projectId,draft.id,ref.namespace,ref.requestId);value.submissionReceipt=original.receipt;}return value;
     },
-    lookup:async draft=>{const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}return {requestId:draft.requestId,requests,status:draft.stage==='rejected'?'rejected':requests.length?draft.stage:'unknown',message:draft.stage==='rejected'?'本地准备失败，业务尚未派发；原记录保留，请返回原功能再次明确开始。':requests.length?'已核对原请求记录':'提交意图已登记；没有可确认的原请求结果，不会重投'};}
+    lookup:async draft=>{
+      const original=await pendingComponentResult(service,draft);
+      if(original){for(const ref of original.references)await pendingDrafts.registerRequest(draft.projectId,draft.id,ref.namespace,ref.requestId);draft.requestRefs=[...(draft.requestRefs??[]),...original.references.filter(ref=>!draft.requestRefs?.some(r=>r.namespace===ref.namespace&&r.requestId===ref.requestId))];}
+      const bridges={editing:bridge,planning:planningBridge,suite:suiteBridge,visual:visualBridge,component:componentBridge},requests=[];for(const ref of draft.requestRefs??[]){const request=await bridges[ref.namespace]?.inspectRequest(ref.requestId);requests.push(request??{...ref,status:'unknown'});}
+      const local=original?.receipt.kind==='local-component-reuse';
+      return {requestId:draft.requestId,requests,...(original?{submissionReceipt:original.receipt}:{}),status:draft.stage==='rejected'?'rejected':requests.length||local?draft.stage:'unknown',message:draft.stage==='rejected'?'本地准备失败，业务尚未派发；原记录保留，请返回原功能再次明确开始。':requests.length?(original?'已核对原批次与原请求记录':'已核对原请求记录'):local?'原批次合格素材已复用，当前操作已保存，0次新增图片调用':'提交意图已登记；没有可确认的原请求结果，不会重投'};
+    }
   });
   const preparationTimers=new Map();let preparationClosed=false;
   function wakePreparations(id,attempt=0){

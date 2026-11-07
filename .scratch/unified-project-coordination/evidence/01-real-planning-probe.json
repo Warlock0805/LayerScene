@@ -1,0 +1,56 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "probe-7e45eaff26c56804f61de8726fcfd4c0601e4119244638209fc5ff8b788a5ddf",
+      "kind": "host-diagnostic",
+      "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "planning",
+      "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+      "state": "verified",
+      "createdAt": 1794023246241,
+      "message": "当前职责聊天的只读诊断已通过",
+      "requiredFiles": [
+        {
+          "path": "E:\\LayerScene\\AGENTS.md",
+          "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+        },
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+        }
+      ],
+      "capabilities": {
+        "identity": {
+          "status": "verified"
+        },
+        "messageDelivery": {
+          "status": "verified"
+        },
+        "fileAccess": {
+          "status": "verified"
+        },
+        "callback": {
+          "status": "verified"
+        },
+        "imageGeneration": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog",
+          "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+        },
+        "imageRead": {
+          "status": "verified",
+          "evidenceKind": "native-tool-catalog"
+        }
+      }
+    }
+  }
+}

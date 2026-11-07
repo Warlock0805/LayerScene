@@ -93,8 +93,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return true;
  }
  async function candidates(id,input){
-  const {selected,interfaceId}=selection(id,input),cache=await read(candidateKey(selected)),native=!cache?.threads?.length&&readProjectThreads?await readProjectThreads({projectId:selected.projectId}):null,threads=[];
-  for(const t of cache?.threads?.length?cache.threads:native?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
+  const {selected,interfaceId}=selection(id,input),native=readProjectThreads?await readProjectThreads({projectId:selected.projectId}):null,cache=native?null:await read(candidateKey(selected)),threads=[];
+  for(const t of native?.threads??cache?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
   return {threads,operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
  }
  async function refreshCandidates(id,input){return serial(async()=>{

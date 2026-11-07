@@ -51,5 +51,26 @@
       "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
       "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
     }
-  }
+  },
+  "comparedMaterialFields": [
+    "components",
+    "versions"
+  ],
+  "componentCount": 3,
+  "versionCount": 3,
+  "materialCompareObservedAt": "2026-11-07T05:10:00.135Z",
+  "pngs": [
+    {
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "width": 1004,
+      "height": 1567,
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656"
+    },
+    {
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "width": 1762,
+      "height": 893,
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9"
+    }
+  ]
 }

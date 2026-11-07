@@ -1,0 +1,70 @@
+{
+  "observedAt": "2026-11-07T05:09:06.533Z",
+  "scope": "本轮历史种子夹具的正式应用API；实际浏览器验收另行记录",
+  "source": "E:/LayerScene/.scratch/unified-project-coordination/evidence/10-browser-fixtures/10-history-independent.layerscene.json",
+  "sourceSha256": "05b7997b64e0b42c8dd957348d730e465f3c6f5c1239ce39c8442904625af9e9",
+  "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+  "importStatus": 201,
+  "steps": [
+    {
+      "operation": "text/8418f8a5-f975-4487-ba37-07a5decbec20",
+      "status": 200,
+      "revision": 10,
+      "content": "独立副本文案",
+      "versionsEqual": true
+    },
+    {
+      "operation": "undo",
+      "status": 200,
+      "revision": 11,
+      "content": "历史素材与文案",
+      "versionsEqual": true
+    },
+    {
+      "operation": "redo",
+      "status": 200,
+      "revision": 12,
+      "content": "独立副本文案",
+      "versionsEqual": true
+    },
+    {
+      "operation": "save",
+      "status": 200,
+      "revision": 12,
+      "content": "独立副本文案",
+      "versionsEqual": true
+    },
+    {
+      "operation": "open",
+      "status": 200,
+      "revision": 12,
+      "content": "独立副本文案",
+      "versionsEqual": true
+    }
+  ],
+  "recoverDenied": {
+    "status": 409,
+    "body": {
+      "error": "该历史任务的冻结路径属于原工程；请回原工程核对。副本可编辑、恢复素材与使用正式风格，原执行项尚无官方迁移机制。"
+    }
+  },
+  "advanceDenied": {
+    "status": 409,
+    "body": {
+      "error": "原工程的历史批准不授予副本派发权；请为副本当前范围另行确认新增预算。"
+    }
+  },
+  "backup": {
+    "status": 200,
+    "path": "E:/LayerScene/.runtime/upc-acceptance/10-independent-d24954e0-d6ea-4f87-87bb-71208b0786ec.layerscene.json",
+    "id": "c3776991-3fae-4f07-b460-31515366871e",
+    "sha256": "212bb48146814b48e6841ef9b3b0d7198bac330452ff200c38e2bef7fdb33c63",
+    "projectJsonVerified": {
+      "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "content": "独立副本文案",
+      "sha256": "3bc23f0e33f47b8d2175dc739b71c8dca971cb5f59f6f59b6a84c37d7e5b93e3"
+    }
+  },
+  "paused": true,
+  "imagesCalled": 0
+}

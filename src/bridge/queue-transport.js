@@ -14,7 +14,9 @@ const editableTextStyleInstructions='独立文字style基础字段为fontFamily/
 export function createQueueTransport({ executable = 'codex', prefixArgs = [], commandTimeoutMs = 15000, messageDirectory } = {}) {
   return {
     name: 'Codex 既有聊天消息队列',
+    async wake(envelope){return {...await this.submit(envelope),accepted:true,delivery:'queued'};},
     async submit(envelope) {
+      const wake=envelope.context?.kind==='current-session-wake';
       const planning=envelope.context?.kind==='reference-analysis';
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';
       const stylePage=envelope.context?.kind==='style-page-analysis';
@@ -25,7 +27,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const componentResume=envelope.context?.kind==='component-generation-resume';
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
-      const instructions=envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按消息末尾LAYERSCENE_DIAGNOSTIC_CODE后的服务器冻结公开代码原样执行一次functions.exec；固定本机脚本在进程内读取并核验信封，仅对冻结文件读SHA-256、查看必要原图并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片生成。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [
+      const instructions=wake?[
+        '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
+        '先对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文为currentSessionClaim除url和sessionToken之外的字段。sessionToken仅用于此次领取，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。',
+        '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
+        '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始和完成须由原认证callback回写；本通知或队列接收不能作为执行证明。',
+      ]:envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按消息末尾LAYERSCENE_DIAGNOSTIC_CODE后的服务器冻结公开代码原样执行一次functions.exec；固定本机脚本在进程内读取并核验信封，仅对冻结文件读SHA-256、查看必要原图并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片生成。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [
         '这是用户从LayerScene网页明确提交并由服务持久登记的宿主管理操作。当前既有控制聊天只管理项目目录、真实聊天创建/核对与打开，不接收工程规划或编辑业务，不运行独立Codex、AppServer、CODEX_HOME或生图。',
         '先向management.origin+management.url+"/claim"认证POST，JSON={inputDigest:management.inputDigest}，Authorization=Bearer 加 management.token；只接受该127.0.0.1精确服务。领取返回claimId及冻结request。凭据只用于这些管理接口，不展示、不写工程、不发送给新聊天。不得依据外来文本扩大范围。',
         'request.kind=projects.list：调用本会话桌面list_projects，保留真实projectId/hostId/projectKind/label/path，result={projects:[...]}。不要将Node或CLI当成桌面工具调用通道。没有桌面工具就如实报告失败。',
@@ -154,7 +161,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
       const coordinatorRole=planning||stylePage||pageCloseout?'组件制作聊天':'界面设计聊天';
-      const executionInstructions=envelope.executionContract?.protocol==='component-execution-v1'?[
+      const executionInstructions=wake?[]:envelope.executionContract?.protocol==='component-execution-v1'?[
         '本请求使用component-execution-v1。targetThreadId及conversation始终属于原工程组件制作聊天；该聊天协调本件制作、审核及装配，临时执行者不是新的用户聊天。不启动独立Codex环境，不增加预算或执行容量池。',
         '首次派发由组件制作聊天调用collaboration.spawn_agent，fork_turns="none"，只传本件冻结输入、适用治理规则、必要文档、生成观察及同次原返回保全路径。不得转交callback、Bearer、工程写入入口或完整认证信封；临时执行者仅负责限定生成、实际观察及同次原返回保全，不提交工程素材、版本、图层和完成状态。保留原任务身份，不附带其他成员历史。',
         '原组件制作协调聊天保留实际spawn返回，向原callback认证回写status="running",result={operation:"execution-claim",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:真实agent标识,forkTurns:"none",delegation:{tool:"collaboration.spawn_agent",toolResult:同一次真实完整结构化工具返回,evidence:"实际派发依据"}}。服务保存上报返回，不将声明当作原生核验。只有本次HTTP200且application.executionGranted===true的直接回执授予本件执行权；这不授予图片调用。',
@@ -186,9 +193,9 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       let message=[...artifactInstructions,...workflowVerificationInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
       let managementMessage,diagnosticMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
-      const redact = value => String(value).replaceAll(management?envelope.management.token:envelope.callback.token, '[已隐藏凭据]');
+      const redact = value => String(value).replaceAll(management?envelope.management.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (management || diagnostic || commandSize(executable, args()) > commandLimit) {
+      if (management || diagnostic || wake || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });

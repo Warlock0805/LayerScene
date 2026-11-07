@@ -157,7 +157,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
     const input={role,...(role==='editing'?{pageId:page.id}:{})},id=p.id;
     const availability=slot?.availability,statusNames={available:'可用',deleted:'已删除',archived:'已归档',moved:'已移出项目',unreachable:'暂时不可达',unknown:'待核对'};
     if(current){
-     box.append(el('p',`当前状态：${statusNames[availability?.status]??'待核对'} · 最后核验：${availability?.checkedAt??'尚未核验'}`,`conversation-${role}-availability`));
+     box.append(el('p',`当前状态：${statusNames[availability?.status]??'待核对'}${availability?.activity?.state==='busy'?' · 主聊天忙碌，任务排队':availability?.activity?.state==='idle'?' · 主聊天空闲':''} · 最后核验：${availability?.checkedAt??'尚未核验'}`,`conversation-${role}-availability`));
      box.append(button('核验当前聊天',`conversation-${role}-check`,async()=>{await api(base(id)+'/availability',input);await readState(id,page.id);}));
      if(role==='planning'&&availability?.status!=='available')box.append(button('重新手动连接',`conversation-${role}-manual`,async()=>{
       if(recoveryConfirmations.get(id)!==current.id){recoveryConfirmations.set(id,current.id);say('再次点击将打开Codex并填入接续连接说明，请选择当前项目后手动发送。保存后仅后续新请求使用新聊天，原请求与预算保持。',{projectId:id,pageId:page.id});return;}

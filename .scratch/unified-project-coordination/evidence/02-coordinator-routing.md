@@ -81,3 +81,5 @@ REA 选择性分析主脚本达到 300000 ms provider 截止；部分证据引�
 专项主聊天 `01a1b481-3191-75f2-94b8-bdb0ead32d80` 的原 probe `probe-773666acd4c767ced14e16316ff5ff31b605e6885473ecf05b54813d1b588bfd` 在真实回合 `01a1b484-afc6-7913-9ca1-b845c904a6d2` 执行诊断。只读精确原生日志显示 `call_ebf4a8017d1042788bc5e71b23504e59` 仍是 `custom_tool_call` / `exec`，返回相同 probe、digest 及文件结果。其代码输入因 Windows 路径双重转义而变成1243字符，区别于原公开代码1212字符。原代码 SHA-256 为 `8cfb1e175c9741a23804d061aa7c26b7207163faea45ae77789d6b27d05afa6c`，该次输入为 `98108edbbceda5877c02d441f6813f4f071ec397f93a9768f73cbc6c4907ea2f`；原样代码门禁因此保留 pending-native。
 
 操作指针：从同一原诊断公开 instructions 取得解析后的 `instructions.code` 字符串，按原文执行，避免将 JSON 展示转义再次写入代码。该提示不授予新诊断、领取或业务执行；同次修正由主代理沿原挑战协调。02保持原门禁，只读调查未代执行或重派。主代理报告的空闲自动唤起与回合状态另见 `02-idle-after-diagnostic.json`，不能把当前代码未匹配的回写视为该 probe 核验完成。
+
+首次选择实现提交 `1b87b7a` 已同步实际集成 `cef5edfd5aecb6fe7919d635bb7be1ba1679c17a`。冲突仅位于共同导出、生产装配和文档尾部，现同时保留05原生 `verifyTaskRecovery`、02目录/所选聊天核验接入与两份文档章节；server自动合并保留双方路由，07集成改动保留。五个相关源文件语法通过；首次选择与05原生 owner 核对最小共享边界 **8/8**、退出0，见 [02与05集成定向日志](02-05-first-selection-tests.log)。

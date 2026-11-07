@@ -45,13 +45,33 @@ POST /api/projects/:projectId/image-coordination/confirmation
 
 实际质量失败且原 `advance` 已达到批准上限时，保留原缺件终态，向该原请求回写 `status:"failed",error:实际质量及达到上限原因`，结束该件等待，再由同一 owner 接续下一件。该失败不创建合格版本；未知、保存失败或未审核不能使用此步骤跳过。
 
-每次 alpha 使用全新 `fork_turns="none"` 专用执行者，只传允许的合格中间图、完整冻结参数、attempt、一次许可和独立保存位置；图级 owner 持原锁并接收回执。完整隔离及阶段上限由透明回退协议负责，不把图片 owner 改名当作 alpha 隔离。
+每次 alpha 使用全新 `fork_turns="none"` 专用执行者，只传允许的合格中间图、完整冻结参数、attempt、一次许可和独立保存位置；图级 owner 持原锁并接收回执。实际委派绑定、最小包、原返回短回执和批准阶段上限见[透明回退隔离协议](component-alpha-isolation.md)。
 
 ## 收尾与扩展边界
 
 全部原成员达到确定终态后，服务一次生成 `receipt`，核对合格原 PNG 摘要并记录原版本、request/task/attempt、原返回路径与摘要、数量和缺件。父级读取同一短回执；不再次进行单件模型审核。`workflowEnded`、`allQualified`、`qualifiedCount` 和 `missing` 分别表达。`actualCalls:null` 表示本地账本不能认证外部工具调用总数，真实宿主工具证据另行核对。
 
 图片任务只负责本图顺序、写入归属与交付映射；跨图系列依赖和共享宿主容量由批次调度负责。恢复原 owner、显式接管和隔离 alpha 沿各自协议扩展，不能借新图片任务重新初始化旧件、回补原额度或重发未知调用。
+
+## 原 owner 恢复核对
+
+任务中心的一次继续使用 `docs/current-session.md` 的恢复协议。原主聊天收到 `context.recoveryProbe` 时只实际核对原执行者，不领取图片许可、创建替代 owner 或修改图级账本。
+
+实际 `collaboration.list_agents` 后，用原限定 callback 认证回写：
+
+```text
+{requestId:context.originalRequestId,targetThreadId:原主聊天,status:"running",
+ result:{operation:"execution-reconcile",taskId:context.taskId,
+ coordinatorThreadId:原主聊天,executorId:recoveryProbe.original.executorId,
+ imageCoordinationId:recoveryProbe.original.imageCoordinationId,
+ runId:recoveryProbe.original.runId,
+ proof:{operationId:recoveryProbe.operationId,digest:recoveryProbe.digest,
+ tool:"collaboration.list_agents",toolResult:同一次完整真实工具返回}}}
+```
+
+服务以原生调用记录核验工具返回，客户端提交的对象本身不证明存活。回执的 `requestStatus` 保留原业务状态；`dispatchGranted:false` 始终不授予图片调用。原 owner 仍运行时等待其原事件。只有当前直接响应的 `application.ownerContinuation` 存在时，才能向其精确 `target` 调用一次 `collaboration.followup_task`，沿原任务包、限定 callback、原批准与冻结工作流接续。
+
+原生工具未列出原 owner、原 owner 已释放、原调用未知或原锁失效时，保留具体阻塞和已有素材。更换入口、重开服务、继续核对和接续通知均不产生新契约或新额度。
 
 ## 普通文字分类排除
 

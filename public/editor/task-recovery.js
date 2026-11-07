@@ -17,7 +17,7 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   try{const result=await api(`/api/projects/${id}/${path}`,body);if(!active(own,id))return;
    const value=result.tasks?result:await api(`/api/projects/${id}/task-recovery`);if(!active(own,id))return;
    const p=await api(`/api/projects/${id}`);if(!active(own,id))return;acceptProject?.(p);render(value,id);
-   status.textContent=result.coordination?deliveryText(result.coordination,path==='continue-generation'):message;
+   status.textContent=result.continuation?.message??(result.coordination?deliveryText(result.coordination,path==='continue-generation'):message);
   }catch(error){if(active(own,id))status.textContent='原任务仍保留：'+error.message;}
   finally{if(own===session)busy=false;}
  }
@@ -48,6 +48,8 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
    if(task.execution)detail.append(el('p',`任务执行：${({queued:'等待职责聊天派发',reserved:'原执行者已领取，尚无实际开始证据',running:'实际执行者已开始',waiting:'等待图片执行名额',ready:'容量已释放，等待原聊天领取',result_saved:'原返回已保存'})[task.execution.state]??task.execution.state??'待核对'}；实际开始 ${task.execution.startedAt??'尚未记录'}。`));
    if(task.imageExecution)detail.append(el('p',`图片调用：${({waiting:'等待原图片容量或依赖',ready:'容量可用，等待原执行者领取',reserved:'原许可已领取，尚无图片工具开始证据',running:'图片工具实际已开始',result_saved:'原图片返回已保存，继续审核交付',blocked:'原输入或预算待核对',stopped:'原任务已停止'})[task.imageExecution.state]??task.imageExecution.state}；实际开始 ${task.imageExecution.startedAt??'尚未记录'}。${task.imageExecution.queueReason??''}`));
    if(task.reason)detail.append(el('p',task.reason));if(task.execution?.queueReason)detail.append(el('p',task.execution.queueReason));if(task.workflow)detail.append(el('p',`原工作流 ${task.workflow.version}；指纹 ${task.workflow.fingerprint}`));card.append(detail);
+   if(task.continuation)card.append(el('p',task.continuation.message,`task-recovery-resume-state-${task.requestId}`));
+   if(task.actions?.check&&!['completed','closed','failed','stopped'].includes(task.state))card.append(button('继续（先核对原执行）',`task-recovery-resume-${task.requestId}`,()=>action(id,'continue-task',{stage:task.stage,requestId:task.requestId},'已核对原请求。')));
    if(task.recovery){const r=task.recovery;card.append(el('p',`原账本核对：${r.checkedAt??'已保留'}；下一安全动作：${nextActions[r.nextAction]??'核对原记录并确认下一步'}。`));for(const issue of r.issues??[])card.append(el('p',typeof issue==='string'?issue:issue.message??issue.code));}
    if(task.coordination)card.append(el('p',deliveryText(task.coordination),`task-recovery-coordination-state-${task.requestId}`));
    if(task.production)card.append(el('p',deliveryText(task.production,true),`task-recovery-production-state-${task.requestId}`));

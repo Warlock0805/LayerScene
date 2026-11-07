@@ -26,6 +26,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const visual=envelope.context?.kind==='visual-draft';
       const component=envelope.context?.kind==='component-generation';
       const componentResume=envelope.context?.kind==='component-generation-resume';
+      const recoveryProbe=componentResume&&!!envelope.context?.recoveryProbe;
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
       const instructions=selection?[
@@ -73,6 +74,11 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '新增或待明确映射={pageId,componentId,kind:"new"或"uncertain",sharedKey:"稳定小写标识",reason:"具体原因"}。相同新增共用资源的五列规格必须一致；uncertain须有对应ambiguities。缺失页可返回{pageId,status:"failed",error:"实际原因"}，其余页继续。',
         'stateSuggestions=[{pageId,componentId,state:"按下/禁用/选中等建议",reason:"适用理由",included:false}]；额外状态只列建议，不进入图片rows或共用映射，不授予范围和预算。state-variant仅用于基准内已有合格具体状态版本。',
         '可先回写status="running"；明确失败回写status="failed",error=实际原因；未知回写status="unknown",error=实际原因，核对原请求而不重复派发。',
+      ] : recoveryProbe ? [
+        '这是用户一次继续触发的零图片恢复核对，只在原targetThreadId工程主聊天处理。context.recoveryProbe冻结原request/task/attempt、executor canonical名称、runId、图锁、批准、工作流和连接代次。此信封只核对，不spawn、不advance、不调用图片、不更换owner、不恢复明确暂停。',
+        '先实际直接调用collaboration.list_agents（不能放进functions.exec）。完整保留同一次结构化返回。精确匹配recoveryProbe.original.executorId与agent_name；agent_status="running"表示原owner仍运行，agent_status={completed:字符串}只表示该回合已结束，不按字符串内容猜调用或锁状态。找不到、工具不支持或结构变化如实报告阻塞，不创建替代执行者。',
+        '向原callback.url按Bearer callback.token认证POST，JSON={requestId:context.originalRequestId,targetThreadId:原targetThreadId,status:"running",result:{operation:"execution-reconcile",taskId:context.taskId,coordinatorThreadId:原targetThreadId,executorId:recoveryProbe.original.executorId,imageCoordinationId:recoveryProbe.original.imageCoordinationId,runId:recoveryProbe.original.runId,proof:{operationId:recoveryProbe.operationId,digest:recoveryProbe.digest,tool:"collaboration.list_agents",toolResult:同一次真实完整结构化返回}}}。服务会核对原聊天本次时间窗的原生调用和返回，客户端自报不能通过。回写凭据不展示、不写工程。',
+        '只有直接HTTP200的application.ownerContinuation存在时，才按其target用collaboration.followup_task接续同一原owner；转交本图冻结任务包、原限定callback与原请求身份，保留原批准和账本。没有ownerContinuation只等待或记录具体阻塞，不重新派发。接续也不是图片许可，实际调用仍须原advance的唯一直接许可；未知旧attempt禁重发，待保存原返回优先保全。',
       ] : componentContinue ? [
         '组件规则由LayerScene随附提供，读取context.workflow.skillFile并核对冻结版本及指纹，规则说明与执行资源须来自同一版本；缺少原版本、指纹或对应随附资源时停止受影响执行，报告具体原因并保留原PNG与审核记录，由原工程核对后恢复。',
         '这是LayerScene原组件任务的制作接续信封，只在本条同一既有聊天处理，不创建新聊天或独立Codex环境；仅在原批准范围及原账本剩余额度内接续同一任务。完整读取docs/component-generation.md、原skill规则及当前阶段必要引用；context.initialized=true时先inspect原契约、原attempt与已保全返回。context.initialized=false且服务端检查点确认无契约时，先核对原批准及已核验参考，再沿初始化步骤继续，不对尚未建立的契约提交inspect。',
@@ -167,7 +173,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '排队回执不能作为完成证据。不要把回写凭据展示给用户，不向其他地址发送它。',
       ];
       const coordinatorRole=planning||stylePage||pageCloseout?'组件制作聊天':'界面设计聊天';
-      const executionInstructions=wake?[]:envelope.executionContract?.protocol==='component-image-coordination-v1'?[
+      const executionInstructions=wake||recoveryProbe?[]:envelope.executionContract?.protocol==='component-image-coordination-v1'?[
         '本请求使用component-image-coordination-v1，原requestId/taskId/C01契约仍有效。先读docs/component-image-coordination.md，查询原图片任务的最新taskPackage并核对SHA-256；接续时context.imageTaskPackage也提供该指针。工程主聊天只登记真实委派及读取图级状态；图级锁领取后由同一图片级协调者直接处理本图各原请求的事务与成果回写，不建立第二套可消费预算。',
         '首次用collaboration.spawn_agent、fork_turns="none"创建只负责本源图的协调者，传源图、权威清单、revision、完整批次确认路径与摘要、局部规格、任务包和本件范围callback。不能把多张源图交给同一个协调者。图片协调者可以持原callback完成原skill事务与原合格交付；不交工程通用写凭据。工程主聊天登记同一次实际spawn返回到execution-claim；仅application.executionGranted:true授予本件执行权，图片调用仍取原advance唯一直接许可。',
         '图片级协调者回写execution-start并在每次result中携带imageCoordinationId=context.imageCoordinationId、executorId=同一图片级owner、coordinatorThreadId=原targetThreadId。同图后续成员不得再次spawn：查询GET /api/projects/:projectId/image-coordination/:imageCoordinationId，把下件原请求与限定callback通过collaboration.followup_task交给原owner，沿用原真实delegation领取该件后顺序执行。父级持锁期间只查询进度、核对回执与缺件，不代写组件账本。',

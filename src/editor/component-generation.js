@@ -13,6 +13,8 @@ import { pngSize } from './png.js';
 import { assertEditable } from './layer-operations.js';
 import { createCandidateReuse } from './candidate-reuse.js';
 import { createComponentRequestStore } from './component-request-store.js';
+import {componentBatchReason,validateComponentBatchDependencies} from './component-batch-scheduling.js';
+import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 import { correctionFor } from './component-review.js';
 import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
@@ -76,11 +78,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  const allTasks=()=>[...protection.filter(t=>!service.projects.has(t?.projectId)),...[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[])];
  const sameComponent=(a,b)=>a.projectId===b.projectId&&(a.instance?.componentId&&a.instance.componentId===b.instance?.componentId||a.pageId===b.pageId&&a.componentId===b.componentId);
- function queueReason(t,tasks=allTasks()){
-  const active=tasks.filter(other=>other.id!==t.id&&(other.inFlight||other.scheduling?.state==='ready'));
+ async function queueReason(t,tasks=allTasks()){
+  const dependency=componentBatchReason(service,t);if(dependency)return dependency;
+  const active=tasks.filter(other=>other.id!==t.id&&other.inFlight);
   if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
   if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
-  return active.length>=2?'服务的两个图片执行位置已占用，等待原任务领取或释放':null;
+  return !(await hostImageCapacity(service,{excludeImageId:t.imageCoordinationId,excludeTaskId:t.id})).available?'设计与组件制作共享的两个执行位置已占用，等待原任务结束或核对未知记录':null;
  }
  async function queueAdvance(t,r,reason){
   const now=new Date().toISOString();
@@ -103,7 +106,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(t.paused||t.inFlight||t.binding||t.candidateId||['failed','completed'].includes(t.requestStatus)){
      t.scheduling={...t.scheduling,state:'stopped',queueReason:'原任务已停止、完成或已有在途调用，保留原记录'};await service.save(t.projectId);continue;
     }
-    const reason=queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
+    const reason=await queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
     const alreadyNotified=t.scheduling.state==='ready'&&t.scheduling.notifiedAt;
     const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=taskOf(t.projectId,t.requestId);
     if(!recovery.canContinue){t.scheduling={...t.scheduling,state:'blocked',queueReason:recovery.issues.join('；')||'原批准、依赖或剩余额度不具备继续条件'};await service.save(t.projectId);continue;}
@@ -251,7 +254,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     protection=await store.tasks();const global=allTasks();
     if(global.some(task=>!task||!Array.isArray(task.events)||(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))||(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))throw new Error('原调用顺序或操作结果待核对，暂不接续制作');
     if(consecutiveTimeouts()>=2)throw new Error('连续两次基础设施超时，暂不接续制作');
-    if(queueReason(t,global))canContinue=false;
+    if(await queueReason(t,global))canContinue=false;
    }catch(error){canContinue=false;issues.push(error.message);}
   }
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
@@ -383,7 +386,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   tasks.push(copy(context));await service.save(p.id);
   const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
  }
- async function progress(record,event,{preserveOnly=false}={}){return exclusive('all-generation',async()=>{
+ async function progress(record,event,{preserveOnly=false}={}){return withHostImageAdmission(service,()=>exclusive('all-generation',async()=>{
   let t=taskOf(record.context.projectId,record.requestId);const r=event.result,refresh=()=>taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
@@ -455,8 +458,9 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const originalApproval=[...(service.current(t.projectId).referencePlanning?.approvals??[]),...(state(t.projectId).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
     if(!isDeepStrictEqual(originalApproval,t.approval))reject('原用户批准已变化，请核对原范围后继续');
     if(['failed','completed'].includes(t.requestStatus)&&!t.binding&&!t.candidateId)reject('原请求已结束，请核对原任务，不新增调用');
-    const reason=queueReason(t);
+    const reason=await queueReason(t);
     if(reason&&['prepared','stage_done','rejected_content'].includes(t.status)&&!t.paused)return queueAdvance(t,r,reason);
+    if(!reason)await validateComponentBatchDependencies(service,t);
     if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
     if(isolatedAlpha(t,record)&&((t.status==='stage_done'&&t.attempt?.phase==='solid')||(t.attempt?.phase==='alpha'&&['rejected_content','infrastructure_timeout','blocked_undispatched'].includes(t.status)))){
      assertAlphaReady({task:t,ready:args.ready,owner:alphaOwner(t),usedExecutors:usedAlphaExecutors()});args.ready.alpha_protocol='component-alpha-task-v1';
@@ -526,7 +530,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   t=refresh();const application={status:t.status,taskId:t.id,dispatchGranted:!!(result.result?.prepared),authority:result,...(result.result?.prepared?{work:copy(t.attempt)}:{})};
   t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),...(rawResultSha256?{rawResultSha256}:{}),at:new Date().toISOString()});
   service.current(t.projectId).revision++;await service.save(t.projectId);return application;
- });}
+ }));}
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);

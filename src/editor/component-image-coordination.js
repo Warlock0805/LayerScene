@@ -4,6 +4,8 @@ import {join,isAbsolute} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {assertTaskExecution} from './portable-project.js';
+import {componentBatchReason,componentBatchBinding,validateComponentBatchDependencies} from './component-batch-scheduling.js';
+import {hostImageCapacity} from './host-image-capacity.js';
 
 const copy=value=>structuredClone(value),sha=value=>createHash('sha256').update(value).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -42,7 +44,9 @@ export function createComponentImageCoordination(service){
   Object.assign(member,{requestId:context.requestId,taskId:context.id,maxCalls:context.maxCalls});
   context.imageCoordinationId=image.id;
   const task=p.componentGeneration.tasks.find(t=>t.id===context.id);task.imageCoordinationId=image.id;
-  await publish(image);return snapshot(p.id,image.id);
+  await publish(image);
+  const binding=componentBatchBinding(service,context);if(binding)await confirmation(p.id,{imageCoordinationId:image.id,confirmation:{path:binding.path,sha256:binding.sha256,listingPath:binding.listingPath,revision:binding.revision}});
+  return snapshot(p.id,image.id);
  }
  function ordered(image,task){
   const position=image.members.findIndex(m=>m.requestId===task.requestId);
@@ -50,7 +54,11 @@ export function createComponentImageCoordination(service){
   for(const previous of image.members.slice(0,position))if(!finished(taskOf(image,previous)))fail('同图须按权威清单顺序处理，先保存并审核原成员或登记真实终态');
  }
  async function claim(record,result){
-  const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);await validate(record);
+  const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);
+  const full=componentBatchBinding(service,record.context);if(full)await confirmation(image.projectId,{imageCoordinationId:image.id,confirmation:{path:full.path,sha256:full.sha256,listingPath:full.listingPath,revision:full.revision}});
+  await validate(record);
+  const reason=componentBatchReason(service,record.context);if(reason)fail(reason);
+  await validateComponentBatchDependencies(service,record.context);
   if(image.members.some(m=>!Number.isInteger(m.maxCalls)||m.maxCalls<1))fail('本图逐件原分配尚未完整，先核对原批准与全部成员，不领取不完整图片任务');
   if(image.owner){
    if(image.owner.executorId!==result.executorId)fail('同一源图已由原图片级协调者持锁，不能更换逐件执行者');
@@ -66,6 +74,11 @@ export function createComponentImageCoordination(service){
   if(!image.owner||image.owner.executorId!==result?.executorId||image.owner.coordinatorThreadId!==result?.coordinatorThreadId||result.imageCoordinationId!==image.id)fail('图级账本只允许原图片级协调者持合法锁写入；父级请查询图片任务');
   if(orderedWrite)ordered(image,record.context);
   return image;
+ }
+ async function started(record,result){
+  const image=assertOwner(record,result),reason=componentBatchReason(service,record.context);if(reason)fail(reason);
+  await validateComponentBatchDependencies(service,record.context);
+  if(!image.owner.startedAt){if(!(await hostImageCapacity(service,{excludeImageId:image.id,excludeTaskId:record.context.id})).available)fail('设计与组件制作共享的两个执行位置已占用，原图片协调者等待实际容量');image.owner.startedAt=new Date().toISOString();image.owner.startEvidence=result.evidence;await publish(image);}
  }
  async function validate(record){
   const image=imageOf(record.context.projectId,record.context.imageCoordinationId);
@@ -106,5 +119,5 @@ export function createComponentImageCoordination(service){
   }
   await publish(image);
  }
- return {prepare,claim,assertOwner,validate,confirmation,changed,get:snapshot,list:id=>state(id).images.map(i=>snapshot(id,i.id))};
+ return {prepare,claim,started,assertOwner,validate,confirmation,changed,get:snapshot,list:id=>state(id).images.map(i=>snapshot(id,i.id))};
 }

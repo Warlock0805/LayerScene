@@ -1,6 +1,7 @@
 import { ProjectError } from './project-service.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
@@ -28,6 +29,7 @@ export function createPlanningScheduling(service) {
  const host=r=>r.conversation?.hostId??'local';
  async function progress(record,event){
   live.set(key(record),record);
+  rememberHostPlanning(service,record);
   const r=event.result,e=record.execution??={state:'queued',queueReason:`等待${role(record.context)}安排实际执行者`};
   if(r?.operation==='execution-wait'){
    if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原职责聊天，且当前任务尚未领取执行名额');
@@ -50,7 +52,8 @@ export function createPlanningScheduling(service) {
   const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId);
   if(active.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
-  if(dependent||active.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
+  const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
+  if(dependent||active.length>=r.capacity||capacity.occupied.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主设计与组件制作共享执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
   Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt:new Date().toISOString()});delete e.queueReason;
   return {requestStatus:'queued',executionGranted:true,status:'execution-reserved',message:'仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可'};
  }
@@ -59,7 +62,7 @@ export function createPlanningScheduling(service) {
   async prepareRequest(input){const prepared=await original.prepareRequest(input);if(!supported(prepared.context))return prepared;return {...prepared,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'},execution:{state:'queued',queueReason:`等待${role(prepared.context)}安排实际执行者`}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
-   const operation=transaction.catch(()=>{}).then(()=>progress(record,event));transaction=operation;
+   const operation=transaction.catch(()=>{}).then(()=>withHostImageAdmission(service,()=>progress(record,event)));transaction=operation;
    const application=await operation;return application??original.progressRequest?.(record,event);
   },
   async completeRequest(record,event){if(record.executionContract&&!record.execution?.startedAt)fail('尚无执行者实际开始证据，不能登记完成');return original.completeRequest?.(record,event);},

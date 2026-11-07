@@ -50,7 +50,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const p=service.current(t.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);
   if(!assertBatchResultAuthorization(service,p,batch,t.assemblyScope?.authorization)){
    const r=t.request,e=r?.execution;
-   if(r?.executionContract?.protocol!=='component-execution-v1'||!e?.reservedAt||!e.startedAt||e.requestId!==t.requestId||e.taskId!==t.id||e.coordinatorThreadId!==r.targetThreadId)reject('主聊天已接续，原执行权尚未核实；请核对原聊天与已领取执行者');
+   if(!['component-execution-v1','component-image-coordination-v1'].includes(r?.executionContract?.protocol)||!e?.reservedAt||!e.startedAt||e.requestId!==t.requestId||e.taskId!==t.id||e.coordinatorThreadId!==r.targetThreadId)reject('主聊天已接续，原执行权尚未核实；请核对原聊天与已领取执行者');
+   if(r.executionContract.protocol==='component-image-coordination-v1'){
+    const image=p.componentImageCoordination?.images.find(image=>image.id===t.imageCoordinationId);
+    if(!image?.owner||image.owner.executorId!==e.executorId||image.owner.coordinatorThreadId!==r.targetThreadId||image.owner.runId!==e.runId||e.imageCoordinationId!==image.id)reject('主聊天已接续，原图片级 owner 与执行锁归属尚未核实');
+   }
   }
   return batch;
  }

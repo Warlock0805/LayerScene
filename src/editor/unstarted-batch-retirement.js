@@ -34,7 +34,7 @@ export function unstartedBatchRetirementState(service,id,batchId){
 function queuedExecution(service,record,task){
  const execution=record?.execution;
  if(record?.requestId!==task.requestId||record.context?.id!==task.id||record.context?.projectId!==task.projectId||record.context?.approval?.id!==task.approval.id||record.context?.pageId!==task.pageId||record.context?.componentId!==task.componentId||record.context?.assemblyScope?.batchId!==task.assemblyScope?.batchId)fail(service,'原请求与任务冻结身份不符');
- if(record.executionContract?.protocol!=='component-execution-v1'||execution?.state!=='queued'||Object.keys(execution).some(k=>!['state','queueReason'].includes(k)))fail(service,'缺少明确的未领取执行权记录，或已有执行者');
+ if(!['component-execution-v1','component-image-coordination-v1'].includes(record.executionContract?.protocol)||execution?.state!=='queued'||Object.keys(execution).some(k=>!['state','queueReason'].includes(k)))fail(service,'缺少明确的未领取执行权记录，或已有执行者');
  // 消息响应超时可以是 unknown；其执行权必须仍由双份原持久记录证明从未领取。
  if(!['queued','unknown'].includes(record.status)||present(record.result)||present(record.response)||rows(record.progress).length)fail(service,'原请求已有结果或执行状态待核对');
 }

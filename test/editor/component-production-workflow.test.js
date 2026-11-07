@@ -139,7 +139,8 @@ test('更换主聊天后合法迟到交付保存原版本，旧执行权与批�
 
 test('主聊天接续后原已领取执行者继续冻结初始化与唯一许可，新聊天不能冒领或增加预算',async t=>{
  const f=await fixture(t),d=await f.analyze(1,'单图'),created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'原范围最多一次，未知必须核对'});
- assert.equal(created.status,200);const e=await f.delivered('component-generation');await f.claim(e,'historical-owner');await f.begin(e,'historical-owner');
+ assert.equal(created.status,200);const e=await f.delivered('component-generation');await f.call(f.base+'/text',{content:'可撤销用户编辑'});await f.claim(e,'historical-owner');await f.begin(e,'historical-owner');
+ const undone=await f.call(f.base+'/undo',{});assert.equal(undone.status,200);assert.equal(undone.value.componentImageCoordination.images[0].owner?.executorId,'historical-owner');
  const original=(await f.call(f.base)).value,old=original.conversationBindings.editing.current;
  await f.service.bindConversation(f.p.id,{actor:'user',role:'editing',operationId:'historical-owner-continuation',previousBindingId:old.id,evidence:'受控明确接续，只改变后续新请求归属',binding:{host:'local',projectId:'controlled-project',threadId:'00000000-0000-0000-0000-000000000073',title:'接续主聊天'}});
  let seq=0;const op=async(operation,args={},extra={})=>f.callback(e,{taskId:e.context.id,operationId:'historical-op-'+(++seq),operation,arguments:args,...extra});

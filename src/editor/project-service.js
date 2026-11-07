@@ -324,6 +324,7 @@ export class ProjectService {
     if(before.onboarding)p.onboarding=before.onboarding;
     if(before.stylePages)p.stylePages=before.stylePages;
     if(before.componentGeneration){
+      if(before.componentImageCoordination)p.componentImageCoordination=copy(before.componentImageCoordination);
       p.componentGeneration=before.componentGeneration;
       for(const version of before.versions.filter(v=>v.generation)){
         if(!p.versions.some(v=>v.id===version.id))p.versions.push(copy(version));

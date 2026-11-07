@@ -1,0 +1,22 @@
+{
+  "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c01-accept-return-1794028103368-7",
+    "operation": "accept-return",
+    "arguments": {
+      "component_id": "C01",
+      "phase": "direct",
+      "attempt_id": "ad4b8242d87f48669177d5bb3bd75fc8",
+      "result_json_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\4d52ddce-87ab-401a-84f9-fb175b0e11a0\\returns\\ad4b8242d87f48669177d5bb3bd75fc8.json",
+      "expected_result_fingerprint": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8",
+      "expected_image_sha256": "d5ef8ffb6358ad02aea9cc6aecb256228c0048b339d8f83265040bf0a97f8dc2",
+      "forwarded": true
+    }
+  }
+}

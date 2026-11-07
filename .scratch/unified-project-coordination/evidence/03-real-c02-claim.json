@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "body": {
+    "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+    "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+    "claimGranted": true,
+    "handoff": {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\f13a857c-9a50-49f8-96cf-6407dd303ca6.envelope.json",
+      "sha256": "0b131c5337f853b818b4b0271e0e15265b592d55fcc2f6f426413b0594dd0daa"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c01-execution-start-1794027806645-2",
+    "operation": "execution-start",
+    "arguments": {},
+    "evidence": "本图片级协调者已实际读取冻结任务包、完整批准和原图，已收到直接executionGranted:true；此前请求因缺少顶层目标字段被409拒绝，尚无图片许可或调用。"
+  }
+}

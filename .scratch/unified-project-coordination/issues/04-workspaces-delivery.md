@@ -23,3 +23,5 @@ Status: ready-for-agent
 ## Comments
 
 实际浏览器链路证据由主代理记录。
+
+2026-11-07：软件切片完成。TDD 修复整屏 `revise` 在制作面板仍显示待审核的问题，以及重复收尾空编辑历史清除人工重做的问题。经公开工程服务、HTTP 和完整编辑器模块验证，装配、独立文字、候选版本、撤销重做、保存重开、导出及工作区草稿等相关回归 90/90 通过。详见[软件验证与实际验收路径](../evidence/04-software-and-acceptance.md)、[测试输出](../evidence/04-software-tests.txt)和[既有 PNG 来源指针](../evidence/04-existing-assets.json)。真实浏览器及原 PNG 视觉核对待主代理在隔离工程执行，验收项保持开放。

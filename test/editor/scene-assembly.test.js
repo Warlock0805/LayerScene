@@ -60,6 +60,23 @@ async function qualified(f){
  return gen.hooks.completeRequest(record,{result:{taskId:record.context.id},source:{host:'controlled',interface:'test',responseId:'delivery'}});
 }
 
+test('相同成果的重复收尾保留人工文字的重做，下一次撤销仍对应真实画布修改',async t=>{
+ const f=await fixture(t),q=await qualified(f),b=await batch(f),input=layout(f,b);
+ input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(0,0,500,250),z:0,evidence:'关联原合格素材并保留当前显示框'}];
+ const plan=await f.service.planAssembly(f.p.id,input);
+ await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'first-closeout'});
+ const text=f.service.current(f.p.id).pages[0].instances.find(n=>n.type==='text');
+ await f.service.updateText(f.p.id,text.id,{content:'人工调整后的领取'});await f.service.undo(f.p.id);
+ const before=structuredClone(f.service.current(f.p.id).pages[0]);
+ await f.service.applyAssembly(f.p.id,{batchId:b.id,planDigest:plan.digest,operationId:'repeat-closeout'});
+ assert.deepEqual(f.service.current(f.p.id).pages[0],before);
+ await f.service.redo(f.p.id);
+ assert.equal(f.service.current(f.p.id).pages[0].instances.find(n=>n.id===text.id).content,'人工调整后的领取');
+ await f.service.undo(f.p.id);await f.service.undo(f.p.id);
+ assert.equal(f.service.current(f.p.id).pages[0].instances.filter(n=>n.type==='text').length,0);
+ assert.deepEqual(await f.service.asset(f.p.id,q.binding.versionId),f.png);
+});
+
 test('新装配缺少结构化审阅时不能整页合格，真实历史装配仍能恢复原审核',async t=>{
  const f=await fixture(t),q=await qualified(f),b=await f.service.createAssemblyBatch(f.p.id,{operationId:'unreviewed-new',pageId:f.p.pages[0].id,listDigest:f.d.digest,productionReviewRequired:false,members:[{componentId:'C01',approvalId:f.a.id,maxCalls:1}]});
  const input=layout(f,b);input.images=[{componentId:'C01',instanceId:q.binding.instanceId,versionId:q.binding.versionId,referenceBBox:[0,0,f.ref.width,f.ref.height],placement:placement(50,25,200,100),z:-1,placeExisting:true,evidence:'确定性夹具完整底板'}];
@@ -147,9 +164,9 @@ test('编辑器整批入口显示批准与复用预算、可采用布局并返�
  await f.service.planAssembly(f.p.id,input);
  const {server}=await startTestServer(()=>createEditorServer({root:f.service.root,service:f.service}));f.beforeRemove(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:f.p.id}),{$}=page;
- await page.click('#generation-button');assert.match($('#assembly-summary').textContent,/合格 1\/1/);assert.match($('#assembly-summary').textContent,/布局待审核/);assert.match($('#assembly-budget').textContent,/复用 1/);
+ await page.click('#generation-button');assert.match($('#assembly-summary').textContent,/合格 1\/1/);assert.match($('#assembly-summary').textContent,/整屏待实际对照审核/);assert.match($('#assembly-budget').textContent,/复用 1/);
  await page.click('#assembly-apply');assert.equal(f.service.current(f.p.id).pages[0].instances.length,3);
- assert.match($('#assembly-summary').textContent,/待布局审核/);
+ assert.match($('#assembly-summary').textContent,/整屏待实际对照审核/);
  await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);
  await page.click('.instance');assert.equal($('#properties-form').hidden,false);
 });

@@ -179,7 +179,8 @@ export async function applyAssembly(service,id,input){
   ordered.splice(index,0,next.instances.find(n=>n.id===item.id));ranks.set(item.id,item.z);
  }
  next.instances=ordered;validateLayerOrganization(next,service.errorClass);
- service.history.record(p);for(const [componentId,error] of assetErrors){const member=b.members.find(m=>m.componentId===componentId);if(error)member.assetError=error;else delete member.assetError;}p.pages[p.pages.indexOf(page)]=next;b.textBindings=bindings;b.imageBindings=imageBindings;b.imageVersions=imageVersions;b.appliedPlanDigest=plan.digest;s.operations.push({operationId:input.operationId,input:copy(input)});p.revision++;service.bumpTargets(id,changedLayerIds(page,next));await service.save(id);
+ if(!isDeepStrictEqual(page,next))service.history.record(p);
+ for(const [componentId,error] of assetErrors){const member=b.members.find(m=>m.componentId===componentId);if(error)member.assetError=error;else delete member.assetError;}p.pages[p.pages.indexOf(page)]=next;b.textBindings=bindings;b.imageBindings=imageBindings;b.imageVersions=imageVersions;b.appliedPlanDigest=plan.digest;s.operations.push({operationId:input.operationId,input:copy(input)});p.revision++;service.bumpTargets(id,changedLayerIds(page,next));await service.save(id);
  return {project:copy(service.current(id)),state:assemblyState(service,id,b.id)};
 }
 

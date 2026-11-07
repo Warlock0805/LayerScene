@@ -13,6 +13,7 @@ import { stylePageFor } from './style-pages.js';
 import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
 import { freezeVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact } from './visual-preservation.js';
+import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
@@ -206,10 +207,14 @@ export function createVisualDrafts(service,planning) {
    const pageKey=`${value.context?.projectId}:${value.context?.pageId}`;if(preparingPages.has(pageKey))fail('原视觉稿请求仍在准备，请等待后核对已有记录');preparingPages.add(pageKey);
    const promise=prepare(value);preparing.set(key,{signature,promise});try{return await promise;}catch(error){preparing.delete(key);throw error;}finally{preparingPages.delete(pageKey);}
   },
-  async progressRequest(record,event) {
+  async progressRequest(record,event) {return withHostImageAdmission(service,async()=>{
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId),r=event.result;
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
+   if(r.operation==='image-started'){
+    if(r.attemptId!==attempt.id||!attempt.dispatchedAt||attempt.completedAt||typeof r.evidence!=='string'||!r.evidence.trim())fail('视觉工具实际开始须绑定已领取的原attempt及真实依据',409);
+    attempt.startedAt??=new Date().toISOString();attempt.startEvidence??=r.evidence;await service.save(c.projectId);return {status:'image-started',dispatchGranted:false};
+   }
    guardRedesignRequest(service,c.projectId,c.pageId);
    assertVisualSource(service,c.projectId,c.input);
    await checkPreservationAssets(c.projectId,c.input);
@@ -233,10 +238,11 @@ export function createVisualDrafts(service,planning) {
    if(inputFor(s,c.pageId)?.digest!==c.inputDigest)fail('文字输入已变化，停止该旧范围调用并审阅当前范围',409);
    const approval=s.approvals.find(a=>a.id===c.approvalId);
    if(!approval?.callAuthorized||s.attempts.filter(a=>a.approvalId===c.approvalId&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算不足，停止调用');
+   if(!(await hostImageCapacity(service,{excludeVisualId:attempt.id,excludePlanningRequestId:record.requestId})).available)fail('设计与组件制作共享的两个图片执行位置已占用，等待原调用结束或核对未知记录',409);
    attempt.dispatchedAt=new Date().toISOString();attempt.status='dispatched';attempt.actualParameters=clone(r.parameters);
    await service.save(c.projectId);
    return {status:'dispatch-authorized',dispatchGranted:true,attemptId:attempt.id,parameters:clone(c.parameters),storage:clone(c.storage),message:'仅本次响应授权执行一次冻结的内置生图调用；回执丢失时停止核对。'};
-  },
+  });},
   async onRecordChange(record) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const s=state(record.context.projectId),prior=s.requests.find(r=>r.requestId===record.requestId);

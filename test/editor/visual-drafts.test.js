@@ -415,3 +415,15 @@ process.stdout.write('controlled-local-callback');
  // 外部受控执行者未发领取、未调用图片；明确恢复时只向原callback领取同一attempt。
  const continued=await claim(f,original);assert.equal(continued.value.application.dispatchGranted,true);p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts[0].id,original.context.attemptId);assert.ok(p.visualDrafts.attempts[0].dispatchedAt);
 });
+
+test('设计与制作共享两个实际宿主位置，创建排队不计并发且原返回后才释放',async t=>{
+ const f=await fixture(t),items=[];
+ for(let i=0;i<3;i++){
+  const p=(await f.call('/api/projects',{name:'共享容量'+i,width:512,height:512})).value,g={...f,project:p,base:`/api/projects/${p.id}`},context=await authorized(g),sent=await submit(g,context,'shared-capacity-'+i);items.push({g,e:sent.envelope});
+ }
+ assert.equal((await claim(items[0].g,items[0].e)).value.application.dispatchGranted,true);assert.equal((await claim(items[1].g,items[1].e)).value.application.dispatchGranted,true);
+ const blocked=await claim(items[2].g,items[2].e);assert.equal(blocked.status,409);assert.match(blocked.value.error,/容量|执行位置/);
+ const started=await callback(items[0].g,items[0].e,'running',{operation:'image-started',attemptId:items[0].e.context.attemptId,evidence:'受控工具实际开始事件'});assert.equal(started.status,200);
+ const saved=await returned(items[0].g,items[0].e);assert.equal((await callback(items[0].g,items[0].e,'completed',saved.result)).status,200);
+ assert.equal((await claim(items[2].g,items[2].e)).value.application.dispatchGranted,true);
+});

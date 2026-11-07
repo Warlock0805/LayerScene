@@ -18,10 +18,10 @@ async function openEditorPage(options){
 }
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false}={}) {
+async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false,componentExecution=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-components-')),sent=[];
  let delivery,service;const adapter=async r=>{assert.equal(r.operation,'delivery');return delivery;};
- const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}});
+ const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{routing:false,componentExecution,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}});
  let live=await startTestServer(create),token;
  const connect=async()=>{token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];};await connect();
  const stop=async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await new Promise(r=>setImmediate(r));await Promise.all([...service.assemblyAdvances?.values()??[]]);await Promise.all(service.saving.values());};
@@ -495,4 +495,50 @@ test('总览保留已完成与具体合格版本复用，零新增调用沿原�
  const page=await editor(f,{previewPng:f.png.toString('base64')});t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-back');const pageButton=page.$('#page-list').children.find(n=>n.dataset.pageId===item.pageId);await pageButton.onclick();await page.idle();await page.click('#export-button');assert.equal(page.$('#page-export').hidden,false);await page.click('#export-generate');assert.ok(page.$('#export-files').querySelectorAll('a').some(n=>n.textContent.includes('原始组件 PNG')));await page.click('#export-back');assert.equal(page.$('#workflow-panel').hidden,true);
  const archive=await f.call(f.base+'/backup',{}),restored=await f.call('/api/project-import',{archive}),id=(restored.project??restored).id;
  const copied=(await f.call(`/api/projects/${id}/batch-components`)).batches[0];assert.equal(copied.reviews.at(-1).totalMaxCalls,0);assert.equal(copied.reviews.at(-1).members[1].source.referenceId,item.referenceId);
+});
+
+test('完整原批次确认接续已保存清单，冻结系列与跨图复用且确认前没有生成执行者',async t=>{
+ const f=await fixture(t,{differentSources:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
+ const p=await f.call(f.base),members=[];
+ for(const [i,e]of f.sent.entries()){
+  const s=await f.call(f.base+'/continuous-state/'+e.context.pageId),listingPath=join(f.root,`authority-${i}.md`),bytes='| ID | 名称 | 描述 | 输出 | 英文 |\n'+s.draft.rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`).join('\n')+'\n';await writeFile(listingPath,bytes);
+  members.push({key:i?'teal2':'teal',pageId:e.context.pageId,referenceId:s.source.id,sourceSha256:s.source.sha256,listDigest:s.draft.digest,listingPath,revision:1,series:'teal',order:i,reuses:i?[{sourceKey:'teal',componentId:'C01',usage:'复用前图底板，不再生成相同素材'}]:[]});
+ }
+ const canonical=v=>JSON.stringify(v&&typeof v==='object'?Array.isArray(v)?v.map(x=>JSON.parse(canonical(x))):Object.fromEntries(Object.keys(v).sort().map(k=>[k,JSON.parse(canonical(v[k]))])):v),entries=await Promise.all(members.map(async m=>({component_list_path:m.listingPath,component_list_sha256:sha(await readFile(m.listingPath)),revision:m.revision}))),unsigned={version:2,actor:'user',batch_size:2,entries,batch_scope_sha256:sha(canonical(entries)),confirmation_id:'batch-series-controlled',output_policy:'transparent-first-v3',evidence_ref:'受控用户完整批准'};
+ const receipt={...unsigned,receipt_sha256:sha(canonical(unsigned))},path=join(f.root,'full-receipt.json');await writeFile(path,JSON.stringify(receipt));const input={confirmation:{path,sha256:sha(JSON.stringify(receipt))},members};
+ await f.call(f.base+'/text',{pageId:members[0].pageId,content:'可撤销独立文字'});
+ const created=await f.call(f.base+'/image-coordination/batch',input);assert.equal(created.batch.members.length,2);assert.equal(created.batch.confirmation.path,path);assert.equal(created.batch.total,2);assert.equal(created.batch.members[1].state,'waiting_dependency');assert.equal(created.dispatchGranted,false);
+ await f.call(f.base+'/undo',{});assert.equal((await f.call(f.base+'/image-coordination/batches')).batches[0]?.id,created.batch.id,'画布撤销保留已确认系列及执行权记录');
+ const repeated=await f.call(f.base+'/image-coordination/batch',input);assert.equal(repeated.batch.id,created.batch.id);assert.equal((await f.call(f.base+'/image-coordination/batches')).batches.length,1);
+ const after=await f.call(f.base);assert.equal(after.componentGeneration?.tasks.length??0,0);assert.equal(after.referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
+ await assert.rejects(f.call(f.base+'/image-coordination/batch',{...input,members:members.slice(0,1)}),/完整.*全部|完整.*范围/);
+ assert.deepEqual(after.referencePlanning,p.referencePlanning);
+});
+
+test('总览一次确认系列顺序，同系列后图领取受阻而原批准和独立排队保持',async t=>{
+ const f=await fixture(t,{differentSources:true,componentExecution:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:2,stopCondition:'每件1次；合格即停',imageSchedule:[{itemId:'a',series:'teal',order:0},{itemId:'b',series:'teal',order:1}]}});
+ const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId})).review;assert.deepEqual(r.members.map(m=>[m.scheduling.series,m.scheduling.order]),[['teal',0],['teal',1]]);
+ await f.call(f.base+'/batch-components/approve',{batchId:f.batchId,reviewId:r.id,reviewDigest:r.digest,confirmed:true});await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});
+ const made=f.sent.filter(e=>e.context.kind==='component-generation');assert.equal(made.length,1,'同系列后图尚未创建图片制作请求');
+ const state=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);assert.equal(state.members[1].scheduling.state,'waiting_dependency');assert.equal(state.workflowEnded,false);assert.equal(state.allQualified,false);
+ const e=made[0],claim=await f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:'controlled-first-image',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:'controlled-first-image'},evidence:'受控真实委派外部边界'}}},{authorization:'Bearer '+e.callback.token});assert.equal(claim.application.executionGranted,true);
+ await f.restart();await f.call(f.base+'/batch-components/advance',{batchId:f.batchId,reviewId:r.id});assert.equal(f.sent.filter(e=>e.context.kind==='component-generation').length,1);assert.equal((await f.call(f.base)).referencePlanning.approvals.length,2);
+});
+
+
+
+test('编辑器在总览前审阅逐图系列和顺序，确认后冻结并保持返回入口',async t=>{
+ const f=await fixture(t,{differentSources:true});await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:2,stopCondition:'各件1次；合格即停'}});
+ const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ const a=page.$('#batch-component-series-a'),b=page.$('#batch-component-series-b');assert.ok(a);assert.ok(b);a.value=b.value='teal';a.oninput();b.oninput();page.$('#batch-component-series-order-b').value='1';page.$('#batch-component-series-order-b').oninput();
+ await page.click('#batch-component-review');const r=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);assert.deepEqual(r.members.map(m=>[m.scheduling.series,m.scheduling.order]),[['teal',0],['teal',1]]);
+ assert.match(page.$('#batch-component-frozen').querySelectorAll('p').map(n=>n.textContent).join(' '),/系列.*teal/);await page.click('#batch-component-approve');assert.equal(page.$('#batch-component-series-a').disabled,true);await page.click('#batch-component-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
+
+test('逐件原阶段上限随批次分配冻结，更新总额不丢失独立阶段预算',async t=>{
+ const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a']});await analyzed(f,f.sent[0]);
+ const phaseCallLimits={direct:1,solid:1,alpha:2};await saveReviewedSettings(f,{batchId:f.batchId,settings:{totalMaxCalls:4,allocations:[{itemId:'a',componentId:'C01',maxCalls:4,phaseCallLimits}],stopCondition:'按原阶段上限，合格即停'}});
+ const r=(await f.call(f.base+'/batch-components/review',{batchId:f.batchId,itemIds:['a']})).review;assert.deepEqual(r.members[0].input.memberBudgets,[{componentId:'C01',maxCalls:4,phaseCallLimits}]);
 });

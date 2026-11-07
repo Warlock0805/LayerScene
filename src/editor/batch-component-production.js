@@ -4,7 +4,9 @@ import { visualPageState, analysisRecheckInstructions, pageSourceImage, componen
 import {checkedQualifiedVersion} from './version-reuse.js';
 import {freezeProductionReview} from './production-scope.js';
 import {visualArtifact} from './visual-preservation.js';
+import {reviewMemberReason,createComponentBatchScheduling} from './component-batch-scheduling.js';
 const copy=v=>structuredClone(v),now=()=>new Date().toISOString();
+const phases=v=>v?.phaseCallLimits?{phaseCallLimits:copy(v.phaseCallLimits)}:{};
 
 export function createBatchComponentProduction(service,continuous,{planning,stylePages}={}) {
  const operations=new Map(),fail=(message,status=409)=>{throw service.editError(message,status);};
@@ -39,9 +41,9 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
    return {...copy(m),status:analysis?.status??m.status??'not_started',error:analysis?.error??m.error??null,state:matches?s:null,scopeCurrent:matches&&s.analysis.isCurrentDraft};
   }catch(e){return {...copy(m),error:e.message,status:'unavailable',state:null,scopeCurrent:false};}
  }
- function reviewView(id,r){return {...copy(r),members:r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)};if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}return value;})};}
+ function reviewView(id,r){const p=service.current(id),members=r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)},image=p.componentImageCoordination?.images.find(i=>i.confirmation.batchId===m.assemblyBatchId),reason=reviewMemberReason(p,r,m);if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}value.scheduling={...m.scheduling,state:image?.receipt?'ended':reason?'waiting_dependency':image?.owner?.startedAt?'running':image?.owner?'reserved':'queued',queueReason:reason,receipt:copy(image?.receipt??null)};return value;}),workflowEnded=members.length>0&&members.every(m=>m.scheduling.receipt?.workflowEnded||m.assembly?.members.every(v=>v.production==='qualified')),missing=members.flatMap(m=>(m.assembly?.missing??m.frozen?.componentIds??[]).map(componentId=>({itemId:m.source.itemId,componentId})));return {...copy(r),members,workflowEnded,allQualified:workflowEnded&&!missing.length,missing};}
  function currentPageAnalysis(id){const members=componentPageItems(service.current(id)).map(item=>{try{const s=inspectPage(id,item.pageId),source=s.source;if(!source)return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},state:s,scopeCurrent:false};return inspectMember(id,{name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId,mode:'original',referenceId:source.id,sha256:source.sha256},status:s.analysis.status});}catch(e){return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},error:e.message,scopeCurrent:false};}});return members.some(m=>m.state?.draft)?{id:'current-pages-live',members}:null;}
- function state(id){const values=all(id),workspace=values.find(b=>b.batchId===COMPONENT_PAGE_SCOPE)??{batchId:COMPONENT_PAGE_SCOPE,analyses:[],reviews:[]};return {workspace:{...copy(workspace),currentAnalysis:currentPageAnalysis(id)},batches:values.map(b=>({...copy(b),...(b.batchId===COMPONENT_PAGE_SCOPE?{currentAnalysis:currentPageAnalysis(id)}:{}),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
+ function state(id){const values=all(id),workspace=values.find(b=>b.batchId===COMPONENT_PAGE_SCOPE)??{batchId:COMPONENT_PAGE_SCOPE,analyses:[],reviews:[]};return {schedulingBatches:createComponentBatchScheduling(service).list(id),workspace:{...copy(workspace),reviews:workspace.reviews.map(r=>reviewView(id,r)),currentAnalysis:currentPageAnalysis(id)},batches:values.map(b=>({...copy(b),...(b.batchId===COMPONENT_PAGE_SCOPE?{currentAnalysis:currentPageAnalysis(id)}:{}),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
  function checkedAnalysisSettings(value){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['mode','intent','instructions','listDigest'].includes(k))||!['original','selected'].includes(value.mode)||!['current','recheck'].includes(value.intent)||typeof value.instructions!=='string'||value.instructions.length>12000||value.listDigest!==undefined&&typeof value.listDigest!=='string')fail('请填写有效的分析来源、方式和不超过12000字的补充要求');
   return copy(value);
@@ -74,7 +76,8 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   return result(id,b);
  });}
  function checkedSettings(value,partial=false){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['maxCallsPerComponent','totalMaxCalls','allocations','stopCondition','componentIds','memberBudgets','productionReview'].includes(k)))fail('批量组件设置无效');
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['maxCallsPerComponent','totalMaxCalls','allocations','stopCondition','componentIds','memberBudgets','productionReview','imageSchedule'].includes(k)))fail('批量组件设置无效');
+  if(value.imageSchedule!==undefined&&(!Array.isArray(value.imageSchedule)||value.imageSchedule.some(m=>!m||typeof m.itemId!=='string'||typeof m.series!=='string'||!m.series.trim()||!Number.isInteger(m.order)||m.order<0||m.dependsOn!==undefined&&!Array.isArray(m.dependsOn))||new Set(value.imageSchedule.map(m=>m.itemId)).size!==value.imageSchedule.length))fail('请明确各图唯一系列、顺序与依赖');
   if(value.productionReview!==undefined&&(!value.productionReview||typeof value.productionReview!=='object'||Array.isArray(value.productionReview)))fail('本图覆盖与保留要求审阅无效');
   if(value.maxCallsPerComponent!==undefined&&(!Number.isInteger(value.maxCallsPerComponent)||value.maxCallsPerComponent<1||value.maxCallsPerComponent>4))fail('统一逐件上限须为1至4次');
   if(partial&&(value.totalMaxCalls!==undefined||value.allocations!==undefined))fail('整批总额与逐件分配须在批次设置中填写');
@@ -109,24 +112,28 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   for(const m of a.members.filter(m=>selected.includes(m.source.itemId))){
    const effective={...b.settings,...b.overrides?.[m.source.itemId]},member={...copy(m),effective:copy(effective)};
    try{
-    const frozen=snapshot(id,m,effective.componentIds,effective.productionReview),useLegacy=b.settings.totalMaxCalls===undefined&&b.settings.maxCallsPerComponent!==undefined,budgets=frozen.newComponentIds.map(componentId=>({componentId,maxCalls:(useLegacy?effective.memberBudgets?.find(v=>v.componentId===componentId)?.maxCalls??effective.maxCallsPerComponent:undefined)??(frozen.rows.find(r=>r.id===componentId).outputType==='单图'?1:2)}));
+    const frozen=snapshot(id,m,effective.componentIds,effective.productionReview),useLegacy=b.settings.totalMaxCalls===undefined&&b.settings.maxCallsPerComponent!==undefined,budgets=frozen.newComponentIds.map(componentId=>({componentId,maxCalls:(useLegacy?effective.memberBudgets?.find(v=>v.componentId===componentId)?.maxCalls??effective.maxCallsPerComponent:undefined)??(frozen.rows.find(r=>r.id===componentId).outputType==='单图'?1:2),...phases(effective.memberBudgets?.find(v=>v.componentId===componentId))}));
     for(const v of budgets)if(!Number.isInteger(v.maxCalls)||v.maxCalls<1||v.maxCalls>(frozen.rows.find(r=>r.id===v.componentId).outputType==='单图'?4:6))fail('逐件额度超出该制作路线允许次数');
     if(useLegacy&&(effective.memberBudgets?.some(v=>!frozen.newComponentIds.includes(v.componentId))||new Set(effective.memberBudgets?.map(v=>v.componentId)).size!==(effective.memberBudgets?.length??0)))fail('逐件额度仅可对应唯一新增成员');
     member.frozen=frozen;member.scopeDigest=digest(frozen);member.input={pageId:m.source.pageId,listDigest:frozen.listDigest,componentIds:frozen.componentIds,...(frozen.productionReview?{productionReview:copy(frozen.productionReview)}:{}),maxCalls:budgets.reduce((n,v)=>n+v.maxCalls,0),memberBudgets:budgets,route:'transparent-first-v3',stopCondition:!budgets.length&&frozen.originalConfirmation?frozen.originalConfirmation.stopCondition:effective.stopCondition,actor:'user',purpose:'production'};
-    member.productionMembers=frozen.members.map(v=>({...copy(v),kind:v.kind==='qualified-version'?'reuse':v.qualified?'completed':v.approvalId?'existing':'new',route:v.kind==='qualified-version'?'qualified-version':'transparent-first-v3',maxCalls:budgets.find(b=>b.componentId===v.componentId)?.maxCalls??v.maxCalls??0,stopCondition:v.approvalId?service.current(id).referencePlanning.approvals.find(a=>a.id===v.approvalId)?.stopCondition:effective.stopCondition}));
+    member.productionMembers=frozen.members.map(v=>({...copy(v),...phases(budgets.find(b=>b.componentId===v.componentId)),kind:v.kind==='qualified-version'?'reuse':v.qualified?'completed':v.approvalId?'existing':'new',route:v.kind==='qualified-version'?'qualified-version':'transparent-first-v3',maxCalls:budgets.find(b=>b.componentId===v.componentId)?.maxCalls??v.maxCalls??0,stopCondition:v.approvalId?service.current(id).referencePlanning.approvals.find(a=>a.id===v.approvalId)?.stopCondition:effective.stopCondition}));
    }catch(e){member.error=e.message;member.status='blocked';}
    members.push(member);
   }
+  for(const m of members){const schedule=b.settings.imageSchedule?.find(v=>v.itemId===m.source.itemId);m.scheduling={series:schedule?.series??m.source.itemId,order:schedule?.order??0,dependsOn:copy(schedule?.dependsOn??[])};}
+  if(b.settings.imageSchedule?.some(v=>!members.some(m=>m.source.itemId===v.itemId)))fail('系列设置须属于本次实际制作范围');
+  for(const m of members){if(members.some(v=>v!==m&&v.scheduling.series===m.scheduling.series&&v.scheduling.order===m.scheduling.order))fail('同系列图片顺序不能重复');for(const d of m.scheduling.dependsOn){const target=members.find(v=>v.source.itemId===d.key);if(!target||target===m||d.componentIds&&(!Array.isArray(d.componentIds)||!d.componentIds.length||d.componentIds.some(id=>!target.frozen?.componentIds.includes(id))))fail('跨图依赖须指向本次清单实际原成员');}}
+  const visit=(m,stack=new Set())=>{if(stack.has(m))fail('系列顺序与跨图依赖形成循环');const next=new Set([...stack,m]);for(const v of members.filter(v=>v.scheduling.series===m.scheduling.series&&v.scheduling.order<m.scheduling.order||m.scheduling.dependsOn.some(d=>d.key===v.source.itemId)))visit(v,next);};for(const m of members)visit(m);
   const fresh=members.flatMap(m=>(m.productionMembers??[]).filter(v=>v.kind==='new').map(v=>({member:m,value:v,cap:m.frozen.rows.find(r=>r.id===v.componentId).outputType==='单图'?4:6}))),minimumMaxCalls=fresh.length,maximumMaxCalls=fresh.reduce((n,v)=>n+v.cap,0),recommendedMaxCalls=fresh.reduce((n,v)=>n+(v.cap===6?2:1),0);
   if(b.settings.totalMaxCalls!==undefined||b.settings.maxCallsPerComponent===undefined){
    const total=b.settings.totalMaxCalls??recommendedMaxCalls;
    if(total<minimumMaxCalls||total>maximumMaxCalls)fail(`整批新增总额无法满足实际成员：须为 ${minimumMaxCalls} 至 ${maximumMaxCalls} 次；复用、完成及原批准额度单独保留`);
    const explicit=b.settings.allocations;
    if(explicit&&(explicit.length!==fresh.length||new Set(explicit.map(v=>JSON.stringify([v.itemId,v.componentId]))).size!==fresh.length||explicit.some(v=>!fresh.some(f=>f.member.source.itemId===v.itemId&&f.value.componentId===v.componentId&&v.maxCalls<=f.cap))||explicit.reduce((n,v)=>n+v.maxCalls,0)!==total))fail('整批逐件分配须唯一覆盖实际新增成员、符合各路线1至6或1至4次上限，且合计等于新增总额；范围变化后请重新分配');
-   for(const f of fresh)f.value.maxCalls=explicit?.find(v=>v.itemId===f.member.source.itemId&&v.componentId===f.value.componentId)?.maxCalls??1;
+   for(const f of fresh){const allocation=explicit?.find(v=>v.itemId===f.member.source.itemId&&v.componentId===f.value.componentId);f.value.maxCalls=allocation?.maxCalls??1;Object.assign(f.value,phases(allocation));}
    let remaining=total-fresh.reduce((n,f)=>n+f.value.maxCalls,0);
    while(remaining>0)for(const f of fresh)if(remaining&&f.value.maxCalls<f.cap){f.value.maxCalls++;remaining--;}
-   for(const m of members.filter(m=>m.input)){m.input.memberBudgets=(m.productionMembers??[]).filter(v=>v.kind==='new').map(v=>({componentId:v.componentId,maxCalls:v.maxCalls}));m.input.maxCalls=m.input.memberBudgets.reduce((n,v)=>n+v.maxCalls,0);}
+   for(const m of members.filter(m=>m.input)){m.input.memberBudgets=(m.productionMembers??[]).filter(v=>v.kind==='new').map(v=>({componentId:v.componentId,maxCalls:v.maxCalls,...phases(v)}));m.input.maxCalls=m.input.memberBudgets.reduce((n,v)=>n+v.maxCalls,0);}
   }
   const r={id:randomUUID(),analysisId:a.id,productionReviewRequired:true,settingsDigest:digest({settings:b.settings,overrides:b.overrides}),createdAt:now(),members,minimumMaxCalls,maximumMaxCalls,recommendedMaxCalls,totalMaxCalls:members.reduce((n,m)=>n+(m.input?.maxCalls??0),0),originalAllocatedMaxCalls:members.flatMap(m=>m.productionMembers??[]).filter(m=>m.kind==='existing'||m.kind==='completed').reduce((n,m)=>n+m.maxCalls,0)};r.digest=digest(r);b.reviews.push(r);await save(id);return {...result(id,b),review:reviewView(id,r)};
  });}
@@ -151,6 +158,7 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
  async function advance(id,input,advanceOne){return queued(id,async()=>{
   const {b,r}=reviewFor(id,input);if(!r.confirmedAt)fail('请先一次确认本总览');
   for(const m of r.members.filter(m=>m.assemblyBatchId&&(!input.readyPageIds||input.readyPageIds.includes(m.source.pageId)))){
+   const reason=reviewMemberReason(service.current(id),r,m);if(reason){m.advanceError=reason;continue;}
    try{await advanceOne(m.assemblyBatchId);delete m.advanceError;}catch(e){if(e.conversationWait)throw e;m.advanceError=e.message;}
    await save(id);
   }

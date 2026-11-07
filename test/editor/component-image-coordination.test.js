@@ -13,7 +13,7 @@ const specIds=['subject','geometry','appearance','details','exclusions','complet
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-image-coordination-')),service=new ProjectService(root),envelopes=[];
- const server=createEditorServer({root,service,codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{async submit(e){envelopes.push(e);return {};}}}});
+ const server=createEditorServer({root,service,codex:{routing:false,componentExecution:true,executionScheduling:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{async submit(e){envelopes.push(e);return {};}}}});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:5});});
  const origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
@@ -25,14 +25,14 @@ async function fixture(t){
  const d=planning.state(p.id).draft;
  await planning.approve(p.id,{pageId:p.pages[0].id,digest:d.digest,componentIds:['C01','C02'],memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',maxCalls:2,stopCondition:'逐件合格即停，未知不重发',actor:'user',purpose:'production'});
  const binding=(await call('/api/component-codex/binding')).value;
- async function submit(componentId){
-  const requestId='image-'+componentId,input={requestId,targetThreadId:binding.targetThreadId,text:'受控单图制作，不调用真实图片',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:planning.state(p.id).approvals.at(-1).id,componentId,maxCalls:1}};
+ async function submit(componentId,{pageId=p.pages[0].id,approvalId=planning.state(p.id).approvals[0].id,owner='image-owner',suffix=''}={}){
+  const requestId='image-'+componentId+suffix,input={requestId,targetThreadId:binding.targetThreadId,text:'受控单图制作，不调用真实图片',context:{projectId:p.id,pageId,approvalId,componentId,maxCalls:1}};
   const result=await call('/api/component-codex/requests',input,{'x-layerscene-session':binding.sessionToken});assert.equal(result.status,202,JSON.stringify(result.value));
   const e=envelopes.find(v=>v.requestId===requestId);assert.ok(e);let n=0;
   const callback=(result,status='running',extra={})=>call(`/api/component-codex/callback/${requestId}`,{requestId,targetThreadId:e.targetThreadId,status,result,...extra},{authorization:'Bearer '+e.callback.token});
-  const claim=(executorId='image-owner',extra={})=>callback({operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控图片级协调者真实委派返回'},...extra});
-  const op=(operation,args={},extra={})=>callback({taskId:e.context.id,operationId:'op-'+componentId+'-'+(++n),operation,arguments:args,coordinatorThreadId:e.targetThreadId,executorId:'image-owner',imageCoordinationId:e.context.imageCoordinationId,...extra});
-  return {e,callback,claim,op,start:()=>callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:'image-owner',imageCoordinationId:e.context.imageCoordinationId,evidence:'受控图片级协调者开始本图顺序成员'})};
+  const claim=(executorId=owner,extra={})=>callback({operation:'execution-claim',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控图片级协调者真实委派返回'},...extra});
+  const op=(operation,args={},extra={})=>callback({taskId:e.context.id,operationId:'op-'+componentId+suffix+'-'+(++n),operation,arguments:args,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,...extra});
+  return {e,callback,claim,op,owner,start:()=>callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,evidence:'受控图片级协调者开始本图顺序成员'})};
  }
  async function prepare(a){
   assert.equal((await a.claim()).status,200);assert.equal((await a.start()).status,200);
@@ -45,7 +45,7 @@ async function fixture(t){
  async function save(a,work){const raw={image_url:`data:image/png;base64,${png.toString('base64')}`};await writeFile(work.rawResultPath,JSON.stringify(raw));return a.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:work.rawResultPath,expected_result_fingerprint:sha(JSON.stringify(raw)),expected_image_sha256:sha(png),forwarded:true});}
  async function review(a,prepared){return a.op('commit-reviewed',{component_id:'C01',phase:prepared.work.phase,attempt_id:prepared.work.attempt_id,review_note:{schema:'single-component-review-v1',identity_review:{status:'pass',reviewer:'受控外部观察夹具，非真实视觉验收',candidate_sha256:sha(png),identity_sha256:prepared.identitySha256,checks:Object.fromEntries(specIds.map(id=>[id,{status:'pass',observed:'受控夹具符合本项独立预期'}])),transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(id=>[id,{status:'pass',observed:'受控原尺寸深浅底与边缘夹具'}]))},output:{mode:'透明PNG',status:'pass',details:'受控输出，不代表模型质量'}}});}
  const complete=a=>a.callback({taskId:a.e.context.id,coordinatorThreadId:a.e.targetThreadId,executorId:'image-owner',imageCoordinationId:a.e.context.imageCoordinationId},'completed',{response:'受控原合格交付',source:{host:'local',interface:'controlled-test',responseId:a.e.requestId}});
- return {root,p,service,call,submit,png,prepare,save,review,complete};
+ return {root,p,service,call,submit,png,prepare,save,review,complete,envelopes};
 }
 
 test('一张已批准源图只有一个图片级协调者，原逐件映射与顺序在公开服务保持',async t=>{
@@ -129,4 +129,24 @@ test('direct实际质量失败达到本件一次上限后保留缺件，原owner
  const image=(await f.call(`/api/projects/${f.p.id}/image-coordination/${a.e.context.imageCoordinationId}`)).value;
  assert.equal(image.receipt.workflowEnded,true);assert.equal(image.receipt.allQualified,false);assert.equal(image.receipt.qualifiedCount,1);assert.deepEqual(image.receipt.missing,['C01']);assert.equal(image.receipt.members[0].status,'budget_exhausted');
  assert.equal((await f.call(`/api/projects/${f.p.id}`)).value.versions.length,1);
+});
+
+test('同系列前图确定缺件后只阻塞实际失败依赖，合格跨图复用与独立系列继续且共享真实容量',async t=>{
+ const f=await fixture(t),a=await f.submit('C01'),b=await f.submit('C02'),base=`/api/projects/${f.p.id}`,others=[];
+ for(const key of ['teal2','amber','third']){
+  const created=await f.call(base+'/pages',{operationId:'page-'+key,name:key,width:512,height:512}),page=created.value.pages.at(-1),planning=createReferencePlanning(f.service),uploaded=await planning.upload(f.p.id,{pageId:page.id,name:key+'.png',role:'structure',png:f.png.toString('base64')}),ref=uploaded.referencePlanning.references.at(-1),{context}=await planning.hooks.prepareRequest({requestId:'analysis-'+key,text:'受控外部实际分析',context:{projectId:f.p.id,pageId:page.id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
+  await planning.hooks.completeRequest({context},{result:{projectId:f.p.id,pageId:page.id,inputDigest:context.inputDigest,rows:[{id:'C01',name:key+'独立按钮',description:key+'独立状态底板',outputType:'透明PNG',englishName:key+'-button'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]}});const d=planning.state(f.p.id).draft;await planning.approve(f.p.id,{pageId:page.id,digest:d.digest,componentIds:['C01'],memberBudgets:[{componentId:'C01',maxCalls:1}],route:'transparent-first-v3',maxCalls:1,stopCondition:'各件1次，合格即停，失败留缺件',actor:'user',purpose:'production'});
+  others.push({key,task:await f.submit('C01',{pageId:page.id,approvalId:planning.state(f.p.id).approvals.at(-1).id,owner:'owner-'+key,suffix:'-'+key})});
+ }
+ const canonical=v=>JSON.stringify(v&&typeof v==='object'?Array.isArray(v)?v.map(x=>JSON.parse(canonical(x))):Object.fromEntries(Object.keys(v).sort().map(k=>[k,JSON.parse(canonical(v[k]))])):v),all=[{key:'teal',task:a},...others],members=all.map(({key,task})=>({key,pageId:task.e.context.pageId,referenceId:task.e.context.source.id,sourceSha256:task.e.context.source.sha256,listDigest:task.e.context.listDigest,listingPath:task.e.context.listing,revision:1,series:key==='teal2'?'teal':key,order:key==='teal2'?1:0,reuses:key==='teal2'?[{sourceKey:'teal',componentId:'C02',usage:'本图额外关闭按钮沿用前图合格原件，无新增行或额度'}]:[]})),entries=await Promise.all(members.map(async m=>({component_list_path:m.listingPath,component_list_sha256:sha(await readFile(m.listingPath)),revision:1}))),unsigned={actor:'user',version:2,entries,batch_size:4,batch_scope_sha256:sha(canonical(entries)),confirmation_id:'controlled-multi-image',output_policy:'transparent-first-v3',evidence_ref:'受控用户完整整批批准'},receipt={...unsigned,receipt_sha256:sha(canonical(unsigned))},path=join(f.root,'full-series.json');await writeFile(path,JSON.stringify(receipt));
+ const registered=await f.call(base+'/image-coordination/batch',{confirmation:{path,sha256:sha(JSON.stringify(receipt))},members});assert.equal(registered.status,200,JSON.stringify(registered.value));assert.equal((await others[0].task.claim()).status,409);
+ const prepared=await f.prepare(a);await f.save(a,prepared.work);await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:prepared.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控关键边框缺失',review:{content_status:'fail',details:'确定质量失败'}});await a.op('advance',{ready:{executor:'image-owner',storage_verified:true}});
+ const next=await f.prepare(b);await f.save(b,next.work);await f.review(b,next);await f.complete(b);
+ assert.equal((await others[0].task.claim()).value.application.executionGranted,true,'前图C01失败不阻塞只依赖合格C02的后继');assert.equal((await others[0].task.start()).status,200);
+ assert.equal((await others[1].task.claim()).value.application.executionGranted,true);assert.equal((await others[1].task.start()).status,200);
+ assert.equal((await others[2].task.claim()).value.application.executionGranted,true);assert.equal((await others[2].task.start()).status,409,'排队创建与领取并不等于实际执行；第三图实际开始受容量门禁约束');
+ const state=(await f.call(base+'/image-coordination/batches')).value;assert.equal(state.capacity.occupied.length,2);assert.equal(state.batch,undefined);assert.equal(state.batches[0].members[0].receipt.workflowEnded,true);assert.equal(state.batches[0].members[0].receipt.allQualified,false);assert.deepEqual(state.batches[0].members[0].receipt.missing,['C01']);assert.equal(state.batches[0].workflowEnded,false);assert.equal(state.capacity.intervals.filter(i=>i.kind==='component-image'&&!i.endedAt).length,2);
+ const reuse=state.batches[0].members.find(m=>m.key==='teal2').reuses[0];assert.equal(reuse.qualified,true);assert.ok(reuse.versionId);assert.equal(reuse.targetPageId,others[0].task.e.context.pageId);assert.deepEqual(state.batches[0].members.find(m=>m.key==='teal2').componentIds,['C01']);
+ const created=await f.call(base+'/pages',{operationId:'planning-shared-page',name:'独立设计',width:512,height:512}),page=created.value.pages.at(-1),planningBinding=(await f.call('/api/planning-codex/binding')).value,requestId='planning-shared-capacity';await f.call('/api/planning-codex/requests',{requestId,targetThreadId:planningBinding.targetThreadId,text:'受控零图片独立分析',context:{projectId:f.p.id,pageId:page.id,referenceIds:[a.e.context.source.id],visualBasis:{mode:'uploaded',referenceId:a.e.context.source.id}}},{'x-layerscene-session':planningBinding.sessionToken});const e=f.envelopes.find(v=>v.requestId===requestId);assert.ok(e);
+ const waiting=await f.call(`/api/planning-codex/callback/${requestId}`,{requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation:'execution-claim',executorId:'planning-owner',coordinatorThreadId:e.targetThreadId,capacity:2,evidence:'受控实际规划执行者就绪，核对共享宿主容量'}},{authorization:'Bearer '+e.callback.token});assert.equal(waiting.status,200,JSON.stringify(waiting.value));assert.equal(waiting.value.application.executionGranted,false);assert.match(waiting.value.execution.queueReason,/共享执行容量/);
 });

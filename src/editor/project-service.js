@@ -312,6 +312,7 @@ export class ProjectService {
     if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
     if(before.imageImport)p.imageImport=copy(before.imageImport);
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
+    if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
     if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
     if(before.referenceOperations)p.referenceOperations=copy(before.referenceOperations);
     if(before.resourcePurges)p.resourcePurges=copy(before.resourcePurges);

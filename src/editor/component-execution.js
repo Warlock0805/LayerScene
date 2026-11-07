@@ -2,6 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
+import {withHostImageAdmission} from './host-image-capacity.js';
 
 const fail=message=>{throw new ProjectError(message,409);};
 const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
@@ -39,6 +40,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
   if(r.operation==='execution-start'){
    if(record.context.imageCoordinationId)images.assertOwner(record,r);
    if(e.executorId!==r.executorId||!e.reservedAt||!nonempty(r.evidence))fail('实际开始须属于原已领取任务的执行者并记录依据');
+   if(record.context.imageCoordinationId)await images.started(record,r);
    if(!e.startedAt)Object.assign(e,{state:'running',startedAt:new Date().toISOString(),startEvidence:r.evidence});
    return {requestStatus:'running',status:'execution-started',executionGranted:false,message:'组件执行者已开始处理本件冻结输入'};
   }
@@ -61,7 +63,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
   async prepareRequest(input){const prepared=await original.prepareRequest(input),image=await images.prepare(prepared.context);return {...prepared,executionContract:{protocol:'component-image-coordination-v1',owner:'image-coordinator',submissionOwner:'image-coordinator',workerScope:['image-queue','original-workflow-operations','generation','actual-observation','preserve-original-return','component-delivery'],forkTurns:'none',imageCoordinationId:image.id,taskPackage:image.taskPackage},execution:{state:'queued',queueReason:image.owner?'等待原图片级协调者顺序接续':'等待工程主聊天派发本图唯一协调者'}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
-   const operation=transaction.catch(()=>{}).then(()=>execution(record,event));transaction=operation;return operation;
+   const isAdmission=['execution-claim','execution-start','execution-wait'].includes(event.result?.operation),operation=transaction.catch(()=>{}).then(()=>isAdmission?withHostImageAdmission(service,()=>execution(record,event)):execution(record,event));transaction=operation;return operation;
   },
   async terminalProgressRequest(record,event){coordinatorSubmission(record,event);return original.terminalProgressRequest?.(record,event);},
   async completeRequest(record,event){

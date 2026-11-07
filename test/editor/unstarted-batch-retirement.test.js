@@ -72,6 +72,15 @@ test('独立备份不能接管或停止原请求，拒绝继续保留暂停，�
  const text=project.pages[0].instances.find(n=>n.type==='text');await destination.updateText(project.id,text.id,{content:'副本编辑'});await destination.undo(project.id);assert.equal(destination.current(project.id).pages[0].instances.find(n=>n.id===text.id).content,'历史文案');await destination.redo(project.id);await destination.save(project.id);
  const reopened=await new ProjectService(join(f.root,'independent')).open(project.id);assert.equal(reopened.pages[0].instances.find(n=>n.id===text.id).content,'副本编辑');assert.deepEqual(await destination.asset(project.id,project.versions[0].id),await f.service.asset(f.id,original.versions[0].id));
  const exported=await destination.preparePageExport(project.id,{pageId:reopened.pages[0].id,revision:destination.current(project.id).revision});assert.equal(exported.layout.layers.find(n=>n.id===text.id).content,'副本编辑');assert.equal(exported.layout.layers.find(n=>n.type==='image').assetStatus,'available');
+ const running=await startTestServer(()=>createEditorServer({root:destination.root,service:destination,codex:{routing:false,threadId:coordinator,transport:{async submit(){throw new Error('历史副本投影验收不得派发');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const page=await openEditorPage({origin:running.origin,projectId:project.id});t.after(()=>page.dispose());
+ assert.match(page.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId).textContent,/历史记录/);
+ assert.doesNotMatch(page.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId).textContent,/排队中|制作中|等待工程主聊天派发/);
+ if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#task-recovery-button');
+ const content=node=>[node.textContent,...node.children.map(content)].join(' ');
+ assert.match(content(page.$('#task-recovery-list')),/历史记录 · 原工程：已排队/);
+ assert.equal(page.$('#task-recovery-coordinate-'+f.record.requestId),null);assert.equal(destination.current(project.id).componentGeneration.tasks[0].requestStatus,'queued');
  assert.deepEqual(f.service.current(f.id),original);assert.equal(original.executionStops,undefined);
 });
 

@@ -1,0 +1,139 @@
+{
+  "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+  "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+  "service": "http://127.0.0.1:4325/",
+  "imageBudget": 0,
+  "planning": {
+    "status": 200,
+    "body": {
+      "operation": {
+        "operationId": "upc-idle-main-02",
+        "kind": "current-session",
+        "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+        "role": "planning",
+        "state": "ready",
+        "createdAt": 1794029694644,
+        "expiresAt": 1794031494644,
+        "expired": false,
+        "previousBindingId": null,
+        "binding": {
+          "id": "12058189-e248-4b4b-a0b4-3ac47235ca26",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+          "title": "工程主聊天专项验收",
+          "role": "planning",
+          "interfaceId": null,
+          "boundAt": "2026-11-07T05:37:33.725Z",
+          "currentSession": {
+            "protocol": "current-session-open-v1",
+            "workspaceId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+            "role": "planning",
+            "operationId": "upc-idle-main-02",
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+            "digest": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6"
+          }
+        },
+        "session": {
+          "sessionId": "ed400a25-41e6-4ee5-b75c-5136c511303e",
+          "operationId": "upc-idle-main-02",
+          "scope": {
+            "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+            "bindingId": "12058189-e248-4b4b-a0b4-3ac47235ca26",
+            "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+            "hostId": "local",
+            "role": "planning"
+          },
+          "expiresAt": 1794031494644,
+          "createdAt": 1794029853764
+        },
+        "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+        "challenge": {
+          "mode": "current-session-open-v1",
+          "operationId": "upc-idle-main-02",
+          "digest": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6",
+          "createdAt": 1794029694644,
+          "expiresAt": 1794031494644,
+          "expectedHost": "local",
+          "expectedProject": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+          },
+          "artifact": {
+            "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\6a1f89cd-4db9-4776-9147-0457cabaaf91.json",
+            "sha256": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6"
+          }
+        }
+      }
+    }
+  },
+  "editing": {
+    "status": 200,
+    "body": {
+      "operation": {
+        "operationId": "upc-idle-main-02",
+        "kind": "current-session",
+        "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+        "role": "editing",
+        "state": "ready",
+        "createdAt": 1794029694644,
+        "expiresAt": 1794031494644,
+        "expired": false,
+        "previousBindingId": null,
+        "binding": {
+          "id": "ea7bdc8a-45a8-4561-b815-e17baf8fde2e",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+          "title": "工程主聊天专项验收",
+          "role": "editing",
+          "interfaceId": null,
+          "boundAt": "2026-11-07T05:37:54.275Z",
+          "currentSession": {
+            "protocol": "current-session-open-v1",
+            "workspaceId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+            "role": "editing",
+            "operationId": "upc-idle-main-02",
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+            "digest": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6"
+          }
+        },
+        "session": {
+          "sessionId": "65826b5b-5635-4de0-a927-4037a5e9045b",
+          "operationId": "role-cb347ef4ca326d12d8f839d7b5ad9029b64f9bca88e1c107afd0cf2a56162891",
+          "scope": {
+            "projectId": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+            "bindingId": "ea7bdc8a-45a8-4561-b815-e17baf8fde2e",
+            "threadId": "01a1b481-3191-75f2-94b8-bdb0ead32d80",
+            "hostId": "local",
+            "role": "editing"
+          },
+          "expiresAt": 1794031494644,
+          "createdAt": 1794029874310
+        },
+        "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+        "challenge": {
+          "mode": "current-session-open-v1",
+          "operationId": "upc-idle-main-02",
+          "digest": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6",
+          "createdAt": 1794029694644,
+          "expiresAt": 1794031494644,
+          "expectedHost": "local",
+          "expectedProject": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+          },
+          "artifact": {
+            "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\6a1f89cd-4db9-4776-9147-0457cabaaf91.json",
+            "sha256": "f82bc0d0bcf016c9f46877f6c241c462b4910346edc70c1ae549213f00113fa6"
+          }
+        }
+      },
+      "reused": true
+    }
+  }
+}

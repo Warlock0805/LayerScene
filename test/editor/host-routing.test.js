@@ -26,11 +26,11 @@ async function verifyHostAccess({binding,manifest}){
 
 const identityProofs=new Map();
 const thread='00000000-0000-0000-0000-000000000031';
-async function fixture(t,root,transportFactory){
+async function fixture(t,root,transportFactory,codexOptions={}){
  root??=await mkdtemp(join(tmpdir(),'ls-host-routing-'));
  const service=new ProjectService(root),envelopes=[],capabilities={status:'verified'},proofs=identityProofs.get(root)??new Map();identityProofs.set(root,proofs);
  const transport=transportFactory?transportFactory(root):{async submit(e){envelopes.push(e);return {receipt:'queued'};}};
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyHostAccess,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyHostAccess,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,...codexOptions,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});const output={status:r.status,value:await r.json()};if(value&&((r.status===202&&/^\/api\/[^/]*codex\/requests$/.test(path))||(r.status===200&&path.endsWith('/continuous-analysis')))&&output.value.requestId)await dispatched({envelopes,call},output.value.requestId);return output;};
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
@@ -503,6 +503,15 @@ test('聊天候选限定已选项目，两个工程并发关联同一聊天仅�
  const results=await Promise.all(attempts.map(({project,e,c})=>result(f,e,c,{thread:{threadId:thread,hostId:'local',projectId:'real-project',title:'规划',role:'planning',workspaceId:project.id,interfaceId:null},evidence:{tool:'list_threads',environment:'local'}})));
  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
  assert.equal((await f.call(`/api/projects/${other.id}/conversations/candidates?role=planning`)).value.threads.length,0);
+});
+
+test('当前原生候选优先于非空旧缓存，空目录与不可用分别处理且保留跨工程现行历史保护',async t=>{
+ let native;const f=await fixture(t,undefined,undefined,{readProjectThreads:async()=>native}),p=await selected(f),other=await selected(f),path=`/api/projects/${p.id}/conversations/candidates`,fresh='00000000-0000-0000-0000-000000000081',past='00000000-0000-0000-0000-000000000082',current='00000000-0000-0000-0000-000000000083';
+ await created(f,other,'planning',past);await created(f,other,'planning',current);
+ assert.equal((await f.call(path,{operationId:'stale-candidates',role:'planning'})).status,202);const e=f.envelopes.at(-1),c=await claimed(f,e);assert.equal((await result(f,e,c,{threads:[{threadId:thread,hostId:'local',projectId:'real-project',title:'原缓存聊天'}]})).status,200);
+ native={threads:[fresh,past,current].map(threadId=>({threadId,hostId:'local',projectId:'real-project',title:threadId})),source:'local-codex-readonly-index',selectionOnly:true};const latest=await f.call(path+'?role=planning');assert.deepEqual(latest.value.threads.map(t=>t.threadId),[fresh]);assert.equal(latest.value.selectionOnly,true);assert.equal(latest.value.operation,null);
+ native={threads:[],source:'local-codex-readonly-index',selectionOnly:true};assert.deepEqual((await f.call(path+'?role=planning')).value.threads,[]);
+ native=null;const fallback=await f.call(path+'?role=planning');assert.deepEqual(fallback.value.threads.map(t=>t.threadId),[thread]);assert.equal(fallback.value.operation.operationId,'stale-candidates');assert.equal(f.service.conversationState(other.id).planning.current.threadId,current);assert.ok(f.service.conversationState(other.id).planning.history.some(b=>b.threadId===past));
 });
 
 test('创建结果未知冷重开只核对原创建，凭真实项目与初始化登记恢复同一聊天',async t=>{

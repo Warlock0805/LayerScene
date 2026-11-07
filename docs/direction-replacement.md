@@ -20,7 +20,7 @@
 
 实际跨图 `dependsOn` 和 `reuses` 传播到依赖范围；系列顺序本身不意味着素材方向发生变化。未受影响成员继续沿原请求执行。
 
-响应包含 `replacement`、当前 `project` 和 `dispatchGranted:false`。替换记录持久保存要求、原目标、实际受影响的请求、图片任务、批次、版本、组件、批准、原额度和当时 attempt；`newDirection.budgetGranted:false` 表示新方向仍须沿对应工作区核对变化范围与预算。同一 `operationId` 和相同内容重试幂等，返回 `replayed:true`；不同内容拒绝覆盖。
+首次响应包含 `replacement`、当前 `project` 和 `dispatchGranted:false`。替换记录持久保存要求、原目标、实际受影响的请求、图片任务、批次、版本、组件、批准、原额度和当时 attempt；`newDirection.budgetGranted:false` 表示新方向仍须沿对应工作区核对变化范围与预算。同一 `operationId` 和相同内容重试幂等，返回 `replayed:true`；不同内容拒绝覆盖。
 
 `GET /api/projects/:projectId/direction-replacements` 返回持久记录及 `dispatchGranted:false`。查询、恢复和替换记录均不产生可消费图片许可。
 

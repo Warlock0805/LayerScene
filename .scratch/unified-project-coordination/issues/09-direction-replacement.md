@@ -32,3 +32,5 @@ Status: ready-for-agent
 - TDD 已观察公开接口缺失的404、整体视觉旧许可仍可领取、整图旧候选审核前提前收尾、未建立请求的旧成员可绕过替换、未请求前序成员妨碍独立后序等失败，分别修复后复验通过。原图片工具与宿主仅使用系统边界夹具，不作真实质量结论。
 - 首轮定向回归45/45通过；新增前序独立继续3/3、新方向独立批准1/1通过。交付前同步最新集成并复验最终结果，见实施提交及主代理整合记录。接口和真实在途最小验收路径见 [方向替换与原结果保全](../../../docs/direction-replacement.md)。
 - 原专项工程、原工程及 `.runtime` 未由实施者改动；真实图片调用0。实际浏览器、真实宿主在途替换及原返回视觉审核由主代理在既有专项批准内留证，验收与 Resolution 保持开放。
+
+- 最终集成复验：实现提交 `f90acd2`，同步实际集成 `86d0c7d` 的合并提交 `2527a40`。`node --test test/editor/component-image-coordination.test.js test/editor/task-recovery.test.js test/editor/component-alpha-isolation.test.js test/editor/component-scheduling.test.js` 共47项、47项通过、0失败；其中方向与原返回通过公开HTTP和实际编辑器模块验证，图片质量及宿主实际并发仍不作推定。`git diff --check` 通过。

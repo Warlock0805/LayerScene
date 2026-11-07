@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-07T06:49:49.927Z",
+  "note": "teal2首次已领取，读取信封的标记解析失败；本次仅取回同一原信封，不重建请求或派发图片。",
+  "key": "teal2",
+  "status": 200,
+  "body": {
+    "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+    "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+    "claimGranted": false,
+    "handoff": {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\aa3e9bbb-c92b-4930-96b5-4719ca306b62.envelope.json",
+      "sha256": "2360e2bec99df4f53f393741a678c4b9a7eacd0e9c77262cccc7e89c3c3c476e"
+    }
+  }
+}

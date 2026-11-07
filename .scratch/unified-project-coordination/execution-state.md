@@ -64,3 +64,12 @@
 - 用户批准的新专项主聊天已实际自动接收原零图片业务并产出候选；浏览器比较采用并保存刷新到revision6。严格诊断的显式纠正单独记录，不能与业务自动投递混为一谈，见02任务Comments及证据。
 - 10独立历史副本真实浏览器编辑、撤销恢复、保存、导出并刷新重开完成，revision16导出81af72c7-7ee3-4611-b04b-8c7905b30caf。原停止页已真实显示已停止。副本历史排队投影正在核对，10继续开放。
 - 实施前沿为09；验收继续推进02、03、05、07、08、10。专项真实图片仍为2/7次，剩余5次维持原分配，待09整合后执行实际并发与在途替换。
+
+## 2026-11-07 图片级并发验收准备
+
+- 10 项软件切片已整合；03 原请求结果入口补丁合入 `d1df1db`。01、04 已闭合，其余仍按真实证据验收。02 自动创建主聊天契约补齐、05 长事务初始响应计时修复正在独立工作树实施，最终两轴审查及统一修复尚待完成。
+- 产品服务 PID 39632，后端加载 `0bb897d`，地址保持 4325；更新前保存核对见 `evidence/06-before-integrated-upgrade.json`，启动记录 `execution/service-20261107-143320.json`。独立历史副本的原组件范围已在实际浏览器显示历史只读且按钮禁用，见 `10-browser-history-readonly-final.jpg`。
+- 原 editing 绑定第四次挑战续期仍为同一 binding/session/root，见 `02-editing-renew4-*.json`。剩余制作的冻结只读诊断已在本聊天首次按原代码执行并由原生记录核验 `verified`，见 `08-remaining-native-diagnostic.json`。
+- teal2 原草稿 `a6f267a6-dd6b-4b14-8557-01713acffe5e` 由实际浏览器审阅逐件 1 次、文字依赖与停止条件，点击准备后自动提交原请求 `aa3e9bbb-c92b-4930-96b5-4719ca306b62`。amber 原请求 `6a29e251-1989-43e4-8290-dcb8353a7bc3` 经正式应用接口按已批准 direct1/solid1/alpha2、总4准备，API 与浏览器范围分别记录。
+- 两名真实 `fork_turns="none"` 图级协调者 `/root/runtime_teal2_image`、`/root/runtime_amber_image` 沿各自原 callback 获得直接 `executionGranted:true`；各自只接收本图来源、清单、最小包及完整确认引用。teal2 外部清单 revision1 与工程 version2、amber 外部 revision1 与工程 version3 分别保留。唯一图片许可仍依赖其后原 advance；调用次数以实际工具与原返回另行记录。
+- 方向替换的浏览器草稿及独立备选均已保存并明确反馈原方向继续；本快照尚未提交替换，见 `09-before-real-replacement.json`、`09-browser-alternative-preserves-original.jpg`。后续真实工具在途与替换须另存时间及原返回证据。

@@ -1,0 +1,52 @@
+{
+  "createdAt": "2026-11-07T06:48:26.874Z",
+  "method": "已批准范围的正式应用接口；浏览器操作单独取证",
+  "input": {
+    "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+    "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+    "componentIds": [
+      "C01"
+    ],
+    "expectedPageDigest": "a86be6a09a67595e598bfd131cbb4f6e1d33ddd831d9a22fa0372a5919b0cb83",
+    "productionReview": {
+      "coverage": "partial",
+      "preservedLayerIds": [],
+      "preservation": {
+        "layout": "保留原界面布局；新件依据实际观察装配",
+        "text": "全部文案使用独立可编辑文字层，核对原文",
+        "values": "保留原数值，使用独立文字层",
+        "overlay": "复用画布已有独立蒙层；缺少图层时须单独核对",
+        "artwork": "仅制作已选择的组件，复用明确选择的合格版本",
+        "changeArea": "仅限已选组件的已观察内容边界"
+      },
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "徽章 · 独立系列",
+          "kind": "none"
+        },
+        {
+          "textIndex": 1,
+          "content": "环形主体与柔光独立保留",
+          "kind": "none"
+        }
+      ]
+    },
+    "maxCalls": 4,
+    "memberBudgets": [
+      {
+        "componentId": "C01",
+        "maxCalls": 4,
+        "phaseCallLimits": {
+          "direct": 1,
+          "solid": 1,
+          "alpha": 2
+        }
+      }
+    ],
+    "route": "transparent-first-v3",
+    "actor": "user",
+    "purpose": "production",
+    "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。"
+  }
+}

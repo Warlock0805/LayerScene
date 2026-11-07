@@ -1,0 +1,343 @@
+{
+  "observedAt": "2026-11-07T06:48:27.370Z",
+  "status": 200,
+  "batch": {
+    "id": "8feea085-dd0d-45e2-984f-32697c59d213",
+    "operationId": "continuous-05d1f9bc45295d6da63cff2eb735687f251d470c6aa6459c91b9352afe6626ce",
+    "input": {
+      "operationId": "continuous-05d1f9bc45295d6da63cff2eb735687f251d470c6aa6459c91b9352afe6626ce",
+      "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+      "confirmation": {
+        "authorization": {
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+          "interfaceId": "45fcf4f3-b22e-4882-89ef-4ab80578a906",
+          "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+          "pageDigest": "a86be6a09a67595e598bfd131cbb4f6e1d33ddd831d9a22fa0372a5919b0cb83",
+          "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+          "conversation": {
+            "role": "editing",
+            "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+            "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+            "host": "local",
+            "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+          },
+          "members": [
+            {
+              "componentId": "C01",
+              "row": {
+                "id": "C01",
+                "name": "琥珀镂空徽章",
+                "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+                "outputType": "透明PNG",
+                "englishName": "amber-ring-badge"
+              },
+              "kind": "production",
+              "maxCalls": 4,
+              "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+              "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。"
+            }
+          ],
+          "texts": [
+            {
+              "content": "徽章 · 独立系列",
+              "classification": "fixed",
+              "owner": "独立文字层",
+              "exclusion": {
+                "protocol": "ordinary-text-exclusion-v1",
+                "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+                "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+                "componentIds": [
+                  "C01"
+                ],
+                "category": "标题",
+                "evidence": "实际functions.view_image观察：页面左上方完整标题“徽章 · 独立系列”与徽章分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本标题归独立文字层。"
+              }
+            },
+            {
+              "content": "环形主体与柔光独立保留",
+              "classification": "fixed",
+              "owner": "独立文字层",
+              "exclusion": {
+                "protocol": "ordinary-text-exclusion-v1",
+                "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+                "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+                "componentIds": [
+                  "C01"
+                ],
+                "category": "说明",
+                "evidence": "实际functions.view_image观察：圆环下方完整说明“环形主体与柔光独立保留”与光晕分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本说明归独立文字层。"
+              }
+            }
+          ],
+          "route": "transparent-first-v3",
+          "maxCalls": 4,
+          "additionalMaxCalls": 4,
+          "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+          "operations": [
+            "qualified-assets",
+            "component-versions",
+            "image-placement",
+            "editable-text",
+            "assembly",
+            "save"
+          ],
+          "platformApproval": "independent"
+        },
+        "route": "transparent-first-v3",
+        "maxCalls": 4,
+        "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+        "memberBudgets": [
+          {
+            "componentId": "C01",
+            "maxCalls": 4,
+            "phaseCallLimits": {
+              "direct": 1,
+              "solid": 1,
+              "alpha": 2
+            }
+          }
+        ],
+        "productionReview": {
+          "coverage": "partial",
+          "componentIds": [
+            "C01"
+          ],
+          "omittedComponentIds": [],
+          "reusedComponentIds": [],
+          "textDependencies": [
+            {
+              "textIndex": 0,
+              "content": "徽章 · 独立系列",
+              "kind": "none"
+            },
+            {
+              "textIndex": 1,
+              "content": "环形主体与柔光独立保留",
+              "kind": "none"
+            }
+          ],
+          "unresolved": [],
+          "preservation": {
+            "layout": "保留原界面布局；新件依据实际观察装配",
+            "text": "全部文案使用独立可编辑文字层，核对原文",
+            "values": "保留原数值，使用独立文字层",
+            "overlay": "复用画布已有独立蒙层；缺少图层时须单独核对",
+            "artwork": "仅制作已选择的组件，复用明确选择的合格版本",
+            "changeArea": "仅限已选组件的已观察内容边界"
+          },
+          "preservedLayerIds": [],
+          "preservedLayers": []
+        }
+      },
+      "members": [
+        {
+          "componentId": "C01",
+          "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+          "maxCalls": 4
+        }
+      ]
+    },
+    "productionReviewRequired": true,
+    "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+    "interfaceId": "45fcf4f3-b22e-4882-89ef-4ab80578a906",
+    "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+    "analysisRequestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+    "pageWidth": 640,
+    "pageHeight": 480,
+    "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+    "source": {
+      "id": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "name": "amber",
+      "role": "structure",
+      "width": 640,
+      "height": 480,
+      "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "file": "references/54d909af-a488-463d-a92d-78fcec38ab4b.png",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+      "source": {
+        "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+        "itemId": "e404e6ef-766b-4516-ad30-5ce98733fa38",
+        "name": "amber.png",
+        "relativePath": "amber.png",
+        "file": "references/20f269dc-1c81-438f-9042-e1ff2a2fbff2.png",
+        "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+        "size": 25493,
+        "mime": "image/png",
+        "width": 640,
+        "height": 480
+      }
+    },
+    "members": [
+      {
+        "componentId": "C01",
+        "name": "琥珀镂空徽章",
+        "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+        "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+        "maxCalls": 4,
+        "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+        "taskId": null
+      }
+    ],
+    "texts": [
+      {
+        "content": "徽章 · 独立系列",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+          "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+          "componentIds": [
+            "C01"
+          ],
+          "category": "标题",
+          "evidence": "实际functions.view_image观察：页面左上方完整标题“徽章 · 独立系列”与徽章分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本标题归独立文字层。"
+        },
+        "textRef": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763:T001"
+      },
+      {
+        "content": "环形主体与柔光独立保留",
+        "classification": "fixed",
+        "owner": "独立文字层",
+        "exclusion": {
+          "protocol": "ordinary-text-exclusion-v1",
+          "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+          "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+          "componentIds": [
+            "C01"
+          ],
+          "category": "说明",
+          "evidence": "实际functions.view_image观察：圆环下方完整说明“环形主体与柔光独立保留”与光晕分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本说明归独立文字层。"
+        },
+        "textRef": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763:T002"
+      }
+    ],
+    "plans": [],
+    "createdAt": "2026-11-07T06:48:26.889Z",
+    "confirmation": {
+      "authorization": {
+        "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+        "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+        "interfaceId": "45fcf4f3-b22e-4882-89ef-4ab80578a906",
+        "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+        "pageDigest": "a86be6a09a67595e598bfd131cbb4f6e1d33ddd831d9a22fa0372a5919b0cb83",
+        "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+        "conversation": {
+          "role": "editing",
+          "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "host": "local",
+          "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+        },
+        "members": [
+          {
+            "componentId": "C01",
+            "row": {
+              "id": "C01",
+              "name": "琥珀镂空徽章",
+              "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+              "outputType": "透明PNG",
+              "englishName": "amber-ring-badge"
+            },
+            "kind": "production",
+            "maxCalls": 4,
+            "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+            "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。"
+          }
+        ],
+        "texts": [
+          {
+            "content": "徽章 · 独立系列",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+              "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "标题",
+              "evidence": "实际functions.view_image观察：页面左上方完整标题“徽章 · 独立系列”与徽章分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本标题归独立文字层。"
+            }
+          },
+          {
+            "content": "环形主体与柔光独立保留",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+              "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "说明",
+              "evidence": "实际functions.view_image观察：圆环下方完整说明“环形主体与柔光独立保留”与光晕分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本说明归独立文字层。"
+            }
+          }
+        ],
+        "route": "transparent-first-v3",
+        "maxCalls": 4,
+        "additionalMaxCalls": 4,
+        "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+        "operations": [
+          "qualified-assets",
+          "component-versions",
+          "image-placement",
+          "editable-text",
+          "assembly",
+          "save"
+        ],
+        "platformApproval": "independent"
+      },
+      "route": "transparent-first-v3",
+      "maxCalls": 4,
+      "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+      "memberBudgets": [
+        {
+          "componentId": "C01",
+          "maxCalls": 4,
+          "phaseCallLimits": {
+            "direct": 1,
+            "solid": 1,
+            "alpha": 2
+          }
+        }
+      ],
+      "productionReview": {
+        "coverage": "partial",
+        "componentIds": [
+          "C01"
+        ],
+        "omittedComponentIds": [],
+        "reusedComponentIds": [],
+        "textDependencies": [
+          {
+            "textIndex": 0,
+            "content": "徽章 · 独立系列",
+            "kind": "none"
+          },
+          {
+            "textIndex": 1,
+            "content": "环形主体与柔光独立保留",
+            "kind": "none"
+          }
+        ],
+        "unresolved": [],
+        "preservation": {
+          "layout": "保留原界面布局；新件依据实际观察装配",
+          "text": "全部文案使用独立可编辑文字层，核对原文",
+          "values": "保留原数值，使用独立文字层",
+          "overlay": "复用画布已有独立蒙层；缺少图层时须单独核对",
+          "artwork": "仅制作已选择的组件，复用明确选择的合格版本",
+          "changeArea": "仅限已选组件的已观察内容边界"
+        },
+        "preservedLayerIds": [],
+        "preservedLayers": []
+      }
+    }
+  }
+}

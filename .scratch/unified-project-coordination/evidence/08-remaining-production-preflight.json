@@ -1,0 +1,1491 @@
+{
+  "observedAt": "2026-11-07T06:45:33.833Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "states": {
+    "teal2": {
+      "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "pageDigest": "2e972a6aa7fc24dc628c1aff6d264abf99331ac9fc7fe96cae8f3e86e0538d8c",
+      "source": {
+        "id": "ede5984e-f925-4343-a4cb-87df639e92a5",
+        "name": "teal2",
+        "role": "structure",
+        "width": 640,
+        "height": 480,
+        "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+        "file": "references/ede5984e-f925-4343-a4cb-87df639e92a5.png",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\ede5984e-f925-4343-a4cb-87df639e92a5.png",
+        "source": {
+          "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+          "itemId": "703ce198-0432-4434-9b4e-519a665130f6",
+          "name": "teal2.png",
+          "relativePath": "teal2.png",
+          "file": "references/65b84e3a-d4bb-4e5e-b815-27c5dc709e7e.png",
+          "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+          "size": 18443,
+          "mime": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      },
+      "draft": {
+        "rows": [
+          {
+            "id": "C01",
+            "name": "青绿按下按钮底板",
+            "description": "单个横向圆角深青绿实心按钮，青绿粗外缘，内上方一条浅青细高光。保持宽高比例和圆角，颜色体现按下状态。不包含“继续”、标题、说明、复用的关闭按钮或深蓝页面背景；主体外透明。",
+            "outputType": "透明PNG",
+            "englishName": "teal-pressed-button"
+          }
+        ],
+        "ordinaryTexts": [
+          {
+            "content": "导航 · 按下状态",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+              "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "标题",
+              "evidence": "实际查看本图后确认，左上方白色“导航 · 按下状态”为普通页面标题，位于C01按钮外，独立于图片底板；C01原描述明确排除“标题”。"
+            }
+          },
+          {
+            "content": "继续",
+            "classification": "fixed",
+            "owner": "独立文字层"
+          },
+          {
+            "content": "状态与标题使用独立文字层",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+              "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "说明",
+              "evidence": "实际查看本图后确认，按钮下方灰色“状态与标题使用独立文字层”为普通说明，位于C01按钮外，由独立文字层承载；C01原描述明确排除“说明”。"
+            }
+          }
+        ],
+        "artworkTexts": [],
+        "completions": [
+          {
+            "componentId": "C01",
+            "basis": "实际查看原图，中央“继续”为独立普通文字，覆盖在按钮内部均匀深青绿底色上；去字后的局部依据同一按钮文字左右及下方连续可见的深青绿纯色补齐，保留上方浅青细高光和完整圆角外缘。"
+          }
+        ],
+        "ambiguities": [],
+        "visualNotes": "直接采用本图作为整体视觉依据。640×480深蓝页面中，C01为横向圆角深青绿按下状态按钮，青绿粗外缘与内上方浅青细高光可见；原五列清单唯一成员及文字保持不变。右上关闭按钮为父级已确定的teal/C02复用项，当前观察不新增图片成员。",
+        "observations": [
+          {
+            "componentId": "C01",
+            "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+            "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+            "referenceBBox": [
+              120,
+              180,
+              441,
+              261
+            ],
+            "includes": "完整横向圆角深青绿实心按钮，青绿粗外缘，内上方横向浅青细高光；包含底板完整外轮廓及其原宽高比例。",
+            "excludes": "普通文字“继续”、左上标题“导航 · 按下状态”、下方说明“状态与标题使用独立文字层”、右上复用关闭按钮以及深蓝页面背景；底板主体外透明。",
+            "evidence": "本执行者在原execution-start成功后，真实调用functions.view_image查看原冻结teal2 PNG（640×480，来源及SHA绑定本条）。实际可见按钮位于画面中部偏上，原像素完整外轮廓约x=120至440、y=180至260；referenceBBox使用右下开坐标[120,180,441,261]。中心白色“继续”及按钮外标题、说明均是普通文字，分别记录完整content并归入独立文字层。",
+            "observationMethod": "actual-image-review",
+            "status": "observed",
+            "version": 2,
+            "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+            "inputDigest": "2d8de88e705cf39fcf2e464b2f904c46557b8cbdfac1ebfc8e1ab9623b9e6e7a",
+            "row": {
+              "id": "C01",
+              "name": "青绿按下按钮底板",
+              "description": "单个横向圆角深青绿实心按钮，青绿粗外缘，内上方一条浅青细高光。保持宽高比例和圆角，颜色体现按下状态。不包含“继续”、标题、说明、复用的关闭按钮或深蓝页面背景；主体外透明。",
+              "outputType": "透明PNG",
+              "englishName": "teal-pressed-button"
+            },
+            "rowDigest": "9f2cdee4e91097d1317e2d4a645a42b05b807f701bdf519c99b24ff4db007286"
+          }
+        ],
+        "basis": {
+          "kind": "reference-analysis",
+          "referenceBindings": [],
+          "referenceResolutions": [],
+          "workflow": {
+            "version": "black-white-pair-ui-assets-2026-10-27",
+            "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+            "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+            "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+          },
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+          "interfaceId": "39abacbd-7569-4229-81ee-a5ef4c04636e",
+          "interfaceVersionId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+          "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+          "page": {
+            "id": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+            "name": "teal2",
+            "width": 640,
+            "height": 480
+          },
+          "references": [
+            {
+              "id": "ede5984e-f925-4343-a4cb-87df639e92a5",
+              "name": "teal2",
+              "role": "structure",
+              "width": 640,
+              "height": 480,
+              "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+              "file": "references/ede5984e-f925-4343-a4cb-87df639e92a5.png",
+              "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\ede5984e-f925-4343-a4cb-87df639e92a5.png",
+              "source": {
+                "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+                "itemId": "703ce198-0432-4434-9b4e-519a665130f6",
+                "name": "teal2.png",
+                "relativePath": "teal2.png",
+                "file": "references/65b84e3a-d4bb-4e5e-b815-27c5dc709e7e.png",
+                "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+                "size": 18443,
+                "mime": "image/png",
+                "width": 640,
+                "height": 480
+              }
+            }
+          ],
+          "visualBasis": {
+            "mode": "uploaded",
+            "referenceId": "ede5984e-f925-4343-a4cb-87df639e92a5"
+          },
+          "instructions": "仅零图片分析本图。用户已批准专项sample-plan.md revision1及完整批次确认。严格保持权威五列清单 E:/LayerScene/.scratch/unified-project-coordination/samples/teal2(组件列表).md SHA256 fc77e25ea40553ad87f61e4a402fae3aa0cda73ec42d216bb8906ffa079d0354 revision1 的原成员、顺序、文字排除，不新增图片或消耗制作预算。父级已完成整批系列排序去重：teal2在teal之后，关闭按钮复用teal/C02合格版本，不重新列入；amber独立系列。仅实际观察本图PNG、逐件bbox、独立普通文字及必要补全，按原协议回写。不要生成图片。",
+          "observationProtocol": "actual-image-review-v1",
+          "previousDraftDigest": null,
+          "inputDigest": "2d8de88e705cf39fcf2e464b2f904c46557b8cbdfac1ebfc8e1ab9623b9e6e7a",
+          "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md",
+          "artifactManifest": {
+            "schema": "layerscene-scoped-artifacts-v1",
+            "kind": "reference-analysis",
+            "locations": {
+              "installation": "E:\\LayerScene",
+              "data": "E:\\LayerScene\\.runtime\\editor-projects",
+              "project": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c",
+              "codexWorkspace": {
+                "host": "local",
+                "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+                "directory": null
+              }
+            },
+            "project": {
+              "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+              "file": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\project.json",
+              "revision": 31,
+              "mutable": true
+            },
+            "workflow": {
+              "version": "black-white-pair-ui-assets-2026-10-27",
+              "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+              "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+              "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+            },
+            "files": [
+              {
+                "path": "E:\\LayerScene\\AGENTS.md",
+                "source": "installation",
+                "relativePath": "AGENTS.md",
+                "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+                "bytes": 2023,
+                "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+              },
+              {
+                "path": "E:\\LayerScene\\CONTEXT.md",
+                "source": "installation",
+                "relativePath": "CONTEXT.md",
+                "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b",
+                "bytes": 7427,
+                "version": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+                "source": "installation",
+                "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+                "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d",
+                "bytes": 3446,
+                "version": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+                "source": "installation",
+                "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+                "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b",
+                "bytes": 3180,
+                "version": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\reference-planning.md",
+                "source": "installation",
+                "relativePath": "docs/reference-planning.md",
+                "sha256": "ab8d2c5f42e7809db9867a1fba2cfdd9bf59c946aeae1be41be4479b9ec9e294",
+                "bytes": 10692,
+                "version": "ab8d2c5f42e7809db9867a1fba2cfdd9bf59c946aeae1be41be4479b9ec9e294"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\manifest.json",
+                "source": "workflow",
+                "relativePath": "manifest.json",
+                "sha256": "d3f274c79c562762191ecc67b63e675f9fd6a024be7a1e4f4f938e0e1538d258",
+                "bytes": 4642,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md",
+                "source": "workflow",
+                "relativePath": "SKILL.md",
+                "sha256": "c1de9fdd963eebfb8d6464b36bb20413462d157e672f4f10987b946420855829",
+                "bytes": 10076,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\__init__.py",
+                "source": "workflow",
+                "relativePath": "scripts/__init__.py",
+                "sha256": "fb6c1653cbed646369c95d66fb1ebda7e4da06f4d24b3ca6278dfccf39323f7a",
+                "bytes": 62,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\alpha_repeat_workflow.py",
+                "source": "workflow",
+                "relativePath": "scripts/alpha_repeat_workflow.py",
+                "sha256": "a727548193838f060c51839a2df22d3a7d088801adf70b67e1554a6b2bb3c238",
+                "bytes": 13464,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\audit_preview.py",
+                "source": "workflow",
+                "relativePath": "scripts/audit_preview.py",
+                "sha256": "f01d493821cd0edbb29c56c2245cb36ea9ba885f3a16d6ca820c587b07d1383f",
+                "bytes": 2628,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\call_evidence.py",
+                "source": "workflow",
+                "relativePath": "scripts/call_evidence.py",
+                "sha256": "8ff0ba4c17d8848ab2496c8faf6c675bcf55b3e060949c20398b06d7c061c751",
+                "bytes": 13871,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\closeout_report.py",
+                "source": "workflow",
+                "relativePath": "scripts/closeout_report.py",
+                "sha256": "944d38363fa27cb2a7ba6e4289832ecd96d8feb9831a8867d6231410808cdfa9",
+                "bytes": 11519,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\component_identity.py",
+                "source": "workflow",
+                "relativePath": "scripts/component_identity.py",
+                "sha256": "884fcc32b625336e2acc54cbdb26b4ef47620beba3ccd57bebbd48ae213a0a93",
+                "bytes": 17310,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\composition_preview.py",
+                "source": "workflow",
+                "relativePath": "scripts/composition_preview.py",
+                "sha256": "ba41f10616e5d6228f78f99fe4a2acc18d3907c172d1e1100a252b6516c22393",
+                "bytes": 7651,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\delivery_qualification.py",
+                "source": "workflow",
+                "relativePath": "scripts/delivery_qualification.py",
+                "sha256": "5cb91ed70d6972127bd7ad71922fc651a616611ad2bee644bf02f49d84d4ab46",
+                "bytes": 8994,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\execution_ops.py",
+                "source": "workflow",
+                "relativePath": "scripts/execution_ops.py",
+                "sha256": "ac62688cbf2c832bcf1f716e660e3e440d0a74d212627152b87494db57a06040",
+                "bytes": 31872,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\inspect_alpha.py",
+                "source": "workflow",
+                "relativePath": "scripts/inspect_alpha.py",
+                "sha256": "05a59d4276092212262aa3c721269fbe0f98c64f7560ebd36ab1b10a7c62fd4b",
+                "bytes": 3392,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\local_runner.py",
+                "source": "workflow",
+                "relativePath": "scripts/local_runner.py",
+                "sha256": "86836f95304d3ff00e7bb7aa30f8afee8e414ec17b86337b9cf6a8c2d1c3e662",
+                "bytes": 17896,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\result_receipt.py",
+                "source": "workflow",
+                "relativePath": "scripts/result_receipt.py",
+                "sha256": "a59b8339ef1c37d6e06a048903a98bc00a399d2811fb14bac7be17b09c328c31",
+                "bytes": 13627,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\review_gallery.py",
+                "source": "workflow",
+                "relativePath": "scripts/review_gallery.py",
+                "sha256": "95222c729ca5f637b8581fd64abd86925bd2129523800e2ae0ff4c722ae07a64",
+                "bytes": 10220,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\standalone_acceptance.py",
+                "source": "workflow",
+                "relativePath": "scripts/standalone_acceptance.py",
+                "sha256": "08a24e49d633bed489240f81be1dfa12f64ef654549f9fdb58bb1282a00d682c",
+                "bytes": 18317,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\two_stage_workflow.py",
+                "source": "workflow",
+                "relativePath": "scripts/two_stage_workflow.py",
+                "sha256": "a890877dedb8f9a3d6798dadc272c5b1d8094a4bac7b1b2cf78a72275453bbb5",
+                "bytes": 60254,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\usage_report.py",
+                "source": "workflow",
+                "relativePath": "scripts/usage_report.py",
+                "sha256": "70d6ef610365f6eb59064cc48e61d3376a216fd84a46931b65a6aac78d8a85b2",
+                "bytes": 5438,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\validation_snapshot.py",
+                "source": "workflow",
+                "relativePath": "scripts/validation_snapshot.py",
+                "sha256": "4f5a06ce9d4fa8e40a786728f9051344de37c01983f6491c63deea8c8a6fc70d",
+                "bytes": 8320,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_guard.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_guard.py",
+                "sha256": "e000e0487d0247b281b6bffed0d6e8525651e8ed737bf17ee5cba12ecdf46a73",
+                "bytes": 177003,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_metrics.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_metrics.py",
+                "sha256": "cb3c039b0307622b98fd07ff2ef3d9434a1c3cb11222e7f29f351648f55b05c2",
+                "bytes": 9911,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_ops.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_ops.py",
+                "sha256": "933e8444a430b1be5d1d2608ec7df41b629bc4352d2b02f340bd3925ece37c22",
+                "bytes": 11695,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\closeout-report.md",
+                "source": "workflow",
+                "relativePath": "references/closeout-report.md",
+                "sha256": "8cdb680d96eaee998b86a18e20a0c8a18d5259f00d8f95896040eeb00d59d6d8",
+                "bytes": 3036,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\compact-execution.md",
+                "source": "workflow",
+                "relativePath": "references/compact-execution.md",
+                "sha256": "ff4f83c8272fdf835b93bcfa070b1bcaba058474047ca639d3416fcf796d3c50",
+                "bytes": 14292,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-fidelity.md",
+                "source": "workflow",
+                "relativePath": "references/component-fidelity.md",
+                "sha256": "608430e5ecbe2c8bef71d0bf429783b54afcd18a19a2f00f6ebc8eaf51f3e3d7",
+                "bytes": 6736,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-identification.md",
+                "source": "workflow",
+                "relativePath": "references/component-identification.md",
+                "sha256": "a58f34e85de8091f083bc1bcb30ddfeb9074c40a8134860507e1a2d17f8c4b6a",
+                "bytes": 24496,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-knowledge-base.md",
+                "source": "workflow",
+                "relativePath": "references/component-knowledge-base.md",
+                "sha256": "994516e7aa1701dfec664b5d5f839237cc6cbff6023c2f145f7b03cda421f896",
+                "bytes": 2945,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\execution-ops.md",
+                "source": "workflow",
+                "relativePath": "references/execution-ops.md",
+                "sha256": "8ae8c24b3f368305cee85d9021fe315f87bfe236161d9eedd0713ba7498eb753",
+                "bytes": 12482,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\failure-checklist.md",
+                "source": "workflow",
+                "relativePath": "references/failure-checklist.md",
+                "sha256": "29a01ca74e507573b7371c12098f1a15ca93482fafadd5f9f21a416fb7a10946",
+                "bytes": 12881,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\io-queue.md",
+                "source": "workflow",
+                "relativePath": "references/io-queue.md",
+                "sha256": "0dbb609ae018b393525a275c15799c85de6caf3ae627078e82cf2c6df3a6f743",
+                "bytes": 23597,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\legacy-composition.md",
+                "source": "workflow",
+                "relativePath": "references/legacy-composition.md",
+                "sha256": "483f3eed147c303115b966a2d7de309ce706a5a20a1d36644e0d58f5492804c2",
+                "bytes": 2798,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\optimization-evaluation.md",
+                "source": "workflow",
+                "relativePath": "references/optimization-evaluation.md",
+                "sha256": "9ccf814368749635463ab324c5a85045a129d49d4e583cc8fff40ed9410b40d1",
+                "bytes": 2885,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\production-quality.md",
+                "source": "workflow",
+                "relativePath": "references/production-quality.md",
+                "sha256": "9ad8b74b4700038c801c14c2fd6a4823ba318d09a479c6c31292c05cf4b1b9d4",
+                "bytes": 3292,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\prompt-original-fast.md",
+                "source": "workflow",
+                "relativePath": "references/prompt-original-fast.md",
+                "sha256": "75a4e31ffe66585057c150a3f3ebde47a9f4a816b665b455bf83ec9629986946",
+                "bytes": 7443,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\qualification.md",
+                "source": "workflow",
+                "relativePath": "references/qualification.md",
+                "sha256": "89ba8bc432f9bbc45116eb2c8b30694db86983fad135fa0c437caf5aaebbd5ca",
+                "bytes": 5657,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\result-handoff.md",
+                "source": "workflow",
+                "relativePath": "references/result-handoff.md",
+                "sha256": "be41d85aa5feb2dff85848b7e911e68882bcb79eb669bf7695720621587ee710",
+                "bytes": 6859,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\retry-policy.md",
+                "source": "workflow",
+                "relativePath": "references/retry-policy.md",
+                "sha256": "e1f34b4e749656de30915ef5d795f9cdf3977ce8e19081c9eab7e399e62d2a25",
+                "bytes": 15943,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\standalone-migration.md",
+                "source": "workflow",
+                "relativePath": "references/standalone-migration.md",
+                "sha256": "e263fb1f46944d5268766678ba3f5e1191ff70c0a546696226d781b59b7d6f22",
+                "bytes": 3407,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\subagent-isolation.md",
+                "source": "workflow",
+                "relativePath": "references/subagent-isolation.md",
+                "sha256": "839dec3e34922a6fa68b5fdbd60e91de59a1da365a01270d14f46d1b536a7f7c",
+                "bytes": 13395,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\transparent-first-workflow.md",
+                "source": "workflow",
+                "relativePath": "references/transparent-first-workflow.md",
+                "sha256": "ec5be580ed8e16b7e5e90578d59d87c98c21d1e02929b956573732f8b4aadff8",
+                "bytes": 10631,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\two-stage-workflow.md",
+                "source": "workflow",
+                "relativePath": "references/two-stage-workflow.md",
+                "sha256": "16452432183512f6832db2f69f948038507c27c71978039309aaa1e9624c1c22",
+                "bytes": 21461,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\windows-permission-recovery.md",
+                "source": "workflow",
+                "relativePath": "references/windows-permission-recovery.md",
+                "sha256": "dbcac9f58320d3c91deecfec98a3ae542c6a47884219c2f3a2f18107c88f0044",
+                "bytes": 3330,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\workflow-ops.md",
+                "source": "workflow",
+                "relativePath": "references/workflow-ops.md",
+                "sha256": "05bd771bc39ec9eefc027fc2f8f7753c4b7fc5db145df17b067a0a0a24d153db",
+                "bytes": 4857,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\ede5984e-f925-4343-a4cb-87df639e92a5.png",
+                "source": "project",
+                "relativePath": "references/ede5984e-f925-4343-a4cb-87df639e92a5.png",
+                "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+                "bytes": 18443,
+                "version": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7"
+              }
+            ],
+            "digest": "a6f73172f68f19a585e107da468e505a0546cca4ab2cab4e3c95414b05f3d2d7"
+          }
+        },
+        "version": 2,
+        "digest": "4c89c08d5b3072d20353868847ee5fd4ab694d4e0bb035f98f44a1ca0b2b5452",
+        "listFile": "references/ede5984e-f925-4343-a4cb-87df639e92a5(组件列表).md",
+        "historyFile": "references/plan-0002(组件列表).md",
+        "createdAt": "2026-11-07T05:22:41.780Z"
+      },
+      "scope": {
+        "members": [
+          {
+            "componentId": "C01"
+          }
+        ],
+        "existingComponentIds": [],
+        "newComponentIds": [
+          "C01"
+        ],
+        "blockedComponentIds": [],
+        "maxNewCalls": 1
+      },
+      "batch": null,
+      "cards": [
+        {
+          "componentId": "C01",
+          "row": {
+            "id": "C01",
+            "name": "青绿按下按钮底板",
+            "description": "单个横向圆角深青绿实心按钮，青绿粗外缘，内上方一条浅青细高光。保持宽高比例和圆角，颜色体现按下状态。不包含“继续”、标题、说明、复用的关闭按钮或深蓝页面背景；主体外透明。",
+            "outputType": "透明PNG",
+            "englishName": "teal-pressed-button"
+          },
+          "observation": {
+            "componentId": "C01",
+            "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+            "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+            "referenceBBox": [
+              120,
+              180,
+              441,
+              261
+            ],
+            "includes": "完整横向圆角深青绿实心按钮，青绿粗外缘，内上方横向浅青细高光；包含底板完整外轮廓及其原宽高比例。",
+            "excludes": "普通文字“继续”、左上标题“导航 · 按下状态”、下方说明“状态与标题使用独立文字层”、右上复用关闭按钮以及深蓝页面背景；底板主体外透明。",
+            "evidence": "本执行者在原execution-start成功后，真实调用functions.view_image查看原冻结teal2 PNG（640×480，来源及SHA绑定本条）。实际可见按钮位于画面中部偏上，原像素完整外轮廓约x=120至440、y=180至260；referenceBBox使用右下开坐标[120,180,441,261]。中心白色“继续”及按钮外标题、说明均是普通文字，分别记录完整content并归入独立文字层。",
+            "observationMethod": "actual-image-review",
+            "status": "observed",
+            "version": 2,
+            "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+            "inputDigest": "2d8de88e705cf39fcf2e464b2f904c46557b8cbdfac1ebfc8e1ab9623b9e6e7a",
+            "row": {
+              "id": "C01",
+              "name": "青绿按下按钮底板",
+              "description": "单个横向圆角深青绿实心按钮，青绿粗外缘，内上方一条浅青细高光。保持宽高比例和圆角，颜色体现按下状态。不包含“继续”、标题、说明、复用的关闭按钮或深蓝页面背景；主体外透明。",
+              "outputType": "透明PNG",
+              "englishName": "teal-pressed-button"
+            },
+            "rowDigest": "9f2cdee4e91097d1317e2d4a645a42b05b807f701bdf519c99b24ff4db007286"
+          },
+          "status": "ready",
+          "error": null,
+          "requestId": null,
+          "taskId": null,
+          "reuseCandidates": [
+            {
+              "sourceComponentId": "52433817-fcb8-41ce-8d97-ab26043b4c1b",
+              "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+              "name": "蓝灰关闭按钮",
+              "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+              "width": 1254,
+              "height": 1254,
+              "sourcePageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+              "sourcePageName": "teal",
+              "sourceSpecification": {
+                "id": "C02",
+                "name": "蓝灰关闭按钮",
+                "description": "单个蓝灰圆角方形底板，浅蓝细外缘，中央白色交叉关闭符号。交叉符号属于图形。保持结构与比例。不包含页面标题、青绿按钮、说明和深蓝页面背景；主体外透明。",
+                "outputType": "透明PNG",
+                "englishName": "slate-close"
+              },
+              "compatibility": "输出类型 透明PNG 一致；对照预览核对目标的造型、内容及状态。"
+            }
+          ]
+        }
+      ]
+    },
+    "amber": {
+      "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "pageDigest": "a86be6a09a67595e598bfd131cbb4f6e1d33ddd831d9a22fa0372a5919b0cb83",
+      "source": {
+        "id": "54d909af-a488-463d-a92d-78fcec38ab4b",
+        "name": "amber",
+        "role": "structure",
+        "width": 640,
+        "height": 480,
+        "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+        "file": "references/54d909af-a488-463d-a92d-78fcec38ab4b.png",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+        "source": {
+          "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+          "itemId": "e404e6ef-766b-4516-ad30-5ce98733fa38",
+          "name": "amber.png",
+          "relativePath": "amber.png",
+          "file": "references/20f269dc-1c81-438f-9042-e1ff2a2fbff2.png",
+          "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+          "size": 25493,
+          "mime": "image/png",
+          "width": 640,
+          "height": 480
+        }
+      },
+      "draft": {
+        "rows": [
+          {
+            "id": "C01",
+            "name": "琥珀镂空徽章",
+            "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+            "outputType": "透明PNG",
+            "englishName": "amber-ring-badge"
+          }
+        ],
+        "ordinaryTexts": [
+          {
+            "content": "徽章 · 独立系列",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+              "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "标题",
+              "evidence": "实际functions.view_image观察：页面左上方完整标题“徽章 · 独立系列”与徽章分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本标题归独立文字层。"
+            }
+          },
+          {
+            "content": "环形主体与柔光独立保留",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+              "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+              "componentIds": [
+                "C01"
+              ],
+              "category": "说明",
+              "evidence": "实际functions.view_image观察：圆环下方完整说明“环形主体与柔光独立保留”与光晕分离；C01原描述明确“不包含标题、说明或深蓝页面背景”，本说明归独立文字层。"
+            }
+          }
+        ],
+        "artworkTexts": [],
+        "completions": [],
+        "ambiguities": [],
+        "visualNotes": "采用本图上传参考作为直接视觉依据：深蓝页面中部为单个琥珀金色正圆环，粗浅金外描边、金色细内描边，顶部连体菱形角饰；外围柔和金色半透明光晕完整保留。中心孔洞及主体外部按透明PNG要求保留透明，深蓝仅是源图页面底色。标题及说明独立可编辑。原revision1五列清单逐字保持，仅C01；本次完成分析，不消费图片生成额度。",
+        "observations": [
+          {
+            "componentId": "C01",
+            "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+            "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+            "referenceBBox": [
+              208,
+              126,
+              433,
+              351
+            ],
+            "includes": "单个琥珀金色正圆环主体，粗浅金外描边、金色细内描边、顶部连体金色菱形角饰及外围完整柔和半透明金色光晕；保持环宽、圆孔、顶饰和内部比例。",
+            "excludes": "左上完整标题“徽章 · 独立系列”、下方完整说明“环形主体与柔光独立保留”、深蓝页面背景；中央圆孔及环外区域不填入深蓝底色，按透明PNG要求透明并保留光晕。",
+            "evidence": "2026-11-07 05:21:16 UTC，实际执行者/root/runtime_amber_analysis通过functions.view_image查看640×480原PNG，核对SHA256=1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f；观察圆环、顶菱形、中心孔洞及连续外围光晕均清晰无遮挡。随后仅对本图原像素进行只读边界核对：徽章与光晕相对均匀背景的全部非背景像素边界为[208,126,433,351]（右/下为开区间）；351—358行已回到背景，说明从359行开始，故bbox完整包含微弱光晕且未纳入说明。",
+            "observationMethod": "actual-image-review",
+            "status": "observed",
+            "version": 3,
+            "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+            "inputDigest": "be18a08b51ee5f98743359aa5d3705a99d89adb9ee0a9d6bf320a51039348a15",
+            "row": {
+              "id": "C01",
+              "name": "琥珀镂空徽章",
+              "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+              "outputType": "透明PNG",
+              "englishName": "amber-ring-badge"
+            },
+            "rowDigest": "8e89735fd330af89971fe4df9ea0d6438e55140651f72605ae4224e682b0d753"
+          }
+        ],
+        "basis": {
+          "kind": "reference-analysis",
+          "referenceBindings": [],
+          "referenceResolutions": [],
+          "workflow": {
+            "version": "black-white-pair-ui-assets-2026-10-27",
+            "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+            "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+            "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+          },
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+          "interfaceId": "45fcf4f3-b22e-4882-89ef-4ab80578a906",
+          "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+          "requestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+          "page": {
+            "id": "cd233285-7435-4581-b73d-64d79486a7b9",
+            "name": "amber",
+            "width": 640,
+            "height": 480
+          },
+          "references": [
+            {
+              "id": "54d909af-a488-463d-a92d-78fcec38ab4b",
+              "name": "amber",
+              "role": "structure",
+              "width": 640,
+              "height": 480,
+              "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+              "file": "references/54d909af-a488-463d-a92d-78fcec38ab4b.png",
+              "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+              "source": {
+                "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+                "itemId": "e404e6ef-766b-4516-ad30-5ce98733fa38",
+                "name": "amber.png",
+                "relativePath": "amber.png",
+                "file": "references/20f269dc-1c81-438f-9042-e1ff2a2fbff2.png",
+                "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+                "size": 25493,
+                "mime": "image/png",
+                "width": 640,
+                "height": 480
+              }
+            }
+          ],
+          "visualBasis": {
+            "mode": "uploaded",
+            "referenceId": "54d909af-a488-463d-a92d-78fcec38ab4b"
+          },
+          "instructions": "仅零图片分析本图。用户已批准专项sample-plan.md revision1及完整批次确认。严格保持权威五列清单 E:/LayerScene/.scratch/unified-project-coordination/samples/amber(组件列表).md SHA256 8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4 revision1 的原成员、顺序、文字排除，不新增图片或消耗制作预算。父级已完成整批系列排序去重：teal2在teal之后，关闭按钮复用teal/C02合格版本，不重新列入；amber独立系列。仅实际观察本图PNG、逐件bbox、独立普通文字及必要补全，按原协议回写。不要生成图片。",
+          "observationProtocol": "actual-image-review-v1",
+          "previousDraftDigest": null,
+          "inputDigest": "be18a08b51ee5f98743359aa5d3705a99d89adb9ee0a9d6bf320a51039348a15",
+          "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md",
+          "artifactManifest": {
+            "schema": "layerscene-scoped-artifacts-v1",
+            "kind": "reference-analysis",
+            "locations": {
+              "installation": "E:\\LayerScene",
+              "data": "E:\\LayerScene\\.runtime\\editor-projects",
+              "project": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c",
+              "codexWorkspace": {
+                "host": "local",
+                "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+                "directory": null
+              }
+            },
+            "project": {
+              "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+              "file": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\project.json",
+              "revision": 31,
+              "mutable": true
+            },
+            "workflow": {
+              "version": "black-white-pair-ui-assets-2026-10-27",
+              "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+              "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+              "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+            },
+            "files": [
+              {
+                "path": "E:\\LayerScene\\AGENTS.md",
+                "source": "installation",
+                "relativePath": "AGENTS.md",
+                "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+                "bytes": 2023,
+                "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+              },
+              {
+                "path": "E:\\LayerScene\\CONTEXT.md",
+                "source": "installation",
+                "relativePath": "CONTEXT.md",
+                "sha256": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b",
+                "bytes": 7427,
+                "version": "d93dfc280930413bc1aab79618c27bc1341ad43857d29651960d07b16df1c63b"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+                "source": "installation",
+                "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+                "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d",
+                "bytes": 3446,
+                "version": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+                "source": "installation",
+                "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+                "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b",
+                "bytes": 3180,
+                "version": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+              },
+              {
+                "path": "E:\\LayerScene\\docs\\reference-planning.md",
+                "source": "installation",
+                "relativePath": "docs/reference-planning.md",
+                "sha256": "ab8d2c5f42e7809db9867a1fba2cfdd9bf59c946aeae1be41be4479b9ec9e294",
+                "bytes": 10692,
+                "version": "ab8d2c5f42e7809db9867a1fba2cfdd9bf59c946aeae1be41be4479b9ec9e294"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\manifest.json",
+                "source": "workflow",
+                "relativePath": "manifest.json",
+                "sha256": "d3f274c79c562762191ecc67b63e675f9fd6a024be7a1e4f4f938e0e1538d258",
+                "bytes": 4642,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md",
+                "source": "workflow",
+                "relativePath": "SKILL.md",
+                "sha256": "c1de9fdd963eebfb8d6464b36bb20413462d157e672f4f10987b946420855829",
+                "bytes": 10076,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\__init__.py",
+                "source": "workflow",
+                "relativePath": "scripts/__init__.py",
+                "sha256": "fb6c1653cbed646369c95d66fb1ebda7e4da06f4d24b3ca6278dfccf39323f7a",
+                "bytes": 62,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\alpha_repeat_workflow.py",
+                "source": "workflow",
+                "relativePath": "scripts/alpha_repeat_workflow.py",
+                "sha256": "a727548193838f060c51839a2df22d3a7d088801adf70b67e1554a6b2bb3c238",
+                "bytes": 13464,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\audit_preview.py",
+                "source": "workflow",
+                "relativePath": "scripts/audit_preview.py",
+                "sha256": "f01d493821cd0edbb29c56c2245cb36ea9ba885f3a16d6ca820c587b07d1383f",
+                "bytes": 2628,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\call_evidence.py",
+                "source": "workflow",
+                "relativePath": "scripts/call_evidence.py",
+                "sha256": "8ff0ba4c17d8848ab2496c8faf6c675bcf55b3e060949c20398b06d7c061c751",
+                "bytes": 13871,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\closeout_report.py",
+                "source": "workflow",
+                "relativePath": "scripts/closeout_report.py",
+                "sha256": "944d38363fa27cb2a7ba6e4289832ecd96d8feb9831a8867d6231410808cdfa9",
+                "bytes": 11519,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\component_identity.py",
+                "source": "workflow",
+                "relativePath": "scripts/component_identity.py",
+                "sha256": "884fcc32b625336e2acc54cbdb26b4ef47620beba3ccd57bebbd48ae213a0a93",
+                "bytes": 17310,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\composition_preview.py",
+                "source": "workflow",
+                "relativePath": "scripts/composition_preview.py",
+                "sha256": "ba41f10616e5d6228f78f99fe4a2acc18d3907c172d1e1100a252b6516c22393",
+                "bytes": 7651,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\delivery_qualification.py",
+                "source": "workflow",
+                "relativePath": "scripts/delivery_qualification.py",
+                "sha256": "5cb91ed70d6972127bd7ad71922fc651a616611ad2bee644bf02f49d84d4ab46",
+                "bytes": 8994,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\execution_ops.py",
+                "source": "workflow",
+                "relativePath": "scripts/execution_ops.py",
+                "sha256": "ac62688cbf2c832bcf1f716e660e3e440d0a74d212627152b87494db57a06040",
+                "bytes": 31872,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\inspect_alpha.py",
+                "source": "workflow",
+                "relativePath": "scripts/inspect_alpha.py",
+                "sha256": "05a59d4276092212262aa3c721269fbe0f98c64f7560ebd36ab1b10a7c62fd4b",
+                "bytes": 3392,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\local_runner.py",
+                "source": "workflow",
+                "relativePath": "scripts/local_runner.py",
+                "sha256": "86836f95304d3ff00e7bb7aa30f8afee8e414ec17b86337b9cf6a8c2d1c3e662",
+                "bytes": 17896,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\result_receipt.py",
+                "source": "workflow",
+                "relativePath": "scripts/result_receipt.py",
+                "sha256": "a59b8339ef1c37d6e06a048903a98bc00a399d2811fb14bac7be17b09c328c31",
+                "bytes": 13627,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\review_gallery.py",
+                "source": "workflow",
+                "relativePath": "scripts/review_gallery.py",
+                "sha256": "95222c729ca5f637b8581fd64abd86925bd2129523800e2ae0ff4c722ae07a64",
+                "bytes": 10220,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\standalone_acceptance.py",
+                "source": "workflow",
+                "relativePath": "scripts/standalone_acceptance.py",
+                "sha256": "08a24e49d633bed489240f81be1dfa12f64ef654549f9fdb58bb1282a00d682c",
+                "bytes": 18317,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\two_stage_workflow.py",
+                "source": "workflow",
+                "relativePath": "scripts/two_stage_workflow.py",
+                "sha256": "a890877dedb8f9a3d6798dadc272c5b1d8094a4bac7b1b2cf78a72275453bbb5",
+                "bytes": 60254,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\usage_report.py",
+                "source": "workflow",
+                "relativePath": "scripts/usage_report.py",
+                "sha256": "70d6ef610365f6eb59064cc48e61d3376a216fd84a46931b65a6aac78d8a85b2",
+                "bytes": 5438,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\validation_snapshot.py",
+                "source": "workflow",
+                "relativePath": "scripts/validation_snapshot.py",
+                "sha256": "4f5a06ce9d4fa8e40a786728f9051344de37c01983f6491c63deea8c8a6fc70d",
+                "bytes": 8320,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_guard.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_guard.py",
+                "sha256": "e000e0487d0247b281b6bffed0d6e8525651e8ed737bf17ee5cba12ecdf46a73",
+                "bytes": 177003,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_metrics.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_metrics.py",
+                "sha256": "cb3c039b0307622b98fd07ff2ef3d9434a1c3cb11222e7f29f351648f55b05c2",
+                "bytes": 9911,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\scripts\\workflow_ops.py",
+                "source": "workflow",
+                "relativePath": "scripts/workflow_ops.py",
+                "sha256": "933e8444a430b1be5d1d2608ec7df41b629bc4352d2b02f340bd3925ece37c22",
+                "bytes": 11695,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\closeout-report.md",
+                "source": "workflow",
+                "relativePath": "references/closeout-report.md",
+                "sha256": "8cdb680d96eaee998b86a18e20a0c8a18d5259f00d8f95896040eeb00d59d6d8",
+                "bytes": 3036,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\compact-execution.md",
+                "source": "workflow",
+                "relativePath": "references/compact-execution.md",
+                "sha256": "ff4f83c8272fdf835b93bcfa070b1bcaba058474047ca639d3416fcf796d3c50",
+                "bytes": 14292,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-fidelity.md",
+                "source": "workflow",
+                "relativePath": "references/component-fidelity.md",
+                "sha256": "608430e5ecbe2c8bef71d0bf429783b54afcd18a19a2f00f6ebc8eaf51f3e3d7",
+                "bytes": 6736,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-identification.md",
+                "source": "workflow",
+                "relativePath": "references/component-identification.md",
+                "sha256": "a58f34e85de8091f083bc1bcb30ddfeb9074c40a8134860507e1a2d17f8c4b6a",
+                "bytes": 24496,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\component-knowledge-base.md",
+                "source": "workflow",
+                "relativePath": "references/component-knowledge-base.md",
+                "sha256": "994516e7aa1701dfec664b5d5f839237cc6cbff6023c2f145f7b03cda421f896",
+                "bytes": 2945,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\execution-ops.md",
+                "source": "workflow",
+                "relativePath": "references/execution-ops.md",
+                "sha256": "8ae8c24b3f368305cee85d9021fe315f87bfe236161d9eedd0713ba7498eb753",
+                "bytes": 12482,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\failure-checklist.md",
+                "source": "workflow",
+                "relativePath": "references/failure-checklist.md",
+                "sha256": "29a01ca74e507573b7371c12098f1a15ca93482fafadd5f9f21a416fb7a10946",
+                "bytes": 12881,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\io-queue.md",
+                "source": "workflow",
+                "relativePath": "references/io-queue.md",
+                "sha256": "0dbb609ae018b393525a275c15799c85de6caf3ae627078e82cf2c6df3a6f743",
+                "bytes": 23597,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\legacy-composition.md",
+                "source": "workflow",
+                "relativePath": "references/legacy-composition.md",
+                "sha256": "483f3eed147c303115b966a2d7de309ce706a5a20a1d36644e0d58f5492804c2",
+                "bytes": 2798,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\optimization-evaluation.md",
+                "source": "workflow",
+                "relativePath": "references/optimization-evaluation.md",
+                "sha256": "9ccf814368749635463ab324c5a85045a129d49d4e583cc8fff40ed9410b40d1",
+                "bytes": 2885,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\production-quality.md",
+                "source": "workflow",
+                "relativePath": "references/production-quality.md",
+                "sha256": "9ad8b74b4700038c801c14c2fd6a4823ba318d09a479c6c31292c05cf4b1b9d4",
+                "bytes": 3292,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\prompt-original-fast.md",
+                "source": "workflow",
+                "relativePath": "references/prompt-original-fast.md",
+                "sha256": "75a4e31ffe66585057c150a3f3ebde47a9f4a816b665b455bf83ec9629986946",
+                "bytes": 7443,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\qualification.md",
+                "source": "workflow",
+                "relativePath": "references/qualification.md",
+                "sha256": "89ba8bc432f9bbc45116eb2c8b30694db86983fad135fa0c437caf5aaebbd5ca",
+                "bytes": 5657,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\result-handoff.md",
+                "source": "workflow",
+                "relativePath": "references/result-handoff.md",
+                "sha256": "be41d85aa5feb2dff85848b7e911e68882bcb79eb669bf7695720621587ee710",
+                "bytes": 6859,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\retry-policy.md",
+                "source": "workflow",
+                "relativePath": "references/retry-policy.md",
+                "sha256": "e1f34b4e749656de30915ef5d795f9cdf3977ce8e19081c9eab7e399e62d2a25",
+                "bytes": 15943,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\standalone-migration.md",
+                "source": "workflow",
+                "relativePath": "references/standalone-migration.md",
+                "sha256": "e263fb1f46944d5268766678ba3f5e1191ff70c0a546696226d781b59b7d6f22",
+                "bytes": 3407,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\subagent-isolation.md",
+                "source": "workflow",
+                "relativePath": "references/subagent-isolation.md",
+                "sha256": "839dec3e34922a6fa68b5fdbd60e91de59a1da365a01270d14f46d1b536a7f7c",
+                "bytes": 13395,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\transparent-first-workflow.md",
+                "source": "workflow",
+                "relativePath": "references/transparent-first-workflow.md",
+                "sha256": "ec5be580ed8e16b7e5e90578d59d87c98c21d1e02929b956573732f8b4aadff8",
+                "bytes": 10631,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\two-stage-workflow.md",
+                "source": "workflow",
+                "relativePath": "references/two-stage-workflow.md",
+                "sha256": "16452432183512f6832db2f69f948038507c27c71978039309aaa1e9624c1c22",
+                "bytes": 21461,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\windows-permission-recovery.md",
+                "source": "workflow",
+                "relativePath": "references/windows-permission-recovery.md",
+                "sha256": "dbcac9f58320d3c91deecfec98a3ae542c6a47884219c2f3a2f18107c88f0044",
+                "bytes": 3330,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\references\\workflow-ops.md",
+                "source": "workflow",
+                "relativePath": "references/workflow-ops.md",
+                "sha256": "05bd771bc39ec9eefc027fc2f8f7753c4b7fc5db145df17b067a0a0a24d153db",
+                "bytes": 4857,
+                "version": "black-white-pair-ui-assets-2026-10-27"
+              },
+              {
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+                "source": "project",
+                "relativePath": "references/54d909af-a488-463d-a92d-78fcec38ab4b.png",
+                "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+                "bytes": 25493,
+                "version": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f"
+              }
+            ],
+            "digest": "b3cfa3026fd8e6ffdb313c8307adca811e84c5a10f2c835998cb7c8d51debd46"
+          }
+        },
+        "version": 3,
+        "digest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+        "listFile": "references/54d909af-a488-463d-a92d-78fcec38ab4b(组件列表).md",
+        "historyFile": "references/plan-0003(组件列表).md",
+        "createdAt": "2026-11-07T05:22:50.633Z"
+      },
+      "scope": {
+        "members": [
+          {
+            "componentId": "C01"
+          }
+        ],
+        "existingComponentIds": [],
+        "newComponentIds": [
+          "C01"
+        ],
+        "blockedComponentIds": [],
+        "maxNewCalls": 1
+      },
+      "batch": null,
+      "cards": [
+        {
+          "componentId": "C01",
+          "row": {
+            "id": "C01",
+            "name": "琥珀镂空徽章",
+            "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+            "outputType": "透明PNG",
+            "englishName": "amber-ring-badge"
+          },
+          "observation": {
+            "componentId": "C01",
+            "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+            "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+            "referenceBBox": [
+              208,
+              126,
+              433,
+              351
+            ],
+            "includes": "单个琥珀金色正圆环主体，粗浅金外描边、金色细内描边、顶部连体金色菱形角饰及外围完整柔和半透明金色光晕；保持环宽、圆孔、顶饰和内部比例。",
+            "excludes": "左上完整标题“徽章 · 独立系列”、下方完整说明“环形主体与柔光独立保留”、深蓝页面背景；中央圆孔及环外区域不填入深蓝底色，按透明PNG要求透明并保留光晕。",
+            "evidence": "2026-11-07 05:21:16 UTC，实际执行者/root/runtime_amber_analysis通过functions.view_image查看640×480原PNG，核对SHA256=1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f；观察圆环、顶菱形、中心孔洞及连续外围光晕均清晰无遮挡。随后仅对本图原像素进行只读边界核对：徽章与光晕相对均匀背景的全部非背景像素边界为[208,126,433,351]（右/下为开区间）；351—358行已回到背景，说明从359行开始，故bbox完整包含微弱光晕且未纳入说明。",
+            "observationMethod": "actual-image-review",
+            "status": "observed",
+            "version": 3,
+            "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+            "inputDigest": "be18a08b51ee5f98743359aa5d3705a99d89adb9ee0a9d6bf320a51039348a15",
+            "row": {
+              "id": "C01",
+              "name": "琥珀镂空徽章",
+              "description": "单个正圆琥珀金色环体，外圈浅金粗描边、内圈金色细描边、顶部连体金色菱形角饰，以及环体外围柔和金色半透明光晕。保持环形厚度、圆孔、顶饰和内部比例；中央圆孔与主体外透明，光晕保留。不包含标题、说明或深蓝页面背景。",
+              "outputType": "透明PNG",
+              "englishName": "amber-ring-badge"
+            },
+            "rowDigest": "8e89735fd330af89971fe4df9ea0d6438e55140651f72605ae4224e682b0d753"
+          },
+          "status": "ready",
+          "error": null,
+          "requestId": null,
+          "taskId": null,
+          "reuseCandidates": [
+            {
+              "sourceComponentId": "52433817-fcb8-41ce-8d97-ab26043b4c1b",
+              "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+              "name": "蓝灰关闭按钮",
+              "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+              "width": 1254,
+              "height": 1254,
+              "sourcePageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+              "sourcePageName": "teal",
+              "sourceSpecification": {
+                "id": "C02",
+                "name": "蓝灰关闭按钮",
+                "description": "单个蓝灰圆角方形底板，浅蓝细外缘，中央白色交叉关闭符号。交叉符号属于图形。保持结构与比例。不包含页面标题、青绿按钮、说明和深蓝页面背景；主体外透明。",
+                "outputType": "透明PNG",
+                "englishName": "slate-close"
+              },
+              "compatibility": "输出类型 透明PNG 一致；组件类型需核对；对照预览核对目标的造型、内容及状态。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "capacity": {
+    "status": 200,
+    "body": {
+      "limit": 2,
+      "occupied": [],
+      "available": 2,
+      "intervals": [
+        {
+          "kind": "planning",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "bcd53d83-d22d-47f1-8a77-470bb8c43b6f",
+          "startedAt": "2026-11-06T11:52:19.170Z",
+          "endedAt": "2026-11-06T12:02:16.646Z",
+          "evidence": "HTTP 200 direct execution-claim receipt granted execution-reserved at 2026-11-06T11:51:55.613Z. Actual temporary executor now starts frozen document hash checks and actual-image-review of reference 402b66e5-4b9e-495e-8084-26b959ec23cf, inputDigest 6dc2a3be858448604d862f31587f959b5c91623634ecf4d79c0820a6ddda4aa0; host PC00001, Codex local workspace E:/LayerScene."
+        },
+        {
+          "kind": "planning",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+          "startedAt": "2026-11-06T08:22:08.194Z",
+          "endedAt": "2026-11-06T08:27:31.175Z",
+          "evidence": "本实际临时执行者开始校验本信封manifest、冻结规则和reference原字节，再通过view_image实际观察941×1671原图；宿主为原conversation.hostId=local，图片调用0。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+          "startedAt": "2026-11-07T05:21:11.868Z",
+          "endedAt": "2026-11-07T05:22:50.649Z",
+          "evidence": "真实临时执行者 /root/runtime_amber_analysis 收到原callback直接executionGranted:true后，开始读取已核对摘要的本图冻结PNG与revision1五列清单，随后调用functions.view_image实际观察；本机local宿主，图片生成调用0。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "c9f58645-222a-48f9-bbe1-e64775e2f680",
+          "startedAt": "2026-11-07T01:59:13.198Z",
+          "endedAt": "2026-11-07T02:00:59.784Z",
+          "evidence": "唯一直接领取回执 HTTP200，application.executionGranted=true；现在开始核对冻结manifest、精确随附规则和原始结构图，并实际view_image观察。原生list_threads确认原目标聊天hostId=local。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "45cbf0d0-0958-44ec-a593-909674c472be",
+          "startedAt": "2026-11-07T04:14:43.999Z",
+          "endedAt": "2026-11-07T04:35:37.063Z",
+          "evidence": "实际本机原生执行宿主 local 已由协调者核验；临时执行者 /root/runtime_teal_analysis 已读取原冻结信封及已批准 teal 五列清单，核对信封、源图及清单 SHA256；收到原 request execution-claim 的直接 executionGranted:true 回执后，开始本图冻结源图的实际观察与零图片调用分析。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "d4749168-be2f-45fa-ba43-34f41691b205",
+          "startedAt": "2026-11-07T05:21:18.981Z",
+          "endedAt": "2026-11-07T05:22:41.796Z",
+          "evidence": "实际执行者已核对原信封、teal2源PNG SHA和revision1权威五列表，收到父级原callback直接executionGranted:true后，于2026-11-07T05:21:18.976038+00:00开始本图零图片实际观察分析。"
+        },
+        {
+          "kind": "planning",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "535463a0-5af4-473a-bb5e-d6ab804d94b5",
+          "startedAt": "2026-11-06T07:24:20.843Z",
+          "endedAt": "2026-11-06T07:38:33.142Z",
+          "evidence": "收到本次 execution-claim 直接 HTTP200 application.executionGranted=true；在当前内置临时执行者开始核验原冻结信封 manifest、规则与参考图，按已批准参数制作代表页视觉稿。"
+        },
+        {
+          "kind": "component-image",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "41662392-e731-4970-a8df-876797540a9a",
+          "startedAt": "2026-11-07T05:03:30.153Z",
+          "endedAt": "2026-11-07T05:15:34.674Z",
+          "evidence": null
+        },
+        {
+          "kind": "component-call",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "ad4b8242d87f48669177d5bb3bd75fc8",
+          "startedAt": "2026-11-07T05:04:43.322Z",
+          "endedAt": "2026-11-07T05:08:39.920Z",
+          "evidence": "已直接取得本次advance dispatchGranted:true及完整work，冻结原局部已实际查看；Node REPL有界UTF16分片保存并UTF8字节偏移回读自检通过，即将仅调用一次内置image_gen完整toolArguments。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "id": "b89762ea9702425ab4a44bbab8a11728",
+          "startedAt": "2026-11-07T05:12:11.869Z",
+          "endedAt": "2026-11-07T05:14:10.358Z",
+          "evidence": "本件advance直接HTTP200且dispatchGranted:true，已实际查看原图与C02局部，复用同环境已通过的Node REPL有界保存通道，即将原样调用一次完整toolArguments。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "5f89c495-1dff-4064-84e5-eda22f023692",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "5f89c495-1dff-4064-84e5-eda22f023692",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        },
+        {
+          "kind": "component-call",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+          "startedAt": "2026-11-06T08:51:33.861Z",
+          "endedAt": "2026-11-06T08:56:01.225Z",
+          "evidence": "About to invoke built-in image_gen.imagegen once using complete directly granted frozen toolArguments."
+        },
+        {
+          "kind": "component-call",
+          "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+          "id": "2d669250d90f4ae9b33b4fd2785e386d",
+          "startedAt": "2026-11-06T09:08:12.288Z",
+          "endedAt": "2026-11-06T09:16:48.935Z",
+          "evidence": "本执行者已完整读取同次advance唯一直接许可，核对冻结输入与引用PNG摘要，下一步立即调用一次内置image_gen.imagegen。"
+        }
+      ],
+      "dispatchGranted": false
+    }
+  }
+}

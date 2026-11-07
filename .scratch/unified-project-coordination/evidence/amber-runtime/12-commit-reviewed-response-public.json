@@ -1,0 +1,24 @@
+{
+  "observedAt": "2026-11-07T09:37:57.764Z",
+  "httpStatus": 200,
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "revision": 16,
+  "response": null,
+  "error": null,
+  "application": {
+    "status": "delivered",
+    "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+    "dispatchGranted": false,
+    "unknownReconciled": {
+      "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+      "reviewOperationId": "amber-commit-direct-after-recovery-01"
+    }
+  },
+  "rawEvidence": {
+    "sha256": "f21206bc95d1526cca1f7caa4620ed190aae7b036c6f7950807b834a6f8d4516",
+    "bytes": 91950,
+    "storage": "本地完整原响应保留；此文件仅为公开业务字段白名单摘要"
+  }
+}

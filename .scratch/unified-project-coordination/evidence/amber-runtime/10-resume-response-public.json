@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T09:37:57.761Z",
+  "httpStatus": 200,
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "unknown",
+  "revision": 15,
+  "response": null,
+  "error": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
+  "application": {
+    "status": "saved_pending_review",
+    "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+    "dispatchGranted": false
+  },
+  "rawEvidence": {
+    "sha256": "9e1d8ef0ad297ee07b7075f276ae40d93d91f690dfa023d54560f6717c7b1b6c",
+    "bytes": 93661,
+    "storage": "本地完整原响应保留；此文件仅为公开业务字段白名单摘要"
+  }
+}

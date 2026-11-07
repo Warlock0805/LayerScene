@@ -1,0 +1,9 @@
+{
+  "observedAt": "2026-11-07T09:26:37.124Z",
+  "requestId": "ea9fa3c3-b063-4f75-9dd8-e2c256859504",
+  "httpStatus": 202,
+  "status": "submitting",
+  "error": null,
+  "source": "同一次明确资料预检拒绝的原编号补提；完整原text/context，桥仍执行预检和同requestId幂等",
+  "imageCalls": 0
+}

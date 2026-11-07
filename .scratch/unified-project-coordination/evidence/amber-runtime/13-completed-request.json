@@ -1,0 +1,78 @@
+{
+  "status": "completed",
+  "response": "琥珀镂空徽章已由原owner恢复审核，direct原PNG的七项内容与三项透明检查通过，保持1295×1214原始像素与alpha，完成本件交付。",
+  "source": {
+    "host": "local",
+    "interface": "image_gen.imagegen",
+    "responseId": "exec-4054634a-701f-4243-a434-6614381dd290"
+  },
+  "result": {
+    "assemblyObservation": {
+      "observationMethod": "actual-image-review",
+      "sourceReferenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "evidence": "同一原owner已实际查看640×480源图、240×225冻结局部和1295×1214合格原PNG的深浅底；原图外环约156像素宽，候选外环约830像素宽，按主体等比例显示，文字独立。",
+      "image": {
+        "referenceBBox": [
+          200,
+          120,
+          440,
+          345
+        ],
+        "placement": {
+          "x": 199,
+          "y": 118,
+          "width": 243,
+          "height": 228,
+          "rotation": 0
+        },
+        "z": 0,
+        "evidence": "实际候选环体约在x225至1054、y224至1064，顶部菱形约在y85至309；全图按约0.1875显示，使环体回到源图中央约[242,160,398,316]，留白和柔光随原图整体显示变换。"
+      },
+      "texts": [
+        {
+          "textRef": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763:T001",
+          "placement": {
+            "x": 64,
+            "y": 70,
+            "width": 280,
+            "height": 36,
+            "rotation": 0
+          },
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 28,
+            "color": "#e9eef4",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "z": 1,
+          "evidence": "实际源图完整标题位于左上方，左缘约64、顶缘约72，单行浅灰白字；其内容和归属使用冻结textRef。",
+          "createNew": true
+        },
+        {
+          "textRef": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763:T002",
+          "placement": {
+            "x": 210,
+            "y": 358,
+            "width": 230,
+            "height": 28,
+            "rotation": 0
+          },
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 20,
+            "color": "#a8bbc7",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "z": 1,
+          "evidence": "实际源图独立说明位于圆环下方约x211至431、y362至378，单行蓝灰色字；使用冻结textRef独立放置。",
+          "createNew": true
+        }
+      ]
+    }
+  }
+}

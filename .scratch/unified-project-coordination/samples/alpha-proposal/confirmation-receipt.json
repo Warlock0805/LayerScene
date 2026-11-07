@@ -1,0 +1,18 @@
+{
+  "actor": "user",
+  "batch_scope_sha256": "a3cef64635d754b8089eff3ec775fa56e171856500fefe2e1e10cbc48e7fe3e3",
+  "batch_size": 1,
+  "confirmation_id": "cc3d4bf87ab843d39fdd0f216b4ea24a",
+  "confirmed_at": 1794042944,
+  "entries": [
+    {
+      "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\violet(组件列表).md",
+      "component_list_sha256": "9897a2116872c8a16841141f7a423bdb3f0c3e0d33507c7c48e2307310e9e420",
+      "revision": 1
+    }
+  ],
+  "evidence_ref": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/approval.json",
+  "output_policy": "transparent-first-v3",
+  "receipt_sha256": "e4e5928d0270fb60ba761cc8716d4e9da70704bc2b0a2b726f2fb238ddbc2e2c",
+  "version": 2
+}

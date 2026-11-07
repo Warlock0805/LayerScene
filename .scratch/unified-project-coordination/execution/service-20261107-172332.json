@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-11-07T09:23:32.1823758Z",
+  "pid": 51180,
+  "sourceHead": "1fdbfe522f29a2fbd7c10562c3262c9cb3e9c9ea",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\05-before-final-history-update.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-172332.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-172332.err.log"
+}

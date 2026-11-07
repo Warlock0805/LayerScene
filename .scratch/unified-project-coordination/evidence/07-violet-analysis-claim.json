@@ -1,0 +1,11 @@
+{
+  "observedAt": "2026-11-07T09:26:59.756Z",
+  "httpStatus": 200,
+  "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+  "requestId": "ea9fa3c3-b063-4f75-9dd8-e2c256859504",
+  "claimGranted": true,
+  "handoff": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\ea9fa3c3-b063-4f75-9dd8-e2c256859504.envelope.json",
+    "sha256": "c11fac2b24e6901097751c62e01a4a6ecef273302326135429a5f8a8b71e5120"
+  }
+}

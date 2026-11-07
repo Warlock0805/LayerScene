@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T09:00:52.408Z",
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "operationId": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204",
+  "tool": "codex_app.send_message_to_thread",
+  "threadId": "01a1b4c6-01e4-7c83-a7d7-7509b377bc4f",
+  "target": "/root/runtime_amber_image",
+  "actualResponse": "direct app-server input is not allowed for multi-agent v2 sub-agents",
+  "outcome": "explicitly_rejected",
+  "followingNativeList": {
+    "agents": [
+      {
+        "agent_name": "/root/runtime_amber_image",
+        "agent_status": "pending_init"
+      }
+    ]
+  },
+  "scope": "一次发送明确被宿主拒绝；未将拒绝写为接受，也未创建替代执行者。后续只核对同一原执行者。",
+  "imageCalls": 0
+}

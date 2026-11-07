@@ -1,0 +1,30 @@
+{
+  "approvedAt": "2026-11-07T09:15:44.656Z",
+  "source": "本聊天实际用户对本独立样本问题明确回复：批准该独立样本与最多4次新额度（推荐）",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "scope": "独立透明回退专项验收",
+  "plan": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/proposal.md",
+  "planSha256": "834bd12c77344dc2411593d3c3958f24defbfea7b309edf614dd9d573615cbdc",
+  "entries": [
+    {
+      "source": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/violet.png",
+      "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+      "list": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal/violet(组件列表).md",
+      "listSha256": "9897a2116872c8a16841141f7a423bdb3f0c3e0d33507c7c48e2307310e9e420",
+      "revision": 1
+    }
+  ],
+  "callLimits": {
+    "violet/C01": 4
+  },
+  "phaseCallLimits": {
+    "violet/C01": {
+      "direct": 1,
+      "solid": 1,
+      "alpha": 2
+    }
+  },
+  "totalLimit": 4,
+  "visualDraftLimit": 0,
+  "stopConditions": "direct合格即停，真实失败才solid；合格中间图才alpha，每次fresh none；solid不合格停止；未知、保存失败不重生、不回补；不转移原样本或奖励额度。"
+}

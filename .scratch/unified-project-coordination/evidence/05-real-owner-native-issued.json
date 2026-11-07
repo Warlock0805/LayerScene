@@ -1,0 +1,162 @@
+{
+  "observedAt": "2026-11-07T08:59:26.177Z",
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "httpStatus": 200,
+  "operationId": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204",
+  "resumeGranted": true,
+  "ownerContinuation": {
+    "tool": "codex_app.send_message_to_thread",
+    "hostId": "local",
+    "threadId": "01a1b4c6-01e4-7c83-a7d7-7509b377bc4f",
+    "target": "/root/runtime_amber_image",
+    "original": {
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+      "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+      "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+      "executorId": "/root/runtime_amber_image",
+      "runId": "64fdf845-a5ec-44a1-8b28-759dd261de37",
+      "imageCoordinationId": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+      "ownerState": "held",
+      "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+      "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+      "approvalSha256": "f69e4ffb18faf49f0d53474611c6962e6a779f152beb1c351add51f6031aeae9",
+      "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+      "listingSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+      "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "maxCalls": 4,
+      "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+      "contractSha256": "35caa90242e70e69d9ffc2742247bb2ac4af501990b8141dde7cd4fa4f4184b5",
+      "bindingGeneration": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "workflow": {
+        "version": "black-white-pair-ui-assets-2026-10-27",
+        "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+        "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+        "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+      },
+      "expectedHost": "local",
+      "expectedProject": "ab321b9f-c672-447a-87b3-13efdb30a346"
+    },
+    "imageCallsAuthorized": false,
+    "scope": "candidate-review",
+    "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+    "phase": "direct",
+    "candidateSha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738",
+    "requiresResume": true,
+    "resumeArguments": {
+      "executor_ended": true,
+      "evidence": "原生 completed 与当前原候选已核对",
+      "recovery_operation_id": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204"
+    },
+    "instructions": "先由同一原owner沿原callback提交resumeArguments给官方resume，仅恢复本次已核对原候选的锁并完成原审核；保留明确暂停，替换范围的新生成与重试继续停止。先审核本次已核对的原候选，inspect不解除未知；仅该候选有效审核可核对对应未知。后续图片仍须原advance唯一直接许可。"
+  },
+  "continuation": {
+    "stage": "component",
+    "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+    "original": {
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+      "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+      "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+      "executorId": "/root/runtime_amber_image",
+      "runId": "64fdf845-a5ec-44a1-8b28-759dd261de37",
+      "imageCoordinationId": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+      "ownerState": "held",
+      "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+      "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+      "approvalSha256": "f69e4ffb18faf49f0d53474611c6962e6a779f152beb1c351add51f6031aeae9",
+      "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+      "listingSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+      "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "maxCalls": 4,
+      "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+      "contractSha256": "35caa90242e70e69d9ffc2742247bb2ac4af501990b8141dde7cd4fa4f4184b5",
+      "bindingGeneration": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "workflow": {
+        "version": "black-white-pair-ui-assets-2026-10-27",
+        "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+        "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+        "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+      },
+      "expectedHost": "local",
+      "expectedProject": "ab321b9f-c672-447a-87b3-13efdb30a346"
+    },
+    "checkedAt": "2026-11-07T08:59:26.078Z",
+    "operationId": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204",
+    "challenge": {
+      "operationId": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204",
+      "createdAt": 1794040459401,
+      "expiresAt": 1794042259401,
+      "connectionGeneration": 0,
+      "original": {
+        "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+        "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+        "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+        "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "executorId": "/root/runtime_amber_image",
+        "runId": "64fdf845-a5ec-44a1-8b28-759dd261de37",
+        "imageCoordinationId": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+        "ownerState": "held",
+        "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+        "approvalId": "21103ba1-84cb-4114-b7a2-55e727eb23a4",
+        "approvalSha256": "f69e4ffb18faf49f0d53474611c6962e6a779f152beb1c351add51f6031aeae9",
+        "interfaceVersionId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+        "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+        "listingSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+        "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+        "maxCalls": 4,
+        "stopCondition": "依据已批准 sample-plan.md revision 1：amber/C01 direct最多1次，只有真实质量失败才solid最多1次，合格中间图才alpha最多2次，每次全新隔离；逐件最多4次。任一阶段合格即按路线停止；solid不合格停止，alpha失败不重做solid。未知、保存失败、归属不明不重生、不回补；连续两次基础设施超时停止整批新派发。原奖励工程及预算独立。",
+        "contractSha256": "35caa90242e70e69d9ffc2742247bb2ac4af501990b8141dde7cd4fa4f4184b5",
+        "bindingGeneration": "35aca6ba-05c0-4340-90cb-4fd162538693",
+        "workflow": {
+          "version": "black-white-pair-ui-assets-2026-10-27",
+          "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+          "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+          "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+        },
+        "expectedHost": "local",
+        "expectedProject": "ab321b9f-c672-447a-87b3-13efdb30a346"
+      },
+      "digest": "35aed47a530f6d8c3859ba97eaf1e7ff91e5f0655a295cc1e2ecea1e0d836fdf"
+    },
+    "status": "owner_checked",
+    "message": "原候选与完整返回已核对；原锁已过期，等待同一 owner 使用官方恢复后审核。",
+    "issues": [
+      "原锁expired，需核对旧执行者后恢复",
+      "原锁expired，需核对旧执行者后恢复"
+    ],
+    "delivery": {
+      "id": "6a29e251-1989-43e4-8290-dcb8353a7bc3-resume-a5a7b3169cd40bb4674138700d962c51",
+      "checkpoint": "35aed47a530f6d8c3859ba97eaf1e7ff91e5f0655a295cc1e2ecea1e0d836fdf",
+      "status": "queued",
+      "createdAt": "2026-11-07T08:34:19.673Z",
+      "updatedAt": "2026-11-07T08:34:19.785Z",
+      "receipt": {}
+    },
+    "nativeEvidence": {
+      "source": "local-codex-readonly-index-and-rollout",
+      "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+      "callId": "exec-cd088331-df56-4e6a-a459-95d7472f93fa",
+      "turnId": "01a1b521-0d9b-7be1-a3ca-d49e6f7888f1",
+      "tool": "codex_app.read_thread",
+      "toolCompletedAt": 1794041705121,
+      "toolResultSha256": "fe3f0e9413d94ea292e5d1acd44213ef12671629daa78efc75c33498607d4097",
+      "ownerThreadId": "01a1b4c6-01e4-7c83-a7d7-7509b377bc4f",
+      "ownerTurnId": "01a1b4d4-b286-77e2-abff-366dfda894e8",
+      "spawnCallId": "call_d35470bf40d54339b56dde80580bd2b2",
+      "spawnTurnId": "01a1b40e-af10-7ad1-a63f-ebca7d399577"
+    },
+    "remainingCalls": 3,
+    "nextAction": "followup_original_owner",
+    "ownerContinuationGrantedAt": "2026-11-07T08:59:26.078Z",
+    "ownerTransport": {
+      "tool": "codex_app.send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1b4c6-01e4-7c83-a7d7-7509b377bc4f"
+    }
+  },
+  "message": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
+  "scope": "真实宿主重开后同一次继续，以实际官方读取原child的完整原生返回核验；本步骤图片调用0"
+}

@@ -1,0 +1,18 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {localApi} from './local-api.mjs';
+import {scopedReferenceIdentity} from '../../../src/editor/scoped-references.js';
+const call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',requestId='ea9fa3c3-b063-4f75-9dd8-e2c256859504';
+const evidence=JSON.parse(await readFile('.scratch/unified-project-coordination/evidence/07-violet-original-dispatch-readonly.json','utf8'));
+if(evidence.requestId!==requestId||evidence.bridgeGetStatus!==404||evidence.mirroredRequestExists||evidence.diagnosticState!=='verified'||!evidence.analysisError.startsWith('当前宿主的资料读取权限尚待核验'))throw Error('缺少本次明确预检拒绝的独立证据');
+const p=(await call(`/api/projects/${projectId}`)).body;
+const a=p.continuousCreation.analyses.find(a=>a.requestId===requestId);
+if(!a||a.status!=='unknown'||a.error!==evidence.analysisError)throw Error('原分析状态已变化');
+const binding=(await call('/api/planning-codex/binding')).body,headers={'X-LayerScene-Session':binding.sessionToken};
+const prior=await call(`/api/planning-codex/requests/${requestId}`,undefined,headers);
+if(prior.status!==404)throw Error('桥已有原记录或状态不明，只核对现有记录');
+const input={requestId,targetThreadId:'01a1b40e-a7d4-7b20-9b74-a8a631366c26',text:a.instructions,context:{projectId,pageId:a.pageId,...scopedReferenceIdentity(a),referenceIds:a.references.map(r=>r.id),visualBasis:a.visualBasis,observationProtocol:'actual-image-review-v1'}};
+const result=await call('/api/planning-codex/requests',input,headers);
+const record={observedAt:new Date().toISOString(),requestId,httpStatus:result.status,status:result.body.status,error:result.body.error,source:'同一次明确资料预检拒绝的原编号补提；完整原text/context，桥仍执行预检和同requestId幂等',imageCalls:0};
+await writeFile('.scratch/unified-project-coordination/evidence/07-violet-original-analysis-recovered.json',JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify(record,null,2));
+if(![200,202].includes(result.status))throw Error('原分析仍受阻，保留原编号');

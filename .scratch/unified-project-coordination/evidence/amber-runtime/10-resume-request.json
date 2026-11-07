@@ -1,0 +1,11 @@
+{
+  "result": {
+    "operationId": "amber-resume-after-host-reopen-01",
+    "operation": "resume",
+    "arguments": {
+      "executor_ended": true,
+      "evidence": "原生 completed 与当前原候选已核对",
+      "recovery_operation_id": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204"
+    }
+  }
+}

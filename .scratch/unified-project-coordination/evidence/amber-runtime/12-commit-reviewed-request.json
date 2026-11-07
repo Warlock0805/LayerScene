@@ -1,0 +1,69 @@
+{
+  "result": {
+    "operationId": "amber-commit-direct-after-recovery-01",
+    "operation": "commit-reviewed",
+    "arguments": {
+      "component_id": "C01",
+      "phase": "direct",
+      "attempt_id": "e58ae37ccde24cda94bd840a78119e7d",
+      "review_note": {
+        "schema": "single-component-review-v1",
+        "identity_review": {
+          "status": "pass",
+          "reviewer": "/root/runtime_amber_image",
+          "candidate_sha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738",
+          "identity_sha256": "bae12ac0472b996614bc27aeac36d9af1fb53f1fccb0e7d432ada1b952da835c",
+          "checks": {
+            "subject": {
+              "status": "pass",
+              "observed": "已对照冻结原图及局部：候选为单个琥珀金色镂空圆环徽章，完整包含环体、顶部菱形及外围柔光，主体身份一致。"
+            },
+            "geometry": {
+              "status": "pass",
+              "observed": "圆环与内孔基本同心、正圆，环带相对厚度和孔径与原局部相近；顶部竖向菱形下尖与环体相连，未见主体拉伸、断裂或内部结构缺失。"
+            },
+            "appearance": {
+              "status": "pass",
+              "observed": "保留琥珀棕金环带、浅金较粗外边和较细内边，菱形为浅金填充和金棕边线；轻微色阶与柔和渐变不影响原简洁二维UI风格和辨识。"
+            },
+            "details": {
+              "status": "pass",
+              "observed": "顶部仅一个尖端朝上的连体菱形，没有新增文字、功能符号或其他装饰，朝向与原图一致。"
+            },
+            "exclusions": {
+              "status": "pass",
+              "observed": "候选不含标题“徽章 · 独立系列”、说明“环形主体与柔光独立保留”及深蓝页面底；圆孔和本体外露出相应深浅预览底色。"
+            },
+            "completion": {
+              "status": "pass",
+              "observed": "原图完整可见的圆环、圆孔、顶饰均保留，没有推测额外结构或补入遮挡装饰；主体和外围柔光均未被画布边缘截断。"
+            },
+            "effects": {
+              "status": "pass",
+              "observed": "金黄色柔和光晕沿环体外侧平滑衰减，位置、归属与原图一致；实际深浅底均保留自然柔边，未见硬切光圈或多余实体投影。"
+            }
+          },
+          "transparency": {
+            "light_background": {
+              "status": "pass",
+              "observed": "已实际查看1295×1214原尺寸浅底预览：中央孔洞及外围呈均匀浅底，光晕自然衰减，未见可见棋盘格、深蓝底残留或杂色边；环带与菱形保持实体颜色。"
+            },
+            "dark_background": {
+              "status": "pass",
+              "observed": "已实际查看1295×1214原尺寸深底预览：中央孔洞及外围露出深底，金色边线和光晕连续，未见白色底片、黑色硬边或主体明显透底。少量低alpha散点在预览中不形成可见缺陷。"
+            },
+            "holes_edges": {
+              "status": "pass",
+              "observed": "中央圆孔完整、边界连续，内圈金色细边未破损；顶饰连接完整。外轮廓抗锯齿和柔光过渡自然，未发现错误孔洞、缺口或效果截断。"
+            }
+          }
+        },
+        "output": {
+          "status": "pass",
+          "mode": "透明PNG",
+          "details": "原PNG1295×1214、SHA256 d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738；实际alpha直方图含全透明、半透明及不透明值，结合原尺寸深浅底实际视觉检查满足透明交付，保留同次原PNG字节。"
+        }
+      }
+    }
+  }
+}

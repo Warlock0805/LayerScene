@@ -1,0 +1,23 @@
+{
+  "observedAt": "2026-11-07T09:21:36.185Z",
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c",
+      "kind": "host-diagnostic",
+      "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "editing",
+      "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+      "state": "pending-native",
+      "createdAt": 1794043224856,
+      "message": "已收到诊断回写，等待核对当前聊天的实际执行记录",
+      "requiredFiles": [
+        {
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\80128f48-a421-481d-ba4e-7716f18bad15.png",
+          "sha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c"
+        }
+      ],
+      "capabilities": {}
+    }
+  }
+}

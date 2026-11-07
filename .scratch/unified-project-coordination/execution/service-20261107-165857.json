@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-11-07T08:58:57.0352429Z",
+  "pid": 56016,
+  "sourceHead": "ff31a720070c153782075b68aff566be46dac88c",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\05-before-native-envelope-update.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-165857.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261107-165857.err.log"
+}

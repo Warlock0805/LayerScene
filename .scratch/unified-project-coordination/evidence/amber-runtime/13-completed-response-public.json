@@ -1,0 +1,29 @@
+{
+  "observedAt": "2026-11-07T09:37:57.781Z",
+  "httpStatus": 200,
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "completed",
+  "revision": 17,
+  "response": "琥珀镂空徽章已由原owner恢复审核，direct原PNG的七项内容与三项透明检查通过，保持1295×1214原始像素与alpha，完成本件交付。",
+  "error": null,
+  "application": {
+    "status": "applied",
+    "binding": {
+      "componentId": "0362144c-3cf9-4dd1-84bc-63dd15fb9783",
+      "versionId": "8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+      "instanceId": "fd01914d-33ee-44f7-93d3-44ea466fd2e3"
+    },
+    "projectRevision": 55,
+    "layoutObservation": {
+      "status": "observed",
+      "planDigest": "52682c90a6591d6543fcb9ac496466e53827dddaf92150b6ca1496910fc406fd",
+      "conflicts": []
+    }
+  },
+  "rawEvidence": {
+    "sha256": "d5d38380ce51cacd0b4fe863dee0d88b8a3d079ceb836cf67c99732150fb3cc7",
+    "bytes": 4698613,
+    "storage": "本地完整原响应保留；此文件仅为公开业务字段白名单摘要"
+  }
+}

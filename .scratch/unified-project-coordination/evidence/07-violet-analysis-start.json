@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T09:17:07.662Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+  "sourceReferenceId": "80128f48-a421-481d-ba4e-7716f18bad15",
+  "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+  "analysisStatus": 409,
+  "input": {
+    "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+    "referenceIds": [
+      "80128f48-a421-481d-ba4e-7716f18bad15"
+    ],
+    "visualBasis": {
+      "mode": "uploaded",
+      "referenceId": "80128f48-a421-481d-ba4e-7716f18bad15"
+    },
+    "instructions": "已批准独立透明回退样本proposal.md版本1。只做零图片真实观察：采用violet原图，仅识别C01紫晶钥匙孔徽章，主体局部[216,136,424,344]。按权威清单保留八组外齿、紫色实心内层、浅紫描边及中央上圆下梯形钥匙孔，孔洞和主体外透明。标题与说明为两条独立普通文字。输出正式rows/ordinaryTexts/observations与必要局部身份规格，逐项记录实际源图观察，不新建批准或调用图片。"
+  },
+  "newImageCalls": 0
+}

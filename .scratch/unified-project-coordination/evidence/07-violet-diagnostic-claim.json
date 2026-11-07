@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-07T09:20:51.790Z",
+  "httpStatus": 200,
+  "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+  "requestId": "probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c",
+  "claimGranted": true,
+  "handoff": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c.envelope.json",
+    "sha256": "2c3cc2a66d0f91c28d2c2b9abc0cb025dd91acf6e24e52dcdbeaf574eb380aa2"
+  },
+  "instructions": {
+    "tool": "functions.exec",
+    "code": "text(JSON.stringify({operationId:\"probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c\",digest:\"39292365b6bbe8135240733f1f649b00219a493136c3d14e00934b932ae484ab\",tools:ALL_TOOLS.filter(t=>/image_gen|view_image/.test(t.name)).map(t=>({name:t.name,description:t.description}))}));const result=await tools.exec_command({\"cmd\":\"& 'C:\\\\Program Files\\\\nodejs\\\\node.exe' 'E:\\\\LayerScene\\\\src\\\\bridge\\\\diagnostic-runner.mjs' '--message-path' 'C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\LayerScene\\\\.current-sessions\\\\delivery\\\\probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c.envelope.json' '--message-sha256' '2c3cc2a66d0f91c28d2c2b9abc0cb025dd91acf6e24e52dcdbeaf574eb380aa2' '--request-id' 'probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c' '--thread-id' '01a1b40e-a7d4-7b20-9b74-a8a631366c26' '--operation-id' 'probe-0ebd5a9e98f0d02881b84014c79f5f479e3e2354ecf93b339da6316ecd91537c' '--digest' '39292365b6bbe8135240733f1f649b00219a493136c3d14e00934b932ae484ab' '--runner-sha256' '8b300aadea82b368434c608758b7f8126137b846e78099577510b3c3d5774aae'\",\"sandbox_permissions\":\"require_escalated\",\"justification\":\"允许固定本机脚本核对已确认资料并向原本机诊断回写吗？\"});text(result.output);const viewed0=await tools.view_image({path:\"E:\\\\LayerScene\\\\.runtime\\\\editor-projects\\\\dc7daf79-1057-486a-8633-ed49b722933c\\\\references\\\\80128f48-a421-481d-ba4e-7716f18bad15.png\"});image(viewed0.image_url);"
+  }
+}

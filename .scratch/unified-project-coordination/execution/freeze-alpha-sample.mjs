@@ -1,0 +1,16 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+const root='E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-proposal';
+const script='resources/component-workflow/black-white-pair-ui-assets-2026-10-27/scripts/workflow_guard.py';
+const source=`${root}/violet.png`,list=`${root}/violet(组件列表).md`,plan=`${root}/proposal.md`;
+const digest=async path=>createHash('sha256').update(await readFile(path)).digest('hex');
+const validation=JSON.parse(execFileSync('python',['-X','utf8',script,'validate-series',source],{encoding:'utf8'}));
+if(validation.expanded_component_count!==1||validation.list_row_count!==1)throw Error('新增独立清单数量不符');
+const approvedAt=new Date().toISOString();
+const approval={approvedAt,source:'本聊天实际用户对本独立样本问题明确回复：批准该独立样本与最多4次新额度（推荐）',threadId:'01a1b40e-a7d4-7b20-9b74-a8a631366c26',scope:'独立透明回退专项验收',plan,planSha256:await digest(plan),entries:[{source,sourceSha256:await digest(source),list,listSha256:await digest(list),revision:1}],callLimits:{'violet/C01':4},phaseCallLimits:{'violet/C01':{direct:1,solid:1,alpha:2}},totalLimit:4,visualDraftLimit:0,stopConditions:'direct合格即停，真实失败才solid；合格中间图才alpha，每次fresh none；solid不合格停止；未知、保存失败不重生、不回补；不转移原样本或奖励额度。'};
+await writeFile(`${root}/approval.json`,JSON.stringify(approval,null,2)+'\n',{flag:'wx'});
+const receipt=JSON.parse(execFileSync('python',['-X','utf8',script,'confirmation-receipt','--entry',list,'1','--evidence-ref',`${root}/approval.json`,'--confirmed-at',String(Math.floor(Date.parse(approvedAt)/1000)),'--output-policy','transparent-first-v3'],{encoding:'utf8'}));
+await writeFile(`${root}/confirmation-receipt.json`,JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+await writeFile(`${root}/validation.json`,JSON.stringify({observedAt:approvedAt,validation,sourceSha256:await digest(source),listSha256:await digest(list),confirmationReceiptSha256:await digest(`${root}/confirmation-receipt.json`)},null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify({approved:true,sourceSha256:approval.entries[0].sourceSha256,totalLimit:4,phaseCallLimits:approval.phaseCallLimits,receiptPath:`${root}/confirmation-receipt.json`}));

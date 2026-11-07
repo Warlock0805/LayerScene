@@ -1,0 +1,38 @@
+{
+  "observedAt": "2026-11-07T09:15:44.656Z",
+  "validation": {
+    "expanded_component_count": 1,
+    "list_row_count": 1,
+    "planned_imagegen_call_count": 1,
+    "series": [
+      {
+        "series_name": "violet",
+        "sources": [
+          {
+            "component_count": 1,
+            "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\violet(组件列表).md",
+            "empty_difference": false,
+            "expanded_component_count": 1,
+            "list_row_count": 1,
+            "planned_imagegen_call_count": 1,
+            "source_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\violet.png"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "component_count": 1,
+        "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\violet(组件列表).md",
+        "empty_difference": false,
+        "expanded_component_count": 1,
+        "list_row_count": 1,
+        "planned_imagegen_call_count": 1,
+        "source_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\alpha-proposal\\violet.png"
+      }
+    ]
+  },
+  "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+  "listSha256": "9897a2116872c8a16841141f7a423bdb3f0c3e0d33507c7c48e2307310e9e420",
+  "confirmationReceiptSha256": "45843344df6cd6a84089e3bd0e4f727c200a43645080119e13549b8f3d3756be"
+}

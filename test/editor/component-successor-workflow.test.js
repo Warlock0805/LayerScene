@@ -11,7 +11,7 @@ const run=promisify(execFile), oldRoot=resolve('resources/component-workflow/bla
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,JSON.parse(canonical(v[k]))])):Array.isArray(v)?v.map(x=>JSON.parse(canonical(x))):v);
 async function snapshot(path){const result={};for(const e of await readdir(path,{withFileTypes:true})){if(e.name==='__pycache__')continue;const p=join(path,e.name);if(e.isDirectory())Object.assign(result,await snapshot(p));else result[p]=hash(await readFile(p));}return result;}
-async function fixture(t){
+async function fixture(t,{stopAfter}={}){
  const root=await mkdtemp(join(tmpdir(),'layerscene-successor-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const output=join(root,'original'),source=join(root,'source.png'),listing=join(root,'list.md'),evidence=join(root,'original-evidence');await mkdir(evidence);
  await run('python',['-B','-c','from PIL import Image; import sys; Image.new("RGBA",(8,8),(20,140,130,255)).save(sys.argv[1])',source]);
@@ -23,11 +23,14 @@ async function fixture(t){
  const args={source,listing,entries:[{path:listing,revision:1}],receipt_path:join(root,'original-receipt.json'),evidence_ref:'fixture-original-confirmation',confirmation_id:'fixture-original',confirmed_at:1794009600,call_limit:1,phase_call_limits:{direct:1,solid:1,alpha:2},identity,fallback};
  await op('initialize',args);
  const first=await op('advance',{ready:{executor:'fixture-direct',storage_verified:true}});const work=first.reply.work;
+ const fields={root,output,source,listing,identity,fallback,args,op,work};
+ if(stopAfter==='dispatch')return fields;
  const png=await readFile(source),returned={image_url:'data:image/png;base64,'+png.toString('base64')},resultPath=join(root,'returned.json');await writeFile(resultPath,JSON.stringify(returned));
  await op('accept-return',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,result_json_path:resultPath,expected_result_fingerprint:hash(canonical(returned)),expected_image_sha256:hash(png),forwarded:true});
+ if(stopAfter==='saved')return fields;
  await op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:work.attempt_id,candidate_sha256:hash(png),reason:'受控夹具按钮内部不连续',review:{content_status:'fail',details:'受控夹具按钮内部存在明确缺口，属于质量失败'}});
  await op('advance',{ready:{executor:'fixture-direct',storage_verified:true}});
- return {root,output,source,listing,identity,fallback,args,op,work};
+ return fields;
 }
 async function successor(f){
  const authority=await f.op('predecessor-inspect'),output=join(f.root,'successor');
@@ -84,4 +87,19 @@ test('合格 solid 才能进入最多两次 alpha，重复执行者被拒绝且�
  const second=(await s.op('advance',{ready:{...s.ready('alpha-executor-two'),used_executors:['alpha-executor-one']}})).reply.work;assert.equal(second.phase,'alpha');assert.notEqual(second.attempt_id,first.attempt_id);
  const path=await transparent(f),png=await readFile(path);await s.save(second,path);await s.op('commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:second.attempt_id,review_note:review(s,hash(png),{alpha:true})});
  const delivered=await s.op('delivery');assert.deepEqual(await readFile(delivered.path),png);const inspected=await s.op('inspect');assert.equal(inspected.status.reserved_calls,3);assert.equal(inspected.status.budget_exhausted,true);assert.equal(inspected.status.all_components_delivered,true);assert.equal(inspected.status.final_phases.C01,'alpha');
+});
+
+test('未知调用、保存后未审候选、前驱暂停和冻结审核摘要变化均不能授权后继',async t=>{
+ const unknown=await fixture(t,{stopAfter:'dispatch'});await assert.rejects(unknown.op('predecessor-inspect'),/未知调用/);
+ const saved=await fixture(t,{stopAfter:'saved'});await assert.rejects(saved.op('predecessor-inspect'),/真实失败审核/);
+ const f=await fixture(t),a=await f.op('predecessor-inspect');await assert.rejects(f.op('predecessor-inspect',{expected:{...a.predecessor,review_sha256:'0'.repeat(64)}}),/冻结摘要不符/);
+ await f.op('pause');const paused=await snapshot(f.output);await assert.rejects(f.op('predecessor-inspect'),/前驱已暂停/);assert.deepEqual(await snapshot(f.output),paused);
+});
+
+test('前驱暂停后保存同一已派发后继返回并完成该阶段，后续 alpha 新预留仍被阻止',async t=>{
+ const f=await fixture(t),s=await successor(f),work=(await s.op('advance',{ready:s.ready('solid-before-predecessor-pause')})).reply.work;
+ await f.op('pause');const original=await snapshot(f.output);const saved=await s.save(work);assert.equal(saved.reply.state,'saved_pending_review');
+ await s.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:work.attempt_id,review_note:review(s,hash(await readFile(f.source)))});
+ const attempted=await s.op('advance',{ready:s.ready('alpha-after-predecessor-pause')});assert.equal(attempted.reply.code,'local_operation_failed');assert.match(attempted.error,/前驱已暂停/);
+ const inspected=await s.op('inspect');assert.equal(inspected.status.reserved_calls,1);assert.equal(inspected.stages.some(x=>x.phase==='alpha'),false);assert.deepEqual(await snapshot(f.output),original);
 });

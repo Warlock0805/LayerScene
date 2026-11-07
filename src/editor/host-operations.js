@@ -21,7 +21,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -170,6 +170,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const available=(await projects(id)).projects.find(p=>p.projectId===selected.projectId&&p.hostId===selected.host&&p.projectKind==='local');
   if(continuation&&!text(input.previousBindingId))fail('请明确确认原聊天后建立接续');
   if(slot.current&&!continuation){await service.save(id);return {state:'bound',binding:slot.current,operation:null};}
+  if(!slot.current&&!continuation&&input.confirmed===true&&reuseCurrentSession){const reused=await reuseCurrentSession(id,{confirmed:true,role:input.role});if(reused.operation?.state==='ready')return {state:'bound',binding:reused.operation.binding,operation:reused.operation};}
   if(input.confirmed!==true)fail('请明确确认工程、项目、界面和角色后创建聊天');
   await checkedManagementBinding(id);
   const materials=await checkArtifacts?.({id,input:{kind:'manual-binding',role:input.role},binding:clone(managementBinding(id))});

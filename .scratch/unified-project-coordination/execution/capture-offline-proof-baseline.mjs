@@ -1,0 +1,13 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {localApi} from './local-api.mjs';
+const phase=process.argv[2];assert(['before','after'].includes(phase));
+const call=await localApi(),id='dc7daf79-1057-486a-8633-ed49b722933c',base=`/api/projects/${id}`,sha=v=>createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v)).digest('hex');
+const [project,draft,submitted,binding]=await Promise.all([call(base),call(`${base}/pending-drafts/upc-advice-restored-draft`),call(`${base}/pending-drafts/f2806fcb-9bf3-43cf-84cd-4e08b25c7b88`),call('/api/suite-codex/binding')]);
+for(const r of [project,draft,submitted,binding])assert.equal(r.status,200);
+const request=await call('/api/suite-codex/requests/suite-b51153e62c8a2e3f1aa5898b04b284e515399b1467e448617bf266a5d566ebab',undefined,{'X-LayerScene-Session':binding.body.sessionToken});assert.equal(request.status,200);assert.equal(request.body.status,'completed');
+const p=project.body,page=p.pages.find(p=>p.id==='4552e610-541c-49f2-84e2-aa20f4802f55'),image=p.componentImageCoordination.images.find(i=>i.id==='8363608c-6a0f-4dd4-aaae-3e8d7a129d79');
+assert.equal(image.owner.state,'released');assert.equal(image.receipt.workflowEnded,true);assert(!p.componentGeneration.tasks.some(t=>t.inFlight));
+const d=draft.body.draft,s=submitted.body.draft,record={observedAt:new Date().toISOString(),phase,projectId:id,revision:p.revision,pageId:page.id,pageSha256:sha(page),pageInstancesSha256:sha(page.instances),pendingDraft:{id:d.id,revision:d.revision,stage:d.stage,operationSha256:sha(d.operation),requestId:d.requestId??null,requestRefs:d.requestRefs,hasPreparation:!!d.preparation},submittedDraft:{id:s.id,intentRequestId:s.requestId,requestRefs:s.requestRefs,operationSha256:sha(s.operation)},originalBusiness:{requestId:request.body.requestId,status:request.body.status,revision:request.body.revision,updatedAt:request.body.updatedAt,applicationSha256:sha(request.body.application),resultSha256:sha(request.body.result??null)},violet:{ownerState:image.owner.state,workflowEnded:image.receipt.workflowEnded,actualCalls:1},mainInFlightCount:p.componentGeneration.tasks.filter(t=>t.inFlight).length,rewardSha256:createHash('sha256').update(await readFile('E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json')).digest('hex'),scope:'只读核对既有未提交零图片草稿及原已完成且已领取业务；不提交、不重领、不派发模型或图片。'};
+await writeFile(`E:/LayerScene/.scratch/unified-project-coordination/evidence/02-real-offline-${phase}-baseline.json`,JSON.stringify(record,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(record,null,2));

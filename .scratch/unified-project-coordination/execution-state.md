@@ -101,3 +101,12 @@
 - 原批次revision57结束、3/4合格、4/7实际调用；teal/C01原预算缺件，amber direct合格unused3不转移，teal2原版本保留且画布0实例。两图级区间重叠，原生图片工具不重叠gap4110ms，整屏审核保持独立。
 - 01/03/04/05/08/09/10完成；02/06/07开放。observer offlineObserved=false不变，02真实离线提示仍缺适用证据。07新violet独立批准最多4次、分析阶段没有真实alpha证据，原样本预算不移用。
 - 核对入口：`evidence/05-original-owner-native-final.json`、`evidence/amber-runtime/16-image-closeout.json`、`evidence/08-original-batch-final.json`；产品行为见 `docs/current-session.md` 与ADR-0008。原奖励SHA仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`。
+
+## 2026-11-07 紫晶样本与后继回退范围
+
+- 集成 `3f5bb0c`，产品PID23316加载 `12eb632`、固定4325。紫晶单件direct真实审核合格，调用1/4后停止，solid/alpha均0；原PNG、完整返回、版本及两条独立文字已保存，owner释放。父级核对见 `evidence/07-violet-parent-closeout.json`；原尺寸视觉审核由该图协调者完成。当前范围为部分成员，整屏待审核；页级收尾的资料权限预检失败独立保留。缺少调用边界独立参数审计文件，如实保留 `verification_incomplete`，不事后补造。
+- 原三图样本仍4/7、3/4合格，原奖励SHA不变；紫晶余3与原样本余3不移用。真实alpha未发生，07/06保持开放。
+- 用户已明确批准 `samples/alpha-successor/proposal.md` 版本1及其独立新增上限3（solid1、alpha2、无direct）。实际原生用户事件和方案SHA见该目录 `approval.json`。该新增软件范围尚未实施：原契约/账本只读保全，显式后继批准、独立执行期与预算、真实前驱失败核验、补缺回流、暂停及未知保护、每次alpha全新隔离。先完成实施、两轴审查和零图片验证，再执行追加样本；solid若已透明合格同样提前停止。
+- 02断连补证已具备原真实连接私有冻结与公开SHA `239935a10f47e46feb16ac48188202c024736f40cf9a88dde757eacb5547bac6`；退出前原planning/editing均实际available，原planning认证续期至10:41:14Z。既有零图片草稿和已completed原suite请求只读基线见 `evidence/02-real-offline-before-baseline.json`，无新任务/图片调用。
+- 下一实际宿主重开后，先核对当前pipe SHA变化及4325状态。保留上次真实pipe字节，用 `execution/start-real-stale-connection.ps1` 在原地址验证真实旧连接失效（若仍可达就如实停止该场景），正式availability及实际浏览器证明提示、草稿/画布保留。随后恢复新真实连接并沿原绑定续期，仅核对原草稿及原completed请求。详细浏览器路径：项目与聊天 → 草稿 `upc-advice-restored-draft` 继续/确认审阅 → 仅在旧连接不可达窗口点一次“开始原操作”；失败发生在分配intent/request之前。恢复后只审阅恢复，不再次开始；对草稿 `f2806fcb-9bf3-43cf-84cd-4e08b25c7b88` 仅核对原请求。严禁点“准备主聊天并开始”触发自动派发。
+- 样本字节保护 `3aade95` 已合入；Windows真实Git检出验证22/22逐字节一致、3份回执及5条清单绑定有效。实现树8处旧CRLF检出差异保留，不按干净树清理。

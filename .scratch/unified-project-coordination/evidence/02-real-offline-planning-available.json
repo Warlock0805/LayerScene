@@ -1,0 +1,20 @@
+{
+  "observedAt": "2026-11-07T10:13:57.687Z",
+  "status": 200,
+  "body": {
+    "ready": true,
+    "availability": {
+      "status": "available",
+      "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+      "checkedAt": "2026-11-07T10:13:57.689Z",
+      "lastKnownStatus": "available",
+      "connectionGeneration": 0,
+      "needsVerification": false,
+      "message": "工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。",
+      "activity": {
+        "state": "busy",
+        "turnId": "01a1b521-0d9b-7be1-a3ca-d49e6f7888f1"
+      }
+    }
+  }
+}

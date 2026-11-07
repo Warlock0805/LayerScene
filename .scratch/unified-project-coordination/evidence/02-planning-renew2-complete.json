@@ -1,0 +1,12 @@
+{
+  "observedAt": "2026-11-07T10:11:37.348Z",
+  "status": 200,
+  "operationId": "upc-real-planning-01",
+  "role": "planning",
+  "state": "ready",
+  "expiresAt": 1794048074980,
+  "expired": false,
+  "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+  "sessionId": "42febbad-8a9e-4ca0-b712-546cec95a6fb",
+  "scope": "同一原绑定与session续期；原请求、批准和预算保持"
+}

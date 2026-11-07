@@ -1,6 +1,6 @@
 # 工程主聊天专项验收矩阵
 
-适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。本文核对代码基线为集成 `0de0ed03bf21fa24b98876faee8924a8ad4dd08e`；证据已同步集成 `a519c45`（软件代码与 `0de0ed0` 相同）。文档交付提交及之后的新增验收由对应提交和下方增量记录追溯。矩阵不降低 A01 至 A13 的要求。
+适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。本文核对代码基线为集成 `04adb00bd907f3bdc6cfb3a074aa2e38cd9b4e6c`；真实证据随 `a519c45` 整合，03 零新增接续修复为 `0de0ed0`，随后集成 10 的历史组件只读展示。文档交付提交及之后的新增验收由对应提交和下方增量记录追溯。矩阵不降低 A01 至 A13 的要求。
 
 ## 证据与结论规则
 
@@ -38,7 +38,7 @@
 | A09 | 01、04、10 当前集成。受控、正式服务、实际浏览器；副本新增摘要已随 `a519c45` 合入。 | 跨工程及伪造身份拒绝、历史冻结版本/批准/原认证保护见 [01-current-session.md](01-current-session.md)、[10-history-protection.md](10-history-protection.md)。真实装配人工编辑、撤销重做及原 PNG 保留见 A07。未开始停止 200、重复 200、未知停止 409，见 [10-real-service-stop.json](10-real-service-stop.json)、[10-browser-stopped-page.jpg](10-browser-stopped-page.jpg)。独立副本编辑、导出与刷新重开、不继承原执行权见 E2。原奖励文件 SHA 不变见 E4。 | 所列保护与副本流程 `pass`；真实历史主聊天更换后旧 owner 迟到交付组合 `unverified`。 | 主聊天接续与旧认证晚归的受控证据已覆盖规则，真实组合尚待取证；独立副本的新主聊天不授予原请求执行权。 |
 | A10 | 01、04 已正式闭合；02、03、05、09、10 当前集成。实际浏览器与受控分别记录。 | 两工作区零图片请求、输入错误、候选采用、草稿返回见 [01-real-design-advice.jpg](01-real-design-advice.jpg)、[01-real-draft-restored.jpg](01-real-draft-restored.jpg)；装配、导入失败、导出和重开见 A07；空闲回流比较采用见 A02；首次选择和历史副本见 E1/E2；用户切回后的后台组件候选已完成，见 E5，实际浏览器已比较采用并保存刷新到 revision 22，见 E5。 | 已有浏览器切片 `pass`；完整生产/恢复/替换组合 `unverified`。 | 03 已批准制作原由正式 API 提交，不能记录为浏览器点击成功；原任务草稿的 0 新增调用恢复投影已由 `0de0ed0` 修复，受控集成复验 3/3，见 [03-zero-call-continuation.md](03-zero-call-continuation.md)；实际浏览器仍待复核。仍缺更新后的质量失败终态、真实多图/alpha、一次继续及方向替换实际浏览器全链。 |
 | A11 | 当前集成，历史各服务记录对应当时实际代码。正式服务、保存核对、测试执行记录。 | 固定产品地址 `http://127.0.0.1:4325/`；主代理保存后升级，执行记录见 [实施状态](../execution-state.md)、[04-before-upgrade-saved.json](04-before-upgrade-saved.json)、[05-before-software-upgrade.json](05-before-software-upgrade.json)。各任务受控验证使用临时工程及临时端口，未另开产品地址。 | 截至本矩阵核对 `pass`。 | 后续每次升级仍须保存已打开工程、保留素材，在原地址由主代理维护；本结论不替未来升级预先验收。 |
-| A12 | 本文档提交基于 `0de0ed03bf21fa24b98876faee8924a8ad4dd08e`。文档与任务记录核对。 | 逐项区分证据类型、代码基线、样本质量与功能结论；01/04 按已有证据闭合，其余含未验证项的任务保留开放。使用文档见 [当前聊天](../../../docs/current-session.md)、[组件](../../../docs/component-generation.md)、[调度](../../../docs/component-batch-scheduling.md)、[装配](../../../docs/scene-assembly.md)、[方向替换](../../../docs/direction-replacement.md)。 | 本次证据整理 `pass`；最终交付 `unverified`。 | 主代理完成剩余必需验收后更新矩阵、任务 Comments 与最终代码版本，再决定关闭。06 不填写 Resolution。 |
+| A12 | 本文档提交已同步 `04adb00bd907f3bdc6cfb3a074aa2e38cd9b4e6c`。文档与任务记录核对。 | 逐项区分证据类型、代码基线、样本质量与功能结论；01/04 按已有证据闭合，其余含未验证项的任务保留开放。使用文档见 [当前聊天](../../../docs/current-session.md)、[组件](../../../docs/component-generation.md)、[调度](../../../docs/component-batch-scheduling.md)、[装配](../../../docs/scene-assembly.md)、[方向替换](../../../docs/direction-replacement.md)。 | 本次证据整理 `pass`；最终交付 `unverified`。 | 主代理完成剩余必需验收后更新矩阵、任务 Comments 与最终代码版本，再决定关闭。06 不填写 Resolution。 |
 | A13 | 09：`f90acd2`、`723bf1a`，合并点 `fa39771`。受控 HTTP 与真实编辑器模块。 | 明确目标及依赖、direct/solid/alpha 下一派发门禁、原返回入旧版本、草稿/备选不触发替换、新方向预算独立、质量失败与替换共同投影均通过受控验证，见 [任务09](../issues/09-direction-replacement.md)、[方向替换](../../../docs/direction-replacement.md)。最终交叠 47/47，质量投影最小交叠 6/6 及新增断言 1/1。 | 软件规则 `pass`；实际在途替换与浏览器组合 `unverified`。 | 已批准专项的真实图片工具在途时提交替换；核对受影响后续停止、未受影响独立项继续、同次原返回保全及真实审核入旧版本、人工画布不变、保存重开。只有预留/领取而无实际工具开始不能作为在途调用证据。 |
 
 ## 新增真实证据

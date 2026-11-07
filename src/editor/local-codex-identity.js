@@ -26,9 +26,10 @@ function nativeCommand(value){
 
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
-export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,now=()=>Date.now()}={}){
+export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,currentSessionDirectory,now=()=>Date.now()}={}){
  if(!isAbsolute(codexHome??''))throw new Error('需要明确的本机 Codex 数据目录');
  if(messageDirectory&&!isAbsolute(messageDirectory))throw new Error('消息目录必须为本机绝对目录');
+ if(currentSessionDirectory&&!isAbsolute(currentSessionDirectory))throw new Error('当前聊天挑战目录必须为本机绝对目录');
  const allowed=allowedThreadIds===undefined?null:new Set(allowedThreadIds);
  async function inspectThread({threadId,projectId}){
   if((allowed&&!allowed.has(threadId))||typeof threadId!=='string'||!/^[-\w]{1,128}$/.test(threadId)||typeof projectId!=='string')return null;
@@ -91,12 +92,51 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return {operationId:challenge.operationId,digest:challenge.digest,host:actual.host,projectId:actual.projectId,projectName:actual.projectName,threadId:actual.threadId,threadTitle:actual.threadTitle,nativeEvidence:{source:'local-codex-readonly-index',nativeProjectId:actual.nativeProjectId,itemId:event.item_id,turnId:event.turn_id,receivedAt:event.created_at_ms,eventType:event.item_type,...(senderThreadId?{senderThreadId}:{})}};
   }catch{return null;}finally{db?.close();}
  }
+ // 此接口只核验宿主接受当前聊天的精确文件面板请求，不代表面板已显示或业务已批准。
+ async function verifyCurrentSession({proof,challenge}={}){
+  if(!proof||typeof proof!=='object'||challenge?.mode!=='current-session-open-v1'||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt||now()>challenge.expiresAt)return null;
+  const expectedProject=typeof challenge.expectedProject==='string'?challenge.expectedProject:challenge.expectedProject?.projectId;
+  if(!expectedProject||expectedProject!==proof.projectId||challenge.expectedHost!=='local'||(challenge.expectedProject?.host&&challenge.expectedProject.host!=='local')||(proof.host&&proof.host!=='local'))return null;
+  const actual=await inspectThread(proof);if(!actual||actual.archived)return null;
+  const artifact=challenge.artifact;
+  if(!currentSessionDirectory||!isAbsolute(artifact?.path??'')||!/^[a-f0-9]{64}$/.test(artifact?.sha256??''))return null;
+  let db;
+  try{
+   const [directory,path,details]=await Promise.all([realpath(currentSessionDirectory),realpath(artifact.path),lstat(artifact.path)]);
+   if(dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024)return null;
+   const bytes=await readFile(path);if(createHash('sha256').update(bytes).digest('hex')!==artifact.sha256)return null;
+   db=await openIndex(join(codexHome,'thread_history_1.sqlite'));
+   const events=db.prepare("SELECT item_id,turn_id,created_at_ms,item_type,item_json FROM thread_items WHERE thread_id = ? AND item_type = 'mcpToolCall' AND created_at_ms >= ? AND created_at_ms <= ? ORDER BY rollout_ordinal DESC").all(actual.threadId,challenge.createdAt,challenge.expiresAt);
+   let verified;
+   for(const event of events){
+    const item=JSON.parse(event.item_json);
+    const args=item.arguments;
+    if(item.server!=='codex_app'||item.tool!=='open_in_codex'||args?.target?.path!==artifact.path)continue;
+    if(verified||item.type!=='mcpToolCall'||item.status!=='completed'||item.error!==null||typeof item.id!=='string'||!item.id||typeof event.item_id!=='string'||!event.item_id||typeof event.turn_id!=='string'||!event.turn_id)return null;
+    if(!Number.isSafeInteger(event.created_at_ms)||!Number.isFinite(item.durationMs)||item.durationMs<0||event.created_at_ms+item.durationMs>Math.min(now(),challenge.expiresAt))return null;
+    if(Object.keys(args).length!==1||args.target?.type!=='file'||Object.keys(args.target).length!==2)return null;
+    const result=item.result;if(!Array.isArray(result?.content)||result.content.length!==1||Object.keys(result).some(key=>!['content','structuredContent','_meta'].includes(key))||result.content[0]?.type!=='text'||typeof result.content[0].text!=='string')return null;
+    const receipt=JSON.parse(result.content[0].text);
+    if(!receipt||!['queued','opened'].includes(receipt.status)||receipt.threadId!==actual.threadId||Object.keys(receipt).some(key=>!['status','threadId'].includes(key)))return null;
+    if(result.structuredContent!=null&&(result.structuredContent.status!==receipt.status||result.structuredContent.threadId!==receipt.threadId||Object.keys(result.structuredContent).some(key=>!['status','threadId'].includes(key))))return null;
+    verified={operationId:challenge.operationId,digest:challenge.digest,host:actual.host,projectId:actual.projectId,projectName:actual.projectName,threadId:actual.threadId,threadTitle:actual.threadTitle,nativeEvidence:{source:'local-codex-readonly-index',nativeProjectId:actual.nativeProjectId,itemId:event.item_id,callId:item.id,turnId:event.turn_id,receivedAt:event.created_at_ms,eventType:event.item_type,receiptStatus:receipt.status}};
+   }
+   return verified??null;
+  }catch{return null;}finally{db?.close();}
+ }
  async function verifyAvailability({binding,connectionGeneration}){
   const actual=binding?.host==='local'?await inspectThread(binding):null;
   return {host:binding?.host,threadId:binding?.threadId,projectId:binding?.projectId,connectionGeneration,checkedAt:new Date().toISOString(),status:actual?(actual.archived?'archived':'available'):'unknown'};
  }
  async function verifyProbe({proof,challenge}){
-  const identity=await verifyIdentity({proof,challenge});
+  let identity;
+  if(challenge?.currentSessionChallenge!==undefined){
+   // 原挑战由服务的私有活动会话记录提供；不得从 HTTP 回调复制或接受客户端自报身份。
+   const expectedProject=typeof challenge.expectedProject==='string'?challenge.expectedProject:challenge.expectedProject?.projectId;
+   if(!proof||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt||now()>challenge.expiresAt||challenge.expectedHost!=='local'||!expectedProject||expectedProject!==proof.projectId||(challenge.expectedProject?.host&&challenge.expectedProject.host!=='local'))return null;
+   identity=await verifyCurrentSession({proof,challenge:challenge.currentSessionChallenge});
+   if(!identity||identity.projectId!==expectedProject||identity.host!==challenge.expectedHost)return null;
+  }else identity=await verifyIdentity({proof,challenge});
   if(!identity||typeof challenge.command!=='string'||!challenge.command||typeof challenge.code!=='string'||!challenge.code||!Array.isArray(challenge.files)||!challenge.files.length)return null;
   const files=challenge.files.map(f=>({path:f.path,sha256:f.sha256,readable:true}));
   if(files.some(f=>!isAbsolute(f.path??'')||!/^[a-f0-9]{64}$/.test(f.sha256??''))||new Set(files.map(f=>pathKey(f.path))).size!==files.length)return null;
@@ -159,5 +199,5 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return null;
   }catch{return null;}finally{state?.close();history?.close();await handle?.close();}
  }
- return {inspectThread,verifyIdentity,verifyAvailability,verifyProbe};
+ return {inspectThread,verifyIdentity,verifyCurrentSession,verifyAvailability,verifyProbe};
 }

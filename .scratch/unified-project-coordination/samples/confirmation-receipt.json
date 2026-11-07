@@ -1,0 +1,28 @@
+{
+  "actor": "user",
+  "batch_scope_sha256": "1cba098a5b721ffc4c022259cee1a274675ee45610f3a52fe7e3e817d70532a9",
+  "batch_size": 3,
+  "confirmation_id": "6ee50b36bdfa4ce6a0e614743e21fd7e",
+  "confirmed_at": 1794022679,
+  "entries": [
+    {
+      "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\amber(组件列表).md",
+      "component_list_sha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+      "revision": 1
+    },
+    {
+      "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\teal(组件列表).md",
+      "component_list_sha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+      "revision": 1
+    },
+    {
+      "component_list_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\teal2(组件列表).md",
+      "component_list_sha256": "fc77e25ea40553ad87f61e4a402fae3aa0cda73ec42d216bb8906ffa079d0354",
+      "revision": 1
+    }
+  ],
+  "evidence_ref": "E:/LayerScene/.scratch/unified-project-coordination/samples/approval.json",
+  "output_policy": "transparent-first-v3",
+  "receipt_sha256": "98deca8815b0e79b4db1058162ca29b3ec92d17bd50e7d04c6a2dd331aaeec93",
+  "version": 2
+}

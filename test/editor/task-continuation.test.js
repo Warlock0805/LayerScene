@@ -11,9 +11,9 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 // 只使用受控外部委派回执，不启动模型、图片工具或产品服务。
-async function fixture(t,{verifyTaskRecovery=async()=>null,timeoutMs=600000,maxCalls=1}={}){
+async function fixture(t,{verifyTaskRecovery=async()=>null,timeoutMs=600000,maxCalls=1,clientOptions={}}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-task-continuation-')),envelopes=[];let service=new ProjectService(root),server,origin,token;
- async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,verifyTaskRecovery,transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
+ async function start(){({server,origin}=await startTestServer(()=>createEditorServer({root,service,clientOptions:{privateDirectory:join(root,'.client-connection'),...clientOptions},codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,verifyTaskRecovery,transport:{async submit(e){envelopes.push(e);return {};}}}})));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];}
  const close=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
  await start();t.after(async()=>{await close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};
@@ -218,6 +218,57 @@ test('宿主重开后两种原生证明竞争仅发放一次同child接续并保
  const owner=first.value.application.ownerContinuation;assert.equal(owner.tool,'collaboration.followup_task');assert.equal(first.value.application.continuation.nativeEvidence.ownerThreadId,'original-native-child');assert.equal(owner.target,c.original.executorId);assert.deepEqual(owner.original,c.original);assert.equal(owner.imageCallsAuthorized,false);
  const competing=await Promise.all([f.callback(result('collaboration.list_agents')),f.callback(result('codex_app.read_thread'))]);for(const r of competing){assert.equal(r.status,200);assert.equal(r.value.application.resumeGranted,false);assert.equal(r.value.application.ownerContinuation,undefined);}
  await f.restart();assert.equal((await f.callback(result('codex_app.read_thread'))).value.application.ownerContinuation,undefined);const after=(await f.call(f.base+'/image-coordination/'+f.e.context.imageCoordinationId)).value;assert.deepEqual(after.owner,before.owner);assert.equal(after.confirmation.approval.id,before.confirmation.approval.id);assert.equal(f.envelopes.length,2);
+});
+
+test('过期且未授予的原核验原子续窗，保留同一操作并要求新证明且不再次投递',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const f=await fixture(t,{verifyTaskRecovery:async({proof,challenge})=>proof.callId==='fresh-native-call'?{operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:proof.callId}}:null});await f.claim();
+ const input={stage:'component',requestId:f.e.requestId},first=(await f.call(f.base+'/continue-task',input)).value.continuation;
+ t.mock.timers.tick(30*60*1000+1);
+ const values=await Promise.all([f.call(f.base+'/continue-task',input),f.call(f.base+'/continue-task',input)]),fresh=values[0].value.continuation;
+ assert.equal(fresh.operationId,first.operationId);assert.notEqual(fresh.challenge.digest,first.challenge.digest);assert.equal(fresh.challenge.digest,values[1].value.continuation.challenge.digest);assert.equal(fresh.verificationRound,2);assert.equal(f.envelopes.length,2);assert.deepEqual(fresh.original,first.original);
+ const reconcile=c=>f.callback({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:c.original.executorId,imageCoordinationId:c.original.imageCoordinationId,runId:c.original.runId,proof:{operationId:c.operationId,digest:c.challenge.digest,callId:'fresh-native-call'}});
+ assert.equal((await reconcile(first)).status,409);await f.restart();assert.equal((await f.call(f.base+'/continue-task',input)).value.continuation.challenge.digest,fresh.challenge.digest);
+ const granted=await reconcile(fresh);assert.equal(granted.status,200,JSON.stringify(granted.value));assert.equal(granted.value.application.resumeGranted,true);assert.equal(granted.value.application.ownerContinuation.tool,'collaboration.followup_task');assert.equal(f.envelopes.length,2);
+});
+
+test('原callback遇到已过期核验直接返回新挑战，旧证明失效且实际新证明才授予',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});let nativeChecks=0;
+ const f=await fixture(t,{verifyTaskRecovery:async({proof,challenge})=>{nativeChecks++;return {operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:proof.callId}};}});await f.claim();
+ const c=(await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation;
+ const reconcile=value=>f.callback({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:value.original.executorId,imageCoordinationId:value.original.imageCoordinationId,runId:value.original.runId,proof:{operationId:value.operationId,digest:value.challenge.digest,callId:'controlled-fresh-observation'}});
+ t.mock.timers.tick(30*60*1000+1);const expired=await reconcile(c);assert.equal(expired.status,200,JSON.stringify(expired.value));assert.equal(expired.value.application.reverificationRequired,true);assert.equal(expired.value.application.resumeGranted,false);assert.equal(expired.value.application.ownerContinuation,undefined);assert.equal(nativeChecks,0);
+ const fresh=expired.value.application.continuation;assert.equal(fresh.operationId,c.operationId);assert.notEqual(fresh.challenge.digest,c.challenge.digest);assert.equal((await reconcile(c)).status,409);assert.equal(f.envelopes.length,2);
+ const grant=await reconcile(fresh);assert.equal(grant.status,200);assert.equal(grant.value.application.resumeGranted,true);assert.equal(nativeChecks,1);assert.equal(f.envelopes.length,2);
+});
+
+test('连接代次变化重新冻结未授予核验，原回写必须使用新窗口实际证明',async t=>{
+ let identity='controlled-client-one',checks=0;
+ const f=await fixture(t,{clientOptions:{inspectProgram:async executable=>({executable,reachable:true,identity,version:'controlled-1'})},verifyTaskRecovery:async({proof,challenge})=>{checks++;return {operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:proof.callId}};}});await f.claim();
+ assert.equal((await f.call('/api/client-connection/program',{executable:process.execPath})).status,200);
+ const c=(await f.call(f.base+'/continue-task',{stage:'component',requestId:f.e.requestId})).value.continuation;identity='controlled-client-two';assert.equal((await f.call('/api/client-connection/program',{executable:process.execPath})).status,200);
+ const reconcile=value=>f.callback({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:value.original.executorId,imageCoordinationId:value.original.imageCoordinationId,runId:value.original.runId,proof:{operationId:value.operationId,digest:value.challenge.digest,callId:'controlled-current-connection-proof'}});
+ const renewed=await reconcile(c);assert.equal(renewed.status,200);assert.equal(renewed.value.application.reverificationRequired,true);assert.equal(renewed.value.application.resumeGranted,false);assert.equal(checks,0);const fresh=renewed.value.application.continuation;assert.equal(fresh.operationId,c.operationId);assert.equal(fresh.challenge.connectionGeneration,c.challenge.connectionGeneration+1);assert.deepEqual(fresh.original,c.original);
+ assert.equal((await reconcile(c)).status,409);assert.equal((await reconcile(fresh)).value.application.resumeGranted,true);assert.equal(checks,1);assert.equal(f.envelopes.length,2);
+});
+
+test('已发放接续在发送未知、过期、暂停与冷重开后仍保留唯一grant',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const f=await fixture(t,{verifyTaskRecovery:async({challenge})=>({operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:'once-only'}})});await f.claim();
+ const input={stage:'component',requestId:f.e.requestId},c=(await f.call(f.base+'/continue-task',input)).value.continuation,result={operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:c.original.executorId,imageCoordinationId:c.original.imageCoordinationId,runId:c.original.runId,proof:{operationId:c.operationId,digest:c.challenge.digest}};
+ assert.equal((await f.callback(result)).value.application.resumeGranted,true);assert.equal((await f.callback(undefined,'unknown',{error:'受控：原协作接续已发送但接收未知'})).status,200);t.mock.timers.tick(30*60*1000+1);
+ const unchanged=(await f.call(f.base+'/continue-task',input)).value.continuation;assert.equal(unchanged.challenge.digest,c.challenge.digest);assert.ok(unchanged.ownerContinuationGrantedAt);
+ const task=f.service.current(f.p.id).componentGeneration.tasks[0];task.paused=true;await f.service.save(f.p.id);assert.equal((await f.call(f.base+'/continue-task',input)).value.continuation.status,'paused');task.paused=false;await f.service.save(f.p.id);await f.restart();
+ const repeated=await f.callback(result);assert.equal(repeated.status,200);assert.equal(repeated.value.application.resumeGranted,false);assert.equal(repeated.value.application.ownerContinuation,undefined);assert.ok(repeated.value.application.continuation.ownerContinuationGrantedAt);assert.equal(repeated.value.application.continuation.challenge.digest,c.challenge.digest);assert.equal(f.envelopes.length,2);
+});
+
+test('暂停与冻结输入冲突阻止过期核验续窗，核对跨过有效期不能授予',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});let crossExpiry=false;
+ const f=await fixture(t,{verifyTaskRecovery:async({challenge})=>{if(crossExpiry)t.mock.timers.tick(30*60*1000+1);return {operationId:challenge.operationId,digest:challenge.digest,executorId:challenge.original.executorId,status:'completed',nativeEvidence:{source:'controlled-native-boundary',callId:'controlled-slow-observation'}};}});await f.claim();
+ const input={stage:'component',requestId:f.e.requestId},c=(await f.call(f.base+'/continue-task',input)).value.continuation,reconcile=value=>f.callback({operation:'execution-reconcile',taskId:f.e.context.id,coordinatorThreadId:f.e.targetThreadId,executorId:value.original.executorId,imageCoordinationId:value.original.imageCoordinationId,runId:value.original.runId,proof:{operationId:value.operationId,digest:value.challenge.digest}});
+ t.mock.timers.tick(30*60*1000+1);const task=f.service.current(f.p.id).componentGeneration.tasks[0];task.paused=true;await f.service.save(f.p.id);const paused=(await f.call(f.base+'/continue-task',input)).value.continuation;assert.equal(paused.status,'paused');assert.equal(paused.challenge.digest,c.challenge.digest);assert.equal((await reconcile(c)).status,409);
+ task.paused=false;const row=task.row;task.row={...row,description:'受控冻结输入冲突'};await f.service.save(f.p.id);const blocked=(await f.call(f.base+'/continue-task',input)).value.continuation;assert.equal(blocked.status,'blocked');assert.equal(blocked.challenge.digest,c.challenge.digest);assert.equal((await reconcile(c)).status,409);task.row=row;await f.service.save(f.p.id);
+ const fresh=(await f.call(f.base+'/continue-task',input)).value.continuation;crossExpiry=true;const expiredWhileChecking=await reconcile(fresh);assert.equal(expiredWhileChecking.status,409);assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].continuation.ownerContinuationGrantedAt,undefined);assert.equal(f.envelopes.length,2);
 });
 
 test('旧恢复回执在冻结范围变化后拒绝，原暂停在冷重开后继续保持',async t=>{

@@ -1,0 +1,62 @@
+{
+  "capturedAt": "2026-11-07T04:46:45.741Z",
+  "imageCalls": 0,
+  "proof": [
+    {
+      "mode": "eligible",
+      "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+      "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+      "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+      "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+      "batchEnabled": false,
+      "taskStatus": "queued",
+      "requestStatus": "queued",
+      "identity": false,
+      "attempt": false,
+      "inFlight": false,
+      "execution": {
+        "state": "queued",
+        "queueReason": "等待工程主聊天派发本图唯一协调者"
+      },
+      "projectExecution": {
+        "state": "queued",
+        "queueReason": "等待工程主聊天派发本图唯一协调者"
+      },
+      "executionCopiesMatch": true,
+      "imageOwners": [
+        {
+          "id": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+          "owner": null
+        }
+      ]
+    },
+    {
+      "mode": "unknown",
+      "projectId": "f2a79ce2-8e5c-403c-8c76-308fc9721d86",
+      "batchId": "ed2370c8-efd2-4fac-aef5-64f70d8f2ae8",
+      "taskId": "49fb208b-395c-49f7-aed1-1815fd34ae71",
+      "requestId": "378e6e82-05fc-4708-8c5e-b1e9c186fcc4",
+      "batchEnabled": false,
+      "taskStatus": "queued",
+      "requestStatus": "unknown",
+      "identity": false,
+      "attempt": false,
+      "inFlight": false,
+      "execution": {
+        "state": "unknown",
+        "executorId": "fixture-unknown-owner"
+      },
+      "projectExecution": {
+        "state": "unknown",
+        "executorId": "fixture-unknown-owner"
+      },
+      "executionCopiesMatch": true,
+      "imageOwners": [
+        {
+          "id": "b9795144-9f38-4e79-b28e-5964841d3eca",
+          "owner": null
+        }
+      ]
+    }
+  ]
+}

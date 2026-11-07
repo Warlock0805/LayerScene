@@ -1,0 +1,67 @@
+{
+  "observedAt": "2026-11-07T04:41:59.185Z",
+  "projectId": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+  "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+  "planDigest": "f2d8d4dfa54786cf7bd2a4a85910e95ad55ce2a66b3bceecd34360943552ec81",
+  "receipts": [
+    {
+      "operationId": "upc04-preserve-noop-1",
+      "replayed": false,
+      "qualified": 2,
+      "layoutStatus": "pending",
+      "instances": 17
+    },
+    {
+      "operationId": "upc04-preserve-noop-1",
+      "replayed": true,
+      "qualified": 2,
+      "layoutStatus": "pending",
+      "instances": 17
+    },
+    {
+      "operationId": "upc04-preserve-noop-2",
+      "replayed": false,
+      "qualified": 2,
+      "layoutStatus": "pending",
+      "instances": 17
+    }
+  ],
+  "pageUnchanged": true,
+  "originalInstanceCount": 17,
+  "finalInstanceCount": 17,
+  "title": {
+    "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+    "type": "text",
+    "name": "标题 · 侠侣",
+    "content": "江湖同游",
+    "role": "ordinary",
+    "style": {
+      "fontFamily": "Microsoft YaHei",
+      "fontSize": 56,
+      "color": "#f3f2e7",
+      "textAlign": "center",
+      "fontWeight": 900,
+      "lineHeight": 1.1,
+      "stroke": {
+        "width": 4,
+        "color": "#172623"
+      },
+      "shadow": {
+        "offsetX": 1,
+        "offsetY": 3,
+        "blur": 0,
+        "color": "#172623"
+      },
+      "gradient": null
+    },
+    "x": 65,
+    "y": 146,
+    "width": 280,
+    "height": 82,
+    "rotation": 0,
+    "assembly": {
+      "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+    }
+  }
+}

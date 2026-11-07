@@ -1,0 +1,184 @@
+{
+  "schema": "layerscene-real-analysis-evidence-v1",
+  "requestId": "45cbf0d0-0958-44ec-a593-909674c472be",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "executorId": "/root/runtime_teal_analysis",
+  "host": "local",
+  "executionStart": {
+    "httpStatus": 200,
+    "status": "running",
+    "applicationStatus": "execution-started",
+    "receiptFile": "03-teal-analysis-start-public.json"
+  },
+  "analysisStatus": "completed",
+  "imageGenerationCalls": 0,
+  "envelopeSha256": "d3d79d980a385c605da1bba60678071e39b27dfc69590407fff15a97b5a5900f",
+  "approvedListPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal(组件列表).md",
+  "approvedListSha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+  "sourceImage": {
+    "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/references/06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+    "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+    "width": 640,
+    "height": 480,
+    "reviewTool": "functions.view_image",
+    "reviewStatus": "actually-viewed",
+    "summary": "实际查看冻结 teal 原图：深蓝页面底色；左上白色普通标题“导航 · 普通状态”；中左青绿横向圆角按钮，内上方浅青细高光、浅青粗外缘、中央普通文字“继续”；右上蓝灰圆角关闭按钮，浅蓝细外缘和白色交叉图形；下方灰蓝说明“状态与标题使用独立文字层”。",
+    "boundaryVerification": "实际观察后使用原 PNG 只读像素核对；背景 RGB=(24,38,51)，C01局部非背景包围盒含端点为(120,180)-(440,260)，C02为(508,60)-(572,124)。observations使用右下开区间。"
+  },
+  "completionRequest": {
+    "requestId": "45cbf0d0-0958-44ec-a593-909674c472be",
+    "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "status": "completed",
+    "response": "真实临时执行者实际查看并核对冻结 teal 原图与已批准五列清单，保留 C01、C02 的成员、顺序和全部行内容。普通标题、按钮文案与说明由独立文字层承载；关闭交叉符号为 C02 图形。已建立两条真实观察旁表。本次仅分析，图片生成调用数为0。",
+    "source": {
+      "host": "local",
+      "interface": "Codex subagent + authenticated HTTP callback",
+      "responseId": "/root/runtime_teal_analysis"
+    },
+    "result": {
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "inputDigest": "39c43e9cee89de3b50b0881e7b3dc9a20f44f361b68226cbab5f57b30bc5d906",
+      "rows": [
+        {
+          "id": "C01",
+          "name": "青绿普通按钮底板",
+          "description": "单个横向圆角青绿实心按钮，浅青粗外缘，内上方一条浅青细高光。保持宽高比例和圆角。不包含“继续”、标题、说明、关闭图标或深蓝页面背景；主体外透明。",
+          "outputType": "透明PNG",
+          "englishName": "teal-button"
+        },
+        {
+          "id": "C02",
+          "name": "蓝灰关闭按钮",
+          "description": "单个蓝灰圆角方形底板，浅蓝细外缘，中央白色交叉关闭符号。交叉符号属于图形。保持结构与比例。不包含页面标题、青绿按钮、说明和深蓝页面背景；主体外透明。",
+          "outputType": "透明PNG",
+          "englishName": "slate-close"
+        }
+      ],
+      "ordinaryTexts": [
+        {
+          "content": "导航 · 普通状态",
+          "classification": "fixed",
+          "owner": "独立文字层",
+          "exclusion": {
+            "protocol": "ordinary-text-exclusion-v1",
+            "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+            "componentIds": [
+              "C01",
+              "C02"
+            ],
+            "category": "标题",
+            "evidence": "实际 view_image 可见“导航 · 普通状态”独立位于页面左上，完全在两件按钮观察框之外；批准 C01 明确不包含标题，C02 明确不包含页面标题。完整普通标题归入独立文字层。"
+          }
+        },
+        {
+          "content": "继续",
+          "classification": "fixed",
+          "owner": "独立文字层"
+        },
+        {
+          "content": "状态与标题使用独立文字层",
+          "classification": "fixed",
+          "owner": "独立文字层",
+          "exclusion": {
+            "protocol": "ordinary-text-exclusion-v1",
+            "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+            "componentIds": [
+              "C01",
+              "C02"
+            ],
+            "category": "说明",
+            "evidence": "实际 view_image 可见完整灰蓝说明位于页面按钮下方，完全在 C01/C02 两观察框之外；两条批准图片描述均明确不包含说明。此说明归入独立文字层。"
+          }
+        }
+      ],
+      "artworkTexts": [],
+      "completions": [
+        {
+          "componentId": "C01",
+          "basis": "源图按钮文字“继续”左右及下方均为连续青绿实心底色；独立移出普通文字后，以同图相邻连续底色补齐文字占位，保留浅青外缘与上方细高光。"
+        }
+      ],
+      "ambiguities": [],
+      "visualNotes": "直接采用冻结 teal 结构参考的青绿按钮、蓝灰关闭按钮及浅青边缘作为整体视觉依据。深蓝页面背景、标题和说明仅作上下文，遵循已批准两件图片范围。",
+      "observations": [
+        {
+          "componentId": "C01",
+          "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+          "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "referenceBBox": [
+            120,
+            180,
+            441,
+            261
+          ],
+          "includes": "中左单个宽约321像素、高约81像素的横向圆角青绿实心按钮；浅青粗外缘沿四周闭合，内上方横向浅青细高光。",
+          "excludes": "中央完整普通文字“继续”；左上普通标题“导航 · 普通状态”；下方说明“状态与标题使用独立文字层”；右上关闭按钮；深蓝页面背景。",
+          "evidence": "真实临时执行者 /root/runtime_teal_analysis 对冻结 SHA256 对应 PNG 调用 functions.view_image 实际观察，确认按钮四角、完整外缘、内上方细高光与中央白字；随后只读像素核对非背景范围 x=120..440、y=180..260。框使用原图像素及右下开区间。",
+          "observationMethod": "actual-image-review",
+          "status": "observed"
+        },
+        {
+          "componentId": "C02",
+          "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+          "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "referenceBBox": [
+            508,
+            60,
+            573,
+            125
+          ],
+          "includes": "右上单个约65×65像素的蓝灰圆角方形底板；浅蓝细外缘闭合；中央两条白色斜线相交构成交叉关闭图形。",
+          "excludes": "左上普通标题“导航 · 普通状态”；青绿按钮及其“继续”文字；下方说明“状态与标题使用独立文字层”；深蓝页面背景。",
+          "evidence": "真实临时执行者 /root/runtime_teal_analysis 对同一冻结 PNG 实际 view_image，确认右上蓝灰圆角关闭按钮的闭合外缘、方形比例及白色交叉图形；随后只读像素核对非背景范围 x=508..572、y=60..124。框使用原图像素及右下开区间。",
+          "observationMethod": "actual-image-review",
+          "status": "observed"
+        }
+      ]
+    }
+  },
+  "completionReceipt": {
+    "httpStatus": 200,
+    "status": "completed",
+    "applicationStatus": "applied",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "projectRevision": 13,
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "interfaceId": "9afa7917-8515-4a7c-8bb9-1daa1390d993",
+    "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+    "inputDigest": "39c43e9cee89de3b50b0881e7b3dc9a20f44f361b68226cbab5f57b30bc5d906",
+    "draftVersion": 1,
+    "draftDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "listFile": "references/06a7983c-b7af-41f2-aabe-27ec70ba898f(组件列表).md",
+    "historyFile": "references/plan-0001(组件列表).md",
+    "rowsUnchanged": true,
+    "ordinaryTextCount": 3,
+    "observationCount": 2,
+    "execution": {
+      "state": "completed",
+      "capacity": 2,
+      "capacityEvidence": "当前主代理实际spawn_agent fork_turns=none创建/root/runtime_teal_analysis；执行者已核对原信封与本图清单，仅本分析占用一个运行规划槽，图片调用0。",
+      "capacityReportedAt": "2026-11-07T04:13:34.116Z",
+      "executorId": "/root/runtime_teal_analysis",
+      "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+      "reservedAt": "2026-11-07T04:13:34.116Z",
+      "startedAt": "2026-11-07T04:14:43.999Z",
+      "startEvidence": "实际本机原生执行宿主 local 已由协调者核验；临时执行者 /root/runtime_teal_analysis 已读取原冻结信封及已批准 teal 五列清单，核对信封、源图及清单 SHA256；收到原 request execution-claim 的直接 executionGranted:true 回执后，开始本图冻结源图的实际观察与零图片调用分析。",
+      "endedAt": "2026-11-07T04:35:37.063Z",
+      "endEvidence": {
+        "host": "local",
+        "interface": "Codex subagent + authenticated HTTP callback",
+        "responseId": "/root/runtime_teal_analysis"
+      }
+    },
+    "source": {
+      "host": "local",
+      "interface": "Codex subagent + authenticated HTTP callback",
+      "responseId": "/root/runtime_teal_analysis"
+    },
+    "receivedAt": "2026-11-07T04:35:37.1041722Z",
+    "receiptFile": "03-teal-analysis-completed-public.json"
+  }
+}

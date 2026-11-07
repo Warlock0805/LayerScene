@@ -1,0 +1,77 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "upc-real-editing-01",
+      "kind": "current-session",
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "editing",
+      "state": "ready",
+      "createdAt": 1794022969928,
+      "expiresAt": 1794027961166,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": {
+        "id": "35aca6ba-05c0-4340-90cb-4fd162538693",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "title": "实施工程主聊天与分层执行",
+        "role": "editing",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T03:43:06.609Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "role": "editing",
+          "operationId": "upc-real-editing-01",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "digest": "d2c6ee3b773524e1117235ab0840cfff2d26a48be4943cbaccfc228641851493"
+        }
+      },
+      "session": {
+        "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+        "operationId": "upc-real-editing-01",
+        "scope": {
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "hostId": "local",
+          "role": "editing"
+        },
+        "expiresAt": 1794027961166,
+        "createdAt": 1794022986628
+      },
+      "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "upc-real-editing-01",
+        "digest": "70563fa2eed7d870f74d65156ccb5b91d658a7c797192ccacff8eac2e2599c51",
+        "createdAt": 1794027783391,
+        "expiresAt": 1794029583391,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "name": "叠境 · LayerScene"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\564e5aab-4e5f-448e-8a7f-afdd1b1ee119.json",
+          "sha256": "70563fa2eed7d870f74d65156ccb5b91d658a7c797192ccacff8eac2e2599c51"
+        }
+      }
+    },
+    "instructions": {
+      "tool": "open_in_codex",
+      "arguments": {
+        "target": {
+          "type": "file",
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\564e5aab-4e5f-448e-8a7f-afdd1b1ee119.json"
+        }
+      },
+      "message": "在同一工程主聊天打开此精确文件完成连接续期；沿原请求与原批准继续。"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "observedAt": "2026-11-07T04:12:02.987Z",
+  "status": 200,
+  "body": {
+    "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+    "requestId": "45cbf0d0-0958-44ec-a593-909674c472be",
+    "claimGranted": true,
+    "handoff": {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\45cbf0d0-0958-44ec-a593-909674c472be.envelope.json",
+      "sha256": "d3d79d980a385c605da1bba60678071e39b27dfc69590407fff15a97b5a5900f"
+    }
+  }
+}

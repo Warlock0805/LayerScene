@@ -23,3 +23,25 @@
 任务 01 最终集成代码 `873e67b`。服务端加载 `22df370` 的实现，后续仅变更前端草稿恢复、测试与证据，实际浏览器已刷新加载。设计零图片原请求 `suite-b51153e62c8a2e3f1aa5898b04b284e515399b1467e448617bf266a5d566ebab` 已由同一真实主聊天认证回写 applied；设计建议、采用文字与两职责绑定经浏览器保存重开保持，revision 8。真实草稿恢复复验返回原页界面设计，尚未提交的新草稿不产生业务请求。相关证据见 `evidence/01-real-design-return.json`、`01-saved-reopen.json`、`01-real-draft-restored.jpg`。
 
 软件协议、真实宿主、浏览器和真实图片调用保持分别记录；尚未完成的必要验收不填写 `Resolution: completed`。
+
+## 任务 04 软件整合与隔离副本
+
+- 任务 04 软件已合入 `1ede3c0`，实施回归 91/91，集成定向回归 34/34。当前产品后端尚待随下次整合升级，浏览器完整验收仍在进行。
+- 原素材来源工程与旧恢复副本已在本轮接手前软删除。保留其状态，使用精确既有归档 `47b2e382-a5a0-42ce-9653-98be5c954a3d` 经浏览器正式导入；160 个归档文件摘要一致。新隔离副本 `18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b`。
+- 浏览器已编辑独立标题“江湖同游”、字号 56、显示框 280×82，验证撤销恢复、工作区切换及未提交制作草稿保留；完整备份和页面资源导出成功。两张合格 PNG 的原尺寸和 SHA-256 保持。真实画布仅为部分重建，已记录整屏需要调整。见 `evidence/04-browser-independent-state.json`、`04-browser-export.json`、`04-browser-text-layout.jpg`。
+- 首次原工程备份操作由自动审批拒绝，原因是未先保存当前打开工程。随后通过浏览器保存，并以 `04-pre-backup-saved.json` 核对全部打开工程与磁盘一致；安全重试后发现来源工程已软删除，改用既有归档导入，不恢复原工程。
+- 专项三张源图已正式导入，原始 SHA 与批准一致，见 `special-source-map.json`。teal 原零图片分析请求 `45cbf0d0-0958-44ec-a593-909674c472be` 已唯一领取，实际执行者 `/root/runtime_teal_analysis` 已登记开始并查看本图；其完整普通文字结果等待已冻结清单分类排除兼容修复后，沿同一原 callback 提交。未重复分析请求；实际图片调用仍为 0。
+- 原奖励工程文件 SHA 再次核对与保护基线一致，暂停及未知请求保持。真实桌面 busy 入队已取得证据；空闲自动处理、宿主重开、真实图片及后续任务验收继续推进。
+
+## 2026-11-07 13:10 实际执行状态
+
+- 集成 tip `6bcd5bb6cc5e613916b8adac3de3b58deac5d6e9`。02、03、04、10 软件已整合；03 旧缓存修复定向 2/2 通过。任务验收仍逐项开放，当前依赖前沿保持 02、03、04、10。
+- 正式产品服务为 PID 18560，2026-11-07 12:44:33 在原地址启动，后端加载 `02f52e7`；后续 `6bcd5bb` 仅增加静态前端缓存兼容。启动记录 `execution/service-20261107-124433.json`，数据目录保持。
+- teal 原分析 `45cbf0d0-0958-44ec-a593-909674c472be` 已由真实隔离执行者沿同一 callback 完成，HTTP 200 / completed / applied。草稿 v1 `faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c`，两件原批准清单、三条独立普通文字与两条实际图片观察保留。见 `evidence/03-teal-analysis-real.json`。
+- 正式组件制作诊断 `probe-821651c92b38f011851deee654933c34cf82422401ddf7957aff119f0d7ac8f8` 已经原生固定代码执行并 verified；工具目录可用不计真实图片调用。原 editing/planning 绑定已真实挑战续期，第二次 editing 续期仍保持原绑定、会话及已领取请求，见 `02-editing-renew2-*.json`。
+- teal 制作批次 `1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90` 经正式 API 创建，完整原 v2 确认回执绑定图片任务 `41662392-e731-4970-a8df-876797540a9a`。本图每件 direct 最多 1 次、合计 2 次，成功即停，失败保留缺件。真实图片协调者 `/root/runtime_teal_image` 由 `fork_turns="none"` 创建，原 C01 请求 `e6ed0aec-20e7-4a4b-bac5-82648a431ef9` 已唯一领取，原 callback 直接授予 executionGranted；图片仍依赖原 advance 的唯一许可。父级不代写图级事务。公开证据 `03-real-create-*`、`03-real-confirmation-public.json`、`03-real-component-claim.json`、`03-teal-image-execution-grant.json`。
+- 制作表单曾由实际浏览器审阅，旧缓存脏数据门禁阻塞后尚未派发；修复合入后浏览器输入响应异常，root 采用已批准同一参数的正式 API 提交。此项属于正式服务操作，不能记为浏览器点击成功。原两个验收标签已保存；请求用户关闭无响应标签后补齐实际浏览器证据，未重启服务或重复创建请求。
+- 04 独立装配副本真实整屏观察为需要调整、两件素材合格。正式 no-op 装配三次均保留 17 个对象和页面；随后真实浏览器 redo 恢复另一标题、undo 返回“江湖同游”，证明无修改装配保留人工重做。见 `04-real-noop-closeout.json`、`04-real-redo-after-closeout.jpg`、`04-browser-qualified-and-revise.jpg`。
+- 04 revision 60 已通过正式 API 保存、完整备份、重开，页面、素材库与装配历史逐项相等；指定页 17 个对象、“江湖同游”、原两件合格 PNG 保持。当前备份位于 `.runtime/upc-acceptance/04-revision60.layerscene.json`，公开摘要 `04-final-save-reopen.json`。实际浏览器资源导出证据对应 revision 47；当前 revision 60 浏览器导出尚待补验。
+- 10 两个本轮独立历史种子夹具经正式服务验收。未开始工程 `2c76b7b1-2d4d-445a-b639-e2974751dcd2` 的原请求双份持久记录一致、无 owner/identity/attempt/inFlight；原批次明确暂停。正式停止 200、同操作重试 200、重开保留唯一停止记录。未知工程 `f2a79ce2-8e5c-403c-8c76-308fc9721d86` 停止 409，原未知执行权保留。证据 `10-browser-dual-records.json`、`10-real-service-stop.json`。夹具不是实际宿主或真实图片执行证据；浏览器停止与独立备份编辑链路仍待完成。
+- 02 真实桌面 busy 入队已留证，空闲自动唤起所需的新验收聊天授权仍待用户回答。宿主退出/重开不以 Node 服务重启替代。真实图片次数以实际工具证据核对，不以已领取执行权或工具目录充当图片调用。

@@ -1,0 +1,1044 @@
+{
+  "observedAt": "2026-11-07T04:18:41.726Z",
+  "id": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+  "revision": 46,
+  "portableRecovery": {
+    "archiveId": "47b2e382-a5a0-42ce-9653-98be5c954a3d",
+    "sourceProjectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+    "sourceDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4",
+    "indexSha256": "93effb6bd0e16ca6ba49ee7c22e9dc72e57eb83dcffb24f9d42cdc61f983ea80",
+    "taskIds": [
+      "bcce318a-c544-464d-b55e-89339243f665",
+      "4eb31750-e470-4d15-bcff-1d621da8937f"
+    ],
+    "approvalIds": [
+      "67be9496-a590-4d46-b29a-ae140bee88d6",
+      "a90bedb6-6a57-43e8-a4c0-5504cfa8409d"
+    ],
+    "requestIds": [
+      "a1b9073a-499c-439f-ae87-4006167813c0",
+      "3ea18937-9d65-443e-9dd7-1cfe2dbd9e99",
+      "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+      "535463a0-5af4-473a-bb5e-d6ab804d94b5"
+    ]
+  },
+  "assets": [
+    {
+      "versionId": "f2f8d655-3aa0-4291-9738-aac5e11b8391",
+      "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+      "width": 941,
+      "height": 1671
+    },
+    {
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "width": 1004,
+      "height": 1567
+    },
+    {
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "width": 1762,
+      "height": 893
+    }
+  ],
+  "text": {
+    "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+    "type": "text",
+    "name": "标题 · 侠侣",
+    "content": "江湖同游",
+    "role": "ordinary",
+    "style": {
+      "fontFamily": "Microsoft YaHei",
+      "fontSize": 56,
+      "color": "#f3f2e7",
+      "textAlign": "center",
+      "fontWeight": 900,
+      "lineHeight": 1.1,
+      "stroke": {
+        "width": 4,
+        "color": "#172623"
+      },
+      "shadow": {
+        "offsetX": 1,
+        "offsetY": 3,
+        "blur": 0,
+        "color": "#172623"
+      },
+      "gradient": null
+    },
+    "x": 65,
+    "y": 146,
+    "width": 280,
+    "height": 82,
+    "rotation": 0,
+    "assembly": {
+      "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+    }
+  },
+  "assembly": {
+    "batches": [
+      {
+        "id": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+        "operationId": "continuous-4821e5fb88471265a9aba3c096e68d06e6b51d8b67b75884e278a41234d74f49",
+        "input": {
+          "operationId": "continuous-4821e5fb88471265a9aba3c096e68d06e6b51d8b67b75884e278a41234d74f49",
+          "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+          "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+          "confirmation": {
+            "route": "transparent-first-v3",
+            "maxCalls": 4,
+            "stopCondition": "只制作C01绿色主外框和C02角色展示框，每件最多2次实际图片调用；固定分配不跨件借用。各件合格后保存原始PNG、完成实际质量审核并按源图观察自动装配，随即停止该件；失败、未知或达到本件上限时停止该件并核对原请求，其他独立已批准成员继续。",
+            "memberBudgets": [
+              {
+                "componentId": "C01",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "maxCalls": 2
+              }
+            ]
+          },
+          "members": [
+            {
+              "componentId": "C01",
+              "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+              "maxCalls": 2
+            },
+            {
+              "componentId": "C02",
+              "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+              "maxCalls": 2
+            }
+          ]
+        },
+        "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "interfaceId": "74c672c7-3f65-4b4d-81f2-8c1f4cffa5c8",
+        "interfaceVersionId": "db622312-b711-4d33-af46-e7f4cf404870",
+        "analysisRequestId": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+        "pageWidth": 941,
+        "pageHeight": 1671,
+        "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+        "source": {
+          "id": "db622312-b711-4d33-af46-e7f4cf404870",
+          "name": "代表页原图.png",
+          "role": "structure",
+          "width": 941,
+          "height": 1671,
+          "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+          "file": "references/db622312-b711-4d33-af46-e7f4cf404870.png",
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\references\\db622312-b711-4d33-af46-e7f4cf404870.png",
+          "source": {
+            "kind": "page-source",
+            "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+            "createdAt": "2026-11-06T06:39:43.935Z"
+          }
+        },
+        "members": [
+          {
+            "componentId": "C01",
+            "name": "绿色主外框",
+            "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+            "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+            "maxCalls": 2,
+            "requestId": "3ea18937-9d65-443e-9dd7-1cfe2dbd9e99",
+            "taskId": "bcce318a-c544-464d-b55e-89339243f665"
+          },
+          {
+            "componentId": "C02",
+            "name": "角色展示框",
+            "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+            "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+            "maxCalls": 2,
+            "requestId": "a1b9073a-499c-439f-ae87-4006167813c0",
+            "taskId": "4eb31750-e470-4d15-bcff-1d621da8937f"
+          }
+        ],
+        "texts": [
+          {
+            "content": "侠侣",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+          },
+          {
+            "content": "结伴",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T002"
+          },
+          {
+            "content": "羁绊",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T003"
+          },
+          {
+            "content": "重置",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T004"
+          },
+          {
+            "content": "归隐",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T005"
+          },
+          {
+            "content": "传功",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T006"
+          },
+          {
+            "content": "洗练",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T007"
+          },
+          {
+            "content": "上阵",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T008"
+          },
+          {
+            "content": "升级",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T009"
+          },
+          {
+            "content": "0",
+            "classification": "variable",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T010"
+          },
+          {
+            "content": "10",
+            "classification": "variable",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T011"
+          },
+          {
+            "content": "100",
+            "classification": "variable",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T012"
+          },
+          {
+            "content": "侠侣(0/6)",
+            "classification": "variable",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T013"
+          },
+          {
+            "content": "啊啊",
+            "classification": "variable",
+            "owner": "独立文字层",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T014"
+          }
+        ],
+        "plans": [
+          {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "sourceReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+            "sourceSha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+            "evidence": "已实际查看941×1671冻结源图、890×1390局部、1004×1567合格原PNG及原尺寸深浅底；源主体约x26..903,y135..1509，候选可见主体约x5..993,y11..1558，按主体边界匹配并计入候选透明留白。",
+            "images": [
+              {
+                "referenceBBox": [
+                  20,
+                  125,
+                  910,
+                  1515
+                ],
+                "placement": {
+                  "x": 20,
+                  "y": 125,
+                  "width": 894,
+                  "height": 1395,
+                  "rotation": 0
+                },
+                "z": 10,
+                "evidence": "候选左侧主体距画布约22px，山云最左约5px、顶约11px；以整体比例约0.89放置，使左上山饰约落在x25,y135、直立面板约x40、底边约1511，保留原PNG全部留白与像素。",
+                "componentId": "C01",
+                "instanceId": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                "placeExisting": true,
+                "restoreMissing": false,
+                "targetSnapshot": {
+                  "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                  "type": "image",
+                  "name": "绿色主外框",
+                  "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+                  "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                  "x": 0,
+                  "y": 0,
+                  "width": 1004,
+                  "height": 1567,
+                  "rotation": 0
+                },
+                "targetVersion": "0:b01538609287df0ddfc727d6dec806a284a112b7fce3c1200f987fcfe5ac0c09"
+              }
+            ],
+            "texts": [
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001",
+                "placement": {
+                  "x": 65,
+                  "y": 146,
+                  "width": 163,
+                  "height": 82,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 68,
+                  "color": "#F3F2E7",
+                  "textAlign": "center",
+                  "fontWeight": 900,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 4,
+                    "color": "#172623"
+                  },
+                  "shadow": {
+                    "offsetX": 1,
+                    "offsetY": 3,
+                    "blur": 0,
+                    "color": "#172623"
+                  }
+                },
+                "z": 30,
+                "evidence": "源图左上山云前方白色粗体标题“侠侣”，约x68..220,y150..221，深墨色描边；独立可编辑文字覆盖在山饰上。",
+                "createNew": true
+              }
+            ],
+            "autoApply": true,
+            "pageWidth": 941,
+            "pageHeight": 1671,
+            "digest": "9805f8def24f608ac0e67a52d4c0715974f1c023b3cf750578f3877e45193c78"
+          },
+          {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "sourceReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+            "sourceSha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+            "evidence": "已实际查看941×1671冻结源图、890×1390局部、1004×1567合格原PNG及原尺寸深浅底；源主体约x26..903,y135..1509，候选可见主体约x5..993,y11..1558，按主体边界匹配并计入候选透明留白。；实际查看941×1671冻结源图、836×424局部、1762×893合格原PNG与原尺寸深浅底；源框位于x55..891,y334..758，交付框体可见外缘约x28..1735,y32..864，独立PNG的外围透明留白需计入显示位置。",
+            "images": [
+              {
+                "referenceBBox": [
+                  20,
+                  125,
+                  910,
+                  1515
+                ],
+                "placement": {
+                  "x": 20,
+                  "y": 125,
+                  "width": 894,
+                  "height": 1395,
+                  "rotation": 0
+                },
+                "z": 10,
+                "evidence": "候选左侧主体距画布约22px，山云最左约5px、顶约11px；以整体比例约0.89放置，使左上山饰约落在x25,y135、直立面板约x40、底边约1511，保留原PNG全部留白与像素。",
+                "componentId": "C01",
+                "instanceId": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                "placeExisting": false,
+                "restoreMissing": false,
+                "targetSnapshot": {
+                  "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                  "type": "image",
+                  "name": "绿色主外框",
+                  "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+                  "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                  "x": 20,
+                  "y": 125,
+                  "width": 894,
+                  "height": 1395,
+                  "rotation": 0
+                },
+                "targetVersion": "1:62c037faf97c448a9369f3c7e818ab6e3cd327217cf901a5cee4fed9808c886d"
+              },
+              {
+                "referenceBBox": [
+                  55,
+                  334,
+                  891,
+                  758
+                ],
+                "placement": {
+                  "x": 41.8,
+                  "y": 318.2,
+                  "width": 862,
+                  "height": 454,
+                  "rotation": 0
+                },
+                "z": 20,
+                "evidence": "对照源图米白切角框与交付实际主体边缘确定显示框，含交付原PNG上下左右透明留白；主体对齐源图原框区域。采用显示变换，原PNG尺寸、像素和alpha保持。",
+                "componentId": "C02",
+                "instanceId": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+                "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+                "placeExisting": true,
+                "restoreMissing": false,
+                "targetSnapshot": {
+                  "id": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+                  "type": "image",
+                  "name": "角色展示框",
+                  "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+                  "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+                  "x": 0,
+                  "y": 0,
+                  "width": 1762,
+                  "height": 893,
+                  "rotation": 0
+                },
+                "targetVersion": "0:0e72e3b5db7c45954f4d0f6cacfa219eb1b122760791211a55703664d2d6e7e4"
+              }
+            ],
+            "texts": [
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001",
+                "placement": {
+                  "x": 65,
+                  "y": 146,
+                  "width": 163,
+                  "height": 82,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 68,
+                  "color": "#F3F2E7",
+                  "textAlign": "center",
+                  "fontWeight": 900,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 4,
+                    "color": "#172623"
+                  },
+                  "shadow": {
+                    "offsetX": 1,
+                    "offsetY": 3,
+                    "blur": 0,
+                    "color": "#172623"
+                  }
+                },
+                "z": 30,
+                "evidence": "源图左上山云前方白色粗体标题“侠侣”，约x68..220,y150..221，深墨色描边；独立可编辑文字覆盖在山饰上。",
+                "createNew": true
+              }
+            ],
+            "autoApply": true,
+            "pageWidth": 941,
+            "pageHeight": 1671,
+            "digest": "98c8663a5c8a6ac8013faf56511256730e89451c29dd4cf34c2e6e846a1d4e94"
+          },
+          {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "sourceReferenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+            "sourceSha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+            "images": [
+              {
+                "referenceBBox": [
+                  20,
+                  125,
+                  910,
+                  1515
+                ],
+                "placement": {
+                  "x": 20,
+                  "y": 125,
+                  "width": 894,
+                  "height": 1395,
+                  "rotation": 0
+                },
+                "z": 10,
+                "evidence": "候选左侧主体距画布约22px，山云最左约5px、顶约11px；以整体比例约0.89放置，使左上山饰约落在x25,y135、直立面板约x40、底边约1511，保留原PNG全部留白与像素。",
+                "componentId": "C01",
+                "instanceId": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                "placeExisting": false,
+                "restoreMissing": false,
+                "targetSnapshot": {
+                  "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+                  "type": "image",
+                  "name": "绿色主外框",
+                  "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+                  "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+                  "x": 20,
+                  "y": 125,
+                  "width": 894,
+                  "height": 1395,
+                  "rotation": 0
+                },
+                "targetVersion": "1:62c037faf97c448a9369f3c7e818ab6e3cd327217cf901a5cee4fed9808c886d"
+              },
+              {
+                "referenceBBox": [
+                  55,
+                  334,
+                  891,
+                  758
+                ],
+                "placement": {
+                  "x": 41.8,
+                  "y": 318.2,
+                  "width": 862,
+                  "height": 454,
+                  "rotation": 0
+                },
+                "z": 20,
+                "evidence": "对照源图米白切角框与交付实际主体边缘确定显示框，含交付原PNG上下左右透明留白；主体对齐源图原框区域。采用显示变换，原PNG尺寸、像素和alpha保持。",
+                "componentId": "C02",
+                "instanceId": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+                "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+                "placeExisting": false,
+                "restoreMissing": false,
+                "targetSnapshot": {
+                  "id": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+                  "type": "image",
+                  "name": "角色展示框",
+                  "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+                  "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+                  "x": 41.8,
+                  "y": 318.2,
+                  "width": 862,
+                  "height": 454,
+                  "rotation": 0
+                },
+                "targetVersion": "1:7d30d8e34bb04ecf7576197ee431071339b4c778ce90b9c085d4f35e27564988"
+              }
+            ],
+            "texts": [
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001",
+                "placement": {
+                  "x": 65,
+                  "y": 146,
+                  "width": 163,
+                  "height": 82,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 68,
+                  "color": "#F3F2E7",
+                  "textAlign": "center",
+                  "fontWeight": 900,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 4,
+                    "color": "#172623"
+                  },
+                  "shadow": {
+                    "offsetX": 1,
+                    "offsetY": 3,
+                    "blur": 0,
+                    "color": "#172623"
+                  }
+                },
+                "z": 30,
+                "evidence": "源图左上山云前方白色粗体标题“侠侣”，约x68..220,y150..221，深墨色描边；独立可编辑文字覆盖在山饰上。",
+                "createNew": false,
+                "instanceId": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+                "targetSnapshot": {
+                  "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+                  "type": "text",
+                  "name": "标题 · 侠侣",
+                  "content": "侠侣",
+                  "role": "ordinary",
+                  "style": {
+                    "fontFamily": "Microsoft YaHei",
+                    "fontSize": 68,
+                    "color": "#f3f2e7",
+                    "textAlign": "center",
+                    "fontWeight": 900,
+                    "lineHeight": 1.1,
+                    "stroke": {
+                      "width": 4,
+                      "color": "#172623"
+                    },
+                    "shadow": {
+                      "offsetX": 1,
+                      "offsetY": 3,
+                      "blur": 0,
+                      "color": "#172623"
+                    },
+                    "gradient": null
+                  },
+                  "x": 65,
+                  "y": 146,
+                  "width": 163,
+                  "height": 82,
+                  "rotation": 0,
+                  "assembly": {
+                    "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+                    "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+                  }
+                },
+                "targetVersion": "3:76e3280215a260951aa4bfca6aeca1246062c90d96438ccfc3cd8ebd41adfde7"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T002",
+                "createNew": true,
+                "placement": {
+                  "x": 432,
+                  "y": 260,
+                  "width": 100,
+                  "height": 51,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 40,
+                  "color": "#e8e9df",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 31,
+                "evidence": "实际对照冻结源图的“结伴”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T003",
+                "createNew": true,
+                "placement": {
+                  "x": 700,
+                  "y": 260,
+                  "width": 101,
+                  "height": 51,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 40,
+                  "color": "#e8e9df",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 32,
+                "evidence": "实际对照冻结源图的“羁绊”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T004",
+                "createNew": true,
+                "placement": {
+                  "x": 105,
+                  "y": 696,
+                  "width": 70,
+                  "height": 43,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 31,
+                  "color": "#f8f6e8",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 2,
+                    "color": "#202b23"
+                  }
+                },
+                "z": 33,
+                "evidence": "实际对照冻结源图的“重置”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T005",
+                "createNew": true,
+                "placement": {
+                  "x": 191,
+                  "y": 696,
+                  "width": 70,
+                  "height": 43,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 31,
+                  "color": "#f8f6e8",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 2,
+                    "color": "#202b23"
+                  }
+                },
+                "z": 34,
+                "evidence": "实际对照冻结源图的“归隐”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T006",
+                "createNew": true,
+                "placement": {
+                  "x": 237,
+                  "y": 1018,
+                  "width": 94,
+                  "height": 55,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 43,
+                  "color": "#e8e9df",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 35,
+                "evidence": "实际对照冻结源图的“传功”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T007",
+                "createNew": true,
+                "placement": {
+                  "x": 641,
+                  "y": 1018,
+                  "width": 96,
+                  "height": 55,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 43,
+                  "color": "#e8e9df",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 36,
+                "evidence": "实际对照冻结源图的“洗练”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T008",
+                "createNew": true,
+                "placement": {
+                  "x": 270,
+                  "y": 1408,
+                  "width": 92,
+                  "height": 61,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 45,
+                  "color": "#e8e9df",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 37,
+                "evidence": "实际对照冻结源图的“上阵”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T009",
+                "createNew": true,
+                "placement": {
+                  "x": 557,
+                  "y": 1408,
+                  "width": 94,
+                  "height": 62,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 45,
+                  "color": "#231c0e",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 38,
+                "evidence": "实际对照冻结源图的“升级”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T010",
+                "createNew": true,
+                "placement": {
+                  "x": 402,
+                  "y": 196,
+                  "width": 36,
+                  "height": 45,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 31,
+                  "color": "#e8d193",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 39,
+                "evidence": "实际对照冻结源图的“0”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T011",
+                "createNew": true,
+                "placement": {
+                  "x": 730,
+                  "y": 1418,
+                  "width": 55,
+                  "height": 46,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 34,
+                  "color": "#231c0e",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 40,
+                "evidence": "实际对照冻结源图的“10”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T012",
+                "createNew": true,
+                "placement": {
+                  "x": 786,
+                  "y": 1185,
+                  "width": 54,
+                  "height": 36,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 24,
+                  "color": "#cd2626",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 41,
+                "evidence": "实际对照冻结源图的“100”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T013",
+                "createNew": true,
+                "placement": {
+                  "x": 405,
+                  "y": 1096,
+                  "width": 145,
+                  "height": 49,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 30,
+                  "color": "#1d211d",
+                  "textAlign": "center",
+                  "fontWeight": 700,
+                  "lineHeight": 1.1
+                },
+                "z": 42,
+                "evidence": "实际对照冻结源图的“侠侣(0/6)”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              },
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T014",
+                "createNew": true,
+                "placement": {
+                  "x": 191,
+                  "y": 435,
+                  "width": 38,
+                  "height": 94,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 32,
+                  "color": "#a32c24",
+                  "textAlign": "center",
+                  "fontWeight": 400,
+                  "lineHeight": 1.1
+                },
+                "z": 43,
+                "evidence": "实际对照冻结源图的“啊啊”位置、字号及颜色；仅关联原清单这一条独立文字，不新增清单项。"
+              }
+            ],
+            "evidence": "主代理实际查看冻结源图及两个已审核PNG后补齐原清单14项普通文字。沿用原两个图片的已应用显示框，保留人工修改的标题名称和内容；仅完成原批准范围的文字装配，不产生图片调用。",
+            "autoApply": false,
+            "pageWidth": 941,
+            "pageHeight": 1671,
+            "digest": "db76047a006dca47a100e9d9e511989f818022a6f66c6aa7afd86eb47ac3483d"
+          }
+        ],
+        "createdAt": "2026-11-06T08:46:16.972Z",
+        "confirmation": {
+          "route": "transparent-first-v3",
+          "maxCalls": 4,
+          "stopCondition": "只制作C01绿色主外框和C02角色展示框，每件最多2次实际图片调用；固定分配不跨件借用。各件合格后保存原始PNG、完成实际质量审核并按源图观察自动装配，随即停止该件；失败、未知或达到本件上限时停止该件并核对原请求，其他独立已批准成员继续。",
+          "memberBudgets": [
+            {
+              "componentId": "C01",
+              "maxCalls": 2
+            },
+            {
+              "componentId": "C02",
+              "maxCalls": 2
+            }
+          ]
+        },
+        "enabled": true,
+        "deliveryObservations": [
+          {
+            "componentId": "C01",
+            "requestId": "3ea18937-9d65-443e-9dd7-1cfe2dbd9e99",
+            "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+            "image": {
+              "referenceBBox": [
+                20,
+                125,
+                910,
+                1515
+              ],
+              "placement": {
+                "x": 20,
+                "y": 125,
+                "width": 894,
+                "height": 1395,
+                "rotation": 0
+              },
+              "z": 10,
+              "evidence": "候选左侧主体距画布约22px，山云最左约5px、顶约11px；以整体比例约0.89放置，使左上山饰约落在x25,y135、直立面板约x40、底边约1511，保留原PNG全部留白与像素。",
+              "componentId": "C01",
+              "instanceId": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+              "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8"
+            },
+            "texts": [
+              {
+                "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001",
+                "placement": {
+                  "x": 65,
+                  "y": 146,
+                  "width": 163,
+                  "height": 82,
+                  "rotation": 0
+                },
+                "style": {
+                  "fontFamily": "Microsoft YaHei",
+                  "fontSize": 68,
+                  "color": "#F3F2E7",
+                  "textAlign": "center",
+                  "fontWeight": 900,
+                  "lineHeight": 1.1,
+                  "stroke": {
+                    "width": 4,
+                    "color": "#172623"
+                  },
+                  "shadow": {
+                    "offsetX": 1,
+                    "offsetY": 3,
+                    "blur": 0,
+                    "color": "#172623"
+                  }
+                },
+                "z": 30,
+                "evidence": "源图左上山云前方白色粗体标题“侠侣”，约x68..220,y150..221，深墨色描边；独立可编辑文字覆盖在山饰上。",
+                "createNew": true
+              }
+            ],
+            "evidence": "已实际查看941×1671冻结源图、890×1390局部、1004×1567合格原PNG及原尺寸深浅底；源主体约x26..903,y135..1509，候选可见主体约x5..993,y11..1558，按主体边界匹配并计入候选透明留白。"
+          },
+          {
+            "componentId": "C02",
+            "requestId": "a1b9073a-499c-439f-ae87-4006167813c0",
+            "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+            "image": {
+              "referenceBBox": [
+                55,
+                334,
+                891,
+                758
+              ],
+              "placement": {
+                "x": 41.8,
+                "y": 318.2,
+                "width": 862,
+                "height": 454,
+                "rotation": 0
+              },
+              "z": 20,
+              "evidence": "对照源图米白切角框与交付实际主体边缘确定显示框，含交付原PNG上下左右透明留白；主体对齐源图原框区域。采用显示变换，原PNG尺寸、像素和alpha保持。",
+              "componentId": "C02",
+              "instanceId": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+              "versionId": "ee73bb7d-361a-4816-b179-b950204f8807"
+            },
+            "texts": [],
+            "evidence": "实际查看941×1671冻结源图、836×424局部、1762×893合格原PNG与原尺寸深浅底；源框位于x55..891,y334..758，交付框体可见外缘约x28..1735,y32..864，独立PNG的外围透明留白需计入显示位置。"
+          }
+        ],
+        "deliveryObservationConflicts": [],
+        "textBindings": {
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T002": "c6dec763-f859-4233-817e-ee542168965a",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T003": "2b89aadb-c5f6-4d7d-974d-33d638fc0e93",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T004": "addcfb16-a8fa-4c05-b485-041cd8869432",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T005": "1dc9f4c7-66a0-4b18-b9d5-c43ffaf13b7a",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T006": "35651775-c171-47fd-aaf6-8b661dda9882",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T007": "a984b773-611d-422e-9283-dca00025fb23",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T008": "70852bc3-a905-4e22-909f-a51045589c23",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T009": "694ed592-b283-4dc2-9aa4-018c56ee18dd",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T010": "5b7788ff-0641-4de9-a011-ff71e3731326",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T011": "2d04fff5-263a-4010-ab6a-fc783e848b5e",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T012": "94f49c6f-0178-493e-8efb-3f28627a8b03",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T013": "e3408576-92bb-48c0-9358-23cce385c755",
+          "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T014": "3fe6a604-35ac-4e73-9369-6f902994e112"
+        },
+        "imageBindings": {
+          "C01": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+          "C02": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083"
+        },
+        "imageVersions": {
+          "C01": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+          "C02": "ee73bb7d-361a-4816-b179-b950204f8807"
+        },
+        "appliedPlanDigest": "db76047a006dca47a100e9d9e511989f818022a6f66c6aa7afd86eb47ac3483d",
+        "review": {
+          "pageDigest": "03951dd8cd9d7e369f36ca986276fefa88c1371818f173c387b6a4630910a770",
+          "planDigest": "db76047a006dca47a100e9d9e511989f818022a6f66c6aa7afd86eb47ac3483d",
+          "status": "revise",
+          "reviewer": "编辑器人工对照",
+          "evidence": "已对照941×1671原图和当前完整画布：原批准的2张组件已放置，14项清单文字均为独立文字层，人工标题名称“标题 · 侠侣”保留。当前样本仅制作两张框体，原图中的按钮底板、槽位、角色、图标等未纳入此次制作，部分文字在缺少底板时对比不足；因此保存为部分重建，不判整屏布局合格。原PNG和调用次数保持，无新增生图。",
+          "at": "2026-11-06T09:29:46.932Z"
+        }
+      }
+    ],
+    "operations": [
+      {
+        "operationId": "continuous-apply-9805f8def24f608ac0e67a52d4c0715974f1c023b3cf750578f3877e45193c78",
+        "input": {
+          "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+          "planDigest": "9805f8def24f608ac0e67a52d4c0715974f1c023b3cf750578f3877e45193c78",
+          "operationId": "continuous-apply-9805f8def24f608ac0e67a52d4c0715974f1c023b3cf750578f3877e45193c78"
+        }
+      },
+      {
+        "operationId": "continuous-apply-98c8663a5c8a6ac8013faf56511256730e89451c29dd4cf34c2e6e846a1d4e94",
+        "input": {
+          "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+          "planDigest": "98c8663a5c8a6ac8013faf56511256730e89451c29dd4cf34c2e6e846a1d4e94",
+          "operationId": "continuous-apply-98c8663a5c8a6ac8013faf56511256730e89451c29dd4cf34c2e6e846a1d4e94"
+        }
+      },
+      {
+        "operationId": "af3266a4-24dd-48bb-adec-cdebe6d574dc",
+        "input": {
+          "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+          "planDigest": "db76047a006dca47a100e9d9e511989f818022a6f66c6aa7afd86eb47ac3483d",
+          "operationId": "af3266a4-24dd-48bb-adec-cdebe6d574dc"
+        }
+      }
+    ]
+  },
+  "rewardProjectUnchanged": true
+}

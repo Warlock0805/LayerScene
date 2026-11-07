@@ -1,0 +1,55 @@
+{
+  "observedAt": "2026-11-07T05:04:17.598Z",
+  "scope": "正式应用API保存、完整备份、重开；浏览器编辑与导出证据另见04-browser-export.json（revision47）",
+  "id": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+  "revision": 60,
+  "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+  "objects": 17,
+  "saveStatus": 200,
+  "backup": {
+    "status": 200,
+    "archivePath": "E:/LayerScene/.runtime/upc-acceptance/04-revision60.layerscene.json",
+    "archiveId": "f262214d-9522-4b36-ad19-ae00ef494cc8",
+    "fileCount": 168,
+    "sha256": "60f2a1fcdce2296703560063783b04af566153d5c5873516ca8bef99c78c707a"
+  },
+  "openStatus": 200,
+  "pageEqual": true,
+  "componentLibraryEqual": true,
+  "assemblyEqual": true,
+  "title": {
+    "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+    "type": "text",
+    "name": "标题 · 侠侣",
+    "content": "江湖同游",
+    "role": "ordinary",
+    "style": {
+      "fontFamily": "Microsoft YaHei",
+      "fontSize": 56,
+      "color": "#f3f2e7",
+      "textAlign": "center",
+      "fontWeight": 900,
+      "lineHeight": 1.1,
+      "stroke": {
+        "width": 4,
+        "color": "#172623"
+      },
+      "shadow": {
+        "offsetX": 1,
+        "offsetY": 3,
+        "blur": 0,
+        "color": "#172623"
+      },
+      "gradient": null
+    },
+    "x": 65,
+    "y": 146,
+    "width": 280,
+    "height": 82,
+    "rotation": 0,
+    "assembly": {
+      "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+      "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+    }
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "status": 200,
+  "body": {
+    "operation": {
+      "operationId": "upc-real-editing-01",
+      "kind": "current-session",
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "editing",
+      "state": "ready",
+      "createdAt": 1794022969928,
+      "expiresAt": 1794029583391,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": {
+        "id": "35aca6ba-05c0-4340-90cb-4fd162538693",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+        "title": "实施工程主聊天与分层执行",
+        "role": "editing",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T03:43:06.609Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "role": "editing",
+          "operationId": "upc-real-editing-01",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "digest": "d2c6ee3b773524e1117235ab0840cfff2d26a48be4943cbaccfc228641851493"
+        }
+      },
+      "session": {
+        "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+        "operationId": "upc-real-editing-01",
+        "scope": {
+          "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+          "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "hostId": "local",
+          "role": "editing"
+        },
+        "expiresAt": 1794029583391,
+        "createdAt": 1794022986628
+      },
+      "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "upc-real-editing-01",
+        "digest": "d2c6ee3b773524e1117235ab0840cfff2d26a48be4943cbaccfc228641851493",
+        "createdAt": 1794022969928,
+        "expiresAt": 1794024769928,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "name": "叠境 · LayerScene"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\318faf19-a71c-4107-a4db-505550032225.json",
+          "sha256": "d2c6ee3b773524e1117235ab0840cfff2d26a48be4943cbaccfc228641851493"
+        }
+      }
+    },
+    "delivery": {
+      "sessions": [
+        {
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "operationId": "upc-real-editing-01",
+          "scope": {
+            "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+            "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+            "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+            "hostId": "local",
+            "role": "editing"
+          },
+          "expiresAt": 1794029583391,
+          "createdAt": 1794022986628,
+          "expired": false
+        }
+      ],
+      "deliveries": [
+        {
+          "requestId": "probe-a96adf8b2b29110d5f7aa75906ea186740d7d7a186d7ae773ca16bb704756135",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true
+        },
+        {
+          "requestId": "bdc00d48-ff57-4881-981b-015cc140ebc6",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true
+        },
+        {
+          "requestId": "probe-88f15164bccc506c51dd4b60beb1710398390640348a1aaf5bcd8fc8199b6c54",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true
+        },
+        {
+          "requestId": "45cbf0d0-0958-44ec-a593-909674c472be",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true
+        },
+        {
+          "requestId": "probe-821651c92b38f011851deee654933c34cf82422401ddf7957aff119f0d7ac8f8",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true,
+          "wake": {
+            "status": "queued"
+          }
+        },
+        {
+          "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+          "delivery": "direct",
+          "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+          "status": "accepted",
+          "claimed": true,
+          "wake": {
+            "status": "queued"
+          }
+        }
+      ]
+    }
+  }
+}

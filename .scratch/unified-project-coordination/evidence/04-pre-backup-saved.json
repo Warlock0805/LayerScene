@@ -1,0 +1,20 @@
+{
+  "capturedAt": "2026-11-07T04:14:43.177Z",
+  "origin": "http://127.0.0.1:4325",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "projects": [
+    {
+      "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+      "status": 404,
+      "open": false
+    },
+    {
+      "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "open": true,
+      "revision": 12,
+      "diskRevision": 12,
+      "editorDirty": false,
+      "contentMatchesDisk": true
+    }
+  ]
+}

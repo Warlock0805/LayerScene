@@ -1,0 +1,3184 @@
+{
+  "observedAt": "2026-11-07T05:03:57.943Z",
+  "scope": "人工种子夹具＋正式服务API；不是实际图片或宿主执行",
+  "input": {
+    "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+    "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+    "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+    "expectedMemberRequestIds": [
+      "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+      "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+    ],
+    "operationId": "upc10-real-service-stop-1",
+    "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+  },
+  "stopped": {
+    "status": 200,
+    "body": {
+      "stop": {
+        "id": "1d9bdd85-66ab-462e-bbe5-e3b5df63461d",
+        "kind": "unstarted-batch",
+        "operationId": "upc10-real-service-stop-1",
+        "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+        "batchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+        "members": [
+          {
+            "componentId": "C01",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+            "maxCalls": 2
+          },
+          {
+            "componentId": "C02",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+            "taskId": null,
+            "maxCalls": 2
+          }
+        ],
+        "approvals": [
+          {
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "maxCalls": 4,
+            "allocations": [
+              {
+                "componentId": "C01",
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                "maxCalls": 2
+              }
+            ],
+            "original": {
+              "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "version": 1,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "route": "transparent-first-v3",
+              "maxCalls": 4,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "actor": "user",
+              "purpose": "production",
+              "source": "local-editor-explicit-confirmation",
+              "productionAuthorized": true,
+              "createdAt": "2026-11-07T04:37:12.884Z",
+              "memberBudgets": [
+                {
+                  "componentId": "C01",
+                  "maxCalls": 2
+                },
+                {
+                  "componentId": "C02",
+                  "maxCalls": 2
+                }
+              ]
+            }
+          }
+        ],
+        "reason": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。",
+        "input": {
+          "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+          "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+          "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+          "expectedMemberRequestIds": [
+            "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+          ],
+          "operationId": "upc10-real-service-stop-1",
+          "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+        },
+        "createdAt": "2026-11-07T05:03:57.922Z"
+      },
+      "project": {
+        "schemaVersion": 1,
+        "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+        "name": "历史保护验收·未开始",
+        "revision": 11,
+        "pages": [
+          {
+            "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+            "name": "页面 1",
+            "width": 512,
+            "height": 512,
+            "instances": [
+              {
+                "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                "type": "image",
+                "name": "可编辑历史素材",
+                "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                "x": 0,
+                "y": 0,
+                "width": 160,
+                "height": 96,
+                "rotation": 0
+              },
+              {
+                "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                "type": "text",
+                "name": "普通文字",
+                "content": "历史素材与文案",
+                "role": "ordinary",
+                "x": 24,
+                "y": 24,
+                "width": 240,
+                "height": 80,
+                "rotation": 0,
+                "style": {
+                  "fontFamily": "sans-serif",
+                  "fontSize": 32,
+                  "color": "#ffffff",
+                  "textAlign": "left",
+                  "fontWeight": 400,
+                  "lineHeight": 1.2
+                }
+              }
+            ],
+            "createdAt": "2026-11-07T04:37:12.619Z"
+          }
+        ],
+        "components": [
+          {
+            "id": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+            "name": "可编辑历史素材"
+          }
+        ],
+        "versions": [
+          {
+            "id": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+            "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+            "createdAt": "2026-11-07T04:37:12.623Z",
+            "mime": "image/png",
+            "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+            "width": 160,
+            "height": 96,
+            "originalFile": "assets/089dd967-a5cc-47a4-b2fa-602c0e5f92e8.png"
+          }
+        ],
+        "conversationBindings": {
+          "schemaVersion": 2,
+          "codexProject": {
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "name": "隔离历史工程归属"
+          },
+          "planning": {
+            "current": {
+              "id": "04676976-0056-4a1c-b3e2-64e68bd2a5f1",
+              "host": "local",
+              "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+              "title": "历史设计聊天",
+              "role": "planning",
+              "interfaceId": null,
+              "boundAt": "2026-11-07T04:37:12.748Z"
+            },
+            "history": [],
+            "creations": [],
+            "associations": [
+              {
+                "operationId": "fixture-planning",
+                "input": {
+                  "actor": "user",
+                  "role": "planning",
+                  "operationId": "fixture-planning",
+                  "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                  "binding": {
+                    "host": "local",
+                    "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                    "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+                    "title": "历史设计聊天"
+                  }
+                },
+                "bindingId": "04676976-0056-4a1c-b3e2-64e68bd2a5f1"
+              }
+            ]
+          },
+          "editing": {
+            "current": {
+              "id": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96",
+              "host": "local",
+              "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+              "title": "历史制作聊天",
+              "role": "editing",
+              "interfaceId": null,
+              "boundAt": "2026-11-07T04:37:12.864Z"
+            },
+            "history": [],
+            "creations": [],
+            "associations": [
+              {
+                "operationId": "fixture-editing",
+                "input": {
+                  "actor": "user",
+                  "role": "editing",
+                  "operationId": "fixture-editing",
+                  "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                  "binding": {
+                    "host": "local",
+                    "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                    "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                    "title": "历史制作聊天"
+                  }
+                },
+                "bindingId": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96"
+              }
+            ]
+          },
+          "interfaces": [
+            {
+              "id": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "pageIds": [
+                "ab3c5833-69fa-4789-968c-81519b36e4b2"
+              ]
+            }
+          ],
+          "sources": []
+        },
+        "referencePlanning": {
+          "references": [
+            {
+              "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "name": "历史结构参考.png",
+              "role": "structure",
+              "width": 160,
+              "height": 96,
+              "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+              "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+              "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+            }
+          ],
+          "requests": [],
+          "versions": [
+            {
+              "rows": [
+                {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                }
+              ],
+              "ordinaryTexts": [],
+              "artworkTexts": [],
+              "completions": [],
+              "ambiguities": [],
+              "visualNotes": "",
+              "observations": [
+                {
+                  "componentId": "C01",
+                  "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "referenceBBox": [
+                    0,
+                    0,
+                    80,
+                    48
+                  ],
+                  "includes": "完整主体",
+                  "excludes": "其他内容",
+                  "evidence": "受控夹具边界，不代表真实模型观察",
+                  "observationMethod": "actual-image-review",
+                  "status": "observed",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  },
+                  "rowDigest": "3e885606112c374b2451ec6f8ad738bc8fe901b454145caf35af40ce06a37e6a"
+                },
+                {
+                  "componentId": "C02",
+                  "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "referenceBBox": [
+                    0,
+                    0,
+                    80,
+                    48
+                  ],
+                  "includes": "完整主体",
+                  "excludes": "其他内容",
+                  "evidence": "受控夹具边界，不代表真实模型观察",
+                  "observationMethod": "actual-image-review",
+                  "status": "observed",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "row": {
+                    "id": "C02",
+                    "name": "图标",
+                    "description": "完整图标，排除其他图形",
+                    "outputType": "透明PNG",
+                    "englishName": "icon"
+                  },
+                  "rowDigest": "7b961ac7cf2ad49b066c002fb8e3b75599266d1dd53c4d8cc8ae2af12b28449d"
+                }
+              ],
+              "basis": {
+                "kind": "reference-analysis",
+                "workflow": {
+                  "version": "black-white-pair-ui-assets-2026-10-27",
+                  "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                  "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                  "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+                },
+                "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                "page": {
+                  "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "name": "页面 1",
+                  "width": 512,
+                  "height": 512
+                },
+                "references": [
+                  {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  }
+                ],
+                "visualBasis": {
+                  "mode": "uploaded",
+                  "referenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+                },
+                "instructions": "隔离历史夹具分析，不调用模型",
+                "previousDraftDigest": null,
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md"
+              },
+              "version": 1,
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "createdAt": "2026-11-07T04:37:12.881Z"
+            }
+          ],
+          "approvals": [
+            {
+              "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "version": 1,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "route": "transparent-first-v3",
+              "maxCalls": 4,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "actor": "user",
+              "purpose": "production",
+              "source": "local-editor-explicit-confirmation",
+              "productionAuthorized": true,
+              "createdAt": "2026-11-07T04:37:12.884Z",
+              "memberBudgets": [
+                {
+                  "componentId": "C01",
+                  "maxCalls": 2
+                },
+                {
+                  "componentId": "C02",
+                  "maxCalls": 2
+                }
+              ]
+            }
+          ],
+          "draft": {
+            "rows": [
+              {
+                "id": "C01",
+                "name": "底板",
+                "description": "完整底板，排除普通文字",
+                "outputType": "透明PNG",
+                "englishName": "plate"
+              },
+              {
+                "id": "C02",
+                "name": "图标",
+                "description": "完整图标，排除其他图形",
+                "outputType": "透明PNG",
+                "englishName": "icon"
+              }
+            ],
+            "ordinaryTexts": [],
+            "artworkTexts": [],
+            "completions": [],
+            "ambiguities": [],
+            "visualNotes": "",
+            "observations": [
+              {
+                "componentId": "C01",
+                "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "referenceBBox": [
+                  0,
+                  0,
+                  80,
+                  48
+                ],
+                "includes": "完整主体",
+                "excludes": "其他内容",
+                "evidence": "受控夹具边界，不代表真实模型观察",
+                "observationMethod": "actual-image-review",
+                "status": "observed",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "row": {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                "rowDigest": "3e885606112c374b2451ec6f8ad738bc8fe901b454145caf35af40ce06a37e6a"
+              },
+              {
+                "componentId": "C02",
+                "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "referenceBBox": [
+                  0,
+                  0,
+                  80,
+                  48
+                ],
+                "includes": "完整主体",
+                "excludes": "其他内容",
+                "evidence": "受控夹具边界，不代表真实模型观察",
+                "observationMethod": "actual-image-review",
+                "status": "observed",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "row": {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                },
+                "rowDigest": "7b961ac7cf2ad49b066c002fb8e3b75599266d1dd53c4d8cc8ae2af12b28449d"
+              }
+            ],
+            "basis": {
+              "kind": "reference-analysis",
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "page": {
+                "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "name": "页面 1",
+                "width": 512,
+                "height": 512
+              },
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "visualBasis": {
+                "mode": "uploaded",
+                "referenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+              },
+              "instructions": "隔离历史夹具分析，不调用模型",
+              "previousDraftDigest": null,
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md"
+            },
+            "version": 1,
+            "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+            "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+            "historyFile": "references/plan-0001(组件列表).md",
+            "createdAt": "2026-11-07T04:37:12.881Z"
+          },
+          "pageVersionSelections": {
+            "ab3c5833-69fa-4789-968c-81519b36e4b2": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+          }
+        },
+        "targetVersions": {
+          "7b4a409c-f44e-48c6-a3b9-b425eebfd56f": 1,
+          "8418f8a5-f975-4487-ba37-07a5decbec20": 1
+        },
+        "sceneAssembly": {
+          "batches": [
+            {
+              "id": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+              "operationId": "fixture-original-batch",
+              "input": {
+                "operationId": "fixture-original-batch",
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "confirmation": {
+                  "productionReview": {
+                    "coverage": "full",
+                    "preservedLayerIds": [
+                      "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                      "8418f8a5-f975-4487-ba37-07a5decbec20"
+                    ],
+                    "preservation": {
+                      "layout": "按已知夹具核对组件位置与层级",
+                      "text": "普通文字保持独立可编辑并保留原文",
+                      "values": "按已知夹具保留原数值",
+                      "overlay": "保留已知夹具的原蒙层与模态层次",
+                      "artwork": "仅制作或复用本次明确选择的组件",
+                      "changeArea": "变化仅限本次已选择组件的观察边界"
+                    },
+                    "textDependencies": []
+                  }
+                },
+                "members": [
+                  {
+                    "componentId": "C01",
+                    "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "maxCalls": 2
+                  }
+                ]
+              },
+              "productionReviewRequired": true,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "pageWidth": 512,
+              "pageHeight": 512,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "members": [
+                {
+                  "componentId": "C01",
+                  "name": "底板",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "taskId": null
+                },
+                {
+                  "componentId": "C02",
+                  "name": "图标",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                  "taskId": null
+                }
+              ],
+              "texts": [],
+              "plans": [],
+              "createdAt": "2026-11-07T04:37:12.888Z",
+              "confirmation": {
+                "productionReview": {
+                  "coverage": "full",
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "omittedComponentIds": [],
+                  "reusedComponentIds": [],
+                  "textDependencies": [],
+                  "unresolved": [],
+                  "preservation": {
+                    "layout": "按已知夹具核对组件位置与层级",
+                    "text": "普通文字保持独立可编辑并保留原文",
+                    "values": "按已知夹具保留原数值",
+                    "overlay": "保留已知夹具的原蒙层与模态层次",
+                    "artwork": "仅制作或复用本次明确选择的组件",
+                    "changeArea": "变化仅限本次已选择组件的观察边界"
+                  },
+                  "preservedLayerIds": [
+                    "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                    "8418f8a5-f975-4487-ba37-07a5decbec20"
+                  ],
+                  "preservedLayers": [
+                    {
+                      "instance": {
+                        "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "type": "image",
+                        "name": "可编辑历史素材",
+                        "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                        "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                        "x": 0,
+                        "y": 0,
+                        "width": 160,
+                        "height": 96,
+                        "rotation": 0
+                      },
+                      "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                    },
+                    {
+                      "instance": {
+                        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                        "type": "text",
+                        "name": "普通文字",
+                        "content": "历史素材与文案",
+                        "role": "ordinary",
+                        "x": 24,
+                        "y": 24,
+                        "width": 240,
+                        "height": 80,
+                        "rotation": 0,
+                        "style": {
+                          "fontFamily": "sans-serif",
+                          "fontSize": 32,
+                          "color": "#ffffff",
+                          "textAlign": "left",
+                          "fontWeight": 400,
+                          "lineHeight": 1.2
+                        }
+                      },
+                      "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                    }
+                  ]
+                }
+              },
+              "enabled": false
+            }
+          ],
+          "operations": []
+        },
+        "componentGeneration": {
+          "tasks": [
+            {
+              "kind": "component-generation",
+              "id": "87d236d4-676f-49df-aa00-8300a53a5faf",
+              "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+              "instructions": "隔离历史夹具原请求",
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "componentId": "C01",
+              "row": {
+                "id": "C01",
+                "name": "底板",
+                "description": "完整底板，排除普通文字",
+                "outputType": "透明PNG",
+                "englishName": "plate"
+              },
+              "approvedRows": [
+                {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                }
+              ],
+              "approval": {
+                "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                "historyFile": "references/plan-0001(组件列表).md",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "references": [
+                  {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  }
+                ],
+                "componentIds": [
+                  "C01",
+                  "C02"
+                ],
+                "route": "transparent-first-v3",
+                "maxCalls": 4,
+                "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                "actor": "user",
+                "purpose": "production",
+                "source": "local-editor-explicit-confirmation",
+                "productionAuthorized": true,
+                "createdAt": "2026-11-07T04:37:12.884Z",
+                "memberBudgets": [
+                  {
+                    "componentId": "C01",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "maxCalls": 2
+                  }
+                ]
+              },
+              "maxCalls": 2,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "ordinaryTexts": [],
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+              "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+              "listVersion": 1,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "series": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+              "instance": null,
+              "targetEpoch": null,
+              "targetVersion": null,
+              "status": "queued",
+              "events": [],
+              "operations": [],
+              "executors": [],
+              "productionExperience": {
+                "schemaVersion": 1,
+                "state": "awaiting-specification",
+                "frozenAt": "2026-11-07T04:37:13.050Z",
+                "target": {
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "componentId": "C01",
+                  "componentType": "plate",
+                  "styleKeys": [
+                    "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+                  ],
+                  "specification": {
+                    "outputType": "透明PNG",
+                    "description": "完整底板，排除普通文字",
+                    "route": "transparent-first-v3",
+                    "effectsKind": null
+                  }
+                },
+                "candidates": [],
+                "applications": []
+              },
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "assemblyScope": {
+                "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+                "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "authorization": null,
+                "productionReview": {
+                  "coverage": "full",
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "omittedComponentIds": [],
+                  "reusedComponentIds": [],
+                  "textDependencies": [],
+                  "unresolved": [],
+                  "preservation": {
+                    "layout": "按已知夹具核对组件位置与层级",
+                    "text": "普通文字保持独立可编辑并保留原文",
+                    "values": "按已知夹具保留原数值",
+                    "overlay": "保留已知夹具的原蒙层与模态层次",
+                    "artwork": "仅制作或复用本次明确选择的组件",
+                    "changeArea": "变化仅限本次已选择组件的观察边界"
+                  },
+                  "preservedLayerIds": [
+                    "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                    "8418f8a5-f975-4487-ba37-07a5decbec20"
+                  ],
+                  "preservedLayers": [
+                    {
+                      "instance": {
+                        "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "type": "image",
+                        "name": "可编辑历史素材",
+                        "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                        "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                        "x": 0,
+                        "y": 0,
+                        "width": 160,
+                        "height": 96,
+                        "rotation": 0
+                      },
+                      "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                    },
+                    {
+                      "instance": {
+                        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                        "type": "text",
+                        "name": "普通文字",
+                        "content": "历史素材与文案",
+                        "role": "ordinary",
+                        "x": 24,
+                        "y": 24,
+                        "width": 240,
+                        "height": 80,
+                        "rotation": 0,
+                        "style": {
+                          "fontFamily": "sans-serif",
+                          "fontSize": 32,
+                          "color": "#ffffff",
+                          "textAlign": "left",
+                          "fontWeight": 400,
+                          "lineHeight": 1.2
+                        }
+                      },
+                      "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                    }
+                  ]
+                },
+                "source": {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                },
+                "page": {
+                  "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "width": 512,
+                  "height": 512
+                },
+                "texts": [],
+                "textTargets": [
+                  {
+                    "instance": {
+                      "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                      "type": "text",
+                      "name": "普通文字",
+                      "content": "历史素材与文案",
+                      "role": "ordinary",
+                      "x": 24,
+                      "y": 24,
+                      "width": 240,
+                      "height": 80,
+                      "rotation": 0,
+                      "style": {
+                        "fontFamily": "sans-serif",
+                        "fontSize": 32,
+                        "color": "#ffffff",
+                        "textAlign": "left",
+                        "fontWeight": 400,
+                        "lineHeight": 1.2
+                      }
+                    },
+                    "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                  }
+                ]
+              },
+              "taskDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\87d236d4-676f-49df-aa00-8300a53a5faf",
+              "protocol": "docs/component-generation.md",
+              "skill": "black-white-pair-ui-assets",
+              "tool": "image_gen.imagegen",
+              "toolSchema": [
+                "prompt",
+                "referenced_image_paths",
+                "num_last_images_to_include",
+                "transparent_background"
+              ],
+              "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+              "requestStatus": "queued",
+              "request": {
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "text": "隔离历史夹具原请求",
+                "targetThreadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                "context": {
+                  "kind": "component-generation",
+                  "id": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "instructions": "隔离历史夹具原请求",
+                  "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "componentId": "C01",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  },
+                  "approvedRows": [
+                    {
+                      "id": "C01",
+                      "name": "底板",
+                      "description": "完整底板，排除普通文字",
+                      "outputType": "透明PNG",
+                      "englishName": "plate"
+                    },
+                    {
+                      "id": "C02",
+                      "name": "图标",
+                      "description": "完整图标，排除其他图形",
+                      "outputType": "透明PNG",
+                      "englishName": "icon"
+                    }
+                  ],
+                  "approval": {
+                    "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                    "version": 1,
+                    "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                    "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                    "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                    "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                    "historyFile": "references/plan-0001(组件列表).md",
+                    "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                    "references": [
+                      {
+                        "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                        "name": "历史结构参考.png",
+                        "role": "structure",
+                        "width": 160,
+                        "height": 96,
+                        "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                        "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                        "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                      }
+                    ],
+                    "componentIds": [
+                      "C01",
+                      "C02"
+                    ],
+                    "route": "transparent-first-v3",
+                    "maxCalls": 4,
+                    "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                    "actor": "user",
+                    "purpose": "production",
+                    "source": "local-editor-explicit-confirmation",
+                    "productionAuthorized": true,
+                    "createdAt": "2026-11-07T04:37:12.884Z",
+                    "memberBudgets": [
+                      {
+                        "componentId": "C01",
+                        "maxCalls": 2
+                      },
+                      {
+                        "componentId": "C02",
+                        "maxCalls": 2
+                      }
+                    ]
+                  },
+                  "maxCalls": 2,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "ordinaryTexts": [],
+                  "source": {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  },
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+                  "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+                  "listVersion": 1,
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "series": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "instance": null,
+                  "targetEpoch": null,
+                  "targetVersion": null,
+                  "status": "queued",
+                  "events": [],
+                  "operations": [],
+                  "executors": [],
+                  "productionExperience": {
+                    "schemaVersion": 1,
+                    "state": "awaiting-specification",
+                    "frozenAt": "2026-11-07T04:37:13.050Z",
+                    "target": {
+                      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                      "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                      "componentId": "C01",
+                      "componentType": "plate",
+                      "styleKeys": [
+                        "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+                      ],
+                      "specification": {
+                        "outputType": "透明PNG",
+                        "description": "完整底板，排除普通文字",
+                        "route": "transparent-first-v3",
+                        "effectsKind": null
+                      }
+                    },
+                    "candidates": [],
+                    "applications": []
+                  },
+                  "workflow": {
+                    "version": "black-white-pair-ui-assets-2026-10-27",
+                    "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                    "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                    "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+                  },
+                  "assemblyScope": {
+                    "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+                    "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                    "authorization": null,
+                    "productionReview": {
+                      "coverage": "full",
+                      "componentIds": [
+                        "C01",
+                        "C02"
+                      ],
+                      "omittedComponentIds": [],
+                      "reusedComponentIds": [],
+                      "textDependencies": [],
+                      "unresolved": [],
+                      "preservation": {
+                        "layout": "按已知夹具核对组件位置与层级",
+                        "text": "普通文字保持独立可编辑并保留原文",
+                        "values": "按已知夹具保留原数值",
+                        "overlay": "保留已知夹具的原蒙层与模态层次",
+                        "artwork": "仅制作或复用本次明确选择的组件",
+                        "changeArea": "变化仅限本次已选择组件的观察边界"
+                      },
+                      "preservedLayerIds": [
+                        "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "8418f8a5-f975-4487-ba37-07a5decbec20"
+                      ],
+                      "preservedLayers": [
+                        {
+                          "instance": {
+                            "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                            "type": "image",
+                            "name": "可编辑历史素材",
+                            "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                            "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                            "x": 0,
+                            "y": 0,
+                            "width": 160,
+                            "height": 96,
+                            "rotation": 0
+                          },
+                          "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                        },
+                        {
+                          "instance": {
+                            "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                            "type": "text",
+                            "name": "普通文字",
+                            "content": "历史素材与文案",
+                            "role": "ordinary",
+                            "x": 24,
+                            "y": 24,
+                            "width": 240,
+                            "height": 80,
+                            "rotation": 0,
+                            "style": {
+                              "fontFamily": "sans-serif",
+                              "fontSize": 32,
+                              "color": "#ffffff",
+                              "textAlign": "left",
+                              "fontWeight": 400,
+                              "lineHeight": 1.2
+                            }
+                          },
+                          "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    },
+                    "page": {
+                      "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                      "width": 512,
+                      "height": 512
+                    },
+                    "texts": [],
+                    "textTargets": [
+                      {
+                        "instance": {
+                          "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                          "type": "text",
+                          "name": "普通文字",
+                          "content": "历史素材与文案",
+                          "role": "ordinary",
+                          "x": 24,
+                          "y": 24,
+                          "width": 240,
+                          "height": 80,
+                          "rotation": 0,
+                          "style": {
+                            "fontFamily": "sans-serif",
+                            "fontSize": 32,
+                            "color": "#ffffff",
+                            "textAlign": "left",
+                            "fontWeight": 400,
+                            "lineHeight": 1.2
+                          }
+                        },
+                        "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                      }
+                    ]
+                  },
+                  "taskDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "protocol": "docs/component-generation.md",
+                  "skill": "black-white-pair-ui-assets",
+                  "tool": "image_gen.imagegen",
+                  "toolSchema": [
+                    "prompt",
+                    "referenced_image_paths",
+                    "num_last_images_to_include",
+                    "transparent_background"
+                  ],
+                  "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45"
+                },
+                "executionContract": {
+                  "protocol": "component-image-coordination-v1",
+                  "owner": "image-coordinator",
+                  "submissionOwner": "image-coordinator",
+                  "workerScope": [
+                    "image-queue",
+                    "original-workflow-operations",
+                    "generation",
+                    "actual-observation",
+                    "preserve-original-return",
+                    "component-delivery"
+                  ],
+                  "forkTurns": "none",
+                  "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+                  "taskPackage": {
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\images\\dfb7716f-a433-4a5d-aa0d-a257088b9d45\\task-75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357.json",
+                    "sha256": "75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357"
+                  }
+                },
+                "execution": {
+                  "state": "queued",
+                  "queueReason": "等待工程主聊天派发本图唯一协调者"
+                },
+                "status": "queued"
+              }
+            }
+          ]
+        },
+        "componentImageCoordination": {
+          "images": [
+            {
+              "id": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+              "key": "174afef68c93edfc3e285fcc1ac63850363b5e27b7b5f057295753d92eb0e624",
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+              "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+              "listRevision": 1,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "confirmation": {
+                "approval": {
+                  "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                  "historyFile": "references/plan-0001(组件列表).md",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "route": "transparent-first-v3",
+                  "maxCalls": 4,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "actor": "user",
+                  "purpose": "production",
+                  "source": "local-editor-explicit-confirmation",
+                  "productionAuthorized": true,
+                  "createdAt": "2026-11-07T04:37:12.884Z",
+                  "memberBudgets": [
+                    {
+                      "componentId": "C01",
+                      "maxCalls": 2
+                    },
+                    {
+                      "componentId": "C02",
+                      "maxCalls": 2
+                    }
+                  ]
+                },
+                "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261"
+              },
+              "members": [
+                {
+                  "componentId": "C01",
+                  "name": "底板",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "internalComponentId": "C01",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  }
+                },
+                {
+                  "componentId": "C02",
+                  "name": "图标",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                  "taskId": null,
+                  "internalComponentId": "C01",
+                  "row": {
+                    "id": "C02",
+                    "name": "图标",
+                    "description": "完整图标，排除其他图形",
+                    "outputType": "透明PNG",
+                    "englishName": "icon"
+                  }
+                }
+              ],
+              "createdAt": "2026-11-07T04:37:13.052Z",
+              "taskPackage": {
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\images\\dfb7716f-a433-4a5d-aa0d-a257088b9d45\\task-75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357.json",
+                "sha256": "75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357"
+              }
+            }
+          ]
+        },
+        "onboarding": {
+          "deferred": true,
+          "deferredAt": "2026-11-07T04:46:05.951Z"
+        },
+        "continuousCreation": {
+          "analyses": []
+        },
+        "executionStops": [
+          {
+            "id": "1d9bdd85-66ab-462e-bbe5-e3b5df63461d",
+            "kind": "unstarted-batch",
+            "operationId": "upc10-real-service-stop-1",
+            "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+            "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+            "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+            "batchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+            "members": [
+              {
+                "componentId": "C01",
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                "taskId": null,
+                "maxCalls": 2
+              }
+            ],
+            "approvals": [
+              {
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "maxCalls": 4,
+                "allocations": [
+                  {
+                    "componentId": "C01",
+                    "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                    "maxCalls": 2
+                  }
+                ],
+                "original": {
+                  "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                  "historyFile": "references/plan-0001(组件列表).md",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "route": "transparent-first-v3",
+                  "maxCalls": 4,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "actor": "user",
+                  "purpose": "production",
+                  "source": "local-editor-explicit-confirmation",
+                  "productionAuthorized": true,
+                  "createdAt": "2026-11-07T04:37:12.884Z",
+                  "memberBudgets": [
+                    {
+                      "componentId": "C01",
+                      "maxCalls": 2
+                    },
+                    {
+                      "componentId": "C02",
+                      "maxCalls": 2
+                    }
+                  ]
+                }
+              }
+            ],
+            "reason": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。",
+            "input": {
+              "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+              "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+              "expectedMemberRequestIds": [
+                "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+              ],
+              "operationId": "upc10-real-service-stop-1",
+              "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+            },
+            "createdAt": "2026-11-07T05:03:57.922Z"
+          }
+        ]
+      },
+      "replayed": false
+    }
+  },
+  "repeated": {
+    "status": 200,
+    "body": {
+      "stop": {
+        "id": "1d9bdd85-66ab-462e-bbe5-e3b5df63461d",
+        "kind": "unstarted-batch",
+        "operationId": "upc10-real-service-stop-1",
+        "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+        "batchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+        "members": [
+          {
+            "componentId": "C01",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+            "maxCalls": 2
+          },
+          {
+            "componentId": "C02",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+            "taskId": null,
+            "maxCalls": 2
+          }
+        ],
+        "approvals": [
+          {
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "maxCalls": 4,
+            "allocations": [
+              {
+                "componentId": "C01",
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                "maxCalls": 2
+              }
+            ],
+            "original": {
+              "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "version": 1,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "route": "transparent-first-v3",
+              "maxCalls": 4,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "actor": "user",
+              "purpose": "production",
+              "source": "local-editor-explicit-confirmation",
+              "productionAuthorized": true,
+              "createdAt": "2026-11-07T04:37:12.884Z",
+              "memberBudgets": [
+                {
+                  "componentId": "C01",
+                  "maxCalls": 2
+                },
+                {
+                  "componentId": "C02",
+                  "maxCalls": 2
+                }
+              ]
+            }
+          }
+        ],
+        "reason": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。",
+        "input": {
+          "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+          "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+          "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+          "expectedMemberRequestIds": [
+            "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+          ],
+          "operationId": "upc10-real-service-stop-1",
+          "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+        },
+        "createdAt": "2026-11-07T05:03:57.922Z"
+      },
+      "project": {
+        "schemaVersion": 1,
+        "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+        "name": "历史保护验收·未开始",
+        "revision": 11,
+        "pages": [
+          {
+            "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+            "name": "页面 1",
+            "width": 512,
+            "height": 512,
+            "instances": [
+              {
+                "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                "type": "image",
+                "name": "可编辑历史素材",
+                "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                "x": 0,
+                "y": 0,
+                "width": 160,
+                "height": 96,
+                "rotation": 0
+              },
+              {
+                "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                "type": "text",
+                "name": "普通文字",
+                "content": "历史素材与文案",
+                "role": "ordinary",
+                "x": 24,
+                "y": 24,
+                "width": 240,
+                "height": 80,
+                "rotation": 0,
+                "style": {
+                  "fontFamily": "sans-serif",
+                  "fontSize": 32,
+                  "color": "#ffffff",
+                  "textAlign": "left",
+                  "fontWeight": 400,
+                  "lineHeight": 1.2
+                }
+              }
+            ],
+            "createdAt": "2026-11-07T04:37:12.619Z"
+          }
+        ],
+        "components": [
+          {
+            "id": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+            "name": "可编辑历史素材"
+          }
+        ],
+        "versions": [
+          {
+            "id": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+            "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+            "createdAt": "2026-11-07T04:37:12.623Z",
+            "mime": "image/png",
+            "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+            "width": 160,
+            "height": 96,
+            "originalFile": "assets/089dd967-a5cc-47a4-b2fa-602c0e5f92e8.png"
+          }
+        ],
+        "conversationBindings": {
+          "schemaVersion": 2,
+          "codexProject": {
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "name": "隔离历史工程归属"
+          },
+          "planning": {
+            "current": {
+              "id": "04676976-0056-4a1c-b3e2-64e68bd2a5f1",
+              "host": "local",
+              "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+              "title": "历史设计聊天",
+              "role": "planning",
+              "interfaceId": null,
+              "boundAt": "2026-11-07T04:37:12.748Z"
+            },
+            "history": [],
+            "creations": [],
+            "associations": [
+              {
+                "operationId": "fixture-planning",
+                "input": {
+                  "actor": "user",
+                  "role": "planning",
+                  "operationId": "fixture-planning",
+                  "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                  "binding": {
+                    "host": "local",
+                    "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                    "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+                    "title": "历史设计聊天"
+                  }
+                },
+                "bindingId": "04676976-0056-4a1c-b3e2-64e68bd2a5f1"
+              }
+            ]
+          },
+          "editing": {
+            "current": {
+              "id": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96",
+              "host": "local",
+              "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+              "title": "历史制作聊天",
+              "role": "editing",
+              "interfaceId": null,
+              "boundAt": "2026-11-07T04:37:12.864Z"
+            },
+            "history": [],
+            "creations": [],
+            "associations": [
+              {
+                "operationId": "fixture-editing",
+                "input": {
+                  "actor": "user",
+                  "role": "editing",
+                  "operationId": "fixture-editing",
+                  "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                  "binding": {
+                    "host": "local",
+                    "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                    "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                    "title": "历史制作聊天"
+                  }
+                },
+                "bindingId": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96"
+              }
+            ]
+          },
+          "interfaces": [
+            {
+              "id": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "pageIds": [
+                "ab3c5833-69fa-4789-968c-81519b36e4b2"
+              ]
+            }
+          ],
+          "sources": []
+        },
+        "referencePlanning": {
+          "references": [
+            {
+              "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "name": "历史结构参考.png",
+              "role": "structure",
+              "width": 160,
+              "height": 96,
+              "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+              "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+              "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+            }
+          ],
+          "requests": [],
+          "versions": [
+            {
+              "rows": [
+                {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                }
+              ],
+              "ordinaryTexts": [],
+              "artworkTexts": [],
+              "completions": [],
+              "ambiguities": [],
+              "visualNotes": "",
+              "observations": [
+                {
+                  "componentId": "C01",
+                  "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "referenceBBox": [
+                    0,
+                    0,
+                    80,
+                    48
+                  ],
+                  "includes": "完整主体",
+                  "excludes": "其他内容",
+                  "evidence": "受控夹具边界，不代表真实模型观察",
+                  "observationMethod": "actual-image-review",
+                  "status": "observed",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  },
+                  "rowDigest": "3e885606112c374b2451ec6f8ad738bc8fe901b454145caf35af40ce06a37e6a"
+                },
+                {
+                  "componentId": "C02",
+                  "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "referenceBBox": [
+                    0,
+                    0,
+                    80,
+                    48
+                  ],
+                  "includes": "完整主体",
+                  "excludes": "其他内容",
+                  "evidence": "受控夹具边界，不代表真实模型观察",
+                  "observationMethod": "actual-image-review",
+                  "status": "observed",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "row": {
+                    "id": "C02",
+                    "name": "图标",
+                    "description": "完整图标，排除其他图形",
+                    "outputType": "透明PNG",
+                    "englishName": "icon"
+                  },
+                  "rowDigest": "7b961ac7cf2ad49b066c002fb8e3b75599266d1dd53c4d8cc8ae2af12b28449d"
+                }
+              ],
+              "basis": {
+                "kind": "reference-analysis",
+                "workflow": {
+                  "version": "black-white-pair-ui-assets-2026-10-27",
+                  "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                  "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                  "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+                },
+                "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                "page": {
+                  "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "name": "页面 1",
+                  "width": 512,
+                  "height": 512
+                },
+                "references": [
+                  {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  }
+                ],
+                "visualBasis": {
+                  "mode": "uploaded",
+                  "referenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+                },
+                "instructions": "隔离历史夹具分析，不调用模型",
+                "previousDraftDigest": null,
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md"
+              },
+              "version": 1,
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "createdAt": "2026-11-07T04:37:12.881Z"
+            }
+          ],
+          "approvals": [
+            {
+              "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "version": 1,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "route": "transparent-first-v3",
+              "maxCalls": 4,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "actor": "user",
+              "purpose": "production",
+              "source": "local-editor-explicit-confirmation",
+              "productionAuthorized": true,
+              "createdAt": "2026-11-07T04:37:12.884Z",
+              "memberBudgets": [
+                {
+                  "componentId": "C01",
+                  "maxCalls": 2
+                },
+                {
+                  "componentId": "C02",
+                  "maxCalls": 2
+                }
+              ]
+            }
+          ],
+          "draft": {
+            "rows": [
+              {
+                "id": "C01",
+                "name": "底板",
+                "description": "完整底板，排除普通文字",
+                "outputType": "透明PNG",
+                "englishName": "plate"
+              },
+              {
+                "id": "C02",
+                "name": "图标",
+                "description": "完整图标，排除其他图形",
+                "outputType": "透明PNG",
+                "englishName": "icon"
+              }
+            ],
+            "ordinaryTexts": [],
+            "artworkTexts": [],
+            "completions": [],
+            "ambiguities": [],
+            "visualNotes": "",
+            "observations": [
+              {
+                "componentId": "C01",
+                "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "referenceBBox": [
+                  0,
+                  0,
+                  80,
+                  48
+                ],
+                "includes": "完整主体",
+                "excludes": "其他内容",
+                "evidence": "受控夹具边界，不代表真实模型观察",
+                "observationMethod": "actual-image-review",
+                "status": "observed",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "row": {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                "rowDigest": "3e885606112c374b2451ec6f8ad738bc8fe901b454145caf35af40ce06a37e6a"
+              },
+              {
+                "componentId": "C02",
+                "sourceReferenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "sourceSha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "referenceBBox": [
+                  0,
+                  0,
+                  80,
+                  48
+                ],
+                "includes": "完整主体",
+                "excludes": "其他内容",
+                "evidence": "受控夹具边界，不代表真实模型观察",
+                "observationMethod": "actual-image-review",
+                "status": "observed",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "row": {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                },
+                "rowDigest": "7b961ac7cf2ad49b066c002fb8e3b75599266d1dd53c4d8cc8ae2af12b28449d"
+              }
+            ],
+            "basis": {
+              "kind": "reference-analysis",
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "page": {
+                "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "name": "页面 1",
+                "width": 512,
+                "height": 512
+              },
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "visualBasis": {
+                "mode": "uploaded",
+                "referenceId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+              },
+              "instructions": "隔离历史夹具分析，不调用模型",
+              "previousDraftDigest": null,
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "taskRef": ".scratch/layerscene/issues/07-reference-and-component-plan.md"
+            },
+            "version": 1,
+            "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+            "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+            "historyFile": "references/plan-0001(组件列表).md",
+            "createdAt": "2026-11-07T04:37:12.881Z"
+          },
+          "pageVersionSelections": {
+            "ab3c5833-69fa-4789-968c-81519b36e4b2": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a"
+          }
+        },
+        "targetVersions": {
+          "7b4a409c-f44e-48c6-a3b9-b425eebfd56f": 1,
+          "8418f8a5-f975-4487-ba37-07a5decbec20": 1
+        },
+        "sceneAssembly": {
+          "batches": [
+            {
+              "id": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+              "operationId": "fixture-original-batch",
+              "input": {
+                "operationId": "fixture-original-batch",
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "confirmation": {
+                  "productionReview": {
+                    "coverage": "full",
+                    "preservedLayerIds": [
+                      "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                      "8418f8a5-f975-4487-ba37-07a5decbec20"
+                    ],
+                    "preservation": {
+                      "layout": "按已知夹具核对组件位置与层级",
+                      "text": "普通文字保持独立可编辑并保留原文",
+                      "values": "按已知夹具保留原数值",
+                      "overlay": "保留已知夹具的原蒙层与模态层次",
+                      "artwork": "仅制作或复用本次明确选择的组件",
+                      "changeArea": "变化仅限本次已选择组件的观察边界"
+                    },
+                    "textDependencies": []
+                  }
+                },
+                "members": [
+                  {
+                    "componentId": "C01",
+                    "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "maxCalls": 2
+                  }
+                ]
+              },
+              "productionReviewRequired": true,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "pageWidth": 512,
+              "pageHeight": 512,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "members": [
+                {
+                  "componentId": "C01",
+                  "name": "底板",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "taskId": null
+                },
+                {
+                  "componentId": "C02",
+                  "name": "图标",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                  "taskId": null
+                }
+              ],
+              "texts": [],
+              "plans": [],
+              "createdAt": "2026-11-07T04:37:12.888Z",
+              "confirmation": {
+                "productionReview": {
+                  "coverage": "full",
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "omittedComponentIds": [],
+                  "reusedComponentIds": [],
+                  "textDependencies": [],
+                  "unresolved": [],
+                  "preservation": {
+                    "layout": "按已知夹具核对组件位置与层级",
+                    "text": "普通文字保持独立可编辑并保留原文",
+                    "values": "按已知夹具保留原数值",
+                    "overlay": "保留已知夹具的原蒙层与模态层次",
+                    "artwork": "仅制作或复用本次明确选择的组件",
+                    "changeArea": "变化仅限本次已选择组件的观察边界"
+                  },
+                  "preservedLayerIds": [
+                    "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                    "8418f8a5-f975-4487-ba37-07a5decbec20"
+                  ],
+                  "preservedLayers": [
+                    {
+                      "instance": {
+                        "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "type": "image",
+                        "name": "可编辑历史素材",
+                        "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                        "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                        "x": 0,
+                        "y": 0,
+                        "width": 160,
+                        "height": 96,
+                        "rotation": 0
+                      },
+                      "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                    },
+                    {
+                      "instance": {
+                        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                        "type": "text",
+                        "name": "普通文字",
+                        "content": "历史素材与文案",
+                        "role": "ordinary",
+                        "x": 24,
+                        "y": 24,
+                        "width": 240,
+                        "height": 80,
+                        "rotation": 0,
+                        "style": {
+                          "fontFamily": "sans-serif",
+                          "fontSize": 32,
+                          "color": "#ffffff",
+                          "textAlign": "left",
+                          "fontWeight": 400,
+                          "lineHeight": 1.2
+                        }
+                      },
+                      "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                    }
+                  ]
+                }
+              },
+              "enabled": false
+            }
+          ],
+          "operations": []
+        },
+        "componentGeneration": {
+          "tasks": [
+            {
+              "kind": "component-generation",
+              "id": "87d236d4-676f-49df-aa00-8300a53a5faf",
+              "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+              "instructions": "隔离历史夹具原请求",
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "componentId": "C01",
+              "row": {
+                "id": "C01",
+                "name": "底板",
+                "description": "完整底板，排除普通文字",
+                "outputType": "透明PNG",
+                "englishName": "plate"
+              },
+              "approvedRows": [
+                {
+                  "id": "C01",
+                  "name": "底板",
+                  "description": "完整底板，排除普通文字",
+                  "outputType": "透明PNG",
+                  "englishName": "plate"
+                },
+                {
+                  "id": "C02",
+                  "name": "图标",
+                  "description": "完整图标，排除其他图形",
+                  "outputType": "透明PNG",
+                  "englishName": "icon"
+                }
+              ],
+              "approval": {
+                "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "version": 1,
+                "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                "historyFile": "references/plan-0001(组件列表).md",
+                "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                "references": [
+                  {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  }
+                ],
+                "componentIds": [
+                  "C01",
+                  "C02"
+                ],
+                "route": "transparent-first-v3",
+                "maxCalls": 4,
+                "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                "actor": "user",
+                "purpose": "production",
+                "source": "local-editor-explicit-confirmation",
+                "productionAuthorized": true,
+                "createdAt": "2026-11-07T04:37:12.884Z",
+                "memberBudgets": [
+                  {
+                    "componentId": "C01",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "maxCalls": 2
+                  }
+                ]
+              },
+              "maxCalls": 2,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "ordinaryTexts": [],
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+              "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+              "listVersion": 1,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "series": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+              "instance": null,
+              "targetEpoch": null,
+              "targetVersion": null,
+              "status": "queued",
+              "events": [],
+              "operations": [],
+              "executors": [],
+              "productionExperience": {
+                "schemaVersion": 1,
+                "state": "awaiting-specification",
+                "frozenAt": "2026-11-07T04:37:13.050Z",
+                "target": {
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "componentId": "C01",
+                  "componentType": "plate",
+                  "styleKeys": [
+                    "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+                  ],
+                  "specification": {
+                    "outputType": "透明PNG",
+                    "description": "完整底板，排除普通文字",
+                    "route": "transparent-first-v3",
+                    "effectsKind": null
+                  }
+                },
+                "candidates": [],
+                "applications": []
+              },
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "assemblyScope": {
+                "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+                "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                "authorization": null,
+                "productionReview": {
+                  "coverage": "full",
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "omittedComponentIds": [],
+                  "reusedComponentIds": [],
+                  "textDependencies": [],
+                  "unresolved": [],
+                  "preservation": {
+                    "layout": "按已知夹具核对组件位置与层级",
+                    "text": "普通文字保持独立可编辑并保留原文",
+                    "values": "按已知夹具保留原数值",
+                    "overlay": "保留已知夹具的原蒙层与模态层次",
+                    "artwork": "仅制作或复用本次明确选择的组件",
+                    "changeArea": "变化仅限本次已选择组件的观察边界"
+                  },
+                  "preservedLayerIds": [
+                    "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                    "8418f8a5-f975-4487-ba37-07a5decbec20"
+                  ],
+                  "preservedLayers": [
+                    {
+                      "instance": {
+                        "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "type": "image",
+                        "name": "可编辑历史素材",
+                        "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                        "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                        "x": 0,
+                        "y": 0,
+                        "width": 160,
+                        "height": 96,
+                        "rotation": 0
+                      },
+                      "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                    },
+                    {
+                      "instance": {
+                        "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                        "type": "text",
+                        "name": "普通文字",
+                        "content": "历史素材与文案",
+                        "role": "ordinary",
+                        "x": 24,
+                        "y": 24,
+                        "width": 240,
+                        "height": 80,
+                        "rotation": 0,
+                        "style": {
+                          "fontFamily": "sans-serif",
+                          "fontSize": 32,
+                          "color": "#ffffff",
+                          "textAlign": "left",
+                          "fontWeight": 400,
+                          "lineHeight": 1.2
+                        }
+                      },
+                      "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                    }
+                  ]
+                },
+                "source": {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                },
+                "page": {
+                  "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "width": 512,
+                  "height": 512
+                },
+                "texts": [],
+                "textTargets": [
+                  {
+                    "instance": {
+                      "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                      "type": "text",
+                      "name": "普通文字",
+                      "content": "历史素材与文案",
+                      "role": "ordinary",
+                      "x": 24,
+                      "y": 24,
+                      "width": 240,
+                      "height": 80,
+                      "rotation": 0,
+                      "style": {
+                        "fontFamily": "sans-serif",
+                        "fontSize": 32,
+                        "color": "#ffffff",
+                        "textAlign": "left",
+                        "fontWeight": 400,
+                        "lineHeight": 1.2
+                      }
+                    },
+                    "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                  }
+                ]
+              },
+              "taskDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\87d236d4-676f-49df-aa00-8300a53a5faf",
+              "protocol": "docs/component-generation.md",
+              "skill": "black-white-pair-ui-assets",
+              "tool": "image_gen.imagegen",
+              "toolSchema": [
+                "prompt",
+                "referenced_image_paths",
+                "num_last_images_to_include",
+                "transparent_background"
+              ],
+              "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+              "requestStatus": "queued",
+              "request": {
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "text": "隔离历史夹具原请求",
+                "targetThreadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                "context": {
+                  "kind": "component-generation",
+                  "id": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "instructions": "隔离历史夹具原请求",
+                  "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "analysisRequestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "componentId": "C01",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  },
+                  "approvedRows": [
+                    {
+                      "id": "C01",
+                      "name": "底板",
+                      "description": "完整底板，排除普通文字",
+                      "outputType": "透明PNG",
+                      "englishName": "plate"
+                    },
+                    {
+                      "id": "C02",
+                      "name": "图标",
+                      "description": "完整图标，排除其他图形",
+                      "outputType": "透明PNG",
+                      "englishName": "icon"
+                    }
+                  ],
+                  "approval": {
+                    "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                    "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                    "version": 1,
+                    "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                    "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                    "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                    "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                    "historyFile": "references/plan-0001(组件列表).md",
+                    "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                    "references": [
+                      {
+                        "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                        "name": "历史结构参考.png",
+                        "role": "structure",
+                        "width": 160,
+                        "height": 96,
+                        "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                        "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                        "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                      }
+                    ],
+                    "componentIds": [
+                      "C01",
+                      "C02"
+                    ],
+                    "route": "transparent-first-v3",
+                    "maxCalls": 4,
+                    "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                    "actor": "user",
+                    "purpose": "production",
+                    "source": "local-editor-explicit-confirmation",
+                    "productionAuthorized": true,
+                    "createdAt": "2026-11-07T04:37:12.884Z",
+                    "memberBudgets": [
+                      {
+                        "componentId": "C01",
+                        "maxCalls": 2
+                      },
+                      {
+                        "componentId": "C02",
+                        "maxCalls": 2
+                      }
+                    ]
+                  },
+                  "maxCalls": 2,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "ordinaryTexts": [],
+                  "source": {
+                    "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                    "name": "历史结构参考.png",
+                    "role": "structure",
+                    "width": 160,
+                    "height": 96,
+                    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                    "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                  },
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+                  "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+                  "listVersion": 1,
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "series": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "instance": null,
+                  "targetEpoch": null,
+                  "targetVersion": null,
+                  "status": "queued",
+                  "events": [],
+                  "operations": [],
+                  "executors": [],
+                  "productionExperience": {
+                    "schemaVersion": 1,
+                    "state": "awaiting-specification",
+                    "frozenAt": "2026-11-07T04:37:13.050Z",
+                    "target": {
+                      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                      "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                      "componentId": "C01",
+                      "componentType": "plate",
+                      "styleKeys": [
+                        "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+                      ],
+                      "specification": {
+                        "outputType": "透明PNG",
+                        "description": "完整底板，排除普通文字",
+                        "route": "transparent-first-v3",
+                        "effectsKind": null
+                      }
+                    },
+                    "candidates": [],
+                    "applications": []
+                  },
+                  "workflow": {
+                    "version": "black-white-pair-ui-assets-2026-10-27",
+                    "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                    "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                    "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+                  },
+                  "assemblyScope": {
+                    "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+                    "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                    "authorization": null,
+                    "productionReview": {
+                      "coverage": "full",
+                      "componentIds": [
+                        "C01",
+                        "C02"
+                      ],
+                      "omittedComponentIds": [],
+                      "reusedComponentIds": [],
+                      "textDependencies": [],
+                      "unresolved": [],
+                      "preservation": {
+                        "layout": "按已知夹具核对组件位置与层级",
+                        "text": "普通文字保持独立可编辑并保留原文",
+                        "values": "按已知夹具保留原数值",
+                        "overlay": "保留已知夹具的原蒙层与模态层次",
+                        "artwork": "仅制作或复用本次明确选择的组件",
+                        "changeArea": "变化仅限本次已选择组件的观察边界"
+                      },
+                      "preservedLayerIds": [
+                        "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                        "8418f8a5-f975-4487-ba37-07a5decbec20"
+                      ],
+                      "preservedLayers": [
+                        {
+                          "instance": {
+                            "id": "7b4a409c-f44e-48c6-a3b9-b425eebfd56f",
+                            "type": "image",
+                            "name": "可编辑历史素材",
+                            "componentId": "8ff3820a-72ee-46d1-86bd-dd441011bac7",
+                            "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+                            "x": 0,
+                            "y": 0,
+                            "width": 160,
+                            "height": 96,
+                            "rotation": 0
+                          },
+                          "targetVersion": "1:c9d8fa9824a5f909b68e8134951bbb974c23c84eddba005612a2e1c0de2d2b10"
+                        },
+                        {
+                          "instance": {
+                            "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                            "type": "text",
+                            "name": "普通文字",
+                            "content": "历史素材与文案",
+                            "role": "ordinary",
+                            "x": 24,
+                            "y": 24,
+                            "width": 240,
+                            "height": 80,
+                            "rotation": 0,
+                            "style": {
+                              "fontFamily": "sans-serif",
+                              "fontSize": 32,
+                              "color": "#ffffff",
+                              "textAlign": "left",
+                              "fontWeight": 400,
+                              "lineHeight": 1.2
+                            }
+                          },
+                          "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    },
+                    "page": {
+                      "id": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                      "width": 512,
+                      "height": 512
+                    },
+                    "texts": [],
+                    "textTargets": [
+                      {
+                        "instance": {
+                          "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+                          "type": "text",
+                          "name": "普通文字",
+                          "content": "历史素材与文案",
+                          "role": "ordinary",
+                          "x": 24,
+                          "y": 24,
+                          "width": 240,
+                          "height": 80,
+                          "rotation": 0,
+                          "style": {
+                            "fontFamily": "sans-serif",
+                            "fontSize": 32,
+                            "color": "#ffffff",
+                            "textAlign": "left",
+                            "fontWeight": 400,
+                            "lineHeight": 1.2
+                          }
+                        },
+                        "targetVersion": "1:b1339d86da851169e0284f674c4a63a807c3cfcf2c03529e20e448ef01c67474"
+                      }
+                    ]
+                  },
+                  "taskDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "protocol": "docs/component-generation.md",
+                  "skill": "black-white-pair-ui-assets",
+                  "tool": "image_gen.imagegen",
+                  "toolSchema": [
+                    "prompt",
+                    "referenced_image_paths",
+                    "num_last_images_to_include",
+                    "transparent_background"
+                  ],
+                  "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45"
+                },
+                "executionContract": {
+                  "protocol": "component-image-coordination-v1",
+                  "owner": "image-coordinator",
+                  "submissionOwner": "image-coordinator",
+                  "workerScope": [
+                    "image-queue",
+                    "original-workflow-operations",
+                    "generation",
+                    "actual-observation",
+                    "preserve-original-return",
+                    "component-delivery"
+                  ],
+                  "forkTurns": "none",
+                  "imageCoordinationId": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+                  "taskPackage": {
+                    "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\images\\dfb7716f-a433-4a5d-aa0d-a257088b9d45\\task-75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357.json",
+                    "sha256": "75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357"
+                  }
+                },
+                "execution": {
+                  "state": "queued",
+                  "queueReason": "等待工程主聊天派发本图唯一协调者"
+                },
+                "status": "queued"
+              }
+            }
+          ]
+        },
+        "componentImageCoordination": {
+          "images": [
+            {
+              "id": "dfb7716f-a433-4a5d-aa0d-a257088b9d45",
+              "key": "174afef68c93edfc3e285fcc1ac63850363b5e27b7b5f057295753d92eb0e624",
+              "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "source": {
+                "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                "name": "历史结构参考.png",
+                "role": "structure",
+                "width": 160,
+                "height": 96,
+                "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+              },
+              "listing": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\plan-0001(组件列表).md",
+              "listingSha256": "ab2a846d8442acd958612f0651da18c91450de82dc0ac6c3b29ce4cdb716184d",
+              "listRevision": 1,
+              "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "workflow": {
+                "version": "black-white-pair-ui-assets-2026-10-27",
+                "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+                "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+                "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+              },
+              "confirmation": {
+                "approval": {
+                  "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                  "historyFile": "references/plan-0001(组件列表).md",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "route": "transparent-first-v3",
+                  "maxCalls": 4,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "actor": "user",
+                  "purpose": "production",
+                  "source": "local-editor-explicit-confirmation",
+                  "productionAuthorized": true,
+                  "createdAt": "2026-11-07T04:37:12.884Z",
+                  "memberBudgets": [
+                    {
+                      "componentId": "C01",
+                      "maxCalls": 2
+                    },
+                    {
+                      "componentId": "C02",
+                      "maxCalls": 2
+                    }
+                  ]
+                },
+                "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261"
+              },
+              "members": [
+                {
+                  "componentId": "C01",
+                  "name": "底板",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                  "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                  "internalComponentId": "C01",
+                  "row": {
+                    "id": "C01",
+                    "name": "底板",
+                    "description": "完整底板，排除普通文字",
+                    "outputType": "透明PNG",
+                    "englishName": "plate"
+                  }
+                },
+                {
+                  "componentId": "C02",
+                  "name": "图标",
+                  "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "maxCalls": 2,
+                  "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                  "taskId": null,
+                  "internalComponentId": "C01",
+                  "row": {
+                    "id": "C02",
+                    "name": "图标",
+                    "description": "完整图标，排除其他图形",
+                    "outputType": "透明PNG",
+                    "englishName": "icon"
+                  }
+                }
+              ],
+              "createdAt": "2026-11-07T04:37:13.052Z",
+              "taskPackage": {
+                "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\generation\\images\\dfb7716f-a433-4a5d-aa0d-a257088b9d45\\task-75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357.json",
+                "sha256": "75d74af805e83bf486347aab690981586673f6724d2e9e234716886cbde37357"
+              }
+            }
+          ]
+        },
+        "onboarding": {
+          "deferred": true,
+          "deferredAt": "2026-11-07T04:46:05.951Z"
+        },
+        "continuousCreation": {
+          "analyses": []
+        },
+        "executionStops": [
+          {
+            "id": "1d9bdd85-66ab-462e-bbe5-e3b5df63461d",
+            "kind": "unstarted-batch",
+            "operationId": "upc10-real-service-stop-1",
+            "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+            "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+            "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+            "batchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+            "members": [
+              {
+                "componentId": "C01",
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                "taskId": null,
+                "maxCalls": 2
+              }
+            ],
+            "approvals": [
+              {
+                "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                "maxCalls": 4,
+                "allocations": [
+                  {
+                    "componentId": "C01",
+                    "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                    "maxCalls": 2
+                  },
+                  {
+                    "componentId": "C02",
+                    "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                    "maxCalls": 2
+                  }
+                ],
+                "original": {
+                  "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+                  "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+                  "version": 1,
+                  "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+                  "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+                  "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+                  "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+                  "historyFile": "references/plan-0001(组件列表).md",
+                  "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+                  "references": [
+                    {
+                      "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                      "name": "历史结构参考.png",
+                      "role": "structure",
+                      "width": 160,
+                      "height": 96,
+                      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                      "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                      "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                    }
+                  ],
+                  "componentIds": [
+                    "C01",
+                    "C02"
+                  ],
+                  "route": "transparent-first-v3",
+                  "maxCalls": 4,
+                  "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+                  "actor": "user",
+                  "purpose": "production",
+                  "source": "local-editor-explicit-confirmation",
+                  "productionAuthorized": true,
+                  "createdAt": "2026-11-07T04:37:12.884Z",
+                  "memberBudgets": [
+                    {
+                      "componentId": "C01",
+                      "maxCalls": 2
+                    },
+                    {
+                      "componentId": "C02",
+                      "maxCalls": 2
+                    }
+                  ]
+                }
+              }
+            ],
+            "reason": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。",
+            "input": {
+              "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+              "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+              "expectedMemberRequestIds": [
+                "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+              ],
+              "operationId": "upc10-real-service-stop-1",
+              "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+            },
+            "createdAt": "2026-11-07T05:03:57.922Z"
+          }
+        ]
+      },
+      "replayed": true
+    }
+  },
+  "reopened": {
+    "status": 200,
+    "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+    "revision": 11,
+    "executionStops": [
+      {
+        "id": "1d9bdd85-66ab-462e-bbe5-e3b5df63461d",
+        "kind": "unstarted-batch",
+        "operationId": "upc10-real-service-stop-1",
+        "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+        "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+        "listDigest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+        "batchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+        "members": [
+          {
+            "componentId": "C01",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+            "maxCalls": 2
+          },
+          {
+            "componentId": "C02",
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+            "taskId": null,
+            "maxCalls": 2
+          }
+        ],
+        "approvals": [
+          {
+            "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+            "maxCalls": 4,
+            "allocations": [
+              {
+                "componentId": "C01",
+                "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+                "maxCalls": 2
+              },
+              {
+                "componentId": "C02",
+                "requestId": "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+                "maxCalls": 2
+              }
+            ],
+            "original": {
+              "id": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+              "digest": "56a76b2666bf2b04e47e3843c746b9751cab5181e96fcdfac93e7a433742bf39",
+              "version": 1,
+              "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+              "interfaceId": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+              "interfaceVersionId": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+              "requestId": "5f0da480-a647-44a3-ae3f-88d14f422a35",
+              "listFile": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a(组件列表).md",
+              "historyFile": "references/plan-0001(组件列表).md",
+              "inputDigest": "db37e973a58754a2ed002e7ef5f73a12b92911720f32e6cba07c11fd8620e289",
+              "references": [
+                {
+                  "id": "f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a",
+                  "name": "历史结构参考.png",
+                  "role": "structure",
+                  "width": 160,
+                  "height": 96,
+                  "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+                  "file": "references/f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png",
+                  "path": "E:\\LayerScene\\.runtime\\editor-projects\\2c76b7b1-2d4d-445a-b639-e2974751dcd2\\references\\f7bc8604-b8e8-4d5b-a17d-6d80e26a9e7a.png"
+                }
+              ],
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "route": "transparent-first-v3",
+              "maxCalls": 4,
+              "stopCondition": "隔离历史夹具只核对状态，不调用图片；逐件合格即停",
+              "actor": "user",
+              "purpose": "production",
+              "source": "local-editor-explicit-confirmation",
+              "productionAuthorized": true,
+              "createdAt": "2026-11-07T04:37:12.884Z",
+              "memberBudgets": [
+                {
+                  "componentId": "C01",
+                  "maxCalls": 2
+                },
+                {
+                  "componentId": "C02",
+                  "maxCalls": 2
+                }
+              ]
+            }
+          }
+        ],
+        "reason": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。",
+        "input": {
+          "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+          "expectedPageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+          "expectedBatchDigest": "a1ae9a2a21fbd90d2a7d1b14c04af990114cec24ad7582526e2ea9b44b6fcfaa",
+          "expectedMemberRequestIds": [
+            "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+            "c60ab009-9d7b-4c1d-ae2e-b62a152ef388"
+          ],
+          "operationId": "upc10-real-service-stop-1",
+          "evidence": "隔离历史夹具；已只读核对工程及服务端双份持久请求均queued，execution仅state和queueReason且副本相同，图级owner为空、identity/attempt/inFlight不存在、批次enabled=false。原备用成员未派发。仅停止此明确未开始批次，保留批准与历史；真实图片调用0。"
+        },
+        "createdAt": "2026-11-07T05:03:57.922Z"
+      }
+    ]
+  },
+  "unknownRejected": {
+    "status": 409,
+    "body": {
+      "error": "不能停止未开始批次：缺少明确的未领取执行权记录，或已有执行者"
+    }
+  }
+}

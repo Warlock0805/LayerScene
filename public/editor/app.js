@@ -496,6 +496,7 @@ async function restorePendingDraft(draft,isCurrent){
  const {path,input}=draft.operation,pageId=input.context?.pageId??input.pageId??draft.scope.pageIds[0];
  if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}
  if(/\/(?:suite-request|suite-codex\/requests)$/.test(path)){
+  if((input.phase??input.context?.phase)==='design-advice')return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft',adviceDraft:input.instructions??input.context?.instructions??''});
   await openPanel('suite-plan',suitePanel,$('#style-button'),{versionId:input.context?.styleVersionId??project.suitePlanning?.scope?.styleVersionId});
   if(isCurrent()){$('#suite-instructions').value=input.instructions??input.context?.instructions??'';$('#suite-instructions').oninput();}return;
  }

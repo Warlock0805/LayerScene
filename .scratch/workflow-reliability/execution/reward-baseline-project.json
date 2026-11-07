@@ -1,0 +1,708 @@
+{
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "revision": 60,
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "width": 720,
+      "height": 1280,
+      "instances": [
+        {
+          "id": "3f270a40-b2cf-47da-88d2-2661841943f3",
+          "type": "text",
+          "name": "普通文字",
+          "content": "新工程文字可编辑",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        }
+      ],
+      "createdAt": "2026-11-06T06:00:11.495Z"
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "width": 941,
+      "height": 1671,
+      "instances": [
+        {
+          "id": "8cb8af8a-3bd3-4e44-b9c0-a1e6e11c5061",
+          "type": "image",
+          "name": "代表页原图.png",
+          "componentId": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+          "versionId": "f2f8d655-3aa0-4291-9738-aac5e11b8391",
+          "x": 0,
+          "y": 0,
+          "width": 941,
+          "height": 1671,
+          "rotation": 0,
+          "sourceImage": {
+            "referenceId": "db622312-b711-4d33-af46-e7f4cf404870",
+            "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d"
+          }
+        },
+        {
+          "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+          "type": "image",
+          "name": "绿色主外框",
+          "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+          "x": 20,
+          "y": 125,
+          "width": 894,
+          "height": 1395,
+          "rotation": 0
+        },
+        {
+          "id": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+          "type": "image",
+          "name": "角色展示框",
+          "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+          "x": 41.8,
+          "y": 318.2,
+          "width": 862,
+          "height": 454,
+          "rotation": 0
+        },
+        {
+          "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+          "type": "text",
+          "name": "标题 · 侠侣",
+          "content": "侠侣",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 68,
+            "color": "#f3f2e7",
+            "textAlign": "center",
+            "fontWeight": 900,
+            "lineHeight": 1.1,
+            "stroke": {
+              "width": 4,
+              "color": "#172623"
+            },
+            "shadow": {
+              "offsetX": 1,
+              "offsetY": 3,
+              "blur": 0,
+              "color": "#172623"
+            },
+            "gradient": null
+          },
+          "x": 65,
+          "y": 146,
+          "width": 163,
+          "height": 82,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T001"
+          }
+        },
+        {
+          "id": "c6dec763-f859-4233-817e-ee542168965a",
+          "type": "text",
+          "name": "普通文字 T002",
+          "content": "结伴",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 40,
+            "color": "#e8e9df",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 432,
+          "y": 260,
+          "width": 100,
+          "height": 51,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T002"
+          }
+        },
+        {
+          "id": "2b89aadb-c5f6-4d7d-974d-33d638fc0e93",
+          "type": "text",
+          "name": "普通文字 T003",
+          "content": "羁绊",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 40,
+            "color": "#e8e9df",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 700,
+          "y": 260,
+          "width": 101,
+          "height": 51,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T003"
+          }
+        },
+        {
+          "id": "addcfb16-a8fa-4c05-b485-041cd8869432",
+          "type": "text",
+          "name": "普通文字 T004",
+          "content": "重置",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 31,
+            "color": "#f8f6e8",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1,
+            "stroke": {
+              "width": 2,
+              "color": "#202b23"
+            }
+          },
+          "x": 105,
+          "y": 696,
+          "width": 70,
+          "height": 43,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T004"
+          }
+        },
+        {
+          "id": "1dc9f4c7-66a0-4b18-b9d5-c43ffaf13b7a",
+          "type": "text",
+          "name": "普通文字 T005",
+          "content": "归隐",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 31,
+            "color": "#f8f6e8",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1,
+            "stroke": {
+              "width": 2,
+              "color": "#202b23"
+            }
+          },
+          "x": 191,
+          "y": 696,
+          "width": 70,
+          "height": 43,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T005"
+          }
+        },
+        {
+          "id": "35651775-c171-47fd-aaf6-8b661dda9882",
+          "type": "text",
+          "name": "普通文字 T006",
+          "content": "传功",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 43,
+            "color": "#e8e9df",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 237,
+          "y": 1018,
+          "width": 94,
+          "height": 55,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T006"
+          }
+        },
+        {
+          "id": "a984b773-611d-422e-9283-dca00025fb23",
+          "type": "text",
+          "name": "普通文字 T007",
+          "content": "洗练",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 43,
+            "color": "#e8e9df",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 641,
+          "y": 1018,
+          "width": 96,
+          "height": 55,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T007"
+          }
+        },
+        {
+          "id": "70852bc3-a905-4e22-909f-a51045589c23",
+          "type": "text",
+          "name": "普通文字 T008",
+          "content": "上阵",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 45,
+            "color": "#e8e9df",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 270,
+          "y": 1408,
+          "width": 92,
+          "height": 61,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T008"
+          }
+        },
+        {
+          "id": "694ed592-b283-4dc2-9aa4-018c56ee18dd",
+          "type": "text",
+          "name": "普通文字 T009",
+          "content": "升级",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 45,
+            "color": "#231c0e",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 557,
+          "y": 1408,
+          "width": 94,
+          "height": 62,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T009"
+          }
+        },
+        {
+          "id": "5b7788ff-0641-4de9-a011-ff71e3731326",
+          "type": "text",
+          "name": "普通文字 T010",
+          "content": "0",
+          "role": "value",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 31,
+            "color": "#e8d193",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 402,
+          "y": 196,
+          "width": 36,
+          "height": 45,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T010"
+          }
+        },
+        {
+          "id": "2d04fff5-263a-4010-ab6a-fc783e848b5e",
+          "type": "text",
+          "name": "普通文字 T011",
+          "content": "10",
+          "role": "value",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 34,
+            "color": "#231c0e",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 730,
+          "y": 1418,
+          "width": 55,
+          "height": 46,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T011"
+          }
+        },
+        {
+          "id": "94f49c6f-0178-493e-8efb-3f28627a8b03",
+          "type": "text",
+          "name": "普通文字 T012",
+          "content": "100",
+          "role": "value",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 24,
+            "color": "#cd2626",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 786,
+          "y": 1185,
+          "width": 54,
+          "height": 36,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T012"
+          }
+        },
+        {
+          "id": "e3408576-92bb-48c0-9358-23cce385c755",
+          "type": "text",
+          "name": "普通文字 T013",
+          "content": "侠侣(0/6)",
+          "role": "value",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 30,
+            "color": "#1d211d",
+            "textAlign": "center",
+            "fontWeight": 700,
+            "lineHeight": 1.1
+          },
+          "x": 405,
+          "y": 1096,
+          "width": 145,
+          "height": 49,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T013"
+          }
+        },
+        {
+          "id": "3fe6a604-35ac-4e73-9369-6f902994e112",
+          "type": "text",
+          "name": "普通文字 T014",
+          "content": "啊啊",
+          "role": "value",
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 32,
+            "color": "#a32c24",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.1
+          },
+          "x": 191,
+          "y": 435,
+          "width": 38,
+          "height": 94,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "60bcdcb3-a563-40f1-8fc2-24a5fe6154a4",
+            "textRef": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899:T014"
+          }
+        }
+      ],
+      "createdAt": "2026-11-06T06:39:43.802Z"
+    },
+    {
+      "id": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+      "name": "宿主接入核验",
+      "width": 640,
+      "height": 480,
+      "instances": [
+        {
+          "id": "ef54bc75-1bf3-4f0e-a930-2cbee26b2119",
+          "type": "image",
+          "name": "主框",
+          "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+          "x": 24,
+          "y": 60,
+          "width": 220,
+          "height": 343.36653386454185,
+          "rotation": 0,
+          "reuse": {
+            "kind": "qualified-version",
+            "usage": "reuse",
+            "assessment": "实际对照原透明PNG与结构参考：淡绿色水墨山形顶沿与竖向完整主框适合作为左栏技术展示，沿用原轮廓、绿色材质、空白固定内容及静态状态；保持原比例，不含新增普通文字。",
+            "source": {
+              "taskId": "bcce318a-c544-464d-b55e-89339243f665",
+              "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+              "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656"
+            }
+          },
+          "assembly": {
+            "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+            "componentId": "C01"
+          }
+        },
+        {
+          "id": "4f4665a1-c76c-4c68-8052-77ebf6545438",
+          "type": "image",
+          "name": "角色框",
+          "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+          "x": 268,
+          "y": 168,
+          "width": 348,
+          "height": 176.37003405221338,
+          "rotation": 0,
+          "reuse": {
+            "kind": "qualified-version",
+            "usage": "reuse",
+            "assessment": "实际对照原透明PNG与结构参考：横向金边水墨山水角色展示框适合作为右栏展示，沿用原轮廓、内置山水内容、暖金边缘、青绿材质及静态状态；保持原比例，两条新增普通文字位于框外独立承载。",
+            "source": {
+              "taskId": "4eb31750-e470-4d15-bcff-1d621da8937f",
+              "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+              "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9"
+            }
+          },
+          "assembly": {
+            "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+            "componentId": "C02"
+          }
+        },
+        {
+          "id": "ddb6b8dc-6e04-450d-8de4-d56df3dde16a",
+          "type": "text",
+          "name": "普通文字 T001",
+          "content": "宿主接入核验",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "serif",
+            "fontSize": 28,
+            "color": "#1f4b45",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "x": 268,
+          "y": 88,
+          "width": 348,
+          "height": 44,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+            "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T001"
+          }
+        },
+        {
+          "id": "49b4dce0-8ac5-480f-96be-4bc64f7ff347",
+          "type": "text",
+          "name": "普通文字 T002",
+          "content": "继续编辑",
+          "role": "ordinary",
+          "style": {
+            "fontFamily": "serif",
+            "fontSize": 24,
+            "color": "#1f4b45",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "x": 268,
+          "y": 368,
+          "width": 348,
+          "height": 38,
+          "rotation": 0,
+          "assembly": {
+            "batchId": "918cffed-ff95-4745-aff0-71ec03e8dfbe",
+            "textRef": "303644748a56fb08348dba792a314b573a3cc4b0fdf6e8439d6da1eac4bf30ee:T002"
+          }
+        }
+      ],
+      "createdAt": "2026-11-06T10:34:34.526Z"
+    },
+    {
+      "id": "25af3006-165a-48b0-ac11-36e55a8f1792",
+      "name": "奖励确认弹窗",
+      "width": 640,
+      "height": 480,
+      "instances": [
+        {
+          "id": "a684faf4-f652-4465-bbe3-5607e40d0f20",
+          "type": "image",
+          "name": "游戏底图 · 保留",
+          "componentId": "69f0ffb2-fb62-43de-8c48-77325b679524",
+          "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "height": 480,
+          "rotation": 0
+        },
+        {
+          "id": "1d44c1ff-7c73-4144-9f35-87a9a41aa48d",
+          "type": "image",
+          "name": "独立压暗蒙层 · 保留",
+          "componentId": "42a3f51a-cd12-4fae-8ccb-befea8eda10d",
+          "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "height": 480,
+          "rotation": 0
+        }
+      ],
+      "createdAt": "2026-11-07T01:53:33.046Z"
+    }
+  ],
+  "versions": [
+    {
+      "id": "f2f8d655-3aa0-4291-9738-aac5e11b8391",
+      "componentId": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+      "createdAt": "2026-11-06T06:45:03.891Z",
+      "mime": "image/png",
+      "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+      "width": 941,
+      "height": 1671,
+      "originalFile": "assets/f2f8d655-3aa0-4291-9738-aac5e11b8391.png"
+    },
+    {
+      "id": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+      "createdAt": "2026-11-06T09:19:06.062Z",
+      "mime": "image/png",
+      "width": 1004,
+      "height": 1567,
+      "imageInfo": {
+        "width": 1004,
+        "height": 1567,
+        "bytes": 1827320
+      },
+      "originalFile": "assets/ecc29e7a-d658-4925-99b6-98f7ab12c7b8.png",
+      "sha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "generation": {
+        "taskId": "bcce318a-c544-464d-b55e-89339243f665",
+        "requestId": "3ea18937-9d65-443e-9dd7-1cfe2dbd9e99",
+        "interfaceId": "74c672c7-3f65-4b4d-81f2-8c1f4cffa5c8",
+        "interfaceVersionId": "db622312-b711-4d33-af46-e7f4cf404870",
+        "analysisRequestId": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+        "componentId": "C01",
+        "listVersion": 2,
+        "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+        "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+        "contractSha256": "d888bc01a3395f4c5f0fed18e1010f6d4b6d8f399978d479feed18d7c4c05dc4",
+        "authorityDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\bcce318a-c544-464d-b55e-89339243f665\\workflow",
+        "attemptId": "eb28fc338fb14da3bc87c10a5d4fbdc2",
+        "originalResult": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\bcce318a-c544-464d-b55e-89339243f665\\returns\\eb28fc338fb14da3bc87c10a5d4fbdc2.json",
+        "completionSource": {
+          "host": "local",
+          "interface": "codex queue + authenticated HTTP callback",
+          "responseId": "component-c01-bcce318a-eb28fc338fb14da3bc87c10a5d4fbdc2-completed"
+        }
+      }
+    },
+    {
+      "id": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+      "createdAt": "2026-11-06T09:24:35.130Z",
+      "mime": "image/png",
+      "width": 1762,
+      "height": 893,
+      "imageInfo": {
+        "width": 1762,
+        "height": 893,
+        "bytes": 2107491
+      },
+      "originalFile": "assets/ee73bb7d-361a-4816-b179-b950204f8807.png",
+      "sha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "generation": {
+        "taskId": "4eb31750-e470-4d15-bcff-1d621da8937f",
+        "requestId": "a1b9073a-499c-439f-ae87-4006167813c0",
+        "interfaceId": "74c672c7-3f65-4b4d-81f2-8c1f4cffa5c8",
+        "interfaceVersionId": "db622312-b711-4d33-af46-e7f4cf404870",
+        "analysisRequestId": "057f21d4-2bdb-44aa-90bd-1d7f9b3fb884",
+        "componentId": "C02",
+        "listVersion": 2,
+        "listDigest": "469b9a26af74fd8c567cf4497ca7d47af223b221f336a503a8f69d99af919899",
+        "approvalId": "67be9496-a590-4d46-b29a-ae140bee88d6",
+        "contractSha256": "37e35d536fee6082ee8e441bb6d650eaf5ba4670eaeed63caa2fe8cefc64ce0f",
+        "authorityDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\4eb31750-e470-4d15-bcff-1d621da8937f\\workflow",
+        "attemptId": "2d669250d90f4ae9b33b4fd2785e386d",
+        "originalResult": "E:\\LayerScene\\.runtime\\editor-projects\\80b241b8-8aa7-442b-ad55-7d6efc693da4\\generation\\4eb31750-e470-4d15-bcff-1d621da8937f\\returns\\2d669250d90f4ae9b33b4fd2785e386d.json",
+        "completionSource": {
+          "host": "local",
+          "interface": "codex queue + authenticated HTTP callback",
+          "responseId": "component-c02-2d669250d90f4ae9b33b4fd2785e386d"
+        }
+      }
+    },
+    {
+      "id": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+      "componentId": "69f0ffb2-fb62-43de-8c48-77325b679524",
+      "createdAt": "2026-11-07T01:53:33.119Z",
+      "mime": "image/png",
+      "sha256": "58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913",
+      "width": 640,
+      "height": 480,
+      "originalFile": "assets/e01235aa-8e00-4fa1-8005-3eed19c20035.png"
+    },
+    {
+      "id": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+      "componentId": "42a3f51a-cd12-4fae-8ccb-befea8eda10d",
+      "createdAt": "2026-11-07T01:53:33.154Z",
+      "mime": "image/png",
+      "sha256": "ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff",
+      "width": 640,
+      "height": 480,
+      "originalFile": "assets/98d40a5d-fc4a-4124-a890-a4c2201b256d.png"
+    }
+  ],
+  "components": [
+    {
+      "id": "b20f3566-a80a-4f95-aeb1-e3316b5452c9",
+      "name": "代表页原图.png"
+    },
+    {
+      "id": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+      "name": "绿色主外框"
+    },
+    {
+      "id": "1848530a-014a-401c-b536-ce4eb1b17359",
+      "name": "角色展示框"
+    },
+    {
+      "id": "69f0ffb2-fb62-43de-8c48-77325b679524",
+      "name": "游戏底图 · 保留"
+    },
+    {
+      "id": "42a3f51a-cd12-4fae-8ccb-befea8eda10d",
+      "name": "独立压暗蒙层 · 保留"
+    }
+  ]
+}

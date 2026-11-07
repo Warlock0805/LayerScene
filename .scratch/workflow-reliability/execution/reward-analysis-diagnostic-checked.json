@@ -1,0 +1,50 @@
+{
+  "at": "2026-11-07T01:56:21.106Z",
+  "operation": {
+    "operationId": "probe-16ea044f460fb65c6a2b4d95aea36d10b1d4f9b20ba4c889f3dbb3de8ff2708b",
+    "kind": "host-diagnostic",
+    "workspaceId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "role": "editing",
+    "bindingId": "685ea843-c01d-4dbe-a048-f36840cf16fe",
+    "state": "verified",
+    "createdAt": 1794016544176,
+    "message": "当前职责聊天的只读诊断已通过",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+        "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+      },
+      {
+        "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+        "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\references\\3b4188ce-2170-48d6-b507-aa63ebde444a.png",
+        "sha256": "841e400d741defc5896ccf2b4aecefa0b8a3e6cd5e593fce14c1200d855ac3a3"
+      }
+    ],
+    "capabilities": {
+      "identity": {
+        "status": "verified"
+      },
+      "messageDelivery": {
+        "status": "verified"
+      },
+      "fileAccess": {
+        "status": "verified"
+      },
+      "callback": {
+        "status": "verified"
+      },
+      "imageGeneration": {
+        "status": "verified",
+        "evidenceKind": "native-tool-catalog",
+        "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+      },
+      "imageRead": {
+        "status": "verified",
+        "evidenceKind": "native-image-read"
+      }
+    }
+  }
+}

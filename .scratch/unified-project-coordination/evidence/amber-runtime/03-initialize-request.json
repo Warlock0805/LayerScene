@@ -1,0 +1,39 @@
+{
+  "result": {
+    "operationId": "amber-initialize-01",
+    "operation": "initialize",
+    "arguments": {
+      "identity": {
+        "schema": "component-identity-v3",
+        "source_sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+        "bbox": [
+          200,
+          120,
+          440,
+          345
+        ],
+        "reference_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\325c57d5-f028-4f16-82b6-fcaf111e808a\\reference.png",
+        "reference_sha256": "ffe5cdab75be5d0f8b76f7f181c7cda832f38cffac1dee2f25c47893c20288a4",
+        "observation": {
+          "status": "observed",
+          "location": "原图中央偏上、标题下方与说明上方的独立环形徽章，局部范围[200,120,440,345]覆盖顶饰、完整圆环和外围金色光晕；已实际查看源图及该局部。",
+          "reference_sha256": "ffe5cdab75be5d0f8b76f7f181c7cda832f38cffac1dee2f25c47893c20288a4"
+        },
+        "visual_spec": {
+          "subject": "单个琥珀金色镂空环形徽章，包含完整圆环、顶部连体菱形角饰和外围柔和金色光晕。",
+          "geometry": "圆环正圆，外圈与中央圆孔同心。环带厚度约为外半径的四分之一；外径约156像素、圆孔直径约118像素，仅作源图近似。顶部菱形竖向向上，底尖与圆环上沿相连；保持环体、内孔和顶饰内部比例。",
+          "appearance": "环带主体为平涂琥珀棕金色，外圈为浅金色较粗明亮描边，中央圆孔边缘为较细金色描边。顶部菱形内部浅金填充、边缘棕金描边；整体为简洁清晰的二维游戏UI。",
+          "details": "顶部仅一个竖向菱形角饰，尖角朝上，与圆环连体；徽章内部没有文字和其他符号。",
+          "exclusions": "排除独立标题“徽章 · 独立系列”、独立说明“环形主体与柔光独立保留”及深蓝页面背景；中央圆孔和主体外围均透明，外围本体金色光晕须保留。",
+          "completion": "本局部中的圆环、圆孔、菱形顶饰和光晕均完整可见，无需补全任何被遮挡结构，不推测新增装饰或纹理。",
+          "effects": "圆环外缘外围有柔和的金黄色半透明光晕，紧贴环体后向外平滑衰减；保留该光晕，光晕外透明，中央圆孔无页面底色。"
+        },
+        "effects_kind": "present"
+      },
+      "fallback": {
+        "background": "black",
+        "reason": "实际源局部主体为亮浅金边线、琥珀金色环带及柔和金黄色光晕，黑底与这些关键边缘和半透明光效具有清晰区分，便于保留圆孔与外缘光晕。"
+      }
+    }
+  }
+}

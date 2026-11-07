@@ -1,0 +1,95 @@
+{
+  "observedAt": "2026-11-07T07:11:26.374Z",
+  "status": 200,
+  "draftId": "25464bcb-f172-486c-9cdc-ec8d374142a6",
+  "stage": "preparing",
+  "requestRefs": [],
+  "preparation": {
+    "authorizedAt": "2026-11-07T07:10:41.857Z",
+    "operationId": "draft-25464bcb-f172-486c-9cdc-ec8d374142a6-revision-3",
+    "summary": {
+      "projectId": "6d5f6f71-0849-4e86-bd90-c95203d23dec",
+      "projectName": "工程主聊天自动创建专项验收",
+      "codexProject": null,
+      "role": "界面设计",
+      "input": {
+        "phase": "design-advice",
+        "pageId": "bd3558c0-08b2-49a5-b7d4-b0a1c2f145d3",
+        "instructions": "只对当前640×480页面和独立文字“自动创建主聊天”提供两条简短布局建议；图片调用上限0，不生成图片，不改变画布或素材，不处理其他工程。"
+      },
+      "scope": {
+        "pageIds": [
+          "bd3558c0-08b2-49a5-b7d4-b0a1c2f145d3"
+        ],
+        "selectedPageIds": [
+          "bd3558c0-08b2-49a5-b7d4-b0a1c2f145d3"
+        ],
+        "readyPageIds": [
+          "bd3558c0-08b2-49a5-b7d4-b0a1c2f145d3"
+        ],
+        "members": []
+      },
+      "budget": {
+        "approvalRefs": []
+      }
+    },
+    "basis": {
+      "pages": [
+        {
+          "id": "bd3558c0-08b2-49a5-b7d4-b0a1c2f145d3",
+          "exists": true,
+          "source": "a04e3bd2713d85626943de8acff6710fa842acab9a317af5782d2eac85436ac1"
+        }
+      ],
+      "references": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "approvals": "26486afc8d665bfe1413a9084feda2f8b44cb6882e90f255e2ae56d9db516e6d",
+      "binding": {
+        "project": null,
+        "generation": 0,
+        "planning": null,
+        "editing": null
+      }
+    },
+    "status": "initializing",
+    "operation": {
+      "state": "pending",
+      "binding": null,
+      "operation": {
+        "operationId": "first-main-c8e93d6fab65f7e7ea33743f9dc6f5978cbc477bf0bdb88a966ff81ebea609c2",
+        "kind": "threads.create",
+        "projectId": "6d5f6f71-0849-4e86-bd90-c95203d23dec",
+        "role": "planning",
+        "state": "initializing",
+        "createdAt": 1794035458901,
+        "expiresAt": 1794037258901,
+        "expired": false,
+        "previousBindingId": null,
+        "binding": null,
+        "session": null,
+        "message": "核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。",
+        "challenge": {
+          "mode": "current-session-open-v1",
+          "operationId": "first-main-c8e93d6fab65f7e7ea33743f9dc6f5978cbc477bf0bdb88a966ff81ebea609c2",
+          "digest": "ebdf4f2cd2f83804fe1e637c3f9cd4a1f4f94415acf1afacbee39677a093900c",
+          "createdAt": 1794035458901,
+          "expiresAt": 1794037258901,
+          "expectedHost": "local",
+          "expectedProject": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "name": "叠境 · LayerScene"
+          },
+          "artifact": {
+            "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\01d76f72-fa2f-4f16-a7b5-c8b0b870d816.json",
+            "sha256": "ebdf4f2cd2f83804fe1e637c3f9cd4a1f4f94415acf1afacbee39677a093900c"
+          }
+        },
+        "workspaceId": "6d5f6f71-0849-4e86-bd90-c95203d23dec",
+        "delivery": {
+          "status": "queued"
+        }
+      }
+    },
+    "message": "核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。"
+  }
+}

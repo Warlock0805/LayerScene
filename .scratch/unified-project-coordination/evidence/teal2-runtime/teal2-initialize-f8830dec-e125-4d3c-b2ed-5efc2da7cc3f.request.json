@@ -1,0 +1,46 @@
+{
+  "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "7a220622-e73d-433d-b63b-a09e97aada66",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal2_image",
+    "imageCoordinationId": "58d96edc-646a-4642-a5d6-eacc37e8f67a",
+    "operationId": "teal2-initialize-f8830dec-e125-4d3c-b2ed-5efc2da7cc3f",
+    "operation": "initialize",
+    "arguments": {
+      "identity": {
+        "schema": "component-identity-v3",
+        "source_sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+        "bbox": [
+          112,
+          172,
+          448,
+          270
+        ],
+        "reference_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\7a220622-e73d-433d-b63b-a09e97aada66\\reference.png",
+        "reference_sha256": "d659d89e4d78da46178eded0ea431e3ad3d02eac8555769f80854cc1fa9eb4a9",
+        "observation": {
+          "status": "observed",
+          "location": "原图中部偏左，约x120到440、y180到260的横向按下按钮底板；局部已实际查看，标题、说明和右上关闭按钮均在本件外。",
+          "reference_sha256": "d659d89e4d78da46178eded0ea431e3ad3d02eac8555769f80854cc1fa9eb4a9"
+        },
+        "visual_spec": {
+          "subject": "单个青绿按下状态按钮底板，只有圆角实心底板与其描边、内部上方高光。",
+          "geometry": "横向圆角矩形，主体宽高约4:1；左右端为圆角，四角连续平滑；粗外边缘围合完整，内部没有孔洞；内上方一条水平细线，两端略内收。",
+          "appearance": "深青绿色均匀实心填充，青绿粗外描边，内上方浅青色细线高光；简洁平面游戏UI样式。",
+          "details": "仅保留底板上方内部的单条浅青水平细高光；无固定符号或图片文字。",
+          "exclusions": "不包含“继续”、标题“导航 · 按下状态”、说明“状态与标题使用独立文字层”、普通文字、复用的关闭按钮或深蓝页面背景；主体外透明。",
+          "completion": "底板主体及外轮廓均完整可见，仅移除独立文字“继续”并以已见的同色实心填充连续补齐该文字覆盖区域；不新增装饰。",
+          "effects": "局部可见单条内部浅青细高光和青绿实边，没有轮廓外发光、投影或独立特效。"
+        },
+        "effects_kind": "none"
+      },
+      "fallback": {
+        "background": "black",
+        "reason": "实际局部的外缘为较亮青绿实边，内部浅青高光不接触外部；黑色背景能与关键青绿轮廓分离。原批准仅direct一次，本fallback仅为完整契约记录，未授权执行solid或alpha。"
+      }
+    }
+  }
+}

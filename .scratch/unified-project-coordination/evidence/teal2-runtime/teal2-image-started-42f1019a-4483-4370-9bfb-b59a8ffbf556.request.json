@@ -1,0 +1,18 @@
+{
+  "requestId": "aa3e9bbb-c92b-4930-96b5-4719ca306b62",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "7a220622-e73d-433d-b63b-a09e97aada66",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal2_image",
+    "imageCoordinationId": "58d96edc-646a-4642-a5d6-eacc37e8f67a",
+    "operationId": "teal2-image-started-42f1019a-4483-4370-9bfb-b59a8ffbf556",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "86900a4868ca469f8f66cd9b73085f06",
+      "executor": "/root/runtime_teal2_image",
+      "evidence": "本次advance直接HTTP200 application.dispatchGranted:true，当前唯一执行者已就绪，下一步立即以原work.toolArguments发起一次内置image_gen；实际发起后另落本图image-tool-started.json供root核验。"
+    }
+  }
+}

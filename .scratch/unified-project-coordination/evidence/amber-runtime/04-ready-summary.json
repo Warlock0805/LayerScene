@@ -1,0 +1,31 @@
+{
+  "state": "prepared-awaiting-barrier",
+  "executorId": "/root/runtime_amber_image",
+  "runId": "64fdf845-a5ec-44a1-8b28-759dd261de37",
+  "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+  "imageCoordinationId": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+  "packageSha256": "25dabef02818db37c53f40c88265ad9ef0f30aa220b1d584e28a9b46c7967997",
+  "externalConfirmationBound": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/confirmation-receipt.json",
+    "sha256": "d43505c8fcb216863f0d0777786fb58d7f0c1e7ca469a46522cac098b2c774f3",
+    "listingPath": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\amber(组件列表).md",
+    "revision": 1,
+    "confirmationId": "6ee50b36bdfa4ce6a0e614743e21fd7e",
+    "batchScopeSha256": "1cba098a5b721ffc4c022259cee1a274675ee45610f3a52fe7e3e817d70532a9",
+    "receiptSha256": "98deca8815b0e79b4db1058162ca29b3ec92d17bd50e7d04c6a2dd331aaeec93"
+  },
+  "externalConfirmationFileVerified": true,
+  "externalRevision": 1,
+  "engineeringDraftVersion": 3,
+  "phaseCallLimits": {
+    "direct": 1,
+    "solid": 1,
+    "alpha": 2
+  },
+  "referenceSha256": "ffe5cdab75be5d0f8b76f7f181c7cda832f38cffac1dee2f25c47893c20288a4",
+  "identitySha256": "bae12ac0472b996614bc27aeac36d9af1fb53f1fccb0e7d432ada1b952da835c",
+  "storageVerified": true,
+  "dispatchGranted": false,
+  "imageToolCalls": 0,
+  "next": "等待root双图barrier，仅在后续本次advance.dispatchGranted为true且有work时生图；首次direct接收为candidate_available后等待原owner恢复审核"
+}

@@ -1,0 +1,49 @@
+{
+  "observedAt": "2026-11-07T07:14:23.752Z",
+  "sourceHead": "16e0c040880f07a6b12e743b28c824de09ae8d27",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "draftId": "65ab5f3a-3ad4-4ceb-952b-f6f7e7aacac5",
+  "stage": "submitted",
+  "intentRequestId": "b838eaf5-b547-4688-bdb7-28951488de5e",
+  "requestRefs": [
+    {
+      "namespace": "component",
+      "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9"
+    },
+    {
+      "namespace": "component",
+      "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6"
+    }
+  ],
+  "submissionReceipt": {
+    "schema": "pending-component-result-v1",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "draftId": "65ab5f3a-3ad4-4ceb-952b-f6f7e7aacac5",
+    "intentRequestId": "b838eaf5-b547-4688-bdb7-28951488de5e",
+    "operationSha256": "9eecb00e4458c427781eee73017a949d984a7121bcd098702db998d4e662e337",
+    "batchIds": [
+      "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90"
+    ],
+    "kind": "original-component-batch"
+  },
+  "originalMemberCount": 2,
+  "newCallsGranted": 0,
+  "rawChecks": [
+    {
+      "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+      "attemptId": "ad4b8242d87f48669177d5bb3bd75fc8",
+      "originalRawSha256": "4d4fb4238618e9795aba0d267dc9bdbe53eed5d72c08d424edb1a8e3f977dca8"
+    },
+    {
+      "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+      "attemptId": "b89762ea9702425ab4a44bbab8a11728",
+      "originalRawSha256": "46582e83c8e01846fad48a5204a86659b4aefb9d93d2fc7934f1dc9931423514"
+    }
+  ],
+  "browserEvidence": [
+    "03-browser-zero-call-final.jpg",
+    "03-browser-original-members-verified.jpg"
+  ],
+  "browserResult": "原批次显示原两件质量失败/已保存终态、已用2次剩余0，原草稿核对列出两个原成员并返回原画布"
+}

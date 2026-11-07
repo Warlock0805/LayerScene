@@ -1,0 +1,11 @@
+{
+  "result": {
+    "operationId": "amber-image-started-direct-01",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "e58ae37ccde24cda94bd840a78119e7d",
+      "executor": "/root/runtime_amber_image",
+      "evidence": "2026-11-07 本次advance直接HTTP200 dispatchGranted:true且原work为direct；实际引用PNG字节SHA与已观察局部一致。原执行者 /root/runtime_amber_image 将紧接本次登记通过内置 image_gen.imagegen 原样调用该唯一完整冻结 toolArguments；保存链路有界自检已通过。"
+    }
+  }
+}

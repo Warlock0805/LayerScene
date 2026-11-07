@@ -1,0 +1,12 @@
+{
+  "result": {
+    "operationId": "amber-advance-direct-01",
+    "operation": "advance",
+    "arguments": {
+      "ready": {
+        "executor": "/root/runtime_amber_image",
+        "storage_verified": true
+      }
+    }
+  }
+}

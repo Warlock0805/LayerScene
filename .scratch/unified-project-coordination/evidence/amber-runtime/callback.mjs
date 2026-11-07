@@ -1,0 +1,12 @@
+import fs from 'node:fs/promises';
+const scope='E:/LayerScene/.scratch/unified-project-coordination/evidence/amber-runtime/';
+const requestPath=process.argv[2], responsePath=process.argv[3];
+if(!requestPath.replaceAll('\\','/').startsWith(scope)||!responsePath.replaceAll('\\','/').startsWith(scope))throw Error('evidence scope mismatch');
+const e=JSON.parse(await fs.readFile('C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/amber-image-envelope.json','utf8'));
+if(e.requestId!=='6a29e251-1989-43e4-8290-dcb8353a7bc3')throw Error('request scope mismatch');
+const request=JSON.parse(await fs.readFile(requestPath,'utf8'));
+const body={requestId:e.requestId,targetThreadId:e.targetThreadId,status:request.status||'running',result:{taskId:'325c57d5-f028-4f16-82b6-fcaf111e808a',coordinatorThreadId:'01a1b40e-a7d4-7b20-9b74-a8a631366c26',executorId:'/root/runtime_amber_image',imageCoordinationId:'727bcfae-d503-45dd-8bd3-5965a1d11a9a',...request.result}};
+const r=await fetch(e.callback.url,{method:'POST',headers:{Authorization:'Bearer '+e.callback.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+const value=await r.json();
+await fs.writeFile(responsePath,JSON.stringify({httpStatus:r.status,...value},null,2),{flag:'wx'});
+console.log(JSON.stringify({httpStatus:r.status,application:value.application,error:value.error,execution:value.execution?{executorId:value.execution.executorId,runId:value.execution.runId,state:value.execution.state}:undefined}));

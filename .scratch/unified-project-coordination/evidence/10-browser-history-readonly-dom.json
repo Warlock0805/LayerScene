@@ -1,0 +1,10 @@
+{
+  "observedAt": "2026-11-07T07:16:56.609Z",
+  "url": "http://127.0.0.1:4325/",
+  "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+  "sourceHead": "16e0c040880f07a6b12e743b28c824de09ae8d27",
+  "buttonText": "历史范围只读 · 2件图片",
+  "isEnabled": false,
+  "isVisible": true,
+  "scope": "实际浏览器可见DOM及可访问性观察，不点击历史执行按钮"
+}

@@ -1,0 +1,15 @@
+{
+  "attempt_id": "e58ae37ccde24cda94bd840a78119e7d",
+  "phase": "direct",
+  "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\325c57d5-f028-4f16-82b6-fcaf111e808a\\returns\\e58ae37ccde24cda94bd840a78119e7d.json",
+  "rawJsonSha256": "e0d9cba61771398a90c1d2a2751f7ba8285d821b24025e60af86a64cd6a45c26",
+  "resultFingerprint": "e0d9cba61771398a90c1d2a2751f7ba8285d821b24025e60af86a64cd6a45c26",
+  "imageSha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738",
+  "originalPngPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/amber-runtime/07-original-direct.png",
+  "originalBytes": 1860963,
+  "rawBytes": 2481894,
+  "receivedAtUTC": "2026-11-07 06:56:46 UTC",
+  "toolStartedUTC": "2026-11-07 06:56:17 UTC",
+  "parts": 76,
+  "forwarded": true
+}

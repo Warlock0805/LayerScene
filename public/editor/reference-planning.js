@@ -166,9 +166,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   }
   function records(key,title,columns,items){
     const section=el(key==='ordinaryTexts'?'section':'details'),list=el('div'),rows=[];if(key!=='ordinaryTexts')section.dataset.disclosureKey='records:'+key;section.append(el(key==='ordinaryTexts'?'h3':'summary',title),list);
-    const add=item=>{const node=el('div'),controls={},recordIndex=rows.length;const groupKey=key;node.className='plan-record';for(const [key,label,options] of columns){const value=Array.isArray(item[key])?item[key].join(','):item[key]??options?.[0][0]??'';const c=options?select(options,value):input(value);controls[key]=c;c.id='plan-'+groupKey+'-'+recordIndex+'-'+key;c.oninput=cache;node.append(field(label,c));}node.append(button('移除',null,()=>{rows.splice(rows.findIndex(r=>r.controls===controls),1);node.remove();cache();}));list.append(node);rows.push({controls});};
+    const add=item=>{const node=el('div'),controls={},recordIndex=rows.length;const groupKey=key;node.className='plan-record';for(const [key,label,options] of columns){const value=Array.isArray(item[key])?item[key].join(','):item[key]??options?.[0][0]??'';const c=options?select(options,value):input(value);controls[key]=c;c.id='plan-'+groupKey+'-'+recordIndex+'-'+key;c.oninput=cache;node.append(field(label,c));}node.append(button('移除',null,()=>{rows.splice(rows.findIndex(r=>r.controls===controls),1);node.remove();cache();}));list.append(node);rows.push({controls,original:structuredClone(item),originalValues:Object.fromEntries(columns.map(([k])=>[k,controls[k].value]))});};
     section.append(button('添加记录','plan-add-'+key,()=>{add({});cache();}));textLists.append(section);for(const item of items)add(item);
-    recordGroups[key]={values:()=>rows.map(({controls})=>Object.fromEntries(columns.map(([k])=>[k,k==='componentIds'?controls[k].value.split(',').map(v=>v.trim()).filter(Boolean):controls[k].value])))};
+    recordGroups[key]={values:()=>rows.map(({controls,original,originalValues})=>{
+      const value=Object.fromEntries(columns.map(([k])=>[k,k==='componentIds'?controls[k].value.split(',').map(v=>v.trim()).filter(Boolean):controls[k].value]));
+      if(key==='ordinaryTexts'&&original.exclusion&&columns.every(([k])=>controls[k].value===originalValues[k]))value.exclusion=structuredClone(original.exclusion);
+      return value;
+    })};
   }
   function edit(value){
     workingOrigins=structuredClone(value.componentOrigins??value.rows?.map(r=>({componentId:r.id,from:[r.id]}))??[]);regionTarget=null;regionStart=null;sourceMap.style.cursor='';sourceMap.style.touchAction='';workingObservations=structuredClone(value.observations??[]);workingAnnotations=structuredClone(value.annotations??[]);

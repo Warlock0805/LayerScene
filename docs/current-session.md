@@ -45,7 +45,7 @@
 
 当前聊天直接交付保存冻结信封后，通过既有 `codex queue` 向同一聊天发送领取通知。通知只携带原请求的限定领取入口，凭据保存在私有消息文件。原生通知使用 `Authorization: Bearer <限定领取凭据>` 访问原 `current-session/claim`，正文为 `operationId`、`role`、`requestId`。该凭据只能领取这一个请求；编辑器直接领取与通知领取共用持久互斥。`claimGranted:false` 表示原请求已领取，接收者结束该通知。队列回执、唯一领取和实际业务开始分别记录；实际业务仍以原 callback 的认证回写为准。
 
-生产服务通过宿主明确提供的 `CODEX_APP_TOOLS_PIPE_PATH` 对既有桌面连接执行只读 `tools/list`，不携带执行器聊天身份；没有连接、断连及响应结构不兼容分别返回待连接、不可达及待核对。限定聊天的原生 `thread_turns` 提供最近忙闲状态。主聊天忙碌时保留排队；空闲时由既有桌面的队列唤醒机制处理。同一客户端重开后，仍先核对原在途请求与未知结果。
+生产服务通过宿主明确提供的 `CODEX_APP_TOOLS_PIPE_PATH` 对既有桌面连接执行只读 `tools/list`，不携带执行器聊天身份；没有连接、断连及响应结构不兼容分别返回待连接、不可达及待核对。限定聊天的原生 `thread_turns` 提供最近忙闲状态。主聊天忙碌时保留排队；空闲时由既有桌面的队列唤醒机制处理，真实零图片业务唤起及原认证回流已取证。同一客户端重开后仍先核对原在途请求与未知结果；当前不自动发现变化后的 pipe。若宿主重开使 pipe 变化，由主代理先保存打开工程，再以宿主提供的新 pipe 在原 4325 地址重启普通 Node 服务。此维护操作不等于宿主重开一次继续已验收。
 
 连接到期后，按以下原操作续期，不重新提交业务：
 
@@ -55,7 +55,7 @@
 
 续期保持原 `binding.id`、原会话凭据及已排队请求，只延长经过新原生证据核验的交付有效期。由同一原接入记录复用的职责一并续期；原先分别登记的职责按各自原接入记录核验。Windows 私有记录短暂读占用仅有界重试同一临时文件，持续失败沿原续期操作核对。
 
-纯编辑器首次准备目前沿连接单打开 Codex 预填说明，并准确提示用户在宿主选择项目及发送。当前已核对的桌面接口尚未建立无需执行器聊天上下文的自动创建契约；一键自动创建及真实空闲执行保持待验收。任务 02 的当前证据与宿主能力边界见[实施证据](../.scratch/unified-project-coordination/evidence/02-coordinator-routing.md)。
+纯编辑器首次创建目前沿连接单打开 Codex 预填说明，并提示用户在宿主选择项目及发送；也可使用下述首次选择现有主聊天入口。当前已核对的桌面接口尚未建立无需执行器聊天上下文的自动创建契约，一键自动创建、核验并开始原任务保持待验收。真实空闲零图片业务已通过原队列自动投递并认证回流，诊断原代码纠正与业务自动执行分别记录。当前能力边界见[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)及[02 实施证据](../.scratch/unified-project-coordination/evidence/02-coordinator-routing.md)。
 
 诊断的唯一领取响应还包含 `instructions:{tool:'functions.exec',code}`。仅本次 `claimGranted:true` 的接收者原样执行此固定公开代码；重复领取不返回执行指令。代码通过既有诊断 runner 处理限定资料及原 callback，不在通知中展开认证信封。
 
@@ -80,3 +80,7 @@
 原 owner 回合结束且原账本核对通过时，只有本次直接回执中的 `application.ownerContinuation` 允许主聊天用 `collaboration.followup_task` 接续同一 owner。此接续指令持久只发放一次，重复回写返回 `resumeGranted:false`；它不授予图片调用。未知 attempt、未保全返回、原锁问题、冻结范围或连接代次变化均阻塞依赖范围。不能核对原执行者或宿主不支持该能力时保留原 owner 与素材，不接管写入。
 
 受控 HTTP、界面模块和服务冷重开回归属于软件验证；真实关闭聊天视图、退出宿主与重开、原生执行者接续及实际浏览器验收分别取证。
+
+## 制作与交付
+
+工程主聊天核对范围与完整批次确认后，按[单图协调](component-image-coordination.md)、[多图系列调度](component-batch-scheduling.md)和[透明回退隔离](component-alpha-isolation.md)组织执行。合格素材与独立文字沿[界面装配](scene-assembly.md)进入原工程；素材合格、缺件和整屏需要调整分别表达。[方向替换](direction-replacement.md)从两个工作区的任务中心进入，只影响明确的旧范围。真实调用、实际浏览器与受控验证的完成情况统一见[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。

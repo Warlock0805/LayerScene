@@ -103,3 +103,8 @@ test('前驱暂停后保存同一已派发后继返回并完成该阶段，后�
  const attempted=await s.op('advance',{ready:s.ready('alpha-after-predecessor-pause')});assert.equal(attempted.reply.code,'local_operation_failed');assert.match(attempted.error,/前驱已暂停/);
  const inspected=await s.op('inspect');assert.equal(inspected.status.reserved_calls,1);assert.equal(inspected.stages.some(x=>x.phase==='alpha'),false);assert.deepEqual(await snapshot(f.output),original);
 });
+
+test('前驱执行锁损坏时只读核验拒绝后继并保持原现场',async t=>{
+ const f=await fixture(t);await writeFile(join(f.output,'.workflow.lock'),'损坏的受控锁文件');const before=await snapshot(f.output);
+ await assert.rejects(f.op('predecessor-inspect'),/锁/);assert.deepEqual(await snapshot(f.output),before);
+});

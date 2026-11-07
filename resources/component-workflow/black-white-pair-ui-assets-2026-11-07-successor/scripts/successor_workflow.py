@@ -76,10 +76,18 @@ def _inspect_original(output, expected, g, t, lr):
         if rejection['attempt_id'] != component['attempt_id']:
             raise g.GuardError('前驱当前 attempt 与实际失败审核不符')
         identity = contract['component_identities']['C01']
+        stage = output / 'stages' / 'C01' / 'direct'
+        parent_lock_path, stage_lock_path = output / '.workflow.lock', stage / '.workflow.lock'
+        for lock_path in (parent_lock_path, stage_lock_path):
+            g.sha256_file(lock_path)
+        parent_lock, stage_lock = g._read_lock(parent_lock_path), g._read_lock(stage_lock_path)
+        if (any(parent_lock[key] != direct[key] for key in ('owner', 'run_id'))
+                or any(stage_lock[key] != direct[key] for key in ('owner', 'run_id', 'fencing_token'))
+                or stage_lock['generation'] != direct['lock_generation']):
+            raise g.GuardError('前驱父锁、阶段锁与原执行归属不符')
         runtime_path = output / 'layerscene-runtime.json'
         if t._read(runtime_path) != lr.runtime_manifest():
             raise g.GuardError('前驱任务冻结运行库与原版不符')
-        stage = output / 'stages' / 'C01' / 'direct'
         receipt_path = stage / 'temp' / ('C01.' + rejection['attempt_id'] + '.result-receipt.json')
         receipt = t._read(receipt_path)
         if (receipt.get('component_id') != 'C01' or receipt.get('attempt_id') != rejection['attempt_id']
@@ -87,7 +95,7 @@ def _inspect_original(output, expected, g, t, lr):
                 or receipt.get('receipt') != {k: rejection['dispatch_receipt'][k]
                     for k in ('result_fingerprint', 'image_sha256', 'forwarded')}):
             raise g.GuardError('前驱原返回接收回执与失败候选不符')
-        paths = [output / 'two-stage-contract.json', runtime_path,
+        paths = [output / 'two-stage-contract.json', runtime_path, parent_lock_path, stage_lock_path,
             Path(contract['source_path']), Path(contract['source_copy_path']),
             Path(contract['component_list_path']), output / 'component-list.md',
             Path(identity['reference_path']), stage / 'component-progress.json',

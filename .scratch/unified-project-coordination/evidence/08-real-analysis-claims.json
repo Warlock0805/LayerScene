@@ -1,0 +1,48 @@
+[
+  {
+    "name": "teal2.png",
+    "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+    "preparedStatus": 200,
+    "claim": {
+      "status": 409,
+      "body": {
+        "error": "原请求不属于当前会话"
+      }
+    },
+    "retryClaim": {
+      "status": 200,
+      "body": {
+        "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+        "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+        "claimGranted": true,
+        "handoff": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\d4749168-be2f-45fa-ba43-34f41691b205.envelope.json",
+          "sha256": "d00d87fc8f96d1cc7addce3f369c0d516f93aa12bcc450a48933355c48f1e8f1"
+        }
+      }
+    }
+  },
+  {
+    "name": "amber.png",
+    "requestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+    "preparedStatus": 200,
+    "claim": {
+      "status": 409,
+      "body": {
+        "error": "原请求不属于当前会话"
+      }
+    },
+    "retryClaim": {
+      "status": 200,
+      "body": {
+        "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+        "requestId": "5826ad69-f7b4-4255-a23e-1bcb2b065ede",
+        "claimGranted": true,
+        "handoff": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\5826ad69-f7b4-4255-a23e-1bcb2b065ede.envelope.json",
+          "sha256": "97cca5dc0c8bf26bc8c4732d2106263c9ba2e4698c45d1d57448f22cd7a24ea2"
+        }
+      }
+    }
+  }
+]

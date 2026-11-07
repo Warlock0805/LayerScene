@@ -1,0 +1,58 @@
+{
+  "schema": "single-component-review-v1",
+  "identity_review": {
+    "status": "pass",
+    "reviewer": "/root/runtime_teal_image",
+    "candidate_sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+    "identity_sha256": "b30c9c406264990ed543678d6bd54d834d6923d92c5af442bff0aa627c95f30c",
+    "checks": {
+      "subject": {
+        "status": "pass",
+        "observed": "实际候选为单个蓝灰圆角方形关闭按钮，浅蓝外缘与中央白色X都完整存在。"
+      },
+      "geometry": {
+        "status": "pass",
+        "observed": "主体近正方形，四角圆润，边框连续闭合；实心底板无孔，X两条斜线连接完整且四端对称，主要比例与局部相符。"
+      },
+      "appearance": {
+        "status": "pass",
+        "observed": "蓝灰底板、浅蓝细边与近白色X保持原配色；放大后有轻微明暗纹理，在单件观察中不改变简洁平面风格或辨识。"
+      },
+      "details": {
+        "status": "pass",
+        "observed": "中央白色交叉符号正确保留为图形，四个斜向端点及中心连接清楚，没有变成普通文案。"
+      },
+      "exclusions": {
+        "status": "pass",
+        "observed": "未包含标题“导航 · 普通状态”、青绿按钮、“继续”、下方说明或深蓝页面背景。"
+      },
+      "completion": {
+        "status": "pass",
+        "observed": "完整主体无裁断，未添加其他装饰；原局部全部可见结构均保留，无须推测补全。"
+      },
+      "effects": {
+        "status": "pass",
+        "observed": "未新增可见外发光、阴影或高光；内部轻微色阶变化不影响原平涂蓝灰底板表现。"
+      }
+    },
+    "transparency": {
+      "light_background": {
+        "status": "pass",
+        "observed": "实际查看1254×1254浅底预览，外部背景干净，蓝灰底板和白X颜色稳定，无明显透底或白色缺口。"
+      },
+      "dark_background": {
+        "status": "pass",
+        "observed": "实际查看1254×1254深底预览，浅蓝外缘连续，底板与符号仍完整，无黑色残边、背景色块或明显透底。"
+      },
+      "holes_edges": {
+        "status": "pass",
+        "observed": "该底板本应无孔，实际无错误孔洞；圆角、边框和X四端完整。原透明显示下可见的零星外侧低alpha残点在深浅底均不可见，未影响使用。"
+      }
+    }
+  },
+  "output": {
+    "mode": "透明PNG",
+    "status": "pass",
+    "details": "原PNG1254×1254，存在真实alpha；原尺寸深浅底和孔洞边缘实际检查通过，主体外透明、实心底板无明显透底，原字节交付。"
+  }
+}

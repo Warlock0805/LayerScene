@@ -1,0 +1,13 @@
+{
+  "status": "running",
+  "result": {
+    "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c01-execution-start-1794027765904-1",
+    "operation": "execution-start",
+    "arguments": {},
+    "evidence": "本图片级协调者 /root/runtime_teal_image 实际开始本件，已读取冻结任务包、完整批准回执并实际查看原图；此前受限连接以EACCES失败，未取得图片许可或调用图片工具。"
+  }
+}

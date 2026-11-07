@@ -20,6 +20,7 @@
 - 原认证保存持续受阻后的恢复与冷重开，以及 Windows `EPERM`、`EACCES`、`EBUSY` 短暂占用：2/2。原 callback/token 重开仍可幂等回写，仅一个候选，不重复派发。
 - 消息桥恢复与旧路由认证兼容：15/15，见 [日志](10-request-compatibility-tests.txt)。
 - 同步 `1ede3c0` 后，停止、原执行权、装配、页级收尾与认证保存最终组合：80/80，见 [日志](10-postmerge-tests.txt)。
+- 同步实际最新 `fa7f20b` 后，停止及认证保护 34/34、原 owner 接续及迟到回流 2/2，见[交叠回归](10-latest-integration-tests.txt)。`98bb876` 同时兼容 `component-execution-v1` 与 `component-image-coordination-v1`，新图级协议额外核对原 owner、协调者、executor 和 `runId`；公开撤销后原持锁身份保全的新增断言已先失败后通过，随后同 owner 可继续原冻结初始化与唯一许可。
 
 关键新增行为均先观察失败再实施：停止批次再次继续、停止界面入口、任务中心停止投影、合法迟到交付、原已领取 owner 接续、图级 owner 中断窗口及认证持久故障恢复。
 

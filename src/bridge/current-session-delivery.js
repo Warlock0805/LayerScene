@@ -149,7 +149,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,now=()=>D
     if(sha(text)!==route.digest||!text.startsWith(marker)||!isDeepStrictEqual(scopeOf(JSON.parse(text.slice(marker.length))),session.scope))fail('原冻结信封范围或摘要不匹配');
     const claimGranted=!route.claimed;
     if(claimGranted){route.claimed=true;await save();}
-    return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest}};
+    return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{})};
    });
   },
   async inspect({sessionId,requestId}={}) {

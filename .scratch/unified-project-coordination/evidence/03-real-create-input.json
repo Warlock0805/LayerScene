@@ -1,0 +1,58 @@
+{
+  "createdAt": "2026-11-07T04:59:48.006Z",
+  "method": "用户批准及实际浏览器已审阅参数；本机正式应用API提交",
+  "input": {
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "componentIds": [
+      "C01",
+      "C02"
+    ],
+    "expectedPageDigest": "04b768852ab3014fde3132e761a1c580be75c48281979a2ade3673152ac41818",
+    "productionReview": {
+      "coverage": "partial",
+      "preservedLayerIds": [],
+      "preservation": {
+        "layout": "保留原界面布局；新件依据实际观察装配",
+        "text": "全部文案使用独立可编辑文字层，核对原文",
+        "values": "保留原数值，使用独立文字层",
+        "overlay": "复用画布已有独立蒙层；缺少图层时须单独核对",
+        "artwork": "仅制作已选择的组件，复用明确选择的合格版本",
+        "changeArea": "仅限已选组件的已观察内容边界"
+      },
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "导航 · 普通状态",
+          "kind": "none"
+        },
+        {
+          "textIndex": 1,
+          "content": "继续",
+          "kind": "component",
+          "componentId": "C01"
+        },
+        {
+          "textIndex": 2,
+          "content": "状态与标题使用独立文字层",
+          "kind": "none"
+        }
+      ]
+    },
+    "maxCalls": 2,
+    "memberBudgets": [
+      {
+        "componentId": "C01",
+        "maxCalls": 1
+      },
+      {
+        "componentId": "C02",
+        "maxCalls": 1
+      }
+    ],
+    "route": "transparent-first-v3",
+    "actor": "user",
+    "purpose": "production",
+    "stopCondition": "依据已批准 sample-plan.md revision 1。本图C01、C02各direct最多1次，本图合计最多2次；合格即停，真实质量失败保留缺件，不进入solid或alpha。未知、保存失败及归属不明不重生，不额外回补；整批连续两次基础设施超时停止新派发。原奖励预算独立。"
+  }
+}

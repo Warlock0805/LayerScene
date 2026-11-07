@@ -95,7 +95,7 @@ test('未绑定工程点击业务保留草稿并展示准备入口，可返回�
  const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
  await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
- assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,true);assert.ok(page.$('#pending-drafts').querySelectorAll('button').some(node=>node.textContent==='准备聊天并开始'));assert.ok(page.$('#conversation-bind-project'));
+ assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,true);assert.ok(page.$('#pending-drafts').querySelectorAll('button').some(node=>node.textContent==='准备主聊天并开始'));assert.ok(page.$('#conversation-bind-project'));
  await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
 });

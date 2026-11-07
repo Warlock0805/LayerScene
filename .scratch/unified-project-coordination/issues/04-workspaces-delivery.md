@@ -27,3 +27,7 @@ Status: ready-for-agent
 2026-11-07：软件切片完成。TDD 修复整屏 `revise` 在制作面板仍显示待审核的问题，以及重复收尾空编辑历史清除人工重做的问题。经公开工程服务、HTTP 和完整编辑器模块验证，装配、独立文字、候选版本、撤销重做、保存重开、导出及工作区草稿等相关回归 90/90 通过。详见[软件验证与实际验收路径](../evidence/04-software-and-acceptance.md)、[测试输出](../evidence/04-software-tests.txt)和[既有 PNG 来源指针](../evidence/04-existing-assets.json)。真实浏览器及原 PNG 视觉核对待主代理在隔离工程执行，验收项保持开放。
 
 2026-11-07：追加 TDD 验证整屏通过后原 PNG 失效的边界。当前缺件将布局投影降为待核对，原通过审核作为历史保留，独立文字继续可用。包含本项的最终相关回归 91/91 通过（0 失败），日志已更新。
+
+2026-11-07：主代理已在正式地址通过浏览器导入原归档为独立副本 `18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b`，实际查看两张合格原 PNG 与整屏，编辑独立标题、字号、显示框及图片位置尺寸，保留制作草稿并返回原画布；成功完整备份和资源导出、错误导入反馈及保存重开分别留证。原 PNG 尺寸与摘要保持，素材合格 2/2 与整屏需要调整同时展示。见 `04-browser-*.jpg`、`04-browser-independent-state.json`、`04-browser-export.json`。资源导出记录对应 revision 47。
+
+正式 API 三次无修改装配保留页面及全部 17 个对象，之后实际浏览器 redo/undo 保留标题编辑历史，见 `04-real-noop-closeout.json`、`04-real-redo-after-closeout.jpg`。当前 revision 60 正式保存、完整备份与重开后页面、素材库和装配历史相等，见 `04-final-save-reopen.json`。当前版本浏览器资源导出待恢复浏览器输入后补验，任务继续开放。

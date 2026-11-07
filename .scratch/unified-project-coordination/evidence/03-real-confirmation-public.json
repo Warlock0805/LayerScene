@@ -1,0 +1,256 @@
+{
+  "status": 200,
+  "body": {
+    "id": "41662392-e731-4970-a8df-876797540a9a",
+    "key": "d1eff340a78b403463cd5c9d360ce60a5379dfe6f8cf6753c082977dccc6820d",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+    "source": {
+      "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+      "name": "teal",
+      "role": "structure",
+      "width": 640,
+      "height": 480,
+      "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "file": "references/06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+      "source": {
+        "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+        "itemId": "9accae81-d21c-4de4-b289-84153b1146fb",
+        "name": "teal.png",
+        "relativePath": "teal.png",
+        "file": "references/b76f635e-8bf7-41b4-8a38-0facec065ba8.png",
+        "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+        "size": 18386,
+        "mime": "image/png",
+        "width": 640,
+        "height": 480
+      }
+    },
+    "listing": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\plan-0001(组件列表).md",
+    "listingSha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+    "listRevision": 1,
+    "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "workflow": {
+      "version": "black-white-pair-ui-assets-2026-10-27",
+      "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+      "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+      "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+    },
+    "confirmation": {
+      "approval": {
+        "id": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+        "digest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "version": 1,
+        "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+        "interfaceId": "9afa7917-8515-4a7c-8bb9-1daa1390d993",
+        "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "requestId": "45cbf0d0-0958-44ec-a593-909674c472be",
+        "listFile": "references/06a7983c-b7af-41f2-aabe-27ec70ba898f(组件列表).md",
+        "historyFile": "references/plan-0001(组件列表).md",
+        "inputDigest": "39c43e9cee89de3b50b0881e7b3dc9a20f44f361b68226cbab5f57b30bc5d906",
+        "references": [
+          {
+            "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "name": "teal",
+            "role": "structure",
+            "width": 640,
+            "height": 480,
+            "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+            "file": "references/06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+            "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+            "source": {
+              "batchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+              "itemId": "9accae81-d21c-4de4-b289-84153b1146fb",
+              "name": "teal.png",
+              "relativePath": "teal.png",
+              "file": "references/b76f635e-8bf7-41b4-8a38-0facec065ba8.png",
+              "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+              "size": 18386,
+              "mime": "image/png",
+              "width": 640,
+              "height": 480
+            }
+          }
+        ],
+        "componentIds": [
+          "C01",
+          "C02"
+        ],
+        "route": "transparent-first-v3",
+        "maxCalls": 2,
+        "stopCondition": "依据已批准 sample-plan.md revision 1。本图C01、C02各direct最多1次，本图合计最多2次；合格即停，真实质量失败保留缺件，不进入solid或alpha。未知、保存失败及归属不明不重生，不额外回补；整批连续两次基础设施超时停止新派发。原奖励预算独立。",
+        "actor": "user",
+        "purpose": "production",
+        "source": "local-editor-explicit-confirmation",
+        "productionAuthorized": true,
+        "createdAt": "2026-11-07T04:59:48.028Z",
+        "memberBudgets": [
+          {
+            "componentId": "C01",
+            "maxCalls": 1
+          },
+          {
+            "componentId": "C02",
+            "maxCalls": 1
+          }
+        ]
+      },
+      "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+      "authorization": {
+        "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+        "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+        "interfaceId": "9afa7917-8515-4a7c-8bb9-1daa1390d993",
+        "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "pageDigest": "04b768852ab3014fde3132e761a1c580be75c48281979a2ade3673152ac41818",
+        "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "conversation": {
+          "role": "editing",
+          "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+          "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+          "host": "local",
+          "codexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+        },
+        "members": [
+          {
+            "componentId": "C01",
+            "row": {
+              "id": "C01",
+              "name": "青绿普通按钮底板",
+              "description": "单个横向圆角青绿实心按钮，浅青粗外缘，内上方一条浅青细高光。保持宽高比例和圆角。不包含“继续”、标题、说明、关闭图标或深蓝页面背景；主体外透明。",
+              "outputType": "透明PNG",
+              "englishName": "teal-button"
+            },
+            "kind": "production",
+            "maxCalls": 1,
+            "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+            "stopCondition": "依据已批准 sample-plan.md revision 1。本图C01、C02各direct最多1次，本图合计最多2次；合格即停，真实质量失败保留缺件，不进入solid或alpha。未知、保存失败及归属不明不重生，不额外回补；整批连续两次基础设施超时停止新派发。原奖励预算独立。"
+          },
+          {
+            "componentId": "C02",
+            "row": {
+              "id": "C02",
+              "name": "蓝灰关闭按钮",
+              "description": "单个蓝灰圆角方形底板，浅蓝细外缘，中央白色交叉关闭符号。交叉符号属于图形。保持结构与比例。不包含页面标题、青绿按钮、说明和深蓝页面背景；主体外透明。",
+              "outputType": "透明PNG",
+              "englishName": "slate-close"
+            },
+            "kind": "production",
+            "maxCalls": 1,
+            "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+            "stopCondition": "依据已批准 sample-plan.md revision 1。本图C01、C02各direct最多1次，本图合计最多2次；合格即停，真实质量失败保留缺件，不进入solid或alpha。未知、保存失败及归属不明不重生，不额外回补；整批连续两次基础设施超时停止新派发。原奖励预算独立。"
+          }
+        ],
+        "texts": [
+          {
+            "content": "导航 · 普通状态",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+              "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "category": "标题",
+              "evidence": "实际 view_image 可见“导航 · 普通状态”独立位于页面左上，完全在两件按钮观察框之外；批准 C01 明确不包含标题，C02 明确不包含页面标题。完整普通标题归入独立文字层。"
+            }
+          },
+          {
+            "content": "继续",
+            "classification": "fixed",
+            "owner": "独立文字层"
+          },
+          {
+            "content": "状态与标题使用独立文字层",
+            "classification": "fixed",
+            "owner": "独立文字层",
+            "exclusion": {
+              "protocol": "ordinary-text-exclusion-v1",
+              "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+              "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+              "componentIds": [
+                "C01",
+                "C02"
+              ],
+              "category": "说明",
+              "evidence": "实际 view_image 可见完整灰蓝说明位于页面按钮下方，完全在 C01/C02 两观察框之外；两条批准图片描述均明确不包含说明。此说明归入独立文字层。"
+            }
+          }
+        ],
+        "route": "transparent-first-v3",
+        "maxCalls": 2,
+        "additionalMaxCalls": 2,
+        "stopCondition": "依据已批准 sample-plan.md revision 1。本图C01、C02各direct最多1次，本图合计最多2次；合格即停，真实质量失败保留缺件，不进入solid或alpha。未知、保存失败及归属不明不重生，不额外回补；整批连续两次基础设施超时停止新派发。原奖励预算独立。",
+        "operations": [
+          "qualified-assets",
+          "component-versions",
+          "image-placement",
+          "editable-text",
+          "assembly",
+          "save"
+        ],
+        "platformApproval": "independent"
+      },
+      "fullBatch": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/confirmation-receipt.json",
+        "sha256": "d43505c8fcb216863f0d0777786fb58d7f0c1e7ca469a46522cac098b2c774f3",
+        "listingPath": "E:\\LayerScene\\.scratch\\unified-project-coordination\\samples\\teal(组件列表).md",
+        "revision": 1,
+        "confirmationId": "6ee50b36bdfa4ce6a0e614743e21fd7e",
+        "batchScopeSha256": "1cba098a5b721ffc4c022259cee1a274675ee45610f3a52fe7e3e817d70532a9",
+        "receiptSha256": "98deca8815b0e79b4db1058162ca29b3ec92d17bd50e7d04c6a2dd331aaeec93"
+      }
+    },
+    "members": [
+      {
+        "componentId": "C01",
+        "name": "青绿普通按钮底板",
+        "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+        "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "maxCalls": 1,
+        "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+        "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "internalComponentId": "C01",
+        "row": {
+          "id": "C01",
+          "name": "青绿普通按钮底板",
+          "description": "单个横向圆角青绿实心按钮，浅青粗外缘，内上方一条浅青细高光。保持宽高比例和圆角。不包含“继续”、标题、说明、关闭图标或深蓝页面背景；主体外透明。",
+          "outputType": "透明PNG",
+          "englishName": "teal-button"
+        },
+        "status": "queued",
+        "requestStatus": "queued",
+        "attemptId": null,
+        "qualified": false
+      },
+      {
+        "componentId": "C02",
+        "name": "蓝灰关闭按钮",
+        "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+        "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+        "maxCalls": 1,
+        "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+        "taskId": null,
+        "internalComponentId": "C01",
+        "row": {
+          "id": "C02",
+          "name": "蓝灰关闭按钮",
+          "description": "单个蓝灰圆角方形底板，浅蓝细外缘，中央白色交叉关闭符号。交叉符号属于图形。保持结构与比例。不包含页面标题、青绿按钮、说明和深蓝页面背景；主体外透明。",
+          "outputType": "透明PNG",
+          "englishName": "slate-close"
+        },
+        "status": "waiting"
+      }
+    ],
+    "createdAt": "2026-11-07T04:59:48.303Z",
+    "taskPackage": {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\images\\41662392-e731-4970-a8df-876797540a9a\\task-0b811208c974fee3c4c4c71d97442a16d56f94a6518e598dc8e3f633cf03e9be.json",
+      "sha256": "0b811208c974fee3c4c4c71d97442a16d56f94a6518e598dc8e3f633cf03e9be"
+    },
+    "dispatchGranted": false
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "capturedAt": "2026-11-07T04:02:29.977Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 12,
+  "pages": [
+    {
+      "id": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "name": "页面 1"
+    },
+    {
+      "id": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "name": "teal"
+    },
+    {
+      "id": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "name": "teal2"
+    },
+    {
+      "id": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "name": "amber"
+    }
+  ],
+  "references": [
+    {
+      "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+      "name": "teal",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+      "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "width": 640,
+      "height": 480
+    },
+    {
+      "id": "ede5984e-f925-4343-a4cb-87df639e92a5",
+      "name": "teal2",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\ede5984e-f925-4343-a4cb-87df639e92a5.png",
+      "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+      "width": 640,
+      "height": 480
+    },
+    {
+      "id": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "name": "amber",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+      "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "width": 640,
+      "height": 480
+    }
+  ]
+}

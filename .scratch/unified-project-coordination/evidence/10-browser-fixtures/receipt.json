@@ -1,0 +1,28 @@
+{
+  "schema": "historical-protection-fixtures-v1",
+  "createdAt": "2026-11-07T04:37:12.618Z",
+  "imageCalls": 0,
+  "projects": [
+    {
+      "mode": "eligible",
+      "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+      "name": "历史保护验收·未开始",
+      "pageId": "ab3c5833-69fa-4789-968c-81519b36e4b2",
+      "batchId": "3a0d7e95-f713-4389-8c5e-b977bb395261",
+      "requestId": "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+      "taskId": "87d236d4-676f-49df-aa00-8300a53a5faf",
+      "approvalId": "1105dc2b-0f1a-4b6c-9dd7-2b2c44b9cd73",
+      "backupPath": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\10-browser-fixtures\\10-history-independent.layerscene.json"
+    },
+    {
+      "mode": "unknown",
+      "projectId": "f2a79ce2-8e5c-403c-8c76-308fc9721d86",
+      "name": "历史保护验收·未知执行",
+      "pageId": "b2885d9b-60e5-4ffa-ab40-35cf63d8f36c",
+      "batchId": "ed2370c8-efd2-4fac-aef5-64f70d8f2ae8",
+      "requestId": "378e6e82-05fc-4708-8c5e-b1e9c186fcc4",
+      "taskId": "49fb208b-395c-49f7-aed1-1815fd34ae71",
+      "approvalId": "959b5b64-d6bd-43dc-8b62-59843f63948a"
+    }
+  ]
+}

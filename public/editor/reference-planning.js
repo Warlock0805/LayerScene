@@ -166,9 +166,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   }
   function records(key,title,columns,items){
     const section=el(key==='ordinaryTexts'?'section':'details'),list=el('div'),rows=[];if(key!=='ordinaryTexts')section.dataset.disclosureKey='records:'+key;section.append(el(key==='ordinaryTexts'?'h3':'summary',title),list);
-    const add=item=>{const node=el('div'),controls={},recordIndex=rows.length;const groupKey=key;node.className='plan-record';for(const [key,label,options] of columns){const value=Array.isArray(item[key])?item[key].join(','):item[key]??options?.[0][0]??'';const c=options?select(options,value):input(value);controls[key]=c;c.id='plan-'+groupKey+'-'+recordIndex+'-'+key;c.oninput=cache;node.append(field(label,c));}node.append(button('移除',null,()=>{rows.splice(rows.findIndex(r=>r.controls===controls),1);node.remove();cache();}));list.append(node);rows.push({controls});};
+    const add=item=>{const node=el('div'),controls={},recordIndex=rows.length;const groupKey=key;node.className='plan-record';for(const [key,label,options] of columns){const value=Array.isArray(item[key])?item[key].join(','):item[key]??options?.[0][0]??'';const c=options?select(options,value):input(value);controls[key]=c;c.id='plan-'+groupKey+'-'+recordIndex+'-'+key;c.oninput=cache;node.append(field(label,c));}node.append(button('移除',null,()=>{rows.splice(rows.findIndex(r=>r.controls===controls),1);node.remove();cache();}));list.append(node);rows.push({controls,original:structuredClone(item),originalValues:Object.fromEntries(columns.map(([k])=>[k,controls[k].value]))});};
     section.append(button('添加记录','plan-add-'+key,()=>{add({});cache();}));textLists.append(section);for(const item of items)add(item);
-    recordGroups[key]={values:()=>rows.map(({controls})=>Object.fromEntries(columns.map(([k])=>[k,k==='componentIds'?controls[k].value.split(',').map(v=>v.trim()).filter(Boolean):controls[k].value])))};
+    recordGroups[key]={values:()=>rows.map(({controls,original,originalValues})=>{
+      const value=Object.fromEntries(columns.map(([k])=>[k,k==='componentIds'?controls[k].value.split(',').map(v=>v.trim()).filter(Boolean):controls[k].value]));
+      if(key==='ordinaryTexts'&&columns.every(([k])=>controls[k].value===originalValues[k]))return {...structuredClone(original),...value};
+      return value;
+    })};
   }
   function edit(value){
     workingOrigins=structuredClone(value.componentOrigins??value.rows?.map(r=>({componentId:r.id,from:[r.id]}))??[]);regionTarget=null;regionStart=null;sourceMap.style.cursor='';sourceMap.style.touchAction='';workingObservations=structuredClone(value.observations??[]);workingAnnotations=structuredClone(value.annotations??[]);
@@ -182,6 +186,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     visualNotes.textContent=value.visualNotes??'';visualDetails.hidden=!visualNotes.textContent;
     const blocked=new Set((value.ambiguities??[]).flatMap(item=>item.componentIds));for(const [id,c] of checkboxes)c.checked=Array.isArray(value.selectedComponentIds)?value.selectedComponentIds.includes(id):!blocked.has(id);
     review();if(continuousState?.draft&&continuousState.draft.digest===draft?.digest)renderContinuous(continuousState);
+  }
+  function restoreCachedTextMetadata(value){
+    if(!draft||value.digest&&value.digest!==draft.digest||!Array.isArray(value.ordinaryTexts)||value.ordinaryTexts.length!==draft.ordinaryTexts.length)return value;
+    return {...value,ordinaryTexts:value.ordinaryTexts.map((item,index)=>{
+      const saved=draft.ordinaryTexts[index];
+      return ['content','classification','owner'].every(key=>item[key]===saved[key])?{...structuredClone(saved),...item}:item;
+    })};
   }
   function productionReview(){return {coverage:coverage.value,preservation:Object.fromEntries(Object.entries(preservationFields).map(([k,n])=>[k,n.value])),preservedLayerIds:continuousState?.batch?.confirmation?.productionReview?.preservedLayerIds??(getPage()?.instances??[]).map(n=>n.id),textDependencies:[...dependencyFields].map(([textIndex,n])=>({textIndex,content:draft.ordinaryTexts[textIndex].content,kind:n.value===''?'unknown':n.value==='none'?'none':'component',...(n.value&&n.value!=='none'?{componentId:n.value}:{})}))};}
   function review(){reviewProduction();}
@@ -297,7 +308,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     sourceSummary.textContent=currentSource?'当前图片：'+currentSource.name+'。原图显示在主工作区，点击开始分析即可；有特殊拆分要求时再补充。':'当前页面尚未绑定图片，请在主工作区选择原图后开始分析。';
     const styleCreation=p.stylePages?.creations.find(c=>c.pageId===pageId);if(styleCreation&&!saveAnalysis)sourceSummary.textContent=`正式风格：${styleCreation.style.name}；当前冻结内容：${styleCreation.content}。原图、完整预览及实际组件清单分别核对。`;renderBatchSource();
     const selectedPageDraft=stylePageDraft(p,pageId)??pageDraft(p,pageId);
-    if(force||draft?.digest!==selectedPageDraft?.digest||styleCreation&&(draft?.basis.visualBasis?.referenceId!==selectedPageDraft?.basis.visualBasis?.referenceId||draft?.reviewDigest!==selectedPageDraft?.reviewDigest)){draft=selectedPageDraft??null;formKey=draft?`layerscene-plan-edit-${projectId}-${pageId}-${draft.digest}${styleCreation?'-'+(draft.basis.visualBasis?.referenceId??'pending')+'-'+(draft.reviewDigest??'draft'):''}`:null;let value=draft;try{value=JSON.parse(localStorage.getItem(formKey)||'null')??draft;}catch{}edit(value??{});
+    if(force||draft?.digest!==selectedPageDraft?.digest||styleCreation&&(draft?.basis.visualBasis?.referenceId!==selectedPageDraft?.basis.visualBasis?.referenceId||draft?.reviewDigest!==selectedPageDraft?.reviewDigest)){draft=selectedPageDraft??null;formKey=draft?`layerscene-plan-edit-${projectId}-${pageId}-${draft.digest}${styleCreation?'-'+(draft.basis.visualBasis?.referenceId??'pending')+'-'+(draft.reviewDigest??'draft'):''}`:null;let value=draft;try{value=JSON.parse(localStorage.getItem(formKey)||'null')??draft;}catch{}edit(restoreCachedTextMetadata(value??{}));
       let stored;try{stored=force?JSON.parse(localStorage.getItem(inputKey())||'null'):null;}catch{}
       visibleStep=stored?.workflowDigest===(draft?.digest??null)&&stepNodes[stored.workflowStep]&&(draft||stored.workflowStep==='source')?stored.workflowStep:draft?'result':'source';
     }

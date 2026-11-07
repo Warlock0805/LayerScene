@@ -1,0 +1,18 @@
+{
+  "observedAt": "2026-11-07T05:07:42.974Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "revision": 63,
+  "sha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+  "baselineEqual": true,
+  "batch": {
+    "id": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+    "enabled": false
+  },
+  "task": {
+    "id": "c3e4989e-a894-4f11-af65-40f793da99e3",
+    "requestId": "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
+    "status": "queued",
+    "requestStatus": "unknown"
+  },
+  "specialApprovalIndependent": true
+}

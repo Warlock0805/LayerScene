@@ -1,0 +1,38 @@
+{
+  "capturedAt": "2026-11-07T04:02:59.708Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "importBatchId": "7b70c822-9964-4415-aaed-c02a9d4057fa",
+  "approvalRef": "samples/approval.json",
+  "sources": [
+    {
+      "name": "teal.png",
+      "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "referenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png",
+      "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "authorityList": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal(组件列表).md",
+      "listSha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+      "revision": 1
+    },
+    {
+      "name": "teal2.png",
+      "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "referenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\ede5984e-f925-4343-a4cb-87df639e92a5.png",
+      "sha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+      "authorityList": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal2(组件列表).md",
+      "listSha256": "fc77e25ea40553ad87f61e4a402fae3aa0cda73ec42d216bb8906ffa079d0354",
+      "revision": 1
+    },
+    {
+      "name": "amber.png",
+      "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "referenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\54d909af-a488-463d-a92d-78fcec38ab4b.png",
+      "sha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "authorityList": "E:/LayerScene/.scratch/unified-project-coordination/samples/amber(组件列表).md",
+      "listSha256": "8e9792e677ee83e76efdd2f770cdfdd996023e99954696e4282988e820a1a6b4",
+      "revision": 1
+    }
+  ]
+}

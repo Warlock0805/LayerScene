@@ -1,0 +1,19 @@
+{
+  "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c02-advance-1794028323690-4",
+    "operation": "advance",
+    "arguments": {
+      "ready": {
+        "executor": "/root/runtime_teal_image",
+        "storage_verified": true
+      }
+    }
+  }
+}

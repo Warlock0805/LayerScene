@@ -13,10 +13,14 @@ import { pngSize } from './png.js';
 import { assertEditable } from './layer-operations.js';
 import { createCandidateReuse } from './candidate-reuse.js';
 import { createComponentRequestStore } from './component-request-store.js';
+import {componentBatchReason,validateComponentBatchDependencies} from './component-batch-scheduling.js';
+import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 import { correctionFor } from './component-review.js';
 import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
 import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes } from './portable-project.js';
+import {approvedPhaseLimits} from './component-phase-limits.js';
+import {assertAlphaReady,freezeAlphaAttempt,verifyAlphaStart,verifyAlphaReturn} from './component-alpha-isolation.js';
 
 const copy=value=>structuredClone(value), hash=value=>createHash('sha256').update(value).digest('hex');
 const reject=message=>{throw new ProjectError(message,409);};
@@ -46,6 +50,9 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const state=id=>{const p=service.current(id);return p.componentGeneration??={tasks:[]};};
  const taskOf=(id,requestId)=>{const t=state(id).tasks.find(t=>t?.requestId===requestId);if(!t)reject('组件请求不存在');return t;};
  const rootOf=t=>resolve(service.directory(t.projectId),'generation',t.id);
+ const isolatedAlpha=(t,record=t.request)=>record?.executionContract?.protocol==='component-image-coordination-v1';
+ const alphaOwner=t=>service.current(t.projectId).componentImageCoordination?.images.find(image=>image.id===t.imageCoordinationId)?.owner;
+ const usedAlphaExecutors=()=>allTasks().flatMap(task=>[...(task.executors??[]),task.request?.execution?.executorId,...(task.events??[]).map(event=>event.application?.work?.executor)]).filter(Boolean);
  function assertOriginalExecutionScope(t){
   const p=service.current(t.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);
   if(!assertBatchResultAuthorization(service,p,batch,t.assemblyScope?.authorization)){
@@ -71,11 +78,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  const allTasks=()=>[...protection.filter(t=>!service.projects.has(t?.projectId)),...[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[])];
  const sameComponent=(a,b)=>a.projectId===b.projectId&&(a.instance?.componentId&&a.instance.componentId===b.instance?.componentId||a.pageId===b.pageId&&a.componentId===b.componentId);
- function queueReason(t,tasks=allTasks()){
-  const active=tasks.filter(other=>other.id!==t.id&&(other.inFlight||other.scheduling?.state==='ready'));
+ async function queueReason(t,tasks=allTasks()){
+  const dependency=componentBatchReason(service,t);if(dependency)return dependency;
+  const active=tasks.filter(other=>other.id!==t.id&&other.inFlight);
   if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
   if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
-  return active.length>=2?'服务的两个图片执行位置已占用，等待原任务领取或释放':null;
+  return !(await hostImageCapacity(service,{excludeImageId:t.imageCoordinationId,excludeTaskId:t.id})).available?'设计与组件制作共享的两个执行位置已占用，等待原任务结束或核对未知记录':null;
  }
  async function queueAdvance(t,r,reason){
   const now=new Date().toISOString();
@@ -98,7 +106,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(t.paused||t.inFlight||t.binding||t.candidateId||['failed','completed'].includes(t.requestStatus)){
      t.scheduling={...t.scheduling,state:'stopped',queueReason:'原任务已停止、完成或已有在途调用，保留原记录'};await service.save(t.projectId);continue;
     }
-    const reason=queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
+    const reason=await queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
     const alreadyNotified=t.scheduling.state==='ready'&&t.scheduling.notifiedAt;
     const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=taskOf(t.projectId,t.requestId);
     if(!recovery.canContinue){t.scheduling={...t.scheduling,state:'blocked',queueReason:recovery.issues.join('；')||'原批准、依赖或剩余额度不具备继续条件'};await service.save(t.projectId);continue;}
@@ -131,7 +139,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  async function recoveredWork(t,prepared,operation){
   const returns=join(rootOf(t),'returns');await mkdir(returns,{recursive:true});
-  return {...prepared,...correctionFor(t,prepared.phase),sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+  const work={...prepared,...correctionFor(t,prepared.phase),sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+  if(prepared.phase==='alpha'&&(operation.arguments?.ready?.alpha_protocol==='component-alpha-task-v1'||t.attempt?.attempt_id===prepared.attempt_id&&t.attempt?.alphaProtocol==='component-alpha-task-v1')){
+   const prior=t.attempt?.attempt_id===prepared.attempt_id?t.attempt.alphaIsolation:null;
+   work.alphaProtocol='component-alpha-task-v1';work.alphaIsolation=prior??await freezeAlphaAttempt({task:{...t,executors:t.executors.filter(executor=>executor!==work.executor)},work,ready:operation.arguments?.ready,owner:alphaOwner(t),directory:rootOf(t),usedExecutors:usedAlphaExecutors().filter(executor=>executor!==work.executor)});
+  }
+  return work;
  }
  async function recoverUnlocked(id,{requestId}){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
@@ -156,6 +169,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(inspected.error)throw new Error(inspected.error);
     const contract=JSON.parse(await readFile(join(rootOf(t),'workflow','two-stage-contract.json'),'utf8'));
     if(contract.call_limit!==t.maxCalls||contract.source_sha256!==t.source.sha256||contract.rows?.[0]?.['组件英文名']!==t.row.englishName)throw new Error('原契约与本件批准、源图或组件归属不符');
+    const phaseCaps=approvedPhaseLimits(t.approval,t.componentId,t.row.outputType);if(phaseCaps&&!isDeepStrictEqual(contract.phase_call_limits,phaseCaps))throw new Error('原契约阶段上限与原批准不同，保留原账本并核对');
     const frozenIdentity=contract.component_identities?.C01;
     if(!frozenIdentity||!isDeepStrictEqual(frozenIdentity,inspected.initialization?.identity)||frozenIdentity.reference_sha256!==verifiedReference?.reference_sha256||frozenIdentity.source_sha256!==t.source.sha256||!isDeepStrictEqual(frozenIdentity.bbox,verifiedReference?.bbox))throw new Error('原冻结组件身份与已核对局部参考不符');
     verifiedReference=copy(frozenIdentity);
@@ -240,7 +254,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     protection=await store.tasks();const global=allTasks();
     if(global.some(task=>!task||!Array.isArray(task.events)||(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))||(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))throw new Error('原调用顺序或操作结果待核对，暂不接续制作');
     if(consecutiveTimeouts()>=2)throw new Error('连续两次基础设施超时，暂不接续制作');
-    if(queueReason(t,global))canContinue=false;
+    if(await queueReason(t,global))canContinue=false;
    }catch(error){canContinue=false;issues.push(error.message);}
   }
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
@@ -372,7 +386,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   tasks.push(copy(context));await service.save(p.id);
   const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
  }
- async function progress(record,event,{preserveOnly=false}={}){return exclusive('all-generation',async()=>{
+ async function progress(record,event,{preserveOnly=false}={}){return withHostImageAdmission(service,()=>exclusive('all-generation',async()=>{
   let t=taskOf(record.context.projectId,record.requestId);const r=event.result,refresh=()=>taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
@@ -408,7 +422,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    const evidence=join(batch,'approval.json');await installText(evidence,JSON.stringify({approval:t.approval,parentList:t.listing,parentListSha256:t.listingSha256,approvedMembers:entries}));
    await installText(join(rootOf(t),'approval.json'),JSON.stringify({approvalId:t.approval.id,parentComponentId:t.componentId,internalComponentId:'C01',maxCalls:t.maxCalls,stopCondition:t.stopCondition}));
    const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
-   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls},r);
+   const phaseCallLimits=approvedPhaseLimits(t.approval,t.componentId,t.row.outputType);
+   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls,...(phaseCallLimits?{phase_call_limits:phaseCallLimits}:{})},r);
    t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
   }else if(r.operation==='return-blocked'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.phase!==t.attempt.phase||!['blocked_save_path_unavailable','blocked_ownership_uncertain','blocked_save_failed'].includes(args.code)||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('保存阻塞须绑定原在途attempt、阶段及真实原因；不能作为质量失败或重发依据');
@@ -416,6 +431,13 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    result={return_preserved:false,attempt_id:args.attempt_id,code:args.code,next_action:'preserve_same_return_no_resend'};
   }else if(r.operation==='image-started'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.executor!==t.attempt?.executor||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('图片开始证据须属于原在途attempt与执行者，并包含实际工具开始依据');
+   if(t.attempt.phase==='alpha'&&t.attempt.alphaProtocol==='component-alpha-task-v1'){
+    if(t.events.some(event=>event.input.operation==='image-started'&&event.input.arguments?.attempt_id===args.attempt_id))reject('alpha原attempt已登记开始或调用未知，禁止再次派发');
+    if(t.paused||assertOriginalExecutionScope(t)?.enabled===false||record.status==='unknown'||t.requestStatus==='unknown'||t.returnBlock&&!t.returnBlock.resolvedAt)reject('alpha已停止或调用未知，保留原attempt并核对，禁止派发');
+    const inspected=await invoke(t,'inspect',`alpha-lock-${randomUUID()}`);
+    if(inspected.paused||inspected.locks?.parent.state!=='active'||!inspected.locks.parent.owner_match||!inspected.locks.stages.some(lock=>lock.phase==='alpha'&&lock.state==='active'&&lock.owner_match))reject('alpha原阶段锁或暂停状态待核对，禁止派发');
+    await verifyAlphaStart({task:t,work:t.attempt,owner:alphaOwner(t),binding:t.attempt.alphaIsolation,attemptId:args.attempt_id,executor:args.executor,packageSha256:args.package_sha256,observedReferenceSha256:args.observed_reference_sha256});
+   }
    t.scheduling={...t.scheduling,state:'running',startedAt:t.scheduling?.startedAt??new Date().toISOString(),startEvidence:args.evidence};
    result={image_started:true,attempt_id:t.attempt.attempt_id};
   }else{
@@ -436,12 +458,23 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const originalApproval=[...(service.current(t.projectId).referencePlanning?.approvals??[]),...(state(t.projectId).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
     if(!isDeepStrictEqual(originalApproval,t.approval))reject('原用户批准已变化，请核对原范围后继续');
     if(['failed','completed'].includes(t.requestStatus)&&!t.binding&&!t.candidateId)reject('原请求已结束，请核对原任务，不新增调用');
-    const reason=queueReason(t);
+    const reason=await queueReason(t);
     if(reason&&['prepared','stage_done','rejected_content'].includes(t.status)&&!t.paused)return queueAdvance(t,r,reason);
+    if(!reason)await validateComponentBatchDependencies(service,t);
     if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
+    if(isolatedAlpha(t,record)&&((t.status==='stage_done'&&t.attempt?.phase==='solid')||(t.attempt?.phase==='alpha'&&['rejected_content','infrastructure_timeout','blocked_undispatched'].includes(t.status)))){
+     assertAlphaReady({task:t,ready:args.ready,owner:alphaOwner(t),usedExecutors:usedAlphaExecutors()});args.ready.alpha_protocol='component-alpha-task-v1';
+    }
     if(args.ready)args.ready.used_executors=copy(t.executors);
    }
    if(r.operation==='accept-return'){
+    const alphaWork=t.attempt?.attempt_id===args.attempt_id?t.attempt:t.events.find(e=>e.application?.work?.attempt_id===args.attempt_id)?.application.work;
+    if(alphaWork?.phase==='alpha'&&alphaWork.alphaIsolation){
+     if(!t.events.some(event=>event.input.operation==='image-started'&&event.input.arguments?.attempt_id===args.attempt_id))reject('alpha缺少原attempt实际开始证据，保全同次返回并核对');
+     const verified=await verifyAlphaReturn({task:t,work:alphaWork,owner:alphaOwner(t),binding:alphaWork.alphaIsolation,receiptPath:args.alpha_receipt_path,preserveOnly:preserveOnly||t.attempt?.attempt_id!==args.attempt_id});
+     for(const [key,value]of Object.entries(verified))if(!isDeepStrictEqual(args[key],value))reject('alpha原owner提交参数与隔离短回执不符');
+     delete args.alpha_receipt_path;
+    }else if(alphaWork?.alphaProtocol==='component-alpha-task-v1')reject('alpha隔离交接证据缺失，保全原返回并核对，禁止重发');
     if(preserveOnly||(t.attempt&&args.attempt_id!==t.attempt.attempt_id)){
      const original=t.attempt?.attempt_id===args.attempt_id?t.attempt:t.events.find(e=>e.application?.work?.attempt_id===args.attempt_id)?.application.work;
      if(!original||args.phase!==original.phase||args.component_id!=='C01')reject('返回attempt或阶段归属不符');
@@ -472,6 +505,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const sequence=t.operations.find(o=>o.operationId===r.operationId).sequence;
     const frozenInputSha256=hash(await readFile(prepared.input_record_path));t=refresh();
     t.attempt={...prepared,...correctionFor(t,prepared.phase),sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
+    if(prepared.phase==='alpha'&&isolatedAlpha(t,record)){
+     t.attempt.alphaProtocol='component-alpha-task-v1';t.inFlight=true;t.status='permission_consumed';await service.save(t.projectId);
+     const binding=await freezeAlphaAttempt({task:t,work:t.attempt,ready:args.ready,owner:alphaOwner(t),directory:rootOf(t),usedExecutors:usedAlphaExecutors()});
+     t.attempt.alphaIsolation=binding;t.attempt.rawResultPath=binding.save.resultJsonPath;
+    }
     t.executors.push(args.ready.executor);t.inFlight=true;t.status='permission_consumed';
     t.scheduling={...(t.scheduling?.queuedAt?{queuedAt:t.scheduling.queuedAt}:{}),state:'reserved',attemptId:t.attempt.attempt_id,reservedAt:new Date().toISOString()};
    }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);if(t.returnBlock)t.returnBlock={...t.returnBlock,resolvedAt:new Date().toISOString()};t.scheduling={...t.scheduling,state:'result_saved',endedAt:new Date().toISOString()};}
@@ -492,7 +530,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   t=refresh();const application={status:t.status,taskId:t.id,dispatchGranted:!!(result.result?.prepared),authority:result,...(result.result?.prepared?{work:copy(t.attempt)}:{})};
   t.events.push({operationId:r.operationId,input:copy(r),application:copy(application),...(rawResultSha256?{rawResultSha256}:{}),at:new Date().toISOString()});
   service.current(t.projectId).revision++;await service.save(t.projectId);return application;
- });}
+ }));}
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);

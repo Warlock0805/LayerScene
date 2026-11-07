@@ -1,0 +1,58 @@
+{
+  "schema": "single-component-review-v1",
+  "identity_review": {
+    "status": "fail",
+    "reviewer": "/root/runtime_teal_image",
+    "candidate_sha256": "d5ef8ffb6358ad02aea9cc6aecb256228c0048b339d8f83265040bf0a97f8dc2",
+    "identity_sha256": "ceb974e1d7171a0dd9a2e27b2a749e17e368c1c695b539f08d5d742c9b9b04f8",
+    "checks": {
+      "subject": {
+        "status": "pass",
+        "observed": "为单个青绿横向圆角按钮，浅青外缘与上方细高光均存在。"
+      },
+      "geometry": {
+        "status": "fail",
+        "observed": "主体外轮廓与宽高约4比1基本保持，但中央出现横向大面积不规则透底孔洞，违背完整实心无孔底板。"
+      },
+      "appearance": {
+        "status": "fail",
+        "observed": "浅青外缘颜色可辨，但原图均匀平涂青绿内面变为雾化深浅渐变，中央在浅底上呈大白洞、深底上呈大暗洞，明显改变实心填充。"
+      },
+      "details": {
+        "status": "pass",
+        "observed": "保留内部上方单条水平浅青细高光，无普通文字或关闭图标。"
+      },
+      "exclusions": {
+        "status": "pass",
+        "observed": "未见“继续”、页面标题、下方说明、关闭按钮或深蓝页面背景被带入。"
+      },
+      "completion": {
+        "status": "fail",
+        "observed": "原中央文字遮挡区域应补成连续青绿实面，实际形成横跨大半按钮宽度的不规则透底缺损。"
+      },
+      "effects": {
+        "status": "fail",
+        "observed": "原图只有上方细高光，候选内部新增明显雾化阴影和半透明渐变，非原观察到的平涂效果。"
+      }
+    },
+    "transparency": {
+      "light_background": {
+        "status": "fail",
+        "observed": "实际查看原尺寸浅底预览，中央大面积透出浅色背景，实心区域严重透底。"
+      },
+      "dark_background": {
+        "status": "fail",
+        "observed": "实际查看原尺寸深底预览，相同中央区域变为深底颜色，证实不是固定高光而是错误透明缺损。"
+      },
+      "holes_edges": {
+        "status": "fail",
+        "observed": "外轮廓圆角与边线完整，主体中央不应有孔但形成大面积不规则孔洞；原图透明底显示有零星外侧残点，深浅底中这些散点不明显，本次拒收依据为主体孔洞与填充损伤。"
+      }
+    }
+  },
+  "output": {
+    "mode": "transparent",
+    "status": "fail",
+    "details": "原PNG存在真实alpha，2172×724；虽主体外透明，但中央实心底板出现明显错误孔洞且颜色材质受损，不符合透明PNG单件交付。"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "requestId": "d4749168-be2f-45fa-ba43-34f41691b205",
+  "executorId": "/root/runtime_teal2_analysis",
+  "sourceReferenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+  "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+  "authorityListSha256": "fc77e25ea40553ad87f61e4a402fae3aa0cda73ec42d216bb8906ffa079d0354",
+  "authorityListRevision": 1,
+  "actualImageReviewCompletedAt": "2026-11-07T05:22:15.964586+00:00",
+  "viewImageTool": "functions.view_image",
+  "imageCalls": 0,
+  "componentIds": [
+    "C01"
+  ],
+  "ordinaryTextContents": [
+    "导航 · 按下状态",
+    "继续",
+    "状态与标题使用独立文字层"
+  ],
+  "referenceBBox": [
+    120,
+    180,
+    441,
+    261
+  ]
+}

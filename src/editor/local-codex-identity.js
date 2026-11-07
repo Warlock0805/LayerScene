@@ -2,6 +2,7 @@ import {readFile,realpath,lstat,open} from 'node:fs/promises';
 import {join,isAbsolute,win32,dirname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {createConnection} from 'node:net';
+import {isDeepStrictEqual} from 'node:util';
 
 let sqlite;
 async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSync}=await sqlite;return new DatabaseSync(path,{readOnly:true});}
@@ -54,6 +55,9 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return {host:'local',threadId:thread.id,threadTitle:thread.name??'',projectId,projectName:project.name,nativeProjectId,archived:thread.archived===1,cwd:thread.cwd};
   }catch{return null;}finally{db?.close();}
  }
+ // 本机索引仅提供选择器，不声明客户端在线或聊天已完成身份核验。
+ async function readProjectCatalog(){let db;try{db=await openIndex(join(codexHome,'state_5.sqlite'));const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8')),mapping=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]??{},projects=[];for(const project of db.prepare('SELECT id,name FROM projects ORDER BY name,id').all()){const roots=db.prepare('SELECT path FROM project_roots WHERE project_id = ? ORDER BY position').all(project.id),root=roots.find(r=>typeof r.path==='string'&&(isAbsolute(r.path)||win32.isAbsolute(r.path)));if(!root||typeof project.name!=='string'||!project.name.trim())continue;const aliases=Object.entries(mapping).filter(([,nativeId])=>nativeId===project.id).map(([legacyId])=>legacyId);projects.push({projectId:aliases.length===1?aliases[0]:project.id,hostId:'local',projectKind:'local',label:project.name,path:root.path});}return {projects,source:'local-codex-readonly-index',selectionOnly:true};}catch{return null;}finally{db?.close();}}
+ async function readProjectThreads({projectId}){let db;try{const catalog=await readProjectCatalog();if(!catalog?.projects.some(p=>p.projectId===projectId))return null;const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8')),nativeId=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]?.[projectId]??projectId;db=await openIndex(join(codexHome,'state_5.sqlite'));const ids=new Set(db.prepare('SELECT id FROM threads WHERE project_id = ? AND archived = 0').all(nativeId).map(r=>r.id));for(const [threadId,membership]of Object.entries(global['thread-project-assignments']??{}))if(membership?.projectKind==='local'&&membership.projectId===projectId&&global['thread-project-membership-host-ids']?.[threadId]==='local')ids.add(threadId);const threads=[];for(const threadId of ids){const actual=await inspectThread({threadId,projectId});if(actual&&!actual.archived)threads.push({threadId,hostId:'local',projectId,title:actual.threadTitle||threadId});}return {threads,source:'local-codex-readonly-index',selectionOnly:true};}catch{return null;}finally{db?.close();}}
  async function verifyIdentity({proof,challenge}){
   if(!proof||typeof proof!=='object'||!challenge||typeof challenge.operationId!=='string'||typeof challenge.digest!=='string'||!challenge.operationId||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt)return null;
   if(now()<challenge.createdAt||now()>challenge.expiresAt)return null;
@@ -215,5 +219,33 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return null;
   }catch{return null;}finally{state?.close();history?.close();await handle?.close();}
  }
- return {inspectThread,verifyIdentity,verifyCurrentSession,verifyAvailability,verifyProbe};
+ async function verifyTaskRecovery({proof,challenge}={}){
+  const original=challenge?.original;
+  if(proof?.tool!=='collaboration.list_agents'||proof.operationId!==challenge?.operationId||proof.digest!==challenge?.digest||!Number.isFinite(challenge?.createdAt)||!Number.isFinite(challenge?.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt||now()>challenge.expiresAt||original?.expectedHost!=='local'||typeof original.executorId!=='string')return null;
+  const actual=await inspectThread({threadId:original.targetThreadId,projectId:original.expectedProject});if(!actual||actual.archived)return null;
+  if(desktopPipe||requireDesktopConnection){if((await desktopConnection()).status!=='available')return null;}
+  let state,handle;
+  try{
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   const row=state.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(actual.threadId);if(!row?.rollout_path)return null;
+   const [path,home]=await Promise.all([realpath(row.rollout_path),realpath(codexHome)]),key=pathKey(path),base=pathKey(home);
+   if(!['sessions','archived_sessions'].some(dir=>key.startsWith(base+'\\'+dir+'\\'))||!key.endsWith('.jsonl'))return null;
+   handle=await open(path,'r');const stat=await handle.stat(),offset=Math.max(0,stat.size-16*1024*1024),buffer=Buffer.alloc(stat.size-offset);await handle.read(buffer,0,buffer.length,offset);
+   const lines=buffer.toString('utf8').split('\n');if(offset)lines.shift();
+   const records=lines.flatMap(line=>{try{const r=JSON.parse(line),at=Date.parse(r.timestamp);return r.type==='response_item'&&at>=challenge.createdAt&&at<=Math.min(now(),challenge.expiresAt)?[r]:[];}catch{return [];}});
+   const candidates=[];
+   for(const call of records.filter(r=>r.payload?.type==='function_call'&&r.payload.status==='completed'&&r.payload.namespace==='collaboration'&&r.payload.name==='list_agents'&&(!proof.callId||r.payload.call_id===proof.callId))){
+    const args=JSON.parse(call.payload.arguments),turnId=call.payload.internal_chat_message_metadata_passthrough?.turn_id;
+    if(!args||Object.keys(args).some(k=>k!=='path_prefix')||(args.path_prefix!==undefined&&(typeof args.path_prefix!=='string'||!original.executorId.startsWith(args.path_prefix+'/')&&original.executorId!==args.path_prefix))||!turnId)continue;
+    const outputs=records.filter(r=>r.payload?.type==='function_call_output'&&r.payload.call_id===call.payload.call_id&&Date.parse(r.timestamp)>=Date.parse(call.timestamp));if(outputs.length!==1)continue;
+    const output=outputs[0];if(output.payload.internal_chat_message_metadata_passthrough?.turn_id!==turnId||typeof output.payload.output!=='string')continue;
+    const result=JSON.parse(output.payload.output);if(!isDeepStrictEqual(result,proof.toolResult)||!Array.isArray(result?.agents))continue;
+    const owners=result.agents.filter(a=>a?.agent_name===original.executorId);if(owners.length!==1)continue;
+    const status=owners[0].agent_status==='running'?'running':owners[0].agent_status&&typeof owners[0].agent_status==='object'&&Object.keys(owners[0].agent_status).length===1&&typeof owners[0].agent_status.completed==='string'?'completed':null;if(!status)continue;
+    candidates.push({operationId:challenge.operationId,digest:challenge.digest,executorId:original.executorId,status,nativeEvidence:{source:'local-codex-readonly-rollout',threadId:actual.threadId,callId:call.payload.call_id,turnId,tool:'collaboration.list_agents',toolCompletedAt:Date.parse(output.timestamp),toolResultSha256:createHash('sha256').update(output.payload.output).digest('hex')}});
+   }
+   return candidates.length===1?candidates[0]:null;
+  }catch{return null;}finally{state?.close();await handle?.close();}
+ }
+ return {inspectThread,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyAvailability,verifyProbe,verifyTaskRecovery};
 }

@@ -20,6 +20,8 @@ import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
+import {createComponentBatchScheduling} from './component-batch-scheduling.js';
+import {hostImageCapacity} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -41,6 +43,7 @@ import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
+import {createTaskContinuation} from './task-continuation.js';
 import { createBatchComponentProduction } from './batch-component-production.js';
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
@@ -50,7 +53,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -73,9 +76,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
+  const componentBatches=createComponentBatchScheduling(service);
   const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const hostOperations=codex.routing!==false?createHostOperations({service,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const hostOperations=codex.routing!==false?createHostOperations({service,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope){
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
@@ -148,7 +152,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     progressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.progressRequest(record,event),
     terminalProgressRequest:(record,event)=>isCloseout(record)?closeoutProgress():productionHooks.terminalProgressRequest(record,event),
     completeRequest:(record,event)=>isCloseout(record)?pageCloseout.hooks.completeRequest(record,event):productionHooks.completeRequest(record,event)};
-  const finalComponentHooks={...componentHooks,async completeRequest(record,event){
+  const finalComponentHooks={...componentHooks,progressRequest:(record,event)=>event.result?.operation==='execution-reconcile'?taskContinuation.reconcile(record,event):componentHooks.progressRequest(record,event),async completeRequest(record,event){
     const result=await componentHooks.completeRequest(record,event);
     if(event.result?.assemblyObservation){
       try{result.layoutObservation=await continuous.observeDelivery(record.context.projectId,record.context.id,event.result.assemblyObservation);}
@@ -171,6 +175,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
+  const taskContinuation=createTaskContinuation({service,generation,bridges:{component:componentBridge,visual:visualBridge,analysis:planningBridge},verifyTaskRecovery:codex.verifyTaskRecovery,getConnectionGeneration:clientConnection.getConnectionGeneration});
   // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
   const localDraft=async draft=>{
     const {path,input}=draft.operation,p=service.current(draft.projectId);
@@ -231,6 +236,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const url=new URL(req.url,`http://${host}`);
       if(req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-token']))draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
       currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
+      const nativeSessionComplete=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/complete$/);
+      if(nativeSessionComplete&&req.method==='POST'&&req.headers.authorization){
+        const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('主聊天核验回写过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('主聊天核验回写格式无效');}
+        const result=await currentSession.completeSelected(nativeSessionComplete[1],/^Bearer (.+)$/.exec(req.headers.authorization)?.[1],input);wakePreparations(nativeSessionComplete[1]);return send(200,result);
+      }
       const nativeSessionClaim=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/claim$/);
       if(nativeSessionClaim&&req.method==='POST'&&req.headers.authorization){
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('当前聊天领取请求过大',413);chunks.push(chunk);}
@@ -425,12 +436,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
-      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return)$/);
+      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return|continue-task)$/);
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
         const recoverySummary=async()=>{const current=service.current(id);return taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))});};
         if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
+        if(req.method==='POST'&&recoveryRoute[2]==='continue-task')return send(200,await taskContinuation.begin(id,body,`http://${host}`));
         if(req.method==='POST'&&recoveryRoute[2]==='check-generation'){
           assertRequestExecution(service,id,body.requestId);
           await generation.recover(id,{requestId:body.requestId});
@@ -457,6 +469,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
+        if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
+        if(req.method==='GET'&&imageId==='capacity')return send(200,await hostImageCapacity(service));
+        if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatches.register(id,body));
         if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
         if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));
       }
@@ -525,6 +540,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='generation-recovery')return send(200,await generation.recoverAll(id));
         if(req.method==='GET'&&action==='generation-candidate'&&assetId)return send(200,await generation.candidateImage(id,assetId,url.searchParams.get('background')),'image/png');
         if(req.method==='POST'&&action==='continue-generation'){
+          if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           if(recovery.canContinue!==true)throw new ProjectError('当前原任务未通过原预算续作核对，请先核对原调用、证据与剩余额度',409);
           const record=await generation.coordinationRecord(id,body);
@@ -534,6 +550,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,{...recovery,...coordination,dispatchGranted:false});
         }
         if(req.method==='POST'&&action==='recover-generation'){
+          if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           const record=await generation.coordinationRecord(id,body);
           if(!hostOperations&&record.targetThreadId!==componentThreadId)throw new ProjectError('原任务聊天与当前绑定聊天不符，请核对原聊天',409);

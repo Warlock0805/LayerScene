@@ -1,0 +1,85 @@
+{
+  "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "completed",
+  "response": "C02蓝灰关闭按钮已完成：唯一direct真实返回已保全，原候选及深浅底七项内容与三项透明实际检查通过，原PNG1254×1254按原字节交付。",
+  "source": {
+    "host": "local",
+    "interface": "image_gen.imagegen",
+    "responseId": "exec-21bf3d56-dbb6-4b0a-b4d9-03df3b0dcbc3"
+  },
+  "result": {
+    "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c02-completed-1794028527419",
+    "assemblyObservation": {
+      "observationMethod": "actual-image-review",
+      "sourceReferenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+      "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "evidence": "实际查看冻结640×480源图、C02局部及合格1254×1254原PNG和深浅底；源关闭按钮位于[508,60,573,125]，交付主体有四周透明留白，独立换算显示框保持原按钮尺寸。",
+      "image": {
+        "referenceBBox": [
+          508,
+          60,
+          573,
+          125
+        ],
+        "placement": {
+          "x": 491,
+          "y": 42,
+          "width": 99,
+          "height": 99,
+          "rotation": 0
+        },
+        "z": 0,
+        "evidence": "实际原PNG主体约在x216至1038、y223至1034，整图1254×1254；约99×99的显示框使可见主体保持约65×65并对齐源图右上按钮。"
+      },
+      "texts": [
+        {
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001",
+          "placement": {
+            "x": 64,
+            "y": 72,
+            "width": 240,
+            "height": 36,
+            "rotation": 0
+          },
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 26,
+            "color": "#e9f2fb",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "z": 1,
+          "evidence": "实际源图左上标题“导航 · 普通状态”位于x64附近、y72至99，使用独立浅色文字，完全在两个按钮之外。",
+          "createNew": true
+        },
+        {
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003",
+          "placement": {
+            "x": 120,
+            "y": 318,
+            "width": 270,
+            "height": 28,
+            "rotation": 0
+          },
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 18,
+            "color": "#b6cbd8",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          },
+          "z": 1,
+          "evidence": "实际源图下方说明“状态与标题使用独立文字层”位于x120附近、y321至339，灰蓝色独立说明，与两件图片均无包含关系。",
+          "createNew": true
+        }
+      ]
+    }
+  }
+}

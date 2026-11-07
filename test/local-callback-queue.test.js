@@ -26,3 +26,13 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  const accepted=await transport.wake(envelope);assert.equal(accepted.accepted,true);assert.equal(accepted.delivery,'queued');assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
  const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.envelope,envelope);assert.equal(received.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.match(received.instructions,/claimGranted=true.*原冻结业务信封/);assert.match(received.instructions,/claimGranted=false.*立即结束/);assert.match(received.instructions,/队列接收不能作为执行证明/);
 });
+
+test('首次选择现有主聊天通过私有队列发送精确零图片核验而不授予业务执行权',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-main-select-'));t.after(()=>rm(root,{recursive:true,force:true}));const peer=join(root,'peer.mjs'),log=join(root,'received.json');
+ await writeFile(peer,`import {writeFile,readFile} from 'node:fs/promises';const args=process.argv.slice(2),message=args.at(-1),pointer=JSON.parse(message.split('LAYERSCENE_REQUEST_FILE_JSON\\n')[1]),full=await readFile(pointer.path,'utf8'),[instructions,json]=full.split('\\nLAYERSCENE_REQUEST_JSON\\n'),envelope=JSON.parse(json);await writeFile(args[0],JSON.stringify({instructions,envelope,commandMessage:message}));process.stdout.write('queued '+envelope.currentSessionPreparation.completion.token);`);
+ const envelope={requestId:'prepare-original',targetThreadId:'00000000-0000-0000-0000-000000000152',text:'核验所选主聊天',context:{kind:'current-session-prepare',projectId:'project-1',imageCalls:0},currentSessionPreparation:{challenge:{artifact:{path:'E:/fixture/challenge.md',sha256:'a'.repeat(64)}},completion:{url:'http://127.0.0.1:4325/api/projects/project-1/current-session/complete',token:'b'.repeat(64),body:{confirmed:true,operationId:'original-selection',role:'editing',threadId:'00000000-0000-0000-0000-000000000152'}}}};
+ const accepted=await createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(root,'private')}).submit(envelope);
+ assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionPreparation.completion.token),false);
+ const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.envelope,envelope);assert.equal(received.commandMessage.includes(envelope.currentSessionPreparation.completion.token),false);
+ assert.match(received.instructions,/open_in_codex.*challenge\.artifact\.path/);assert.match(received.instructions,/completion\.url.*completion\.token/);assert.match(received.instructions,/业务.*尚未.*批准/);assert.match(received.instructions,/不创建.*聊天/);
+});

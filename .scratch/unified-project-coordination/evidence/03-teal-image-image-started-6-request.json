@@ -1,0 +1,18 @@
+{
+  "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_image",
+    "imageCoordinationId": "41662392-e731-4970-a8df-876797540a9a",
+    "operationId": "teal-c01-image-started-1794027878933-6",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "ad4b8242d87f48669177d5bb3bd75fc8",
+      "executor": "/root/runtime_teal_image",
+      "evidence": "已直接取得本次advance dispatchGranted:true及完整work，冻结原局部已实际查看；Node REPL有界UTF16分片保存并UTF8字节偏移回读自检通过，即将仅调用一次内置image_gen完整toolArguments。"
+    }
+  }
+}

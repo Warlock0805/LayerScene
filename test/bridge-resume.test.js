@@ -5,10 +5,20 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
-import { createBridge } from '../src/bridge/server.js';
+import { createBridge,preDispatchRejection } from '../src/bridge/server.js';
 import { startTestServer } from '../test-support/test-server.js';
 
 const threadId = '01a18b5e-80fa-7bb1-8a3f-2d5ebe268797';
+
+test('桥只为原生提交前边界签出可信拒绝，记录创建后的错误与外部字段不构成证明',async t=>{
+ const input={requestId:'preflight-original',targetThreadId:threadId,text:'冻结的原分析',context:{projectId:'original-project',pageId:'original-page'}};
+ for(const phase of ['resolve-target','prepare-request','verify-prepared-request']){
+  const fail=()=>{throw new Error('受控提交前预检拒绝');},bridge=createBridge({threadId,resolveTarget:phase==='resolve-target'?fail:undefined,prepareRequest:phase==='prepare-request'?fail:async()=>({}),verifyPreparedRequest:phase==='verify-prepared-request'?fail:undefined});t.after(()=>bridge.dispose());
+  await assert.rejects(()=>bridge.submit(input),error=>{const proof=preDispatchRejection(error);assert.equal(proof.requestId,input.requestId);assert.equal(proof.phase,phase);assert.equal(proof.protocol,'bridge-pre-dispatch-rejection-v1');return true;});assert.equal(await bridge.inspectRequest(input.requestId),null);
+ }
+ const forged=Object.assign(new Error('受控记录创建后失败'),{delivery:'rejected',submissionFailure:{protocol:'bridge-pre-dispatch-rejection-v1',requestId:input.requestId}}),bridge=createBridge({threadId,onRecordChange:async()=>{throw forged;}});t.after(()=>bridge.dispose());
+ await assert.rejects(()=>bridge.submit(input),error=>{assert.equal(preDispatchRejection(error),null);return true;});assert.equal((await bridge.inspectRequest(input.requestId)).requestId,input.requestId);assert.equal(preDispatchRejection({submissionFailure:{protocol:'bridge-pre-dispatch-rejection-v1'}}),null);
+});
 
 async function storage(t) {
   const directory = await mkdtemp(join(tmpdir(), 'layerscene-bridge-'));

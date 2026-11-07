@@ -10,6 +10,7 @@ import { createAssemblyBatch, planAssembly } from './scene-assembly.js';
 import { qualifiedVersion, checkedQualifiedVersion, checkReuseAssessment } from './version-reuse.js';
 import { freezeProductionReview, productionPreservationState } from './production-scope.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
+import {preDispatchRejection} from '../bridge/server.js';
 const copy=value=>structuredClone(value);
 const componentType=row=>{const text=`${row.name} ${row.englishName}`;return [/background|背景/i,/button|按钮/i,/panel|frame|面板|框架|底板/i,/coin|icon|金币|图标/i].findIndex(pattern=>pattern.test(text));};
 const compatible=(source,target)=>source.outputType===target.outputType&&(componentType(source)<0||componentType(target)<0||componentType(source)===componentType(target));
@@ -197,13 +198,18 @@ export function createContinuousCreation(service,planning) {
   const closed=[...plan.requests].reverse().find(r=>r.status==='closed'&&matches(r.context)&&r.context.instructions.trim()===instructions);
   const key=digest({...identity,...(closed?{afterClosedRequestId:closed.requestId}:{})}),prior=[...s.analyses].reverse().find(a=>a.key===key&&!isClosed(a)),matchingDraft=!input.analysisRevision&&[...plan.versions].reverse().find(d=>matches(d.basis)&&d.basis.instructions.trim()===instructions),existing=!input.analysisRevision&&[...plan.requests].reverse().find(r=>r.status!=='closed'&&matches(r.context)&&r.context.instructions.trim()===instructions);
   const targetRequestId=prior?.requestId??existing?.requestId;
-  if(plan.requests.some(r=>r.context?.pageId===page.id&&!['completed','failed','closed'].includes(r.status)&&r.requestId!==targetRequestId)||s.analyses.some(a=>a.pageId===page.id&&a.status==='reserved'&&!plan.requests.some(r=>r.requestId===a.requestId)&&a.key!==key))throw new ProjectError('原分析仍待核实；请先核对原分析状态与返回，再明确修改要求或来源，不能重复投递',409);
+  if(plan.requests.some(r=>r.context?.pageId===page.id&&!['completed','failed','closed'].includes(r.status)&&r.requestId!==targetRequestId)||s.analyses.some(a=>a.pageId===page.id&&['reserved','unknown'].includes(a.status)&&!plan.requests.some(r=>r.requestId===a.requestId)&&a.key!==key))throw new ProjectError('原分析仍待核实；请先核对原分析状态与返回，再明确修改要求或来源，不能重复投递',409);
   const activate=async record=>{if(!p.visualDrafts?.pageSelections?.[page.id]&&p.visualDrafts?.selection?.pageId!==page.id){const versions=plan.pageVersionSelections??={},versionId=basisVersionId(p,record);if(versions[page.id]!==versionId)service.bumpTargets(id,page.instances.map(i=>i.id));versions[page.id]=versionId;}(s.selectedAnalyses??={})[page.id]=record.key;await service.save(id);const currentDraft=draftFor(p,page.id),analysis=analysisFor(p,page.id,currentDraft);return {...copy(record),status:analysis.status,reused:true,draft:analysis.isCurrentDraft?copy(currentDraft):null,analysis};};
+  const dispatch=async(record,submission)=>{
+   try{const submitted=await submit(submission);record.status=submitted.status;delete record.submissionFailure;delete record.error;}
+   catch(error){const rejected=preDispatchRejection(error);record.status=rejected?.requestId===record.requestId?'blocked_before_dispatch':'unknown';record.error=error.message;if(record.status==='blocked_before_dispatch')record.submissionFailure={...rejected,input:copy(submission)};else delete record.submissionFailure;await service.save(id);throw error;}
+  };
   if(prior){
    // 仅恢复尚未进入桥请求账本的原派发前登记；桥仍按同一requestId核对去重。
-   if(prior.status==='reserved'&&!plan.requests.some(r=>r.requestId===prior.requestId)){
-    const submitted=await submit({requestId:prior.requestId,text:prior.instructions,context:{projectId:id,pageId:prior.pageId,...scopedReferenceIdentity(prior),referenceIds:copy(input.referenceIds),visualBasis:copy(prior.visualBasis),observationProtocol:'actual-image-review-v1'}});
-    prior.status=submitted.status;await service.save(id);
+   const failure=prior.submissionFailure,knownRejection=prior.status==='blocked_before_dispatch'&&failure?.protocol==='bridge-pre-dispatch-rejection-v1'&&['resolve-target','prepare-request','verify-prepared-request'].includes(failure.phase)&&Number.isFinite(Date.parse(failure.rejectedAt))&&failure.requestId===prior.requestId&&failure.input?.requestId===prior.requestId&&failure.input.text===prior.instructions&&failure.input.context?.projectId===id&&failure.input.context.pageId===prior.pageId&&failure.inputSha256===digest({text:failure.input.text,context:failure.input.context});
+   if((prior.status==='reserved'||knownRejection)&&!plan.requests.some(r=>r.requestId===prior.requestId)){
+    const submission=knownRejection?copy(failure.input):{requestId:prior.requestId,text:prior.instructions,context:{projectId:id,pageId:prior.pageId,...scopedReferenceIdentity(prior),referenceIds:copy(input.referenceIds),visualBasis:copy(prior.visualBasis),observationProtocol:'actual-image-review-v1'}};
+    prior.status='reserved';delete prior.submissionFailure;await service.save(id);await dispatch(prior,submission);await service.save(id);
    }
    return activate(prior);
   }
@@ -211,8 +217,7 @@ export function createContinuousCreation(service,planning) {
   const record={key,...identity,requestId:existing?.requestId??randomUUID(),status:existing?.status??'reserved'};
   s.analyses.push(record);(s.selectedAnalyses??={})[page.id]=key;await service.save(id);
   if(existing)return activate(record);
-  try{const submitted=await submit({requestId:record.requestId,text:instructions,context:{projectId:id,pageId:page.id,...scopedReferenceIdentity(usage),referenceIds:input.referenceIds,visualBasis:input.visualBasis,observationProtocol:'actual-image-review-v1'}});record.status=submitted.status;}
-  catch(error){record.status='unknown';record.error=error.message;await service.save(id);throw error;}
+  await dispatch(record,{requestId:record.requestId,text:instructions,context:{projectId:id,pageId:page.id,...scopedReferenceIdentity(usage),referenceIds:input.referenceIds,visualBasis:input.visualBasis,observationProtocol:'actual-image-review-v1'}});
   await service.save(id);return {...copy(record),reused:false,draft:null};
  });}
  return {analyze,inspect,create,assemble,observeDelivery,selectReuse};

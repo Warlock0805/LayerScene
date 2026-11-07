@@ -7,6 +7,8 @@ const secret = () => randomBytes(32).toString('hex');
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const bad = (status, message) => Object.assign(new Error(message), { status });
 const nonempty = (v, max = 12000) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+const preDispatchRejections=new WeakMap();
+export function preDispatchRejection(error){const value=error&&typeof error==='object'?preDispatchRejections.get(error):null;return value?structuredClone(value):null;}
 
 async function body(req, maxBytes = 32768) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw bad(415, '请使用 JSON 提交。');
@@ -91,10 +93,16 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
       return view(prior);
     }
-    const target=resolveTarget?await resolveTarget(input):{targetThreadId:threadId};
-    if(!validTarget(target)||(resolveTarget&&input.targetThreadId!=null&&input.targetThreadId!==target.targetThreadId))throw bad(409,'提交目标与工程聊天不匹配。');
-    const prepared = prepareRequest ? await prepareRequest({...input,targetThreadId:target.targetThreadId}) : {};
-    if(verifyPreparedRequest)Object.assign(prepared,await verifyPreparedRequest({input,prepared,target}));
+    let target,prepared,phase='resolve-target';
+    try{
+      target=resolveTarget?await resolveTarget(input):{targetThreadId:threadId};
+      if(!validTarget(target)||(resolveTarget&&input.targetThreadId!=null&&input.targetThreadId!==target.targetThreadId))throw bad(409,'提交目标与工程聊天不匹配。');
+      phase='prepare-request';prepared=prepareRequest?await prepareRequest({...input,targetThreadId:target.targetThreadId}):{};
+      phase='verify-prepared-request';if(verifyPreparedRequest)Object.assign(prepared,await verifyPreparedRequest({input,prepared,target}));
+    }catch(thrown){
+      const error=thrown&&typeof thrown==='object'?thrown:new Error(String(thrown));
+      preDispatchRejections.set(error,{protocol:'bridge-pre-dispatch-rejection-v1',requestId:input.requestId,inputSha256:digest(JSON.stringify({text:input.text,context:input.context})),phase,rejectedAt:new Date().toISOString()});throw error;
+    }
     const concurrent = requests.get(input.requestId);
     if (concurrent) {
       if (!matchingInput(concurrent,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');

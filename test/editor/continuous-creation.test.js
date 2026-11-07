@@ -10,11 +10,12 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
+import {ProjectError} from '../../src/editor/project-service.js';
 
-async function fixture(t) {
+async function fixture(t,{verifyPreparedRequest}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-continuous-')),sent=[];
  let live,service=new ProjectService(root),deliveryRef;
- async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
+ async function start(){live=await startTestServer(()=>createEditorServer({root,service,componentOptions:{adapter:async r=>{assert.equal(r.operation,'delivery');return {path:deliveryRef.path,sha256:deliveryRef.sha256,info:{controlled:true}};}},codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',verifyPreparedRequest,transport:{name:'受控外部聊天',async submit(e){sent.push(e);return {reasonCode:'busy'};}}}}));
   const html=await(await fetch(live.origin)).text();const token=html.match(/name="editor-token" content="([^"]+)/)[1];
   return async(path,input,headers={})=>{const r=await fetch(live.origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};}
  async function stop(){
@@ -36,6 +37,23 @@ async function fixture(t) {
 }
 const plan={rows:[{id:'C01',name:'底板',description:'完整底板',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]};
 async function callback(f,e,result=plan){return f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'实际受控观察',source:{host:'controlled',interface:'test',responseId:e.requestId},result:{projectId:f.p.id,pageId:f.p.pages[0].id,inputDigest:e.context.inputDigest,...result}},{Authorization:`Bearer ${e.callback.token}`});}
+
+test('资料读取预检明确拒绝后完成诊断，沿原连续分析身份只派发一次',async t=>{
+ let readable=false;
+ const f=await fixture(t,{verifyPreparedRequest:async()=>{if(!readable)throw new ProjectError('受控宿主尚未核验本次源图资料读取权限',409);return {};}});
+ const refused=await f.call(f.base+'/continuous-analysis',f.input);assert.equal(refused.status,409);const before=(await f.call(f.base)).value.continuousCreation.analyses[0];assert.equal(before.status,'blocked_before_dispatch');assert.equal(before.submissionFailure.phase,'verify-prepared-request');assert.equal(f.sent.length,0);assert.equal((await f.call(f.base)).value.referencePlanning.requests.length,0);
+ await f.restart();assert.equal((await f.call(f.base+'/continuous-analysis',f.input)).status,409);assert.equal(f.sent.length,0);assert.equal((await f.call(f.base)).value.continuousCreation.analyses[0].requestId,before.requestId);readable=true;const replies=await Promise.all([f.call(f.base+'/continuous-analysis',f.input),f.call(f.base+'/continuous-analysis',f.input)]);for(const r of replies){assert.equal(r.status,200,JSON.stringify(r.value));assert.equal(r.value.requestId,before.requestId);}assert.equal(f.sent.length,1);assert.equal(f.sent[0].requestId,before.requestId);
+ assert.equal((await callback(f,f.sent[0])).status,200);await f.restart();assert.equal((await f.call(f.base+'/continuous-analysis',f.input)).value.requestId,before.requestId);assert.equal(f.sent.length,1);assert.equal((await f.call(f.base)).value.continuousCreation.analyses.length,1);
+});
+
+test('没有桥可信预检证明的接收未知保持原分析，缺失记录与自报拒绝标记不能触发重派',async t=>{
+ const f=await fixture(t),continuous=createContinuousCreation(f.service,createReferencePlanning(f.service));let calls=0;
+ const submit=async input=>{calls++;throw Object.assign(new Error('受控：提交后响应丢失，是否接收未知'),{delivery:'rejected',submissionFailure:{protocol:'bridge-pre-dispatch-rejection-v1',requestId:input.requestId,phase:'verify-prepared-request'}});};
+ await assert.rejects(()=>continuous.analyze(f.p.id,f.input,submit),/是否接收未知/);const original=(await f.call(f.base)).value.continuousCreation.analyses[0];assert.equal(original.status,'unknown');assert.equal(original.submissionFailure,undefined);assert.equal((await f.call(f.base)).value.referencePlanning.requests.length,0);
+ const same=await continuous.analyze(f.p.id,f.input,submit);assert.equal(same.requestId,original.requestId);assert.equal(same.status,'unknown');assert.equal(calls,1);await f.restart();
+ const restored=createContinuousCreation(f.service,createReferencePlanning(f.service));const after=await restored.analyze(f.p.id,f.input,async()=>assert.fail('接收未知不能因桥记录缺失而重新提交'));assert.equal(after.requestId,original.requestId);assert.equal(after.status,'unknown');assert.equal(f.sent.length,0);
+ await assert.rejects(()=>restored.analyze(f.p.id,{...f.input,instructions:'改变要求仍须先核对未决原分析'},async()=>assert.fail('未决原分析不能换身份派发')),/原分析仍待核实/);assert.equal((await f.call(f.base)).value.continuousCreation.analyses.length,1);
+});
 
 test('相同视觉依据并发采用、服务重启和迟到原回写只分析一次，草稿修订不会重新分析',async t=>{
  const f=await fixture(t);

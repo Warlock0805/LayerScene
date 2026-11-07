@@ -29,6 +29,21 @@ async function fixture(t){
  await op('advance',{ready:{executor:'fixture-direct',storage_verified:true}});
  return {root,output,source,listing,identity,fallback,args,op,work};
 }
+async function successor(f){
+ const authority=await f.op('predecessor-inspect'),output=join(f.root,'successor');
+ const initialized=await f.op('initialize-successor',{...f.args,receipt_path:join(f.root,'successor-receipt.json'),confirmation_id:'fixture-additional-approval',call_limit:3,phase_call_limits:{direct:0,solid:1,alpha:2},predecessor:authority.predecessor},output,newRoot);
+ const op=(operation,args={})=>f.op(operation,args,output,newRoot);
+ const ready=executor=>({executor,storage_verified:true,fresh:true,fork_turns:'none'});
+ const save=async(work,path=f.source)=>{const png=await readFile(path),returned={image_url:'data:image/png;base64,'+png.toString('base64')},resultPath=join(f.root,work.attempt_id+'.json');await writeFile(resultPath,JSON.stringify(returned));return op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:resultPath,expected_result_fingerprint:hash(canonical(returned)),expected_image_sha256:hash(png),forwarded:true});};
+ return {authority,initialized,output,op,ready,save};
+}
+function review(s,digest,{alpha=false,native=false}={}){
+ const identity=s.initialized.identity;
+ const note={schema:'single-component-evidence-v1',identity_review:{status:'pass',reviewer:'受控夹具审核者；非真实图片质量结论',candidate_sha256:digest,identity_sha256:s.initialized.identity_sha256,reference_sha256:identity.reference_sha256,checks:Object.fromEntries(Object.entries(identity.visual_spec).map(([key,expected])=>[key,{expected,status:'pass',observed:'受控夹具符合该项独立预期，供协议测试'}])),...((alpha||native)?{transparency:Object.fromEntries(['light_background','dark_background','holes_edges'].map(key=>[key,{status:'pass',observed:'受控夹具透明边界符合指定的独立预期'}]))}:{})},content:{status:'pass',details:'受控夹具内容符合独立指定的预期'},output:{status:'pass',mode:alpha?'透明PNG':'单图',details:'受控夹具输出符合该阶段独立指定的预期'}};
+ if(native)note.native_transparent={status:'pass',candidate_sha256:digest,...Object.fromEntries(['light_background','dark_background','holes_and_edges','source_colors_and_effects'].map(key=>[key,'受控夹具通过该项独立预期的透明观察']))};
+ return note;
+}
+async function transparent(f){const path=join(f.root,'transparent.png');await run('python',['-B','-c','from PIL import Image; import sys; im=Image.new("RGBA",(8,8),(0,0,0,0)); im.paste((20,140,130,255),(1,1,7,7)); im.save(sys.argv[1])',path]);return path;}
 
 test('原冻结版只读核验已审 direct 失败与耗尽预算，返回后继所需的权威材料且不改原字节',async t=>{
  const f=await fixture(t),before=await snapshot(f.output),authority=await f.op('predecessor-inspect',{component_id:'C01'});
@@ -40,5 +55,33 @@ test('独立后继沿原身份从 solid 起步，direct 零次且追加批准严
  const initialized=await f.op('initialize-successor',{...f.args,receipt_path:join(f.root,'successor-receipt.json'),confirmation_id:'fixture-additional-approval',call_limit:3,phase_call_limits:{direct:0,solid:1,alpha:2},predecessor:authority.predecessor},output,newRoot);
  assert.match(initialized.contract_sha256,/^[a-f0-9]{64}$/);
  const inspected=await f.op('inspect',{},output,newRoot);assert.equal(inspected.status.next.phase,'solid');assert.equal(inspected.status.reserved_calls,0);assert.deepEqual(inspected.status.phase_call_limits,{direct:0,solid:1,alpha:2});
- const first=await f.op('advance',{ready:{executor:'fixture-solid',storage_verified:true,fresh:true,fork_turns:'none'}},output,newRoot);assert.equal(first.reply.work.phase,'solid');assert.equal(first.reply.work.frozen_input.tool_options.transparent_background,false);assert.deepEqual(await snapshot(f.output),before);
+ const first=await f.op('advance',{ready:{executor:'fixture-solid',storage_verified:true}},output,newRoot);assert.equal(first.reply.work.phase,'solid');assert.equal(first.reply.work.frozen_input.tool_options.transparent_background,false);assert.deepEqual(await snapshot(f.output),before);
+});
+
+test('solid 已保存候选真实质量失败后停止且保留缺件，原批准与前驱文件保持原字节',async t=>{
+ const f=await fixture(t),before=await snapshot(f.output),s=await successor(f);
+ const work=(await s.op('advance',{ready:s.ready('solid-failure-executor')})).reply.work;
+ await s.save(work);await s.op('reject-reviewed',{component_id:'C01',phase:'solid',attempt_id:work.attempt_id,candidate_sha256:hash(await readFile(f.source)),reason:'受控夹具实心主体缺口',review:{content_status:'fail',details:'受控已保存候选的实心主体存在缺口，需要停止'}});
+ const ended=await s.op('advance',{ready:s.ready('solid-failure-executor')});assert.equal(ended.reply.state,'ended_with_missing');
+ const authority=await s.op('inspect');assert.equal(authority.status.reserved_calls,1);assert.deepEqual(authority.status.failed,['C01']);assert.equal(authority.status.next,null);assert.equal(authority.stages.some(x=>x.phase==='alpha'),false);assert.equal(authority.status.all_components_delivered,false);assert.deepEqual(await snapshot(f.output),before);
+});
+
+test('solid 原样返回真实透明且单件审核合格时提前交付，正式 PNG 保持工具返回字节',async t=>{
+ const f=await fixture(t),s=await successor(f),path=await transparent(f),png=await readFile(path),digest=hash(png);
+ const work=(await s.op('advance',{ready:s.ready('transparent-solid-executor')})).reply.work;await s.save(work,path);
+ const committed=await s.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:work.attempt_id,review_note:review(s,digest,{native:true})});assert.equal(committed.reply.state,'delivered');
+ const delivered=await s.op('delivery');assert.equal(delivered.sha256,digest);assert.deepEqual(await readFile(delivered.path),png);
+ const inspected=await s.op('inspect');assert.equal(inspected.status.reserved_calls,1);assert.equal(inspected.stages.some(x=>x.phase==='alpha'),false);assert.equal(inspected.status.final_phases.C01,'solid');assert.equal(inspected.result.summary.qualification.all_qualified,true);
+});
+
+test('合格 solid 才能进入最多两次 alpha，重复执行者被拒绝且合格后原字节交付',async t=>{
+ const f=await fixture(t),s=await successor(f),solid=(await s.op('advance',{ready:s.ready('solid-executor')})).reply.work;
+ await s.save(solid);await s.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:solid.attempt_id,review_note:review(s,hash(await readFile(f.source)))});
+ await assert.rejects(s.op('advance',{ready:{executor:'alpha-old-context',storage_verified:true,fresh:false,fork_turns:'all'}}),/alpha需要全新/);
+ const first=(await s.op('advance',{ready:s.ready('alpha-executor-one')})).reply.work;assert.equal(first.phase,'alpha');assert.equal(first.frozen_input.tool_options.transparent_background,true);assert.equal(first.frozen_input.reference_sha256,hash(await readFile(f.source)));
+ await s.save(first);await s.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:first.attempt_id,candidate_sha256:hash(await readFile(f.source)),reason:'受控夹具透明背景缺失',review:{content_status:'fail',details:'受控夹具不满足本次透明输出的指定预期'}});
+ await assert.rejects(s.op('advance',{ready:{...s.ready('alpha-executor-one'),used_executors:['alpha-executor-one']}}),/alpha需要全新/);
+ const second=(await s.op('advance',{ready:{...s.ready('alpha-executor-two'),used_executors:['alpha-executor-one']}})).reply.work;assert.equal(second.phase,'alpha');assert.notEqual(second.attempt_id,first.attempt_id);
+ const path=await transparent(f),png=await readFile(path);await s.save(second,path);await s.op('commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:second.attempt_id,review_note:review(s,hash(png),{alpha:true})});
+ const delivered=await s.op('delivery');assert.deepEqual(await readFile(delivered.path),png);const inspected=await s.op('inspect');assert.equal(inspected.status.reserved_calls,3);assert.equal(inspected.status.budget_exhausted,true);assert.equal(inspected.status.all_components_delivered,true);assert.equal(inspected.status.final_phases.C01,'alpha');
 });

@@ -18,3 +18,11 @@ test('分析、组件与页级收尾的实际队列消息要求领取前检查�
   if(kind==='page-closeout'){assert.match(delivered.instructions,/原工程组件制作聊天/);assert.match(delivered.instructions,/result\.pageCloseout.*observationMethod.*sourceReferenceId.*sourceSha256.*pageDigest/);assert.match(delivered.instructions,/新页.*首次.*restoreMissing:true/);assert.match(delivered.instructions,/用户.*撤销.*不得.*自动恢复/);assert.match(delivered.instructions,/context\.targets.*instanceId.*版本/);}
  }
 });
+
+test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有消息文件并准确返回排队回执',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-main-wake-'));t.after(()=>rm(root,{recursive:true,force:true}));const peer=join(root,'peer.mjs'),log=join(root,'received.json');
+ await writeFile(peer,`import {writeFile,readFile} from 'node:fs/promises';const args=process.argv.slice(2),message=args.at(-1),pointer=JSON.parse(message.split('LAYERSCENE_REQUEST_FILE_JSON\\n')[1]),full=await readFile(pointer.path,'utf8'),[instructions,json]=full.split('\\nLAYERSCENE_REQUEST_JSON\\n'),envelope=JSON.parse(json);await writeFile(args[0],JSON.stringify({instructions,envelope,commandMessage:message}));process.stdout.write('queued '+envelope.currentSessionClaim.sessionToken);`);
+ const transport=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(root,'private')}),envelope={requestId:'wake-original',targetThreadId:'00000000-0000-0000-0000-000000000152',text:'处理原请求',context:{kind:'current-session-wake',projectId:'project-1'},currentSessionClaim:{url:'http://127.0.0.1:4325/api/projects/project-1/current-session/claim',operationId:'original-connection',role:'editing',sessionToken:'c'.repeat(64),requestId:'original'}};
+ const accepted=await transport.wake(envelope);assert.equal(accepted.accepted,true);assert.equal(accepted.delivery,'queued');assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
+ const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.envelope,envelope);assert.equal(received.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.match(received.instructions,/claimGranted=true.*原冻结业务信封/);assert.match(received.instructions,/claimGranted=false.*立即结束/);assert.match(received.instructions,/队列接收不能作为执行证明/);
+});

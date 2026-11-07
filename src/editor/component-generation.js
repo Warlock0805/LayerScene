@@ -243,7 +243,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     protection=await store.tasks();const global=allTasks();
     if(global.some(task=>!task||!Array.isArray(task.events)||(task.operations??[]).some(o=>o.operation==='advance'&&!task.events.some(e=>e.operationId===o.operationId))||(task.events??[]).some(e=>e.application?.work&&!Number.isInteger(e.application.work.sequence))))throw new Error('原调用顺序或操作结果待核对，暂不接续制作');
     if(consecutiveTimeouts()>=2)throw new Error('连续两次基础设施超时，暂不接续制作');
-    if(queueReason(t,global))canContinue=false;
+    if(await queueReason(t,global))canContinue=false;
    }catch(error){canContinue=false;issues.push(error.message);}
   }
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';

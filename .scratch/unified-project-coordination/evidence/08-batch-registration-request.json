@@ -1,0 +1,53 @@
+{
+  "confirmation": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/confirmation-receipt.json",
+    "sha256": "d43505c8fcb216863f0d0777786fb58d7f0c1e7ca469a46522cac098b2c774f3"
+  },
+  "members": [
+    {
+      "key": "teal",
+      "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "referenceId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+      "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+      "listingPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal(组件列表).md",
+      "revision": 1,
+      "series": "teal",
+      "order": 0,
+      "dependsOn": [],
+      "reuses": []
+    },
+    {
+      "key": "teal2",
+      "pageId": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "referenceId": "ede5984e-f925-4343-a4cb-87df639e92a5",
+      "sourceSha256": "9a2b63446f94c47386cae86911d5f6ae064ec17d882c45fa835c2278cea1f1b7",
+      "listDigest": "4c89c08d5b3072d20353868847ee5fd4ab694d4e0bb035f98f44a1ca0b2b5452",
+      "listingPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/teal2(组件列表).md",
+      "revision": 1,
+      "series": "teal",
+      "order": 1,
+      "dependsOn": [],
+      "reuses": [
+        {
+          "sourceKey": "teal",
+          "componentId": "C02",
+          "usage": "目标页面关闭按钮沿用teal已合格原件，保持本图新清单仅C01及原额度"
+        }
+      ]
+    },
+    {
+      "key": "amber",
+      "pageId": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "referenceId": "54d909af-a488-463d-a92d-78fcec38ab4b",
+      "sourceSha256": "1d89e6294185f579c50b0c3cbaf945e9bbd0c445853ec148a788af51e40d089f",
+      "listDigest": "a63cdabdb1c21b962295576cf2be51b71edab8dcd7f1b3676e523d052a504763",
+      "listingPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/amber(组件列表).md",
+      "revision": 1,
+      "series": "amber",
+      "order": 0,
+      "dependsOn": [],
+      "reuses": []
+    }
+  ]
+}

@@ -46,7 +46,7 @@ test('限定本机线程按原生项目映射与原生接收事件核验挑战�
 
 async function currentSessionFixture(t){
  const home=await mkdtemp(join(tmpdir(),'ls-current-session-'));t.after(()=>rm(home,{recursive:true,force:true}));
- const directory=join(home,'current-session');await mkdir(directory);
+ const directory=join(home,'current-session'),messageDirectory=join(home,'messages'),currentSessionMessageDirectory=join(home,'current-session-delivery');await mkdir(directory);await mkdir(messageDirectory);await mkdir(currentSessionMessageDirectory);
  const state=new DatabaseSync(join(home,'state_5.sqlite'));
  state.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,project_id TEXT,cwd TEXT,archived INTEGER,name TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE project_roots(project_id TEXT,path TEXT,position INTEGER)');
  state.prepare('INSERT INTO threads VALUES(?,?,?,?,?)').run('current-thread','project-1','E:\\LayerScene',0,'当前开发聊天');
@@ -61,8 +61,8 @@ async function currentSessionFixture(t){
  const item={type:'mcpToolCall',id:'native-call',server:'codex_app',tool:'open_in_codex',status:'completed',arguments:{target:{type:'file',path}},appContext:null,mcpAppUi:null,pluginId:null,readOnlyHint:null,result:{content:[{type:'text',text:JSON.stringify({status:'queued',threadId:'current-thread'})}],structuredContent:null,_meta:null},error:null,durationMs:11};
  let ordinal=0;
  const insert=(value=item,row={})=>{const db=new DatabaseSync(join(home,'thread_history_1.sqlite'));db.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?)').run(row.threadId??'current-thread',row.itemId??'native-call',row.turnId??'native-turn',row.createdAt??2000,row.itemType??'mcpToolCall',JSON.stringify(value),++ordinal);db.close();};
- const adapter=createLocalCodexIdentity({codexHome:home,workspaceRoot:'E:\\LayerScene',allowedThreadIds:['current-thread'],currentSessionDirectory:directory,now:()=>2500});
- return {home,directory,adapter,challenge,proof,item,insert};
+ const adapter=createLocalCodexIdentity({codexHome:home,workspaceRoot:'E:\\LayerScene',allowedThreadIds:['current-thread'],currentSessionDirectory:directory,messageDirectory,currentSessionMessageDirectory,now:()=>2500});
+ return {home,directory,messageDirectory,currentSessionMessageDirectory,adapter,challenge,proof,item,insert};
 }
 
 test('当前聊天凭精确文件的原生当前面板回执核验，queued 只表示宿主接收请求',async t=>{
@@ -174,4 +174,27 @@ test('当前聊天宿主探测复核私有原挑战后仍核对实际脚本和�
  assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge:{...challenge,command:'unapproved-command'}}),null);
  assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge:{...challenge,expiresAt:2200}}),null);
  assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge:{...challenge,currentSessionChallenge:undefined}}),null);
+ const runnerBytes=Buffer.from('export const protocol="local-runner-v1";'),runner={path:join(f.home,'runner.mjs'),sha256:createHash('sha256').update(runnerBytes).digest('hex')};await writeFile(runner.path,runnerBytes);
+ const envelope={requestId:challenge.operationId,targetThreadId:f.proof.threadId,context:{kind:'host-diagnostic'},diagnostic:{operationId:challenge.operationId,digest:challenge.digest,executionProtocol:'local-runner-v1',runner,files:files.map(({path,sha256})=>({path,sha256})),images:[],expiresAt:challenge.expiresAt}},bytes=Buffer.from('LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(envelope));
+ const currentDelivery={path:join(f.currentSessionMessageDirectory,'probe-operation.envelope.json'),sha256:createHash('sha256').update(bytes).digest('hex')},legacyDelivery={...currentDelivery,path:join(f.messageDirectory,'probe-operation.envelope.json')};await writeFile(currentDelivery.path,bytes);await writeFile(legacyDelivery.path,bytes);
+ const runnerChallenge={...challenge,executionProtocol:'local-runner-v1',runner,images:[],deliveryMessage:currentDelivery};
+ await t.test('当前聊天原生探测只使用独立交付目录',async()=>{
+  assert.equal((await f.adapter.verifyProbe({proof:f.proof,challenge:runnerChallenge}))?.status,'verified');
+  assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge:{...runnerChallenge,deliveryMessage:legacyDelivery}}),null);
+ });
+ await t.test('当前交付目录未配置时拒绝且不回退消息目录',async()=>{
+  const adapter=createLocalCodexIdentity({codexHome:f.home,currentSessionDirectory:f.directory,messageDirectory:f.currentSessionMessageDirectory,now:()=>2500});
+  assert.equal(await adapter.verifyProbe({proof:f.proof,challenge:runnerChallenge}),null);
+ });
+ await t.test('当前交付目录必须为绝对普通目录',async()=>{
+  assert.throws(()=>createLocalCodexIdentity({codexHome:f.home,currentSessionMessageDirectory:'relative'}),/绝对目录/);
+  const adapter=createLocalCodexIdentity({codexHome:f.home,currentSessionDirectory:f.directory,currentSessionMessageDirectory:currentDelivery.path,now:()=>2500});
+  assert.equal(await adapter.verifyProbe({proof:f.proof,challenge:runnerChallenge}),null);
+ });
+ f.insert({type:'userMessage',content:'LAYERSCENE_REQUEST_FILE_JSON '+legacyDelivery.sha256+' probe-operation'},{itemId:'probe-request',itemType:'userMessage'});
+ await t.test('原探测继续只使用原消息目录',async()=>{
+  const legacyChallenge={...runnerChallenge,currentSessionChallenge:undefined,deliveryMessage:legacyDelivery};
+  assert.equal((await f.adapter.verifyProbe({proof:f.proof,challenge:legacyChallenge}))?.status,'verified');
+  assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge:{...legacyChallenge,deliveryMessage:currentDelivery}}),null);
+ });
 });

@@ -216,3 +216,14 @@ test('零图片设计建议草稿恢复当前页的界面设计与原要求，�
  const original=await s.call(f.base+'/advice-return');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);assert.equal(envelopes.length,0);
  await editor.click('#pending-draft-start-advice-return');await editor.poll();assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.phase,'design-advice');assert.equal(envelopes[0].context.instructions,input.instructions);assert.equal(envelopes[0].context.maxCalls,0);assert.equal(envelopes[0].context.productionAuthorized,false);assert.match(editor.$('#visual-advice-status').textContent,/已排队/);
 });
+
+test('设计草稿核对展示真实业务请求及简明摘要，提交意图保持为独立记录',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project,input={phase:'design-advice',pageId:p.pages[0].id,instructions:'保留奖励说明并调整按钮位置'};
+ await s.call(f.base,{id:'business-summary',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});
+ let editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-business-summary');
+ assert.match(editor.$('#pending-draft-summary-business-summary').textContent,/保留奖励说明并调整按钮位置/);assert.doesNotMatch(editor.$('#pending-draft-summary-business-summary').textContent,/"phase"|"pageId"|"approvalRefs"/);
+ await editor.click('#pending-draft-review-business-summary');await editor.click('#pending-draft-start-business-summary');const actual=envelopes[0].requestId,original=await s.call(f.base+'/business-summary');assert.notEqual(original.draft.requestId,actual);assert.equal(original.request.requests[0].requestId,actual);
+ await editor.click('#conversation-button');await editor.click('#pending-draft-check-business-summary');assert.match(editor.$('#pending-drafts-status').textContent,new RegExp(actual));assert.doesNotMatch(editor.$('#pending-drafts-status').textContent,/"requestId"|"targetThreadId"/);
+ const listText=[...editor.$('#pending-drafts-items').querySelectorAll('p')].map(n=>n.textContent).join('；');assert.match(listText,new RegExp('原请求：'+actual));assert.doesNotMatch(listText,new RegExp('原请求：'+original.draft.requestId));
+ assert.equal(envelopes.length,1);
+});

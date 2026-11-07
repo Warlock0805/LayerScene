@@ -1,6 +1,7 @@
 import {readFile,realpath,lstat,open} from 'node:fs/promises';
 import {join,isAbsolute,win32,dirname} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+import {createConnection} from 'node:net';
 
 let sqlite;
 async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSync}=await sqlite;return new DatabaseSync(path,{readOnly:true});}
@@ -26,7 +27,7 @@ function nativeCommand(value){
 
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
-export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,currentSessionDirectory,currentSessionMessageDirectory,now=()=>Date.now()}={}){
+export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,currentSessionDirectory,currentSessionMessageDirectory,desktopPipe,requireDesktopConnection=false,now=()=>Date.now()}={}){
  if(!isAbsolute(codexHome??''))throw new Error('需要明确的本机 Codex 数据目录');
  if(messageDirectory&&!isAbsolute(messageDirectory))throw new Error('消息目录必须为本机绝对目录');
  if(currentSessionDirectory&&!isAbsolute(currentSessionDirectory))throw new Error('当前聊天挑战目录必须为本机绝对目录');
@@ -125,9 +126,22 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return verified??null;
   }catch{return null;}finally{db?.close();}
  }
+ // 只连接宿主显式提供的既有桌面工具管道，tools/list 不携带或伪造执行器聊天身份。
+ async function desktopConnection(){
+  if(!desktopPipe)return {status:'unknown',message:'当前服务没有可核对的既有桌面连接，请重新连接同一 Codex 客户端后核对原请求。'};
+  if(process.platform==='win32'&&!desktopPipe.startsWith('\\\\.\\pipe\\'))return {status:'unknown',message:'当前桌面连接结构不兼容，请重新核对连接；原请求保留。'};
+  return new Promise(resolve=>{const requestId=randomUUID(),socket=createConnection(desktopPipe);let bytes=Buffer.alloc(0),done=false;const finish=result=>{if(done)return;done=true;clearTimeout(timeout);socket.destroy();resolve(result);},timeout=setTimeout(()=>finish({status:'unreachable',message:'当前桌面连接暂时不可达，请恢复同一客户端连接后核对原请求。'}),1500);
+   socket.once('error',()=>finish({status:'unreachable',message:'当前桌面连接已断开，请打开同一 Codex 客户端并重新核对原请求。'}));socket.once('connect',()=>{const body=Buffer.from(JSON.stringify({jsonrpc:'2.0',id:requestId,method:'tools/list',params:{threadStartKind:'all'}})),header=Buffer.alloc(4);header.writeUInt32LE(body.length);socket.write(Buffer.concat([header,body]));});
+   socket.on('data',part=>{bytes=Buffer.concat([bytes,part]);if(bytes.length>8*1024*1024+4)return finish({status:'unknown',message:'桌面连接响应结构不兼容；原请求保留。'});if(bytes.length<4)return;const size=bytes.readUInt32LE(0);if(size>8*1024*1024)return finish({status:'unknown',message:'桌面连接响应结构不兼容；原请求保留。'});if(bytes.length<4+size)return;try{const response=JSON.parse(bytes.subarray(4,4+size));finish(response.id===requestId&&!response.error&&Array.isArray(response.result?.tools)&&['list_threads','send_message_to_thread'].every(name=>response.result.tools.some(t=>t.name===name))?{status:'available'}:{status:'unknown',message:'桌面连接能力结构不兼容，请重新核对连接；原请求保留。'});}catch{finish({status:'unknown',message:'桌面连接响应无法核对；原请求保留。'});}});
+  });
+ }
  async function verifyAvailability({binding,connectionGeneration}){
-  const actual=binding?.host==='local'?await inspectThread(binding):null;
-  return {host:binding?.host,threadId:binding?.threadId,projectId:binding?.projectId,connectionGeneration,checkedAt:new Date().toISOString(),status:actual?(actual.archived?'archived':'available'):'unknown'};
+  const actual=binding?.host==='local'?await inspectThread(binding):null,base={host:binding?.host,threadId:binding?.threadId,projectId:binding?.projectId,connectionGeneration,checkedAt:new Date(now()).toISOString()};
+  if(!actual||actual.archived)return {...base,status:actual?'archived':'unknown'};
+  if(desktopPipe||requireDesktopConnection){const desktop=await desktopConnection();if(desktop.status!=='available')return {...base,...desktop};}
+  let history,activity={state:'unknown'};
+  try{history=await openIndex(join(codexHome,'thread_history_1.sqlite'));const turn=history.prepare('SELECT turn_id,status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(actual.threadId);if(turn&&['inProgress','completed','failed','interrupted'].includes(turn.status))activity={state:turn.status==='inProgress'?'busy':'idle',turnId:turn.turn_id};}catch{}finally{history?.close();}
+  return {...base,status:'available',activity,...(activity.state==='busy'?{message:'工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。'}:activity.state==='idle'?{message:'工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。'}:{})};
  }
  async function verifyProbe({proof,challenge}){
   let identity;

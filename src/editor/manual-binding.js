@@ -24,7 +24,7 @@ export async function openCodexDraft(url){
 }
 
 // verifyIdentity 是宿主信任边界：只允许本机服务适配器提供，HTTP正文不能选择验证器或信任根。
-export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,checkArtifacts=createScopedArtifacts({service}).check,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0,knownConnectionGeneration=()=>0,renameFile=rename}={}){
+export function createManualBinding({service,privateDirectory=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'LayerScene'),openClient=openCodexDraft,verifyIdentity,inspectCurrentSession,checkArtifacts=createScopedArtifacts({service}).check,now=()=>Date.now(),ttlMs=30*60*1000,getConnectionGeneration=async()=>0,knownConnectionGeneration=()=>0,renameFile=rename}={}){
  const directory=join(privateDirectory,'.connection-orders');let origin='';let serial=Promise.resolve();
  const lock=fn=>{const p=serial.catch(()=>{}).then(fn);serial=p;return p;};
  const file=id=>{if(!/^[0-9a-f-]{36}$/.test(id))fail('连接单标识无效',400);return join(directory,id+'.json');};
@@ -43,8 +43,9 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
  function view(order){if(!order)return null;return {id:order.id,kind:order.kind,projectId:order.projectId,role:order.role,state:order.state,createdAt:order.createdAt,updatedAt:order.updatedAt??order.createdAt,bindingGeneration:order.generation,inputDigest:order.digest,resultReceived:!!order.resultDigest,bindingSaved:order.state==='bound',expiresAt:order.expiresAt,checkedAt:order.checkedAt,message:order.message,identity:order.identity??null,digest:order.digest,connectionGeneration:order.connectionGeneration??0,expired:now()>order.expiresAt};}
  async function inspect(projectId){
   const project=service.current(projectId),order=(await orders(projectId))[0],selected=project.conversationBindings.codexProject,bindings=[project.conversationBindings.planning.current,project.conversationBindings.editing.current].filter(Boolean),generation=await getConnectionGeneration();
-  const savedBinding=!!selected&&bindings.length>0,bound=savedBinding&&bindings.some(current=>!!current.connectionOrderId&&!!current.verifiedAt&&current.host===selected.host&&current.projectId===selected.projectId&&(current.connectionGeneration??0)===generation);
-  return {bound,savedBinding,bindingStatus:bound?'verified':savedBinding?'saved-unverified':'unbound',operation:view(order),identityVerification:verifyIdentity?'available':'unavailable',message:bound?'项目与职责聊天的核验结果已保存，当前客户端可用性仍须核对。':savedBinding?'已保存职责聊天记录，当前真实身份及可用性待核对。':verifyIdentity?'等待实际接收聊天返回可信宿主身份。':'当前未取得接收聊天的可信身份与项目归属验证契约；回写会保持未绑定。',project:structuredClone(project)};
+  const currentSessions=await Promise.all(bindings.map(current=>inspectCurrentSession?.(projectId,current.id))),sessionVerified=currentSessions.some(value=>value?.verified===true),sessionMessage=currentSessions.find(value=>value?.verified===false)?.message;
+  const savedBinding=!!selected&&bindings.length>0,bound=savedBinding&&(sessionVerified||bindings.some(current=>!!current.connectionOrderId&&!!current.verifiedAt&&current.host===selected.host&&current.projectId===selected.projectId&&(current.connectionGeneration??0)===generation));
+  return {bound,savedBinding,bindingStatus:bound?'verified':savedBinding?'saved-unverified':'unbound',operation:view(order),identityVerification:verifyIdentity?'available':'unavailable',message:bound?'工程主聊天身份已核验并保存；业务能力与执行状态按当前任务核对。':savedBinding?(sessionMessage??'已保存职责聊天记录，当前真实身份及可用性待核对。'):verifyIdentity?'等待实际接收聊天返回可信宿主身份。':'当前未取得接收聊天的可信身份与项目归属验证契约；回写会保持未绑定。',project:structuredClone(project)};
  }
  async function begin(projectId,input){return lock(async()=>{
   const p=service.current(projectId),kind=input?.kind??'manual-binding',recovery=kind==='chat-recovery',role=input?.role??'planning';if(!['manual-binding','project-change','chat-recovery'].includes(kind))fail('连接单用途无效',400);if(!['planning','editing'].includes(role)||kind!=='manual-binding'&&role!=='planning')fail('连接单职责无效',400);if(input?.confirmed!==true)fail('请先阅读说明，再次明确点击绑定项目',400);

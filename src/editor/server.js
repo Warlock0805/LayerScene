@@ -47,7 +47,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -55,7 +55,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const draftContext=new AsyncLocalStorage();
   const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:context=>codex.verifyHostAccess?codex.verifyHostAccess(context):hostDiagnostics?.verifyHostAccess(context),...artifactOptions});
   if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
-  const manualBinding=createManualBinding({service,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
+  const manualBinding=createManualBinding({service,inspectCurrentSession:currentSession.inspectBinding,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
@@ -189,8 +189,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const pendingDrafts=createPendingDrafts({service,
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
-      if(!current.codexProject||!current.planning.current&&!current.editing.current){if(previous?.operation?.id)return manualBinding.inspect(draft.projectId);return manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});}
-      if(!current[draft.role].current){if(previous?.operation?.operationId&&previous.operation.kind!=='host-diagnostic')return hostOperations.inspect(previous.operation.operationId);return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
+      if(!current.codexProject||!current.planning.current&&!current.editing.current){const result=previous?.operation?.id?await manualBinding.inspect(draft.projectId):await manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});return {...result,message:result.bound?result.message:result.operation?.message??result.message};}
+      if(!current[draft.role].current){const reused=codex.verifyCurrentSession?await currentSession.reuse(draft.projectId,{confirmed:true,role:draft.role}):{};if(reused.operation?.state==='ready')return reused;if(previous?.operation?.operationId&&previous.operation.kind!=='host-diagnostic')return hostOperations.inspect(previous.operation.operationId);return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(hostDiagnostics)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId,context:preparationContext(draft)});
       return {message:'聊天已保存，当前任务所需能力仍待实际宿主核验'};
     },
@@ -223,7 +223,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
       if(req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-token']))draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
-      manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
+      currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
+      const nativeSessionClaim=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/claim$/);
+      if(nativeSessionClaim&&req.method==='POST'&&req.headers.authorization){
+        const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('当前聊天领取请求过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('当前聊天领取格式无效');}
+        if(Object.hasOwn(input,'sessionToken'))throw new ProjectError('原生领取凭据仅使用认证头',400);
+        return send(200,await currentSession.claim(nativeSessionClaim[1],{...input,sessionToken:/^Bearer (.+)$/.exec(req.headers.authorization)?.[1]}));
+      }
       const diagnosticReturn=url.pathname.match(/^\/api\/host\/diagnostics\/(probe-[a-f0-9]{64})\/result$/);
       if(diagnosticReturn&&req.method==='POST'){
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('诊断回写过大',413);chunks.push(chunk);}
@@ -313,8 +320,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
-      const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|status))?$/);
-      if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
+      const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|reuse|renew-begin|renew-complete|status))?$/);
+      if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[{'renew-begin':'renewBegin','renew-complete':'renewComplete'}[action]??action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
       const onboardingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/onboarding$/);
       if(onboardingAction){const id=onboardingAction[1];if(req.method==='GET')return send(200,await onboarding.inspect(id));if(req.method==='POST')return send(200,await onboarding.defer(id,body));}
       const diagnosticRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/conversations\/diagnostics(?:\/(probe-[a-f0-9]{64})(?:\/(instructions|cancel))?)?$/);

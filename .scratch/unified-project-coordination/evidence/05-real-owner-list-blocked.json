@@ -1,0 +1,16 @@
+{
+  "observedAt": "2026-11-07T08:37:55.304Z",
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "httpStatus": 409,
+  "tool": "collaboration.list_agents",
+  "toolArguments": {
+    "path_prefix": "/root/runtime_amber_image"
+  },
+  "toolResult": {
+    "agents": []
+  },
+  "resumeGranted": false,
+  "message": "原生工具记录未能证明原执行者状态，请保留原锁并核对原聊天",
+  "ownerContinuationIssued": false,
+  "scope": "真实重开后同一次继续的原执行者核对；实际工具返回未发现原owner，不构造替代身份"
+}

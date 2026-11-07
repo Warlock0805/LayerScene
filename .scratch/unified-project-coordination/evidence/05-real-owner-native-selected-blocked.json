@@ -1,0 +1,11 @@
+{
+  "observedAt": "2026-11-07T08:56:45.489Z",
+  "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+  "httpStatus": 409,
+  "operationId": "7de61a87-e9d0-4c2f-9cf4-6c4fa9f3e204",
+  "resumeGranted": false,
+  "ownerContinuation": null,
+  "continuation": null,
+  "message": "原生工具记录未能证明原执行者状态，请保留原锁并核对原聊天",
+  "scope": "真实宿主重开后同一次继续，以实际官方读取原child的完整原生返回核验；本步骤图片调用0"
+}

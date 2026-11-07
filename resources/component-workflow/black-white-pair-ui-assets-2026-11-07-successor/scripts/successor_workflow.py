@@ -49,6 +49,9 @@ def _inspect_original(output, expected, g, t, lr):
                 or contract['rows'][0]['组件编号'] != 'C01'
                 or contract['rows'][0]['输出类型'] != '透明PNG'):
             raise g.GuardError('后继只支持原透明优先单件 C01 direct 失败')
+        if (contract.get('acceptance_profile') != 'standalone-components-v1'
+                or contract.get('component_identities', {}).get('C01', {}).get('schema') != 'component-identity-v3'):
+            raise g.GuardError('后继须沿用 standalone-components-v1 单件验收版本及 v3 组件身份')
         summary = t.status(output)
         if g.validation_snapshot.exists(output / 'workflow-paused.json', g._assert_no_reparse_chain):
             raise g.GuardError('前驱已暂停，禁止创建或派发后继')

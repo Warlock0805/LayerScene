@@ -38,7 +38,7 @@
     "scripts/result_receipt.py": "a59b8339ef1c37d6e06a048903a98bc00a399d2811fb14bac7be17b09c328c31",
     "scripts/review_gallery.py": "95222c729ca5f637b8581fd64abd86925bd2129523800e2ae0ff4c722ae07a64",
     "scripts/standalone_acceptance.py": "08a24e49d633bed489240f81be1dfa12f64ef654549f9fdb58bb1282a00d682c",
-    "scripts/successor_workflow.py": "fb9c5cb9f970e3b8ac5c7d0574692a87e7eb1110174f5944f40334c218487093",
+    "scripts/successor_workflow.py": "1075007c33756fc87f1593869a3fa3b0297cf891beef320c552c75a9c4acfb68",
     "scripts/two_stage_workflow.py": "54c14400908e68ef1826cc239cfb2f27dce2565ac8ef27f5272b09855cd6b5cd",
     "scripts/usage_report.py": "70d6ef610365f6eb59064cc48e61d3376a216fd84a46931b65a6aac78d8a85b2",
     "scripts/validation_snapshot.py": "4f5a06ce9d4fa8e40a786728f9051344de37c01983f6491c63deea8c8a6fc70d",

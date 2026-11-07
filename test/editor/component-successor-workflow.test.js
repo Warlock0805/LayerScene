@@ -11,17 +11,20 @@ const run=promisify(execFile), oldRoot=resolve('resources/component-workflow/bla
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,JSON.parse(canonical(v[k]))])):Array.isArray(v)?v.map(x=>JSON.parse(canonical(x))):v);
 async function snapshot(path){const result={};for(const e of await readdir(path,{withFileTypes:true})){if(e.name==='__pycache__')continue;const p=join(path,e.name);if(e.isDirectory())Object.assign(result,await snapshot(p));else result[p]=hash(await readFile(p));}return result;}
-async function fixture(t,{stopAfter}={}){
+async function fixture(t,{stopAfter,acceptanceProfile,identityVersion}={}){
  const root=await mkdtemp(join(tmpdir(),'layerscene-successor-cli-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const output=join(root,'original'),source=join(root,'source.png'),listing=join(root,'list.md'),evidence=join(root,'original-evidence');await mkdir(evidence);
  await run('python',['-B','-c','from PIL import Image; import sys; Image.new("RGBA",(8,8),(20,140,130,255)).save(sys.argv[1])',source]);
  await writeFile(listing,'| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 按钮底板 | 实心青绿按钮底板；排除继续文字 | 透明PNG | button |\n');
  let seq=0;const op=async(operation,args={},target=output,skill=oldRoot)=>{const request=join(root,'request-'+(++seq)+'.json');await writeFile(request,JSON.stringify({skill_root:skill,output:target,evidence:target===output?evidence:join(root,'successor-evidence'),task:target===output?'original-run':'successor-run',owner:'workflow-cli-test',operation_id:'op-'+seq,operation,arguments:args}));try{return JSON.parse((await run('python',['-B',adapter,request],{maxBuffer:2**20,env:{...process.env,PYTHONIOENCODING:'utf-8'}})).stdout);}catch(error){const result=JSON.parse(error.stdout);throw new Error(result.error||JSON.stringify(result));}};
  const reference=await op('reference',{source,destination:join(root,'reference.png'),box:[0,0,8,8]});
- const identity={...reference,observation:{status:'observed',location:'受控夹具原图完整按钮底板',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(k=>[k,k==='exclusions'?'排除普通继续文字':'受控夹具指定单件视觉预期'])),effects_kind:'none'};
+ const identity=identityVersion===2?{...reference,schema:'component-identity-v2',observation:{status:'observed',location:'受控夹具原图完整按钮底板',reference_sha256:reference.reference_sha256,...Object.fromEntries(['subject','outline','structure','colors','orientation','decorations','exclusions','uncertain'].map(k=>[k,k==='exclusions'?'排除独立继续文字':'受控夹具原版定位观察事实']))},extraction:{...Object.fromEntries(['layer','must_include','must_exclude','occlusion_completion','text_and_symbols','material_and_holes','related_assets','geometry'].map(k=>[k,k==='must_exclude'?'排除独立继续文字':'受控夹具原版提取约定事实'])),effects:{kind:'none',details:'受控夹具未观察到附加效果'}}}:{...reference,observation:{status:'observed',location:'受控夹具原图完整按钮底板',reference_sha256:reference.reference_sha256},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(k=>[k,k==='exclusions'?'排除普通继续文字':'受控夹具指定单件视觉预期'])),effects_kind:'none'};
  const fallback={background:'white',reason:'受控夹具青绿色与白色背景清晰区分'};
  const args={source,listing,entries:[{path:listing,revision:1}],receipt_path:join(root,'original-receipt.json'),evidence_ref:'fixture-original-confirmation',confirmation_id:'fixture-original',confirmed_at:1794009600,call_limit:1,phase_call_limits:{direct:1,solid:1,alpha:2},identity,fallback};
- await op('initialize',args);
+ if(acceptanceProfile){
+  const input=join(root,'original-profile-initialize.json');await writeFile(input,JSON.stringify({...args,output,acceptance_profile:acceptanceProfile}));
+  await run('python',['-B','-c','import sys,json;from pathlib import Path;sys.path.insert(0,sys.argv[1]);from scripts import workflow_guard as g,two_stage_workflow as t,local_runner as lr;a=json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"));receipt=g.build_confirmation_receipt([(Path(a["listing"]),1)],evidence_ref=a["evidence_ref"],confirmation_id=a["confirmation_id"],confirmed_at=a["confirmed_at"],output_policy=g.DIRECT_FIRST_POLICY);t.initialize(Path(a["source"]),Path(a["listing"]),Path(a["output"]),receipt=receipt,owner="workflow-cli-test",run_id="original-run",call_limit=1,phase_call_limits=a["phase_call_limits"],identity_specs={"C01":a["identity"]},fallback_specs={"C01":a["fallback"]},acceptance_profile=a["acceptance_profile"]);g.atomic_write_json(Path(a["output"])/"layerscene-runtime.json",lr.runtime_manifest())',oldRoot,input],{env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ }else await op('initialize',args);
  const first=await op('advance',{ready:{executor:'fixture-direct',storage_verified:true}});const work=first.reply.work;
  const fields={root,output,source,listing,identity,fallback,args,op,work};
  if(stopAfter==='dispatch')return fields;
@@ -107,4 +110,10 @@ test('前驱暂停后保存同一已派发后继返回并完成该阶段，后�
 test('前驱执行锁损坏时只读核验拒绝后继并保持原现场',async t=>{
  const f=await fixture(t);await writeFile(join(f.output,'.workflow.lock'),'损坏的受控锁文件');const before=await snapshot(f.output);
  await assert.rejects(f.op('predecessor-inspect'),/锁/);assert.deepEqual(await snapshot(f.output),before);
+});
+
+test('后继只接受相同单件验收版本和 v3 组件身份，旧冻结质量协议保持原字节',async t=>{
+ for(const [name,options]of [['旧组合验收版本',{acceptanceProfile:'legacy-composition-v1'}],['v2 组件身份',{identityVersion:2}]])await t.test(name,async t=>{
+  const f=await fixture(t,options),before=await snapshot(f.output);await assert.rejects(f.op('predecessor-inspect'),/单件验收版本|v3/);assert.deepEqual(await snapshot(f.output),before);
+ });
 });

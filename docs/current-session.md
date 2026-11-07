@@ -60,3 +60,17 @@
 诊断的唯一领取响应还包含 `instructions:{tool:'functions.exec',code}`。仅本次 `claimGranted:true` 的接收者原样执行此固定公开代码；重复领取不返回执行指令。代码通过既有诊断 runner 处理限定资料及原 callback，不在通知中展开认证信封。
 
 客户端连接代次变化时，`renew-begin` 为当前代次冻结全新挑战；`renew-complete` 要求该代次未再次变化且重新核验原宿主、项目及聊天一致，才更新私有连接代次并续接原请求。原绑定与业务批准保持，未经新核验的旧会话继续拒绝领取。
+
+## 离开视图与一次继续
+
+关闭或切换聊天视图不撤回原请求、执行者、调用或图锁。退出宿主、断连与明确暂停分别处理；服务在线和队列回执不证明模型仍在执行。任务中心保留原请求状态、在途记录、原工作流、批准与原预算，编辑和已有素材仍可使用。
+
+任务中心“继续（先核对原执行）”调用 `POST /api/projects/:projectId/continue-task`，正文 `{stage:"component"|"visual"|"analysis",requestId}`，使用编辑器认证。它先补存已收到的同一原返回；明确暂停保持暂停。没有可确认原调用结果的任务只显示具体阻塞，不重新提交业务。原请求仍在既有队列时继续等待同一请求。
+
+图片级任务存在原 owner 时，服务核对原 request、attempt、executor、runId、图锁、冻结输入、批准及客户端连接代次，并将一次零图片核对沿原已核验主聊天交付。重复点击、刷新和服务冷重开沿同一核对记录；接收未知不重新投递。原 `recover-generation` 与 `continue-generation` 入口也使用此门禁。
+
+原主聊天实际调用 `collaboration.list_agents`，保留同一次完整返回，通过原请求的限定 callback 回写 `operation:"execution-reconcile"`。本机适配器只读取原主聊天精确原生日志，在本次挑战窗口核对 `namespace:"collaboration"`、`name:"list_agents"` 的实际调用、同 `call_id` 与 `turn_id` 的完整返回，精确匹配 `agent_name`。`agent_status:"running"` 表示等待原 owner；`agent_status:{completed:字符串}` 只说明该回合结束，不解析其中内容推断调用结果。
+
+原 owner 回合结束且原账本核对通过时，只有本次直接回执中的 `application.ownerContinuation` 允许主聊天用 `collaboration.followup_task` 接续同一 owner。此接续指令持久只发放一次，重复回写返回 `resumeGranted:false`；它不授予图片调用。未知 attempt、未保全返回、原锁问题、冻结范围或连接代次变化均阻塞依赖范围。不能核对原执行者或宿主不支持该能力时保留原 owner 与素材，不接管写入。
+
+受控 HTTP、界面模块和服务冷重开回归属于软件验证；真实关闭聊天视图、退出宿主与重开、原生执行者接续及实际浏览器验收分别取证。

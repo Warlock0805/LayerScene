@@ -83,6 +83,23 @@ test('需要调整时保留真实审核结果，用户从原批次继续观察�
  assert.equal(continued.context.page.instances.length,4);assert.equal((await f.call(`assembly-state/${f.b.id}`)).status,'awaiting_layout_review');
 });
 
+test('组件全部合格与整屏需要调整在制作工作区同时显示，保存重开仍保留各自结论',async t=>{
+ const f=await fixture(t);await f.call('advance-assembly',{batchId:f.b.id});const e=await f.wait(1);
+ assert.equal((await f.callback(e,observedPlan(f,e))).status,200);const review=await f.wait(2);
+ assert.equal((await f.callback(review,{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,pageDigest:review.context.pageDigest,evidence:'受控整屏观察：标题位置需要调整，底板素材保持合格',review:{status:'revise',reviewer:'受控整屏观察'}})).status,200);
+ await f.restart();const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#generation-button');
+ assert.match(page.$('#assembly-summary').textContent,/合格 1\/1/);
+ assert.match(page.$('#assembly-summary').textContent,/整屏需要调整/);
+ assert.doesNotMatch(page.$('#assembly-summary').textContent,/待布局审核|布局待审核/);
+ assert.match(page.$('#assembly-members').children[0].textContent,/合格结果可复用/);
+ assert.match(page.$('#assembly-closeout-summary').textContent,/整屏需要调整/);
+ assert.equal((await f.call(`assembly-state/${f.b.id}`)).layout.status,'revise');
+ assert.equal(f.sent.length,2);
+ await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
 test('两张不同合格素材与多条文字沿既有版本装配，并向协调者提供可观察的实际原图',async t=>{
  const f=await fixture(t,{second:'qualified'});await f.call('advance-assembly',{batchId:f.b.id});const e=await f.wait(1);
  assert.equal(e.context.assets.length,2);assert.notEqual(e.context.assets[0].sha256,e.context.assets[1].sha256);

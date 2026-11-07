@@ -32,7 +32,10 @@ export function validatePlan(input) {
   for(const item of input.completions)if(!rows.some(row=>row.id===item.componentId)||!text(item.basis))fail('简单补全须绑定组件并写明同图依据');
   for(const item of input.ambiguities)if(!text(item.question)||!Array.isArray(item.componentIds)||!item.componentIds.length||item.componentIds.some(id=>!rows.some(r=>r.id===id)))fail('关键歧义须定位受影响组件');
   for(const item of input.ordinaryTexts) {
-    if(!rows.some(row=>row.description.includes(item.content)&&/(不包含|去除|排除)/.test(row.description)))fail(`普通文字“${item.content}”须在图片描述中明确排除`);
+    const exclusion=item.exclusion;
+    if(exclusion!==undefined){
+      if(exclusion?.protocol!=='ordinary-text-exclusion-v1'||!text(exclusion.sourceReferenceId,100)||!/^[a-f0-9]{64}$/.test(exclusion.sourceSha256??'')||!['标题','说明','普通文字','文字','文案'].includes(exclusion.category)||!text(exclusion.evidence)||!Array.isArray(exclusion.componentIds)||!exclusion.componentIds.length||new Set(exclusion.componentIds).size!==exclusion.componentIds.length||exclusion.componentIds.some(id=>!rows.some(row=>row.id===id&&row.description.split(/[。；;]/).some(clause=>/(不包含|去除|排除)/.test(clause)&&clause.includes(exclusion.category)))))fail(`普通文字“${item.content}”的本图分类排除协议不完整或图片未明确排除该类内容`);
+    }else if(!rows.some(row=>row.description.includes(item.content)&&/(不包含|去除|排除)/.test(row.description)))fail(`普通文字“${item.content}”须在图片描述中明确排除`);
     if(item.classification==='uncertain'&&!input.ambiguities.length)fail('不确定文字须记录受影响项的待澄清问题');
   }
   return {rows,ordinaryTexts:clone(input.ordinaryTexts),artworkTexts:clone(input.artworkTexts),completions:clone(input.completions),ambiguities:clone(input.ambiguities),visualNotes:typeof input.visualNotes==='string'?input.visualNotes:''};
@@ -84,6 +87,7 @@ export function createReferencePlanning(service) {
   async function storeDraft(id,input,basis) {
     const plan=state(id),value=validatePlan(input),version=plan.versions.length+1;
     const reference=plan.references.find(r=>r.id===basis.visualBasis.referenceId)||plan.references.find(r=>basis.references.some(b=>b.id===r.id));
+    for(const item of value.ordinaryTexts)if(item.exclusion&&(item.exclusion.sourceReferenceId!==reference?.id||item.exclusion.sourceSha256!==reference?.sha256))fail('普通文字分类排除须属于本图已冻结的来源与摘要');
     const observations=validateObservations(input,{...value,basis,version},reference);
     const annotations=validateAnnotations(input,{...value,basis,version},reference);
     if(annotations.some(a=>observations.some(o=>o.componentId===a.componentId)))fail('同一组件的待核验标注与已确认观察不能混用，请先核对边界');

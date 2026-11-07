@@ -19,6 +19,8 @@ import { correctionFor } from './component-review.js';
 import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
 import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes } from './portable-project.js';
+import {approvedPhaseLimits} from './component-phase-limits.js';
+import {assertAlphaReady,freezeAlphaAttempt,verifyAlphaStart,verifyAlphaReturn} from './component-alpha-isolation.js';
 
 const copy=value=>structuredClone(value), hash=value=>createHash('sha256').update(value).digest('hex');
 const reject=message=>{throw new ProjectError(message,409);};
@@ -48,6 +50,9 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const state=id=>{const p=service.current(id);return p.componentGeneration??={tasks:[]};};
  const taskOf=(id,requestId)=>{const t=state(id).tasks.find(t=>t?.requestId===requestId);if(!t)reject('组件请求不存在');return t;};
  const rootOf=t=>resolve(service.directory(t.projectId),'generation',t.id);
+ const isolatedAlpha=(t,record=t.request)=>record?.executionContract?.protocol==='component-image-coordination-v1';
+ const alphaOwner=t=>service.current(t.projectId).componentImageCoordination?.images.find(image=>image.id===t.imageCoordinationId)?.owner;
+ const usedAlphaExecutors=()=>allTasks().flatMap(task=>[...(task.executors??[]),task.request?.execution?.executorId,...(task.events??[]).map(event=>event.application?.work?.executor)]).filter(Boolean);
  function assertOriginalExecutionScope(t){
   const p=service.current(t.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);
   if(!assertBatchResultAuthorization(service,p,batch,t.assemblyScope?.authorization)){
@@ -134,7 +139,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  async function recoveredWork(t,prepared,operation){
   const returns=join(rootOf(t),'returns');await mkdir(returns,{recursive:true});
-  return {...prepared,...correctionFor(t,prepared.phase),sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+  const work={...prepared,...correctionFor(t,prepared.phase),sequence:operation.sequence??null,toolArguments:{prompt:prepared.frozen_input.prompt,referenced_image_paths:[prepared.frozen_input.reference_path],...prepared.frozen_input.tool_options},frozenInputSha256:hash(await readFile(prepared.input_record_path)),rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:operation.arguments?.ready?.executor??null};
+  if(prepared.phase==='alpha'&&(operation.arguments?.ready?.alpha_protocol==='component-alpha-task-v1'||t.attempt?.attempt_id===prepared.attempt_id&&t.attempt?.alphaProtocol==='component-alpha-task-v1')){
+   const prior=t.attempt?.attempt_id===prepared.attempt_id?t.attempt.alphaIsolation:null;
+   work.alphaProtocol='component-alpha-task-v1';work.alphaIsolation=prior??await freezeAlphaAttempt({task:{...t,executors:t.executors.filter(executor=>executor!==work.executor)},work,ready:operation.arguments?.ready,owner:alphaOwner(t),directory:rootOf(t),usedExecutors:usedAlphaExecutors().filter(executor=>executor!==work.executor)});
+  }
+  return work;
  }
  async function recoverUnlocked(id,{requestId}){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
@@ -159,6 +169,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(inspected.error)throw new Error(inspected.error);
     const contract=JSON.parse(await readFile(join(rootOf(t),'workflow','two-stage-contract.json'),'utf8'));
     if(contract.call_limit!==t.maxCalls||contract.source_sha256!==t.source.sha256||contract.rows?.[0]?.['组件英文名']!==t.row.englishName)throw new Error('原契约与本件批准、源图或组件归属不符');
+    const phaseCaps=approvedPhaseLimits(t.approval,t.componentId,t.row.outputType);if(phaseCaps&&!isDeepStrictEqual(contract.phase_call_limits,phaseCaps))throw new Error('原契约阶段上限与原批准不同，保留原账本并核对');
     const frozenIdentity=contract.component_identities?.C01;
     if(!frozenIdentity||!isDeepStrictEqual(frozenIdentity,inspected.initialization?.identity)||frozenIdentity.reference_sha256!==verifiedReference?.reference_sha256||frozenIdentity.source_sha256!==t.source.sha256||!isDeepStrictEqual(frozenIdentity.bbox,verifiedReference?.bbox))throw new Error('原冻结组件身份与已核对局部参考不符');
     verifiedReference=copy(frozenIdentity);
@@ -411,7 +422,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    const evidence=join(batch,'approval.json');await installText(evidence,JSON.stringify({approval:t.approval,parentList:t.listing,parentListSha256:t.listingSha256,approvedMembers:entries}));
    await installText(join(rootOf(t),'approval.json'),JSON.stringify({approvalId:t.approval.id,parentComponentId:t.componentId,internalComponentId:'C01',maxCalls:t.maxCalls,stopCondition:t.stopCondition}));
    const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
-   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls},r);
+   const phaseCallLimits=approvedPhaseLimits(t.approval,t.componentId,t.row.outputType);
+   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls,...(phaseCallLimits?{phase_call_limits:phaseCallLimits}:{})},r);
    t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
   }else if(r.operation==='return-blocked'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.phase!==t.attempt.phase||!['blocked_save_path_unavailable','blocked_ownership_uncertain','blocked_save_failed'].includes(args.code)||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('保存阻塞须绑定原在途attempt、阶段及真实原因；不能作为质量失败或重发依据');
@@ -419,6 +431,13 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    result={return_preserved:false,attempt_id:args.attempt_id,code:args.code,next_action:'preserve_same_return_no_resend'};
   }else if(r.operation==='image-started'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.executor!==t.attempt?.executor||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('图片开始证据须属于原在途attempt与执行者，并包含实际工具开始依据');
+   if(t.attempt.phase==='alpha'&&t.attempt.alphaProtocol==='component-alpha-task-v1'){
+    if(t.events.some(event=>event.input.operation==='image-started'&&event.input.arguments?.attempt_id===args.attempt_id))reject('alpha原attempt已登记开始或调用未知，禁止再次派发');
+    if(t.paused||assertOriginalExecutionScope(t)?.enabled===false||record.status==='unknown'||t.requestStatus==='unknown'||t.returnBlock&&!t.returnBlock.resolvedAt)reject('alpha已停止或调用未知，保留原attempt并核对，禁止派发');
+    const inspected=await invoke(t,'inspect',`alpha-lock-${randomUUID()}`);
+    if(inspected.paused||inspected.locks?.parent.state!=='active'||!inspected.locks.parent.owner_match||!inspected.locks.stages.some(lock=>lock.phase==='alpha'&&lock.state==='active'&&lock.owner_match))reject('alpha原阶段锁或暂停状态待核对，禁止派发');
+    await verifyAlphaStart({task:t,work:t.attempt,owner:alphaOwner(t),binding:t.attempt.alphaIsolation,attemptId:args.attempt_id,executor:args.executor,packageSha256:args.package_sha256,observedReferenceSha256:args.observed_reference_sha256});
+   }
    t.scheduling={...t.scheduling,state:'running',startedAt:t.scheduling?.startedAt??new Date().toISOString(),startEvidence:args.evidence};
    result={image_started:true,attempt_id:t.attempt.attempt_id};
   }else{
@@ -443,9 +462,19 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(reason&&['prepared','stage_done','rejected_content'].includes(t.status)&&!t.paused)return queueAdvance(t,r,reason);
     if(!reason)await validateComponentBatchDependencies(service,t);
     if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
+    if(isolatedAlpha(t,record)&&((t.status==='stage_done'&&t.attempt?.phase==='solid')||(t.attempt?.phase==='alpha'&&['rejected_content','infrastructure_timeout','blocked_undispatched'].includes(t.status)))){
+     assertAlphaReady({task:t,ready:args.ready,owner:alphaOwner(t),usedExecutors:usedAlphaExecutors()});args.ready.alpha_protocol='component-alpha-task-v1';
+    }
     if(args.ready)args.ready.used_executors=copy(t.executors);
    }
    if(r.operation==='accept-return'){
+    const alphaWork=t.attempt?.attempt_id===args.attempt_id?t.attempt:t.events.find(e=>e.application?.work?.attempt_id===args.attempt_id)?.application.work;
+    if(alphaWork?.phase==='alpha'&&alphaWork.alphaIsolation){
+     if(!t.events.some(event=>event.input.operation==='image-started'&&event.input.arguments?.attempt_id===args.attempt_id))reject('alpha缺少原attempt实际开始证据，保全同次返回并核对');
+     const verified=await verifyAlphaReturn({task:t,work:alphaWork,owner:alphaOwner(t),binding:alphaWork.alphaIsolation,receiptPath:args.alpha_receipt_path,preserveOnly:preserveOnly||t.attempt?.attempt_id!==args.attempt_id});
+     for(const [key,value]of Object.entries(verified))if(!isDeepStrictEqual(args[key],value))reject('alpha原owner提交参数与隔离短回执不符');
+     delete args.alpha_receipt_path;
+    }else if(alphaWork?.alphaProtocol==='component-alpha-task-v1')reject('alpha隔离交接证据缺失，保全原返回并核对，禁止重发');
     if(preserveOnly||(t.attempt&&args.attempt_id!==t.attempt.attempt_id)){
      const original=t.attempt?.attempt_id===args.attempt_id?t.attempt:t.events.find(e=>e.application?.work?.attempt_id===args.attempt_id)?.application.work;
      if(!original||args.phase!==original.phase||args.component_id!=='C01')reject('返回attempt或阶段归属不符');
@@ -476,6 +505,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const sequence=t.operations.find(o=>o.operationId===r.operationId).sequence;
     const frozenInputSha256=hash(await readFile(prepared.input_record_path));t=refresh();
     t.attempt={...prepared,...correctionFor(t,prepared.phase),sequence,toolArguments,frozenInputSha256,rawResultPath:join(returns,`${prepared.attempt_id}.json`),executor:args.ready.executor};
+    if(prepared.phase==='alpha'&&isolatedAlpha(t,record)){
+     t.attempt.alphaProtocol='component-alpha-task-v1';t.inFlight=true;t.status='permission_consumed';await service.save(t.projectId);
+     const binding=await freezeAlphaAttempt({task:t,work:t.attempt,ready:args.ready,owner:alphaOwner(t),directory:rootOf(t),usedExecutors:usedAlphaExecutors()});
+     t.attempt.alphaIsolation=binding;t.attempt.rawResultPath=binding.save.resultJsonPath;
+    }
     t.executors.push(args.ready.executor);t.inFlight=true;t.status='permission_consumed';
     t.scheduling={...(t.scheduling?.queuedAt?{queuedAt:t.scheduling.queuedAt}:{}),state:'reserved',attemptId:t.attempt.attempt_id,reservedAt:new Date().toISOString()};
    }else if(r.operation==='accept-return'&&!result.error){t.inFlight=false;t.status='saved_pending_review';t.candidate=copy(native);if(t.returnBlock)t.returnBlock={...t.returnBlock,resolvedAt:new Date().toISOString()};t.scheduling={...t.scheduling,state:'result_saved',endedAt:new Date().toISOString()};}

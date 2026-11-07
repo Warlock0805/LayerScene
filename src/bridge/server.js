@@ -66,6 +66,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if (terminal(r)) { clearTimeout(r.timer); timers.delete(r.timer); }
     if (saveRequest || onRecordChange) {
       const snapshot = structuredClone(view(r));
+      delete snapshot.persistenceError;
       r.persisting = Promise.resolve(r.persisting).then(async () => {
         if (saveRequest) await saveRequest(snapshot);
         if (onRecordChange) await onRecordChange(snapshot);

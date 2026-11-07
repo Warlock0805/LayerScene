@@ -73,7 +73,7 @@ export class ProjectService {
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
   suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
-  constructor(root, { styleAdapter, reuseAdapter, projectFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  constructor(root, { styleAdapter, reuseAdapter, projectFileIO, requestFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.requestFileIO=requestFileIO??{rename};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }
   recoveryStatus(id) { return recoveryStatus(this,id); }

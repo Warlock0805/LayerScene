@@ -53,7 +53,7 @@ export async function retireUnstartedBatch(service,id,input){
   const batch=p.sceneAssembly?.batches.find(b=>b.id===input.batchId);
   if(!batch||batch.enabled!==false||batch.pageId!==input.expectedPageId||!p.pages.some(page=>page.id===batch.pageId)||digest(batch)!==input.expectedBatchDigest||!isDeepStrictEqual(batch.members.map(m=>m.requestId),input.expectedMemberRequestIds))fail(service,'批次须仍存在、精确暂停且保持原页面与成员范围');
   if(!batch.members.length||batch.members.some(m=>m.kind&&m.kind!=='production'||!validId(m.approvalId)||!validId(m.requestId)||!Number.isInteger(m.maxCalls)||m.maxCalls<1))fail(service,'停止范围须全为原生产成员');
-  if(rows(batch.plans).length||rows(batch.deliveryObservations).length||batch.appliedPlanDigest||Object.keys(batch.imageBindings??{}).length||Object.keys(batch.imageVersions??{}).length||Object.keys(batch.textBindings??{}).length)fail(service,'批次已有布局、交付或素材绑定');
+  if(rows(batch.plans).length||rows(batch.deliveryObservations).length||rows(p.sceneAssembly.operations).some(o=>o.batchId===batch.id||o.input?.batchId===batch.id)||batch.appliedPlanDigest||Object.keys(batch.imageBindings??{}).length||Object.keys(batch.imageVersions??{}).length||Object.keys(batch.textBindings??{}).length)fail(service,'批次已有布局、操作、交付或素材绑定');
   const approvalIds=[...new Set(batch.members.map(m=>m.approvalId))],tasks=rows(p.componentGeneration?.tasks),affected=tasks.filter(t=>approvalIds.includes(t.approval?.id));
   if(rows(p.sceneAssembly?.batches).some(b=>b.id!==batch.id&&b.members.some(m=>approvalIds.includes(m.approvalId))))fail(service,'原批准仍被其他批次共享');
   const approvals=approvalIds.map(approvalId=>{

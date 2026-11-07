@@ -12,6 +12,9 @@ import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {retireUnstartedBatch} from '../../src/editor/unstarted-batch-retirement.js';
 import {createContinuousCreation} from '../../src/editor/continuous-creation.js';
 import {createComponentRequestStore} from '../../src/editor/component-request-store.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+const coordinator='00000000-0000-0000-0000-000000000001';
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-unstarted-stop-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -26,7 +29,7 @@ async function fixture(t){
  const batch=await service.createAssemblyBatch(id,{operationId:'old-batch',pageId,listDigest:d.digest,confirmation:{productionReview:fixtureProductionReview(d)},members:['C01','C02'].map(componentId=>({componentId,approvalId:a.id,maxCalls:2}))});
  const hooks=portableHooks(service,componentExecutionHooks(service,createComponentGeneration(service,{adapter:async()=>{throw new Error('零图片验收不得调用工作流');}}).hooks));
  const input={requestId:batch.members[0].requestId,text:'制作底板',context:{projectId:id,pageId,batchId:batch.id,approvalId:a.id,componentId:'C01',maxCalls:2}};
- const record={...input,targetThreadId:'coordinator',...await hooks.prepareRequest(input),status:'queued'};
+ const record={...input,targetThreadId:coordinator,...await hooks.prepareRequest(input),status:'queued'};
  await hooks.onRecordChange(record);await hooks.saveRequest(record,'controlled-secret');
  const current=service.current(id),liveBatch=current.sceneAssembly.batches[0];liveBatch.enabled=false;await service.save(id);
  const stopInput=()=>({batchId:batch.id,operationId:'stop-original',evidence:'已核对原执行权从未领取，停止原批次供当前范围重新审阅',expectedPageId:pageId,expectedBatchDigest:digest(liveBatch),expectedMemberRequestIds:liveBatch.members.map(m=>m.requestId)});
@@ -74,14 +77,14 @@ test('停止快照写盘后一次发布，等待中的迟到领取看到已提�
  f.service.projectFileIO={async writeFile(...args){await fileIO.writeFile(...args);entered();await gate;}};
  const stopping=retireUnstartedBatch(f.service,f.id,f.stopInput());await arrived;
  assert.equal(f.service.current(f.id).executionStops,undefined);
- const claiming=f.hooks.progressRequest(f.record,{result:{operation:'execution-claim',taskId:f.record.context.id,coordinatorThreadId:'coordinator',executorId:'late-worker',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'late-worker'},evidence:'受控迟到委派'}}});
+ const claiming=f.hooks.progressRequest(f.record,{result:{operation:'execution-claim',taskId:f.record.context.id,coordinatorThreadId:coordinator,executorId:'late-worker',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'late-worker'},evidence:'受控迟到委派'}}});
  release();const result=await stopping;await assert.rejects(claiming,/永久停止/);
  assert.equal(f.service.current(f.id).executionStops.length,1);assert.deepEqual(f.service.current(f.id).executionStops[0],result.stop);assert.equal(f.record.execution.state,'queued');
 });
 
 test('执行权刚领取而桥尚未保存回执时，也不能将旧公开queued记录永久停止',async t=>{
  const f=await fixture(t);
- const claim=await f.hooks.progressRequest(f.record,{result:{operation:'execution-claim',taskId:f.record.context.id,coordinatorThreadId:'coordinator',executorId:'claimed-worker',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'claimed-worker'},evidence:'受控实际委派'}}});
+ const claim=await f.hooks.progressRequest(f.record,{result:{operation:'execution-claim',taskId:f.record.context.id,coordinatorThreadId:coordinator,executorId:'claimed-worker',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'claimed-worker'},evidence:'受控实际委派'}}});
  assert.equal(claim.executionGranted,true);
  await assert.rejects(retireUnstartedBatch(f.service,f.id,f.stopInput()),/执行权|执行者/);
  assert.equal(f.service.current(f.id).executionStops,undefined);
@@ -133,7 +136,7 @@ test('服务端仍有领取证据或工作流目录时拒绝仅凭公开queued�
 test('永久停止后拒绝迟到执行权领取、初始化、完成、恢复和旧批准再次提交，当前范围显示需重新审阅',async t=>{
  const f=await fixture(t);await retireUnstartedBatch(f.service,f.id,f.stopInput());
  const before=structuredClone(f.service.current(f.id)),execution=structuredClone(f.record.execution);
- for(const operation of ['execution-claim','execution-start','reference','initialize'])await assert.rejects(f.hooks.progressRequest(f.record,{result:{operation,taskId:f.record.context.id,operationId:'late',coordinatorThreadId:'coordinator',executorId:'fresh-executor',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'fresh-executor'},evidence:'受控委派'}}}),/永久停止/);
+ for(const operation of ['execution-claim','execution-start','reference','initialize'])await assert.rejects(f.hooks.progressRequest(f.record,{result:{operation,taskId:f.record.context.id,operationId:'late',coordinatorThreadId:coordinator,executorId:'fresh-executor',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{id:'fresh-executor'},evidence:'受控委派'}}}),/永久停止/);
  await assert.rejects(f.hooks.completeRequest(f.record,{result:{taskId:f.record.context.id}}),/永久停止/);
  await assert.rejects(f.hooks.prepareRequest({...f.input,requestId:'new-old-approval'}),/永久停止/);
  await assert.rejects(createComponentGeneration(f.service).coordinationRecord(f.id,{requestId:f.record.requestId,evidence:'恢复原任务'}),/永久停止/);
@@ -141,4 +144,21 @@ test('永久停止后拒绝迟到执行权领取、初始化、完成、恢复�
  const state=createContinuousCreation(f.service,f.planning).inspect(f.id,f.pageId);
  assert.deepEqual(state.scope.newComponentIds,['C01','C02']);assert.deepEqual(state.scope.existingComponentIds,[]);assert.equal(state.batch,null);
  assert.equal(f.service.current(f.id).referencePlanning.approvals.length,1);
+});
+
+test('公开停止接口认证后撤回原许可，迟到claim先被组件最外层门禁拒绝，旧批准与任务均不能再次派发',async t=>{
+ const f=await fixture(t),running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,componentExecution:true,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){throw new Error('停止验收不得派发外部任务');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],path=`/api/projects/${f.id}/retire-unstarted-batch`;
+ const post=async(path,input,headers={})=>{const response=await fetch(running.origin+path,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:JSON.stringify(input)});return {status:response.status,body:await response.json()};};
+ assert.equal((await post(path,f.stopInput(),{'X-LayerScene-Token':''})).status,403);
+ assert.equal((await post(path,f.stopInput(),{Origin:'https://untrusted.example'})).status,403);
+ const stopped=await post(path,f.stopInput());assert.equal(stopped.status,200,JSON.stringify(stopped.body));
+ const callbackPath=`/api/component-codex/callback/${f.record.requestId}`,callback={requestId:f.record.requestId,targetThreadId:f.record.targetThreadId,status:'running',result:{operation:'execution-claim',taskId:f.record.context.id,coordinatorThreadId:f.record.targetThreadId,executorId:'late-http-worker',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:'late-http-worker'},evidence:'受控外部委派'}}};
+ for(const operation of ['execution-claim','reference','initialize']){const late=await post(callbackPath,{...callback,result:{...callback.result,operation}},{Authorization:'Bearer controlled-secret'});assert.equal(late.status,409,JSON.stringify(late.body));assert.match(late.body.error,/永久停止/);}
+ const complete=await post(callbackPath,{...callback,status:'completed',response:'迟到完成',source:{host:'controlled',interface:'test',responseId:'late'},result:{taskId:f.record.context.id}},{Authorization:'Bearer controlled-secret'});assert.equal(complete.status,409);assert.match(complete.body.error,/永久停止/);
+ const binding=await(await fetch(running.origin+'/api/component-codex/binding')).json();
+ const resubmit=await post('/api/component-codex/requests',{...f.input,targetThreadId:coordinator,requestId:'resubmit-old-approval'},{'X-LayerScene-Session':binding.sessionToken});assert.equal(resubmit.status,409);assert.match(resubmit.body.error,/永久停止/);
+ const restored=await post(`/api/projects/${f.id}/check-generation`,{requestId:f.record.requestId});assert.equal(restored.status,409);assert.match(restored.body.error,/永久停止/);
+ assert.equal(f.service.current(f.id).componentGeneration.tasks[0].request.execution.state,'queued');assert.equal(f.service.current(f.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.id).executionStops.length,1);
 });

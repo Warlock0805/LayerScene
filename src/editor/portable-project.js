@@ -38,7 +38,8 @@ async function noLinks(s, path) {
 function portable(s, id) { return s.current(id).portableRecovery; }
 export function archivedTask(s, id, taskId) { return portable(s,id)?.taskIds?.includes(taskId) === true; }
 export function assertTaskExecution(s, id, taskId) {
- if (executionStopped(s.current(id),'task',taskId)) fail(s,'该未开始任务已永久停止；原批准、请求与预算记录保留供核对，不能恢复执行。');
+ const project=s.current(id),task=project.componentGeneration?.tasks.find(t=>t.id===taskId);
+ if (executionStopped(project,'task',taskId)||executionStopped(project,'approval',task?.approval?.id)) fail(s,'该未开始任务已永久停止；原批准、请求与预算记录保留供核对，不能恢复执行。');
  if (archivedTask(s,id,taskId)) fail(s, '该历史任务的冻结路径属于原工程；请回原工程核对。副本可编辑、恢复素材与使用正式风格，原执行项尚无官方迁移机制。');
 }
 export function assertApprovalExecution(s, id, approvalId) {
@@ -46,7 +47,8 @@ export function assertApprovalExecution(s, id, approvalId) {
  if (portable(s,id)?.approvalIds?.includes(approvalId)) fail(s, '原工程的历史批准不授予副本派发权；请为副本当前范围另行确认新增预算。');
 }
 export function assertRequestExecution(s,id,requestId) {
- if(executionStopped(s.current(id),'request',requestId))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
+ const project=s.current(id),task=project.componentGeneration?.tasks.find(t=>t.requestId===requestId);
+ if(executionStopped(project,'request',requestId)||executionStopped(project,'approval',task?.approval?.id))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
  if(portable(s,id)?.requestIds?.includes(requestId))fail(s,'该历史请求属于原工程；副本保留其状态，请回原工程核对，不重新投递原请求。');
 }
 export function portableHooks(s,hooks) {

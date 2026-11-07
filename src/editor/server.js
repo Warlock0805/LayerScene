@@ -23,6 +23,7 @@ import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
 import { PORTABLE_LIMIT, portableHooks, assertRequestExecution } from './portable-project.js';
+import { retireUnstartedBatch } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
@@ -313,6 +314,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
+      const retireBatchRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/retire-unstarted-batch$/);
+      if(retireBatchRoute&&req.method==='POST')return send(200,await retireUnstartedBatch(service,retireBatchRoute[1],body));
       const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|status))?$/);
       if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
       const onboardingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/onboarding$/);

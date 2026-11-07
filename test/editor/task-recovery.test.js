@@ -265,3 +265,39 @@ test('恢复原组件的大图片返回保持落盘，定位面板只显示有�
  const text=n=>[n.textContent,...n.children.map(text)].join(' '),entry=page.$('#generation-task-'+task.id),shown=text(page.$('#component-generation'));assert.equal(entry.open,true);assert.ok(shown.length<50000,`主面板文本应有界，实际 ${shown.length}`);assert.doesNotMatch(shown,/data:image|controlled-private-callback|controlled-private-bearer/);assert.match(text(entry),new RegExp(task.id));assert.match(text(entry),new RegExp(task.contractSha256));assert.match(text(entry),/排除按钮与普通文字/);assert.match(text(entry),/原返回.*磁盘|磁盘.*原返回/);assert.equal(page.$('#assembly-batch').value,f.batch.id);
  await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);const saved=(await f.call(f.base+'/open',{})).value.componentGeneration.tasks.find(v=>v.id===task.id);assert.equal(saved.request.response,raw);assert.equal(saved.request.application.project.externalReturn,raw);assert.equal(f.envelopes.length,3);
 });
+
+test('明确替换整体视觉稿后原许可边界停止，草稿与备选不改变原请求',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual();
+ const replaced=await f.call(f.base+'/direction-replacements',{operationId:'replace-visual-direction',intent:'replace',confirmed:true,requirements:'整体视觉改为冷色石质',targets:[{requestId:e.requestId}]});
+ assert.equal(replaced.status,200,JSON.stringify(replaced.value));
+ const claim=await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
+ assert.equal(claim.status,409,JSON.stringify(claim.value));
+ const state=(await f.call(f.base+'/task-recovery')).value.tasks.find(t=>t.requestId===e.requestId);
+ assert.equal(state.state,'stopped');assert.equal(state.directionReplacement.id,replaced.value.replacement.id);assert.equal(state.actions.continueOriginal,false);
+ await f.restart();assert.equal((await f.call(f.base+'/direction-replacements')).value.replacements[0].id,replaced.value.replacement.id);
+});
+
+test('任务中心保存草稿及独立备选，明确替换后显示暂停并保留返回画布的选择',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),{openEditorPage}=await import('../../test-support/editor-page.js'),storage=new Map();
+ const page=await openEditorPage({origin:f.origin,projectId:e.context.projectId,storage});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#task-recovery-button');page.$('#direction-requirements').value='冷色石质的新方向';page.$('#direction-intent').value='draft';await page.click('#direction-save');
+ assert.equal((await f.call(f.base+'/direction-replacements')).value.replacements.length,0);
+ await page.click('#task-recovery-back');await page.click('#task-recovery-button');assert.equal(page.$('#direction-requirements').value,'冷色石质的新方向');assert.equal(page.$('#direction-target').value,e.requestId);
+ page.$('#direction-intent').value='alternative';await page.click('#direction-save');assert.match(page.$('#direction-status').textContent,/独立备选已保存.*原方向继续/);assert.equal((await f.call(f.base+'/direction-replacements')).value.replacements.length,0);
+ page.$('#direction-intent').value='replace';page.$('#direction-confirm').checked=true;await page.click('#direction-submit');
+ const replacements=(await f.call(f.base+'/direction-replacements')).value.replacements;assert.equal(replacements.length,1);assert.equal(replacements[0].requirements,'冷色石质的新方向');assert.match(page.$('#direction-status').textContent,/原方向已替换/);
+ await page.click('#task-recovery-back');await page.click('#task-recovery-button');assert.equal(page.$('#direction-requirements').value,'冷色石质的新方向');assert.equal(page.$('#direction-target').value,e.requestId);assert.equal(page.$('#direction-confirm').checked,true);
+});
+
+test('新方向经变化范围与新增批准后取得自己的许可，旧批准与剩余额度独立保留',async t=>{
+ const f=await fixture(t),{envelope:old}=await f.visual();
+ await f.call(f.base+'/direction-replacements',{operationId:'replace-for-new-approval',intent:'replace',confirmed:true,requirements:'冷色石质奖励页',targets:[{requestId:old.requestId}]});
+ let p=(await f.call(f.base+'/visual-input',{pageId:old.context.pageId,width:512,height:512,functions:'奖励底板及领取按钮',visualRequirements:'冷色石质'})).value;
+ p=(await f.call(f.base+'/approve-visual',{inputDigest:p.visualDrafts.input.digest,scope:'本次新方向一张视觉稿',maxCalls:1,stopCondition:'本次取得返回即停',actor:'user',purpose:'validation',authorizationSource:'prior-chat-approval',authorizationEvidence:'受控测试中独立批准一份新增方向'})).value;
+ const approval=p.visualDrafts.approvals.at(-1),binding=(await f.call('/api/visual-codex/binding')).value,requestId='new-direction-visual';
+ const submitted=await f.call('/api/visual-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'执行已确认的新方向',context:{projectId:p.id,pageId:old.context.pageId,inputDigest:p.visualDrafts.input.digest,approvalId:approval.id}},{'x-layerscene-session':binding.sessionToken});assert.equal(submitted.status,202,JSON.stringify(submitted.value));await new Promise(r=>setImmediate(r));
+ const e=f.envelopes.find(v=>v.requestId===requestId);assert.ok(e);
+ const claim=await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});assert.equal(claim.value.application.dispatchGranted,true,JSON.stringify(claim.value));
+ const current=(await f.call(f.base)).value;assert.equal(current.visualDrafts.approvals.length,2);assert.equal(current.visualDrafts.approvals[0].id,old.context.approvalId);assert.equal(current.visualDrafts.attempts.find(a=>a.requestId===old.requestId).dispatchedAt,undefined);assert.equal(current.directionReplacements.records[0].newDirection.budgetGranted,false);
+});

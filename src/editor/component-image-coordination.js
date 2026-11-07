@@ -1,3 +1,4 @@
+import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
@@ -15,8 +16,12 @@ const canonical=value=>JSON.stringify(value&&typeof value==='object'?(Array.isAr
 export function createComponentImageCoordination(service){
  const state=id=>service.current(id).componentImageCoordination??={images:[]};
  const imageOf=(id,imageId)=>{const image=state(id).images.find(i=>i.id===imageId);if(!image)fail('图片级协调任务不存在');return image;};
- const taskOf=(image,member)=>service.current(image.projectId).componentGeneration?.tasks.find(t=>t.requestId===member.requestId);
- const finished=task=>task&&!task.inFlight&&task.requestStatus!=='unknown'&&(task.binding||task.candidateId||task.deliveredVersionId||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||task.requestStatus==='failed'&&!task.candidate);
+ const taskOf=(image,member)=>{
+  const p=service.current(image.projectId),task=p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId);if(task)return task;
+  const scope={projectId:image.projectId,pageId:image.pageId,requestId:member.requestId,componentId:member.componentId,approval:{id:member.approvalId??image.confirmation.approval.id}};
+  return directionReplacementFor(p,scope)?{...scope,status:'direction_replaced',inFlight:false,events:[],maxCalls:member.maxCalls}:undefined;
+ };
+ const finished=task=>task&&!task.inFlight&&task.requestStatus!=='unknown'&&(directionReplacementFor(service.current(task.projectId),task)&&!['saved_pending_review','delivered'].includes(task.status)||task.binding||task.candidateId||task.deliveredVersionId||['budget_exhausted','ended_with_missing','blocked_undispatched'].includes(task.status)||task.requestStatus==='failed'&&!task.candidate);
  function memberStatus(image,member){const task=taskOf(image,member);return task?.requestStatus==='unknown'?'unknown':task?.returnBlock&&!task.returnBlock.resolvedAt?task.returnBlock.code:task?.inFlight?'in_flight':task?.status??'waiting';}
  function snapshot(id,imageId){
   const image=imageOf(id,imageId),members=image.members.map(m=>{const task=taskOf(image,m);return {...copy(m),status:memberStatus(image,m),...(task?{taskId:task.id,requestStatus:task.requestStatus,attemptId:task.attempt?.attempt_id??null,qualified:!!(task.binding||task.candidateId||task.deliveredVersionId),...(task.returnBlock?{returnBlock:copy(task.returnBlock)}:{}),...(task.binding?{binding:copy(task.binding)}:{})}:{})};});
@@ -54,7 +59,7 @@ export function createComponentImageCoordination(service){
   for(const previous of image.members.slice(0,position))if(!finished(taskOf(image,previous)))fail('同图须按权威清单顺序处理，先保存并审核原成员或登记真实终态');
  }
  async function claim(record,result){
-  const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);
+  const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);assertDirectionDispatch(service.current(image.projectId),record.context);
   const full=componentBatchBinding(service,record.context);if(full)await confirmation(image.projectId,{imageCoordinationId:image.id,confirmation:{path:full.path,sha256:full.sha256,listingPath:full.listingPath,revision:full.revision}});
   await validate(record);
   const reason=componentBatchReason(service,record.context);if(reason)fail(reason);
@@ -76,6 +81,7 @@ export function createComponentImageCoordination(service){
   return image;
  }
  async function started(record,result){
+  assertDirectionDispatch(service.current(record.context.projectId),record.context);
   const image=assertOwner(record,result),reason=componentBatchReason(service,record.context);if(reason)fail(reason);
   await validateComponentBatchDependencies(service,record.context);
   if(!image.owner.startedAt){if(!(await hostImageCapacity(service,{excludeImageId:image.id,excludeTaskId:record.context.id})).available)fail('设计与组件制作共享的两个执行位置已占用，原图片协调者等待实际容量');image.owner.startedAt=new Date().toISOString();image.owner.startEvidence=result.evidence;await publish(image);}

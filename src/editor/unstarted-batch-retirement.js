@@ -25,6 +25,12 @@ export function executionStopped(project,kind,id){
  return rows(project.executionStops).some(stop=>stop.kind==='unstarted-batch'&&(kind==='batch'?stop.batchId===id:kind==='approval'?stop.approvals.some(a=>a.approvalId===id):stop.members.some(m=>m[kind==='task'?'taskId':'requestId']===id)));
 }
 
+export function unstartedBatchRetirementState(service,id,batchId){
+ const p=service.current(id),batch=p.sceneAssembly?.batches.find(b=>b.id===batchId);
+ if(!batch)fail(service,'原批次不存在');
+ return {batchId:batch.id,expectedPageId:batch.pageId,expectedBatchDigest:digest(batch),expectedMemberRequestIds:batch.members.map(m=>m.requestId)};
+}
+
 function queuedExecution(service,record,task){
  const execution=record?.execution;
  if(record?.requestId!==task.requestId||record.context?.id!==task.id||record.context?.projectId!==task.projectId||record.context?.approval?.id!==task.approval.id||record.context?.pageId!==task.pageId||record.context?.componentId!==task.componentId||record.context?.assemblyScope?.batchId!==task.assemblyScope?.batchId)fail(service,'原请求与任务冻结身份不符');
@@ -51,6 +57,7 @@ export async function retireUnstartedBatch(service,id,input){
   if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'同一停止操作标识已有其他范围或依据');return {stop:copy(prior),project:copy(p),replayed:true};}
   if(executionStopped(p,'batch',input.batchId))fail(service,'该批次已有永久停止记录，请核对原操作');
   const batch=p.sceneAssembly?.batches.find(b=>b.id===input.batchId);
+  if(p.portableRecovery?.requestIds?.some(requestId=>batch?.members.some(m=>m.requestId===requestId)))fail(service,'历史批次执行权属于原工程，请回原工程核对；副本素材仍可编辑与导出');
   if(!batch||batch.enabled!==false||batch.pageId!==input.expectedPageId||!p.pages.some(page=>page.id===batch.pageId)||digest(batch)!==input.expectedBatchDigest||!isDeepStrictEqual(batch.members.map(m=>m.requestId),input.expectedMemberRequestIds))fail(service,'批次须仍存在、精确暂停且保持原页面与成员范围');
   if(!batch.members.length||batch.members.some(m=>m.kind&&m.kind!=='production'||!validId(m.approvalId)||!validId(m.requestId)||!Number.isInteger(m.maxCalls)||m.maxCalls<1))fail(service,'停止范围须全为原生产成员');
   if(rows(batch.plans).length||rows(batch.deliveryObservations).length||rows(p.sceneAssembly.operations).some(o=>o.batchId===batch.id||o.input?.batchId===batch.id)||batch.appliedPlanDigest||Object.keys(batch.imageBindings??{}).length||Object.keys(batch.imageVersions??{}).length||Object.keys(batch.textBindings??{}).length)fail(service,'批次已有布局、操作、交付或素材绑定');

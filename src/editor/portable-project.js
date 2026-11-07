@@ -51,6 +51,12 @@ export function assertRequestExecution(s,id,requestId) {
  if(executionStopped(project,'request',requestId)||executionStopped(project,'approval',task?.approval?.id))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
  if(portable(s,id)?.requestIds?.includes(requestId))fail(s,'该历史请求属于原工程；副本保留其状态，请回原工程核对，不重新投递原请求。');
 }
+export function assertBatchExecution(s,id,batch) {
+ if(executionStopped(s.current(id),'batch',batch.id))fail(s,'该未开始批次已永久停止；原批准、请求与预算记录保留供核对，不能恢复执行。');
+ for(const member of batch.members)if(member.kind!=='qualified-version'){
+  assertApprovalExecution(s,id,member.approvalId);assertRequestExecution(s,id,member.requestId);
+ }
+}
 export function portableHooks(s,hooks) {
  const result={...hooks};
  for(const key of ['prepareRequest','progressRequest','terminalProgressRequest','completeRequest','onRecordChange'])if(typeof hooks[key]==='function')result[key]=async(record,...args)=>{

@@ -14,7 +14,61 @@ import {createContinuousCreation} from '../../src/editor/continuous-creation.js'
 import {createComponentRequestStore} from '../../src/editor/component-request-store.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {advanceAssemblyBatch} from '../../src/editor/scene-assembly.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 const coordinator='00000000-0000-0000-0000-000000000001';
+
+test('永久停止批次再次继续先拒绝，暂停状态与持久原件完全保留',async t=>{
+ const f=await fixture(t);await retireUnstartedBatch(f.service,f.id,f.stopInput());
+ const before=structuredClone(f.service.current(f.id)),file=join(f.service.directory(f.id),'project.json'),bytes=await readFile(file);
+ await assert.rejects(advanceAssemblyBatch(f.service,f.id,{batchId:f.batch.id,enabled:true},async()=>{throw new Error('已停止批次不得派发');}),/永久停止/);
+ assert.deepEqual(f.service.current(f.id),before);assert.deepEqual(await readFile(file),bytes);
+ assert.equal((await new ProjectService(f.root).open(f.id)).sceneAssembly.batches[0].enabled,false);
+});
+
+test('批次界面明确停止未开始范围，显示持久停止反馈且可返回原画布',async t=>{
+ const f=await fixture(t),running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:coordinator,transport:{async submit(){throw new Error('停止验收不得派发');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const page=await openEditorPage({origin:running.origin,projectId:f.id});t.after(()=>page.dispose());
+ if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#generation-button');
+ assert.ok(page.$('#assembly-retire'),'暂停批次提供明确停止入口');
+ assert.equal(page.$('#assembly-retire').disabled,false);
+ page.$('#assembly-retire-evidence').value='实际核对原请求未取得执行权，停止本批原许可';
+ await page.click('#assembly-retire');
+ assert.match(page.$('#assembly-notice').textContent,/永久停止.*原批准.*保留/);
+ assert.equal(page.$('#assembly-retire').disabled,true);assert.equal(page.$('#assembly-closeout-continue').disabled,true);
+ await page.key('Escape');assert.equal(page.$('#editor').hidden,false);
+ assert.equal(f.service.current(f.id).executionStops.length,1);assert.equal(f.service.current(f.id).sceneAssembly.batches[0].enabled,false);
+ await page.click('#task-recovery-button');
+ const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],recovery=await(await fetch(`${running.origin}/api/projects/${f.id}/task-recovery`,{headers:{'X-LayerScene-Token':token}})).json(),task=recovery.tasks.find(t=>t.requestId===f.record.requestId);
+ assert.equal(task.state,'stopped');assert.equal(task.nextAction,'view_original_record');assert.equal(task.actions.check,false);assert.equal(task.actions.coordinate,false);assert.equal(task.actions.continueOriginal,false);
+ assert.equal(page.$('#task-recovery-check-'+f.record.requestId),null);
+});
+
+test('未知执行记录从界面拒绝停止并说明原因，暂停状态和原批准保持',async t=>{
+ const f=await fixture(t);f.service.current(f.id).componentGeneration.tasks[0].status='unknown';await f.service.save(f.id);
+ const running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:coordinator,transport:{async submit(){throw new Error('未知验收不得派发');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const page=await openEditorPage({origin:running.origin,projectId:f.id});t.after(()=>page.dispose());
+ if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#generation-button');const before=structuredClone(f.service.current(f.id));
+ page.$('#assembly-retire-evidence').value='请求未知，要求核对是否能够停止';await page.click('#assembly-retire');
+ assert.match(page.$('#assembly-notice').textContent,/不能停止.*状态无法证明从未开始/);assert.deepEqual(f.service.current(f.id),before);
+ assert.equal(page.$('#assembly-retire').disabled,false);await page.key('Escape');assert.equal(page.$('#editor').hidden,false);
+});
+
+test('独立备份不能接管或停止原请求，拒绝继续保留暂停，素材编辑撤销保存导出可用',async t=>{
+ const f=await fixture(t);await f.service.importPng(f.id,{name:'历史素材',bytes:await readFile(new URL('../fixtures/panel.png',import.meta.url))});await f.service.addText(f.id,{content:'历史文案'});await f.service.save(f.id);
+ const original=structuredClone(f.service.current(f.id)),archive=await f.service.backupProject(f.id),destination=new ProjectService(join(f.root,'independent')),{project}=await destination.importProject({archive}),batch=destination.current(project.id).sceneAssembly.batches[0];
+ const before=structuredClone(destination.current(project.id));
+ await assert.rejects(advanceAssemblyBatch(destination,project.id,{batchId:batch.id,enabled:true},async()=>{throw new Error('副本不得派发原预算');}),/原工程|历史批准/);assert.deepEqual(destination.current(project.id),before);
+ await assert.rejects(retireUnstartedBatch(destination,project.id,{...f.stopInput(),expectedBatchDigest:digest(batch),operationId:'copy-stop'}),/历史批次执行权属于原工程/);
+ const text=project.pages[0].instances.find(n=>n.type==='text');await destination.updateText(project.id,text.id,{content:'副本编辑'});await destination.undo(project.id);assert.equal(destination.current(project.id).pages[0].instances.find(n=>n.id===text.id).content,'历史文案');await destination.redo(project.id);await destination.save(project.id);
+ const reopened=await new ProjectService(join(f.root,'independent')).open(project.id);assert.equal(reopened.pages[0].instances.find(n=>n.id===text.id).content,'副本编辑');assert.deepEqual(await destination.asset(project.id,project.versions[0].id),await f.service.asset(f.id,original.versions[0].id));
+ const exported=await destination.preparePageExport(project.id,{pageId:reopened.pages[0].id,revision:destination.current(project.id).revision});assert.equal(exported.layout.layers.find(n=>n.id===text.id).content,'副本编辑');assert.equal(exported.layout.layers.find(n=>n.type==='image').assetStatus,'available');
+ assert.deepEqual(f.service.current(f.id),original);assert.equal(original.executionStops,undefined);
+});
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-unstarted-stop-'));t.after(()=>rm(root,{recursive:true,force:true}));

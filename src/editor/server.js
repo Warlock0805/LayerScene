@@ -4,6 +4,7 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
+import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
 import { createSceneVisuals } from './scene-visuals.js';
 import { createServer } from 'node:http';
@@ -22,8 +23,8 @@ import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
-import { PORTABLE_LIMIT, portableHooks, assertRequestExecution } from './portable-project.js';
-import { retireUnstartedBatch } from './unstarted-batch-retirement.js';
+import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertBatchExecution } from './portable-project.js';
+import { retireUnstartedBatch, unstartedBatchRetirementState } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
 import { createHostOperations } from './host-operations.js';
@@ -115,6 +116,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation')=>{if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,kind,...(pageId?{pageId}:{})}},role);};
   const prepareBatch=async(id,batch,input={})=>{
     if(!batch||input.enabled===false)return;
+    assertBatchExecution(service,id,batch);
+    assertBatchAuthorization(service,service.current(id),batch);
     const tasks=service.current(id).componentGeneration?.tasks??[];
     if(batch.members.some(m=>m.kind!=='qualified-version'&&!m.dispatchError&&!tasks.some(t=>t.requestId===m.requestId)))await prepareDispatch(id,'editing',batch.pageId);
   };
@@ -315,6 +318,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
       const retireBatchRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/retire-unstarted-batch$/);
+      if(retireBatchRoute&&req.method==='GET')return send(200,unstartedBatchRetirementState(service,retireBatchRoute[1],url.searchParams.get('batchId')));
       if(retireBatchRoute&&req.method==='POST')return send(200,await retireUnstartedBatch(service,retireBatchRoute[1],body));
       const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|status))?$/);
       if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}

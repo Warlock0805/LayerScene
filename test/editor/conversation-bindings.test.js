@@ -43,6 +43,35 @@ test('工程选择Codex项目后保存冷重开，独立工程具有各自持续
  assert.equal(cold.conversationState(other.id).planning.current,null);
 });
 
+const trustedSessionOptions=(id,input)=>({currentSession:{protocol:'current-session-open-v1',workspaceId:id,role:input.role,operationId:input.operationId,host:input.binding.host,projectId:input.binding.projectId,threadId:input.binding.threadId,digest:'a'.repeat(64)},reverifyCurrentSession:async()=>({operationId:input.operationId,host:input.binding.host,projectId:input.binding.projectId,threadId:input.binding.threadId,digest:'a'.repeat(64)}),beforePublish:()=>{}});
+test('服务可信当前聊天模式在同工程允许两个职责，持久保存各自身份且普通关联仍拒绝共享',async t=>{
+ const {root,service,project}=await fixture(t),id=project.id,binding={host:'local',projectId:'codex-game',threadId:'verified-current',title:'当前主聊天'};
+ await service.selectCodexProject(id,{actor:'user',host:'local',projectId:'codex-game',name:'游戏UI'});
+ const edit={actor:'user',role:'editing',operationId:'current-editing',evidence:'原生当前聊天',binding};await service.bindConversation(id,edit,trustedSessionOptions(id,edit));
+ const cold=new ProjectService(root);await cold.open(id);
+ const plan={actor:'user',role:'planning',operationId:'current-planning',evidence:'原生当前聊天',binding};await cold.bindConversation(id,plan,trustedSessionOptions(id,plan));
+ const state=cold.conversationState(id);assert.equal(state.planning.current.threadId,state.editing.current.threadId);assert.notEqual(state.planning.current.id,state.editing.current.id);assert.equal(state.planning.current.currentSession.role,'planning');assert.equal(state.editing.current.currentSession.role,'editing');
+ await assert.rejects(cold.bindConversation(id,{...plan,operationId:'ordinary-planning',previousBindingId:state.planning.current.id,binding:{...binding,currentSession:state.editing.current.currentSession},currentSession:state.editing.current.currentSession}),/其他.*角色/);
+ assert.deepEqual(cold.conversationState(id),state);
+});
+
+test('正文伪造当前聊天标记不持久生效，也不能放宽旧绑定跨职责排他',async t=>{
+ const {service,project}=await fixture(t),id=project.id,binding={host:'local',projectId:'codex-game',threadId:'ordinary-current',title:'普通聊天'};
+ await service.selectCodexProject(id,{actor:'user',host:'local',projectId:'codex-game',name:'游戏UI'});
+ const edit={actor:'user',role:'editing',operationId:'fake-editing',evidence:'自报标记',binding};const fake=trustedSessionOptions(id,edit).currentSession;
+ await service.bindConversation(id,{...edit,currentSession:fake,binding:{...binding,currentSession:fake}});assert.equal(service.conversationState(id).editing.current.currentSession,undefined);
+ const plan={...edit,role:'planning',operationId:'verified-planning'};await assert.rejects(service.bindConversation(id,plan,trustedSessionOptions(id,plan)),/其他.*角色/);
+});
+
+test('可信当前聊天绑定在锁内复核原生身份，缺少复核或落盘前身份变化均保护原归属',async t=>{
+ const {service,project}=await fixture(t),id=project.id,binding={host:'local',projectId:'codex-game',threadId:'verified-current',title:'当前主聊天'};
+ await service.selectCodexProject(id,{actor:'user',host:'local',projectId:'codex-game',name:'游戏UI'});
+ const input={actor:'user',role:'editing',operationId:'verified-edit',evidence:'原生当前聊天',binding},before=service.conversationState(id),options=trustedSessionOptions(id,input);
+ await assert.rejects(service.bindConversation(id,input,{...options,reverifyCurrentSession:undefined}),/原生复核/);assert.deepEqual(service.conversationState(id),before);
+ let checks=0;await assert.rejects(service.bindConversation(id,input,{...options,reverifyCurrentSession:async()=>++checks===1?options.reverifyCurrentSession():null}),/原生身份复核/);assert.deepEqual(service.conversationState(id),before);
+ await assert.rejects(service.bindConversation(id,input,{...options,currentSession:{...options.currentSession,role:'planning'}}),/可信接入证明/);assert.deepEqual(service.conversationState(id),before);
+});
+
 test('首次并发提交只取得一个创建登记，冷重开保留未知创建，核对后绑定且撤销编辑不清除聊天',async t=>{
  const {root,service,project}=await fixture(t),id=project.id,pageId=project.pages[0].id;
  await assert.rejects(service.beginConversationCreation(id,{role:'planning',operationId:'before-selection'}),/选择.*Codex项目/);

@@ -11,6 +11,7 @@ import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
+import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
 async function nativeFixture(t,options={}){
@@ -34,11 +35,12 @@ async function nativeFixture(t,options={}){
 }
 const begin=f=>f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId:'current-open'});
 const complete=f=>f.call(f.base+'/complete',{confirmed:true,operationId:'current-open',threadId:currentThread});
+async function connectRole(f,role,operationId){const prepared=await f.call(f.base+'/begin',{confirmed:true,role,operationId});assert.equal(prepared.httpStatus,200,JSON.stringify(prepared));await f.open(prepared.operation);return f.call(f.base+'/complete',{confirmed:true,role,operationId,threadId:currentThread});}
 
-async function fixture(t,{codex={},currentSessionOptions={},clientOptions={}}={}){
- const root=await mkdtemp(join(tmpdir(),'ls-current-session-')),service=new ProjectService(root),project=await service.create({name:'当前聊天工程',width:256,height:256});
- await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
- await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});
+async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},projectFixture,unboundProject=false}={}){
+ const root=projectFixture?.root??await mkdtemp(join(tmpdir(),'ls-current-session-')),service=projectFixture?.service??new ProjectService(root),project=projectFixture?structuredClone(service.current(projectFixture.id)):await service.create({name:'当前聊天工程',width:256,height:256});
+ if(!unboundProject){await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});}
  const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},clientOptions,currentSessionOptions,codex:{routing:true,...codex}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
@@ -97,7 +99,7 @@ test('当前聊天公开接口继承编辑器凭据和来源保护',async t=>{
  assert.equal((await f.call(f.base+'?operationId=blocked',undefined,{'X-LayerScene-Token':'wrong'})).status,403);
 });
 
-test('同一聊天已承担界面设计职责时不能再接续组件制作职责',async t=>{
+test('普通聊天已承担界面设计职责时不能通过当前接入接管组件制作职责',async t=>{
  const f=await nativeFixture(t);
  await f.service.bindConversation(f.project.id,{actor:'user',role:'planning',operationId:'planning-current',evidence:'已核验界面设计职责',binding:{host:'local',projectId:'native-project',threadId:currentThread,title:'界面设计聊天'}});
  const prepared=await begin(f),before=f.service.conversationState(f.project.id);await f.open(prepared.operation);
@@ -160,4 +162,99 @@ test('接续前旧请求保持旧聊天和原callback凭据，当前会话不能
  const result=await f.call(original.callback.url,{requestId:input.requestId,targetThreadId:oldBinding.threadId,status:'completed',response:'旧请求候选',source:{host:'local',interface:'旧聊天',responseId:'original-response'},result:{projectId:p.id,pageId:original.context.pageId,instanceId:original.context.instanceId,inputRevision:original.context.inputRevision,targetVersion:original.context.targetVersion,commands:[{type:'updateText',changes:{content:'旧候选已完成'}}]}},{Authorization:'Bearer '+original.callback.token});
  assert.equal(result.httpStatus,200);assert.equal(result.application.status,'candidate');assert.equal(result.targetThreadId,oldBinding.threadId);assert.equal(result.conversation.bindingGeneration,oldBinding.id);
  const replay=await f.call('/api/codex/requests',input,{'X-LayerScene-Session':bridge.sessionToken});assert.equal(replay.httpStatus,200);assert.equal(replay.targetThreadId,oldBinding.threadId);assert.equal(f.queue.length,1);
+});
+
+test('同一真实核验当前聊天分别接续组件制作与界面设计，职责绑定和会话凭据独立',async t=>{
+ const f=await nativeFixture(t),editing=await connectRole(f,'editing','root-editing'),planning=await connectRole(f,'planning','root-planning');
+ assert.equal(editing.operation.state,'ready');assert.equal(planning.operation.state,'ready',planning.error??planning.operation.message);
+ assert.notEqual(editing.operation.binding.id,planning.operation.binding.id);assert.notEqual(editing.sessionToken,planning.sessionToken);
+ const state=(await f.call(`/api/projects/${f.project.id}/conversations`));assert.equal(state.editing.current.threadId,currentThread);assert.equal(state.planning.current.threadId,currentThread);
+ assert.equal(state.editing.current.currentSession.protocol,'current-session-open-v1');assert.equal(state.planning.current.currentSession.protocol,'current-session-open-v1');
+ assert.equal((await f.call(f.base+'/status?operationId=root-editing')).operation.state,'ready');assert.equal(f.queue.length,0);
+});
+
+test('双职责请求分别从原namespace直接领取与callback回流，令牌及职责范围不可交叉',async t=>{
+ const formal=await formalStyleFixture(t),style=(await formal.service.finalizeStyle(formal.id,formal.input)).version;
+ const f=await nativeFixture(t,{projectFixture:formal,codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})))})}});
+ const editing=await connectRole(f,'editing','dual-editing'),planning=await connectRole(f,'planning','dual-planning');assert.equal(planning.operation.state,'ready');
+ await f.service.addText(f.project.id,{content:'领取'});const p=f.service.current(f.project.id),instance=p.pages[0].instances.find(i=>i.type==='text'),bridge=await f.call('/api/codex/binding');
+ const scope=await f.call(`/api/projects/${p.id}/suite-scope`,{operationId:'zero-design-scope',sourceMode:'game-description',description:'根据已定稿风格规划奖励领取界面，只提出页面结构。',pages:[],styleVersionId:style.id});assert.equal(scope.httpStatus,200,JSON.stringify(scope));
+ const requested=await f.call(`/api/projects/${p.id}/suite-request`,{phase:'pages',scopeDigest:scope.scope.digest,instructions:'只规划页面，不生成图片'});assert.equal(requested.httpStatus,200,JSON.stringify(requested));const planningId=requested.request.requestId;
+ const editingId='dual-text-edit',sent=await f.call('/api/codex/requests',{requestId:editingId,text:'将领取改为立即领取',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}},{'X-LayerScene-Session':bridge.sessionToken});assert.equal(sent.httpStatus,202,JSON.stringify(sent));
+ for(const [operationId,requestId] of [['dual-planning',planningId],['dual-editing',editingId]])for(let n=0;n<100;n++){const value=await f.call(f.base+'/status?operationId='+operationId);if(value.delivery.deliveries.some(d=>d.requestId===requestId))break;await new Promise(r=>setTimeout(r,10));}
+ const claim=(operationId,sessionToken,requestId,extra={})=>f.call(f.base+'/claim',{operationId,sessionToken,requestId,...extra});
+ assert.equal((await claim('dual-editing',planning.sessionToken,editingId)).httpStatus,403);assert.equal((await claim('dual-editing',editing.sessionToken,planningId)).httpStatus,409);
+ assert.equal((await claim('dual-planning',planning.sessionToken,planningId,{role:'editing'})).httpStatus,409);
+ const designClaim=await claim('dual-planning',planning.sessionToken,planningId),editClaim=await claim('dual-editing',editing.sessionToken,editingId);assert.equal(designClaim.claimGranted,true);assert.equal(editClaim.claimGranted,true);
+ const readEnvelope=async result=>JSON.parse((await readFile(result.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]),design=await readEnvelope(designClaim),edit=await readEnvelope(editClaim);
+ assert.equal(design.conversation.role,'planning');assert.equal(edit.conversation.role,'editing');assert.equal(design.context.maxCalls,0);assert.equal(design.context.productionAuthorized,false);
+ const callback=(e,result)=>f.call(e.callback.url,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'当前聊天零图片结果',source:{host:'local',interface:'受控当前聊天',responseId:'response-'+e.requestId},result},{Authorization:'Bearer '+e.callback.token});
+ const designResult=await callback(design,{projectId:p.id,inputDigest:design.context.inputDigest,scopeDigest:design.context.scopeDigest,styleVersionId:design.context.styleVersionId,styleDigest:design.context.styleDigest,pages:[{name:'奖励领取',width:500,height:250}]});assert.equal(designResult.httpStatus,200,JSON.stringify(designResult));assert.equal(designResult.application.status,'applied');assert.equal(designResult.conversation.bindingGeneration,planning.operation.binding.id);
+ const editResult=await callback(edit,{projectId:p.id,pageId:edit.context.pageId,instanceId:edit.context.instanceId,inputRevision:edit.context.inputRevision,targetVersion:edit.context.targetVersion,commands:[{type:'updateText',changes:{content:'立即领取'}}]});assert.equal(editResult.httpStatus,200,JSON.stringify(editResult));assert.equal(editResult.application.status,'candidate');assert.equal(editResult.conversation.bindingGeneration,editing.operation.binding.id);assert.equal(f.queue.length,0);
+ assert.equal((await claim('dual-planning',planning.sessionToken,planningId)).claimGranted,false);assert.equal((await claim('dual-editing',editing.sessionToken,editingId)).claimGranted,false);
+ const adopted=await f.call(`/api/projects/${p.id}/adopt-candidate`,{candidateId:editResult.application.candidateId});assert.equal(adopted.httpStatus,200,JSON.stringify(adopted));
+ assert.equal((await f.call(`/api/projects/${p.id}/save`,{})).httpStatus,200);
+ const cold=new ProjectService(f.root),reopened=await cold.open(p.id);
+ assert.equal(reopened.pages.find(page=>page.id===p.pages[0].id).instances.find(value=>value.id===instance.id).content,'立即领取');
+ assert.equal(reopened.suitePlanning.scope.pages[0].name,'奖励领取');assert.equal(reopened.suitePlanning.requests.find(r=>r.requestId===planningId).status,'completed');
+ assert.equal(cold.conversationState(p.id).planning.current.id,planning.operation.binding.id);assert.equal(cold.conversationState(p.id).editing.current.id,editing.operation.binding.id);
+ assert.equal(JSON.stringify(reopened).includes(planning.sessionToken),false);assert.equal(JSON.stringify(reopened).includes(editing.sessionToken),false);
+});
+
+test('一侧职责接续后另一侧原冻结绑定继续领取，旧一侧会话保持拒绝',async t=>{
+ const f=await nativeFixture(t),editing=await connectRole(f,'editing','stable-editing'),planning=await connectRole(f,'planning','old-planning'),diagnosticPath=`/api/projects/${f.project.id}/conversations/diagnostics`;
+ const a=await f.call(diagnosticPath,{confirmed:true,role:'editing',operationId:'stable-editing-probe'}),b=await f.call(diagnosticPath,{confirmed:true,role:'planning',operationId:'old-planning-probe'});assert.equal(a.operation.state,'waiting');assert.equal(b.operation.state,'waiting');
+ const next=await connectRole(f,'planning','new-planning');assert.equal(next.operation.state,'ready');assert.notEqual(next.operation.binding.id,planning.operation.binding.id);
+ assert.equal((await f.call(f.base+'/claim',{operationId:'old-planning',sessionToken:planning.sessionToken,requestId:b.operation.operationId})).httpStatus,409);
+ const retained=await f.call(f.base+'/claim',{operationId:'stable-editing',sessionToken:editing.sessionToken,requestId:a.operation.operationId});assert.equal(retained.claimGranted,true);assert.equal((await f.call(f.base+'/status?operationId=stable-editing')).operation.binding.id,editing.operation.binding.id);assert.equal(f.queue.length,0);
+});
+
+test('公开接入不能伪造共享标记或改换冻结职责，普通关联仍禁止跨职责共用',async t=>{
+ const f=await nativeFixture(t),editing=await connectRole(f,'editing','protected-editing');
+ const fake=editing.operation.binding.currentSession;
+ assert.equal((await f.call(f.base+'/begin',{confirmed:true,role:'planning',operationId:'fake-planning',currentSession:fake})).httpStatus,400);
+ assert.equal((await f.call(f.base+'/complete',{confirmed:true,role:'planning',operationId:'protected-editing',threadId:currentThread})).httpStatus,409);
+ const ordinary=await f.call(`/api/projects/${f.project.id}/conversations/associate`,{confirmed:true,role:'planning',operationId:'ordinary-planning',threadId:currentThread,currentSession:fake,binding:{currentSession:fake}});assert.equal(ordinary.httpStatus,409);assert.equal(f.queue.length,0);
+});
+
+test('当前聊天模式始终拒绝跨工程承接同一聊天',async t=>{
+ const f=await nativeFixture(t);await connectRole(f,'editing','owned-editing');
+ const other=await f.service.create({name:'另一个工程',width:256,height:256});await f.service.selectCodexProject(other.id,{actor:'user',host:'local',projectId:'native-project',name:'宿主项目'});
+ const base=`/api/projects/${other.id}/current-session`,prepared=await f.call(base+'/begin',{confirmed:true,role:'planning',operationId:'foreign-planning'});await f.open(prepared.operation);
+ const result=await f.call(base+'/complete',{confirmed:true,role:'planning',operationId:'foreign-planning',threadId:currentThread});assert.equal(result.httpStatus,409);assert.match(result.error,/其他工程/);assert.equal(f.service.conversationState(other.id).planning.current,null);
+});
+
+test('原工程不在当前目录时，副本历史来源仍阻止当前聊天接管',async t=>{
+ const f=await nativeFixture(t),connected=await connectRole(f,'editing','source-editing');
+ const backup=await f.call(`/api/projects/${f.project.id}/backup`,{});assert.equal(backup.httpStatus,200);assert.equal(JSON.stringify(backup).includes(connected.sessionToken),false);
+ const {httpStatus,status,...archive}=backup,imported=await f.call('/api/project-import',{archive});assert.equal(imported.httpStatus,201,JSON.stringify(imported));const copy=imported.project;
+ await f.service.selectCodexProject(copy.id,{actor:'user',host:'local',projectId:'native-project',name:'宿主项目'});await rename(f.service.directory(f.project.id),f.service.directory(f.project.id)+'.source');
+ const base=`/api/projects/${copy.id}/current-session`,prepared=await f.call(base+'/begin',{confirmed:true,role:'planning',operationId:'copied-planning'});await f.open(prepared.operation);
+ const result=await f.call(base+'/complete',{confirmed:true,role:'planning',operationId:'copied-planning',threadId:currentThread});assert.equal(result.httpStatus,409);assert.match(result.error,/副本历史来源/);assert.equal(f.service.conversationState(copy.id).planning.current,null);assert.equal(f.queue.length,0);
+});
+
+test('双工作区显示同一工程主聊天，查看与返回画布保留设计草稿且不派发',async t=>{
+ const f=await nativeFixture(t);await connectRole(f,'editing','view-editing');await connectRole(f,'planning','view-planning');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#visual-button');page.$('#visual-requirements').value='保留领取文字，稍后调整布局';page.$('#visual-requirements').oninput();
+ assert.equal(page.$('#workspace-chat').textContent,'工程主聊天');const shared=page.$('#workspace-chat').title;assert.match(shared,/受控聊天.*已保存绑定/);
+ await page.click('#generation-button');assert.equal(page.$('#workspace-chat').textContent,'工程主聊天');assert.equal(page.$('#workspace-chat').title,shared);
+ await page.click('#workspace-chat');assert.match(page.$('#conversation-summary').textContent,/工程主聊天：受控聊天/);assert.equal(page.$('#conversation-workbench').hidden,false);
+ await page.click('#conversation-back');await page.click('#visual-button');assert.equal(page.$('#visual-requirements').value,'保留领取文字，稍后调整布局');assert.equal(f.queue.length,0);
+});
+
+test('工程首次从当前聊天接入时由原生项目归属原子保存项目选择与职责，客户端选择器不能替代身份证明',async t=>{
+ const f=await nativeFixture(t,{unboundProject:true}),path=f.base+'/begin',input={confirmed:true,role:'planning',operationId:'first-current',codexProjectId:'native-project'};
+ const prepared=await f.call(path,input);assert.equal(prepared.httpStatus,200,JSON.stringify(prepared));assert.equal(f.service.conversationState(f.project.id).codexProject,null);
+ const completeFirst=()=>f.call(f.base+'/complete',{confirmed:true,operationId:input.operationId,threadId:currentThread});
+ assert.equal((await completeFirst()).httpStatus,403);assert.equal(f.service.conversationState(f.project.id).codexProject,null);
+ await f.open(prepared.operation);
+ const write=f.service.projectFileIO.writeFile;f.service.projectFileIO.writeFile=async()=>{throw Object.assign(new Error('受控首次保存失败'),{code:'EIO'});};
+ const pending=await completeFirst();assert.equal(pending.operation.state,'pending-save');assert.equal(f.service.conversationState(f.project.id).codexProject,null);assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+ f.service.projectFileIO.writeFile=write;const result=await completeFirst();assert.equal(result.operation.state,'ready',JSON.stringify(result));
+ const selected=f.service.conversationState(f.project.id);assert.deepEqual(selected.codexProject,{host:'local',projectId:'native-project',name:'宿主项目'});assert.equal(selected.planning.current.threadId,currentThread);
+ const editing=await connectRole(f,'editing','first-editing');assert.equal(editing.operation.state,'ready');
+ const cold=new ProjectService(f.root);await cold.open(f.project.id);assert.equal(cold.conversationState(f.project.id).planning.current.id,result.operation.binding.id);
+ const changed=await f.call(path,{...input,operationId:'wrong-selector',codexProjectId:'another-project'});assert.equal(changed.httpStatus,409);assert.equal(f.queue.length,0);
 });

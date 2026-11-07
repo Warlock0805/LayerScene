@@ -89,34 +89,56 @@ function checkedBinding(service,state,value) {
  return {host:value.host,projectId:value.projectId,threadId:value.threadId,title:value.title};
 }
 
-async function assertExclusiveBinding(service,id,role,interfaceId,value) {
+const currentSessionProtocol='current-session-open-v1';
+const sessionFields=['protocol','workspaceId','role','operationId','host','projectId','threadId','digest'];
+function checkedCurrentSession(service,id,input,value,proof){
+ if(proof===undefined)return null;
+ if(!proof||Object.keys(proof).length!==sessionFields.length||sessionFields.some(key=>!text(proof[key]))||proof.protocol!==currentSessionProtocol||proof.workspaceId!==id||proof.role!==input.role||proof.operationId!==input.operationId||proof.host!=='local'||proof.host!==value.host||proof.projectId!==value.projectId||proof.threadId!==value.threadId||!/^[a-f0-9]{64}$/.test(proof.digest))throw service.editError('当前聊天可信接入证明与绑定范围不符',409);
+ return copy(proof);
+}
+function sameSession(bound,candidate,id){
+ const proof=bound.currentSession;
+ return !!candidate&&!!proof&&Object.keys(proof).length===sessionFields.length&&sessionFields.every(key=>text(proof[key]))&&proof.protocol===currentSessionProtocol&&proof.workspaceId===id&&proof.role===bound.role&&proof.host===bound.host&&proof.projectId===bound.projectId&&proof.threadId===bound.threadId&&/^[a-f0-9]{64}$/.test(proof.digest)&&['host','projectId','threadId'].every(key=>proof[key]===candidate[key]);
+}
+function containsThread(value,host,threadId){if(!value||typeof value!=='object')return false;if(value.threadId===threadId&&(value.host===host||value.hostId===host))return true;return Object.values(value).some(item=>item&&typeof item==='object'&&containsThread(item,host,threadId));}
+async function assertExclusiveBinding(service,id,role,interfaceId,value,currentSession) {
  for(const project of await service.list({includeDeleted:true})){
   if(project.purgePending)continue;
   const state=(service.projects.get(project.id)??JSON.parse(await readFile(join(service.directory(project.id),'project.json'),'utf8'))).conversationBindings;
   if(!state)continue;
+  if(project.id===id&&containsThread(state.sources,value.host,value.threadId))throw service.editError('该聊天属于副本历史来源，不能接管原工程聊天',409);
   const slots=[{role:'planning',interfaceId:null,...state.planning},{role:'editing',interfaceId:null,...state.editing}];
   for(const target of slots)for(const bound of [target.current,...target.history].filter(Boolean)){
    if(bound.host!==value.host||bound.threadId!==value.threadId)continue;
    if(project.id!==id)throw service.editError('该聊天已归属其他工程',409);
-   if(target.role!==role||target.interfaceId!==interfaceId)throw service.editError('该聊天已归属其他界面或角色',409);
+   if(target.interfaceId!==interfaceId||target.role!==role&&!sameSession(bound,currentSession,id))throw service.editError('该聊天已归属其他界面或角色',409);
   }
  }
 }
 
-export function bindConversation(service,id,input,{beforePublish}={}) {
+export function bindConversation(service,id,input,{beforePublish,currentSession,reverifyCurrentSession,initialCodexProject}={}) {
  return conversationBindingOperation(service,()=>service.candidateOperation(id,async()=>{
-  const {state,target,interfaceId}=targetSlot(service,id,input,copy(ensureConversationBindings(service.current(id))));
+  const candidate=copy(ensureConversationBindings(service.current(id)));
+  if(initialCodexProject){
+   if(candidate.codexProject||!currentSession||initialCodexProject.host!=='local'||![initialCodexProject.projectId,initialCodexProject.name].every(text))throw service.editError('首次项目选择需要尚未绑定的工程与原生当前聊天身份',409);
+   candidate.codexProject=copy(initialCodexProject);
+  }
+  const {state,target,interfaceId}=targetSlot(service,id,input,candidate);
   if(input.actor!=='user'||!text(input.evidence)||!text(input.operationId))throw service.editError('关联或接续聊天需要用户明确选择、确认依据和稳定操作标识');
   const prior=(target.associations??=[]).find(record=>record.operationId===input.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('聊天操作标识已有其他内容',409);await service.save(id);return conversationState(service,id,{interfaceId});}
   const value=checkedBinding(service,state,input.binding);
+  const session=checkedCurrentSession(service,id,input,value,currentSession);
+  const reverify=async()=>{if(!session)return;if(typeof reverifyCurrentSession!=='function')throw service.editError('当前聊天接入缺少独立原生复核',503);const identity=await reverifyCurrentSession();if(!identity||identity.operationId!==session.operationId||identity.digest!==session.digest||['host','projectId','threadId'].some(key=>identity[key]!==session[key])||initialCodexProject&&identity.projectName!==initialCodexProject.name)throw service.editError('当前聊天原生身份复核与冻结绑定不符',403);};
   if(target.creations.some(record=>['creating','unknown'].includes(record.status)))throw service.editError('原聊天创建待核对，请先核对原创建结果',409);
   const current=target.current;
   if(current&&(input.previousBindingId!==current.id))throw service.editError('请明确确认当前聊天后建立接续',409);
-  await assertExclusiveBinding(service,id,input.role,interfaceId,value);
+  await reverify();
+  await assertExclusiveBinding(service,id,input.role,interfaceId,value,session);
   if(current)target.history.push(copy(current));
-  target.current={id:randomUUID(),...value,role:input.role,interfaceId,boundAt:new Date().toISOString(),...(current?{previousBindingId:current.id}:{})};
+  target.current={id:randomUUID(),...value,role:input.role,interfaceId,boundAt:new Date().toISOString(),...(current?{previousBindingId:current.id}:{}),...(session?{currentSession:copy(session)}:{})};
   target.associations.push({operationId:input.operationId,input:copy(input),bindingId:target.current.id});
+  await reverify();
   await service.save(id,{conversationBindings:state,validate:beforePublish});
   return conversationState(service,id,{interfaceId});
  }));

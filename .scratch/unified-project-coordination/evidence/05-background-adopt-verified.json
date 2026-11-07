@@ -1,0 +1,24 @@
+{
+  "observedAt": "2026-11-07T06:27:04.638Z",
+  "scope": "真实后台0图候选，经浏览器比较采用、保存刷新重开，独立文件核对",
+  "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+  "revision": 22,
+  "requestId": "3c719a73-a4b0-4086-a9fd-080c7b4d65d6",
+  "targetThreadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+  "candidateId": "4027b314-84b6-48f2-8eec-a3786f718989",
+  "content": "历史副本后台验证",
+  "styleAndGeometryPreserved": true,
+  "materials": [
+    {
+      "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+    }
+  ],
+  "oldHistoryRequestIds": [
+    "c60ab009-9d7b-4c1d-ae2e-b62a152ef388",
+    "777f4a6f-c1ec-4b9f-a4e3-2633d940d8c5",
+    "5f0da480-a647-44a3-ae3f-88d14f422a35"
+  ],
+  "newRequestInHistoricalAuthority": false,
+  "imageCalls": 0
+}

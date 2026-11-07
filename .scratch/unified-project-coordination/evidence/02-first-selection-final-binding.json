@@ -1,0 +1,237 @@
+{
+  "observedAt": "2026-11-07T06:15:15.741Z",
+  "status": 200,
+  "revision": 18,
+  "bindings": {
+    "schemaVersion": 2,
+    "codexProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "name": "叠境 · LayerScene"
+    },
+    "planning": {
+      "current": {
+        "id": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+        "title": "历史副本主聊天接入验收",
+        "role": "planning",
+        "interfaceId": null,
+        "boundAt": "2026-11-07T06:11:51.713Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+          "role": "planning",
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+          "digest": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9"
+        }
+      },
+      "history": [],
+      "creations": [],
+      "associations": [
+        {
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "input": {
+            "actor": "user",
+            "role": "planning",
+            "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "evidence": "current-session-open-v1:ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "binding": {
+              "host": "local",
+              "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+              "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+              "title": "历史副本主聊天接入验收"
+            }
+          },
+          "bindingId": "9c1cff29-5741-463c-b2fa-ed4d83f6364f"
+        }
+      ]
+    },
+    "editing": {
+      "current": null,
+      "history": [],
+      "creations": []
+    },
+    "interfaces": [
+      {
+        "id": "588b05bd-2109-4d73-bd7b-aaa1e77fd748",
+        "pageIds": [
+          "ab3c5833-69fa-4789-968c-81519b36e4b2"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "projectId": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+        "archiveId": "08574e7f-ea9a-4f09-b942-a47810bd112f",
+        "codexProject": {
+          "host": "local",
+          "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+          "name": "隔离历史工程归属"
+        },
+        "planning": {
+          "current": {
+            "id": "04676976-0056-4a1c-b3e2-64e68bd2a5f1",
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+            "title": "历史设计聊天",
+            "role": "planning",
+            "interfaceId": null,
+            "boundAt": "2026-11-07T04:37:12.748Z"
+          },
+          "history": [],
+          "creations": [],
+          "associations": [
+            {
+              "operationId": "fixture-planning",
+              "input": {
+                "actor": "user",
+                "role": "planning",
+                "operationId": "fixture-planning",
+                "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                "binding": {
+                  "host": "local",
+                  "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "threadId": "f5f68af8-996c-4545-a4fa-1cc01c04efe4",
+                  "title": "历史设计聊天"
+                }
+              },
+              "bindingId": "04676976-0056-4a1c-b3e2-64e68bd2a5f1"
+            }
+          ]
+        },
+        "editing": {
+          "current": {
+            "id": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96",
+            "host": "local",
+            "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+            "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+            "title": "历史制作聊天",
+            "role": "editing",
+            "interfaceId": null,
+            "boundAt": "2026-11-07T04:37:12.864Z"
+          },
+          "history": [],
+          "creations": [],
+          "associations": [
+            {
+              "operationId": "fixture-editing",
+              "input": {
+                "actor": "user",
+                "role": "editing",
+                "operationId": "fixture-editing",
+                "evidence": "受控历史夹具归属，不代表真实宿主身份",
+                "binding": {
+                  "host": "local",
+                  "projectId": "isolated-history-2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+                  "threadId": "10b56cd5-24c5-480d-abec-3fddc677ecaf",
+                  "title": "历史制作聊天"
+                }
+              },
+              "bindingId": "ca4dfe86-d2b8-488f-9dd1-a6fa25047b96"
+            }
+          ]
+        },
+        "interfaces": [
+          {
+            "id": "003c204c-ddc5-4d7a-b214-442dbb9c81f3",
+            "pageIds": [
+              "ab3c5833-69fa-4789-968c-81519b36e4b2"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "operation": {
+    "status": 200,
+    "body": {
+      "operation": {
+        "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+        "kind": "current-session",
+        "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+        "role": "planning",
+        "state": "ready",
+        "createdAt": 1794031633695,
+        "expiresAt": 1794033433695,
+        "expired": false,
+        "previousBindingId": null,
+        "binding": {
+          "id": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+          "title": "历史副本主聊天接入验收",
+          "role": "planning",
+          "interfaceId": null,
+          "boundAt": "2026-11-07T06:11:51.713Z",
+          "currentSession": {
+            "protocol": "current-session-open-v1",
+            "workspaceId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+            "role": "planning",
+            "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+            "digest": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9"
+          }
+        },
+        "session": {
+          "sessionId": "aa7aed35-c247-4594-91ed-1db901393fb3",
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "scope": {
+            "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+            "bindingId": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+            "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+            "hostId": "local",
+            "role": "planning"
+          },
+          "expiresAt": 1794033433695,
+          "createdAt": 1794031911740
+        },
+        "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+        "challenge": {
+          "mode": "current-session-open-v1",
+          "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+          "digest": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9",
+          "createdAt": 1794031633695,
+          "expiresAt": 1794033433695,
+          "expectedHost": "local",
+          "expectedProject": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "name": "叠境 · LayerScene"
+          },
+          "artifact": {
+            "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\44bffcbf-5d97-490c-9a4e-bf55d6af60dd.json",
+            "sha256": "f85aef7602bd9b3a12d6333fa1861a09bd38d2959e4e7880c18de1f68b3539f9"
+          }
+        }
+      },
+      "delivery": {
+        "sessions": [
+          {
+            "sessionId": "aa7aed35-c247-4594-91ed-1db901393fb3",
+            "operationId": "ff3b48ea-7d01-4ff5-97e8-4ef364662da4",
+            "scope": {
+              "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+              "bindingId": "9c1cff29-5741-463c-b2fa-ed4d83f6364f",
+              "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+              "hostId": "local",
+              "role": "planning"
+            },
+            "expiresAt": 1794033433695,
+            "createdAt": 1794031911740,
+            "expired": false
+          }
+        ],
+        "deliveries": []
+      }
+    }
+  }
+}

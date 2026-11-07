@@ -1,0 +1,46 @@
+{
+  "observedAt": "2026-11-07T06:05:50.983Z",
+  "scope": "真实浏览器独立副本文字编辑、撤销恢复、保存、导出、返回及刷新重开，导出文件独立核对",
+  "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+  "exportId": "81af72c7-7ee3-4611-b04b-8c7905b30caf",
+  "revision": 16,
+  "text": {
+    "id": "8418f8a5-f975-4487-ba37-07a5decbec20",
+    "type": "text",
+    "name": "普通文字",
+    "content": "独立副本文案·浏览器",
+    "role": "ordinary",
+    "x": 24,
+    "y": 24,
+    "width": 240,
+    "height": 80,
+    "rotation": 0,
+    "style": {
+      "fontFamily": "sans-serif",
+      "fontSize": 32,
+      "color": "#ffffff",
+      "textAlign": "left",
+      "fontWeight": 400,
+      "lineHeight": 1.2,
+      "gradient": null,
+      "stroke": null,
+      "shadow": null
+    },
+    "z": 1,
+    "visible": true,
+    "locked": false,
+    "effectiveVisible": true,
+    "effectiveLocked": false
+  },
+  "files": [
+    {
+      "versionId": "089dd967-a5cc-47a4-b2fa-602c0e5f92e8",
+      "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
+      "unchanged": true
+    }
+  ],
+  "archiveFiles": 7,
+  "archiveHashesValid": true,
+  "sourceProject": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+  "originalRequestAuthorityInherited": false
+}

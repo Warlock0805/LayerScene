@@ -1,0 +1,28 @@
+{
+  "scope": "用户实际原生聊天切换与零图片宿主执行；不包含宿主退出重开",
+  "threadId": "01a1b499-4d2e-71f1-8ee0-ebf0307e54a4",
+  "userConfirmationObservedAt": "2026-11-07T06:19:01Z",
+  "userConfirmation": "已打开验收聊天并切回本聊天",
+  "firstBusinessTurn": {
+    "id": "01a1b4a7-9175-70a1-b54e-e0b1c6ef0948",
+    "startedAt": "2026-11-07T06:17:23Z",
+    "completedAt": "2026-11-07T06:18:45Z",
+    "result": "设计建议 completed / applied，图片0",
+    "limitation": "与实际切换窗口接近，不能精确证明在途回合跨越切换时刻"
+  },
+  "subsequentBackgroundTask": {
+    "draftId": "dbe63680-ad14-455d-a82d-caa7b67addfb",
+    "projectId": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+    "requirements": "仅将当前普通文字改为历史副本后台验证，保留样式布局，比较后采用",
+    "imageLimit": 0,
+    "viewState": "用户已切回实施聊天，尚未要求再显示验收聊天",
+    "observedState": "同一主聊天editing职责已复用，原诊断与原业务均由native队列自动投递，原认证完成并保存可比较候选",
+    "requestId": "3c719a73-a4b0-4086-a9fd-080c7b4d65d6",
+    "businessTurnId": "01a1b4ac-aa81-7fd0-8d91-cbbb171f919a",
+    "startedAt": "2026-11-07T06:22:57Z",
+    "completedAt": "2026-11-07T06:24:08Z",
+    "candidateId": "4027b314-84b6-48f2-8eec-a3786f718989",
+    "status": "completed / candidate",
+    "evidence": ["05-background-native-turns.json", "05-background-zero-result.json"]
+  }
+}

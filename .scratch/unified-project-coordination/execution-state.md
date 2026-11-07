@@ -84,3 +84,11 @@
 - 两轴审查中的三项规格发现及同源规范发现已由唯一fresh修复者完成，`becf91d` 随 `3c09462` 合入；公开回归98/98及合后定向4/4通过，见 `evidence/review-fixes.md`。最终两轴定向复核继续记录。真实宿主退出/重开与一次继续待用户实际操作；不以普通Node服务重启替代。02/05/06/07/08/09保持开放。
 - 原奖励工程未打开或恢复；`evidence/reward-protection-after-review.json`记录SHA-256仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`，暂停、未知与原批准保持。
 - 当前证据类型、精确时间与未完成项统一见 `evidence/06-acceptance-matrix.md`；后续宿主、amber及修复结果作为增量同步，不把当前快照当作最终完成。
+
+## 2026-11-07 宿主重开前验收快照
+
+- 当前集成 `b3587bd564f180846768bd4994d7aa8778bf6c09`，产品 `13cf8b6` 包含展示修复 `7b07d42`；统一地址4325、PID40112，见 `execution/service-20261107-160422.json`。renew5原生续期仍保留binding/session、原请求与批准，见 `evidence/02-editing-renew5-complete.json`。
+- 09七项正式条件满足；原方向任务已保存、合格1/1、当前装配0/1，实际浏览器查看原成果并返回画布。保存重开后替换记录、原attempt/version/PNG、全部人工画布及独立amber原候选/owner/run保持，新方向没有预算。见 `evidence/09-old-version-status-final.json`、`evidence/09-status-fixed-reopen-verification.json`、`evidence/09-browser-old-version-final.ax.txt`、`evidence/09-browser-old-version-result.ax.txt`。
+- 三项审查修复与原版本展示增量两轴最终复核均通过，见 `evidence/review-spec-recheck.md`、`evidence/review-standards-recheck.md`；不再作为当前未完成项。
+- 01/03/04/09/10完成；02/05/06/07/08开放。当前只剩真实宿主退出重开及一次原owner继续、amber原候选审核与最终批次回执、合法真实alpha。真实图片累计4/7，前三次已审核；原生图片工具没有重叠，两个图片级workflow实际区间重叠，待最终回执汇总。
+- 原奖励未打开或恢复；`evidence/reward-protection-before-host-reopen.json`摘要仍为 `ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`，原暂停、未知与批准保持。本快照不替代实际宿主重开，不声明06完成。

@@ -2,6 +2,18 @@
 
 工程与服务：`E:/LayerScene`，`http://127.0.0.1:4325/`。产品服务由 root 维护，普通 Node 更新与 Codex 宿主退出分别取证。所有原始素材、未审核候选、回执和旧工作树保持。
 
+## 退出前检查点
+
+2026-11-07T08:09:39Z：集成分支 `codex/unified-project-coordination`，产品源码 `13cf8b69d95da74fb198798859e04c0c0cdf1e25`、PID `40112`。实际浏览器停留原专项工程 amber 任务中心，尚未点击本次“继续”；见 `evidence/05-browser-before-host-reopen.ax.txt`、`.jpg`。服务更新前已核对全部打开工程保存一致，原奖励工程未打开。
+
+唯一 fresh 修复者已交付全部审查与展示修复，原两轴最终复核通过；09正式七项验收随 `b3587bd` 闭合。01/03/04/09/10已完成，02/05/06/07/08保持开放。原候选、原批准及实际消耗仍为下述状态；宿主与alpha的未验条件保持，不将软件回归或产品Node重启代替真实宿主重开。
+
+原 root 线程、默认 `C:/Users/Administrator/.codex` 与 `windows.sandbox="elevated"` 已核对，未启动独立Codex环境。原工具pipe只保存摘要 `366fa415724994371810545dd8bec26c8f172fc3e230285d4e184142ea1590f7`，见 `evidence/05-host-preflight.json`。重开后比较实际新摘要，不能把旧产品进程仍运行视为新宿主接线已恢复。
+
+最终宿主前文档已合入 `889d5e852fa948ef036eae967a623ecde809e932`，产品代码仍为上述 `13cf8b6`。第六次原生挑战续期08:11:25Z完成，原editing的binding/session不变，新到期时间为08:41:07Z；公开证据 `evidence/02-editing-renew6-begin.json`、`02-editing-renew6-complete.json`。重开后若连接代次变化或续期到期，沿同一操作用新序号再次续期，不创建替代请求。
+
+只读观察器08:13:04Z启动，PID `31896`，任务记录 `evidence/05-host-observer-job.json`，实时追加日志 `evidence/05-host-observer-8716df97cdd94a25b587f37de791e192.jsonl`。最长到08:23:04Z。重开后先读取该日志及对应stderr；日志只读追加，等待结束后再提交。若观察器到期但已记录真实 `unreachable`，保留实际离线片段，再另外记录重开后的真实可达状态，不把未观察到的变化补写成观察器事件。
+
 ## 原候选与归属
 
 - 工程 `dc7daf79-1057-486a-8633-ed49b722933c`，amber 页 `cd233285-7435-4581-b73d-64d79486a7b9`。

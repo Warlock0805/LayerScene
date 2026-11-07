@@ -1,0 +1,16 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const project=JSON.parse(await readFile('.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/project.json','utf8'));
+const task=project.componentGeneration.tasks.find(t=>t.requestId==='6a29e251-1989-43e4-8290-dcb8353a7bc3');
+const image=project.componentImageCoordination.images.find(i=>i.id==='727bcfae-d503-45dd-8bd3-5965a1d11a9a');
+const config=await readFile('C:/Users/Administrator/.codex/config.toml','utf8');
+const windows=config.match(/^\[windows\]\s*\n([^[]*)/m)?.[1];
+const sandbox=windows?.match(/^sandbox\s*=\s*"([^"]+)"/m)?.[1];
+const codexHome=process.env.CODEX_HOME||'C:/Users/Administrator/.codex';
+assert.equal(codexHome.replaceAll('\\','/').toLowerCase(),'c:/users/administrator/.codex');
+assert.equal(sandbox,'elevated');
+assert.equal(process.env.CODEX_THREAD_ID,'01a1b40e-a7d4-7b20-9b74-a8a631366c26');
+const record={observedAt:new Date().toISOString(),workspace:process.cwd(),branch:'codex/unified-project-coordination',productPid:40112,productSourceHead:'13cf8b69d95da74fb198798859e04c0c0cdf1e25',origin:'http://127.0.0.1:4325/',threadId:process.env.CODEX_THREAD_ID,codexHome,windowsSandbox:sandbox,toolsPipeSha256:createHash('sha256').update(process.env.CODEX_APP_TOOLS_PIPE_PATH||'').digest('hex'),original:{projectId:project.id,revision:project.revision,requestId:task.requestId,taskId:task.id,taskStatus:task.status,requestStatus:task.requestStatus,attemptId:task.attempt.attempt_id,inFlight:task.inFlight,maxCalls:task.maxCalls,candidateImageSha256:task.candidate.image_sha256,imageId:image.id,owner:image.owner.executorId,runId:image.owner.runId,ownerState:image.owner.state},scope:'真实宿主退出前检查点；未初始化Codex或沙箱，不创建图片许可或恢复执行'};
+await writeFile('.scratch/unified-project-coordination/evidence/05-host-preflight.json',JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify(record,null,2));

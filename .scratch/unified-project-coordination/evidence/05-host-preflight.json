@@ -1,0 +1,29 @@
+{
+  "observedAt": "2026-11-07T08:09:39.055Z",
+  "workspace": "E:\\LayerScene",
+  "branch": "codex/unified-project-coordination",
+  "productPid": 40112,
+  "productSourceHead": "13cf8b69d95da74fb198798859e04c0c0cdf1e25",
+  "origin": "http://127.0.0.1:4325/",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "codexHome": "C:/Users/Administrator/.codex",
+  "windowsSandbox": "elevated",
+  "toolsPipeSha256": "366fa415724994371810545dd8bec26c8f172fc3e230285d4e184142ea1590f7",
+  "original": {
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "revision": 50,
+    "requestId": "6a29e251-1989-43e4-8290-dcb8353a7bc3",
+    "taskId": "325c57d5-f028-4f16-82b6-fcaf111e808a",
+    "taskStatus": "saved_pending_review",
+    "requestStatus": "unknown",
+    "attemptId": "e58ae37ccde24cda94bd840a78119e7d",
+    "inFlight": false,
+    "maxCalls": 4,
+    "candidateImageSha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738",
+    "imageId": "727bcfae-d503-45dd-8bd3-5965a1d11a9a",
+    "owner": "/root/runtime_amber_image",
+    "runId": "64fdf845-a5ec-44a1-8b28-759dd261de37",
+    "ownerState": "held"
+  },
+  "scope": "真实宿主退出前检查点；未初始化Codex或沙箱，不创建图片许可或恢复执行"
+}

@@ -1,0 +1,7 @@
+{
+  "startedAt": "2026-11-07T08:13:04.3716185Z",
+  "pid": 31896,
+  "evidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\05-host-observer-8716df97cdd94a25b587f37de791e192.jsonl",
+  "script": "execution/observe-host-reopen.mjs",
+  "scope": "只读观察宿主离线与重新可达，最长十分钟；不派发业务、不调用图片、不初始化Codex或沙箱"
+}

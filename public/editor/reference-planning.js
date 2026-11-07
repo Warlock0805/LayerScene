@@ -196,6 +196,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   }
   function productionReview(){return {coverage:coverage.value,preservation:Object.fromEntries(Object.entries(preservationFields).map(([k,n])=>[k,n.value])),preservedLayerIds:continuousState?.batch?.confirmation?.productionReview?.preservedLayerIds??(getPage()?.instances??[]).map(n=>n.id),textDependencies:[...dependencyFields].map(([textIndex,n])=>({textIndex,content:draft.ordinaryTexts[textIndex].content,kind:n.value===''?'unknown':n.value==='none'?'none':'component',...(n.value&&n.value!=='none'?{componentId:n.value}:{})}))};}
   function review(){reviewProduction();}
+  const historicalMember=member=>!!member&&(getProject().portableRecovery?.approvalIds?.includes(member.approvalId)||getProject().portableRecovery?.requestIds?.includes(member.requestId));
   function reviewProduction(){
     showStep();save.disabled=!draft||loading||readingScope;adopt.disabled=loading||readingScope||!(getProject().stylePages?.creations.some(c=>c.pageId===pageId)||pageSourceImage(getProject(),pageId));
     adopt.textContent=saveAnalysis?'保存本图分析设置并返回批次':'开始分析';
@@ -221,6 +222,11 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     create.textContent=allQualified?`查看已有成果 · ${selected.length}件图片 · 0次新增调用`:newIds.length?`生成可编辑图层 · ${selected.length}件图片 · 最多${Number(productionBudget.value)}次新增调用`:allReuse?`装配已有素材 · ${selected.length}件图片 · 0次新增调用`:`${members.length?'继续原任务':'查看待补充项'} · ${selected.length}件图片 · 0次新增调用`;
     if(saveProduction){create.textContent='保存本图制作设置并返回总览';productionConfirmation.hidden=true;}
     create.disabled=loading||!selected.length||coverage.value==='full'&&(omitted.length>0||missingDependencies.length>0);
+    if(members.some(historicalMember)){
+      productionScope.textContent=productionScope.textContent.replaceAll('沿用原批准','原工程历史批准').replace('原范围恢复沿用原业务确认；平台审批独立生效。','历史批准与余额供核对，副本不继承原请求、批准与预算的执行权。');
+      productionRoute.textContent='历史范围只读；副本不继承原工程执行权。请回原工程核对原任务；副本新制作须保存当前清单并另行确认新范围与预算。';
+      create.textContent=`历史范围只读 · ${selected.length}件图片`;create.disabled=true;
+    }
   }
   const stateLabels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',permission_consumed:'实际调用已领取，等待原返回',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待入库',infrastructure_timeout:'工具等待超时，保留原调用待核对',paused:'已暂停新增调用',blocked_undispatched:'原请求已核实未派发，当前阻塞',queued:'排队中',running:'制作中',dispatched:'制作中',prepared:'已观察，等待制作',saved_pending_review:'原返回已保存，待实际审核',needs_targeted_review:'待针对性实际审核',awaiting_review:'待实际审核',awaiting_delivery:'待入库',awaiting_observation:'观察边界待补充',missing_observation:'观察边界待补充',awaiting_clarification:'内容边界待澄清',applied:'已入库',complete:'已完成',completed:'已完成',unknown:'原请求结果待核实',reconcile:'正在核对原请求',failed:'制作失败',budget_exhausted:'批准额度已用完',approved_limit_reached:'批准额度已用完',ended_with_missing:'已停止，仍有缺件',rejected_content:'内容审核未通过',missing:'缺件',pending:'待制作',ready:'待制作',not_started:'待制作'};
   const boundary=value=>Array.isArray(value)?value.join('、'):value||'未记录';
@@ -233,6 +239,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     const qualified=(value.cards??[]).filter(c=>c.versionId||c.instanceId||c.qualified).length;
     const assemblyIssues=value.assembly?.status==='complete'?[]:[...(value.batch?.deliveryObservationConflicts??[]),...(value.batch?.automaticAssemblyError?[value.batch.automaticAssemblyError]:[])];
     progress.textContent=`当前页面：${qualified} / ${draft.rows.length} 件图片已有合格成果${value.assembly?.status==='complete'?' · 布局已确认，可返回画布继续编辑':qualified&&!value.batch?.plans?.length?' · 待实际观察交付主体并登记布局':' · 保留已完成图层，继续处理其余组件'}。${assemblyIssues.length?'部分布局待核对，已保留当前成果。':''}`;
+    if(value.scope?.members.some(historicalMember))progress.textContent=`历史记录 · 原工程：${qualified} / ${draft.rows.length} 件图片已有合格成果；副本保留素材与记录，不继承原任务执行权。`;
     if(value.analysis?.isCurrentDraft===false)progress.textContent=value.analysis.message+` 旧范围保留 ${qualified} / ${draft.rows.length} 件合格图片，可返回画布编辑。`;
     assemblyDetails.hidden=!assemblyIssues.length;assemblyNotes.replaceChildren();for(const issue of assemblyIssues)assemblyNotes.append(el('p',issue));
     const nextViewKey=JSON.stringify({draft:draft.digest,cards:value.cards,source:value.source,ordinaryTexts:value.ordinaryTexts,reuseCandidates:value.reuseCandidates,pageDigest:value.pageDigest,batchId:value.batch?.id});
@@ -253,6 +260,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       node.append(caption);const borders=el('p',`包含：${boundary(observation?.includes)}；排除：${boundary(observation?.excludes)}。`);borders.className='observation-boundary';node.append(borders);
       if(observation){const evidence=el('details');evidence.dataset.disclosureKey='observation:'+draft.digest+':'+item.componentId;evidence.className='observation-details';evidence.append(el('summary','源图坐标与观察依据'));if(box)evidence.append(el('p',`源图观察范围 [${box.join(', ')}]`));if(observation.evidence)evidence.append(el('p',`观察依据：${boundary(observation.evidence)}`));node.append(evidence);}
       const actual=!!(item.versionId||item.instanceId||item.qualified),member=value.scope?.members?.find(m=>m.componentId===item.componentId),atLimit=member?.remainingCalls===0&&['budget_exhausted','rejected_content','ended_with_missing','failed','needs_targeted_review'].includes(item.status),statusText=actual?'已有合格独立素材':atLimit?'已停止：批准额度已用完，当前缺件保留':stateLabels[item.status]??item.status??'待制作';const statusNode=el('p',`${statusText}${item.instanceId?' · 已在画布中':''}`);node.append(statusNode);if(componentFields[index]){componentFields[index].statusNode=statusNode;componentFields[index].originalStatus=statusNode.textContent;}
+      if(historicalMember(member)){statusNode.textContent='历史记录 · 原工程：'+statusNode.textContent;if(componentFields[index])componentFields[index].originalStatus=statusNode.textContent;}
       if(item.versionId){const link=el('a','查看合格原始 PNG');link.href=`${base()}/assets/${item.versionId}`;link.target='_blank';link.rel='noopener';node.append(link);}
       for(const text of draft.artworkTexts??[])if(text.componentId===item.componentId)node.append(el('p',`艺术字：${text.content} · 归属本图片组件`));
       const fields=componentFields[index];if(fields){fields.cardChoice=choose;fields.cardTitle=title;fields.cardControls={};for(const key of ['name','description','outputType','englishName']){const control=key==='description'?area(fields[key].value,3):key==='outputType'?select([['透明PNG','透明PNG'],['单图','单图']],fields[key].value):input(fields[key].value);control.id='component-'+key+'-'+row.id;control.oninput=()=>{fields[key].value=control.value;invalidateObservation(row.id);cache();};fields.cardControls[key]=control;node.append(field({name:'组件名称',description:'内容边界说明',outputType:'输出类型',englishName:'素材英文名'}[key],control));}}
@@ -367,6 +375,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   async function createLayers(){return guarded(async target=>{
     if(!draft||continuousState?.draft?.digest!==draft.digest)throw new Error('请先读取当前清单状态');
     if(continuousState.analysis?.isCurrentDraft===false)throw new Error('新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑');
+    if(continuousState.scope?.members?.some(m=>selectedIds().includes(m.componentId)&&historicalMember(m)))throw new Error('历史范围只读；副本不继承原工程执行权，请回原工程核对原任务');
     if(saveProduction){if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');cache();await saveProduction({componentIds:selectedIds(),productionReview:productionReview(),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),stopCondition:productionStop.value},()=>current(target));return;}
     const selected=selectedIds();if(selected.length&&selected.every(id=>continuousState.cards.some(c=>c.componentId===id&&c.versionId&&c.instanceId))){cache();activeRoot.hidden=true;onBack();return;}
     if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');

@@ -19,6 +19,7 @@ import { createCodexEditing } from './codex-editing.js';
 import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
+import {createComponentImageCoordination} from './component-image-coordination.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -137,7 +138,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return pageCloseout.advance(id,input.batchId,submit,{automatic:input.automatic===true});
   };
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
-  const productionHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks):generation.hooks;
+  const componentImages=createComponentImageCoordination(service);
+  const productionHooks=(codex.componentExecution??codex.routing!==false)?componentExecutionHooks(service,generation.hooks,{images:componentImages}):generation.hooks;
   const isCloseout=record=>record.context?.kind==='page-closeout';
   const closeoutProgress=()=>{throw new ProjectError('页级收尾只处理文字、装配与整屏审核；图片调用仍须原单件任务许可',409);};
   const componentHooks={...productionHooks,
@@ -157,6 +159,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   },async onRecordChange(record,change){
     if(isCloseout(record)){await pageCloseout.hooks.onRecordChange(record);if(record.status==='completed')void advance(record.context.projectId,{batchId:record.context.batchId,automatic:true}).catch(()=>{});return;}
     await generation.hooks.onRecordChange(record);
+    await componentImages.changed(record);
     if(!change?.coordinationOnly)setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
     if(change?.coordinationOnly)return;
     for(const proposal of service.current(record.context.projectId).sceneVisuals?.proposals??[])if(proposal.enabled&&proposal.members.some(m=>m.requestId===record.requestId)){
@@ -451,6 +454,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-revise')return send(200,await service.reviseSuitePlan(id,body));
         if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
         if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,body.phase==='design-advice'?'suite-plan':'reference-analysis');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
+      }
+      const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
+      if(imageCoordination){const [,id,imageId]=imageCoordination;
+        if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
+        if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));
       }
       const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
       if(continuousMatch&&req.method==='POST'){if(body.batchSource!==undefined)throw new ProjectError('请从批量组件入口指定批次分析来源');await prepareDispatch(continuousMatch[1],'editing',body.pageId,'reference-analysis');planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}

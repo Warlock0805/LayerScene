@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { createBridge } from '../src/bridge/server.js';
 import { createQueueTransport } from '../src/bridge/queue-transport.js';
 
-for (const production of [false, true]) {
-test(`实际队列进程收到组件${production ? '制作接续' : '只读协调'}专用指令并回写原请求，重复继续只执行一次`, async (t) => {
+for (const protocol of ['component-execution-v1','component-image-coordination-v1'])for (const production of [false, true]) {
+test(`实际队列进程收到${protocol==='component-image-coordination-v1'?'图片级':'组件'}${production ? '制作接续' : '只读协调'}专用指令并回写原请求，重复继续只执行一次`, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'layerscene-resume-queue-'));
   const peer = join(directory, 'controlled-queue.mjs');
   const callsPath = join(directory, 'calls.jsonl');
@@ -31,6 +31,8 @@ process.stdout.write('controlled-resume-accepted');
   const url = await bridge.listen(0);
   t.after(async () => { await bridge.close(); await rm(directory, { recursive: true, force: true }); });
   const record = { requestId: 'queue-original', targetThreadId: threadId, text: '原组件请求', status: 'unknown', revision: 5, lastConfirmedStatus: 'running', executionContract: {protocol:'component-execution-v1',owner:'component-production-conversation',forkTurns:'none'}, execution: {state:'running',executorId:'original-fresh-agent',startedAt:'2026-11-06T01:00:00Z'}, context: { kind: 'component-generation', id: 'original-task', projectId: 'project-one' }, coordinationContext: { requestId: 'queue-original', taskId: 'original-task', projectId: 'project-one', attemptId: 'old-attempt', canContinue: true } };
+  record.executionContract.protocol=protocol;
+  if(protocol==='component-image-coordination-v1'){record.context.imageCoordinationId='original-image';record.coordinationContext.imageCoordinationId='original-image';}
   const options = { record, evidence: '原账本和原聊天已核对', mode: production ? 'production' : undefined };
   const resumed = await bridge.continueCoordination(record.requestId, options);
   assert.equal(resumed.coordination.status, 'queued');
@@ -41,7 +43,7 @@ process.stdout.write('controlled-resume-accepted');
   assert.equal(calls[0].requestId, record.requestId);
   assert.equal(calls[0].deliveryId, resumed.coordination.id);
   assert.equal(calls[0].kind, production ? 'component-generation-continue' : 'component-generation-resume');
-  assert.equal(calls[0].executionContract.protocol,'component-execution-v1');
+  assert.equal(calls[0].executionContract.protocol,protocol);
   assert.equal(calls[0].execution.executorId,'original-fresh-agent');
   assert.match(calls[0].instructions,/collaboration\.followup_task/);
   assert.match(calls[0].instructions,/fork_turns="none"/);

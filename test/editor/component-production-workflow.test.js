@@ -26,7 +26,7 @@ async function fixture(t,{controlledDelivery=false,diagnostics=false}={}){
  const base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  ref=(await call(base+'/references',{name:'满意图片.png',role:'structure',pageId:p.pages[0].id,png:png.toString('base64')})).value.referencePlanning.references.at(-1);
  const executors=new Map();
- const callback=(e,result,status='running',extra={})=>call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(result?{result:{...(executors.has(e.requestId)?{coordinatorThreadId:e.targetThreadId,executorId:executors.get(e.requestId)}:{}),...result}}:{}),...extra},{authorization:`Bearer ${e.callback.token}`});
+ const callback=(e,result,status='running',extra={})=>call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(result?{result:{imageCoordinationId:e.context.imageCoordinationId,...(executors.has(e.requestId)?{coordinatorThreadId:e.targetThreadId,executorId:executors.get(e.requestId)}:{}),...result}}:{}),...extra},{authorization:`Bearer ${e.callback.token}`});
  async function confirmDiagnostic(e){proofs.set(e.diagnostic.operationId,{status:'verified',files:e.diagnostic.files.map(file=>({...file,readable:true})),viewedImages:e.diagnostic.images,nativeEvidence:{itemId:'controlled-read-'+e.diagnostic.operationId}});return call(e.callback.url,{operationId:e.diagnostic.operationId,digest:e.diagnostic.digest},{authorization:'Bearer '+e.callback.token});}
  async function analyze(count=1,outputType='透明PNG',pageId=p.pages[0].id,source=ref){
   if(diagnostics){await call(base+'/conversations/diagnostics',{confirmed:true,role:'editing',operationId:'analysis-'+pageId,context:{kind:'reference-analysis',pageId,referenceIds:[source.id],visualBasis:{mode:'uploaded',referenceId:source.id}}});await confirmDiagnostic(envelopes.at(-1));}
@@ -98,7 +98,7 @@ test('原批次两个成员由同一协调者持续提交并装配独立文字�
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200);
  for(const [i,id]of ['C01','C02'].entries()){
   const e=await f.batchDelivered(created.value.batch.id,id);assert.equal(e.targetThreadId,componentThread);assert.deepEqual(e.context.assemblyScope.authorization,created.value.batch.confirmation.authorization);
-  await f.claim(e,'two-member-'+id);await f.begin(e,'two-member-'+id);
+  await f.claim(e,'two-member-image-owner');await f.begin(e,'two-member-image-owner');
   const observation={observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控外部审核与布局返回，不作为实际图片质量证据',image:{referenceBBox:[i*40,0,i*40+40,40],placement:{x:20+i*190,y:20,width:160,height:96},z:i,evidence:'受控交付主体显示框'},texts:i?[{textRef:e.context.assemblyScope.texts[0].textRef,placement:{x:40,y:180,width:120,height:30},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,createNew:true,evidence:'受控独立文字显示框'}]:[]};
   const done=await f.callback(e,{taskId:e.context.id,assemblyObservation:observation},'completed',{response:'受控合格原成果协调提交',source:{host:'local',interface:'controlled-test',responseId:e.requestId}});assert.equal(done.status,200,JSON.stringify(done.value));
  }
@@ -159,7 +159,7 @@ test('组件制作由原职责聊天派发无历史执行者，缺委派或开�
  const input={pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,memberBudgets:[{componentId:'C01',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'};
  const created=await f.call(f.base+'/continuous-create',input);assert.equal(created.status,200,JSON.stringify(created.value));
  const e=await f.delivered('component-generation');assert.equal(e.targetThreadId,componentThread);
- assert.equal(e.executionContract?.protocol,'component-execution-v1');
+ assert.equal(e.executionContract?.protocol,'component-image-coordination-v1');
  const op={taskId:e.context.id,operationId:'observe-before-start',operation:'reference',arguments:{box:[0,0,40,40]}};
  assert.equal((await f.callback(e,op)).status,409);
  assert.equal((await f.claim(e,'fresh-one',{forkTurns:'all'})).status,409);
@@ -183,10 +183,10 @@ test('组件成果只接受原协调职责提交，限定执行者身份及缺�
  const f=await fixture(t),d=await f.analyze(1,'单图');
  await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01'],maxCalls:1,actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'});
  const e=await f.delivered('component-generation');
- assert.equal(e.executionContract.submissionOwner,'component-coordinator');
+ assert.equal(e.executionContract.submissionOwner,'image-coordinator');
  await f.claim(e,'limited-worker');await f.begin(e,'limited-worker');
  const post=(result,status='running',source={host:'local',interface:'controlled-test',responseId:e.requestId})=>f.call(`/api/component-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控成果提交',source}:{})},{authorization:`Bearer ${e.callback.token}`});
- const operation={taskId:e.context.id,operationId:'coordinator-reference',operation:'reference',arguments:{box:[0,0,40,40]}};
+ const operation={taskId:e.context.id,imageCoordinationId:e.context.imageCoordinationId,operationId:'coordinator-reference',operation:'reference',arguments:{box:[0,0,40,40]}};
  assert.equal((await post(operation)).status,409,'缺少协调提交归属不能操作');
  assert.equal((await post({...operation,coordinatorThreadId:'wrong-thread',executorId:'limited-worker'})).status,409);
  assert.equal((await post({...operation,coordinatorThreadId:e.targetThreadId,executorId:'other-worker'})).status,409);
@@ -251,7 +251,7 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
  const resumed=await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id,enabled:true});assert.equal(resumed.status,200,JSON.stringify(resumed.value));assert.equal((await f.call(f.base)).value.versions[0].id,preserved.versions[0].id);
  const state=(await f.call(f.base+'/continuous-state/'+f.p.pages[0].id)).value;assert.equal(state.assembly.qualified,1);assert.equal(state.assembly.status,'awaiting_layout_review');
  const project=(await f.call(f.base)).value,task=project.componentGeneration.tasks[0];assert.equal(task.events.filter(event=>event.application.work).length,2);assert.equal(task.maxCalls,2);assert.equal(project.referencePlanning.approvals.length,1);assert.equal(project.versions.length,1);
- assert.equal(project.versions[0].generation.completionSource.submissionOwner,'component-coordinator');assert.equal(project.versions[0].generation.completionSource.executorId,'fresh-reviewed');
+ assert.equal(project.versions[0].generation.completionSource.submissionOwner,'image-coordinator');assert.equal(project.versions[0].generation.completionSource.executorId,'fresh-reviewed');
  assert.equal(project.pages[0].instances.find(n=>n.type==='text').content,'领取');
  const duplicate=await f.call(f.base+'/recover-task-return',{stage:'component',requestId:e.requestId});assert.equal(duplicate.status,200);assert.equal((await f.call(f.base)).value.versions.length,1);
  await f.call(f.base+'/undo',{});await f.call(f.base+'/undo',{});const undone=(await f.call(f.base)).value.pages[0].instances;assert.equal(undone.filter(n=>n.type==='image').length,0);
@@ -259,21 +259,21 @@ test('原随附账本要求实际候选审核，内容失败与保存受阻均�
  await f.call(f.base+'/advance-assembly',{batchId:created.value.batch.id});assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,1);
 });
 
-test('一件明确失败保留原因与原分配，后续已批准成员由同职责的新执行者完成并自动装配普通文字',async t=>{
+test('一件明确未调用的失败保留原因与原分配，原图片级协调者接续后续成员并装配普通文字',async t=>{
  const f=await fixture(t,{controlledDelivery:true}),d=await f.analyze(2);
  const created=await f.call(f.base+'/continuous-create',{pageId:f.p.pages[0].id,listDigest:d.digest,productionReview:fixtureProductionReview(d),componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],actor:'user',purpose:'production',stopCondition:'每件一次，合格即停，单件失败继续其他成员'});
  assert.equal(created.status,200,JSON.stringify(created.value));
  const first=await f.delivered('component-generation','C01');
  assert.equal((await f.claim(first,'fresh-failed')).value.application.executionGranted,true);await f.begin(first,'fresh-failed');
- assert.equal((await f.callback(first,null,'failed',{error:'受控图像保存路径不可用；保留原调用待核对'})).status,200);
+ assert.equal((await f.callback(first,null,'failed',{error:'受控输入准备失败，本件未领取图片许可'})).status,200);
  const second=await f.delivered('component-generation','C02');assert.equal(second.targetThreadId,first.targetThreadId);
- assert.equal((await f.claim(second,'fresh-failed')).status,409);
- assert.equal((await f.claim(second,'fresh-next')).value.application.executionGranted,true);await f.begin(second,'fresh-next');
+ assert.equal((await f.claim(second,'fresh-next')).status,409);
+ assert.equal((await f.claim(second,'fresh-failed')).value.application.executionGranted,true);await f.begin(second,'fresh-failed');
  const textRef=second.context.assemblyScope.texts[0].textRef;
  const done=await f.callback(second,{taskId:second.context.id,assemblyObservation:{observationMethod:'actual-image-review',sourceReferenceId:f.ref.id,sourceSha256:f.ref.sha256,evidence:'受控布局观察只用于状态装配验收',image:{referenceBBox:[40,0,80,40],placement:{x:390,y:20,width:64,height:64},z:1,evidence:'受控独立图标显示框'},texts:[{textRef,placement:{x:150,y:400,width:120,height:32},style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,createNew:true,evidence:'受控普通文字框'}]}},'completed',{response:'受控合格交付替身结果',source:{host:'local',interface:'controlled-test',responseId:second.requestId}});
  assert.equal(done.status,200,JSON.stringify(done.value));
  const state=(await f.call(f.base+'/continuous-state/'+f.p.pages[0].id)).value;
- assert.equal(state.cards.find(c=>c.componentId==='C01').error,'受控图像保存路径不可用；保留原调用待核对');
+ assert.equal(state.cards.find(c=>c.componentId==='C01').error,'受控输入准备失败，本件未领取图片许可');
  assert.equal(state.cards.find(c=>c.componentId==='C01').status,'failed');
  assert.deepEqual(state.assembly.missing,['C01']);assert.equal(state.assembly.qualified,1);assert.equal(state.assembly.texts[0].status,'placed');assert.equal(state.assembly.layout.status,'pending');
  const project=(await f.call(f.base)).value;

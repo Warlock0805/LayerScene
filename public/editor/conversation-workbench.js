@@ -1,3 +1,4 @@
+import {projectMainConversation} from './workspace-navigation.js';
 // 已确认准备的业务按原草稿续交；独立聊天管理保留单独开始语义。
 export function createConversationWorkbench({root,summary,api,getProject,getPage,onBack,onMetadata=()=>{},onPrepare=()=>{},isActive=()=>true}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
@@ -143,7 +144,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const waiting=[...pending].some(sameScope);
   const editing=value?.editing;
   const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'按需准备');
-  summary.textContent=`Codex项目：${selected?.name??'待选择'} · 界面设计：${label(value?.planning)} · 组件制作：${label(editing)}${waiting?' · 原请求等待聊天就绪，可在项目与聊天核对':''}`;
+  summary.textContent=`Codex项目：${selected?.name??'待选择'} · ${projectMainConversation(value)?.summary??`界面设计：${label(value?.planning)} · 组件制作：${label(editing)}`}${waiting?' · 原请求等待聊天就绪，可在项目与聊天核对':''}`;
   scope.textContent=`当前工程：${p.name} · 当前界面：${page?.name??''}`;
   const identityUnavailable=bindingSection.dataset.identityVerification==='unavailable'&&bindingSection.dataset.bound!=='true';selectionProblem.textContent=identityUnavailable?'当前版本的Codex连接功能尚未接通，暂时无法绑定项目和聊天。':selectionError;selectionProblem.hidden=!selectionProblem.textContent;status.textContent=(preparedNotice()&&/绑定.*保存|工程与.*聊天已保存|单独.*开始/.test(messages.get(scopeKey(currentScope()))??'')?preparedNotice():messages.get(scopeKey(currentScope())))||preparedNotice()||(!selectionError?(chosenSlot?.current?`当前绑定：${selected?.name??''} / ${chosenSlot.current.title}。实际可用性在开始任务前核对。`:'请选择项目和聊天，再确认绑定。'):'');status.hidden=!status.textContent||backgroundMessages.has(scopeKey(currentScope()))&&!more.open;
   cancel.hidden=!waiting;

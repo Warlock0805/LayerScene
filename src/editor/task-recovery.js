@@ -1,4 +1,5 @@
 import {directionReplacementFor} from './direction-replacement.js';
+import {createHash} from 'node:crypto';
 const clone=v=>structuredClone(v);
 export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={}){
  const tasks=[];
@@ -66,7 +67,9 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   for(const batchId of matching.length?matching.map(a=>a.batchId):[batch?.batchId??task.approvalId??task.requestId]){const s=group(task.pageId,batchId);s.tasks.push(task);s.requestIds.push(task.requestId);}
  }
  for(const draft of drafts){
-  const input=draft.operation?.input??{},requestId=draft.requestId??input.requestId,namespace=/\/api\/(visual|planning|component)-codex\/requests$/.exec(draft.operation?.path??'')?.[1],references=[...(draft.requestRefs??[]),...(namespace?[{namespace,requestId}]:[])],stages={planning:'analysis',visual:'visual',component:'component'},linked=summaries.filter(s=>s.tasks.some(t=>references.some(r=>r.requestId===t.requestId&&stages[r.namespace]===t.stage)));
+  const input=draft.operation?.input??{},requestId=draft.requestId??input.requestId,namespace=/\/api\/(visual|planning|component)-codex\/requests$/.exec(draft.operation?.path??'')?.[1],references=[...(draft.requestRefs??[]),...(namespace?[{namespace,requestId}]:[])],stages={planning:'analysis',visual:'visual',component:'component'},receipt=draft.submissionReceipt;
+  const receipted=draft.stage==='submitted'&&receipt?.schema==='pending-component-result-v1'&&receipt.projectId===project.id&&receipt.draftId===draft.id&&receipt.intentRequestId===draft.requestId&&receipt.operationSha256===createHash('sha256').update(JSON.stringify(draft.operation)).digest('hex')&&Array.isArray(receipt.batchIds)&&receipt.batchIds.length>0&&new Set(receipt.batchIds).size===receipt.batchIds.length&&receipt.batchIds.every(id=>assemblies.some(a=>a.batchId===id&&draft.scope?.readyPageIds?.includes(a.pageId)));
+  const linked=summaries.filter(s=>receipted&&receipt.batchIds.includes(s.batchId)&&draft.scope.readyPageIds.includes(s.pageId)||s.tasks.some(t=>references.some(r=>r.requestId===t.requestId&&stages[r.namespace]===t.stage)));
   for(const s of linked.length?linked:(draft.scope?.selectedPageIds?.length?draft.scope.selectedPageIds:[undefined]).map(pageId=>group(pageId,input.batchId??draft.id))){
    s.drafts.push({id:draft.id,projectId:project.id,stage:draft.stage,role:draft.role,requestId,requestRefsError:draft.requestRefsError??null,preparation:draft.preparation?{status:draft.preparation.status,message:draft.preparation.message,diagnostic:draft.preparation.operation?.operation?{kind:draft.preparation.operation.operation.kind,state:draft.preparation.operation.operation.state,operationId:draft.preparation.operation.operation.operationId}:null}:null,message:draft.message??null});
   }
@@ -78,7 +81,7 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   for(const member of s.assembly?.members??[])if(member.kind!=='qualified-version'&&!s.requestIds.includes(member.requestId))budgets.push({maxCalls:member.maxCalls??null,usedCalls:null,reservedCalls:null,unknownCalls:null,remainingCalls:null});
   s.budget=Object.fromEntries(['maxCalls','usedCalls','reservedCalls','unknownCalls','remainingCalls'].map(key=>[key,budgets.some(b=>b[key]===null)?null:budgets.reduce((n,b)=>n+b[key],0)]));
   if(!budgets.length&&s.drafts.length)s.budget={maxCalls:null,usedCalls:null,reservedCalls:null,unknownCalls:null,remainingCalls:null};
-  s.nextAction=task?{kind:task.nextAction,requestId:task.requestId,stage:task.stage}:s.assembly?{kind:s.assembly.closeout?.nextAction??'review_page',batchId:s.batchId}:s.drafts[0]?{kind:'review_draft',draftId:s.drafts[0].id}:null;
+  s.nextAction=task?{kind:task.nextAction,requestId:task.requestId,stage:task.stage}:s.assembly?{kind:s.assembly.closeout?.nextAction??'review_page',batchId:s.batchId}:s.drafts[0]?{kind:s.drafts[0].requestId?'check_draft_result':'review_draft',draftId:s.drafts[0].id}:null;
   const assembly=s.assembly;
   s.progress=assembly?{images:{qualified:assembly.qualified,placed:assembly.members.filter(m=>m.status==='placed').length,total:assembly.total},texts:{placed:assembly.texts.filter(t=>t.status==='placed').length,total:assembly.texts.length},layout:assembly.layout.status}:null;
   s.gaps=assembly?clone(assembly.closeout?.gaps??[...assembly.members.filter(m=>m.status!=='placed').map(m=>({kind:'image',componentId:m.componentId,message:`${m.name??m.componentId}：${m.production==='qualified'?'合格素材待装配':'图片制作或审核未完成'}`})),...assembly.texts.filter(t=>t.status!=='placed').map(t=>({kind:'text',textRef:t.textRef,message:`普通文字“${t.content}”${t.status==='conflict'?'关联冲突':'待独立关联'}`})),...(assembly.layout.status==='pass'?[]:[{kind:'layout',message:assembly.layout.status==='revise'?'布局需调整':'整屏布局待审核'}])]):[];

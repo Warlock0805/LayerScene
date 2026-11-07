@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {localApi} from './local-api.mjs';
+const projectId='6d5f6f71-0849-4e86-bd90-c95203d23dec',draftId='25464bcb-f172-486c-9cdc-ec8d374142a6',targetThreadId='01a1b4d8-a926-7bd3-a918-dedc84fca96a';
+const call=await localApi(),r=await call(`/api/projects/${projectId}/pending-drafts/${draftId}`);assert.equal(r.status,200);
+assert.equal(r.body.draft.stage,'submitted');assert.equal(r.body.draft.requestId,'4ea3a2d8-b908-4704-9546-ea511d0cfdbf');
+assert.equal(r.body.request.requests.length,1);const actual=r.body.request.requests[0];assert.equal(actual.status,'completed');assert.equal(actual.application.status,'applied');
+const raw=await readFile(`.runtime/editor-projects/${projectId}/project.json`,'utf8'),p=JSON.parse(raw),requests=p.suitePlanning.requests;assert.equal(requests.length,1);
+const q=requests[0];assert.equal(q.requestId,actual.requestId);assert.equal(q.status,'completed');assert.equal(q.context.maxCalls,0);assert.equal(q.context.productionAuthorized,false);
+assert.equal(p.conversationBindings.planning.current.threadId,targetThreadId);assert.deepEqual(p.pages[0].instances,q.context.page.instances);assert.equal(p.pages[0].instances[0].content,'自动创建主聊天');
+assert.equal(p.versions.length,0);assert.ok(q.source?.responseId);
+const native=JSON.parse(await readFile(new URL('../evidence/02-auto-create-native-turns.json',import.meta.url)));
+const poll=native.actualResult.polls.find(v=>v.thread.id===targetThreadId);assert.equal(poll.latestTurn.status,'completed');assert.equal(poll.thread.status.type,'idle');
+const proof={observedAt:new Date().toISOString(),sourceHead:'16e0c040880f07a6b12e743b28c824de09ae8d27',projectId,draftId,draftIntentRequestId:r.body.draft.requestId,actualRequestId:q.requestId,targetThreadId,revision:p.revision,request:{status:q.status,phase:q.context.phase,maxCalls:q.context.maxCalls,productionAuthorized:q.context.productionAuthorized,source:{host:q.source.host,interface:q.source.interface,responseId:q.source.responseId},application:{status:q.application.status,message:q.application.message,advice:q.application.advice},createdAt:q.createdAt,updatedAt:q.updatedAt},nativeTurn:{id:poll.latestTurn.id,status:poll.latestTurn.status,startedAt:poll.latestTurn.startedAt,completedAt:poll.latestTurn.completedAt},checks:{oneBusinessRequest:true,oneApprovedCreatedThread:true,independentTargetBinding:true,canvasInstancesUnchanged:true,imageVersionsCreated:0},browserEvidence:['02-browser-auto-created-advice.jpg','02-browser-auto-created-reopen.jpg','02-browser-auto-created-reopen.ax.txt'],scope:'真实编辑器自动创建、独立原生挑战、自动诊断与原零图片业务回流、浏览器查看返回和保存刷新；创建审批与原请求认证分别记录'};
+await writeFile(new URL('../evidence/02-auto-created-advice-verification.json',import.meta.url),JSON.stringify(proof,null,2),{flag:'wx'});console.log(JSON.stringify({status:'pass',actualRequestId:q.requestId,draftIntentRequestId:r.body.draft.requestId,revision:p.revision,targetThreadId}));

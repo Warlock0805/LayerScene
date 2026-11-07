@@ -26,6 +26,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  const labels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',queued:'已排队，等待聊天处理',prepared:'规格已冻结，等待执行就绪',permission_consumed:'许可已消费，实际调用与结果待核对',saved_pending_review:'候选已保存，等待实际单件审核',rejected_content:'候选内容未通过，请核对剩余额度与停止条件',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待绑定画布',applied:'合格版本已进入画布',reconcile:'原调用或本地保存待核实',infrastructure_timeout:'工具等待超时，保留原调用与剩余额度',budget_exhausted:'已达批准调用上限，当前缺件保留',needs_targeted_review:'连续内容失败，等待针对性检查',paused:'已暂停新增调用',blocked_undispatched:'已核实未派发，原预留转为阻塞',ended_with_missing:'流程结束，当前仍有缺件'};
  const message=value=>{status.textContent=value;};
  const validTasks=()=>getProject().componentGeneration?.tasks?.filter(task=>task&&task.row&&task.approval&&Array.isArray(task.events))??[];
+ const historical=task=>getProject().portableRecovery?.requestIds?.includes(task.requestId)||getProject().portableRecovery?.approvalIds?.includes(task.approval?.id);
  async function guarded(action){if(busy)return;const ownSession=session;busy=true;try{await action();}catch(e){if(ownSession===session)message(e.message+'。制作要求保留，可核对原请求或返回画布。');}finally{if(ownSession===session){busy=false;}}}
  function atApprovedLimit(task){return task.status==='budget_exhausted'||(task.events??[]).some(event=>{const result=event.application?.authority?.result;return [result,result?.summary].some(value=>value&&(value.next_action==='stop_at_approved_limit'||value.boundary==='budget_exhausted'||value.budget_exhausted===true));});}
  function supplementalStatus(task){const delivery=task.supplementalDeliveries?.at(-1);return delivery?(task.reuseRevisions?.find(r=>r.id===delivery.revisionId)?.status??(task.binding?'applied':'qualified')):null;}
@@ -73,6 +74,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const reserved=events.flatMap(e=>{const result=e.application?.authority?.result;return [result?.reserved_calls,result?.summary?.reserved_calls];}).filter(Number.isInteger);
   const used=Math.max(attempts.size,0,...reserved),current=Number.isInteger(task.maxCalls)?Math.max(0,task.maxCalls-used):null;
   const remaining=Number.isInteger(r.remainingCalls)?`${current===null?r.remainingCalls:Math.min(r.remainingCalls,current)} 次`:current===0?'0 次':'待原账本核对';
+  if(historical(task))return `；原工程剩余额度 ${remaining}（历史账本记录）`;
   const completed=hasQualifiedResult(task)&&!hasUnknownCall(task);
   const currentIssues=(r.issues??[]).map(issue=>typeof issue==='string'?issue:issue.message??issue.label??issue.code).filter(issue=>!completed||!/原锁|\b(?:lock|lease)\b/i.test(issue));
   if(completed&&!currentIssues.length)return `；实际剩余额度 ${remaining}`;
@@ -87,7 +89,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const reason=shortReason(correction?.sources?.at(-1)?.reason);
   return `${attempts.size?`；已用额度 ${attempts.size}/${task.maxCalls} 次`:''}${reason?`；修正依据：${reason}`:''}`;
  }
- function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'';return `${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}。${taskReason(task)}`;}
+ function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'';return `${historical(task)?'历史记录 · 原工程：':''}${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}。${taskReason(task)}${historical(task)?' 副本不继承原请求、批准与预算的执行权；请回原工程核对。':''}`;}
  function evidenceText(value,limit=1200){if(value===undefined||value===null)return null;const text=String(value).replace(/data:[^\s"']+;base64,[A-Za-z0-9+/=]+/gi,'[图片数据保存在原返回文件]').replace(/Bearer\s+[^\s"',}]+/gi,'[认证信息保留在服务端]');return text.length>limit?text.slice(0,limit)+'…（完整记录保存在磁盘）':text;}
  function taskEvidence(task){
   const image=getProject().componentImageCoordination?.images?.find(i=>i.id===task.imageCoordinationId);
@@ -98,11 +100,12 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const recovery=recoveryOf(task),spec=task.identity?.visual_spec??recovery?.reference?.visual_spec??{},events=task.events??[];
   return JSON.stringify({taskId:task.id,requestId:task.requestId,pageId:task.pageId,interfaceVersionId:task.interfaceVersionId,componentId:task.componentId,approvalId:task.approval.id,status:task.status,requestStatus:task.requestStatus,error:evidenceText(task.error),contractSha256:task.contractSha256,identitySha256:task.identitySha256,sourceSha256:task.source?.sha256,listingSha256:task.listingSha256,workflow:{version:task.workflow?.version,fingerprint:task.workflow?.fingerprint},visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(key=>[key,evidenceText(spec[key],1800)])),ledger:{maxCalls:task.maxCalls,remainingCalls:recovery?.remainingCalls,inFlight:task.inFlight,attemptId:task.attempt?.attempt_id,frozenInputSha256:task.attempt?.frozenInputSha256,nextAction:evidenceText(recovery?.nextAction),issues:(recovery?.issues??[]).slice(0,8).map(issue=>evidenceText(typeof issue==='string'?issue:issue.message))},review:{eventCount:events.length,recent:events.slice(-12).map(event=>({operationId:event.operationId,operation:event.input?.operation,attemptId:event.input?.arguments?.attempt_id,reason:evidenceText(event.input?.arguments?.reason),error:evidenceText(event.application?.authority?.error),imageSha256:event.input?.arguments?.expected_image_sha256}))},files:{taskDirectory:evidenceText(task.taskDirectory),listing:evidenceText(task.listing),originalReturn:evidenceText(task.attempt?.rawResultPath)},result:{candidateId:task.candidateId,versionId:task.binding?.versionId,instanceId:task.binding?.instanceId}},null,2);
  }
- function selectionStatus(){const task=selectedTask();if(task)message(taskSummary(task)+(focusTask?' 历史任务只读查看，当前批准与画布保持。':''));else if(focusTask)message('原任务记录待核对，当前仅只读查看，不选择其他成员。');else if(options.length)message('当前组件尚未制作，请在清单成员、复用与预算中明确执行。');}
+ function selectionStatus(){const task=selectedTask(),item=options[Number(choices.value)];if(task)message(taskSummary(task)+(focusTask?' 历史任务只读查看，当前批准与画布保持。':''));else if(focusTask)message('原任务记录待核对，当前仅只读查看，不选择其他成员。');else if(item&&historical(item))message('原工程历史批准只读；副本不继承原批准与预算的执行权，请回原工程核对。');else if(options.length)message('当前组件尚未制作，请在清单成员、复用与预算中明确执行。');}
  choices.onchange=()=>{if(!focusTask)selectionStatus();};
  function render(){preserveDetails(root,projectId+':'+getPage().id,renderContent);const task=originalTask(),entry=task?root.querySelector?.('#generation-task-'+task.id):null;if(entry){entry.open=true;entry.scrollIntoView?.({block:'start'});entry.focus?.();}}
  function renderContent(){
   const previous=options[Number(choices.value)],p=getProject(),plan=p.referencePlanning,d=pageDraft(p,getPage().id);options=[];choices.replaceChildren();
+  waitNote.textContent=p.portableRecovery?'历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。':'原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。';
   for(const approval of plan?.approvals??[]){if(!approval.productionAuthorized||approval.actor!=='user'||approval.purpose!=='production'||approval.digest!==d?.digest||approval.route!=='transparent-first-v3')continue;
    for(const id of approval.componentIds){const row=d.rows.find(row=>row.id===id);if(!row)continue;const option=el('option',`${row.id} · ${row.name} · ${row.outputType} · 批准 ${approval.createdAt?.replace('T',' ').slice(0,19)??approval.id.slice(0,8)} · 总上限 ${approval.maxCalls??'已记录'} 次${validTasks().some(t=>t.approval.id===approval.id&&t.componentId===row.id)?' · 已有制作记录':''}`);option.value=String(options.length);choices.append(option);options.push({approval,row});}
   }
@@ -114,7 +117,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
     if(!task.candidate.previews[background])continue;
     const preview=el('a',label,`generation-preview-${background}-${task.id}`);preview.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}?background=${background}`;preview.target='_blank';preview.rel='noopener noreferrer';list.append(preview);
    }
-   if(!focusTask&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
+   if(!focusTask&&!historical(task)&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);}
   selectionStatus();
   if(!options.length&&!focusTask)message('当前页面尚无适用制作记录；请在上方清单审阅范围、复用、路线与预算后明确执行。');
  }

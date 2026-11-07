@@ -61,7 +61,7 @@
 
 一次继续仍先核对真实原 owner 的 completed 状态。当前 attempt 的原 PNG、完整返回、原阶段保存状态与摘要全部核验成功且没有在途调用时，可以发放唯一的 `scope:"candidate-review"` 原 owner 接续。已解决的保存阻塞只表明原返回已保全，不授予新图片调用。原请求仍未知时，inspect 和重复 execution-start 均保留未知；只有同 attempt、同候选摘要的有效审核回执才解除对应未知。审核失败后的合法下一阶段继续通过原 advance 直接许可、原批准、原阶段上限和 alpha 隔离，不重发旧 attempt。旧审核回执重放不能解除后续 attempt 的未知。
 
-同身份过期锁的恢复由原 owner 沿原 callback 提交直接接续回执中的 `resumeArguments`，服务再次核对本次 recovery_operation_id、原候选、检查点及暂停，再调用既有官方 resume。只读核对保持原锁字节；官方恢复成功后重新核对实际锁状态，保留原 owner/runId 和原 PNG。明确暂停、方向替换、锁缺失、损坏或身份冲突保持安全阻塞。冻结工作流 `black-white-pair-ui-assets-2026-10-27` 未修改任何字节。
+同身份过期锁的恢复由原 owner 沿原 callback 提交直接接续回执中的 `resumeArguments`，服务再次核对本次 recovery_operation_id、原候选、检查点及暂停，再调用既有官方 resume。只读核对保持原锁字节；官方恢复成功后重新核对实际锁状态，保留原 owner/runId 和原 PNG。明确暂停、锁缺失、损坏或身份冲突保持安全阻塞。方向替换继续冻结新生成与重试；已发出且完整保存的原候选可经受限恢复完成审核与旧版本归档。冻结工作流 `black-white-pair-ui-assets-2026-10-27` 未修改任何字节。
 
 TDD 红测先确认：已认证开始仍被初始 timer 改为 unknown；resolved 保存阻塞错误阻止候选审核；已知候选的原请求未知时无法恢复审核；原候选已审核后仍被永久限制下一阶段；仅自报 executor_ended 即可续租；迟到恢复授权清除了明确暂停；官方恢复后的旧过期诊断继续阻止合法派发。对应绿测均经过公开 HTTP 与临时工程冷重开，不调用图片工具。
 

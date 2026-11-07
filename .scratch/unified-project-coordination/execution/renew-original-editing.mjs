@@ -1,0 +1,17 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {localApi} from './local-api.mjs';
+const [action,revision]=process.argv.slice(2);
+if(!['begin','complete'].includes(action)||!/^\d+$/.test(revision??''))throw Error('指定 begin/complete 及新证据序号');
+const projectId='dc7daf79-1057-486a-8633-ed49b722933c',operationId='upc-real-editing-01',threadId='01a1b40e-a7d4-7b20-9b74-a8a631366c26';
+const privateSession=JSON.parse(await readFile('C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/editing-session.json','utf8'));
+if(privateSession.operationId!==operationId)throw Error('原操作引用不符');
+const api=await localApi();
+const response=await api(`/api/projects/${projectId}/current-session/renew-${action}`,{confirmed:true,operationId,...(action==='complete'?{threadId}:{})});
+const op=response.body.operation;
+if(response.status!==200||op?.operationId!==operationId||op?.binding?.id!=='35aca6ba-05c0-4340-90cb-4fd162538693'||op?.session?.sessionId!=='abb32cfe-d18b-4871-a405-86e3636f3936')throw Error(`原连接续期失败 ${response.status}`);
+if(action==='complete'&&(op.state!=='ready'||op.expired))throw Error('原生续期尚未就绪');
+const record={observedAt:new Date().toISOString(),status:response.status,operationId,projectId,role:op.role,state:op.state,expiresAt:op.expiresAt,expired:op.expired,bindingId:op.binding.id,sessionId:op.session.sessionId,threadId:op.binding.threadId,...(action==='begin'?{challenge:op.challenge,instructions:response.body.instructions}:{}),scope:'原生挑战续期保留原 binding、session、请求、批准和预算；凭据保留应用私有存储'};
+const destination=resolve(`.scratch/unified-project-coordination/evidence/02-editing-renew${revision}-${action}.json`);
+await writeFile(destination,JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify(record,null,2));

@@ -45,7 +45,7 @@ POST /api/projects/:projectId/image-coordination/confirmation
 
 实际质量失败且原 `advance` 已达到批准上限时，保留原缺件终态，向该原请求回写 `status:"failed",error:实际质量及达到上限原因`，结束该件等待，再由同一 owner 接续下一件。该失败不创建合格版本；未知、保存失败或未审核不能使用此步骤跳过。
 
-每次 alpha 使用全新 `fork_turns="none"` 专用执行者，只传允许的合格中间图、完整冻结参数、attempt、一次许可和独立保存位置；图级 owner 持原锁并接收回执。完整隔离及阶段上限由透明回退协议负责，不把图片 owner 改名当作 alpha 隔离。
+每次 alpha 使用全新 `fork_turns="none"` 专用执行者，只传允许的合格中间图、完整冻结参数、attempt、一次许可和独立保存位置；图级 owner 持原锁并接收回执。实际委派绑定、最小包、原返回短回执和批准阶段上限见[透明回退隔离协议](component-alpha-isolation.md)。
 
 ## 收尾与扩展边界
 

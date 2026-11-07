@@ -27,6 +27,8 @@ test('生成入口拒绝0预算代理验收清单，不创建生产任务或账�
 import { writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
+import {createComponentImageCoordination} from '../../src/editor/component-image-coordination.js';
+import {canonicalAlpha} from '../../src/editor/component-alpha-isolation.js';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const ids=['subject','geometry','appearance','details','exclusions','completion','effects'];
 async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=true,targeted=false,generationOptions={}){
@@ -37,7 +39,7 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  const {context}=await planning.hooks.prepareRequest({text:'受控外部分析',context:{projectId:p.id,pageId:p.pages[0].id,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}}});
  await planning.hooks.completeRequest({context},{result:{projectId:p.id,pageId:p.pages[0].id,inputDigest:context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整底板；排除普通文字领取',outputType,englishName:'plate'}],...(generationOptions.observed?{observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,160,96],includes:'完整底板',excludes:'普通文字领取',evidence:'受控实际看图确认底板边界',observationMethod:'actual-image-review',status:'observed'}]}:{}),ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]}});
  const draft=planning.state(p.id).draft;
- await planning.approve(p.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls,stopCondition:'合格即停止，达到批准上限停止',actor:'user',purpose:'production'});
+ await planning.approve(p.id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls,stopCondition:'合格即停止，达到批准上限停止',actor:'user',purpose:'production',...(generationOptions.phaseCallLimits?{memberBudgets:[{componentId:'C01',maxCalls,phaseCallLimits:generationOptions.phaseCallLimits}]}:{})});
  const a=planning.state(p.id).approvals[0],gen=createComponentGeneration(service,generationOptions),input={requestId:'generate',text:'生成所选底板',context:{projectId:p.id,pageId:p.pages[0].id,approvalId:a.id,componentId:'C01',maxCalls}};
  if(targeted){await service.importPng(p.id,{name:'已有底板',bytes:png});const target=service.current(p.id).pages[0].instances[0];await service.transform(p.id,target.id,{x:14,y:20,width:80,height:48});await service.importPng(p.id,{name:'其他底板',bytes:png});input.context.instanceId=target.id;const proposal=await gen.proposeRevision(p.id,{pageId:p.pages[0].id,instanceId:target.id,requirements:input.text,maxCalls,stopCondition:'本次局部合格即停止'});const local=await gen.approveRevision(p.id,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控测试明确批准本次局部修订'});input.context.approvalId=local.id;}
  if(!prepare)return {root,service,p:structuredClone(service.current(p.id)),gen,input,png};
@@ -50,6 +52,60 @@ async function generationFixture(t,maxCalls=1,outputType='透明PNG',prepare=tru
  return {root,service,p,gen,record,op,png,identity:init.authority.identity,identitySha256:init.authority.identity_sha256};
 }
 const ready={executor:'controlled-direct',storage_verified:true};
+
+test('原批准较小阶段上限进入原契约，solid失败不突破1次上限进入alpha',async t=>{
+ const caps={direct:1,solid:1,alpha:2},f=await generationFixture(t,4,'透明PNG',true,false,{phaseCallLimits:caps});
+ const contract=JSON.parse(await readFile(join(f.record.context.taskDirectory,'workflow','two-stage-contract.json')));
+ assert.deepEqual(contract.phase_call_limits,caps);
+ const direct=(await f.op('advance',{ready})).work;await saveCandidate(f,direct);
+ await f.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:direct.attempt_id,candidate_sha256:sha(f.png),reason:'受控缺失边框',review:{content_status:'fail',details:'受控direct边框缺失'}});
+ const solid=(await f.op('advance',{ready:{...ready,executor:'solid'}})).work;f.png=fixturePng();await saveCandidate(f,solid);
+ await f.op('reject-reviewed',{component_id:'C01',phase:'solid',attempt_id:solid.attempt_id,candidate_sha256:sha(f.png),reason:'受控solid边框仍缺失',review:{content_status:'fail',details:'受控solid结构不合格'}});
+ const ended=await f.op('advance',{ready:{...ready,executor:'no-more-solid'}});assert.equal(ended.dispatchGranted,false);assert.equal(ended.authority.result.summary.reserved_calls,2);
+ assert.ok(['ended_with_missing','budget_exhausted'].includes(ended.status));
+});
+
+test('图片级alpha在许可消费前拒绝声明隔离，取得许可后仅以最小包接收原owner回执',async t=>{
+ const f=await generationFixture(t,4),direct=(await f.op('advance',{ready})).work;await saveCandidate(f,direct);
+ await f.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:direct.attempt_id,candidate_sha256:sha(f.png),reason:'受控direct结构失败',review:{content_status:'fail',details:'受控需要透明回退'}});
+ const solid=(await f.op('advance',{ready:{...ready,executor:'solid'}})).work;f.png=fixturePng();await saveCandidate(f,solid);await f.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:solid.attempt_id,review_note:note(f,null,'solid')});
+ const images=createComponentImageCoordination(f.service);await images.prepare(f.record.context);await images.claim(f.record,{executorId:'owner',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:'owner'}}});f.record.executionContract={protocol:'component-image-coordination-v1'};
+ await f.gen.hooks.onRecordChange(f.record);
+ const alphaReady={executor:'alpha-real',storage_verified:true,fork_turns:'none',fresh:true};
+ await assert.rejects(f.op('advance',{ready:alphaReady}),/委派/);
+ const next=(await f.op('inspect')).authority;assert.equal(next.result.summary.reserved_calls,2);
+ alphaReady.delegation={tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{agent_id:'alpha-real'},evidence:'受控真实宿主边界返回'};
+ const granted=await f.op('advance',{ready:alphaReady}),work=granted.work;assert.equal(work.phase,'alpha');assert.ok(work.alphaIsolation);assert.equal(granted.dispatchGranted,true);
+ assert.equal((await f.gen.hooks.progressRequest(f.record,{result:structuredClone(f.gen.state(f.p.id).tasks[0].events.at(-1).input)})).dispatchGranted,false);
+ await assert.rejects(f.op('image-started',{attempt_id:work.attempt_id,executor:work.executor,evidence:'未核对包'}),/任务包|中间图/);
+ const start={attempt_id:work.attempt_id,executor:work.executor,evidence:'受控开始事件仅证明协议边界',package_sha256:work.alphaIsolation.sha256,observed_reference_sha256:work.frozen_input.reference_sha256};await f.op('image-started',start);
+ await assert.rejects(f.op('image-started',start),/禁止再次派发/);
+ await f.op('return-blocked',{attempt_id:work.attempt_id,phase:'alpha',code:'blocked_save_failed',evidence:'受控保存受阻'});
+ await assert.rejects(f.op('advance',{ready:{...alphaReady,executor:'another'}}),/禁止重发/);
+ assert.equal(images.get(f.p.id,f.record.context.imageCoordinationId).owner.executorId,'owner');
+ f.png=fixturePng(true);const packet=JSON.parse(await readFile(work.alphaIsolation.path)),raw={image_url:'data:image/png;base64,'+f.png.toString('base64')};await writeFile(packet.save.resultJsonPath,JSON.stringify(raw));await writeFile(packet.save.pngPath,f.png);
+ const receipt={schema:'component-alpha-receipt-v1',attemptId:work.attempt_id,executorId:work.executor,parent:packet.parent,packageSha256:work.alphaIsolation.sha256,toolArgumentsSha256:work.alphaIsolation.toolArgumentsSha256,tool:'image_gen.imagegen',forwarded:true,observedReferenceSha256:packet.reference.sha256,resultJsonPath:packet.save.resultJsonPath,pngPath:packet.save.pngPath,resultFingerprint:sha(canonicalAlpha(raw)),rawResultSha256:sha(JSON.stringify(raw)),imageSha256:sha(f.png)};await writeFile(packet.save.receiptPath,JSON.stringify(receipt));
+ const args={component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,result_json_path:packet.save.resultJsonPath,expected_result_fingerprint:receipt.resultFingerprint,expected_image_sha256:receipt.imageSha256,forwarded:true,alpha_receipt_path:packet.save.receiptPath};
+ const saved=await f.op('accept-return',args);assert.equal(saved.status,'saved_pending_review');
+ await f.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,candidate_sha256:sha(f.png),reason:'受控透明边缘失败',review:{content_status:'fail',details:'受控首次alpha轮廓缺失'}});
+ await assert.rejects(f.op('advance',{ready:alphaReady}),/全新/);
+ const retryReady={...alphaReady,executor:'alpha-retry',delegation:{...alphaReady.delegation,toolResult:{task_name:'alpha-retry'}}},retry=(await f.op('advance',{ready:retryReady})).work;
+ assert.equal(retry.phase,'alpha');assert.notEqual(retry.attempt_id,work.attempt_id);assert.notEqual(retry.alphaIsolation.path,work.alphaIsolation.path);assert.equal(retry.frozen_input.reference_sha256,work.frozen_input.reference_sha256);
+ const late=await f.op('accept-return',args);assert.equal(late.status,'late_return_pending_reconcile');assert.equal(f.gen.state(f.p.id).tasks[0].attempt.attempt_id,retry.attempt_id);assert.equal(f.gen.state(f.p.id).tasks[0].inFlight,true);
+ await assert.rejects(f.op('advance',{ready:{...retryReady,executor:'unknown-replacement'}}),/禁止重发/);
+ const service=new ProjectService(f.root);await service.open(f.p.id);const recovered=await createComponentGeneration(service).recover(f.p.id,{requestId:f.record.requestId});assert.equal(recovered.canContinue,false);assert.equal(recovered.task.attempt.attempt_id,retry.attempt_id);assert.deepEqual(recovered.task.attempt.alphaIsolation,retry.alphaIsolation);
+});
+
+test('原alpha预留成功但外层中断时恢复同一冻结包且不再授予调用',async t=>{
+ const native=createSkillAdapter(),adapter=async request=>{const result=await native(request);if(request.operation==='advance'&&result.result?.prepared?.phase==='alpha')throw new Error('受控alpha原事务成功后外层断连');return result;};adapter.runtime=native.runtime;
+ const f=await generationFixture(t,3,'透明PNG',true,false,{adapter}),direct=(await f.op('advance',{ready})).work;await saveCandidate(f,direct);await f.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:direct.attempt_id,candidate_sha256:sha(f.png),reason:'受控direct失败',review:{content_status:'fail',details:'受控结构缺失'}});
+ const solid=(await f.op('advance',{ready:{...ready,executor:'solid'}})).work;f.png=fixturePng();await saveCandidate(f,solid);await f.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:solid.attempt_id,review_note:note(f,null,'solid')});
+ const images=createComponentImageCoordination(f.service);await images.prepare(f.record.context);await images.claim(f.record,{executorId:'owner',delegation:{tool:'collaboration.spawn_agent',toolResult:{task_name:'owner'}}});f.record.executionContract={protocol:'component-image-coordination-v1'};await f.gen.hooks.onRecordChange(f.record);
+ await assert.rejects(f.op('advance',{ready:{executor:'alpha-disconnected',storage_verified:true,fork_turns:'none',fresh:true,delegation:{tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:'alpha-disconnected'},evidence:'受控同次新执行者回执'}}}),/外层断连/);
+ const service=new ProjectService(f.root);await service.open(f.p.id);const gen=createComponentGeneration(service),recovered=await gen.recover(f.p.id,{requestId:f.record.requestId});
+ assert.equal(recovered.dispatchGranted,false);assert.equal(recovered.canContinue,false);assert.equal(recovered.task.attempt.phase,'alpha');assert.ok(recovered.task.attempt.alphaIsolation);const attempt=recovered.task.attempt.attempt_id;
+ const again=await gen.recover(f.p.id,{requestId:f.record.requestId});assert.equal(again.task.attempt.attempt_id,attempt);assert.deepEqual(again.task.attempt.alphaIsolation,recovered.task.attempt.alphaIsolation);assert.equal(again.remainingCalls,0);
+});
 
 test('已完成且原审核与素材均核验通过的历史任务，过期锁保留诊断但恢复返回画布',async t=>{
  const f=await generationFixture(t,3),work=(await f.op('advance',{ready})).work;await saveCandidate(f,work);
@@ -423,12 +479,12 @@ test('统一制作入口串联原批准、真实工作流审核入库、布局�
  assert.equal(p.referencePlanning.approvals.length,1,'沿用进入制作前有效的原批准');
  await call('/assembly-plan',{batchId:b.id,sourceReferenceId:b.source.id,sourceSha256:b.source.sha256,evidence:'受控核对合格底板与独立文字的完整布局',images:[{componentId:'C01',instanceId:binding.instanceId,versionId:binding.versionId,referenceBBox:[0,0,160,96],placement:{x:20,y:30,width:400,height:240},z:0,placeExisting:true,evidence:'底板显示框与独立文案分离'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'领取保持普通文字'}]});
  await page.poll();await page.click('#assembly-apply');assert.match($('#assembly-notice').textContent,/布局已应用/);
- $('#assembly-review-evidence').value='受控全屏对照：主体比例、层级、领取普通文字归属均通过';await page.click('#assembly-pass');assert.match($('#assembly-summary').textContent,/页面布局合格/);
+ $('#assembly-review-evidence').value='受控全屏对照：主体比例、层级、领取普通文字归属均通过';await page.click('#assembly-pass');assert.match($('#assembly-summary').textContent,/整屏布局合格/);
  await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'generation-button');
  await page.click('#save-button');const reopened=await call('/open',{});assert.equal(reopened.pages[0].instances.length,2);assert.equal(reopened.pages[0].instances.find(n=>n.type==='text').content,'领取');
  assert.equal((await call(`/assembly-state/${b.id}`)).status,'complete');assert.deepEqual(Buffer.from(await(await fetch(origin+`/api/projects/${f.p.id}/assets/${binding.versionId}`,{headers:{'X-LayerScene-Token':token}})).arrayBuffer()),f.png);
  const completedRequests=envelopes.map(e=>e.requestId);assert.equal(envelopes.filter(e=>e.context.kind==='component-generation').length,1);
- await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/页面布局合格/);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
+ await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/整屏布局合格/);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
  const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
 });
 import { deflateSync } from 'node:zlib';
@@ -447,6 +503,7 @@ test('合格solid原样冻结为alpha唯一参考；每次alpha全新隔离，�
  await assert.rejects(f.op('advance',{ready:{...ready,executor:'history'}}),/全新/);
  const alpha=(await f.op('advance',{ready:{executor:'fresh-alpha',storage_verified:true,fork_turns:'none',fresh:true}})).work;assert.equal(alpha.phase,'alpha');assert.equal(alpha.frozen_input.tool_options.transparent_background,true);
  assert.notEqual(alpha.frozen_input.reference_path,solid.frozen_input.reference_path);assert.equal(alpha.frozen_input.reference_sha256,sha(f.png));
+ const images=createComponentImageCoordination(f.service);await images.prepare(f.record.context);await images.claim(f.record,{executorId:'original-owner',delegation:{tool:'collaboration.spawn_agent',toolResult:{task_name:'original-owner'}}});f.record.executionContract={protocol:'component-image-coordination-v1'};
  f.png=fixturePng(true);await saveCandidate(f,alpha);const finish=await f.op('commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:alpha.attempt_id,review_note:note(f)});assert.equal(finish.status,'delivered');
  const status=await f.op('advance');assert.equal(status.authority.result.boundary,'finished');assert.equal(status.authority.result.summary.reserved_calls,3);
 });

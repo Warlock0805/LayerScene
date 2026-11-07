@@ -12,6 +12,7 @@ import { createPlanningRequestStore } from './planning-request-store.js';
 import { validateObservations, rebaseObservations, validateAnnotations } from './component-observations.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
+import {approvedPhaseLimits} from './component-phase-limits.js';
 
 const clone = value => structuredClone(value);
 export const digest = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
@@ -117,6 +118,7 @@ export function createReferencePlanning(service) {
     if(!['list-only','transparent-first-v3'].includes(input.route))fail('请选择仅规划清单或透明优先路线');
     if(!Number.isInteger(input.maxCalls)||input.maxCalls<0||input.maxCalls>1200||(input.route==='list-only'?input.maxCalls!==0:input.maxCalls<input.componentIds.length))fail('调用预算无效：仅规划须为0，制作路线须覆盖所选范围首轮调用');
     if(input.memberBudgets!==undefined&&(!Array.isArray(input.memberBudgets)||input.memberBudgets.length!==input.componentIds.length||new Set(input.memberBudgets.map(m=>m.componentId)).size!==input.componentIds.length||input.memberBudgets.some(m=>!input.componentIds.includes(m.componentId)||!Number.isInteger(m.maxCalls)||m.maxCalls<1||m.maxCalls>(draft.rows.find(r=>r.id===m.componentId).outputType==='单图'?4:6))||input.memberBudgets.reduce((n,m)=>n+m.maxCalls,0)!==input.maxCalls))fail('逐件调用额度须唯一覆盖批准成员，且合计等于调用上限');
+    for(const member of input.memberBudgets??[])approvedPhaseLimits(input,member.componentId,draft.rows.find(row=>row.id===member.componentId).outputType);
     if(!text(input.stopCondition,2000))fail('请填写明确停止条件');
     if(!['user','agent-validation'].includes(input.actor)||!['production','validation'].includes(input.purpose))fail('请明确实际确认者及生产或验收用途');
     if(input.actor==='agent-validation'&&input.purpose!=='validation')fail('代理验收确认不能作为生产授权');

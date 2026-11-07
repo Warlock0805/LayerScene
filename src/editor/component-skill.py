@@ -186,7 +186,8 @@ def main():
         lock = t.initialize(Path(args['source']), Path(args['listing']), output,
             receipt=receipt, owner=request['owner'], run_id=request['task'],
             call_limit=args['call_limit'], identity_specs={'C01': args['identity']},
-            fallback_specs={'C01': args['fallback']} if args.get('fallback') else {})
+            fallback_specs={'C01': args['fallback']} if args.get('fallback') else {},
+            phase_call_limits=args.get('phase_call_limits'))
         contract = t._read(output / 'two-stage-contract.json')
         result = dict(lock=lock, contract_sha256=contract['contract_sha256'],
             storage_preflight=storage,

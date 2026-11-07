@@ -84,7 +84,7 @@
 
 `advance` 的参数为 `ready: {executor:"实际分配执行者身份",storage_verified:true}`；在执行者、保存链路和独立结果位置就绪时才运行。连续内容失败需要原skill返回的针对性 `retry_check`，按其返回上下文提交。
 
-每次alpha还须 `ready: {executor:"本次全新执行者",storage_verified:true,fork_turns:"none",fresh:true}`，执行者不能复用先前身份。由root实际委派全新无历史执行者；此布尔声明不能代替真实委派证据。alpha任务包仅含已审核中间图及摘要、完整冻结参数、attempt、保存位置和必要治理信息。
+每次alpha还须 `ready: {executor:"本次全新执行者",storage_verified:true,fork_turns:"none",fresh:true}`，执行者不能复用先前身份。由root实际委派全新无历史执行者；此布尔声明不能代替真实委派证据。alpha任务包仅含已审核中间图及摘要、完整冻结参数、attempt、保存位置和必要治理信息。新图片级协议还须保留完整实际 `ready.delegation`，并通过冻结包与原owner短回执核验，详见[透明回退隔离协议](component-alpha-isolation.md)。
 
 只有本次返回 `application.dispatchGranted=true` 且具有 `application.work` 时才执行一次内置 `image_gen.imagegen`。`work.toolArguments` 为完整实际参数：完整prompt、`referenced_image_paths:[冻结reference_path]`、冻结transparent_background；不添加模型或尺寸参数，不同时传num_last_images_to_include。`work.frozenInputSha256` 绑定原冻结文件。工具调用前对实际引用图进行必要观察。许可消费仅表示一次派发权，实际调用仍是unknown，不能据此声称已执行或再申请另一许可。
 

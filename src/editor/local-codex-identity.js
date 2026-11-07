@@ -26,10 +26,11 @@ function nativeCommand(value){
 
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。
 // proof 中的 ID 仅作查询选择器；核验依据为宿主索引中的项目关系与实际用户消息事件。
-export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,currentSessionDirectory,now=()=>Date.now()}={}){
+export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=workspaceRoot,allowedThreadIds,messageDirectory,currentSessionDirectory,currentSessionMessageDirectory,now=()=>Date.now()}={}){
  if(!isAbsolute(codexHome??''))throw new Error('需要明确的本机 Codex 数据目录');
  if(messageDirectory&&!isAbsolute(messageDirectory))throw new Error('消息目录必须为本机绝对目录');
  if(currentSessionDirectory&&!isAbsolute(currentSessionDirectory))throw new Error('当前聊天挑战目录必须为本机绝对目录');
+ if(currentSessionMessageDirectory&&!isAbsolute(currentSessionMessageDirectory))throw new Error('当前聊天交付目录必须为本机绝对目录');
  const allowed=allowedThreadIds===undefined?null:new Set(allowedThreadIds);
  async function inspectThread({threadId,projectId}){
   if((allowed&&!allowed.has(threadId))||typeof threadId!=='string'||!/^[-\w]{1,128}$/.test(threadId)||typeof projectId!=='string')return null;
@@ -145,9 +146,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    let executionCode=challenge.code;
    if(challenge.executionProtocol!==undefined){
     const delivery=challenge.deliveryMessage,runner=challenge.runner;
-    if(challenge.executionProtocol!=='local-runner-v1'||challenge.loaderCode!==undefined||!messageDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??'')||!isAbsolute(runner?.path??'')||!/^[a-f0-9]{64}$/.test(runner?.sha256??''))return null;
-    const [directory,path,details,runnerDetails]=await Promise.all([realpath(messageDirectory),realpath(delivery.path),lstat(delivery.path),lstat(runner.path)]);
-    if(dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024||runnerDetails.isSymbolicLink()||!runnerDetails.isFile()||runnerDetails.size>8*1024*1024)return null;
+    const deliveryDirectory=challenge.currentSessionChallenge!==undefined?currentSessionMessageDirectory:messageDirectory;
+    if(challenge.executionProtocol!=='local-runner-v1'||challenge.loaderCode!==undefined||!deliveryDirectory||!delivery||!isAbsolute(delivery.path??'')||!/^[a-f0-9]{64}$/.test(delivery.sha256??'')||!isAbsolute(runner?.path??'')||!/^[a-f0-9]{64}$/.test(runner?.sha256??''))return null;
+    const [directory,path,directoryDetails,details,runnerDetails]=await Promise.all([realpath(deliveryDirectory),realpath(delivery.path),lstat(deliveryDirectory),lstat(delivery.path),lstat(runner.path)]);
+    if(!directoryDetails.isDirectory()||directoryDetails.isSymbolicLink()||dirname(path)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>8*1024*1024||runnerDetails.isSymbolicLink()||!runnerDetails.isFile()||runnerDetails.size>8*1024*1024)return null;
     const [bytes,runnerBytes]=await Promise.all([readFile(path),readFile(runner.path)]);
     if(createHash('sha256').update(bytes).digest('hex')!==delivery.sha256||createHash('sha256').update(runnerBytes).digest('hex')!==runner.sha256)return null;
     const source=bytes.toString('utf8'),marker='LAYERSCENE_REQUEST_JSON\n',index=source.lastIndexOf(marker);if(index<0)return null;

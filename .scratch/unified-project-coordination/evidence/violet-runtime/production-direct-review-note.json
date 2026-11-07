@@ -1,0 +1,24 @@
+{
+  "schema":"single-component-review-v1",
+  "identity_review":{
+    "status":"pass",
+    "reviewer":"/root/runtime_violet_image",
+    "candidate_sha256":"94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3",
+    "identity_sha256":"3434010722683c30790dba415ace749dfaf484437f32143a3613395aed94207f",
+    "checks":{
+      "subject":{"observed":"对照原始局部与1254×1254候选、深浅底：单个紫晶钥匙孔徽章，八组外齿、内层圆面和中央孔边完整。","status":"pass"},
+      "geometry":{"observed":"主体宽高约相等，八组径向凸齿与圆形内环保持；钥匙孔上圆下梯形竖直连接，内孔透明，内圆面实心。主要内部比例相近，无明显拉伸或结构断裂。","status":"pass"},
+      "appearance":{"observed":"外圈为中紫，内面深紫，外边与孔边浅紫，内环紫色线条可辨；存在轻微色阶渐变和边线宽度差异，主体身份、配色关系与使用保持。深浅底上圆面无明显透底。","status":"pass"},
+      "details":{"observed":"正面徽章、竖直居中的钥匙孔与八组外齿均完整；候选无文字、附属符号或新增装饰，环形线条闭合。","status":"pass"},
+      "exclusions":{"observed":"候选未带入页面深蓝灰背景、标题‘紫晶徽章 · 透明组件’、说明‘齿缘与钥匙孔使用透明背景’或其他页面内容。","status":"pass"},
+      "completion":{"observed":"原始主体无遮挡，候选外齿、内圆环及钥匙孔均完整可见，没有裁断或需要补全的结构。","status":"pass"},
+      "effects":{"observed":"深浅底上未见新增外投影、发光或大面积白色镜面高光；色阶的轻微变化未改变紫色徽章与线边的视觉关系。","status":"pass"}
+    },
+    "transparency":{
+      "light_background":{"observed":"实际查看1254×1254原尺寸浅底预览：外部与钥匙孔露出同一浅底，主体无明显透底，未见可见棋盘格、外部底色或灰雾。","status":"pass"},
+      "dark_background":{"observed":"实际查看1254×1254原尺寸深底预览：外部与钥匙孔露出同一深底，浅紫边连续清楚，未见白边、黑底残留、光晕或明显边缘断裂。","status":"pass"},
+      "holes_edges":{"observed":"上圆下梯形钥匙孔及齿缘主体外均真实透明，紫色圆面保持；原PNG中极低alpha隐藏RGB在两种原尺寸合成上不可见，不构成可见残留。","status":"pass"}
+    }
+  },
+  "output":{"mode":"透明PNG","status":"pass","details":"实际PNG为1254×1254，alpha全分布及两底预览已检查；主体、主要内部比例、结构与配色符合单件规格。主体大部分alpha接近不透明，在深浅底无明显透底；内孔和主体外干净透明，原PNG字节不变。"}
+}

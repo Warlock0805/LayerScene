@@ -1,0 +1,27 @@
+{
+  "schema": "component-identity-v3",
+  "source_sha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+  "bbox": [
+    216,
+    136,
+    424,
+    344
+  ],
+  "reference_path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\violet-runtime\\C01-reference.png",
+  "reference_sha256": "749431751fa919d3f0f0e1ae5b3a2c1421af4af9aa12a3d574b66a577187bd47",
+  "observation": {
+    "status": "observed",
+    "reference_sha256": "749431751fa919d3f0f0e1ae5b3a2c1421af4af9aa12a3d574b66a577187bd47",
+    "location": "实际使用 view_image 查看 640×480 原图和 [216,136,424,344] 未改动局部。可见主体约占原图 [232,152,409,329]，参考框含少量页面底色留白。"
+  },
+  "visual_spec": {
+    "subject": "单个紫晶钥匙孔徽章，包含不可分割的八组外齿、圆形实心内面及中央钥匙孔边线。",
+    "geometry": "徽章主体宽高约相等；圆形外轮廓带八组径向凸齿。内层圆面完整，中央钥匙孔由上部圆孔连接下部向外略张的梯形开口；孔内与齿缘主体外透明，深紫圆面保持实心。",
+    "appearance": "外齿和外圈为中等明度紫色实心面，外轮廓为浅紫细描边；内层为更深的紫色实心圆面及较暗淡的紫色圆描边；钥匙孔边线为浅紫色。",
+    "details": "徽章正面朝向观察者，钥匙孔上圆下梯形竖直居中；保留八组外齿、环形边线及钥匙孔的可辨识结构。",
+    "exclusions": "排除页面深蓝灰背景、标题“紫晶徽章 · 透明组件”、说明“齿缘与钥匙孔使用透明背景”及其他页面内容；钥匙孔内和主体外不保留页面底色。",
+    "completion": "主体、外齿、圆面和钥匙孔完整可见，无遮挡补全；不增加源图未见的纹理或装饰。",
+    "effects": "原图为平涂色面和细描边，未见归属于主体的投影、发光或大面积镜面高光。"
+  },
+  "effects_kind": "none"
+}

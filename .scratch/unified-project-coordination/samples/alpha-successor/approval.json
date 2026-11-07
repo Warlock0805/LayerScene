@@ -1,0 +1,26 @@
+{
+  "approvedAt": "2026-11-07T10:06:54.696Z",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "source": {
+    "nativeRollout": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+    "line": 11259,
+    "rawLineSha256": "919be15cc74b876b2fe7eb64f517573ed4ef972e35d482d6d24d5d211cac0ce1"
+  },
+  "proposal": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/samples/alpha-successor/proposal.md",
+    "version": 1,
+    "sha256": "42861ad14cbf6155694c602965e49b5de4452d9c85a3c35f0f8ef4a26474228e"
+  },
+  "softwareScope": "已审direct真实失败件的独立授权后继回退；旧契约与账本不改",
+  "component": "teal/C01",
+  "additionalCallLimit": 3,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 1,
+    "alpha": 2
+  },
+  "originalCalls": 1,
+  "lineageCallLimit": 4,
+  "stopConditions": "先软件实现/两轴审查/零图片验证；solid质量失败停止，合格透明提前交付；合格中间图才alpha且每次fresh none；未知或保存失败不重生，原额度不移用，未触发alpha保持未验证",
+  "actualUserMessage": "<send_user_message_question_reply>\n[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_bf1c29a9944b483b8fb7df1f969eba91\\\",0]\",\"question\":\"紫晶 direct 已真实合格，1/4 次后停止，仍未触发 alpha。为继续补 07，是否批准《E:\\\\LayerScene\\\\.scratch\\\\unified-project-coordination\\\\samples\\\\alpha-successor\\\\proposal.md》版本1：新增“已审失败件后继续作”功能，并为原 teal/C01 独立追加最多3次（solid 1、alpha 2）？先实现、审查和零图片验证；旧契约/账本不改，不重跑 direct。solid 合格透明也即停，因此仍不保证触发 alpha。\",\"answer\":\"批准新增功能和独立最多3次额度（推荐）\"}]\n</send_user_message_question_reply>\n"
+}

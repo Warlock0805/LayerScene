@@ -1,0 +1,80 @@
+{
+  "state": "all_qualified_owner_released",
+  "requestId": "f1736f4c-8765-42ae-933c-029737af90df",
+  "taskId": "1dfd686e-984d-415e-8bac-fb6db840242e",
+  "imageCoordinationId": "8363608c-6a0f-4dd4-aaae-3e8d7a129d79",
+  "qualifiedCount": 1,
+  "missing": [],
+  "actualImageCalls": 1,
+  "phaseCalls": {
+    "direct": 1,
+    "solid": 0,
+    "alpha": 0
+  },
+  "reviews": {
+    "direct": "pass",
+    "solid": "not_entered",
+    "alpha": "not_entered"
+  },
+  "alphaToolchainVerified": false,
+  "versionId": "9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+  "png": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\assets\\9b6533b4-ec1a-47dd-954d-4b0ba9202a96.png",
+    "sha256": "94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3",
+    "width": 1254,
+    "height": 1254
+  },
+  "rawResult": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\1dfd686e-984d-415e-8bac-fb6db840242e\\returns\\5343c8d08c77431cb57c027ff0994310.json",
+    "sha256": "c823bef0f8d71f666f31ac6f0b5385b6e1b8bf1fd6939178d9b796d3e5016534"
+  },
+  "resultFingerprint": "c823bef0f8d71f666f31ac6f0b5385b6e1b8bf1fd6939178d9b796d3e5016534",
+  "layoutStatus": "awaiting_layout_review",
+  "originalSkillLocksReleased": 2,
+  "callParameterAudit": {
+    "state": "verification_incomplete",
+    "unverifiedAttempts": [
+      "5343c8d08c77431cb57c027ff0994310"
+    ],
+    "reason": "缺少调用边界独立actual-imagegen-parameters-v1文件；实际工具调用及同次原返回保留，未事后伪造边界记录。"
+  },
+  "imageReceipt": {
+    "schema": "component-image-receipt-v1",
+    "id": "b72dd96e-fb21-43d0-a117-398472b262b4",
+    "imageCoordinationId": "8363608c-6a0f-4dd4-aaae-3e8d7a129d79",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+    "interfaceVersionId": "80128f48-a421-481d-ba4e-7716f18bad15",
+    "sourceSha256": "ff7489d14a4cfc1e453374fbd30f837ad5e2158963ec6b5aa0b4788ec5cae54c",
+    "listDigest": "97bfd15d9138f02756a7772007c97e16e49eb8d9a109ac2ce4c227e8e18e2398",
+    "confirmationId": "87ddd4dba442471bb4807302721c0755",
+    "members": [
+      {
+        "componentId": "C01",
+        "internalComponentId": "C01",
+        "requestId": "f1736f4c-8765-42ae-933c-029737af90df",
+        "taskId": "1dfd686e-984d-415e-8bac-fb6db840242e",
+        "attemptId": "5343c8d08c77431cb57c027ff0994310",
+        "status": "applied",
+        "qualified": true,
+        "versionId": "9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\assets\\9b6533b4-ec1a-47dd-954d-4b0ba9202a96.png",
+        "sha256": "94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3",
+        "width": 1254,
+        "height": 1254,
+        "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\1dfd686e-984d-415e-8bac-fb6db840242e\\returns\\5343c8d08c77431cb57c027ff0994310.json",
+        "rawResultSha256": "c823bef0f8d71f666f31ac6f0b5385b6e1b8bf1fd6939178d9b796d3e5016534",
+        "resultFingerprint": "c823bef0f8d71f666f31ac6f0b5385b6e1b8bf1fd6939178d9b796d3e5016534",
+        "reservedCalls": 1
+      }
+    ],
+    "qualifiedCount": 1,
+    "total": 1,
+    "missing": [],
+    "workflowEnded": true,
+    "allQualified": true,
+    "actualCalls": null,
+    "evidenceScope": "original_local_ledgers",
+    "createdAt": "2026-11-07T10:04:39.853Z"
+  }
+}

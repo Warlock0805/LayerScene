@@ -1,0 +1,48 @@
+{
+  "verifiedAt": "2026-11-07T10:05:41.868Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 70,
+  "requestId": "f1736f4c-8765-42ae-933c-029737af90df",
+  "taskId": "1dfd686e-984d-415e-8bac-fb6db840242e",
+  "imageCoordinationId": "8363608c-6a0f-4dd4-aaae-3e8d7a129d79",
+  "owner": "/root/runtime_violet_image",
+  "runId": "7c404dec-b47b-4e61-ac41-4d7e370166c7",
+  "ownerState": "released",
+  "workflowEnded": true,
+  "allQualified": true,
+  "actualImageCalls": 1,
+  "phaseCalls": {
+    "direct": 1,
+    "solid": 0,
+    "alpha": 0
+  },
+  "approvedLimit": 4,
+  "unusedCalls": 3,
+  "unusedReason": "direct真实合格，按批准成功即停",
+  "attemptId": "5343c8d08c77431cb57c027ff0994310",
+  "versionId": "9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+  "png": {
+    "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/9b6533b4-ec1a-47dd-954d-4b0ba9202a96.png",
+    "sha256": "94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3",
+    "bytes": 893210,
+    "width": 1254,
+    "height": 1254
+  },
+  "rawResult": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\1dfd686e-984d-415e-8bac-fb6db840242e\\returns\\5343c8d08c77431cb57c027ff0994310.json",
+    "sha256": "c823bef0f8d71f666f31ac6f0b5385b6e1b8bf1fd6939178d9b796d3e5016534",
+    "bytes": 1191558
+  },
+  "pageInstances": 3,
+  "originalQualifiedPngsUnchanged": true,
+  "rewardSha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+  "scope": "父级仅独立核对原请求/owner/数量/原PNG及原返回摘要；单件真实视觉审核由原图级协调者独占。真实alpha仍未发生。",
+  "layoutStatus": "awaiting_layout_review",
+  "coverage": "partial",
+  "closeoutRequest": {
+    "requestId": "8db3e207-7b4d-4000-84f5-bf9b685e0a72",
+    "status": "failed_before_dispatch",
+    "reason": "资料读取权限待核验；素材与两条文字已保存，整屏未审核"
+  },
+  "callParameterAudit": "verification_incomplete: 缺少调用边界独立actual-imagegen-parameters-v1文件；不事后伪造"
+}

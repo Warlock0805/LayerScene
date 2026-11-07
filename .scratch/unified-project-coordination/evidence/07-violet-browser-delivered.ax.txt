@@ -1,0 +1,223 @@
+Browser tab: 1, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+1 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	2 container
+		3 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		4 text 工程主聊天专项验收
+		229 text 已保存
+		6 container Description: 工程操作, ID: project-actions
+			7 button 工程列表, ID: home-button
+			8 container Description: 编辑历史, ID: history-actions
+				9 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				10 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			11 button 保存工程, ID: save-button
+			12 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			13 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			14 button 图片与组件依赖, ID: runtime-settings-button
+			15 button Codex连接设置, ID: client-settings-button
+			16 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			17 button 设置, ID: settings-button
+	18 text 工程已打开。可在画布或左侧选择图层。
+	19 container editor
+		20 container
+			21 container Description: 主工作区, ID: workflow-navigation
+				22 heading 工作区, Value: 2
+					23 text 工作区
+				24 button (collapsed) Description: 界面设计, ID: visual-button, Secondary Actions: Expand
+				25 button (expanded) Description: 组件制作, ID: generation-button, Secondary Actions: Collapse
+			26 container Description: 当前画布工具, ID: workspace-context-tools
+				27 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				28 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				29 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				30 button (collapsed) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Expand
+				31 button 工程主聊天, Help: 工程主聊天：实施工程主聊天与分层执行 · 已保存绑定；业务开始前核验可用性, ID: workspace-chat
+			32 container 页面与图层
+				33 heading 界面与进度, Value: 2
+					34 text 界面与进度
+				35 container
+					36 text 页面排序
+					37 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						38 menu
+							39 (selected) 按页面创建时间
+							40 按页面名称
+				41 container Description: 工程页面, ID: page-list
+					42 button 页面 1 · 画布可编辑, Help: 640 × 480 像素 · 1 个对象
+					43 button teal · 画布可编辑, Help: 640 × 480 像素 · 3 个对象
+					44 button teal2 · 组件制作, Help: 640 × 480 像素 · 0 个对象
+					45 button amber · 画布可编辑, Help: 640 × 480 像素 · 3 个对象
+					46 button violet · 画布可编辑, Help: 640 × 480 像素 · 3 个对象
+				47 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				48 button 新建页面, ID: new-page-button
+				49 button 删除页面, ID: batch-delete-pages
+				50 heading 图层, Value: 2
+					51 text 图层
+				52 button 添加普通文字, ID: add-text
+				53 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				54 container 图层操作
+					55 button 上移
+					56 button 下移
+					57 button 显示 / 隐藏
+					58 button 锁定 / 解锁
+					59 button 编组
+					60 button 解组
+					61 button 选择页面
+					62 button 删除选中图层, ID: delete-layer
+				63 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+				64 container layer-list
+					65 checkbox 文字 · 普通文字 T002, Value: 0
+					66 checkbox 文字 · 普通文字 T001, Value: 0
+					67 checkbox 紫晶钥匙孔徽章, Value: 0
+		68 container
+			69 text violet · 640 × 480 像素
+			70 button Description: 缩小画布, ID: zoom-out
+			71 text 90%
+			72 button Description: 放大画布, ID: zoom-in
+			73 button 适合窗口, ID: fit-button
+			74 container Description: 当前界面原图, ID: page-source-tools
+				75 text 当前原图 · violet.png
+				76 button 更换原图, ID: page-source-choose
+			77 container stage
+				78 button 紫晶钥匙孔徽章
+					79 image 紫晶钥匙孔徽章
+				80 button 普通文字 T001
+				81 button 普通文字 T002
+		82 container Description: 创作面板, ID: workflow-panel
+			83 button (expanded) 收回侧栏, ID: workflow-size, Secondary Actions: Collapse
+			84 text 工程主聊天专项验收 · violet · 640 × 480 像素 · 当前原图：violet.png · 已选 0 个对象
+			85 container Description: 当前功能工具, ID: function-tools
+				86 container production-tools
+					87 button (collapsed) 制作经验, ID: experience-button, Secondary Actions: Expand
+					88 container
+						89 text 处理范围
+						90 pop up button (collapsed, settable) 处理范围, Value: 当前界面, ID: production-scope, Secondary Actions: Expand
+							91 menu
+								92 (selected) 当前界面
+								93 批量处理
+			94 container component-generation
+				95 container
+					96 heading 组件制作与审核, Value: 1
+						97 text 组件制作与审核
+					98 button 返回画布, ID: generation-back
+				99 container codex-panel
+					100 heading 选中对象修订与候选, Value: 2
+						101 text 选中对象修订与候选
+					102 text 请先选择文字或图片对象
+					103 text 在画布选择一个对象后，回到组件制作查看本对象的修订与候选。
+					104 container
+						105 text 修改方式
+						106 pop up button (disabled, collapsed, settable) 修改方式, Value: 文字或布局修改, ID: codex-mode, Secondary Actions: Expand
+							107 menu
+								108 (disabled) 文字或布局修改
+								109 (disabled) 重新制作选中图片
+						110 text 修改意见
+						111 text entry area (settable) 修改意见, ID: codex-instruction
+						112 button (disabled) 提交修改建议, ID: codex-submit
+						113 button 新建请求, ID: codex-new
+						114 button 恢复连接, ID: codex-recover
+					115 text 输入修改意见并明确提交后才会发送。
+					116 button (collapsed) 查看请求上下文与候选, Secondary Actions: Expand
+						117 text 查看请求上下文与候选
+				118 container version-sync
+					119 heading 指定范围同步组件版本, Value: 3
+						120 text 指定范围同步组件版本
+					121 text 选择源版本和目标版本，预览后逐项勾选本次范围。实例保留各自布局。
+					122 container
+						123 text 组件
+						124 pop up button (collapsed, settable) 组件, ID: sync-component, Secondary Actions: Expand
+					125 container
+						126 text 当前使用的源版本
+						127 pop up button (collapsed, settable) 当前使用的源版本, ID: sync-source, Secondary Actions: Expand
+					128 container
+						129 text 同步到目标版本
+						130 pop up button (collapsed, settable) 同步到目标版本, ID: sync-target, Secondary Actions: Expand
+					131 button (collapsed) 版本来源详情, Secondary Actions: Expand
+						132 text 版本来源详情
+					133 button (disabled) 预览受影响实例, ID: sync-preview
+					134 text 请预览并勾选本次需要同步的实例。
+					135 button (disabled) 同步勾选的实例, ID: sync-apply
+					136 text 当前尚无同一组件的两个合格版本。完成局部制作后可在此同步。
+				176 container continuous-production-review
+					177 text 审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。
+					230 text 当前页面：1 / 1 件图片已有合格成果 · 保留已完成图层，继续处理其余组件。
+					179 container planning-production-step
+						180 heading 清单成员、复用与制作, Value: 2
+							181 text 清单成员、复用与制作
+						182 container
+							183 text 本批制作覆盖
+							184 pop up button (collapsed, settable) 本批制作覆盖, Value: 部分成员, ID: continuous-coverage, Secondary Actions: Expand
+								185 menu
+									186 (selected) 部分成员
+									187 完整界面
+						231 text 部分成员；实际制作或复用 C01；未制作：清单成员均已纳入。。范围外沿用当前独立图层；生成提示词不构成精确保留证明。
+						189 container continuous-text-dependencies
+							190 container
+								191 text 文字“紫晶徽章 · 透明组件”的底板依赖
+								192 pop up button (collapsed, settable) 文字“紫晶徽章 · 透明组件”的底板依赖, Value: 明确无需底板, ID: continuous-text-dependency-0, Secondary Actions: Expand
+									193 menu
+										194 底板待核对
+										195 (selected) 明确无需底板
+										196 C01 紫晶钥匙孔徽章
+							197 container
+								198 text 文字“齿缘与钥匙孔使用透明背景”的底板依赖
+								199 pop up button (collapsed, settable) 文字“齿缘与钥匙孔使用透明背景”的底板依赖, Value: 明确无需底板, ID: continuous-text-dependency-1, Secondary Actions: Expand
+									200 menu
+										201 底板待核对
+										202 (selected) 明确无需底板
+										203 C01 紫晶钥匙孔徽章
+						204 button (collapsed) 保留要求与变化区域, Secondary Actions: Expand
+							205 text 保留要求与变化区域
+						232 text 本批为部分成员，不能作为完整界面合格
+						233 text 工程 工程主聊天专项验收；组件制作聊天 实施工程主聊天与分层执行；当前页 violet；清单版本 4；范围：C01 紫晶钥匙孔徽章 · 已有合格成果，零新增调用。首次全部合格 0 次；原范围已分配上限 4 次；本次新增上限 0 次。合格图片入库与版本保存、图片与普通文字装配、工程保存均属于本批成果操作。原范围恢复沿用原业务确认；平台审批独立生效。
+						208 container
+							209 checkbox (settable, integer) Description: C01 · 紫晶钥匙孔徽章, Value: 1, ID: production-member-C01
+							210 text 已有合格独立素材 · 已在画布中
+							211 button (collapsed) 选择已有合格素材 · 0次新增调用, Secondary Actions: Expand
+								212 text 选择已有合格素材 · 0次新增调用
+						234 text 当前范围已有合格成果，本次仅查看，0次新增调用。
+						214 button (collapsed) 原批准的路线、上限与停止条件, Secondary Actions: Expand
+							215 text 原批准的路线、上限与停止条件
+						216 text 独立可编辑文字：紫晶徽章 · 透明组件、齿缘与钥匙孔使用透明背景。
+						217 button 查看已有成果 · 1件图片 · 0次新增调用, ID: continuous-create
+				218 text violet · 紫晶钥匙孔徽章：合格版本已在画布使用；分配上限 4 次；已用额度 1/4 次；实际剩余额度 待原账本核对；已冻结采用 0 条制作经验。
+				138 text 组件运行依赖已就绪，可继续制作。
+				139 button 检查组件运行依赖, ID: generation-check-dependencies
+				140 button 图片与组件依赖设置, ID: generation-prepare-dependencies
+				219 text 原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。
+				142 container
+					143 text 查看已批准组件的制作记录
+					144 pop up button (collapsed, settable) 查看已批准组件的制作记录, Value: C01 · 紫晶钥匙孔徽章 · 透明PNG · 批准 2026-11-07 09:53:09 · 总上限 4 次 · 已有制作记录, ID: generation-component, Secondary Actions: Expand
+						145 menu
+							220 (selected) C01 · 紫晶钥匙孔徽章 · 透明PNG · 批准 2026-11-07 09:53:09 · 总上限 4 次 · 已有制作记录
+				147 container generation-history
+					221 text violet · 紫晶钥匙孔徽章：合格版本已在画布使用；分配上限 4 次；已用额度 1/4 次；实际剩余额度 待原账本核对；已冻结采用 0 条制作经验。
+					222 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						223 text 查看制作身份、冻结规格与审核摘要
+					224 link Description: 查看原候选 PNG, ID: generation-candidate-1dfd686e-984d-415e-8bac-fb6db840242e, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/1dfd686e-984d-415e-8bac-fb6db840242e
+					225 link Description: 查看已保存素材 PNG, ID: generation-result-1dfd686e-984d-415e-8bac-fb6db840242e, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/9b6533b4-ec1a-47dd-954d-4b0ba9202a96
+					226 link Description: 查看原尺寸浅底预览, ID: generation-preview-light-1dfd686e-984d-415e-8bac-fb6db840242e, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/1dfd686e-984d-415e-8bac-fb6db840242e?background=light
+					227 link Description: 查看原尺寸深底预览, ID: generation-preview-dark-1dfd686e-984d-415e-8bac-fb6db840242e, Value: 127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/generation-candidate/1dfd686e-984d-415e-8bac-fb6db840242e?background=dark
+				155 container scene-assembly
+					156 heading 装配与布局审核, Value: 2
+						157 text 装配与布局审核
+					158 text 沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。
+					159 container
+						160 text 本页装配批次
+						161 pop up button (collapsed, settable) 本页装配批次, Value: 批次 2026-11-07 09:53:09 · 1 件图片, ID: assembly-batch, Secondary Actions: Expand
+							228 menu
+								235 (selected) 批次 2026-11-07 09:53:09 · 1 件图片
+					236 text 合格 1/1 · 缺件 已齐备 · 待关联文字 0 · 整屏待实际对照审核
+					237 text 本批复用 1 件 · 尚未提交 0 件 · 沿用分配上限 4 次 · 原账本已领取调用 1 次。排队不计实际调用；每件达到原上限停止。
+					238 text C01 · 紫晶钥匙孔徽章：合格结果可复用；已关联画布
+					239 text 普通文字与页级收尾负责人：组件制作协调者 · 原收尾请求失败，保留成果待核对；当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读；E:\LayerScene\AGENTS.md；E:\LayerScene\CONTEXT.md；E:\LayerScene\docs\adr\0003-project-and-interface-conversations.md；E:\LayerScene\docs\adr\0006-design-and-component-conversations.md；E:\LayerScene\docs\scene-assembly.md；在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查
+					240 text 整屏待实际对照审核
+					163 button (disabled) 继续本页文字与装配, ID: assembly-closeout-continue
+					164 button 暂停本批后续提交, ID: assembly-pause
+					167 button (collapsed) 查看布局来源、明确关联与显示框, Secondary Actions: Expand
+						168 text 查看布局来源、明确关联与显示框
+					169 button 采用已记录布局, ID: assembly-apply
+					170 container
+						171 text 全屏对照与微调观察
+						172 text entry area (settable) 全屏对照与微调观察, ID: assembly-review-evidence
+					173 button 记录布局合格, ID: assembly-pass
+					174 button 记录需要微调, ID: assembly-revise
+
+The focused UI element is 98 button 返回画布, ID: generation-back

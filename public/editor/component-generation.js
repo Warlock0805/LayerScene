@@ -1,5 +1,5 @@
 import { preserveDetails } from './disclosure-state.js';
-import { pageDraft, belongsToCurrentVersion } from './page-state.js';
+import { pageDraft, belongsToCurrentVersion, visualPageState } from './page-state.js';
 export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack,onDependencies}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.onclick=action;n.type='button';return n;};
@@ -13,6 +13,9 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  const waitNote=el('p','原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。','generation-wait-note');
  const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('查看已批准组件的制作记录',choices),list);
  let projectId,busy=false,dependencyBusy=false,options=[],session=0,focusTask=null;
+ // 审阅状态独立于重绘生成的 DOM；作用域变化后旧响应不能写入新视图。
+ let intermediateScope=null;const intermediateReviews=new Map();
+ const reviewScope=()=>{const p=getProject(),pageId=getPage().id;return JSON.stringify([session,p.id,pageId,focusTask,pageDraft(p,pageId)?.digest,visualPageState(p,pageId).selection?.candidateId??p.referencePlanning?.pageVersionSelections?.[pageId]]);};
  async function dependencies(prepare=false){
   if(dependencyBusy)return;const ownSession=session;dependencyBusy=true;checkDependencies.disabled=true;prepareDependencies.disabled=true;
   dependencyStatus.textContent=prepare?'正在准备组件运行依赖，完成后可继续制作。':'正在检查组件运行依赖。';
@@ -107,7 +110,12 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  }
  function selectionStatus(){const task=selectedTask(),item=options[Number(choices.value)];if(task)message(taskSummary(task)+(focusTask?' 历史任务只读查看，当前批准与画布保持。':''));else if(focusTask)message('原任务记录待核对，当前仅只读查看，不选择其他成员。');else if(item&&historical(item))message('原工程历史批准只读；副本不继承原批准与预算的执行权，请回原工程核对。');else if(options.length)message('当前组件尚未制作，请在清单成员、复用与预算中明确执行。');}
  choices.onchange=()=>{if(!focusTask)selectionStatus();};
- function render(){preserveDetails(root,projectId+':'+getPage().id,renderContent);const task=originalTask(),entry=task?root.querySelector?.('#generation-task-'+task.id):null;if(entry){entry.open=true;entry.scrollIntoView?.({block:'start'});entry.focus?.();}}
+ function render(){
+  const scope=reviewScope();
+  if(scope!==intermediateScope){intermediateReviews.clear();intermediateScope=scope;}
+  else for(const [id,state] of intermediateReviews){const input=root.querySelector?.('#intermediate-evidence-'+id);if(input)state.evidence=input.value;}
+  preserveDetails(root,projectId+':'+getPage().id,renderContent);const task=originalTask(),entry=task?root.querySelector?.('#generation-task-'+task.id):null;if(entry){entry.open=true;entry.scrollIntoView?.({block:'start'});entry.focus?.();}
+ }
  function renderContent(){
   const previous=options[Number(choices.value)],p=getProject(),plan=p.referencePlanning,d=pageDraft(p,getPage().id);options=[];choices.replaceChildren();
   waitNote.textContent=p.portableRecovery?'历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。':'原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。';
@@ -150,23 +158,47 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  }
  function renderIntermediate(task){
   const approved=getProject().componentGeneration?.intermediateApprovals?.find(a=>a.predecessorTaskId===task.id),successor=validTasks().find(t=>t.predecessor?.taskId===task.id),box=el('div',null,'intermediate-'+task.id);
-  const start=async approval=>{const result=await api(`/api/projects/${projectId}/alpha-intermediate/start`,{approvalId:approval.id});acceptProject(result.project);render();message('独立透明续作已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。');};
   const image=getProject().componentImageCoordination?.images.find(i=>i.id===successor?.imageCoordinationId);
   const preparing=successor&&approved&&!focusTask&&!historical(successor)&&successor.approval.id===approved.id&&successor.requestId===approved.requestId&&successor.preparation?.state==='preparing'&&!successor.request&&!successor.requestStatus&&!successor.initialized&&!successor.attempt&&!successor.inFlight&&!image?.owner;
+  let state=intermediateReviews.get(task.id);
+  if(state&&(approved&&approved.id!==state.approval?.id||successor&&successor.id!==state.successorId)){intermediateReviews.delete(task.id);state=null;}
+  if(!state){
+   const proposal=[...(getProject().componentGeneration?.intermediateProposals??[])].reverse().find(p=>p.predecessorTaskId===task.id&&p.projectId===projectId&&p.pageId===task.pageId&&p.componentId===task.componentId&&p.listDigest===task.listDigest);
+   state={scope:intermediateScope,proposal,evidence:'',reviewing:!!proposal,pending:false,approval:approved,successorId:successor?.id};intermediateReviews.set(task.id,state);
+  }
+  const current=()=>{
+   if(root.hidden||projectId!==getProject().id||state.scope!==reviewScope()||intermediateReviews.get(task.id)!==state)return false;
+   const live=validTasks().find(t=>t.id===task.id),a=getProject().componentGeneration?.intermediateApprovals?.find(a=>a.predecessorTaskId===task.id),child=validTasks().find(t=>t.predecessor?.taskId===task.id);
+   return live&&live.componentId===task.componentId&&live.listDigest===task.listDigest&&live.interfaceVersionId===task.interfaceVersionId&&!historical(live)&&belongsToCurrentVersion(getProject(),live.pageId,live)&&live.requestStatus==='failed'&&atApprovedLimit(live)&&live.attempt?.phase==='alpha'&&!hasQualifiedResult(live)&&(!a||a.id===state.approval?.id)&&(!child||child.id===state.successorId&&child.preparation?.state==='preparing'&&!child.request&&!child.requestStatus&&!child.initialized&&!child.attempt&&!child.inFlight);
+  };
+  const run=action=>{
+   if(busy||state.pending||!current())return;
+   state.pending=true;render();
+   return guarded(async()=>{let notice;try{notice=await action();}catch(error){if(current())notice=error.message+'。制作要求保留，可核对原请求或返回画布。';}finally{if(current()){state.pending=false;render();if(notice)message(notice);}}});
+  };
+  const control=(text,id,action)=>{const node=button(text,id,action);node.disabled=state.pending;return node;};
+  const start=async approval=>{if(!current())return;const result=await api(`/api/projects/${projectId}/alpha-intermediate/start`,{approvalId:approval.id});if(!current())return;state.pending=false;acceptProject(result.project);render();const notice='独立透明续作已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。';message(notice);return notice;};
   box.append(el('p',preparing?'独立透明准备尚待保存；可沿同一批准继续核对并补存。':successor?'独立透明续作已登记；可在本页查看新增额度、审核及交付。':'可审阅同一缺件的独立透明续作范围与新增额度。'));
-  if(successor){box.append(el('p',taskSummary(successor)));if(preparing)box.append(button('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>guarded(()=>start(approved))));list.append(box);return;}
-  if(approved){box.append(button('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>guarded(()=>start(approved))));list.append(box);return;}
-  box.append(button('审阅独立透明续作',`intermediate-propose-${task.id}`,()=>guarded(async()=>{
-   const proposal=await api(`/api/projects/${projectId}/alpha-intermediate/proposal`,{predecessorTaskId:task.id});
+  if(successor){box.append(el('p',taskSummary(successor)));if(preparing)box.append(control('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>run(()=>start(approved))));list.append(box);return;}
+  if(approved||state.approval){box.append(control('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>run(()=>start(approved??state.approval))));list.append(box);return;}
+  box.append(control('审阅独立透明续作',`intermediate-propose-${task.id}`,()=>run(async()=>{
+   const proposal=state.proposal??await api(`/api/projects/${projectId}/alpha-intermediate/proposal`,{predecessorTaskId:task.id});
+   if(!current())return;state.proposal=proposal;state.reviewing=true;
+   return '请核对独立新增额度与停止条件，确认后从已审合格中间图的透明化阶段开始。';
+  })));
+  if(state.reviewing&&state.proposal){
+   const proposal=state.proposal;
    const review=el('div',null,`intermediate-review-${task.id}`);
    review.append(el('p',`${proposal.row.name}：复用已审合格纯色原图并保持完整实心内面、边框及高光。历史direct已用1/1次、首个后继已用3/3次；历史合计 ${proposal.originalBudget.used}/${proposal.originalBudget.maxCalls} 次；独立新增最多2次（透明化2）；谱系总上限 ${proposal.lineageCallLimit} 次。`),el('p',proposal.stopCondition));
-   const evidence=el('textarea',null,`intermediate-evidence-${task.id}`);evidence.maxLength=12000;review.append(field('本次独立新增范围与额度的批准依据',evidence));
-   review.append(button('批准新增2次并开始透明续作',`intermediate-approve-${task.id}`,()=>guarded(async()=>{
-    const approval=await api(`/api/projects/${projectId}/alpha-intermediate/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:evidence.value});
-    acceptProject(await api(`/api/projects/${projectId}`));await start(approval);
-   })),button('返回制作记录',`intermediate-return-${task.id}`,()=>{render();message('已返回制作记录，独立新增额度尚待明确批准。');}));
-   box.append(review);message('请核对独立新增额度与停止条件，确认后从已审合格中间图的透明化阶段开始。');
-  })));list.append(box);
+   const evidence=el('textarea',null,`intermediate-evidence-${task.id}`);evidence.maxLength=12000;evidence.value=state.evidence;evidence.disabled=state.pending;evidence.oninput=()=>{state.evidence=evidence.value;};review.append(field('本次独立新增范围与额度的批准依据',evidence));
+   review.append(control('批准新增2次并开始透明续作',`intermediate-approve-${task.id}`,()=>{state.evidence=evidence.value;return run(async()=>{
+    const approval=await api(`/api/projects/${projectId}/alpha-intermediate/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:state.evidence});
+    if(!current())return;state.approval=approval;
+    const project=await api(`/api/projects/${projectId}`);if(!current())return;acceptProject(project);return start(approval);
+   });}),control('返回制作记录',`intermediate-return-${task.id}`,()=>{if(!current()||state.pending)return;state.reviewing=false;render();message('已返回制作记录，独立新增额度尚待明确批准。');}));
+   box.append(review);
+  }
+  list.append(box);
  }
  function renderReuse(task){
   const suffix=task.id,box=el('details'),content=el('div'),existing=task.reuseRevisions?.at(-1);box.dataset.disclosureKey='reuse-task:'+task.id;box.append(el('summary',`${task.row.name} · 复核已有候选（0次新增调用）`),content);
@@ -193,6 +225,6 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   acceptProject(p);render();
  });}
  let observedTasks=null;
- function observe(){const p=getProject(),key=JSON.stringify([p.id,getPage().id,pageDraft(p,getPage().id)?.digest,p.referencePlanning?.approvals,p.componentGeneration,p.versions,p.instanceEditing?.candidates,p.pages.map(page=>page.instances)]);if(key!==observedTasks){observedTasks=key;render();}}
+ function observe(){const p=getProject(),key=JSON.stringify([reviewScope(),p.referencePlanning?.approvals,p.componentGeneration,p.versions,p.instanceEditing?.candidates,p.pages.map(page=>page.instances)]);if(key!==observedTasks){observedTasks=key;render();}}
  return {close(){session++;busy=false;root.hidden=true;},observe,async open(target={}){focusTask=target.taskId||target.requestId?target:null;session++;busy=false;dependencyBusy=false;observedTasks=null;projectId=getProject().id;root.hidden=false;render();await dependencies();await refresh();},refresh};
 }

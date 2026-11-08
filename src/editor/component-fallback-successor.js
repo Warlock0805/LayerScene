@@ -84,13 +84,24 @@ export function createFallbackSuccessor(service,{state,rootOf,runtime,adapter,ex
  async function prepare(input){
   const id=input.context.projectId,{approval,proposal,snapshot}=await validate(id,input.context.approvalId),old=snapshot.task,c=input.context;
   if(input.requestId!==approval.requestId||c.predecessorTaskId!==old.id||c.pageId!==old.pageId||c.componentId!==old.componentId||c.maxCalls!==3||input.text!==proposal.stopCondition)fail('后继请求须消费同一独立批准和冻结范围');
-  if(state(id).tasks.some(t=>t.approval.id===approval.id))fail('该独立批准已经消费，请恢复同一后继请求');
+  const existing=state(id).tasks.find(t=>t.approval.id===approval.id);
+  if(existing){
+   const image=service.current(id).componentImageCoordination?.images.find(i=>i.id===existing.imageCoordinationId);
+   if(existing.preparation?.state!=='preparing'||!isDeepStrictEqual(existing.preparation.input,input)||existing.requestId!==approval.requestId||existing.predecessor?.taskId!==old.id||!isDeepStrictEqual(existing.approval,approval)||existing.request||existing.requestStatus||existing.initialized||existing.attempt||existing.inFlight||existing.events.length||existing.operations.length||existing.executors.length||image?.owner||image?.receipt)fail('该独立批准已经消费，请恢复同一后继请求并核对原执行');
+   return {context:copy(existing)};
+  }
   const workflow=await runtime.requireWorkflowVersion(successorWorkflowVersion);
   const predecessor={taskId:old.id,requestId:old.requestId,imageCoordinationId:old.imageCoordinationId,owner:copy(snapshot.image.owner),approvalId:old.approval.id,authority:copy(snapshot.authority.predecessor),originalBudget:copy(proposal.originalBudget),lineageCallLimit:proposal.lineageCallLimit};
   const basis=Object.fromEntries(['kind','projectId','pageId','interfaceId','interfaceVersionId','analysisRequestId','componentId','row','ordinaryTexts','source','references','listing','listingSha256','listVersion','listDigest','series','instance','targetEpoch','targetVersion','detailTarget'].filter(key=>Object.hasOwn(old,key)).map(key=>[key,copy(old[key])]));
   const task={...basis,id:randomUUID(),requestId:input.requestId,instructions:input.text,approval:copy(approval),maxCalls:3,stopCondition:approval.stopCondition,approvedRows:[copy(old.row)],predecessor,workflow,status:'queued',events:[],operations:[],executors:[],taskDirectory:null,protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
+  task.preparation={state:'preparing',input:copy(input)};
   task.taskDirectory=rootOf(task);state(id).tasks.push(task);await service.save(id);return {context:copy(task)};
  }
  const requestInput=(id,approvalId)=>{const a=approvals(id).find(a=>a.id===approvalId),p=proposals(id).find(p=>p.id===a?.proposalId);if(!a||!p)fail('独立后继批准不存在');return {requestId:a.requestId,text:p.stopCondition,context:{projectId:id,pageId:a.pageId,approvalId:a.id,componentId:a.componentIds[0],maxCalls:3,predecessorTaskId:a.predecessorTaskId}};};
- return {propose,approve,validate,prepare,requestInput,list:id=>({proposals:copy(proposals(id)),approvals:copy(approvals(id)),dispatchGranted:false})};
+ const resumePrepared=(record,input)=>{
+  if(!input.context?.predecessorTaskId)return false;
+  const task=state(input.context.projectId).tasks.find(t=>t.id===record.context?.id&&t.requestId===record.requestId);
+  return task?.preparation?.state==='preparing'&&isDeepStrictEqual(task.preparation.input,input)&&!task.request&&!task.requestStatus&&record.status==='submitting'&&!record.execution?.reservedAt&&!record.execution?.startedAt&&!record.pendingReturn&&!record.responseWait;
+ };
+ return {propose,approve,validate,prepare,resumePrepared,requestInput,list:id=>({proposals:copy(proposals(id)),approvals:copy(approvals(id)),dispatchGranted:false})};
 }

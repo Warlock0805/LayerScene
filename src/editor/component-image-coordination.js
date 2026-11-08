@@ -50,6 +50,7 @@ export function createComponentImageCoordination(service){
   Object.assign(member,{requestId:context.requestId,taskId:context.id,maxCalls:context.maxCalls});
   context.imageCoordinationId=image.id;
   const task=p.componentGeneration.tasks.find(t=>t.id===context.id);task.imageCoordinationId=image.id;
+  if(context.predecessor)await service.save(p.id);
   await publish(image);
   const binding=componentBatchBinding(service,context);if(binding)await confirmation(p.id,{imageCoordinationId:image.id,confirmation:{path:binding.path,sha256:binding.sha256,listingPath:binding.listingPath,revision:binding.revision}});
   return snapshot(p.id,image.id);

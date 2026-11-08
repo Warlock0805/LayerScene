@@ -1,0 +1,27 @@
+{
+  "capturedAt": "2026-11-07T10:26:56.933Z",
+  "origin": "http://127.0.0.1:4325",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:/LayerScene/.scratch/unified-project-coordination/evidence/02-before-real-stale-reopen-saved.json",
+  "previousCapturedAt": "2026-11-07T10:16:39.779Z",
+  "userConfirmedReopened": true,
+  "currentPipeSha256": "59f4c6670b2c710185a3e9117fdb7138403a1794824ba115ff16930e47585d69",
+  "previousPipeSha256": "239935a10f47e46feb16ac48188202c024736f40cf9a88dde757eacb5547bac6",
+  "previousConnectionBytesValid": true,
+  "productBeforeStart": "ECONNREFUSED; no listener at4325",
+  "projects": [
+    {
+      "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "open": false,
+      "diskRevision": 70,
+      "previouslySavedRevision": 70,
+      "matchesSavedRevision": true,
+      "projectSha256": "e7980f79a42a8b2d1d747304ea4c63500d818acc0d7a8f0f8ba797223c826590",
+      "pageInstancesSha256": "4d1e352c4b9118d418dffe0eb8ed59eabf9bae6f5e01db8137866cd0aab26082"
+    }
+  ],
+  "mainInFlightCount": 0,
+  "violetOwnerReleased": true,
+  "rewardSha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+  "scope": "真实宿主重开后原服务不在；此时只比对退出前真实保存证据与当前磁盘，没有伪造运行内存检查或刷新旧证据时间。"
+}

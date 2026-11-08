@@ -1,0 +1,20 @@
+{
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_successor_image",
+    "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+    "operationId": "successor-9d7a912e-35c2-485e-ba45-67800e8fa722",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "36656797c9e84835984ecec3c42c1e84",
+      "executor": "/root/runtime_teal_successor_image/alpha_once_01",
+      "package_sha256": "ff939f49c9764cb15b1e827986ec3714d99b6edf14e8d5bfe55e712b2c54dd32",
+      "observed_reference_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+      "evidence": "全新fork_turns=none专用执行者实际核对本次最小包及唯一合格中间图摘要，已真实view_image，等待本次开始回执后原样调用一次冻结toolArguments。"
+    }
+  }
+}

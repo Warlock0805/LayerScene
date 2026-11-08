@@ -1,0 +1,82 @@
+{
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_successor_image",
+    "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+    "operationId": "successor-0e12869a-4acc-41a5-aaf9-2e0445c915de",
+    "operation": "reject-reviewed",
+    "arguments": {
+      "component_id": "C01",
+      "phase": "alpha",
+      "attempt_id": "36656797c9e84835984ecec3c42c1e84",
+      "candidate_sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0",
+      "reason": "alpha移背景同时破坏原合格中间图的中央实心填充，原尺寸深浅底可见大面积横向透底和错误孔洞。",
+      "review": {
+        "content_status": "fail",
+        "details": "已实际比较原局部、合格中间图、alpha原PNG及原尺寸深浅底；中央填充出现大面积错误孔洞和明显透底，不符合冻结无孔实心规格。完整七项与三项透明观察绑定原候选SHA。",
+        "review_note": {
+          "schema": "single-component-review-v1",
+          "identity_review": {
+            "status": "fail",
+            "reviewer": "/root/runtime_teal_successor_image",
+            "candidate_sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0",
+            "identity_sha256": "cff871d5a1f886e9a08b87d0dc96eff3264b4f713eba8efa88bd3953e98fa490",
+            "checks": {
+              "subject": {
+                "status": "fail",
+                "observed": "仍可辨单个青绿按钮及浅青边和高光，但原本连续实心内面在中部大面积被透明化。"
+              },
+              "geometry": {
+                "status": "fail",
+                "observed": "外围宽圆角轮廓连续，主体约4比1；中央横带出现不规则错误孔洞，破坏无孔实心结构。"
+              },
+              "appearance": {
+                "status": "fail",
+                "observed": "浅青外缘与高光保留，但青绿中央填充随深浅底明显变成灰黑或灰白，未保持原实心颜色。"
+              },
+              "details": {
+                "status": "pass",
+                "observed": "上方单条水平高光及位置保留，没有新文字或功能符号。"
+              },
+              "exclusions": {
+                "status": "pass",
+                "observed": "没有原页面标题说明、继续文字、关闭图标或深蓝页面背景。"
+              },
+              "completion": {
+                "status": "fail",
+                "observed": "合格中间图完整填充的中央横带被大面积抠除，未保持原文字遮挡补全后的实心填充。"
+              },
+              "effects": {
+                "status": "fail",
+                "observed": "原内部高光仍在，中央新增明显斑驳透底结构；源图和中间图不存在该效果。"
+              }
+            },
+            "transparency": {
+              "light_background": {
+                "status": "fail",
+                "observed": "原尺寸浅底上中央大横带明显白色透底，带锯齿斑驳边界。"
+              },
+              "dark_background": {
+                "status": "fail",
+                "observed": "原尺寸深底上同一区域明显黑灰透底，主体实心填充受损。"
+              },
+              "holes_edges": {
+                "status": "fail",
+                "observed": "中央形成大面积错误孔洞；外部少量低alpha散点不是本次主拒收原因。"
+              }
+            }
+          },
+          "output": {
+            "mode": "透明PNG",
+            "status": "fail",
+            "details": "2172x724原PNG有真实alpha（alpha0=365625、alpha255=512、partial=1206391），但实际原尺寸深浅底显示主体中央明显透底及填充损伤，不能交付。"
+          }
+        }
+      }
+    }
+  }
+}

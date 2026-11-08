@@ -1,0 +1,20 @@
+{
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_successor_image",
+    "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+    "operationId": "successor-d4bee4e0-8668-4185-8e0f-e92c9bf4c415",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "d1d68bcfac5e4b0fbcfd1ce73dd1e104",
+      "executor": "/root/runtime_teal_successor_image/alpha_once_02",
+      "package_sha256": "02b8c41101816edef95acda69da0841d2138ae9b4234c50f0c8167b937ff130e",
+      "observed_reference_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+      "evidence": "全新none专用执行者alpha_once_02已实际核对冻结最小包及唯一参考SHA，真实view_image唯一中间图；等待本次成功回执后保存实际参数并仅一次原样调用。"
+    }
+  }
+}

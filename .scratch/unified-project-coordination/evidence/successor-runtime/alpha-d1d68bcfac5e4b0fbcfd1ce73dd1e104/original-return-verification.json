@@ -1,0 +1,14 @@
+{
+  "schema": "actual-imagegen-return-verification-v1",
+  "attemptId": "d1d68bcfac5e4b0fbcfd1ce73dd1e104",
+  "executorId": "/root/runtime_teal_successor_image/alpha_once_02",
+  "tool": "image_gen.imagegen",
+  "forwarded": true,
+  "fullOriginalObjectPreservedInFunctionMemory": true,
+  "fullObjectJsonEquality": true,
+  "allFieldsStrictlyEqual": true,
+  "rawResultSha256": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2",
+  "resultFingerprint": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2",
+  "imageSha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b",
+  "sourcePngPath": "C:\\Users\\Administrator\\.codex\\generated_images\\01a1ba16-c3ba-70f0-a36d-8c46bdd1ab8b\\exec-da9ad4b9-53dd-4949-83d0-b05ad6daa5df.png"
+}

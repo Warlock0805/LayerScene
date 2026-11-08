@@ -1,0 +1,2 @@
+import fs from 'node:fs/promises';
+const [ep,rp,op]=process.argv.slice(2);const raw=await fs.readFile(ep,'utf8');const e=JSON.parse(raw.slice(raw.indexOf('{')));const req=await fs.readFile(rp,'utf8');const res=await fetch(e.callback.url,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+e.callback.token},body:req});const txt=await res.text();await fs.writeFile(op,txt,{flag:'wx'});const body=JSON.parse(txt);console.log(JSON.stringify({http:res.status,application:body.application,error:body.error}));if(!res.ok)process.exitCode=1;

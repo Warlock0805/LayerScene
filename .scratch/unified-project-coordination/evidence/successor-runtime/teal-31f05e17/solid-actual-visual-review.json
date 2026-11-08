@@ -1,0 +1,44 @@
+{
+  "schema": "single-component-review-v1",
+  "identity_review": {
+    "status": "pass",
+    "reviewer": "/root/runtime_teal_successor_image",
+    "candidate_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+    "identity_sha256": "cff871d5a1f886e9a08b87d0dc96eff3264b4f713eba8efa88bd3953e98fa490",
+    "checks": {
+      "subject": {
+        "status": "pass",
+        "observed": "实际对照原局部：仅一个青绿实心按钮底板，浅青外缘和上方单条高光齐全。"
+      },
+      "geometry": {
+        "status": "pass",
+        "observed": "横向宽圆角轮廓连续，主体宽高约4比1；内面无孔、无缺口，圆角和内部关系保持，左右外缘可辨完整。"
+      },
+      "appearance": {
+        "status": "pass",
+        "observed": "青绿内面与浅青粗边分明，整体为简洁平涂效果；轻微色阶差异不影响原配色身份。"
+      },
+      "details": {
+        "status": "pass",
+        "observed": "上方浅青水平细高光在圆角前结束，位置与源局部相符；未增加功能符号。"
+      },
+      "exclusions": {
+        "status": "pass",
+        "observed": "没有继续文字、页面标题说明、关闭图标或深蓝页面背景；主体外为冻结要求的黑底中间图。"
+      },
+      "completion": {
+        "status": "pass",
+        "observed": "源图文字遮挡的中央区域已连续补成同一青绿实心填充，没有文字形孔洞或空白。"
+      },
+      "effects": {
+        "status": "pass",
+        "observed": "保留内部单条高光，外缘无新增可见发光或投影，主体色面没有明显材质变化。"
+      }
+    }
+  },
+  "output": {
+    "mode": "单图",
+    "status": "pass",
+    "details": "原PNG为2172x724，全1572528像素alpha255；已实际查看原图与原尺寸深浅底，三者一致，外围为均匀黑底，按钮内面完整不透明；这是合格黑底中间图，须经独立alpha后才可作为透明成品。"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "tool": "collaboration.spawn_agent",
+  "forkTurns": "none",
+  "toolResult": {
+    "task_name": "/root/runtime_teal_successor_image/alpha_once_02"
+  },
+  "evidence": "本图owner真实调用collaboration.spawn_agent fork_turns=none创建alpha_once_02，同次完整返回仅task_name；首次消息仅等待冻结最小包，无图像或历史。"
+}

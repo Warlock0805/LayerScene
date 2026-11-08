@@ -1,0 +1,141 @@
+{
+  "schema": "component-successor-runtime-audit-v1",
+  "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+  "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "executorId": "/root/runtime_teal_successor_image",
+  "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+  "runId": "1eb397d7-6455-405a-97b0-841cfb1c2578",
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "componentId": "C01",
+  "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+  "workflow": "black-white-pair-ui-assets-2026-11-07-successor",
+  "approval": {
+    "additionalCallLimit": 3,
+    "phaseCallLimits": {
+      "direct": 0,
+      "solid": 1,
+      "alpha": 2
+    }
+  },
+  "actualCalls": 3,
+  "recordedReturns": 3,
+  "unknownDispatchCalls": 0,
+  "qualifiedTransparentCount": 0,
+  "qualifiedIntermediateCount": 1,
+  "missing": [
+    "C01"
+  ],
+  "processEvidence": {
+    "freshNoneAlphaExecutors": 2,
+    "isolatedMinimalPackages": 2,
+    "uniqueDirectGrants": 3,
+    "actualParametersPreservedAtCallBoundary": true,
+    "fullOriginalReturnsAndPngVerified": 3,
+    "actualSingleComponentReviews": 3,
+    "acceptedThenReviewedFailures": 2
+  },
+  "attempts": [
+    {
+      "attemptId": "3c5e4b3161f8422a9e7420d77f52db28",
+      "stage": "solid",
+      "executorId": "/root/runtime_teal_successor_image",
+      "actualParametersPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-imagegen-parameters-v1.json",
+      "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\3c5e4b3161f8422a9e7420d77f52db28.json",
+      "originalPngPath": "C:/Users/Administrator/.codex/generated_images/01a1ba0c-602c-7b12-9f04-3341533440eb/exec-2584d5d5-409b-4218-893a-73cc6473a39b.png",
+      "candidatePngPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\solid\\temp\\C01.3c5e4b3161f8422a9e7420d77f52db28.candidate.png",
+      "resultFingerprint": "4d69e562ed3ad0c6b4410cafdacb89bad481c3dc66555120295d7efe5912fd75",
+      "imageSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+      "reviewPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-visual-review.json",
+      "reviewResult": "qualified-solid",
+      "grantPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/04-advance-response.json",
+      "beginPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/05-image-started-response.json",
+      "reviewTransactionPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/08-commit-reviewed-response.json",
+      "actualParametersFileSha256": "7e1b1df42c358e48aba262b37689534845a75f8230822b30f6efb4464b5eb80c",
+      "toolArgumentsSha256": "d6c526a67de123e8e1de872657175bcbd984a0041d3693357ad9a714d06d6ea3",
+      "rawResultFileSha256": "4d69e562ed3ad0c6b4410cafdacb89bad481c3dc66555120295d7efe5912fd75",
+      "reviewFileSha256": "b1b7c46e839da654195709d5ecc84c3fd0fc8c445459248cd0eeba89ac92dccc",
+      "forwarded": true
+    },
+    {
+      "attemptId": "36656797c9e84835984ecec3c42c1e84",
+      "stage": "alpha",
+      "executorId": "/root/runtime_teal_successor_image/alpha_once_01",
+      "actualParametersPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-36656797c9e84835984ecec3c42c1e84/actual-imagegen-parameters-v1.json",
+      "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\36656797c9e84835984ecec3c42c1e84.json",
+      "originalPngPath": "C:/Users/Administrator/.codex/generated_images/01a1ba12-a389-72c0-97ec-8014eb9cd0ab/exec-d6cc9e49-8062-4261-9b64-ec7b52b44615.png",
+      "candidatePngPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.36656797c9e84835984ecec3c42c1e84.candidate.png",
+      "resultFingerprint": "fe5c2c4a19b8d76f8cd6d6eb9db9be09239a4bbc72ece1c880d7d2b418a49409",
+      "imageSha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0",
+      "reviewPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha01-actual-visual-review.json",
+      "reviewResult": "rejected-content-central-fill-damaged",
+      "grantPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/09-advance-response.json",
+      "beginPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/10-image-started-response.json",
+      "reviewTransactionPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/12-reject-reviewed-response.json",
+      "freshNoneDelegation": {
+        "tool": "collaboration.spawn_agent",
+        "forkTurns": "none",
+        "toolResult": {
+          "task_name": "/root/runtime_teal_successor_image/alpha_once_01"
+        },
+        "evidence": "本图owner在solid已实际审核并stage_done后，真实调用collaboration.spawn_agent fork_turns=none创建alpha_once_01；该同次完整返回仅task_name。首次消息仅等待冻结最小包，无源图/清单/历史。"
+      },
+      "alphaReceiptPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\36656797c9e84835984ecec3c42c1e84\\receipt.json",
+      "alphaReceiptSha256": "5413bc78c858724770650958c10d25b0b4dfbd3d4fe47897724d38ec988688ba",
+      "actualParametersFileSha256": "654e63178e7db5751681811f1d70db6559906a1cdfbe4377424384b52b22ef76",
+      "toolArgumentsSha256": "53d16b77b368964d07f727ee0fc92583957b9d2c6c2510c1e1259b48e910da94",
+      "rawResultFileSha256": "fe5c2c4a19b8d76f8cd6d6eb9db9be09239a4bbc72ece1c880d7d2b418a49409",
+      "reviewFileSha256": "0d1ea6edbce7d658a524926379900edd9cfe028513f01aa115edad9112b9266a",
+      "forwarded": true
+    },
+    {
+      "attemptId": "d1d68bcfac5e4b0fbcfd1ce73dd1e104",
+      "stage": "alpha",
+      "executorId": "/root/runtime_teal_successor_image/alpha_once_02",
+      "actualParametersPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-d1d68bcfac5e4b0fbcfd1ce73dd1e104/actual-imagegen-parameters-v1.json",
+      "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\d1d68bcfac5e4b0fbcfd1ce73dd1e104.json",
+      "originalPngPath": "C:/Users/Administrator/.codex/generated_images/01a1ba16-c3ba-70f0-a36d-8c46bdd1ab8b/exec-da9ad4b9-53dd-4949-83d0-b05ad6daa5df.png",
+      "candidatePngPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.d1d68bcfac5e4b0fbcfd1ce73dd1e104.candidate.png",
+      "resultFingerprint": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2",
+      "imageSha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b",
+      "reviewPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha02-actual-visual-review.json",
+      "reviewResult": "rejected-content-central-fill-damaged",
+      "grantPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/13-advance-response.json",
+      "beginPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/14-image-started-response.json",
+      "reviewTransactionPath": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/16-reject-reviewed-response.json",
+      "freshNoneDelegation": {
+        "tool": "collaboration.spawn_agent",
+        "forkTurns": "none",
+        "toolResult": {
+          "task_name": "/root/runtime_teal_successor_image/alpha_once_02"
+        },
+        "evidence": "本图owner真实调用collaboration.spawn_agent fork_turns=none创建alpha_once_02，同次完整返回仅task_name；首次消息仅等待冻结最小包，无图像或历史。"
+      },
+      "alphaReceiptPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\d1d68bcfac5e4b0fbcfd1ce73dd1e104\\receipt.json",
+      "alphaReceiptSha256": "c8a60743c0ac82ae844a44f42ae9e17a93151bf6d771498191bea89eb100d2ec",
+      "actualParametersFileSha256": "48d011dea62e669fbfb55bc5ccb50ec739e108c913920e67a23922be833c3d35",
+      "toolArgumentsSha256": "b655b5243a7f081f1731af487988116cd800062664294d8de6d3e1d9795ad970",
+      "rawResultFileSha256": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2",
+      "reviewFileSha256": "2a130292eea12310fcdba71900a754cc193f7c91fe10ed7ab4cc5e597f41bf9c",
+      "forwarded": true
+    }
+  ],
+  "currentGraph": {
+    "solid": "stage_done",
+    "alpha": "rejected_content",
+    "reservedCalls": 3,
+    "callLimit": 3,
+    "phaseBudgetExhausted": true,
+    "budgetExhausted": true,
+    "nextAction": "mark_failed_without_resend",
+    "workflowEnded": false,
+    "ownerState": "held",
+    "finalization": "pending-service-gate-fix",
+    "terminalAdvanceHttp": 409,
+    "terminalAdvanceResponse": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/17-advance-response.json"
+  },
+  "result": "两次alpha实际审核均出现中央实心填充损伤和明显透底，透明成品缺件；隔离执行、调用参数、原返回保存与实际驳回闭环已形成真实证据。",
+  "unverified": [
+    "失败收尾门禁修复后的原callback终态与图级结束回执尚待恢复"
+  ],
+  "capturedAt": "2026-11-08T07:43:37.146Z"
+}

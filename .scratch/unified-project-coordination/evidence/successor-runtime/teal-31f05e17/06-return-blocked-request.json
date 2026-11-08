@@ -1,0 +1,19 @@
+{
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_successor_image",
+    "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+    "operationId": "successor-4c368f2a-452a-4195-b5df-8e1dc5edfae9",
+    "operation": "return-blocked",
+    "arguments": {
+      "attempt_id": "3c5e4b3161f8422a9e7420d77f52db28",
+      "phase": "solid",
+      "code": "blocked_save_path_unavailable",
+      "evidence": "同次imagegen已返回并generatedImage展示，完整对象仍保存在本次functions内存；首次直接传Node REPL保存触发64000字节strict auto-review limit，原返回未丢失。仅恢复同一返回，禁止新调用；将按工具明确PNG路径重构并与仍持有完整对象指纹逐字段核对后保存。"
+    }
+  }
+}

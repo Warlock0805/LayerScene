@@ -1,0 +1,23 @@
+{
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_successor_image",
+    "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+    "operationId": "successor-323a07a8-ef60-4c9b-a1d4-5f052fdf516e",
+    "operation": "accept-return",
+    "arguments": {
+      "component_id": "C01",
+      "phase": "alpha",
+      "attempt_id": "d1d68bcfac5e4b0fbcfd1ce73dd1e104",
+      "result_json_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\d1d68bcfac5e4b0fbcfd1ce73dd1e104.json",
+      "expected_result_fingerprint": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2",
+      "expected_image_sha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b",
+      "forwarded": true,
+      "alpha_receipt_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\d1d68bcfac5e4b0fbcfd1ce73dd1e104\\receipt.json"
+    }
+  }
+}

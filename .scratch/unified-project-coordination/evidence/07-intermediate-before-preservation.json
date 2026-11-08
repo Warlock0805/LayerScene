@@ -1,0 +1,158 @@
+{
+  "capturedAt": "2026-11-08T12:49:02.039Z",
+  "phase": "before",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 87,
+  "approvalFile": "samples/alpha-intermediate/approval.json",
+  "proposalSha256": "12d665831dbcf4c834c553d848ab4f0d10f61695bb80c792e6fbaee0bad1e0b3",
+  "historicalCalls": 4,
+  "newCallLimit": 2,
+  "lineageCallLimit": 6,
+  "tasks": [
+    {
+      "id": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+      "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+      "imageId": "41662392-e731-4970-a8df-876797540a9a",
+      "taskSha256": "1c818badd34ded7eaedd2eed0da5dab31c1549bbb13731f4fa53f26ac0d5792b",
+      "imageSha256": "54afe0af8ab063cd66ea43df1968e6f253f85bbb785142b619619996791d9257",
+      "approvalSha256": "655fe648217f9be7ff43991077bbec99f0abafbe1297be840d4462505f4de292",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "maxCalls": 1
+    },
+    {
+      "id": "ec08e808-5132-412f-a99a-0f32eaebd481",
+      "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+      "imageId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+      "taskSha256": "2ae45b9470c4e31361bf050f291cd1d2a4693a4f0ba2eb392041a4fe26ec407c",
+      "imageSha256": "5fb3911f367ad6a8588d62c4aa5d877b266447d19cacc26c3ab926366cab6fa4",
+      "approvalSha256": "26877646e7d52ea74a10e8aed37f3570364c3f8a3fd263672b59c1596476dcd7",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "maxCalls": 3
+    }
+  ],
+  "files": [
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-imagegen-parameters-v1.json",
+      "sha256": "7e1b1df42c358e48aba262b37689534845a75f8230822b30f6efb4464b5eb80c"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\3c5e4b3161f8422a9e7420d77f52db28.json",
+      "sha256": "4d69e562ed3ad0c6b4410cafdacb89bad481c3dc66555120295d7efe5912fd75"
+    },
+    {
+      "path": "C:/Users/Administrator/.codex/generated_images/01a1ba0c-602c-7b12-9f04-3341533440eb/exec-2584d5d5-409b-4218-893a-73cc6473a39b.png",
+      "sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\solid\\temp\\C01.3c5e4b3161f8422a9e7420d77f52db28.candidate.png",
+      "sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-visual-review.json",
+      "sha256": "b1b7c46e839da654195709d5ecc84c3fd0fc8c445459248cd0eeba89ac92dccc"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-36656797c9e84835984ecec3c42c1e84/actual-imagegen-parameters-v1.json",
+      "sha256": "654e63178e7db5751681811f1d70db6559906a1cdfbe4377424384b52b22ef76"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\36656797c9e84835984ecec3c42c1e84.json",
+      "sha256": "fe5c2c4a19b8d76f8cd6d6eb9db9be09239a4bbc72ece1c880d7d2b418a49409"
+    },
+    {
+      "path": "C:/Users/Administrator/.codex/generated_images/01a1ba12-a389-72c0-97ec-8014eb9cd0ab/exec-d6cc9e49-8062-4261-9b64-ec7b52b44615.png",
+      "sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.36656797c9e84835984ecec3c42c1e84.candidate.png",
+      "sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha01-actual-visual-review.json",
+      "sha256": "0d1ea6edbce7d658a524926379900edd9cfe028513f01aa115edad9112b9266a"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\36656797c9e84835984ecec3c42c1e84\\receipt.json",
+      "sha256": "5413bc78c858724770650958c10d25b0b4dfbd3d4fe47897724d38ec988688ba"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-d1d68bcfac5e4b0fbcfd1ce73dd1e104/actual-imagegen-parameters-v1.json",
+      "sha256": "48d011dea62e669fbfb55bc5ccb50ec739e108c913920e67a23922be833c3d35"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\d1d68bcfac5e4b0fbcfd1ce73dd1e104.json",
+      "sha256": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2"
+    },
+    {
+      "path": "C:/Users/Administrator/.codex/generated_images/01a1ba16-c3ba-70f0-a36d-8c46bdd1ab8b/exec-da9ad4b9-53dd-4949-83d0-b05ad6daa5df.png",
+      "sha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.d1d68bcfac5e4b0fbcfd1ce73dd1e104.candidate.png",
+      "sha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha02-actual-visual-review.json",
+      "sha256": "2a130292eea12310fcdba71900a754cc193f7c91fe10ed7ab4cc5e597f41bf9c"
+    },
+    {
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\d1d68bcfac5e4b0fbcfd1ce73dd1e104\\receipt.json",
+      "sha256": "c8a60743c0ac82ae844a44f42ae9e17a93151bf6d771498191bea89eb100d2ec"
+    }
+  ],
+  "originalQualifiedVersions": [
+    {
+      "id": "c3369419-5144-428c-bcc5-8d2113183a18",
+      "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720"
+    },
+    {
+      "id": "866bddd1-aa11-4bf8-b5ba-e55159d6076b",
+      "sha256": "faf1d3afe1417f29fda3298d958b8ae8fede31a436d60c15e622a8db6854cbe5"
+    },
+    {
+      "id": "8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+      "sha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738"
+    },
+    {
+      "id": "9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+      "sha256": "94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3"
+    }
+  ],
+  "qualifiedSolid": {
+    "attemptId": "3c5e4b3161f8422a9e7420d77f52db28",
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\solid\\temp\\C01.3c5e4b3161f8422a9e7420d77f52db28.candidate.png",
+    "sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+    "reviewSha256": "b1b7c46e839da654195709d5ecc84c3fd0fc8c445459248cd0eeba89ac92dccc"
+  },
+  "rewardSha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+  "pages": [
+    {
+      "id": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "sha256": "4bd4fc86d78424d2cd86eaa5ca580cd36694edf3e89e972515fbc5f841380533",
+      "ordinaryTextsSha256": "4d1e352c4b9118d418dffe0eb8ed59eabf9bae6f5e01db8137866cd0aab26082"
+    },
+    {
+      "id": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "sha256": "99e7fb91d3bef9b03de2f65aedb733829b6800d52787233a8ce7262c21d49d98",
+      "ordinaryTextsSha256": "31aaf32cc2349a4be489ed64392c5866c3537222e6d12da614f16288434bdb31"
+    },
+    {
+      "id": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "sha256": "2e972a6aa7fc24dc628c1aff6d264abf99331ac9fc7fe96cae8f3e86e0538d8c",
+      "ordinaryTextsSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "id": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "sha256": "024e974d8492371edbcf5270acf89eef08f85b655430adb47e0cc94b9fc9a963",
+      "ordinaryTextsSha256": "f7d98b198c8541e0913eb1cfe5df9d90f29eec4d73a9764d8958ac7f4b0a7c63"
+    },
+    {
+      "id": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+      "sha256": "31f3a9ff4df4166f5a48a634aeb7cb5c87cbe3d0bd302027e87a539d6f0cd9ae",
+      "ordinaryTextsSha256": "28fc9224f44bcd228e1092b72069deafb090835128360065156b5ec6d80218a3"
+    }
+  ],
+  "scope": "只读核对原材料及两代已结束执行，不保存凭据、锁对象或完整工程，不分配图片许可。"
+}

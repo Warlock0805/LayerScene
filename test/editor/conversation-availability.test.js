@@ -65,6 +65,74 @@ test('初次聊天状态晚于新核验返回，界面保持新状态而不恢�
  await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
 });
 
+test('跨工程后原核验晚到，当前工程最新聊天读取仍显示真实结果',async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'archived',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start();
+ const other=await f.service.create({name:'当前工程',width:64,height:64});
+ await f.service.selectCodexProject(other.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ await f.service.bindConversation(other.id,{actor:'user',role:'planning',operationId:'other-initial',evidence:'受控真实宿主',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000065',title:'当前规划'}});
+ const page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ const original=page.delayNextResponse({path:f.path}),checking=page.$('#conversation-planning-check').onclick();await original.arrived;
+ await page.click('#home-button');await page.$('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await s.call(`/api/projects/${other.id}/conversations/availability`,{role:'planning'});
+ const latest=page.delayNextResponse({path:`/api/projects/${other.id}/conversations?editorContext=1&pageId=${other.pages[0].id}`,method:'GET'}),opening=page.$('#conversation-button').onclick();await latest.arrived;
+ const historical=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,method:'GET'});
+ try{original.release();await historical.arrived;historical.release();await page.idle();}
+ finally{original.release();historical.release();latest.release();await Promise.all([checking,opening]);}
+ assert.match(page.$('#conversation-scope').textContent,/当前工程：当前工程/);
+ assert.match(page.$('#conversation-planning-availability').textContent,/已归档.*最后核验：\d{4}-/);
+ assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
+test('同工程同页面离开重开后，原面板核验晚到不回写新面板状态',async t=>{
+ let status='archived';const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status,connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ page.$('#codex-instruction').value='重开后保留输入';const original=page.delayNextResponse({path:f.path}),checking=page.$('#conversation-planning-check').onclick();await original.arrived;await page.click('#conversation-back');
+ const path=`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,latest=page.delayNextResponse({path,method:'GET'}),opening=page.$('#conversation-button').onclick();await latest.arrived;
+ status='unreachable';await s.call(f.path,{role:'planning'});const historical=page.delayNextResponse({path,method:'GET'});
+ try{original.release();await historical.arrived;historical.release();await page.idle();}
+ finally{original.release();historical.release();latest.release();await Promise.all([checking,opening]);}
+ assert.match(page.$('#conversation-planning-availability').textContent,/已归档.*最后核验：\d{4}-/);
+ assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'重开后保留输入');
+});
+
+test('同工程跨页面后原核验晚到，当前页面最新聊天读取保持可见',async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'unreachable',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start();
+ await f.service.createPage(f.p.id,{operationId:'other-page',name:'当前页面',width:64,height:64});const other=f.service.current(f.p.id).pages[1];
+ const page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ const original=page.delayNextResponse({path:f.path}),checking=page.$('#conversation-planning-check').onclick();await original.arrived;
+ await page.$('#page-list').children.find(button=>button.dataset.pageId===other.id).onclick();await page.idle();
+ const latest=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${other.id}`,method:'GET'}),opening=page.$('#conversation-button').onclick();await latest.arrived;
+ const historical=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,method:'GET'});
+ try{original.release();await historical.arrived;historical.release();await page.idle();}
+ finally{original.release();historical.release();latest.release();await Promise.all([checking,opening]);}
+ assert.match(page.$('#conversation-scope').textContent,/当前界面：当前页面/);assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);
+ assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
+test('同工程文字编辑快照刷新后，当前绑定最新显式核验状态与时间保持',async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#conversation-planning-check');const checked=page.$('#conversation-planning-availability').textContent;assert.match(checked,/当前状态：可用.*最后核验：\d{4}-/);
+ await page.click('#add-text');assert.equal(page.$('#conversation-planning-availability').textContent,checked);
+ assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
+test('工程快照包含更换后的绑定时，原聊天核验状态失效并重新核验新聊天',async t=>{
+ let status='available';const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status,connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/当前状态：可用/);
+ const previous=f.service.conversationState(f.p.id).planning.current;
+ await f.service.bindConversation(f.p.id,{actor:'user',role:'planning',operationId:'replacement',previousBindingId:previous.id,evidence:'受控真实宿主',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000066',title:'接续规划'}});
+ await page.click('#add-text');assert.match(page.$('#conversation-planning-availability').textContent,/待核对.*尚未核验/);
+ status='unreachable';await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);
+ assert.deepEqual(f.service.conversationState(f.p.id).planning.history,[previous]);assert.equal(f.envelopes.length,0);
+});
+
+test('同范围两次显式核验读取乱序时，界面保持后发读取的真实状态',async t=>{
+ let status='archived';const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status,connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
+ const earlier=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,method:'GET'}),checking=page.$('#conversation-planning-check').onclick();await earlier.arrived;
+ try{status='unreachable';await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);}
+ finally{earlier.release();await checking;}
+ assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);assert.equal(f.envelopes.length,0);
+});
+
 test('失效规划聊天经本工程有效编辑聊天明确接续，旧任务保留且准备不派发新业务',async t=>{
  const old='00000000-0000-0000-0000-000000000061',replacement='00000000-0000-0000-0000-000000000063',editor='00000000-0000-0000-0000-000000000062';
  const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:binding.threadId===old?'deleted':'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`,pageId=f.p.pages[0].id;

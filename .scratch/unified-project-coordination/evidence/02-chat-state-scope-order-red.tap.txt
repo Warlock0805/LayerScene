@@ -1,0 +1,33 @@
+TAP version 13
+# Subtest: 跨工程后原核验晚到，当前工程最新聊天读取仍显示真实结果
+not ok 1 - 跨工程后原核验晚到，当前工程最新聊天读取仍显示真实结果
+  ---
+  duration_ms: 1846.7751
+  type: 'test'
+  location: 'E:\\LayerScene\\.scratch\\worktrees\\chat-state-scope-order-fix\\test\\editor\\conversation-availability.test.js:68:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /已归档.*最后核验：\d{4}-/. Input:
+    
+    '当前状态：待核对 · 最后核验：尚未核验'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '当前状态：待核对 · 最后核验：尚未核验'
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/chat-state-scope-order-fix/test/editor/conversation-availability.test.js:82:9)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1409:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2020.1612

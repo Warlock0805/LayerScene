@@ -47,6 +47,24 @@ test('核验入口显示失效原因和时间，核对原连接单及返回画�
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(page.$('#codex-instruction').value,'保留的局部修改');
 });
 
+test('初次连接读取期间核验聊天，读取结束后保留真实不可达状态和核验时间',async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'unreachable',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ page.$('#codex-instruction').value='原输入保持';const delayed=page.delayNextResponse({path:`/api/projects/${f.p.id}/manual-binding`,method:'GET'}),opening=page.$('#conversation-button').onclick();await delayed.arrived;
+ try{await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);}
+ finally{delayed.release();await opening;}
+ assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);
+ assert.equal(f.envelopes.length,0);await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(page.$('#codex-instruction').value,'原输入保持');
+});
+
+test('初次聊天状态晚于新核验返回，界面保持新状态而不恢复旧快照',async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'unreachable',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ const delayed=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,method:'GET'}),opening=page.$('#conversation-button').onclick();await delayed.arrived;
+ try{await page.click('#conversation-planning-check');assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达/);}
+ finally{delayed.release();await opening;}
+ assert.match(page.$('#conversation-planning-availability').textContent,/暂时不可达.*最后核验：\d{4}-/);assert.equal(f.envelopes.length,0);
+ await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
+});
+
 test('失效规划聊天经本工程有效编辑聊天明确接续，旧任务保留且准备不派发新业务',async t=>{
  const old='00000000-0000-0000-0000-000000000061',replacement='00000000-0000-0000-0000-000000000063',editor='00000000-0000-0000-0000-000000000062';
  const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:binding.threadId===old?'deleted':'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`,pageId=f.p.pages[0].id;

@@ -525,7 +525,7 @@ pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),
  onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
-conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await originalConversationOpen(...args);await pendingDraftWorkbench.refresh();};
+conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await Promise.all([originalConversationOpen(...args),pendingDraftWorkbench.refresh()]);};
 conversations.resume=async id=>{await originalConversationResume(id);try{await pendingDraftWorkbench.refresh(id);}catch(error){notice(error.message,'error');}};
 conversations.bridge=(prefix,path,body)=>body!==undefined&&path==='/requests'?pendingDraftWorkbench.submit(prefix+path,body,{role:['/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',projectId:body.context?.projectId}):originalConversationBridge(prefix,path,body);
 $('#conversation-button').onclick=()=>openPanel('conversation-workbench',conversations,$('#conversation-button'));

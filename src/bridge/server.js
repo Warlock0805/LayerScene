@@ -26,7 +26,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -91,7 +91,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!matchingInput(prior,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (prior.persisting) await prior.persisting;
       if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
-      return view(prior);
+      if(!resumePreparedRequest||!await resumePreparedRequest(view(prior),{...input,targetThreadId:prior.targetThreadId}))return view(prior);
+      requests.delete(prior.requestId);
     }
     let target,prepared,phase='resolve-target';
     try{
@@ -111,7 +112,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       return view(concurrent);
     }
     const now = new Date().toISOString();
-    const record = { requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: 1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: now, updatedAt: now, token: secret() };
+    const record = { ...(prior?view(prior):{}), requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: prior?prior.revision+1:1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: prior?.createdAt??now, updatedAt: now, token: secret() };
     Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
     requests.set(record.requestId, record);
     if (saveRequest) {

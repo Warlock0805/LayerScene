@@ -55,9 +55,18 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const isolatedAlpha=(t,record=t.request)=>record?.executionContract?.protocol==='component-image-coordination-v1';
  const alphaOwner=t=>service.current(t.projectId).componentImageCoordination?.images.find(image=>image.id===t.imageCoordinationId)?.owner;
  const usedAlphaExecutors=()=>allTasks().flatMap(task=>[...(task.executors??[]),task.request?.execution?.executorId,...(task.events??[]).map(event=>event.application?.work?.executor)]).filter(Boolean);
+ function assemblyScopeOf(t){
+  if(!t.predecessor)return t.assemblyScope;
+  const p=service.current(t.projectId),old=state(t.projectId).tasks.find(task=>task.id===t.predecessor.taskId);
+  if(!old||old.requestId!==t.predecessor.requestId||old.imageCoordinationId!==t.predecessor.imageCoordinationId||old.approval.id!==t.predecessor.approvalId||old.projectId!==t.projectId||old.pageId!==t.pageId||old.interfaceVersionId!==t.interfaceVersionId||old.listDigest!==t.listDigest||old.componentId!==t.componentId||old.source.sha256!==t.source.sha256)reject('后继补缺与前驱原范围不符，请核对原交付');
+  const scope=old.assemblyScope;if(!scope)return;
+  const batch=p.sceneAssembly?.batches.find(b=>b.id===scope.batchId);
+  if(!batch||batch.pageId!==old.pageId||batch.listDigest!==old.listDigest||!batch.members.some(m=>m.requestId===old.requestId&&m.componentId===old.componentId&&m.approvalId===old.approval.id))reject('后继补缺的前驱原批次或成员已变化，请核对原范围');
+  return scope;
+ }
  function assertOriginalExecutionScope(t){
-  const p=service.current(t.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId);
-  if(!assertBatchResultAuthorization(service,p,batch,t.assemblyScope?.authorization)){
+  const p=service.current(t.projectId),scope=assemblyScopeOf(t),batch=p.sceneAssembly?.batches.find(b=>b.id===scope?.batchId);
+  if(!assertBatchResultAuthorization(service,p,batch,scope?.authorization)){
    const r=t.request,e=r?.execution;
    if(!['component-execution-v1','component-image-coordination-v1'].includes(r?.executionContract?.protocol)||!e?.reservedAt||!e.startedAt||e.requestId!==t.requestId||e.taskId!==t.id||e.coordinatorThreadId!==r.targetThreadId)reject('主聊天已接续，原执行权尚未核实；请核对原聊天与已领取执行者');
    if(r.executionContract.protocol==='component-image-coordination-v1'){
@@ -578,7 +587,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function completeUnlocked(record,event){
   let t=taskOf(record.context.projectId,record.requestId);
   assertTaskExecution(service,record.context.projectId,t.id);
-  assertBatchResultAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId),t.assemblyScope?.authorization);
+  const scope=assemblyScopeOf(t);
+  assertBatchResultAuthorization(service,service.current(t.projectId),service.current(t.projectId).sceneAssembly?.batches.find(b=>b.id===scope?.batchId),scope?.authorization);
   const projectId=t.projectId,requestId=t.requestId,taskId=t.id;
   const refresh=()=>{const current=taskOf(projectId,requestId);if(current.id!==taskId)reject('完成回写的任务已变化，请核对原记录');return current;};
   if(event.result?.taskId!==taskId)reject('完成回写不属于当前组件任务');
@@ -591,7 +601,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(t.binding)return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
   if(existingVersion&&!t.instance){
    const instance=service.current(projectId).pages.find(p=>p.id===t.pageId)?.instances.find(i=>i.versionId===existingVersion.id&&i.componentId===existingVersion.componentId);
-   const paused=service.current(projectId).sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false;
+   const paused=service.current(projectId).sceneAssembly?.batches.find(b=>b.id===assemblyScopeOf(t)?.batchId)?.enabled===false;
    if(!instance&&(!t.deferredApplication||paused))return {status:'delivered',message:'原合格版本已保存，当前画布绑定保留用户编辑结果',project:copy(service.current(projectId))};
    if(instance){t.binding={componentId:existingVersion.componentId,versionId:existingVersion.id,instanceId:instance.id};if(!event.supplementalRevisionId)t.status='applied';await service.save(projectId);
     return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};}
@@ -602,14 +612,15 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!existingVersion){await mkdir(join(service.directory(projectId),'assets'),{recursive:true});await writeFile(join(service.directory(projectId),'assets',`${versionId}.png`),bytes,{flag:'wx'});}
   // 文件I/O期间可发生撤销或重开；只向当前工程及当前任务登记交付。
   t=refresh();const p=service.current(projectId),page=p.pages.find(page=>page.id===t.pageId);
-  const currentBinding=assertBatchResultAuthorization(service,p,p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId),t.assemblyScope?.authorization);
+  const currentScope=assemblyScopeOf(t),currentBatch=p.sceneAssembly?.batches.find(b=>b.id===currentScope?.batchId);
+  const currentBinding=assertBatchResultAuthorization(service,p,currentBatch,currentScope?.authorization);
   if(!page&&!t.instance)reject('目标页面已变化，合格原交付保留');
   const componentId=t.instance?.componentId??existingVersion?.componentId??randomUUID(),instanceId=t.instance?.id??randomUUID();
   if(!p.components.some(c=>c.id===componentId))p.components.push({id:componentId,name:t.row.name});
   if(!existingVersion)p.versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',...size,imageInfo:copy(delivery.info),originalFile:`assets/${versionId}.png`,sha256:delivery.sha256,generation:{taskId:t.id,requestId:t.requestId,interfaceId:t.interfaceId,interfaceVersionId:t.interfaceVersionId,analysisRequestId:t.analysisRequestId,componentId:t.componentId,listVersion:t.listVersion,listDigest:t.listDigest,approvalId:t.approval.id,contractSha256:t.contractSha256,authorityDirectory:join(rootOf(t),'workflow'),attemptId:t.attempt?.attempt_id,originalResult:t.attempt?.rawResultPath,...(event.supplementalRevisionId?{supplementalRevisionId:event.supplementalRevisionId,productionMethod:'raw_reuse'}:{}),completionSource:copy(event.source)}});
   if(directionReplacementFor(p,t)){t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'原方向合格素材已保存到原请求与版本；当前画布与新方向继续保留。',project:copy(p)};}
   if(!currentBinding){t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'工程主聊天已接续；原合格素材、批准和执行归属已保存，可查看与编辑，当前画布保持。',project:copy(p)};}
-  if(!t.instance&&p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false){t.deferredApplication=true;t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'本批已暂停，原合格素材与观察保留；恢复本批后再应用原结果',project:copy(p)};}
+  if(!t.instance&&currentBatch?.enabled===false){t.deferredApplication=true;t.deliveredVersionId=versionId;t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'本批已暂停，原合格素材与观察保留；恢复本批后再应用原结果',project:copy(p)};}
   if(!t.instance&&(!belongsToCurrentVersion(p,t.pageId,{interfaceVersionId:t.interfaceVersionId??basisVersionId(p,{visualBasis:{referenceId:t.source.id}})})||pageDraft(p,t.pageId)?.digest!==t.listDigest)){t.deliveredVersionId=versionId;if(!event.supplementalRevisionId)t.status='delivered';p.revision++;await service.save(projectId);return {status:'delivered',versionId,message:'合格素材已保存到原界面版本与清单；当前版本画布保留用户编辑。',project:copy(p)};}
   if(t.instance){
    const candidate=await service.stageCandidate(projectId,{requestId:t.requestId,pageId:t.pageId,instanceId:t.instance.id,targetVersion:t.targetVersion,targetSnapshot:t.instance,...(t.detailTarget?{detailTarget:copy(t.detailTarget)}:{}),versionId,requirements:t.instructions,kind:'component-generation',source:{taskId:t.id,review:'原skill合格交付',completionSource:copy(event.source??null)}});
@@ -637,17 +648,19 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const resumePreservedDelivery=(id,batchId)=>exclusive('all-generation',async()=>{
   const p=service.current(id),batch=p.sceneAssembly?.batches.find(b=>b.id===batchId),resumed=[];if(!batch?.enabled)return resumed;
   assertBatchAuthorization(service,p,batch);
-  for(const task of (p.componentGeneration?.tasks??[]).filter(t=>t.deferredApplication&&batch.members.some(m=>m.requestId===t.requestId))){
+  for(const task of (p.componentGeneration?.tasks??[]).filter(t=>t.deferredApplication&&assemblyScopeOf(t)?.batchId===batch.id)){
    if(task.requestStatus!=='completed'||task.request?.status!=='completed'||task.request.result?.taskId!==task.id)reject('原合格交付的完成记录仍待保存，请核对同一返回后恢复');
    const result=await completeUnlocked(task.request,{result:copy(task.request.result),source:copy(task.request.source)});
    if(result.status==='applied')resumed.push({taskId:task.id,observation:copy(task.request.result.assemblyObservation??null)});
   }
   return resumed;
  });
- const hooks={prepareRequest:input=>exclusive('all-generation',()=>prepare(input)),progressRequest:progress,terminalProgressRequest:(record,event)=>progress(record,event,{preserveOnly:true}),completeRequest:complete,async onRecordChange(record){
+ const hooks={prepareRequest:input=>exclusive('all-generation',()=>prepare(input)),resumePreparedRequest:(record,input)=>successors.resumePrepared(record,input),progressRequest:progress,terminalProgressRequest:(record,event)=>progress(record,event,{preserveOnly:true}),completeRequest:complete,async onRecordChange(record){
   const {context}=record,p=service.current(context.projectId),tasks=state(p.id).tasks;let t=tasks.find(t=>t?.requestId===record.requestId);
   assertTaskExecution(service,p.id,t?.id??context.id);
   if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
+  // 桥认证已保存后、实际投递前关闭准备接续窗口；缺失桥镜像不能证明尚未派发。
+  if(t.preparation)t.preparation.state='registered';
   await service.save(p.id);
  },saveRequest:store.save,restoreRequest:store.restore,async lookupRequest(id){return (await store.restore(id))?.record??[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[]).find(t=>t?.requestId===id)?.request;}};
  const successors=createFallbackSuccessor(service,{state,rootOf,runtime,adapter,exclusive,consecutiveTimeouts});

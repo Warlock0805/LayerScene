@@ -1,0 +1,19 @@
+{
+  "ready": true,
+  "base": "e5c5dabb385e0b14bfbb504863f935aed1989604",
+  "reviewedHead": "f64faca894b531f13a27810e33eef3af2888f464",
+  "evidenceHead": "7a27c3347d69f6ec3929bd3953bbe0e2674a5713",
+  "standardsReviewer": "/root/intermediate_standards_review",
+  "specReviewer": "/root/intermediate_spec_review",
+  "standardsFindings": 0,
+  "specFindings": 0,
+  "workflowTestsPassed": 10,
+  "appTestsPassed": 7,
+  "editorDomAdditionalTestsPassed": 1,
+  "legacyCompatibilityTestsPassed": 3,
+  "workflowFingerprint": "bf5cea194aff54cdd81131eb0aaa01e678dd85066f367ab6648526c234217b54",
+  "newImageCalls": 0,
+  "additionalCallLimit": 2,
+  "lineageCallLimit": 6,
+  "scope": "受控软件与固定快照审查通过；不代表实际PNG合格或实际装配验收完成"
+}

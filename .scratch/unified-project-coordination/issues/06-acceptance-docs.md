@@ -69,3 +69,13 @@ violet direct真实合格并在1/4后停止，alpha0、余3不移用；原PNG、
 用户第二次真实重开后，旧真实管道字节与退出前保存磁盘状态已核对，当前原4325正式availability=unreachable、共享preflight ready=false；公开依据见[第二次重开保全](../evidence/02-second-reopen-preservation.json)及[旧真实连接正式API](../evidence/02-real-old-connection-unreachable-api.json)。不将磁盘比对写成运行内存验证，也不把内置浏览器打开请求或URL确认失败视为读取/点击/截图成功。02浏览器断连、草稿保留及新连接恢复仍缺；01/03/04/05/08/09/10保持completed，02/06/07开放。当前前沿为后继审查修复、02浏览器补证，再进行新增范围真实样本；06不填写Resolution。
 
 本次仅同步指定六份文档，167个相对链接均存在，索引仍为10项任务，正式规格A01至A13条文与本次基线逐字一致；完成状态保持01/03/04/05/08/09/10已完成、02/06/07开放。冻结提案SHA、批准的direct0/solid1/alpha2与谱系4、violet及旧连接API证据核对一致，`git diff --check`通过；未运行产品测试。
+
+### 2026-11-08 连接恢复验收闭合与透明补缺现状
+
+文档核对集成`22e95b4410ee8d19d3315e85b243de38c19ae700`。02的正式七项验收已满足并关闭，01/02/03/04/05/08/09/10共8项completed，06/07保持开放。当前Chrome后端83c54f1、前端cf94848，REA的21个恢复动作与11个新profile重开动作分别另含一个起始步骤，全数完成；events采集不完整的限制保留，原内置浏览器、真实宿主及受控回归范围分别记录。 [02最终汇总](../evidence/02-real-browser-final.md)与[任务02](02-project-coordinator-routing.md)包含真实不可用提示、原completed业务只读核对、同一草稿原输入恢复、原选择/文字保持、返回画布、保存成功及重开证据；不重新提交已完成业务。
+
+后继原准备/暂停问题已修复，[规格](../evidence/review-successor-spec-final.md)与[标准](../evidence/review-successor-standards-final.md)限定增量最终复核均0项。实际新增solid1+alpha2已用3/3、两次全新隔离alpha均真实审核失败、透明成品0，C01仍缺；[终态前保全](../evidence/07-successor-before-terminal-preservation.json)核对17项文件字节、原材料/旧预算/回执与原奖励保持。预算耗尽的纯收尾另遇fresh门禁409，尚待修复及原owner终态、释放与0新调用核对；本快照不填写其完成结论。
+
+07合格独立PNG、补缺关联回流、装配与保存导出重开的正向实证尚缺。现终身后继门禁较规格“仅一个活跃”更严；当前仅批准新增3、谱系4，下一批准累计与历史核验须独立范围决定，不修改原标准或现有额度。06最终组合仍缺，不填写Resolution；当前逐项结论及待项见[矩阵](../evidence/06-acceptance-matrix.md)。
+
+新增范围的[独立规格核对](../evidence/review-successor-terminal-history-scope.md)记录终身门禁差异。[合格中间图独立透明续作提案v1](../samples/alpha-intermediate/proposal.md)建议复用已审solid、新增alpha最多2次、累计谱系6；当前仅为待用户决定的提案，未批准、未实施或派发，不视为已有调用许可。

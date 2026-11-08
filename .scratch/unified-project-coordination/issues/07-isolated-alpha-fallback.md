@@ -49,3 +49,15 @@ Status: ready-for-agent
 两轴审查发现准备中断后同批准冷恢复永久受阻（P1）、暂停原批次后的后继迟到交付仍自动入画布（P2），均待单一修复者处理、回归和复核。正式报告见[规格审查](../evidence/review-successor-spec.md)与[标准审查](../evidence/review-successor-standards.md)，已交单一全新修复者处理；不把99项通过写成两问题已解决。
 
 violet独立样本direct真实合格，调用1/4后按成功即停，solid/alpha均0、unused3不移用，原PNG与两条文字已保存且owner释放；[父级核对](../evidence/07-violet-parent-closeout.json)和[图级回执](../evidence/violet-runtime/production-final-receipt.json)分别记录。其调用边界独立参数文件缺失，保持`verification_incomplete`；整屏仍待审核，原页级收尾资料预检失败保留。真实alpha仍未发生，07不填写Resolution。
+
+### 2026-11-08 真实后继执行与剩余验收
+
+文档基线`22e95b4`。原准备中断同身份接续及暂停迟到装配问题已完成修复；[规格最终复核](../evidence/review-successor-spec-final.md)和[标准最终复核](../evidence/review-successor-standards-final.md)各0项，受控故障覆盖与实际样本分别记录。
+
+独立后继实际执行solid1+alpha2，新增3/3耗尽、谱系为原1+新增3=4；合格中间图后两次alpha分别实际创建全新fork_turns="none"执行者，冻结最小包、调用边界完整参数、唯一许可、同次原对象/原PNG与深浅底单件审核均保留。两个alpha候选均因主体实心内面损伤与透底真实驳回，透明合格0、C01仍缺。公开[终态前保全](../evidence/07-successor-before-terminal-preservation.json)锁定运行审计SHA`39af324b4ae00800804f5ad04ba3146203dac85239c9d308281afa5df8b5e59a`并核对17项原文件字节；旧材料、旧预算和原receipt保留。完整实参、原返回、审核及委派记录本地保留，尚未作为独立相对链接入库。
+
+真实隔离、参数、保存和失败审核已有覆盖；预算耗尽纯收尾被fresh门禁409阻塞，等待修复、原owner沿原callback终态与图级释放及0新增调用，不将workflowEnded=false写成完成。合格新PNG独立版本、补缺关联回流、普通文字装配及保存导出重开的正向链仍未满足，现3/3不能继续调用。
+
+规格允许至多一个活跃后继，当前实现另以已有独立批准阻止同前驱后续批准，形成更严的终身门禁。现有效批准只覆盖本次新增3和谱系4；下一批准累计与历史核验需要独立范围决定。本轮不更改门禁、冻结提案、批准或原验收标准，不移用其他样本余量。07继续开放，不填写Resolution。
+
+新增范围的[独立规格核对](../evidence/review-successor-terminal-history-scope.md)记录终身门禁差异。[合格中间图独立透明续作提案v1](../samples/alpha-intermediate/proposal.md)建议复用已审solid、新增alpha最多2次、累计谱系6；当前仅为待用户决定的提案，未批准、未实施或派发，不视为已有调用许可。

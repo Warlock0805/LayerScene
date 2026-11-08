@@ -1,0 +1,248 @@
+{
+  "schema": "layerscene-worktree-cleanup-v1",
+  "requestedAt": "2026-11-08T14:35:40.778Z",
+  "workspace": "E:\\LayerScene",
+  "outputFile": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\worktree-cleanup-intermediate-docs-20261108.json",
+  "integrationBefore": "cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc",
+  "source": "324dc29ce2b65d12bcf06d71491194dd49a87871",
+  "absolutePath": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-intermediate-docs",
+  "expectedPath": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-intermediate-docs",
+  "branch": "codex/alpha-intermediate-docs",
+  "preexistingWorktrees": [
+    {
+      "path": "E:/LayerScene",
+      "branch": "refs/heads/codex/unified-project-coordination",
+      "head": "cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-delivery",
+      "branch": "refs/heads/codex/当前会话交付",
+      "head": "3790f84c4bf501c983432dd711a947b2d42f3b04"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-identity",
+      "branch": "refs/heads/codex/当前会话身份",
+      "head": "1ea4068b6660a057b047a4ecf0e6971849578e0e"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-integration",
+      "branch": "refs/heads/codex/当前会话接入",
+      "head": "f94054323d6f7f462a942920f50f12ee4fe85a72"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement",
+      "branch": "refs/heads/codex/unstarted-batch-retirement",
+      "head": "01702a10b936dc74330307a50820a1df98c60a87"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-01",
+      "branch": "refs/heads/codex/upc-01",
+      "head": "a42b41eaa730aa068e4ce1071e1240709e6dde26"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-intermediate-docs",
+      "branch": "refs/heads/codex/alpha-intermediate-docs",
+      "head": "324dc29ce2b65d12bcf06d71491194dd49a87871"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix",
+      "branch": "refs/heads/codex/upc-reopen-resume-fix",
+      "head": "3aade951ce8d0a1e04d0333a9ec85618c736e010"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "branch": "refs/heads/codex/workflow-alignment",
+      "head": "9d49529c700d821633808b8393fe42bbe7e4e715"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/wr-resume-06",
+      "branch": "refs/heads/codex/wr-resume-06",
+      "head": "6b104fbc19ccd545b5f748ac2180f817fcf278e7"
+    }
+  ],
+  "branchRefsBefore": "2731594d7b60b78b52e01ae60ef75c04db8ef0c8 refs/heads/archive/main-before-github-20261102-ec24a33e\nc6602e515455c114027f27b18d827a49c20adafd refs/heads/codex/alpha-intermediate-app\n324dc29ce2b65d12bcf06d71491194dd49a87871 refs/heads/codex/alpha-intermediate-docs\nfa32f3f65855ed3e27b1c0fd24e893c1baac9b9d refs/heads/codex/alpha-intermediate-workflow\n2bb15aca27165919144aa01a45411dfaa155a1ec refs/heads/codex/alpha-terminal-gate-fix\ne5f7176ab0a260791080a755dee992d8552039e1 refs/heads/codex/browser-draft-recovery-fix\n704aa5be08f2ecb23f7d46d48c6d2a1b021b1e26 refs/heads/codex/chat-state-scope-order-fix\ndc2112e486398bdadf99f47634a9ba45cfafa2cf refs/heads/codex/intermediate-review-ui-fix\nb419c4bbfb68524239479120e98e9ab67311a57e refs/heads/codex/intermediate-snapshot-fix\n87fd758689e5da1c212268bd77fd5933fbad9ad5 refs/heads/codex/portable-01\nd50bef470823588a91821a9ce85188a21a626595 refs/heads/codex/portable-01-current\n3ef378c6bd8f8475db0e0bccffb2cf9661cc860d refs/heads/codex/portable-01-followup\n0864a28fd8d1f341582422d8cadad4bf90db0a58 refs/heads/codex/portable-02-current\nd520ecd633b352f407785edf46098474e843a6a1 refs/heads/codex/portable-03-current\n9c247e9de99fa0ddfc285ea5b984c7b006499da1 refs/heads/codex/portable-04-current\n6378284a5c58a09f2af9fa2fee4495f6a23e2461 refs/heads/codex/portable-05-current\n55cfdd6fc3d8567914509cc9fcd5cf19e705fdbd refs/heads/codex/portable-06-current\n9db213aac2097b9c9537b251429bb214ddb043f6 refs/heads/codex/portable-07-current\n7043fc3e1cd4c6d6ba06271151353a0d98738016 refs/heads/codex/portable-08\n895487d4139eeebedf994be25ef26f8e45e6be1a refs/heads/codex/portable-09-current\n1368549133762b3998012f1bb4b13a1ce756abb1 refs/heads/codex/portable-10\n72214cb7718c1cb3ca087dfd6cbb921611ad60af refs/heads/codex/portable-11\n30f9448d91872852ac6d1c7b544b3e4726398e01 refs/heads/codex/portable-12-current\n4cffd34377ac8a77d555f04307d95625902042f9 refs/heads/codex/portable-13-current\nb9ce05bc439f66ee0d24f8052b7c8bc8895206f9 refs/heads/codex/portable-14-current\n2d48183ed27f094630bc677b692a335fd46ad8b7 refs/heads/codex/portable-codex-connection\n6f8ecd13dd3761678eca549377120efb0b113d41 refs/heads/codex/portable-fixture-current\n8288fbfe2dc78a4b351d4d6d7f08bec7c49a29a0 refs/heads/codex/portable-review-fix\n732ece31c0e97763fef5e2ec731e036f6484d58a refs/heads/codex/portable-review-fixes-current\ne2412dd7e94cfab2f18b4ebe13ed363967f5303c refs/heads/codex/ui-review-fixes\na5a4aa3f8b859215a851d92d4992885b6e0a5e49 refs/heads/codex/ui-task-01\nb41f10b0399f07a0d4f4ceef7afa28944a30e7b1 refs/heads/codex/ui-task-02\n28cd3ec2d51d53d58008f46f1744e70e56e5a473 refs/heads/codex/ui-task-03\n48e92ea98f448e46ad795ec41c6cb20929b78dd3 refs/heads/codex/ui-task-04\nb3ac84d667b34d0d03570a65dbc46c5ed14f7908 refs/heads/codex/ui-task-05\n98480846abb590071fe8c7cb43d726810548fad5 refs/heads/codex/ui-task-06\ndfc3cd10578bb39c074ebab9407c680924c66434 refs/heads/codex/ui-task-07\nedebdac79d2288c8f8b2d4ce1b91424b3520b614 refs/heads/codex/ui-task-08\n95f352f994fc49556a3bce66dd2e8b3cd0587aa8 refs/heads/codex/ui-task-09\n65f9d0a7051607ceb8ee748cffe98a84af16e857 refs/heads/codex/ui-task-10\n78847d9df601c9d6937b3b234c14d2ed37d6d9e6 refs/heads/codex/ui-task-11\n72579d82f7789d117066402060c08db1db1bc347 refs/heads/codex/ui-task-12\nd3ff42faa4c424b1e59ae462840560546b8f2c02 refs/heads/codex/ui-task-13\n83a307733128155ba97ec06c2e057bcfc847e5c9 refs/heads/codex/unification-01\n9098af92bd83ea16e2842612b50d76a436f187bb refs/heads/codex/unification-01-navigation\nf8eb433223f12263cb5adc2fb91a9508d2b076d5 refs/heads/codex/unification-02\n82f6a6dc87badd66d405a5ae457bd79cf8251e7a refs/heads/codex/unification-03\nb8aa236cac6e9bf7036a1f9f8d25ab790eafd72b refs/heads/codex/unification-04\nafd945aab09925584578f199c248f8d40dc5f248 refs/heads/codex/unification-05\nf58fab4f72dd50897c36e2d8ae38d1ab308f2544 refs/heads/codex/unification-06\n0ae4f17016f66194029d1e3230b13115893b3180 refs/heads/codex/unification-07\nff530b61ea4ba5c2f102d66c984c67e3b0f26204 refs/heads/codex/unification-08\nc8da48433f63eec01db37c9636416b52bd55e7da refs/heads/codex/unification-09\n17cd4d6b40a7835899e56b5006f3c6f663cbf2a9 refs/heads/codex/unification-10\nadae670d2094cc82b6819f726fb0a6ede2a9bc2f refs/heads/codex/unification-11\n55bfdfc840636067e9cee8e4a1c20e148b55cb49 refs/heads/codex/unification-12\nc2dae4aec3be7298b0167d0d617b071199c52ae6 refs/heads/codex/unification-12-adoption\n66cd04a7a537bd3d5e09d73d13244f142a01dbf1 refs/heads/codex/unification-13\n1fef2a95d92994923af0a25f2a393ba026255b33 refs/heads/codex/unification-14\n5d0357f718a657e18bdd3f52c3a6f1a078228b10 refs/heads/codex/unification-15\na06aeae047acce9506c93aeab4fb336f84fb5476 refs/heads/codex/unification-16\nd64d5616cfeb9753bbade373dcb2defdd33ecea1 refs/heads/codex/unification-17\n6a5ce4c96bc4872ce2e50529fdd72459269294b6 refs/heads/codex/unification-review-fix\ncfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc refs/heads/codex/unified-project-coordination\n01702a10b936dc74330307a50820a1df98c60a87 refs/heads/codex/unstarted-batch-retirement\na42b41eaa730aa068e4ce1071e1240709e6dde26 refs/heads/codex/upc-01\n471b19c2f7a5a052f31d2f4c0010dcccabb0cafe refs/heads/codex/upc-02\n1b4ba567dcfb30274e91472529723e9fd20f8b23 refs/heads/codex/upc-03\n69315a315c4f8e25db3708247f4579663126df1b refs/heads/codex/upc-04\n5dd96355e820a1b66ad5e22465b78b9b375fcab5 refs/heads/codex/upc-05\n4c86c7b45bd77f77d3aaf5c3f6ac1b27f71b3ce5 refs/heads/codex/upc-06\n2b4acd27c26ee886690a8300ebb6f882c77374ed refs/heads/codex/upc-07\n892f0d8c29752eb91be93b5902aedaebe6e1c61a refs/heads/codex/upc-08\nc319dac0af172e23e3f0b63dd9dbd1c052a6e608 refs/heads/codex/upc-09\nc992b42c297f9d3dad6a58425b9a30c50058ed00 refs/heads/codex/upc-10\n2022c21c6badaa589f771e9e287414a1f1ede908 refs/heads/codex/upc-acceptance-docs\n663554df0169fb7e77797ffe4f5b21e61b92a7f0 refs/heads/codex/upc-draft-read-error-fix\nd6fab93a71572a8e2da35aa2abf44d7d5b5e685a refs/heads/codex/upc-fallback-successor\n3aade951ce8d0a1e04d0333a9ec85618c736e010 refs/heads/codex/upc-reopen-resume-fix\n02c614c261ca5bc8261d46b149d43b25b6227c59 refs/heads/codex/upc-review-fix\n7fc9f841a1fb78e3c44f2529fa7caf00c876de5a refs/heads/codex/upc-successor-review-fixes\n602c1cfc049c4ee10dfedc41573de92ae271009d refs/heads/codex/upc-successor-workflow\nc6a0690eaebcb16946bbfe38122fb2873d0a895f refs/heads/codex/usability-and-integration\n9d49529c700d821633808b8393fe42bbe7e4e715 refs/heads/codex/workflow-alignment\nf94054323d6f7f462a942920f50f12ee4fe85a72 refs/heads/codex/workflow-reliability\nd3baeb410ab89edddf0dd6f35b79d26bda1ff1b7 refs/heads/codex/workspace-unification\n6b104fbc19ccd545b5f748ac2180f817fcf278e7 refs/heads/codex/wr-resume-06\n20aaa9a21bc1c432a44019d02e852ce26b8d51f0 refs/heads/codex/wr-review-fixer\nf4b4823d4f9a8ee2f5a8ac1ca6cdb155c45ea3d2 refs/heads/codex/wr-task-01\nd19f0755ae5a5474ffbef2a39c430c02bd7780d8 refs/heads/codex/wr-task-02\nae18bb4440448d1e4d09ec4628e9ac8d9a948f4f refs/heads/codex/wr-task-03\nd6a1557872d185026f817de7dbb3fa8d13795b99 refs/heads/codex/wr-task-04\n14c52326bfe3f7bb5197b200e92ae1e2e30e0121 refs/heads/codex/wr-task-05\nb7230db0bb8081fae78f08a284c83d49ba4b11db refs/heads/codex/wr-task-06\nf5412711a95ee2bbf92cd144374f083b3f7733f9 refs/heads/codex/wr-task-07\n4159bc4f2d874fd74e5b7276743a689268524ab4 refs/heads/codex/wr-task-08\n3790f84c4bf501c983432dd711a947b2d42f3b04 refs/heads/codex/当前会话交付\nf94054323d6f7f462a942920f50f12ee4fe85a72 refs/heads/codex/当前会话接入\n1ea4068b6660a057b047a4ecf0e6971849578e0e refs/heads/codex/当前会话身份\ne09dfa79a196dac84d6af8c2da7d15992f998338 refs/heads/integration/layerscene\na376c4f82b34931c1ffffaeae76949ac7fff4d57 refs/heads/main",
+  "protectedDirtyBefore": {
+    ".scratch/workflow-reliability/current-session-plan.md": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+    ".scratch/workflow-reliability/execution/reward-current-state.json": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+  },
+  "documentChecks": {
+    "files": [
+      ".scratch/unified-project-coordination/evidence/06-acceptance-matrix.md",
+      ".scratch/unified-project-coordination/execution-state.md",
+      ".scratch/unified-project-coordination/issues/06-acceptance-docs.md",
+      ".scratch/unified-project-coordination/issues/07-isolated-alpha-fallback.md",
+      ".scratch/unified-project-coordination/spec.md",
+      ".scratch/unified-project-coordination/ticket-plan.md",
+      "docs/adr/0008-current-chat-coordination.md",
+      "docs/component-alpha-intermediate.md",
+      "docs/component-alpha-isolation.md",
+      "docs/component-fallback-successor.md",
+      "docs/component-generation.md",
+      "docs/scene-assembly.md"
+    ],
+    "relativeTrackedLinks": 364,
+    "oldAcceptanceRowsUnchanged": 13,
+    "original07": {
+      "checked": 13,
+      "total": 16
+    },
+    "additional07": {
+      "checked": 6,
+      "total": 8
+    },
+    "completed": 8,
+    "tasks": 10,
+    "open": [
+      "06",
+      "07"
+    ],
+    "commentsPreserved": true,
+    "terminal": {
+      "actual": 2,
+      "limit": 2,
+      "lineage": 6,
+      "lineageLimit": 6,
+      "qualifiedTransparent": 0,
+      "requestStatus": "failed",
+      "taskStatus": "budget_exhausted",
+      "ownerState": "released",
+      "workflowEnded": true
+    },
+    "finalSaved": {
+      "revision": 98,
+      "diskRevision": 98,
+      "editorDirty": false
+    }
+  },
+  "mergeCommit": "b88b1145efaf2f21e83f909e552fa574d2463f00",
+  "preRemovalChecks": {
+    "expectedPath": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-intermediate-docs",
+    "absolutePath": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-intermediate-docs",
+    "exactPath": true,
+    "branch": "codex/alpha-intermediate-docs",
+    "head": "324dc29ce2b65d12bcf06d71491194dd49a87871",
+    "porcelain": "",
+    "ignoredFiles": [],
+    "tipIntegrated": true,
+    "eligible": true
+  },
+  "action": {
+    "result": "removed",
+    "absolutePath": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-intermediate-docs",
+    "tip": "324dc29ce2b65d12bcf06d71491194dd49a87871",
+    "method": "git worktree remove",
+    "checkedAt": "2026-11-08T14:36:55.4975856Z"
+  },
+  "completedAt": "2026-11-08T14:37:33.943Z",
+  "postChecks": {
+    "integrationHead": "b88b1145efaf2f21e83f909e552fa574d2463f00",
+    "removedDirectoryAbsent": true,
+    "removedWorktreeUnregistered": true,
+    "worktreeCount": 9,
+    "untouchedWorktrees": [
+      {
+        "path": "E:/LayerScene",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/current-session-delivery",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/current-session-identity",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/current-session-integration",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/upc-01",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/workflow-integration",
+        "exists": true,
+        "registered": true
+      },
+      {
+        "path": "E:/LayerScene/.scratch/worktrees/wr-resume-06",
+        "exists": true,
+        "registered": true
+      }
+    ],
+    "deletedBranches": [],
+    "targetBranchTip": "324dc29ce2b65d12bcf06d71491194dd49a87871",
+    "protectedDirtyAfter": {
+      ".scratch/workflow-reliability/current-session-plan.md": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+      ".scratch/workflow-reliability/execution/reward-current-state.json": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+    },
+    "protectedDirtyUnchanged": true,
+    "indexEmpty": true,
+    "indexLockAbsent": true,
+    "mergeStateAbsent": true
+  },
+  "postWorktrees": [
+    {
+      "path": "E:/LayerScene",
+      "branch": "refs/heads/codex/unified-project-coordination",
+      "head": "b88b1145efaf2f21e83f909e552fa574d2463f00"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-delivery",
+      "branch": "refs/heads/codex/当前会话交付",
+      "head": "3790f84c4bf501c983432dd711a947b2d42f3b04"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-identity",
+      "branch": "refs/heads/codex/当前会话身份",
+      "head": "1ea4068b6660a057b047a4ecf0e6971849578e0e"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-integration",
+      "branch": "refs/heads/codex/当前会话接入",
+      "head": "f94054323d6f7f462a942920f50f12ee4fe85a72"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement",
+      "branch": "refs/heads/codex/unstarted-batch-retirement",
+      "head": "01702a10b936dc74330307a50820a1df98c60a87"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-01",
+      "branch": "refs/heads/codex/upc-01",
+      "head": "a42b41eaa730aa068e4ce1071e1240709e6dde26"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix",
+      "branch": "refs/heads/codex/upc-reopen-resume-fix",
+      "head": "3aade951ce8d0a1e04d0333a9ec85618c736e010"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "branch": "refs/heads/codex/workflow-alignment",
+      "head": "9d49529c700d821633808b8393fe42bbe7e4e715"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/wr-resume-06",
+      "branch": "refs/heads/codex/wr-resume-06",
+      "head": "6b104fbc19ccd545b5f748ac2180f817fcf278e7"
+    }
+  ],
+  "success": true
+}

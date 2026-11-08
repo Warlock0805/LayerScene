@@ -18,7 +18,7 @@
 | --- | --- |
 | `node --test test/editor/component-alpha-intermediate.test.js` | 7项通过，0失败；约530秒。 |
 | 完整编辑器DOM冷恢复补测：`node --test --test-name-pattern '准备保存中断' test/editor/component-alpha-intermediate.test.js` | 1项通过，0失败；覆盖入口可见、并发点击、反馈、返回原画布。 |
-| 旧路径兼容：`node --test --test-name-pattern '独立后继从solid|solid合格透明提前交付|后继两次alpha均内容失败' test/editor/component-fallback-successor.test.js` | 3项通过，0失败。 |
+| 旧路径兼容：`node --test --test-name-pattern '独立后继从solid\|solid合格透明提前交付\|后继两次alpha均内容失败' test/editor/component-fallback-successor.test.js` | 3项通过，0失败。 |
 | 本次JavaScript文件语法检查及限定文件 `git diff --check` | 通过。 |
 | `git diff --exit-code e5c5dab -- resources/component-workflow/black-white-pair-ui-assets-2026-10-27 resources/component-workflow/black-white-pair-ui-assets-2026-11-07-successor` | 通过，两个旧冻结版本内容保持原字节。 |
 

@@ -2,6 +2,8 @@
 
 Status: ready-for-agent
 
+当前完成：01/02/03/04/05/08/09/10（8项）；开放：06/07。最新范围与证据见文末当前快照及[验收矩阵](evidence/06-acceptance-matrix.md)。
+
 规格：[工程主聊天与分层执行规格](spec.md)。接手材料：[交接结果](handoff-received.md)、[方案核对记录](design-review.md)。产品行为及任务拆分已确认，以下独立任务可按依赖交给智能体实施。
 
 ## 实施任务
@@ -60,3 +62,11 @@ Status: ready-for-agent
 当前文档基线 `bbd1246d3dee49289773dd1d381ee306d6275f1e`。任务仍为原01至10；07已纳入用户批准的已审direct失败件独立后继回退及teal/C01新增最多3次（direct0、solid1、alpha2，原1/1与新增3的谱系上限4），依据[提案](samples/alpha-successor/proposal.md)、[批准](samples/alpha-successor/approval.json)和[正式规格](spec.md)。后继软件已合入、99项受控通过但真实调用0，两项审查发现待修复复核；不视为07验收通过。
 
 01/03/04/05/08/09/10保持completed，02/06/07开放。当前可执行前沿为后继两轴问题修复与复核、02真实浏览器断连/草稿保留/恢复补证，随后执行新增scope的真实样本。violet已direct合格1/4并停止，alpha0、余3不移用；原三图样本仍4/7、3/4，原奖励SHA不变。第二次真实重开后的旧连接正式API已不可达，实际浏览器链仍缺，见[矩阵](evidence/06-acceptance-matrix.md)。
+
+### 2026-11-08 02闭合与当前验收前沿
+
+文档基线`22e95b4410ee8d19d3315e85b243de38c19ae700`。02的正式七项验收已满足并关闭，01/02/03/04/05/08/09/10共8项completed，06/07保持开放。当前Chrome后端83c54f1、前端cf94848，REA的21个恢复动作与11个新profile重开动作分别另含一个起始步骤，全数完成；events采集不完整的限制保留，原内置浏览器、真实宿主及受控回归范围分别记录。 依据[02最终证据](evidence/02-real-browser-final.md)和[任务02](issues/02-project-coordinator-routing.md)，已补齐真实不可用连接提示、原草稿/选择保留、原completed请求只读核对、恢复原输入、返回、保存及重开。
+
+后继原准备/暂停问题修复的两轴最终复核均0项，实际新增solid1+alpha2共3/3耗尽，alpha两次质量失败、透明合格0；原材料、原预算与回执保持，终态收尾尚待fresh门禁修复及原owner核对。07合格补缺、装配与保存导出重开尚缺，下一批准累计与终身后继门禁差异需独立范围决定，当前不扩额或新生图。当前前沿为后继纯收尾修复与终态证据、未完成的正向补缺链及06最终组合；见[07](issues/07-isolated-alpha-fallback.md)与[矩阵](evidence/06-acceptance-matrix.md)。
+
+新增范围依据为[后继历史门禁规格核对](evidence/review-successor-terminal-history-scope.md)及[合格中间图独立透明续作提案v1](samples/alpha-intermediate/proposal.md)。提案的新增alpha最多2、累计谱系6尚未批准，不实施或派发依赖新增批准的部分；原预算内纯收尾继续。

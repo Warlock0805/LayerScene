@@ -2,6 +2,8 @@
 
 集成分支：`codex/unified-project-coordination`。原代码固定点：`f94054323d6f7f462a942920f50f12ee4fe85a72`。
 
+当前完成：01/02/03/04/05/08/09/10（8项）；开放：06/07。当前证据快照见文末及[验收矩阵](evidence/06-acceptance-matrix.md)。
+
 ## 2026-11-07 接手与任务 01
 
 - 确认规格与领域文档基线：`64463f8`；专项批准与回执：`43e5959`、`65ba065`。
@@ -119,3 +121,13 @@
 - 用户第二次真实宿主重开已确认；退出前真实pipe公开摘要239935…ac6与当前59f4c6670b2c710185a3e9117fdb7138403a1794824ba115ff16930e47585d69分别保留。旧真实pipe原字节只存本机私有目录；当前原4325 PID14236加载d23866b，使用上次真实连接，正式availability=unreachable、共享preflight ready=false。root新本地重开证据仅作退出前保存与当前磁盘比对，不冒称运行内存；公开指针为`evidence/02-second-reopen-preservation.json`、`evidence/02-real-old-connection-unreachable-api.json`与`execution/service-stale-20261107-182658.json`。
 - 原CUA控制工具本轮不可用，已发内置浏览器打开请求但缺少读取/点击/截图能力；Windows替代通道因URL确认失败中止。实际浏览器断连/草稿保留/新连接恢复仍未验证，不能据API通过关闭02。
 - 01/03/04/05/08/09/10保持completed，02/06/07保持open。当前可执行前沿为后继review问题的最小修复与复核、02浏览器补证，随后新增scope真实样本；保持原10项任务及真实alpha验收要求。
+
+## 2026-11-08 02正式闭合与后继终态前快照
+
+- 文档基线`22e95b4410ee8d19d3315e85b243de38c19ae700`。02的正式七项验收已满足并关闭，01/02/03/04/05/08/09/10共8项completed，06/07保持开放。当前Chrome后端83c54f1、前端cf94848，REA的21个恢复动作与11个新profile重开动作分别另含一个起始步骤，全数完成；events采集不完整的限制保留，原内置浏览器、真实宿主及受控回归范围分别记录。
+- [02最终浏览器汇总](evidence/02-real-browser-final.md)记录真实不可用连接、原业务仅GET核对、原草稿79c5…恢复输入、选择/文字保持、返回保存成功及全新Chrome会话重开。图片调用0，原输入和引号沿原AX与持久草稿；两轴聊天显示复核0项、组合94/94及独立3/3已通过。
+- 后继两轴原准备/暂停问题修复最终复核0项。实际solid1+alpha2新增3/3、谱系4，合格中间图1、透明成品0，两次fresh none alpha均真实质量失败。终态前原材料及17项文件字节核对见[保全](evidence/07-successor-before-terminal-preservation.json)，原奖励SHA仍为ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c。
+- 预算耗尽纯收尾的fresh门禁409尚待修复；原owner终态、释放与0新调用证据后续追加。合格新版本、补缺回流、装配及保存导出重开仍缺；当前终身后继门禁较规格“仅一个活跃”更严，下一批准累计与历史核验待独立范围决定。本轮不扩额、不新生图、不修改原标准。
+- 当前前沿：后继纯收尾修复和原事务终态核对、合法正向补缺链的未完成条件、06最终组合及文档一致性。原三图4/7且3/4、violet1/4且verification_incomplete及各自未用额度保持；06/07不填写Resolution。
+
+新增范围依据为[后继历史门禁规格核对](evidence/review-successor-terminal-history-scope.md)及[合格中间图独立透明续作提案v1](samples/alpha-intermediate/proposal.md)。提案的新增alpha最多2、累计谱系6尚未批准，不实施或派发依赖新增批准的部分；原预算内纯收尾继续。

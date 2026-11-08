@@ -16,6 +16,12 @@
 
 图片成员先沿原制作任务关联组件UUID，再绑定具体合格版本。原页面组件采用局部重生成版本后，布局旁表可明确记录该现有 `instanceId/versionId`；同组件的合格局部版本可继续使用，原清单摘要和局部修订摘要分别保留。
 
+## 独立透明续作的补缺与暂停
+
+[合格中间图独立透明续作](component-alpha-intermediate.md)的合格PNG保存为独立版本，通过根direct任务、直接前驱和本次续作的三方关联补齐原C01。`componentGeneration.supplementations`分别保存`predecessorTaskId`（根任务）、`intermediateTaskId`（第一后继）及`successorTaskId`（本期），并绑定具体版本和摘要；原失败回执保持当时结果。
+
+暂停和方向替换保护沿完整谱系追溯根任务的原装配批次，不能因新执行期未直接携带原批次而绕过。暂停时已发出的合格结果入库，`deferredApplication`与`deliveredVersionId`保留原版本，画布应用延后；合法恢复后只应用同一保存版本。普通文字、人工编辑、原PNG和整屏审核边界保持，保存、导出及重开核对三段预算及补缺谱系。该正向链仍须在本次真实合格素材取得后验收，当前实际新调用0/2。
+
 ## 公共工程接口
 
 以下接口使用编辑器已有本机来源、会话凭据与错误格式；写入需 `X-LayerScene-Token`。路径前缀均为 `/api/projects/:projectId/`。

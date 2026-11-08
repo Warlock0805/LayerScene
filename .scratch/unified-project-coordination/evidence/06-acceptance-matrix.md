@@ -1,6 +1,6 @@
 # 工程主聊天专项验收矩阵
 
-适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。文档核对集成`ebd4c8473f0ccc0c532e071ae712048297747888`。02真实不可用连接及Chrome恢复、保存重开补证完成，01/02/03/04/05/08/09/10共8项completed，06/07开放。02实际Chrome后端`83c54f1`、前端`cf94848`；最新后继收尾产品`4f26010`、PID13812，地址保持4325。原A01至A13要求不变。后继新增3/3、透明合格0，原事务已failed、owner released、workflowEnded=true；尚缺合格补缺链，新范围仍待决定。
+适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。文档核对集成`7c022e77728d044d00cbfea716aa0ff5efe4d329`。02真实不可用连接及Chrome恢复、保存重开补证完成，01/02/03/04/05/08/09/10共8项completed，06/07开放。02实际Chrome后端`83c54f1`、前端`cf94848`；最新后继收尾产品`4f26010`、PID13812，地址保持4325。原A01至A13要求不变。后继新增3/3、透明合格0，原事务已failed、owner released、workflowEnded=true；尚缺合格补缺链；合格solid独立透明续作已批准，新软件尚未合入，实际新图片0/2。
 
 ## 证据与结论规则
 
@@ -27,6 +27,12 @@
 
 用户于2026-11-07T10:06:54.696Z另行批准teal/C01已审失败件的独立后继功能和新增最多3次：direct0、solid1、alpha2；原1/1与新增3的谱系上限4，见[提案v1](../samples/alpha-successor/proposal.md)、[批准](../samples/alpha-successor/approval.json)。前驱契约、任务、attempt、审核、返回、owner/run、旧预算和receipt只读保留，后继采用独立批准/epoch/契约/预算与明确补缺关联。后继已实际调用solid1及alpha2，共3/3，谱系达到原1+新增3的4次上限；solid为合格中间图，两次alpha由不同fresh none执行者完成并均真实审核失败，透明成品0、C01仍缺。原owner已沿同callback完成失败终态及图级释放，纯收尾新增调用0，终态见E18。公开字节与预算核对见E16；完整运行审计SHA为`39af324b4ae00800804f5ad04ba3146203dac85239c9d308281afa5df8b5e59a`，原对象和PNG本地保留，不使用原样本或violet余量。
 
+## 已批准独立透明续作现状
+
+用户于2026-11-08T12:39:52.125Z批准[冻结提案v1](../samples/alpha-intermediate/proposal.md)新增功能及独立最多2次alpha，见[原生批准](../samples/alpha-intermediate/approval.json)。仅复用teal/C01已审合格solid，direct0/solid0/alpha最多2；原direct1/1与第一后继3/3只读，历史累计4、本次谱系上限6，各样本余量不移用。冻结提案和历史证据保留原字节与状态，当前授权依正式规格和批准核对。
+
+新软件尚未合入、实际新图片0/2。新范围的alpha-only、权威材料及图级终态、两代历史/累计预算、跨kind唯一活跃与批准一次消费、首轮fresh none、并发/冷准备恢复、未知/保存失败/暂停替换及独立版本补齐根C01/保存导出重开均为`unverified`。原后继两次alpha质量`fail`及failed终态保持；受控或历史通过项不外推新范围。追加验收见[07](../issues/07-isolated-alpha-fallback.md#已批准合格solid独立透明续作的追加验收)与[06](../issues/06-acceptance-docs.md#独立透明续作的组合验收)，A01至A13要求保持。
+
 ## A01 至 A13
 
 | 编号 | 来源版本与证据类型 | 已核对的结果及证据 | 当前结论 | 尚未满足的条件 |
@@ -35,14 +41,14 @@
 | A02 | 原01/02零图片回流、真实队列/首次准备；第二次真实宿主重开、旧真实连接正式API及REA实际Chrome。 | 同一主聊天两类回流及保存见[设计](01-real-design-return.json)、[组件](01-real-editing-return.json)、[保存](01-saved-reopen.json)；忙时[排队](02-desktop-observation.json)、空闲[业务](02-idle-business-result.json)和[采用重开](02-idle-browser-adopt-reopen.jpg)保留。E15/E17补齐真实不可用提示、原completed请求只读核对、同一草稿恢复、原选择/文字保持、返回、明确保存成功及全新Chrome会话重开。 | 任务02七项及本编号所列路径`pass`。 | 无本编号独立缺项。21/11个实际动作分别另含起始步骤；events捕获不完整，不宣称网络全量。 |
 | A03 | 08：原软件与当前集成。受控、真实分析、正式服务、真实图片级owner。 | 系列、排序、复用与逐图完整确认见 [分析](08-real-analysis-claims.json)、E3；最小本图任务包、源摘要、revision及原确认引用见 [任务包](08-remaining-image-packages.json)。最终原任务/owner/run/attempt/批准与数量由父级只读核对，见E12。 | 正式清单、确认、本图资料及映射 `pass`。 | 无本编号独立缺项。图片质量与整屏结果仍分别记录。 |
 | A04 | 03、08原软件及当前集成。受控、真实图级执行、原生图片工具时间。 | 同图原队列顺序见 [teal回执](03-teal-image-final-receipt.json)；同系列实际依赖与批次最终区间见E12。teal2为06:52:26.780–07:00:49.205Z，amber为06:52:17.426–09:09:37.363Z，实际重叠且最多2。原生图片工具不重叠、间隔4110ms，见E8。共享容量/第三项/跨图幂等由公开受控回归验证。 | 正式图级顺序、实际重叠及容量调度 `pass`；未发生后端图片工具并行。 | 无本编号独立缺项；图级任务区间不外推为图片工具同时运行。 |
-| A05 | 原direct/停止与07协议；violet真实direct；独立后继实际solid/alpha及受控修复。 | 原四次direct见E11/E12，violet合格后1/4停止见E13。后继solid合格中间图后，两次alpha各由全新fresh none执行者按唯一许可和冻结参数调用；实际原返回、PNG及深浅底审核均保留，3/3耗尽、两次alpha质量失败，见E16。 | direct成功即停及真实alpha隔离/参数/保存审核范围`pass`；透明质量`fail`；violet边界参数仍`verification_incomplete`。 | 纯收尾门禁已修复并由原owner完成，见E18；合格透明补缺链未取得。进一步图片调用须新的范围/预算决定。 |
+| A05 | 原direct/停止与07协议；violet真实direct；独立后继实际solid/alpha及受控修复。 | 原四次direct见E11/E12，violet合格后1/4停止见E13。后继solid合格中间图后，两次alpha各由全新fresh none执行者按唯一许可和冻结参数调用；实际原返回、PNG及深浅底审核均保留，3/3耗尽、两次alpha质量失败，见E16。 | direct成功即停及真实alpha隔离/参数/保存审核范围`pass`；透明质量`fail`；violet边界参数仍`verification_incomplete`。 | 纯收尾门禁已修复并由原owner完成，见E18；合格透明补缺链未取得。独立透明续作已批准最多2次，新软件及首轮/重试真实证据仍待验证，实际新调用0/2。 |
 | A06 | 原03/05/08单写回流、violet交付；后继实际返回审核与公开保全。 | 原单写、同次原对象/PNG及缺件见[原teal](03-parent-receipt-verification.json)、E7/E9/E11/E12。violet回流见E13。后继独立owner/run、原材料只读、3次同次返回和实际审核保留，17项文件字节摘要与原材料核对见E16；后继受控准备/暂停修复见E14。 | 原direct回流及后继实际保存/驳回范围`pass`；后继透明质量`fail`，合格补缺回流`unverified`；violet参数审计不完整。 | 原后继failed、owner释放及0新增调用已核对，见E18。任务07明文的合格独立版本、补缺关联、装配、保存导出重开尚缺；旧receipt与质量结论保留。 |
 | A07 | 04：`1ede3c0`，实际最终浏览器 revision 62。受控、正式服务、实际浏览器、已有正式 PNG。 | 两件合格素材与整屏 `revise` 同时可见；14条独立文字、17对象、原 PNG 保持；三次 no-op 不增层且保留 redo，见 [收尾](04-real-noop-closeout.json)、[重做](04-real-redo-after-closeout.jpg)。revision 60 正式保存重开见 [摘要](04-final-save-reopen.json)；revision 62 实际浏览器调层/撤销、保存、导出、返回与刷新重开、175份归档文件核对见 [最终浏览器导出](04-final-browser-export.json)。 | 04正式条件与本编号样本验收 `pass`；整屏质量需要调整。 | 局部装配不声明整屏定稿。violet新素材及两文字虽保存，整屏仍待审且页级资料预检失败，见E13；新增后继暂停装配已有受控修复验证，合格补缺及实际组合仍待取证。 |
 | A08 | 原05/09/10恢复；第二次真实重开及Chrome；后继准备/暂停受控修复。 | 原视图关闭、真实重开、一次原owner授权、原候选审核及0新增调用见E5/E11/E12；第二次磁盘保全及真实不可用连接恢复见E15/E17。后继同身份准备冷恢复、暂停迟到入库/延后装配原发现已修复复核，见E14。 | 05原正式恢复及02连接恢复`pass`；后继准备/暂停受控保护`pass`。 | 原观察器offlineObserved=false仍保留，第二次保全是磁盘比对。后继原事务失败收尾及返回保存已有E18实证；合格后继暂停装配及保存重开实际组合仍缺。 |
 | A09 | 01、04、10 当前集成；10八项结论随 `3b67bec` 合入。受控、正式服务、实际浏览器。 | 跨工程、冻结版本、批准与原认证保护见 [01](01-current-session.md)、[10逐项验收](10-history-protection.md)。人工编辑、撤销及原 PNG 保留见 A07；停止200、幂等200、未知拒绝409及重开唯一记录见 [正式服务](10-real-service-stop.json)。独立副本浏览器编辑、导出与重开见 E2；新主聊天与原历史执行权隔离见 E5。奖励 SHA 不变见 [宿主重开前保护](reward-protection-before-host-reopen.json)。 | 10八项正式验收与所列保护 `pass`；历史副本容量修复及公开回归 `pass`。 | 旧 owner 更换/迟到回流使用隔离公开行为测试，不冒称真实历史宿主链。原发现见 [规格审查](review-spec.md)、[规范审查](review-standards.md)，修复及公开回归见 [修复验证](review-fixes.md)，[规格复核](review-spec-recheck.md)与[规范复核](review-standards-recheck.md)均通过；真实宿主组合仍按A08单列。 |
 | A10 | 原01/02/03/04/05/08/09/10切片；violet原界面；REA实际Chrome连接/草稿恢复。 | 既有入口、反馈、装配及返回见A07与E1/E2/E5/E6/E7/E10/E11/E12；violet合格及两文字、整屏待审见[任务状态](07-violet-browser-task-state.ax.txt)、[交付记录](07-violet-browser-delivered.ax.txt)、[画布](07-violet-browser-saved-canvas.jpg)。E17补齐实际Chrome不可用提示、原输入恢复、返回保存和重开。 | 02及原切片浏览器范围`pass`；07失败终态/返回保存`pass`；透明合格补缺组合`unverified`。 | 已完成浏览器链不外推透明成品。07失败终态界面已由E18实际Chrome验证，仍需合法合格补缺回流；原内置浏览器、REA真实Chrome及受控DOM分开记录。 |
 | A11 | 本快照服务记录、工程保存核对及受控验证。 | 产品地址保持`http://127.0.0.1:4325/`。[当前启动记录](../execution/service-20261108-155946.json)记PID13812、source`4f26010`；更新前[revision85保存核对](07-before-terminal-service-update-2.json)与磁盘一致。E17保留此前02后端83c54f1/前端cf94848的实际采集版本。[最终磁盘保全](06-final-open-project-preservation.json)确认唯一打开专项revision87与磁盘一致、editorDirty=false，其余工程未打开。独立测试临时工程/端口不作为产品服务。 | 本快照范围`pass`。 | 运行版本与集成版本分别记录；后续升级由root保存工程后维护；当前纯收尾软件、两轴与原owner实际终态均见E18。 |
-| A12 | 文档基线`ebd4c84`；正式范围、批准、任务状态与公开证据。 | 保持原10项任务和A01至A13门槛。01/02/03/04/05/08/09/10共8项completed，06/07开放。原三图4/7且3/4、violet1/4且参数审计不完整、后继3/3且透明合格0分别记录。02完整浏览器补证见E17，后继实际保全见E16。 | 当前快照范围同步`pass`；06最终交付`unverified`。 | 07失败终态已完成；合格补缺链及06最终组合仍缺。当前终身后继门禁较规格“仅一个活跃”更严；下一批准累计和历史核验范围待决定，本轮不扩额或放开调用。 |
+| A12 | 文档基线`7c022e7`；正式范围、批准、任务状态与公开证据。 | 保持原10项任务和A01至A13门槛。01/02/03/04/05/08/09/10共8项completed，06/07开放。原三图4/7且3/4、violet1/4且参数审计不完整、后继3/3且透明合格0分别记录。02完整浏览器补证见E17，后继实际保全见E16。 | 当前快照范围同步`pass`；06最终交付`unverified`。 | 07失败终态已完成；合格补缺链及06最终组合仍缺。合格solid独立透明续作及新增2/累计6已批准；跨kind唯一活跃、历史终态与累计核验的新版本实现及验证尚未合入，不据批准跳过门禁。 |
 | A13 | 09正式七项验收闭合；产品 `13cf8b6`、展示修复 `7b07d42`。受控公开边界、实际浏览器、真实原调用与旧版本回流。 | 草稿及备选保留原方向、明确替换见 [备选](09-browser-alternative-preserves-original.jpg)、[提交](09-browser-replacement-submitted.jpg)。原工具06:57:06.199Z结束，06:58:35.936Z替换，06:58:39.134Z接收；原owner审核合格入旧版本，独立amber继续保存，见E8/E9。保存重开保留替换、原attempt/version/PNG、人工画布与独立amber候选；任务中心显示合格1、装配0、已保存原成果并可查看返回，见E10。direct/solid/alpha后续门禁、派发竞争及过期锁用受控公开测试验证，见 [任务09](../issues/09-direction-replacement.md)。 | 正式A13及任务09七项条件 `pass`。 | 无本编号独立缺项。真实工具等待期间替换和工具并发未发生；宿主重开与真实alpha分别见A08/A05，不由09闭合外推。 |
 
 ## 新增真实证据
@@ -73,7 +79,7 @@ E1 至 E5 由主代理采集，随 `a519c45` 合入；E6至E18按各自来源提
 ## 当前未完成条件
 
 1. 任务07的合格透明后继独立版本、明确补缺关联、普通文字装配、保存导出及重开尚无实际正向证据；质量失败保持fail，合格回流保持unverified。已批准3/3及谱系4耗尽，失败收尾完成不产生新的调用权。
-2. 规格仅限制一个活跃后继，现实现另有已存在批准的终身门禁，范围较严，见[范围审查](review-successor-terminal-history-scope.md)。[合格中间图独立透明续作提案v1](../samples/alpha-intermediate/proposal.md)建议新增alpha最多2次、累计谱系6，目前未批准、未实施或派发；下一批准累计额度和前驱历史核验需独立范围决定。
+2. [合格中间图独立透明续作提案v1](../samples/alpha-intermediate/proposal.md)的新增功能与独立alpha最多2次、累计谱系6已获[真实批准](../samples/alpha-intermediate/approval.json)，实际新图片0/2；新软件尚未合入，先完成TDD、两轴修复复核及零图片公开验证。旧[历史门禁差异](review-successor-terminal-history-scope.md)随新范围实现跨kind唯一活跃、历史终态/累计核验和同批准一次消费；旧预算与原材料保持。
 3. 01/02/03/04/05/08/09/10共8项completed，06/07开放。06待合法合格补缺及最终组合、领域/使用文档与证据一致性完成后再收束，不降低原标准。
 
 历史证据限制继续保留：violet调用边界参数缺失为verification_incomplete，部分成员布局待审及页级资料预检失败单列；02恢复/重开记录events不完整，07失败收尾Chrome记录complete，各自按实际采集范围解释。

@@ -1,5 +1,9 @@
 # 单组件制作、审核与版本绑定
 
+## 合格中间图的透明续作
+
+已审合格solid的第一后继结束后，可在制作记录中“审阅独立透明续作”，以独立新批准继续alpha。原direct1/1与第一后继3/3只读，新范围仅alpha最多2次、累计谱系上限6；原源图、权威清单、身份和合格solid由服务核验，不能提交任意PNG替代。首轮和重试均使用全新隔离执行者，首次真实内容失败才可第二次，未知/保存失败沿同一返回核对。入口、公开接口、新固定版本、根缺件补缺和保存导出重开约束见[独立透明续作协议](component-alpha-intermediate.md)。当前新范围真实图片0/2，实际部署及验收状态沿专项矩阵记录。
+
 ## 使用入口
 
 打开工程，在组件制作工作区审阅已保存清单、实际制作成员、具体合格版本复用、制作路线和逐件及合计调用上限，明确确认后开始制作。工程主聊天协调本工程各界面任务，每张源图由同一个图片级协调者按清单顺序处理原逐件请求；具体任务包、锁与回执见[单图组件协调协议](component-image-coordination.md)。首次缺少主聊天时，画布提供“准备主聊天并开始”。已有可核验主聊天优先复用；首次可选择已有聊天并完成原生核验。首次准备、自动创建与独立原生核验沿[主聊天接入](current-session.md)执行，实际验收范围见专项矩阵。准备阶段不消费图片预算。普通文字由独立文字层承载。
@@ -18,7 +22,7 @@
 
 ## 权威与文件
 
-`src/editor/component-skill.py` 用普通 Python 进程协调 LayerScene 随附的 `black-white-pair-ui-assets`。普通制作与历史执行的规则、必要参考和Python资源位于`resources/component-workflow/black-white-pair-ui-assets-2026-10-27/`；独立后继采用`black-white-pair-ui-assets-2026-11-07-successor`固定版本。各自版本及逐文件SHA-256保存在对应目录`manifest.json`。该目录保留规则发布时的原始字节，Git 不转换换行。执行、只读档案核验及恢复共用 `component-runtime.js` 定位和检查的版本；任务 `workflow` 保存版本、总指纹及规则入口。新版本不能悄悄替换原任务的规则。
+`src/editor/component-skill.py` 用普通 Python 进程协调 LayerScene 随附的 `black-white-pair-ui-assets`。普通制作与历史执行的规则、必要参考和Python资源位于`resources/component-workflow/black-white-pair-ui-assets-2026-10-27/`；独立后继采用`black-white-pair-ui-assets-2026-11-07-successor`固定版本，合格solid独立透明续作采用`black-white-pair-ui-assets-2026-11-08-alpha-intermediate`固定版本。各自版本及逐文件SHA-256保存在对应目录`manifest.json`。该目录保留规则发布时的原始字节，Git 不转换换行。执行、只读档案核验及恢复共用 `component-runtime.js` 定位和检查的版本；任务 `workflow` 保存版本、总指纹及规则入口。新版本不能悄悄替换原任务的规则。
 
 运行时按工具发布资源表中的版本与总指纹定位规则。新任务采用当前已验证发布版本；历史任务、合格档案核验、素材复用与原聊天恢复始终采用原任务冻结版本。升级移动工具目录时，继续协调信封提供已核验的实际规则入口，原任务冻结路径与输入记录仍保留。发布资源表由工具维护，任务中的绝对路径不能指定要执行的规则目录。
 

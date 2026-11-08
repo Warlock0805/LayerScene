@@ -78,3 +78,7 @@ await saveAlphaReturn({
 应用把该字段冻结在本期用户批准，并在首次initialize传入`phase_call_limits`；独立后继由固定版本的`initialize-successor`消费其新批准和前驱核验引用；实际消费仍由同一原账本同时遵守总上限和阶段上限。恢复核对原契约与该批准一致。未提供阶段上限的历史批准不补写或改变原许可。
 
 协议测试使用独立临时工程和受控外部返回。真实 alpha 验收必须取得批准范围内的实际回退条件、全新执行者、实际图片工具、原返回保存和视觉审核证据；不为取得该证据制造质量失败。
+
+## 独立透明续作的真实验收
+
+本期两个alpha分别使用不同的全新fork_turns="none"执行者，完整参数、唯一solid摘要、同次原对象/PNG及短回执、展示和真实审核已取得证据；第二次由第一次真实内容失败触发。实际2/2、谱系6/6后由原owner纯收尾并释放，unknown0。两张均实心内面透底孔洞失败、透明合格0；隔离与保存边界通过不表示内容合格，根C01补缺及保存导出重开仍未验。详见[运行审计](../.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)及[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。

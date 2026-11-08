@@ -53,4 +53,4 @@
 
 ## 验收边界
 
-新增软件须完成受控验证、两轴审查修复复核及零图片公开流程，再执行批准范围内真实样本。真实调用、全新执行者、参数、原返回、单件审核及合格补缺/保存导出重开分别取证。当前新范围实际图片调用0/2；第一后继3/3耗尽、两次alpha质量失败、透明合格0的历史终态保留。当前部署及07/06未完成条件以[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准。
+新增软件须完成受控验证、两轴审查修复复核及零图片公开流程，再执行批准范围内真实样本。真实调用、全新执行者、参数、原返回、单件审核及合格补缺/保存导出重开分别取证。新软件及零图片验证已通过，核心与入口追加修复的全新双轴最终均0/0。本期实际alpha2/2、累计谱系6/6，两张均中央实心内面透底孔洞失败；透明合格0、独立版本和补缺关联为空，原请求failed、owner released、workflowEnded=true、unknown0。首轮与重试的全新隔离、完整原返回及失败审核已有真实证据；合格补缺、装配与保存导出重开仍未验。见[本期最终回执](../.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)及[运行审计](../.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)。本期真实Chrome失败终态查看、返回画布保存及原成果保全已通过，见[权威收尾报告](../.scratch/unified-project-coordination/evidence/07-real-intermediate-closeout.md)。最终专项revision98与磁盘一致；17份历史材料、4旧PNG及版本元数据、10旧画布对象和原奖励保持。原三图4/7、violet1/4、首后继3/3、本期2/2合计实际10次，各批准余量独立，当前画布保存不替代真实合格补缺链。当前部署及07/06未完成条件以[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准。

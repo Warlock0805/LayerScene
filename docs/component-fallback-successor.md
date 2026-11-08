@@ -34,3 +34,7 @@ solid 质量失败即停止；solid 若已是真实透明且单件审核合格�
 后继通过真实 `predecessor` 的原请求、组件范围和批次成员核对原批次暂停状态，保留自身独立批准与执行归属。暂停期间合格原 PNG 入库并记录 `deferredApplication`、`deliveredVersionId`，画布保持当前状态；从原批次继续入口恢复后，重新核对原交付及版本字节，只应用同一补缺版本。原失败成员与图片级回执继续保留。
 
 合格后继可以通过既有 `qualified-version` 装配成员引用其具体 `sourceComponentId`、`versionId` 和实际复用依据，参与当前布局与普通文字装配。已有图层继续保留；保存、重开及重复完成都沿原版本与同一补缺关联恢复。
+
+## 合格中间图续作的当前结果
+
+第一后继的合格solid已在独立新批准下完成两次真实alpha，实际2/2及完整谱系6/6耗尽，两张均因实心内面透底孔洞失败，透明合格0。原direct1/1和第一后继3/3保持各自失败与消耗，本期原请求failed、owner released、workflowEnded=true；未创建合格版本或补缺关联。原PNG与同次返回保全和失败收尾不代替合格补缺/装配/保存导出重开，见[透明续作验收边界](component-alpha-intermediate.md#验收边界)。

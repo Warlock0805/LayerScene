@@ -38,13 +38,13 @@ Status: ready-for-agent
 
 依据[冻结提案v1](../samples/alpha-intermediate/proposal.md)、[原生用户批准](../samples/alpha-intermediate/approval.json)及[正式范围](../spec.md#已审合格solid的独立透明续作)，继续归入本任务；以下为新范围适用检查，原16项及13项已满足状态保持。
 
-- [ ] 审阅、批准及首次派发只读核验权威合格solid的原审核、attempt、完整返回和PNG，连同原源图/清单/根C01身份及两代历史；前次图级执行真实结束、owner释放，无未知/在途/待保存返回及已有合格补缺，客户端任意PNG或材料漂移被拒绝。
-- [ ] 新固定工作流版本仅alpha，独立批准、request/task、contract、epoch和owner/run；direct0、solid0、alpha最多2，首轮同样fresh none，不重做direct或solid，不改变旧冻结资源及契约。
-- [ ] 原direct1/1与第一后继3/3逐字节只读，本次0/2独立核对；历史累计4、新增上限2、谱系上限6可追溯，不转移原7次样本、violet、旧3次或奖励额度，不反填旧ledger空字段。
-- [ ] 唯一活跃关系跨solid后继与alpha续作kind覆盖同根谱系；真实历史终态可在新批准下续作，同一新批准只消费一次，并发与冷重开不形成第二个活跃分支或重复调用权。
-- [ ] 准备/保存中断沿同一批准、requestId与完整冻结输入恢复；登记、派发或未知后核对原事务。未知、保存失败、归属不明或材料变化停止新调用，不重生替代保存或借新身份恢复额度。
+- [x] 审阅、批准及首次派发只读核验权威合格solid的原审核、attempt、完整返回和PNG，连同原源图/清单/根C01身份及两代历史；前次图级执行真实结束、owner释放，无未知/在途/待保存返回及已有合格补缺，客户端任意PNG或材料漂移被拒绝。
+- [x] 新固定工作流版本仅alpha，独立批准、request/task、contract、epoch和owner/run；direct0、solid0、alpha最多2，首轮同样fresh none，不重做direct或solid，不改变旧冻结资源及契约。
+- [x] 原direct1/1与第一后继3/3逐字节只读，本次最多2次独立核对；历史累计4、新增上限2、谱系上限6可追溯，不转移原7次样本、violet、旧3次或奖励额度，不反填旧ledger空字段。
+- [x] 唯一活跃关系跨solid后继与alpha续作kind覆盖同根谱系；真实历史终态可在新批准下续作，同一新批准只消费一次，并发与冷重开不形成第二个活跃分支或重复调用权。
+- [x] 准备/保存中断沿同一批准、requestId与完整冻结输入恢复；登记、派发或未知后核对原事务。未知、保存失败、归属不明或材料变化停止新调用，不重生替代保存或借新身份恢复额度。
 - [ ] 首轮及合法重试均有全新隔离、最小完整冻结包、唯一许可、同次完整原返回/原PNG及真实审核证据；合格即停，首次真实质量失败才可第二次，累计最多2次，实心内面、边框及高光保持。
-- [ ] 暂停、方向替换、熔断及停止保护在准备、派发、迟到回流和恢复时生效；原返回按原版本保存，受保护范围延后自动画布应用，用户停止后不自动恢复。
+- [x] 暂停、方向替换、熔断及停止保护在准备、派发、迟到回流和恢复时生效；原返回按原版本保存，受保护范围延后自动画布应用，用户停止后不自动恢复。
 - [ ] 合格PNG入独立版本，经两代谱系明确补齐根teal/C01；原失败/receipt、普通文字和布局保护，实际保存、导出、重开可追溯版本、原PNG及三段预算；TDD、两轴修复复核和零图片公开流程先通过，真实失败及未验证项分别记录。
 
 ## Comments
@@ -90,3 +90,15 @@ violet独立样本direct真实合格，调用1/4后按成功即停，solid/alpha
 基线`7c022e77728d044d00cbfea716aa0ff5efe4d329`已记录真实用户于2026-11-08T12:39:52.125Z批准新增功能及独立最多2次alpha。批准绑定[提案v1](../samples/alpha-intermediate/proposal.md)原字节SHA`12d665831dbcf4c834c553d848ab4f0d10f61695bb80c792e6fbaee0bad1e0b3`及原生用户第14502行SHA`9a2074c35fc74c983bdd3da2a291ec2a89fdeba3152245ff2c310799a2573baa`，详见[批准](../samples/alpha-intermediate/approval.json)。提案状态行和以上历史Comments保留当时事实；本新增范围已批准并同步正式规格。
 
 旧后继仍failed、owner released、workflowEnded=true，已用3/3且透明合格0；历史direct1/1及旧3次保持，本次最多2次、累计6。新软件尚未合入，实际新图片0/2；历史终身门禁差异随本次受限新版本实施及累计核验处理，不能据批准跳过实现与验证。原验收13/16已满足、3项正向链保持未勾；追加8项均未验证，不降低A01至A13要求。8项任务保持completed，07与06开放，不填写Resolution。
+
+### 2026-11-08 独立透明续作真实2/2终态
+
+新增工作流10项、应用7项、完整编辑器DOM追加1项及旧兼容3项通过；核心全新双轴0/0，入口异步归属修复及同事务快照问题经单一全新实施者修复、30项DOM与2项旧面板通过，最终全新双轴0/0。软件依据见[工作流验证](../evidence/07-alpha-intermediate-workflow.md)、[应用验证](../evidence/07-alpha-intermediate-app.md)和[最终门禁](../evidence/07-intermediate-software-gate.json)，各测试组适用范围分别保留，不累加成唯一测试数。
+
+本期真实alpha已用2/2，历史4加本期2达到谱系6/6；两张均因中央实心内面透底孔洞真实审核失败，透明合格0、C01仍缺。原请求failed、task为budget_exhausted、owner released、workflowEnded=true、unknown0，versions与supplementations均为空；旧ledger actual_calls:null保持。[最终回执](../evidence/intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)与[运行审计](../evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)记录两个不同全新fork_turns="none"执行者，完整参数、唯一solid摘要、原对象/原PNG、展示、短回执和真实审核。第二次仅在第一次已保存且真实内容失败后派发；结束后纯收尾无新work或许可。
+
+追加验收6/8按适用证据勾选：资格及权威材料、独立alpha-only、分段预算与旧材料、跨kind唯一活跃/批准一次消费、并发冷恢复/未知保存、暂停替换停止保护由公开受控验证及本期实际执行分别支持。原16项仍13项满足。追加第6项含“实心内面、边框及高光保持”，因真实质量失败保持未勾，尽管其中隔离与返回保全部分已有实际证据；第8项的合格版本、补缺装配及保存导出重开仍未取得。此勾选不将受控故障路径描述为真实故障，也不把内容驳回当作合格回流。
+
+当前8项completed及06/07开放保持，原A01至A13和质量标准不变；本期2/2及谱系6/6耗尽，无剩余新增调用权。原三图、violet及奖励范围各自保留。
+
+主代理[本期最终收尾报告](../evidence/07-real-intermediate-closeout.md)、[独立复核](../evidence/07-intermediate-final-verification.json)、[原成果保全](../evidence/07-intermediate-after-preservation.json)和[最终保存](../evidence/07-intermediate-final-saved-service.json)补齐浏览器/保护证据。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。原三图4/7、violet1/4、首后继3/3、本期2/2合计实际10次，分属独立批准，不跨范围转移；当前失败终态的画布保存仍不证明合格补缺、装配和保存导出重开。

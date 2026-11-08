@@ -129,9 +129,11 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  }
  function renderSuccessor(task){
   const approved=getProject().componentGeneration?.successorApprovals?.find(a=>a.predecessorTaskId===task.id),successor=validTasks().find(t=>t.predecessor?.taskId===task.id),box=el('div',null,'successor-'+task.id);
-  box.append(el('p',successor?'独立回退续作已登记；可在本页查看新增额度、审核及交付。':'可审阅同一缺件的独立回退续作范围与新增额度。'));
-  if(successor){box.append(el('p',taskSummary(successor)));list.append(box);return;}
   const start=async approval=>{const result=await api(`/api/projects/${projectId}/fallback-successor/start`,{approvalId:approval.id});acceptProject(result.project);render();message('独立后继已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。');};
+  const image=getProject().componentImageCoordination?.images.find(i=>i.id===successor?.imageCoordinationId);
+  const preparing=successor&&approved&&!focusTask&&!historical(successor)&&successor.approval.id===approved.id&&successor.requestId===approved.requestId&&successor.preparation?.state==='preparing'&&!successor.request&&!successor.requestStatus&&!successor.initialized&&!successor.attempt&&!successor.inFlight&&!image?.owner;
+  box.append(el('p',preparing?'独立回退准备尚待保存；可沿同一批准继续核对并补存。':successor?'独立回退续作已登记；可在本页查看新增额度、审核及交付。':'可审阅同一缺件的独立回退续作范围与新增额度。'));
+  if(successor){box.append(el('p',taskSummary(successor)));if(preparing)box.append(button('继续已批准的独立回退',`successor-start-${task.id}`,()=>guarded(()=>start(approved))));list.append(box);return;}
   if(approved){box.append(button('继续已批准的独立回退',`successor-start-${task.id}`,()=>guarded(()=>start(approved))));list.append(box);return;}
   box.append(button('审阅独立回退续作',`successor-propose-${task.id}`,()=>guarded(async()=>{
    const proposal=await api(`/api/projects/${projectId}/fallback-successor/proposal`,{predecessorTaskId:task.id});

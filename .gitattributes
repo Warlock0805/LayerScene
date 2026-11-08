@@ -1,3 +1,4 @@
 /.githooks/commit-msg text eol=lf
 /resources/component-workflow/** -text
 /.scratch/unified-project-coordination/samples/** -text
+/.scratch/unified-project-coordination/evidence/successor-runtime/** -text whitespace=cr-at-eol

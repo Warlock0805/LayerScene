@@ -1,0 +1,20 @@
+{
+  "capturedAt": "2026-11-08T08:05:16.225Z",
+  "status": 200,
+  "imageId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+  "ownerState": "released",
+  "executorId": "/root/runtime_teal_successor_image",
+  "runId": "1eb397d7-6455-405a-97b0-841cfb1c2578",
+  "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "ownerReleasedAt": "2026-11-08T08:03:19.986Z",
+  "workflowEnded": true,
+  "allQualified": false,
+  "qualifiedCount": 0,
+  "total": 1,
+  "missing": [
+    "C01"
+  ],
+  "taskPackagePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\images\\31f05e17-e467-4aa9-af37-90ff42b94dcf\\task-0cf55356489997be777cb11b908e204f389bb9738a337e5be4ff876a3a8c4cbe.json",
+  "taskPackageSha256": "0cf55356489997be777cb11b908e204f389bb9738a337e5be4ff876a3a8c4cbe",
+  "scope": "仅白名单状态、归属ID及任务包路径摘要，不保存凭据、锁、完整owner或任务包对象"
+}

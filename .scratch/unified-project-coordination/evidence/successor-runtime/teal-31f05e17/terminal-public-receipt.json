@@ -1,0 +1,36 @@
+{
+  "schema": "successor-terminal-public-v1",
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+  "before": {
+    "nextAction": "mark_failed_without_resend",
+    "reservedCalls": 3,
+    "actualCalls": null,
+    "callLimit": 3,
+    "budgetExhausted": true
+  },
+  "advance": {
+    "dispatchGranted": false,
+    "boundary": "finished",
+    "workflowEnded": true,
+    "canFinish": true,
+    "actualCalls": null,
+    "reservedCalls": 3,
+    "callLimit": 3,
+    "failedCount": 1,
+    "missingCount": 1,
+    "next": null
+  },
+  "failed": {
+    "status": "failed",
+    "executionState": "failed",
+    "endedAt": "2026-11-08T08:03:53.147Z",
+    "dispatchGranted": false
+  },
+  "sourceSha256": {
+    "inspect": "39dcb755cdbc6ed7a8659a70f273fb89b51e0ef34972e9ea9881181afb09630d",
+    "advance": "4a666af94e339dda3214091614e4ccdde8e15c7d40017a62c1314792807e0319",
+    "failed": "c870d7da38b3a19b9520a8904cc2576b9d142e76bb6f6451d904a5556f2d514c"
+  },
+  "scope": "严格白名单的原终态观察；完整原回执保留本地，不公开锁或回写凭据"
+}

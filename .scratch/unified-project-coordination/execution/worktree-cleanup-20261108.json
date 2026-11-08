@@ -1,0 +1,133 @@
+{
+  "capturedAt": "2026-11-08T08:00:55.8143879Z",
+  "integrationHead": "4f2601013abcd1caf16cb0fd521687820bf16b34",
+  "scope": "仅本轮明确实施树，移除前逐一核对已合入且含未跟踪文件在内状态为空；原交接工作树与分支保留",
+  "records": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\browser-draft-recovery-fix",
+      "head": "e5f7176ab0a260791080a755dee992d8552039e1",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\chat-state-scope-order-fix",
+      "head": "704aa5be08f2ecb23f7d46d48c6d2a1b021b1e26",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-01",
+      "head": "a42b41eaa730aa068e4ce1071e1240709e6dde26",
+      "merged": true,
+      "dirtyCount": 1,
+      "action": "preserved"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-02",
+      "head": "471b19c2f7a5a052f31d2f4c0010dcccabb0cafe",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-03",
+      "head": "1b4ba567dcfb30274e91472529723e9fd20f8b23",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-04",
+      "head": "69315a315c4f8e25db3708247f4579663126df1b",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-05",
+      "head": "5dd96355e820a1b66ad5e22465b78b9b375fcab5",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-06",
+      "head": "4c86c7b45bd77f77d3aaf5c3f6ac1b27f71b3ce5",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-07",
+      "head": "2b4acd27c26ee886690a8300ebb6f882c77374ed",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-08",
+      "head": "892f0d8c29752eb91be93b5902aedaebe6e1c61a",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-09",
+      "head": "c319dac0af172e23e3f0b63dd9dbd1c052a6e608",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-10",
+      "head": "c992b42c297f9d3dad6a58425b9a30c50058ed00",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-draft-read-error-fix",
+      "head": "663554df0169fb7e77797ffe4f5b21e61b92a7f0",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-fallback-successor",
+      "head": "d6fab93a71572a8e2da35aa2abf44d7d5b5e685a",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-reopen-resume-fix",
+      "head": "3aade951ce8d0a1e04d0333a9ec85618c736e010",
+      "merged": true,
+      "dirtyCount": 8,
+      "action": "preserved"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-review-fix",
+      "head": "02c614c261ca5bc8261d46b149d43b25b6227c59",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-successor-review-fixes",
+      "head": "7fc9f841a1fb78e3c44f2529fa7caf00c876de5a",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-successor-workflow",
+      "head": "602c1cfc049c4ee10dfedc41573de92ae271009d",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    }
+  ]
+}

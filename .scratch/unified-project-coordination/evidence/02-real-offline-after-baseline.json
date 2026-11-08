@@ -1,0 +1,45 @@
+{
+  "observedAt": "2026-11-08T08:05:35.227Z",
+  "phase": "after",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 87,
+  "pageId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+  "pageSha256": "4bd4fc86d78424d2cd86eaa5ca580cd36694edf3e89e972515fbc5f841380533",
+  "pageInstancesSha256": "4d1e352c4b9118d418dffe0eb8ed59eabf9bae6f5e01db8137866cd0aab26082",
+  "pendingDraft": {
+    "id": "upc-advice-restored-draft",
+    "revision": 2,
+    "stage": "ready",
+    "operationSha256": "5d106ea8e761f6bdd13f4e454c1ef46bb7c186866a39cced2d9adfd65a83e534",
+    "requestId": null,
+    "requestRefs": [],
+    "hasPreparation": false
+  },
+  "submittedDraft": {
+    "id": "f2806fcb-9bf3-43cf-84cd-4e08b25c7b88",
+    "intentRequestId": "be4837a9-7bc7-44bf-8b8a-effe883befbf",
+    "requestRefs": [
+      {
+        "namespace": "suite",
+        "requestId": "suite-b51153e62c8a2e3f1aa5898b04b284e515399b1467e448617bf266a5d566ebab"
+      }
+    ],
+    "operationSha256": "9ca7f46d2d57ddae30d8283f9c2267e6a759ddc1b09b78f9edc75a5145761272"
+  },
+  "originalBusiness": {
+    "requestId": "suite-b51153e62c8a2e3f1aa5898b04b284e515399b1467e448617bf266a5d566ebab",
+    "status": "completed",
+    "revision": 3,
+    "updatedAt": "2026-11-07T03:54:46.305Z",
+    "applicationSha256": "537ec36ed088dd174b70be1cc08cc4f08d3456db39686adbcdd96d6523283810",
+    "resultSha256": "ce111a3a7a48c2e6985f6775ca972138f96d92ed76291cef145069fa52bd34e3"
+  },
+  "violet": {
+    "ownerState": "released",
+    "workflowEnded": true,
+    "actualCalls": 1
+  },
+  "mainInFlightCount": 0,
+  "rewardSha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+  "scope": "只读核对既有未提交零图片草稿及原已完成且已领取业务；不提交、不重领、不派发模型或图片。"
+}

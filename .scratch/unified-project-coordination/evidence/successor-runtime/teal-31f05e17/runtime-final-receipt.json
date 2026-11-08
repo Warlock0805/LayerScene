@@ -1,0 +1,80 @@
+{
+  "schema": "component-successor-runtime-final-receipt-v1",
+  "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+  "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "executorId": "/root/runtime_teal_successor_image",
+  "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "runId": "1eb397d7-6455-405a-97b0-841cfb1c2578",
+  "componentId": "C01",
+  "state": "ended_with_missing",
+  "requestStatus": "failed",
+  "executionState": "failed",
+  "ownerState": "released",
+  "ownerReleasedAt": "2026-11-08T08:03:19.986Z",
+  "workflowEnded": true,
+  "allQualified": false,
+  "qualifiedCount": 0,
+  "total": 1,
+  "missing": [
+    "C01"
+  ],
+  "actualCalls": 3,
+  "localLedgerActualCalls": null,
+  "reservedCalls": 3,
+  "phaseCallLimits": {
+    "alpha": 2,
+    "direct": 0,
+    "solid": 1
+  },
+  "recordedReturns": 3,
+  "unknownDispatchCalls": 0,
+  "qualifiedSolidCount": 1,
+  "qualifiedTransparentCount": 0,
+  "freshNoneAlphaExecutors": 2,
+  "isolatedAlphaFailureLoopsVerified": 2,
+  "dispatchGranted": false,
+  "newWorkGranted": false,
+  "terminalAction": [
+    {
+      "action": "mark_failed_without_resend",
+      "component_id": "C01",
+      "phase": "alpha"
+    }
+  ],
+  "reviewResult": "solid实际审核合格，两次alpha均因中央实心填充损伤及明显透底被真实审核拒收。",
+  "runtimeAudit": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/runtime-audit-receipt.json",
+    "sha256": "39af324b4ae00800804f5ad04ba3146203dac85239c9d308281afa5df8b5e59a"
+  },
+  "officialImageTaskPackage": {
+    "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/images/31f05e17-e467-4aa9-af37-90ff42b94dcf/task-0cf55356489997be777cb11b908e204f389bb9738a337e5be4ff876a3a8c4cbe.json",
+    "sha256": "0cf55356489997be777cb11b908e204f389bb9738a337e5be4ff876a3a8c4cbe"
+  },
+  "officialImageReceipt": {
+    "id": "3b491de0-788b-4bb8-adba-532ff3b2266e",
+    "schema": "component-image-receipt-v1",
+    "evidenceScope": "original_local_ledgers",
+    "actualCalls": null,
+    "createdAt": "2026-11-08T08:03:19.986Z"
+  },
+  "terminalAdvance": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/19-advance-response.json",
+    "sha256": "4a666af94e339dda3214091614e4ccdde8e15c7d40017a62c1314792807e0319",
+    "http": 200,
+    "boundary": "finished",
+    "nextAction": null
+  },
+  "failedCallback": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/20-failed-response.json",
+    "sha256": "c870d7da38b3a19b9520a8904cc2576b9d142e76bb6f6451d904a5556f2d514c",
+    "http": 200
+  },
+  "publicInspection": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/18-inspect-response-public.json",
+    "sha256": "64ed14a496a37ad9dff374899158bcb91d8044d0f61e81a0b9bbc3cff0f66955"
+  },
+  "completionScope": "已完成批准3次调用、全新隔离、实际参数/原返回保全、单件真实审核与原事务失败终态及图级释放。透明成品C01缺件。",
+  "unverified": [],
+  "completedAt": "2026-11-08T08:05:47.858Z"
+}

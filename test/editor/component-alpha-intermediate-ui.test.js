@@ -6,9 +6,10 @@ import {readFile} from 'node:fs/promises';
 // 真实组件面板 DOM 操作与公开 API 边界；不启动产品服务或图片工具。
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const taskId='ended-alpha';
-const proposal={id:'proposal-one',digest:'frozen-digest',predecessorTaskId:taskId,projectId:'project-a',pageId:'page-a',componentId:'C01',row:{name:'按钮底板'},originalBudget:{used:4,maxCalls:4},lineageCallLimit:6,stopCondition:'合格即停；未知及保存失败停止新增调用'};
+const proposal={id:'proposal-one',digest:'frozen-digest',predecessorTaskId:taskId,projectId:'project-a',pageId:'page-a',componentId:'C01',listDigest:'list-one',row:{name:'按钮底板'},originalBudget:{used:4,maxCalls:4},lineageCallLimit:6,stopCondition:'合格即停；未知及保存失败停止新增调用'};
 const approval={id:'approved-one',proposalId:proposal.id,predecessorTaskId:taskId,requestId:'request-one'};
-function project(){return {id:'project-a',pages:[{id:'page-a',name:'界面甲',instances:[]},{id:'page-b',name:'界面乙',instances:[]}],versions:[],componentGeneration:{tasks:[{id:taskId,pageId:'page-a',componentId:'C01',row:{name:'按钮底板'},approval:{id:'historical'},events:[],predecessor:{taskId:'direct',originalBudget:{used:1,maxCalls:1},lineageCallLimit:4},status:'budget_exhausted',requestStatus:'failed',attempt:{phase:'alpha'},maxCalls:3}]}};}
+function project(){return {id:'project-a',pages:[{id:'page-a',name:'界面甲',instances:[]},{id:'page-b',name:'界面乙',instances:[]}],versions:[],componentGeneration:{tasks:[{id:taskId,pageId:'page-a',componentId:'C01',listDigest:'list-one',interfaceVersionId:'interface-one',row:{name:'按钮底板'},approval:{id:'historical'},events:[],predecessor:{taskId:'direct',originalBudget:{used:1,maxCalls:1},lineageCallLimit:4},status:'budget_exhausted',requestStatus:'failed',attempt:{phase:'alpha'},maxCalls:3}]}};}
+function intermediateChild(){return {id:'new-alpha',pageId:'page-a',componentId:'C01',listDigest:'list-one',interfaceVersionId:'interface-one',row:{name:'按钮底板'},approval:structuredClone(approval),requestId:approval.requestId,events:[],continuationKind:'alpha-intermediate',predecessor:{taskId,originalBudget:{used:4,maxCalls:4},lineageCallLimit:6},preparation:{state:'preparing'},status:'queued'};}
 async function panel(handler=()=>undefined,initial=project()){
  let current=initial,pageId='page-a',back=false;const calls=[];
  const document={activeElement:null};
@@ -151,6 +152,34 @@ test('另一批准已保存时，旧批准响应不能继续提交制作',async(
  assert.equal(p.$('intermediate-start-'+taskId).disabled,false);
 });
 
+test('批准响应前快照已保存同一批准，原点击仍自动开始一次并保留实际输入',async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/approve')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);
+ p.$('intermediate-evidence-'+taskId).value='本次明确批准冻结方案新增两次';
+ const pending=p.click('intermediate-approve-'+taskId);
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[structuredClone(approval)];});
+ await p.click('intermediate-start-'+taskId);
+ response.resolve(structuredClone(approval));await pending;
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,1,'同次批准保存先于响应时仍自动开始，等待快照不增加提交');
+ assert.equal(p.calls.find(c=>c.path.endsWith('/approve')).body.evidence,'本次明确批准冻结方案新增两次');
+ assert.equal(p.calls.find(c=>c.path.endsWith('/start')).body.approvalId,approval.id);
+ assert.match(p.$('generation-status').textContent,/独立透明续作已提交工程主聊天/);
+});
+
+test('开始响应前快照已保存同一准备任务，采用原成功返回并反馈已登记',async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/start')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
+ for(let i=0;i<10&&!p.calls.some(c=>c.path.endsWith('/start'));i++)await Promise.resolve();
+ const child=intermediateChild();
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[structuredClone(approval)];next.componentGeneration.tasks.push(child);});
+ const started=structuredClone(p.project);started.componentGeneration.tasks.at(-1).preparation.state='registered';started.componentGeneration.tasks.at(-1).requestStatus='queued';
+ response.resolve({project:started});await pending;
+ assert.equal(p.project.componentGeneration.tasks.at(-1).requestStatus,'queued','当前工程采用同事务已登记结果');
+ assert.equal(p.$('intermediate-start-'+taskId),null,'已登记后不显示准备补存入口');
+ assert.match(p.$('generation-status').textContent,/独立透明续作已提交工程主聊天/);
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,1);
+});
+
 test('开始等待后切工程，迟到成功不覆盖新工程',async()=>{
  const response=deferred(),p=await panel(path=>path.endsWith('/start')?response.promise:undefined);
  await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
@@ -160,4 +189,60 @@ test('开始等待后切工程，迟到成功不覆盖新工程',async()=>{
  p.switchProject();const status=p.$('generation-status').textContent;
  response.resolve({project:project()});await pending;
  assert.equal(p.project.id,'project-b');assert.equal(p.$('generation-status').textContent,status);
+});
+
+for(const key of ['proposalId','requestId'])test(`批准快照的 ${key} 与原响应不一致，保留快照且不开始`,async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/approve')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[{...approval,[key]:'another-identity'}];});
+ response.resolve(structuredClone(approval));await pending;
+ assert.equal(p.project.componentGeneration.intermediateApprovals[0][key],'another-identity');
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,0);
+ assert.equal(p.$('intermediate-start-'+taskId).disabled,false);
+});
+
+for(const state of ['queued','unknown','save-failed'])test(`开始等待时出现同事务 ${state} 快照，保持原请求且不重复提交`,async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/start')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
+ for(let i=0;i<10&&!p.calls.some(c=>c.path.endsWith('/start'));i++)await Promise.resolve();
+ const child=intermediateChild();if(state!=='save-failed'){child.preparation.state='registered';child.requestStatus=state;}
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[structuredClone(approval)];next.componentGeneration.tasks.push(child);});
+ if(state==='save-failed'){
+  assert.equal(p.$('intermediate-start-'+taskId).disabled,true);
+  await p.click('intermediate-start-'+taskId);response.reject(new Error('原准备保存受阻'));
+ }else response.resolve({project:structuredClone(p.project)});
+ await pending;
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,1);
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/approve')).length,1);
+ assert.equal(p.project.componentGeneration.tasks.at(-1).requestId,approval.requestId);
+ if(state==='save-failed'){
+  assert.match(p.$('generation-status').textContent,/原准备保存受阻/);
+  assert.equal(p.$('intermediate-start-'+taskId).disabled,false);
+ }else assert.equal(p.$('intermediate-start-'+taskId),null);
+ if(state==='queued')assert.match(p.$('generation-status').textContent,/独立透明续作已提交工程主聊天/);
+});
+
+for(const key of ['requestId','componentId','pageId','listDigest','interfaceVersionId','approvalId'])test(`开始等待时同前驱其他任务的 ${key} 不同，迟到成功不覆盖快照`,async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/start')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
+ for(let i=0;i<10&&!p.calls.some(c=>c.path.endsWith('/start'));i++)await Promise.resolve();
+ const child=intermediateChild();if(key==='approvalId')child.approval.id='other-approval';else child[key]='other-identity';
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[structuredClone(approval)];next.componentGeneration.tasks.push(child);});
+ const before=JSON.stringify(p.project),status=p.$('generation-status').textContent;
+ response.resolve({project:project()});await pending;
+ assert.equal(JSON.stringify(p.project),before);
+ assert.equal(p.$('generation-status').textContent,status);
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,1);
+});
+
+test('已观察的准备任务与开始返回的任务ID不同，保留快照原任务',async()=>{
+ const response=deferred(),p=await panel(path=>path.endsWith('/start')?response.promise:undefined);
+ await p.click('intermediate-propose-'+taskId);const pending=p.click('intermediate-approve-'+taskId);
+ for(let i=0;i<10&&!p.calls.some(c=>c.path.endsWith('/start'));i++)await Promise.resolve();
+ p.snapshot(next=>{next.componentGeneration.intermediateApprovals=[structuredClone(approval)];next.componentGeneration.tasks.push(intermediateChild());});
+ const result=structuredClone(p.project);result.componentGeneration.tasks.at(-1).id='other-task';result.componentGeneration.tasks.at(-1).requestStatus='queued';
+ response.resolve({project:result});await pending;
+ assert.equal(p.project.componentGeneration.tasks.at(-1).id,'new-alpha');
+ assert.doesNotMatch(p.$('generation-status').textContent,/独立透明续作已提交工程主聊天/);
+ assert.equal(p.calls.filter(c=>c.path.endsWith('/start')).length,1);
 });

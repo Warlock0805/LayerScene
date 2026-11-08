@@ -161,15 +161,20 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const image=getProject().componentImageCoordination?.images.find(i=>i.id===successor?.imageCoordinationId);
   const preparing=successor&&approved&&!focusTask&&!historical(successor)&&successor.approval.id===approved.id&&successor.requestId===approved.requestId&&successor.preparation?.state==='preparing'&&!successor.request&&!successor.requestStatus&&!successor.initialized&&!successor.attempt&&!successor.inFlight&&!image?.owner;
   let state=intermediateReviews.get(task.id);
-  if(state&&(approved&&approved.id!==state.approval?.id||successor&&successor.id!==state.successorId)){intermediateReviews.delete(task.id);state=null;}
+  const sameApproval=(a,b)=>!!a&&!!b&&['id','proposalId','predecessorTaskId','requestId'].every(key=>typeof a[key]==='string'&&a[key].length>0&&a[key]===b[key]);
+  const awaitingApproval=a=>state?.pending&&state.operation==='approve'&&a?.proposalId===state.proposal?.id&&a?.predecessorTaskId===task.id&&typeof a.requestId==='string'&&a.requestId.length>0;
+  const sameChild=child=>sameApproval(child?.approval,state?.approval)&&child.requestId===state.approval.requestId&&child.predecessor?.taskId===task.id&&child.continuationKind==='alpha-intermediate'&&['pageId','componentId','listDigest','interfaceVersionId'].every(key=>child[key]===task[key]);
+  const awaitingChild=child=>state?.pending&&state.operation==='start'&&sameChild(child)&&(!state.successorId||child.id===state.successorId)&&!child.initialized&&!child.attempt&&!child.inFlight&&(!child.requestStatus||child.requestStatus==='queued');
+  if(state&&(approved&&!sameApproval(approved,state.approval)&&!awaitingApproval(approved)||successor&&(!sameChild(successor)||successor.id!==state.successorId&&!awaitingChild(successor)))){intermediateReviews.delete(task.id);state=null;}
   if(!state){
    const proposal=[...(getProject().componentGeneration?.intermediateProposals??[])].reverse().find(p=>p.predecessorTaskId===task.id&&p.projectId===projectId&&p.pageId===task.pageId&&p.componentId===task.componentId&&p.listDigest===task.listDigest);
    state={scope:intermediateScope,proposal,evidence:'',reviewing:!!proposal,pending:false,approval:approved,successorId:successor?.id};intermediateReviews.set(task.id,state);
   }
+  if(successor&&awaitingChild(successor))state.successorId=successor.id;
   const current=()=>{
    if(root.hidden||projectId!==getProject().id||state.scope!==reviewScope()||intermediateReviews.get(task.id)!==state)return false;
    const live=validTasks().find(t=>t.id===task.id),a=getProject().componentGeneration?.intermediateApprovals?.find(a=>a.predecessorTaskId===task.id),child=validTasks().find(t=>t.predecessor?.taskId===task.id);
-   return live&&live.componentId===task.componentId&&live.listDigest===task.listDigest&&live.interfaceVersionId===task.interfaceVersionId&&!historical(live)&&belongsToCurrentVersion(getProject(),live.pageId,live)&&live.requestStatus==='failed'&&atApprovedLimit(live)&&live.attempt?.phase==='alpha'&&!hasQualifiedResult(live)&&(!a||a.id===state.approval?.id)&&(!child||child.id===state.successorId&&child.preparation?.state==='preparing'&&!child.request&&!child.requestStatus&&!child.initialized&&!child.attempt&&!child.inFlight);
+   return live&&live.componentId===task.componentId&&live.listDigest===task.listDigest&&live.interfaceVersionId===task.interfaceVersionId&&!historical(live)&&belongsToCurrentVersion(getProject(),live.pageId,live)&&live.requestStatus==='failed'&&atApprovedLimit(live)&&live.attempt?.phase==='alpha'&&!hasQualifiedResult(live)&&(!a||sameApproval(a,state.approval)||awaitingApproval(a))&&(!child||sameChild(child)&&(awaitingChild(child)||child.id===state.successorId&&child.preparation?.state==='preparing'&&!child.request&&!child.requestStatus&&!child.initialized&&!child.attempt&&!child.inFlight));
   };
   const run=action=>{
    if(busy||state.pending||!current())return;
@@ -177,7 +182,13 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
    return guarded(async()=>{let notice;try{notice=await action();}catch(error){if(current())notice=error.message+'。制作要求保留，可核对原请求或返回画布。';}finally{if(current()){state.pending=false;render();if(notice)message(notice);}}});
   };
   const control=(text,id,action)=>{const node=button(text,id,action);node.disabled=state.pending;return node;};
-  const start=async approval=>{if(!current())return;const result=await api(`/api/projects/${projectId}/alpha-intermediate/start`,{approvalId:approval.id});if(!current())return;state.pending=false;acceptProject(result.project);render();const notice='独立透明续作已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。';message(notice);return notice;};
+  const start=async approval=>{
+   if(!current())return;state.operation='start';
+   const result=await api(`/api/projects/${projectId}/alpha-intermediate/start`,{approvalId:approval.id});if(!current())return;
+   const child=result.project.componentGeneration?.tasks?.find(t=>t.predecessor?.taskId===task.id);
+   if(state.successorId&&(child?.id!==state.successorId||!sameChild(child)))return;
+   state.pending=false;acceptProject(result.project);render();const notice='独立透明续作已提交工程主聊天，等待新的图片级协调者；原批准及原缺件记录保留。';message(notice);return notice;
+  };
   box.append(el('p',preparing?'独立透明准备尚待保存；可沿同一批准继续核对并补存。':successor?'独立透明续作已登记；可在本页查看新增额度、审核及交付。':'可审阅同一缺件的独立透明续作范围与新增额度。'));
   if(successor){box.append(el('p',taskSummary(successor)));if(preparing)box.append(control('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>run(()=>start(approved))));list.append(box);return;}
   if(approved||state.approval){box.append(control('继续已批准的独立透明',`intermediate-start-${task.id}`,()=>run(()=>start(approved??state.approval))));list.append(box);return;}
@@ -192,8 +203,12 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
    review.append(el('p',`${proposal.row.name}：复用已审合格纯色原图并保持完整实心内面、边框及高光。历史direct已用1/1次、首个后继已用3/3次；历史合计 ${proposal.originalBudget.used}/${proposal.originalBudget.maxCalls} 次；独立新增最多2次（透明化2）；谱系总上限 ${proposal.lineageCallLimit} 次。`),el('p',proposal.stopCondition));
    const evidence=el('textarea',null,`intermediate-evidence-${task.id}`);evidence.maxLength=12000;evidence.value=state.evidence;evidence.disabled=state.pending;evidence.oninput=()=>{state.evidence=evidence.value;};review.append(field('本次独立新增范围与额度的批准依据',evidence));
    review.append(control('批准新增2次并开始透明续作',`intermediate-approve-${task.id}`,()=>{state.evidence=evidence.value;return run(async()=>{
+    state.operation='approve';
     const approval=await api(`/api/projects/${projectId}/alpha-intermediate/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:state.evidence});
-    if(!current())return;state.approval=approval;
+    if(!current())return;
+    const saved=getProject().componentGeneration?.intermediateApprovals?.find(a=>a.predecessorTaskId===task.id);
+    if(saved&&!sameApproval(saved,approval)){intermediateReviews.delete(task.id);render();return;}
+    state.approval=approval;state.operation=null;
     const project=await api(`/api/projects/${projectId}`);if(!current())return;acceptProject(project);return start(approval);
    });}),control('返回制作记录',`intermediate-return-${task.id}`,()=>{if(!current()||state.pending)return;state.reviewing=false;render();message('已返回制作记录，独立新增额度尚待明确批准。');}));
    box.append(review);

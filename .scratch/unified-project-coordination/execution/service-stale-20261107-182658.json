@@ -1,0 +1,14 @@
+{
+  "startedAt": "2026-11-07T10:26:58.6636055Z",
+  "pid": 14236,
+  "sourceHead": "d23866b37827f1e4c5ea801483dfd2289b1c3a8f",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\02-second-reopen-preservation.json",
+  "connectionMode": "previous-real-host-connection",
+  "previousPipeSha256": "239935a10f47e46feb16ac48188202c024736f40cf9a88dde757eacb5547bac6",
+  "currentPipeSha256": "59f4c6670b2c710185a3e9117fdb7138403a1794824ba115ff16930e47585d69",
+  "scope": "真实宿主重开后恢复上次原连接以验收真实不可达提示；未伪造端点或改变持久认证及账本",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-stale-20261107-182658.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-stale-20261107-182658.err.log"
+}

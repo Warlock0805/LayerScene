@@ -110,3 +110,12 @@
 - 02断连补证已具备原真实连接私有冻结与公开SHA `239935a10f47e46feb16ac48188202c024736f40cf9a88dde757eacb5547bac6`；退出前原planning/editing均实际available，原planning认证续期至10:41:14Z。既有零图片草稿和已completed原suite请求只读基线见 `evidence/02-real-offline-before-baseline.json`，无新任务/图片调用。
 - 下一实际宿主重开后，先核对当前pipe SHA变化及4325状态。保留上次真实pipe字节，用 `execution/start-real-stale-connection.ps1` 在原地址验证真实旧连接失效（若仍可达就如实停止该场景），正式availability及实际浏览器证明提示、草稿/画布保留。随后恢复新真实连接并沿原绑定续期，仅核对原草稿及原completed请求。详细浏览器路径：项目与聊天 → 草稿 `upc-advice-restored-draft` 继续/确认审阅 → 仅在旧连接不可达窗口点一次“开始原操作”；失败发生在分配intent/request之前。恢复后只审阅恢复，不再次开始；对草稿 `f2806fcb-9bf3-43cf-84cd-4e08b25c7b88` 仅核对原请求。严禁点“准备主聊天并开始”触发自动派发。
 - 样本字节保护 `3aade95` 已合入；Windows真实Git检出验证22/22逐字节一致、3份回执及5条清单绑定有效。实现树8处旧CRLF检出差异保留，不按干净树清理。
+
+## 2026-11-08 已批准后继范围与当前执行前沿
+
+- 文档基线 `bbd1246d3dee49289773dd1d381ee306d6275f1e`。`d6fab93`后继软件已随`f56bcb5`合入但未部署；99项受控通过、实际图片0。已批准范围正式归入spec和任务07：前驱原契约/任务/attempt/审核/返回/owner/run/旧receipt只读，独立后继批准、epoch、契约、预算和补缺关联；原teal/C01为1/1，新增direct0、solid1、alpha2，总新增3、谱系4。
+- 准备中断冷恢复永久受阻P1与暂停后迟到交付自动入画布P2仍待修复复核；本轮没有修改产品、固定工作流或运行数据。两轴正式报告已公开为`evidence/review-successor-spec.md`与`evidence/review-successor-standards.md`，交单一全新修复者处理。
+- violet direct已真实合格，调用1/4、solid0/alpha0、unused3不转移；两条文字已入画布、原owner释放。`evidence/07-violet-parent-closeout.json`及原短回执记录原PNG和完整返回；调用边界参数审计文件缺失为verification_incomplete，整屏仍待审、页级收尾资料预检失败保留。原三图样本仍4/7、3/4，原奖励SHA仍为`ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c`。
+- 用户第二次真实宿主重开已确认；退出前真实pipe公开摘要239935…ac6与当前59f4c6670b2c710185a3e9117fdb7138403a1794824ba115ff16930e47585d69分别保留。旧真实pipe原字节只存本机私有目录；当前原4325 PID14236加载d23866b，使用上次真实连接，正式availability=unreachable、共享preflight ready=false。root新本地重开证据仅作退出前保存与当前磁盘比对，不冒称运行内存；公开指针为`evidence/02-second-reopen-preservation.json`、`evidence/02-real-old-connection-unreachable-api.json`与`execution/service-stale-20261107-182658.json`。
+- 原CUA控制工具本轮不可用，已发内置浏览器打开请求但缺少读取/点击/截图能力；Windows替代通道因URL确认失败中止。实际浏览器断连/草稿保留/新连接恢复仍未验证，不能据API通过关闭02。
+- 01/03/04/05/08/09/10保持completed，02/06/07保持open。当前可执行前沿为后继review问题的最小修复与复核、02浏览器补证，随后新增scope真实样本；保持原10项任务及真实alpha验收要求。

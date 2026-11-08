@@ -1,0 +1,68 @@
+{
+  "observedAt": "2026-11-08T06:36:31.696Z",
+  "origin": "http://127.0.0.1:4325",
+  "method": "当前正式产品使用上次真实宿主连接，POST原availability与共享preflight；非fixture或伪造端点",
+  "availability": {
+    "status": 200,
+    "body": {
+      "ready": false,
+      "availability": {
+        "status": "unreachable",
+        "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+        "checkedAt": "2026-11-08T06:36:31.662Z",
+        "lastKnownStatus": "unreachable",
+        "connectionGeneration": 0,
+        "needsVerification": true,
+        "message": "当前桌面连接已断开，请打开同一 Codex 客户端并重新核对原请求。"
+      }
+    }
+  },
+  "preflight": {
+    "status": 200,
+    "ready": false,
+    "message": "必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。",
+    "conversationWait": {
+      "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "role": "planning",
+      "pageId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "bindingPath": "/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/manual-binding",
+      "interfaceId": null,
+      "reason": "capability-required"
+    },
+    "checks": [
+      {
+        "capability": "identity",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "messageDelivery",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "fileAccess",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "callback",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "status": "ready",
+        "ready": true,
+        "detail": "必要资料的位置、版本和摘要已核对"
+      },
+      {
+        "status": "unverified",
+        "ready": false,
+        "detail": "当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读"
+      }
+    ]
+  },
+  "scope": "真实原连接不可达及正式API预检证据；尚不代表实际浏览器失败/返回/草稿保留验收",
+  "newModelTasks": 0,
+  "newImageCalls": 0
+}

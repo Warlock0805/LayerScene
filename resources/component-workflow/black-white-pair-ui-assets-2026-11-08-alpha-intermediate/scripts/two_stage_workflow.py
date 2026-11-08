@@ -124,8 +124,10 @@ def initialize(source, listing, output, *, receipt, owner, run_id, call_limit=No
     rows = g.parse_component_list(listing)
     intermediate = _intermediate['intermediate']
     parent = _root(intermediate['output'])
-    if output == parent or output in parent.parents or parent in output.parents:
-        raise g.GuardError('后继输出必须独立于前驱目录')
+    ancestor = _root(intermediate['predecessor']['output'])
+    if any(output == prior or output in prior.parents or prior in output.parents
+           for prior in (parent, ancestor)):
+        raise g.GuardError('透明续作输出必须独立于原direct与前次后继目录')
     if (rows != [_intermediate['row']] or g.sha256_file(source) != intermediate['source_sha256']
             or g.sha256_file(listing) != intermediate['component_list_sha256']
             or call_limit != 2 or phase_call_limits != {'direct': 0, 'solid': 0, 'alpha': 2}

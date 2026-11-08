@@ -1,5 +1,5 @@
 {
-  "ready": true,
+  "ready": false,
   "base": "e5c5dabb385e0b14bfbb504863f935aed1989604",
   "reviewedHead": "f64faca894b531f13a27810e33eef3af2888f464",
   "evidenceHead": "7a27c3347d69f6ec3929bd3953bbe0e2674a5713",
@@ -15,5 +15,11 @@
   "newImageCalls": 0,
   "additionalCallLimit": 2,
   "lineageCallLimit": 6,
-  "scope": "受控软件与固定快照审查通过；不代表实际PNG合格或实际装配验收完成"
+  "uiReview": {
+    "target": "0683417c93df4374680378d5e08286cc48bc77c8",
+    "standardsFindings": 0,
+    "specStatus": "正在复现同次批准及准备结果被后台快照提前观察的异步边界",
+    "ready": false
+  },
+  "scope": "核心受控软件与固定快照审查通过；真实入口追加修复的复审尚未完成，继续停止新图片调用"
 }

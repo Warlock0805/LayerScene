@@ -138,6 +138,6 @@
 - 原owner/run沿同一callback纯收尾成功，原请求failed、图级owner released、workflowEnded=true、实际3/3无新增、unknown0、透明合格0/C01仍缺。冻结ledger actual_calls=null、reserved_calls3未改，实际调用由原实参/完整返回计；[最终回执](evidence/successor-runtime/teal-31f05e17/runtime-final-receipt.json)与[终态后保全](evidence/07-successor-after-terminal-preservation.json)记录17文件、前驱task/image/approval、4PNG及reward原字节保持。
 - 实际Chrome12个动作另含起始步骤全部完成，completeness complete；原1/1、新3/3、停止原因、原结束详情、返回teal普通文字/保存成功，见[收尾报告](evidence/07-real-alpha-failed-closeout.md)。[02原Suite前后核对](evidence/02-real-offline-after-baseline.json)确认状态、更新时间、结果、原草稿和页面不变；此前02的events不完整限制保留。
 - 01/02/03/04/05/08/09/10共8项completed；06/07开放。当前只缺合格后继PNG补缺、装配与保存导出重开的正向链及下一范围决定/历史门禁差异；[新增2次alpha/累计6提案v1](samples/alpha-intermediate/proposal.md)尚未批准，当前不实施或派发。原三图4/7且3/4、violet1/4及verification_incomplete历史限制、各自余量与原奖励保持。
-- root已按既定条件完成16个已合入干净实施树清理，原交接树/分支与两个dirty树保留，见[清理记录](execution/worktree-cleanup-20261108.json)。本轮文档同步不执行清理或修改运行工程。
+- root已按既定条件累计移除18个已合入且干净的本轮实施树，原交接六个工作树、全部分支与两个有修改的实施树保留，见[首批记录](execution/worktree-cleanup-20261108.json)和[最后两树记录](execution/worktree-cleanup-final-20261108.json)。文档同步不修改运行工程。
 
 - [最终磁盘保全](evidence/06-final-open-project-preservation.json)：2026-11-08T08:11:38.416Z，唯一打开专项revision87=磁盘87、editorDirty=false/contentMatchesDisk=true，其余工程未打开；产品源码仍为4f26010。

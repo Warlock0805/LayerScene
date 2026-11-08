@@ -1,0 +1,26 @@
+{
+  "schema":"component-alpha-actual-visual-review-v1",
+  "attemptId":"0439c7b39b4f4ec4a7ae74a24d48487d",
+  "reviewer":"/root/runtime_teal_intermediate_image",
+  "candidateSha256":"d4e9a5aa9a3d681124eeacba36bc817625c139690c59a6607a67d668c8ce0d91",
+  "referenceSha256":"e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+  "solidSha256":"5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+  "inspectionMethod":"actual-original-size-image-and-light-dark-composites",
+  "size":[2172,724],
+  "observations":{
+    "subject":"仍为单个青绿宽圆角按钮底板，保留浅青粗外缘与上方水平细高光，无文字或其他图标。",
+    "geometry":"外框圆角、横向比例与连接连续；中央内面出现贯穿大部宽度的透明缺口，破坏完整实心结构。",
+    "appearance":"浅底上中央横带明显变为浅白色块，深底上同一横带变暗；上下青绿区域和边框保留，中央已明显透底。",
+    "details":"高光位于内上缘且连续，无普通文字。",
+    "exclusions":"没有页面标题、说明、关闭符号或深蓝整页背景。",
+    "completion":"原solid中央连续实心青绿区域未完整保留，不能视为文字遮挡补全成功。",
+    "effects":"外部在深浅底整体干净；原PNG显示的低alpha散点不单独拒收。实心内面中央的大片透明缺口属于明确可见缺损。"
+  },
+  "transparency":{
+    "light_background":{"status":"fail","observed":"2172x724浅底预览中，中央宽横带出现大片浅白透底区域及块状边界。"},
+    "dark_background":{"status":"fail","observed":"同尺寸深底预览中，该中央宽横带随底色显著变暗，确认实心内面明显透底。"},
+    "holes_edges":{"status":"fail","observed":"浅青外框及高光完整，中央内部存在错误透明缺口；此结论来自实际视觉对照，不以alpha比例代替。"}
+  },
+  "verdict":"fail",
+  "reason":"主体中央完整实心内面被透明化，深浅底均清楚显示错误透明缺口。"
+}

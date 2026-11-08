@@ -1,0 +1,13 @@
+{
+  "schema": "alpha-intermediate-http-proof-v1",
+  "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+  "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+  "operationId": "intermediate-initialize-01",
+  "operation": "initialize",
+  "httpStatus": 200,
+  "status": "running",
+  "application": {
+    "status": "prepared",
+    "dispatchGranted": false
+  }
+}

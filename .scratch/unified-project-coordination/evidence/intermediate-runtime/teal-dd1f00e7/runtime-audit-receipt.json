@@ -1,0 +1,138 @@
+{
+  "schema": "component-alpha-intermediate-runtime-audit-v1",
+  "capturedAt": "2026-11-08T14:20:30.166Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+  "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+  "imageCoordinationId": "dd1f00e7-2d2c-4089-814e-e74947d88ac6",
+  "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "executorId": "/root/runtime_teal_intermediate_image",
+  "runId": "81445196-5f42-436b-a772-ebf6b7bdbe97",
+  "workflow": {
+    "version": "black-white-pair-ui-assets-2026-11-08-alpha-intermediate",
+    "fingerprint": "bf5cea194aff54cdd81131eb0aaa01e678dd85066f367ab6648526c234217b54"
+  },
+  "approvalId": "f7900f84-4292-457d-a86b-1cc68cca4a44",
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 2
+  },
+  "actualCalls": 2,
+  "recordedReturns": 2,
+  "unknownDispatchCalls": 0,
+  "historicalCalls": 4,
+  "lineageActualCalls": 6,
+  "lineageCallLimit": 6,
+  "qualifiedTransparentCount": 0,
+  "missing": [
+    "C01"
+  ],
+  "attempts": [
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "phase": "alpha",
+      "executorId": "/root/runtime_teal_intermediate_image/alpha_intermediate_01",
+      "delegation": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/04-alpha-01-delegation.json",
+        "sha256": "1bcee809c09764d65434bd6c77265a3aed559feca349048661bc01ba5866af06"
+      },
+      "forkTurns": "none",
+      "package": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/task.json",
+        "sha256": "09afd14dbf901aed8fd0eb489d18dd2a6d27ddff648b3bab218ec1f863a54d91"
+      },
+      "actualParameters": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/actual-tool-arguments.json",
+        "sha256": "ab2e3d3de85acc5409561ae887ec8a4fa37543795715fd001618bcd392a316b2"
+      },
+      "rawResult": {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\0439c7b39b4f4ec4a7ae74a24d48487d.json",
+        "sha256": "84ba7164a34094f777cdd5b362d90db7cbfcf4b69a3cc63f538602abdbcbd739"
+      },
+      "resultFingerprint": "84ba7164a34094f777cdd5b362d90db7cbfcf4b69a3cc63f538602abdbcbd739",
+      "originalPng": {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\0439c7b39b4f4ec4a7ae74a24d48487d\\C01.0439c7b39b4f4ec4a7ae74a24d48487d.candidate.png",
+        "sha256": "d4e9a5aa9a3d681124eeacba36bc817625c139690c59a6607a67d668c8ce0d91"
+      },
+      "size": [
+        2172,
+        724
+      ],
+      "receipt": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/receipt.json",
+        "sha256": "719cb922a71943448e1d271aa3a1135db6f9345c4458beab24c4294bdff4b1b4"
+      },
+      "review": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/09-alpha-01-actual-visual-review.json",
+        "sha256": "7e201225ac4917fc597ff5941233ffb81a2f432cad4dbf3afa6323b989d94a81"
+      },
+      "reviewResult": "fail",
+      "forwarded": true,
+      "observedReferenceSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "phase": "alpha",
+      "executorId": "/root/runtime_teal_intermediate_image/alpha_intermediate_02",
+      "delegation": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/11-alpha-02-delegation.json",
+        "sha256": "4052de4d3471d8723c8d16b8714eef92d6ca3f0385adf9711810a784682e10ef"
+      },
+      "forkTurns": "none",
+      "package": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/task.json",
+        "sha256": "fb1b6bcdaad5f5636e2151c85cacca222008d835823d257a08e9c850d02198aa"
+      },
+      "actualParameters": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/actual-tool-arguments.json",
+        "sha256": "3b5117dc9a7505d9dfd6b4b19076b4a9938ecfc1936865962dc55140e873a409"
+      },
+      "rawResult": {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\9eb45b52e5ce49c49931ae5f2fde2290.json",
+        "sha256": "ccc4b76a0a5a9fa8c39aee8ea0ac292563191e8cb9f2817ab4866a9b9e1b5c9e"
+      },
+      "resultFingerprint": "ccc4b76a0a5a9fa8c39aee8ea0ac292563191e8cb9f2817ab4866a9b9e1b5c9e",
+      "originalPng": {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\9eb45b52e5ce49c49931ae5f2fde2290\\C01.9eb45b52e5ce49c49931ae5f2fde2290.candidate.png",
+        "sha256": "d9f5f98308248d901943107aac904235bc0363d53a7ffdf98b20c52b20a25ae9"
+      },
+      "size": [
+        2172,
+        724
+      ],
+      "receipt": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/receipt.json",
+        "sha256": "fafba975d428e0a85a4d6eea6f39ac2479979e17cafcca513dd3eb2551bcfac1"
+      },
+      "review": {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/17-alpha-02-actual-visual-review.json",
+        "sha256": "0b1e6dee9fb5cd5cdb06b8145b72bb266dd27728d484a7a9035b84a3490ef6d5"
+      },
+      "reviewResult": "fail",
+      "forwarded": true,
+      "observedReferenceSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+    }
+  ],
+  "versions": [],
+  "supplementations": [],
+  "ownerState": "released",
+  "ownerReleasedAt": "2026-11-08T14:20:09.272Z",
+  "requestStatus": "failed",
+  "taskStatus": "budget_exhausted",
+  "workflowEnded": true,
+  "allQualified": false,
+  "localLedgerActualCalls": null,
+  "sourceReferenceBBox": [
+    120,
+    180,
+    441,
+    261
+  ],
+  "rootTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+  "predecessorTaskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+  "completionScope": "本期单件真实图片调用、原返回保全、实际质量审核及原请求图级收尾",
+  "unverified": [
+    "本期未取得合格透明版本，合格补缺、装配及保存导出重开验收继续开放"
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "schema": "alpha-intermediate-final-integrity-v1",
+  "publicProofCount": 15,
+  "credentialCheckPassed": true,
+  "attempts": [
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "candidate": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/workflow/stages/C01/alpha/temp/C01.0439c7b39b4f4ec4a7ae74a24d48487d.candidate.png",
+        "sha256": "d4e9a5aa9a3d681124eeacba36bc817625c139690c59a6607a67d668c8ce0d91"
+      },
+      "qa": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/workflow/stages/C01/alpha/temp/0439c7b39b4f4ec4a7ae74a24d48487d.audit-preview/qa.json",
+        "sha256": "55367a36bd22bcd8d2362ef623812be5c3dc7d94b8081bbe910f8a7dce05526a"
+      },
+      "previews": {
+        "dark": {
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\workflow\\stages\\C01\\alpha\\temp\\0439c7b39b4f4ec4a7ae74a24d48487d.audit-preview\\dark.png",
+          "sha256": "07e51d874633bcb790d4a41c381f0f10b700b2ca0a778e3d5095d98a7c0c2b25"
+        },
+        "light": {
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\workflow\\stages\\C01\\alpha\\temp\\0439c7b39b4f4ec4a7ae74a24d48487d.audit-preview\\light.png",
+          "sha256": "17921d6d92cf4cfd2bbe9a1cf2073af2f2b02d4b296cec0d44623419990f18eb"
+        }
+      },
+      "size": [
+        2172,
+        724
+      ]
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "candidate": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/workflow/stages/C01/alpha/temp/C01.9eb45b52e5ce49c49931ae5f2fde2290.candidate.png",
+        "sha256": "d9f5f98308248d901943107aac904235bc0363d53a7ffdf98b20c52b20a25ae9"
+      },
+      "qa": {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/workflow/stages/C01/alpha/temp/9eb45b52e5ce49c49931ae5f2fde2290.audit-preview/qa.json",
+        "sha256": "42f7beecfa22eb57d042ece93e3a45fbf521566e216ced54ea6b29f113d697e7"
+      },
+      "previews": {
+        "dark": {
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\workflow\\stages\\C01\\alpha\\temp\\9eb45b52e5ce49c49931ae5f2fde2290.audit-preview\\dark.png",
+          "sha256": "f325053ef3686cd09b158a9fcd18f74684824ee7a3a9aa5ea5e0493a37380758"
+        },
+        "light": {
+          "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\workflow\\stages\\C01\\alpha\\temp\\9eb45b52e5ce49c49931ae5f2fde2290.audit-preview\\light.png",
+          "sha256": "5fc88933fc7d778e5efbcbdcc3155d35d8cb2fbbc603bdd0b22bdd18dddbbdf0"
+        }
+      },
+      "size": [
+        2172,
+        724
+      ]
+    }
+  ]
+}

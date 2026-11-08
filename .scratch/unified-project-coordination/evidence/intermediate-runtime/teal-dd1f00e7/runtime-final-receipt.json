@@ -1,0 +1,45 @@
+{
+  "schema": "component-alpha-intermediate-runtime-final-v1",
+  "capturedAt": "2026-11-08T14:20:30.166Z",
+  "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+  "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+  "imageCoordinationId": "dd1f00e7-2d2c-4089-814e-e74947d88ac6",
+  "state": "ended_with_missing",
+  "actualCalls": 2,
+  "recordedReturns": 2,
+  "unknownDispatchCalls": 0,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 2
+  },
+  "historicalCalls": 4,
+  "lineageActualCalls": 6,
+  "lineageCallLimit": 6,
+  "qualifiedTransparentCount": 0,
+  "missing": [
+    "C01"
+  ],
+  "requestStatus": "failed",
+  "taskStatus": "budget_exhausted",
+  "ownerState": "released",
+  "ownerReleasedAt": "2026-11-08T14:20:09.272Z",
+  "workflowEnded": true,
+  "allQualified": false,
+  "localLedgerActualCalls": null,
+  "versions": [],
+  "supplementations": [],
+  "sourceReferenceBBox": [
+    120,
+    180,
+    441,
+    261
+  ],
+  "runtimeAudit": {
+    "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json",
+    "sha256": "54f8e1f9dc28c86d7a7751c9db0343300ca83e74f8f737ac8e2234622d81d712"
+  },
+  "unverified": [
+    "本期未取得合格透明版本，合格补缺、装配及保存导出重开验收继续开放"
+  ]
+}

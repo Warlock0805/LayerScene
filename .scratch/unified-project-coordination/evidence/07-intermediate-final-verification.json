@@ -1,0 +1,139 @@
+{
+  "capturedAt": "2026-11-08T14:29:50.274Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 98,
+  "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+  "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+  "imageCoordinationId": "dd1f00e7-2d2c-4089-814e-e74947d88ac6",
+  "actualCalls": 2,
+  "lineageActualCalls": 6,
+  "unknownDispatchCalls": 0,
+  "requestStatus": "failed",
+  "taskStatus": "budget_exhausted",
+  "inFlight": false,
+  "ownerState": "released",
+  "workflowEnded": true,
+  "qualifiedTransparentCount": 0,
+  "existingVersions": 4,
+  "files": [
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "delegation",
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/04-alpha-01-delegation.json",
+      "sha256": "1bcee809c09764d65434bd6c77265a3aed559feca349048661bc01ba5866af06"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "package",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/task.json",
+      "sha256": "09afd14dbf901aed8fd0eb489d18dd2a6d27ddff648b3bab218ec1f863a54d91"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "actualParameters",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/actual-tool-arguments.json",
+      "sha256": "ab2e3d3de85acc5409561ae887ec8a4fa37543795715fd001618bcd392a316b2"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "rawResult",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\0439c7b39b4f4ec4a7ae74a24d48487d.json",
+      "sha256": "84ba7164a34094f777cdd5b362d90db7cbfcf4b69a3cc63f538602abdbcbd739"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "originalPng",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\0439c7b39b4f4ec4a7ae74a24d48487d\\C01.0439c7b39b4f4ec4a7ae74a24d48487d.candidate.png",
+      "sha256": "d4e9a5aa9a3d681124eeacba36bc817625c139690c59a6607a67d668c8ce0d91"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "receipt",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/receipt.json",
+      "sha256": "719cb922a71943448e1d271aa3a1135db6f9345c4458beab24c4294bdff4b1b4"
+    },
+    {
+      "attemptId": "0439c7b39b4f4ec4a7ae74a24d48487d",
+      "kind": "review",
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/09-alpha-01-actual-visual-review.json",
+      "sha256": "7e201225ac4917fc597ff5941233ffb81a2f432cad4dbf3afa6323b989d94a81"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "delegation",
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/11-alpha-02-delegation.json",
+      "sha256": "4052de4d3471d8723c8d16b8714eef92d6ca3f0385adf9711810a784682e10ef"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "package",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/task.json",
+      "sha256": "fb1b6bcdaad5f5636e2151c85cacca222008d835823d257a08e9c850d02198aa"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "actualParameters",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/actual-tool-arguments.json",
+      "sha256": "3b5117dc9a7505d9dfd6b4b19076b4a9938ecfc1936865962dc55140e873a409"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "rawResult",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\9eb45b52e5ce49c49931ae5f2fde2290.json",
+      "sha256": "ccc4b76a0a5a9fa8c39aee8ea0ac292563191e8cb9f2817ab4866a9b9e1b5c9e"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "originalPng",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\9eb45b52e5ce49c49931ae5f2fde2290\\C01.9eb45b52e5ce49c49931ae5f2fde2290.candidate.png",
+      "sha256": "d9f5f98308248d901943107aac904235bc0363d53a7ffdf98b20c52b20a25ae9"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "receipt",
+      "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/receipt.json",
+      "sha256": "fafba975d428e0a85a4d6eea6f39ac2479979e17cafcca513dd3eb2551bcfac1"
+    },
+    {
+      "attemptId": "9eb45b52e5ce49c49931ae5f2fde2290",
+      "kind": "review",
+      "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/17-alpha-02-actual-visual-review.json",
+      "sha256": "0b1e6dee9fb5cd5cdb06b8145b72bb266dd27728d484a7a9035b84a3490ef6d5"
+    }
+  ],
+  "publicEvidenceFiles": [
+    "01-execution-start.proof.json",
+    "01b-execution-start.proof.json",
+    "02-reference.proof.json",
+    "03-initialize.proof.json",
+    "04-alpha-01-delegation.json",
+    "05-advance-alpha-01.proof.json",
+    "06-alpha-01-observation.json",
+    "07-image-started-alpha-01.proof.json",
+    "08-accept-alpha-01.proof.json",
+    "08b-accept-alpha-01.proof.json",
+    "09-alpha-01-actual-visual-review.json",
+    "10-reject-alpha-01.proof.json",
+    "11-alpha-02-delegation.json",
+    "12-targeted-retry-check.json",
+    "13-advance-alpha-02.proof.json",
+    "14-alpha-02-observation.json",
+    "15-image-started-alpha-02.proof.json",
+    "16-accept-alpha-02.proof.json",
+    "17-alpha-02-actual-visual-review.json",
+    "18-reject-alpha-02.proof.json",
+    "19-terminal-advance.proof.json",
+    "20-failed-closeout.proof.json",
+    "host-binding-check.json",
+    "runtime-audit-receipt.json",
+    "runtime-final-receipt.json",
+    "runtime-qa-integrity.json"
+  ],
+  "browser": {
+    "evidenceId": "ev_18b7d48c3615fa18e790216e44584fe73378f7c7e65831ad0925cc220396eeb9",
+    "completedSteps": 10,
+    "completeness": "complete",
+    "pageErrors": 0
+  },
+  "scope": "只读复核同一真实原请求的终态、两份实际参数及完整返回、两名隔离执行者和浏览器失败收尾；不新增调用，不代替图片质量审核。"
+}

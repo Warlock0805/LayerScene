@@ -1,0 +1,26 @@
+{
+  "schema":"component-alpha-actual-visual-review-v1",
+  "attemptId":"9eb45b52e5ce49c49931ae5f2fde2290",
+  "reviewer":"/root/runtime_teal_intermediate_image",
+  "candidateSha256":"d9f5f98308248d901943107aac904235bc0363d53a7ffdf98b20c52b20a25ae9",
+  "referenceSha256":"e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+  "solidSha256":"5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+  "inspectionMethod":"actual-original-size-image-and-light-dark-composites",
+  "size":[2172,724],
+  "observations":{
+    "subject":"单个青绿宽圆角按钮底板，浅青粗外缘连续，上方水平细高光仍在，没有文字或其他图标。",
+    "geometry":"外框和圆角保持完整，中央内面大部宽度形成横向透明孔洞，破坏完整实心结构。",
+    "appearance":"浅底上中央大片区域直接显为浅白底色，深底上同一位置直接显为深色底色，周围青绿填充仍在，不能作为实心底板使用。",
+    "details":"内上缘水平细高光与浅青边框保留，中央没有普通文字。",
+    "exclusions":"未包含标题、说明、关闭图标或页面深蓝背景。",
+    "completion":"唯一solid原有连续实心中央内面被抠除，未完整保留该合格中间图的主体内容。",
+    "effects":"主体外在深浅底整体干净；中央错误透明孔洞清晰可见，不能解释为自然柔边、高光或原有阴影。"
+  },
+  "transparency":{
+    "light_background":{"status":"fail","observed":"2172x724浅底预览中，中央横向大片区域直接露出浅白底色，边界有明显块状缺口。"},
+    "dark_background":{"status":"fail","observed":"同尺寸深底预览中，中央同一区域直接露出深底色，与周围青绿实心区域明确分开。"},
+    "holes_edges":{"status":"fail","observed":"外框和细高光保留；中央出现大面积真实透明孔洞，违反完整实心内面要求。结论由原尺寸实际看图得出。"}
+  },
+  "verdict":"fail",
+  "reason":"主体中央大片实心内面被删除形成错误透明孔洞，深浅底均明显可见。"
+}

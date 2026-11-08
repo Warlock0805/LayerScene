@@ -70,3 +70,9 @@ Status: ready-for-agent
 后继原准备/暂停问题修复的两轴最终复核均0项，实际新增solid1+alpha2共3/3耗尽，alpha两次质量失败、透明合格0；原材料、原预算与回执保持，终态收尾尚待fresh门禁修复及原owner核对。07合格补缺、装配与保存导出重开尚缺，下一批准累计与终身后继门禁差异需独立范围决定，当前不扩额或新生图。当前前沿为后继纯收尾修复与终态证据、未完成的正向补缺链及06最终组合；见[07](issues/07-isolated-alpha-fallback.md)与[矩阵](evidence/06-acceptance-matrix.md)。
 
 新增范围依据为[后继历史门禁规格核对](evidence/review-successor-terminal-history-scope.md)及[合格中间图独立透明续作提案v1](samples/alpha-intermediate/proposal.md)。提案的新增alpha最多2、累计谱系6尚未批准，不实施或派发依赖新增批准的部分；原预算内纯收尾继续。
+
+### 2026-11-08 后继失败收尾当前结论
+
+文档基线`ebd4c84`。预算耗尽纯收尾已修复、22项受控通过且两轴0项；产品4f26010/4325，原owner同callback完成failed、释放及workflowEnded=true，实际3/3、unknown0、透明0/C01缺件。原材料及17文件、4份既有PNG和原奖励摘要保持；实际Chrome12个动作另含起始步骤、complete，结束详情、分段预算、停止原因、返回普通文字及保存成功均通过，见[真实收尾报告](evidence/07-real-alpha-failed-closeout.md)。
+
+8项completed=01/02/03/04/05/08/09/10；06/07开放原因是合格补缺回流及保存导出重开的正向链尚缺、下一范围/累计预算决定及历史门禁差异未解决。[新增最多2次alpha、累计6提案](samples/alpha-intermediate/proposal.md)仍未批准；现有效3/3收尾不产生新调用权。violet参数审计历史限制继续保留；当前逐项范围见[矩阵](evidence/06-acceptance-matrix.md)。

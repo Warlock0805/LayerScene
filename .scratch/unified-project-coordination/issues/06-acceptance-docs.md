@@ -79,3 +79,13 @@ violet direct真实合格并在1/4后停止，alpha0、余3不移用；原PNG、
 07合格独立PNG、补缺关联回流、装配与保存导出重开的正向实证尚缺。现终身后继门禁较规格“仅一个活跃”更严；当前仅批准新增3、谱系4，下一批准累计与历史核验须独立范围决定，不修改原标准或现有额度。06最终组合仍缺，不填写Resolution；当前逐项结论及待项见[矩阵](../evidence/06-acceptance-matrix.md)。
 
 新增范围的[独立规格核对](../evidence/review-successor-terminal-history-scope.md)记录终身门禁差异。[合格中间图独立透明续作提案v1](../samples/alpha-intermediate/proposal.md)建议复用已审solid、新增alpha最多2次、累计谱系6；当前仅为待用户决定的提案，未批准、未实施或派发，不视为已有调用许可。
+
+### 2026-11-08 后继失败终态与实际浏览器完成
+
+文档核对集成`ebd4c84`。纯收尾修复`2bb15ac`随`4f26010`合入，17项后继/隔离与5项既有边界共22项受控通过，[两轴复核](../evidence/review-alpha-terminal-final.md)各0项。原4325产品已加载`4f26010`、PID13812；原owner/run沿同一callback执行纯收尾，无新work或许可，原请求failed、owner released、workflowEnded=true、实际仍3/3、unknown0，透明合格0、C01缺件。[最终回执](../evidence/successor-runtime/teal-31f05e17/runtime-final-receipt.json)、[白名单终态](../evidence/successor-runtime/teal-31f05e17/terminal-public-receipt.json)与[图级结束](../evidence/07-successor-official-image-end.json)已公开。冻结本地ledger的actual_calls=null、reserved_calls3保持；实际3次由逐次实参和同次完整返回核对，不回写推算原字段。
+
+[终态后原字节核对](../evidence/07-successor-after-terminal-preservation.json)确认17份文件、前驱task/image/approval、4份既有合格PNG及原奖励摘要保持；[02原已完成业务核对](../evidence/02-real-offline-after-baseline.json)确认状态、更新时间、结果、原草稿和页面未变。[实际Chrome](../evidence/07-rea-successor-failed-closeout.json)的12个动作及起始步骤全部完成，completeness=complete；原1/1与新增3/3、停止原因准确，原结束详情可查看，返回原teal普通文字并保存成功，见[最终画布](../evidence/07-rea-successor-failed-closeout.png)。完整边界见[收尾报告](../evidence/07-real-alpha-failed-closeout.md)。
+
+真实alpha隔离、失败审核与缺件终态收尾已覆盖；合格新PNG、独立版本及补缺关联回流、普通文字装配、保存导出与重开仍缺。01/02/03/04/05/08/09/10共8项completed，06/07开放。终身历史批准门禁差异及下一范围决定见[审查](../evidence/review-successor-terminal-history-scope.md)；[新增alpha最多2、累计6提案v1](../samples/alpha-intermediate/proposal.md)仍未获批准，不实施或派发依赖新批准的部分。violet边界参数审计历史限制继续单列，不改变质量标准或挪用旧额度。
+
+[最终打开工程保全](../evidence/06-final-open-project-preservation.json)于2026-11-08T08:11:38.416Z只读确认唯一打开专项revision87等于磁盘87、editorDirty=false且contentMatchesDisk=true，其余工程未打开。该保存核对不代替尚缺的合格补缺链验收。

@@ -6,7 +6,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const pause=()=>new Promise(resolve=>setTimeout(resolve,700));
  const recoveryConfirmations=new Map();
  const foregroundActions=new Map();
- const pending=new Set(),operationHistory=new Map(),operations=new Map(),messages=new Map(),projectChoices=new Map();let viewKey='',epoch=0,timer=null,choiceProject=null,waitDeadline=null,waitingEnabled=false,waitGeneration=0,lateCandidateChecks=0;
+ const pending=new Set(),operationHistory=new Map(),operations=new Map(),messages=new Map(),projectChoices=new Map();let viewKey='',epoch=0,stateSequence=0,timer=null,choiceProject=null,waitDeadline=null,waitingEnabled=false,waitGeneration=0,lateCandidateChecks=0;
  const currentScope=()=>({projectId:getProject()?.id,pageId:getPage()?.id});
  const scopeKey=value=>JSON.stringify([value.projectId,value.pageId]);
  const sameScope=value=>scopeKey(value)===scopeKey(currentScope());
@@ -84,8 +84,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   startForeground();const ownGeneration=waitGeneration,value=await api(`/api/projects/${id}/manual-binding/begin`,{confirmed:true,kind:'project-change'});acceptChange(id,value,ownGeneration===waitGeneration);if(ownGeneration===waitGeneration)watch();
  });
  function acceptChange(id,value,startWaiting=true){
-  if(getProject()?.id!==id)return;onMetadata(id,value);
-  if(value.operation?.kind!=='project-change')return;
+  if(getProject()?.id!==id||value.operation?.kind!=='project-change')return;onMetadata(id,value);
   if(observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
   if(['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state)){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
   changeStatus.textContent=value.operation.message??'等待用户手动发送连接说明与可信回写。';
@@ -122,7 +121,9 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   paint();
  }
  async function readState(id,pageId){
+  const own={projectId:id,pageId},turn=++stateSequence,viewEpoch=epoch;
   const [value,saved]=await Promise.all([api(base(id)+`?editorContext=1${pageId?`&pageId=${encodeURIComponent(pageId)}`:''}`),api(`/api/projects/${id}/pending-drafts`).catch(()=>null)]);
+  if(turn!==stateSequence||viewEpoch!==epoch||!sameScope(own))return value;
   if(saved&&getProject()?.id===id){for(const role of ['planning','editing']){const original=saved.drafts.find(d=>(!entryDraftId||d.id===entryDraftId)&&d.role===role&&d.preparation&&d.requestId&&d.scope.pageIds.includes(pageId)&&['submitted','unknown'].includes(d.stage));preparedTasks.set(JSON.stringify([id,pageId,role]),original?(original.stage==='submitted'?'原任务已按确认提交，可在下方核对原请求。':'原任务已登记，提交结果待核对，请查看下方原请求。'):'');}}
   metadata(id,value);if(bindingStatus.dataset.bound==='true'&&preparedNotice())bindingStatus.textContent=preparedNotice();return value;
  }

@@ -1,0 +1,23 @@
+{
+  "capturedAt": "2026-11-08T08:18:08.7020606Z",
+  "integrationHead": "0c4f4883a41f457c06b03ac9fcf0afd4dd509ee9",
+  "records": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-terminal-gate",
+      "head": "2bb15aca27165919144aa01a45411dfaa155a1ec",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-acceptance-docs",
+      "head": "2022c21c6badaa589f771e9e287414a1f1ede908",
+      "merged": true,
+      "dirtyCount": 0,
+      "action": "removed"
+    }
+  ],
+  "previousRecord": "worktree-cleanup-20261108.json",
+  "removedThisRun": 18,
+  "preserved": "原交接六个工作树、upc-01及upc-reopen-resume-fix的已有修改，全部分支保留"
+}

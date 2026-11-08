@@ -8,9 +8,9 @@ not ok 1 - 跨工程后原核验晚到，当前工程最新聊天读取仍显示
   failureType: 'testCodeFailure'
   error: |-
     The input did not match the regular expression /已归档.*最后核验：\d{4}-/. Input:
-    
+
     '当前状态：待核对 · 最后核验：尚未核验'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:

@@ -9,11 +9,11 @@ not ok 1 - 同工程文字编辑快照刷新后，当前绑定最新显式核验
   error: |-
     Expected values to be strictly equal:
     + actual - expected
-    
+
     + '当前状态：待核对 · 最后核验：尚未核验'
     - '当前状态：可用 · 最后核验：2026-11-08T07:33:06.115Z'
             ^
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: '当前状态：可用 · 最后核验：2026-11-08T07:33:06.115Z'

@@ -8,9 +8,9 @@ not ok 1 - 同工程同页面离开重开后，原面板核验晚到不回写新
   failureType: 'testCodeFailure'
   error: |-
     The input did not match the regular expression /已归档.*最后核验：\d{4}-/. Input:
-    
+
     '当前状态：暂时不可达 · 最后核验：2026-11-08T07:31:45.660Z'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:

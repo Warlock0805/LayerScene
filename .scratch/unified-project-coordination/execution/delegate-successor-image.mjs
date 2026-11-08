@@ -1,0 +1,18 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {localApi} from './local-api.mjs';
+const call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',threadId='01a1b40e-a7d4-7b20-9b74-a8a631366c26',requestId='7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b',taskId='ec08e808-5132-412f-a99a-0f32eaebd481',executorId='/root/runtime_teal_successor_image';
+const delegation={tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:executorId},evidence:'主协调者实际以fork_turns="none"创建本次单图新执行者；同一次完整结构化返回仅task_name:/root/runtime_teal_successor_image。原先teal执行者未复用；仅交本图冻结包及本请求限定信封。'};
+const session=JSON.parse(await readFile('C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/editing-session.json','utf8'));
+const claim=await call(`/api/projects/${projectId}/current-session/claim`,{...session,requestId});
+assert.equal(claim.status,200);assert.equal(claim.body.claimGranted,true);assert(claim.body.handoff?.path);
+const raw=await readFile(claim.body.handoff.path);assert.equal(createHash('sha256').update(raw).digest('hex'),claim.body.handoff.sha256);
+const text=raw.toString('utf8'),envelope=JSON.parse(text.startsWith('LAYERSCENE_REQUEST_JSON\n')?text.slice('LAYERSCENE_REQUEST_JSON\n'.length):text);
+assert.equal(envelope.requestId,requestId);assert.equal(envelope.targetThreadId,threadId);assert.equal(envelope.context.id,taskId);assert.equal(new URL(envelope.callback.url).origin,'http://127.0.0.1:4325');
+const response=await fetch(envelope.callback.url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify({requestId,targetThreadId:threadId,status:'running',result:{operation:'execution-claim',taskId,coordinatorThreadId:threadId,executorId,forkTurns:'none',delegation}})});
+const body=await response.json();
+const image=await call(`/api/projects/${projectId}/image-coordination/31f05e17-e467-4aa9-af37-90ff42b94dcf`);
+const record={observedAt:new Date().toISOString(),projectId,requestId,taskId,executorId,handoff:claim.body.handoff,claimGranted:claim.body.claimGranted,delegation,httpStatus:response.status,application:body.application,error:body.error,imageStatus:image.status,image:image.body,newImageCalls:0};
+await writeFile(new URL('../evidence/07-successor-image-execution-grant.json',import.meta.url),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify(record,null,2));assert.equal(response.status,200);assert.equal(body.application?.executionGranted,true);

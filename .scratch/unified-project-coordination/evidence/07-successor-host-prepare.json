@@ -1,0 +1,28 @@
+{
+  "observedAt": "2026-11-08T07:22:11.003Z",
+  "action": "prepare",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "newImageCalls": 0,
+  "operation": {
+    "operationId": "probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83",
+    "kind": "host-diagnostic",
+    "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "role": "editing",
+    "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+    "state": "waiting",
+    "createdAt": 1794122531029,
+    "message": "只读诊断已投递，等待实际执行记录",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\CONTEXT.md",
+        "sha256": "0b84a65e269143930e0b4d7d273f8b1a2a7585cd9e145acfad129dcae13b205d"
+      },
+      {
+        "path": "E:\\LayerScene\\docs\\component-generation.md",
+        "sha256": "956efb3f4fed308144400db36784d8d27cde9383965063a07e63d67459ccad94"
+      }
+    ],
+    "capabilities": {}
+  },
+  "status": 200
+}

@@ -1,0 +1,29 @@
+{
+  "observedAt": "2026-11-08T07:20:34.237Z",
+  "action": "approve",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "predecessorTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+  "humanApprovalFile": "samples/alpha-successor/approval.json",
+  "proposalVersion": 1,
+  "approvedProposalSha256": "42861ad14cbf6155694c602965e49b5de4452d9c85a3c35f0f8ef4a26474228e",
+  "newImageCalls": 0,
+  "proposalId": "b77ca200-5f5f-4666-8366-eb5b8a28716f",
+  "approvalId": "5fc203e7-0f10-4cf4-853e-5b22dc322083",
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "maxCalls": 3,
+  "memberBudgets": [
+    {
+      "componentId": "C01",
+      "maxCalls": 3,
+      "phaseCallLimits": {
+        "direct": 0,
+        "solid": 1,
+        "alpha": 2
+      }
+    }
+  ],
+  "stopCondition": "solid质量失败即停；合格透明提前交付；仅合格中间图进入alpha；alpha合格即停且每次全新隔离；未知、保存失败、暂停、方向替换及熔断停止新增调用",
+  "evidenceSha256": "a4b1d6ba0c66df039b5d4337c9fe4d92f892817f8c8d51c2fd600fddd677e46a",
+  "nativeApprovedAt": "2026-11-07T10:06:54.696Z",
+  "status": 200
+}

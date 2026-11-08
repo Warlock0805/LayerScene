@@ -10,6 +10,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const probe=fileURLToPath(new URL('./component-runtime-probe.py',import.meta.url));
 const version='black-white-pair-ui-assets-2026-10-27',fingerprint='b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24';
 const successorVersion='black-white-pair-ui-assets-2026-11-07-successor',successorFingerprint='7669e5735542fdb2c90311a46b7b4541b033fe45acf609e03dd9f4716cac101a';
+const intermediateVersion='black-white-pair-ui-assets-2026-11-08-alpha-intermediate',intermediateFingerprint='bf5cea194aff54cdd81131eb0aaa01e678dd85066f367ab6648526c234217b54';
 
 function run(executable,args,{timeoutMs=30000}={}) {
  return new Promise((resolve,reject)=>{
@@ -21,7 +22,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
+export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;

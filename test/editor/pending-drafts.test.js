@@ -131,7 +131,7 @@ test('继续草稿等待后离开再回同工程，旧审阅不覆盖新列表',
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');
  const delayed=editor.delayNextResponse({path:f.base+'/continue-leave/review'}),continuing=editor.click('#pending-draft-continue-continue-leave');await delayed.arrived;
  await editor.click('#conversation-back');delayed.release();await continuing;
- assert.ok(editor.$('#pending-draft-continue-continue-leave'));assert.equal(editor.$('#pending-draft-review-continue-leave'),null);assert.equal(editor.$('#pending-draft-restored').hidden,true);
+ assert.equal(editor.$('#pending-drafts-items').childElementCount,0);assert.equal(editor.$('#pending-draft-review-continue-leave'),null);assert.equal(editor.$('#pending-draft-restored').hidden,true);
  await editor.click('#conversation-button');await editor.click('#pending-draft-continue-continue-leave');assert.ok(editor.$('#pending-draft-review-continue-leave'));assert.equal((await s.call(f.base+'/continue-leave')).draft.requestId,undefined);
 });
 
@@ -228,4 +228,29 @@ test('设计草稿核对展示真实业务请求及简明摘要，提交意图�
  await editor.click('#task-recovery-button');const summaries=(await s.call(`/api/projects/${p.id}/task-recovery`)).summaries,summary=summaries.find(s=>s.drafts.some(d=>d.id==='business-summary'));assert.ok(summary);assert.equal(editor.$('#task-summary-next-'+summary.id).textContent,'核对原请求与结果');await editor.click('#task-summary-next-'+summary.id);
  assert.equal(editor.$('#conversation-workbench').hidden,false);assert.ok(editor.$('#pending-draft-check-business-summary'),'已提交摘要直接核对原结果');assert.equal(editor.$('#pending-draft-review-business-summary'),null);assert.equal(editor.$('#pending-draft-restored').hidden,true);assert.match(editor.$('#pending-drafts-status').textContent,new RegExp(actual));await editor.click('#conversation-back');assert.equal(editor.$('#workflow-panel').hidden,true);assert.deepEqual((await s.call(f.base+'/business-summary')).draft.intent,original.draft.intent);
  assert.equal(envelopes.length,1);
+});
+
+test('重新打开聊天且目录仍在读取时，可见的已提交草稿能立即核对原请求',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
+ await s.call(f.base,{id:'check-during-catalog',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input:{phase:'design-advice',pageId:p.pages[0].id,instructions:'仅核对原零图片建议'}}});
+ const reviewed=await s.call(f.base+'/check-during-catalog/review',{confirmed:true});assert.equal((await s.call(f.base+'/check-during-catalog/submit',{confirmed:true,revision:reviewed.draft.revision})).status,200);const sent=await s.call(f.base+'/check-during-catalog'),requestId=sent.request.requests[0].requestId;
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-back');
+ const delayed=editor.delayNextResponse({path:'/api/host/projects?workspaceId='+p.id,method:'GET'}),opening=editor.$('#conversation-button').onclick();await delayed.arrived;
+ try{await editor.click('#pending-draft-check-check-during-catalog');assert.match(editor.$('#pending-drafts-status').textContent,new RegExp(requestId));}
+ finally{delayed.release();await opening;}
+ assert.match(editor.$('#pending-drafts-status').textContent,new RegExp(requestId));assert.equal(envelopes.length,1);await editor.click('#conversation-back');assert.equal(editor.$('#workflow-panel').hidden,true);
+});
+
+test('读取聊天目录期间继续草稿，目录完成后保持审阅并能返回原零图片功能',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await setup(t),s=await f.start(),p=f.project,input={phase:'design-advice',pageId:p.pages[0].id,instructions:'标题与按钮位置的原零图片要求'};
+ await s.call(f.base,{id:'review-during-catalog',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ const delayed=editor.delayNextResponse({path:'/api/host/projects?workspaceId='+p.id,method:'GET'}),opening=editor.$('#conversation-button').onclick();await delayed.arrived;
+ try{await editor.click('#pending-draft-continue-review-during-catalog');assert.ok(editor.$('#pending-draft-review-review-during-catalog'));}
+ finally{delayed.release();await opening;}
+ assert.ok(editor.$('#pending-draft-review-review-during-catalog'),'聊天目录完成后保留当前草稿审阅');
+ await editor.click('#pending-draft-review-review-during-catalog');assert.equal(editor.$('#visual-drafts').hidden,false);assert.equal(editor.$('#visual-requirements').value,input.instructions);assert.equal(editor.$('#pending-draft-restored').hidden,false);
+ const original=await s.call(f.base+'/review-during-catalog');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);
+ await editor.click('#visual-back');assert.equal(editor.$('#workflow-panel').hidden,true);
 });

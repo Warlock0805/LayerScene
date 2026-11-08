@@ -1,0 +1,26 @@
+{
+  "observedAt": "2026-11-08T14:00:48.927Z",
+  "httpStatus": 200,
+  "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+  "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+  "requestStatus": "queued",
+  "status": "queued",
+  "preparation": "registered",
+  "execution": {
+    "state": "reserved",
+    "executorId": "/root/runtime_teal_intermediate_image",
+    "reservedAt": "2026-11-08T13:54:49.781Z",
+    "startedAt": null
+  },
+  "owner": {
+    "state": "held",
+    "executorId": "/root/runtime_teal_intermediate_image",
+    "runId": "81445196-5f42-436b-a772-ebf6b7bdbe97",
+    "startedAt": null
+  },
+  "initialized": false,
+  "inFlight": false,
+  "attemptId": null,
+  "eventCount": 0,
+  "newImageCalls": 0
+}

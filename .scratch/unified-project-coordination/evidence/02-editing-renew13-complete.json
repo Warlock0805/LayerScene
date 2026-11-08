@@ -1,0 +1,14 @@
+{
+  "observedAt": "2026-11-08T13:51:07.058Z",
+  "status": 200,
+  "operationId": "upc-real-editing-01",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "role": "editing",
+  "state": "ready",
+  "expiresAt": 1794147652599,
+  "expired": false,
+  "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+  "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "scope": "原生挑战续期保留原 binding、session、请求、批准和预算；凭据保留应用私有存储"
+}

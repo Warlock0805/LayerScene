@@ -24,4 +24,6 @@ node --test --test-reporter=tap --test-timeout=60000 test/editor/pending-drafts.
 
 结果：44/44，通过。`node --check public/editor/app.js`、`node --check public/editor/pending-drafts.js`、`git diff --check` 通过。
 
+同步 `9b320d8` 后，两个新增回归及跨工程确认、离开后继续、零图片建议恢复共 5/5 通过。随后同步仅证据集成 `274d270`，功能与测试文件保持同一版本。
+
 本轮结果是执行全部真实编辑器模块的浏览器边界替身及临时 HTTP 验证；实际 Chrome 的同类问题来源由主代理保留在 `02-rea-review-loading.json`、`02-rea-stale-draft-scope.json` 和 `02-rea-real-unreachable-original-check.json`。修复后的实际 Chrome 复验由主代理在统一产品服务取得，不能以本轮受控结果代替。

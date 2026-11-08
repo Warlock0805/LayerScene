@@ -17,6 +17,12 @@ const versions=[];for(const v of original.versions){assert.equal(p.versions.find
 const rewardSha256=sha(await readFile('E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json'));assert.equal(rewardSha256,original.rewardSha256);
 const solid=audit.attempts.find(a=>a.stage==='solid');assert.equal(solid.attemptId,approval.qualifiedSolidAttemptId);assert.equal(solid.imageSha256,approval.qualifiedSolidSha256);
 const record={capturedAt:new Date().toISOString(),phase,projectId:p.id,revision:p.revision,approvalFile:'samples/alpha-intermediate/approval.json',proposalSha256:approval.proposal.sha256,historicalCalls:4,newCallLimit:2,lineageCallLimit:6,tasks,files,originalQualifiedVersions:versions,qualifiedSolid:{attemptId:solid.attemptId,path:solid.candidatePngPath,sha256:solid.imageSha256,reviewSha256:solid.reviewFileSha256},rewardSha256,pages:p.pages.map(page=>({id:page.id,sha256:jsonsha(page),ordinaryTextsSha256:jsonsha(page.instances.filter(i=>i.type==='text'))})),scope:'只读核对原材料及两代已结束执行，不保存凭据、锁对象或完整工程，不分配图片许可。'};
-if(phase==='after'){const before=JSON.parse(await readFile(new URL('07-intermediate-before-preservation.json',evidence),'utf8'));for(const key of ['tasks','files','originalQualifiedVersions','qualifiedSolid','rewardSha256'])assert.deepEqual(record[key],before[key],key);}
+if(phase==='after'){
+ const before=JSON.parse(await readFile(new URL('07-intermediate-before-preservation.json',evidence),'utf8'));for(const key of ['tasks','files','originalQualifiedVersions','qualifiedSolid','rewardSha256'])assert.deepEqual(record[key],before[key],key);
+ const objects=JSON.parse(await readFile(new URL('07-intermediate-existing-page-objects.json',evidence),'utf8'));
+ for(const page of objects.pages)for(const item of page.instances){const current=p.pages.find(x=>x.id===page.id)?.instances.find(x=>x.id===item.id);assert(current,'既有对象缺失');assert.equal(jsonsha(current),item.sha256,'既有对象内容或布局变化');}
+ for(const version of objects.versions)assert.equal(jsonsha(p.versions.find(v=>v.id===version.id)),version.metadataSha256,'既有版本元数据变化');
+ record.existingObjectsPreserved=objects.pages.reduce((n,page)=>n+page.instances.length,0);record.existingVersionMetadataPreserved=objects.versions.length;
+}
 await writeFile(new URL(`07-intermediate-${phase}-preservation.json`,evidence),JSON.stringify(record,null,2)+'\n',{flag:'wx'});
 console.log(JSON.stringify({phase,projectId:p.id,revision:p.revision,originalTaskCount:tasks.length,originalFiles:files.length,originalVersions:versions.length,qualifiedSolidSha256:solid.imageSha256,historicalCalls:4,newLimit:2,lineageLimit:6,rewardUnchanged:true}));

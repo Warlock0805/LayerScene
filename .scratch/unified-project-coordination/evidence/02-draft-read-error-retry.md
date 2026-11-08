@@ -24,4 +24,6 @@ node --test --test-reporter=tap --test-timeout=60000 test/editor/pending-drafts.
 
 `node --check public/editor/pending-drafts.js`、`node --check public/editor/app.js`、`git diff --check` 通过。
 
+同步最新集成 `28c4e5405bee5be3bee16cd2e0ba4bfb603601e5` 后，修复与测试文件没有冲突，定向复验 7/7 通过：四项新增回归、目录等待期间核对原请求、目录完成后保留审阅，以及零图片建议恢复原功能。两项语法检查和差异检查再次通过。
+
 Windows 测试把 `TEMP`、`TMP` 指向本工作树下 `.scratch/test-temp`，在平台许可后执行本地临时 HTTP；普通 Node 子进程不启动 Codex 或 Windows 沙箱账户初始化。图片调用为 0。实际 Chrome 与统一产品服务的验证由主代理独立取证，本受控结果不替代该验证。

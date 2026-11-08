@@ -149,3 +149,11 @@
 - 新软件尚未合入、实际新图片0/2；原后继failed/owner released/workflowEnded=true、实际3/3耗尽、透明合格0/C01缺件保持。历史终身门禁差异由本次新范围实现跨kind唯一活跃、真实历史终态与累计预算核验、同批准只消费一次解决；批准不直接构成可绕过门禁的调用许可。
 - 当前前沿为新范围TDD、两轴修复复核、零图片公开流程验证，然后执行已批准真实样本。首轮与重试均fresh none，准备/并发/冷恢复、未知/保存失败、暂停/方向替换及返回保存保护均需验证；真实合格PNG经独立版本和两代谱系补齐根C01，装配、普通文字、保存导出与重开仍待取得正向证据。
 - 原10项任务、A01至A13原文及门槛保持；07原16项仍13项已满足、3项正向缺项保留，新增8项未验证。01/02/03/04/05/08/09/10共8项completed，06/07开放。原三图4/7且3/4、violet1/4与verification_incomplete历史限制保持；本次文档同步不操作产品服务或运行工程。
+
+## 2026-11-08 独立透明续作真实终态当前快照
+
+本期真实alpha已用2/2，历史4加本期2达到谱系6/6；两张均因中央实心内面透底孔洞真实审核失败，透明合格0、C01仍缺。原请求failed、task为budget_exhausted、owner released、workflowEnded=true、unknown0，versions与supplementations均为空；旧ledger actual_calls:null保持。具体身份、两次全新隔离、参数及审核见[最终回执](evidence/intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)与[运行审计](evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)；软件及零图片验证、两轮全新双轴门禁见[最终软件门禁](evidence/07-intermediate-software-gate.json)。新工作流与应用软件已实现并在原4325产品运行，入口审阅、批准及原请求接续见[真实入口](evidence/07-real-intermediate-entry.md)。
+
+当前01/02/03/04/05/08/09/10共8项completed，06/07开放，任务总数10及A01至A13原文/编号保持。07原13/16不变，追加6/8按软件与真实适用证据满足；含实心内面保持的质量项失败、合格PNG独立版本/根C01补缺/装配/保存导出重开未验。下一步仅保留尚未满足的正向链与06最终组合，不再派发已耗尽范围，也不转移其他样本余量。
+
+最终浏览器与原成果保护见[权威收尾报告](evidence/07-real-intermediate-closeout.md)及[独立最终核验](evidence/07-intermediate-final-verification.json)。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。各独立批准实际为原三图4/7、violet1/4、首后继3/3、本期2/2，合计10次；剩余额度不跨范围转移，原奖励预算独立。当前画布保存不代替合格补缺/装配/保存导出重开。

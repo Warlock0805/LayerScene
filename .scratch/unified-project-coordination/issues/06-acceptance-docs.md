@@ -26,8 +26,8 @@ Status: ready-for-agent
 
 ### 独立透明续作的组合验收
 
-- [ ] 复核任务07新增alpha-only范围的权威旧solid与图级终态、两代只读材料、历史4/新增2/累计6、跨kind唯一活跃及同批准一次消费；新版本软件、两轴修复复核及零图片公开链路分别留证。
-- [ ] 实际首轮及合法重试均有fresh none、唯一许可和完整冻结参数、同次原返回/PNG及真实审核证据；未知/保存失败、并发/冷准备恢复、暂停/替换与合法继续沿原身份和预算保护。
+- [x] 复核任务07新增alpha-only范围的权威旧solid与图级终态、两代只读材料、历史4/新增2/累计6、跨kind唯一活跃及同批准一次消费；新版本软件、两轴修复复核及零图片公开链路分别留证。
+- [x] 实际首轮及合法重试均有fresh none、唯一许可和完整冻结参数、同次原返回/PNG及真实审核证据；未知/保存失败、并发/冷准备恢复、暂停/替换与合法继续沿原身份和预算保护。
 - [ ] 合格独立版本经两代谱系补齐根C01，真实入口、反馈、返回画布、普通文字/布局、保存导出及重开保持版本与三段预算；真实失败和未取得合格结果不替代正向验收，A01至A13门槛保持。
 
 ## Comments
@@ -103,3 +103,13 @@ violet direct真实合格并在1/4后停止，alpha0、余3不移用；原PNG、
 新范围软件尚未合入、实际新调用0/2，旧后继failed/owner released/workflowEnded=true、3/3耗尽、透明合格0继续有效。历史门禁差异由本次新版本受限范围实施，不将新增批准当作完成证明；须先完成软件验证与两轴复核，再执行已批准真实样本，合格补缺及保存导出重开的正向链仍未验证。冻结提案、批准、原证据及历史Comments保持；06/07开放，不填写Resolution。
 
 本次六份文档的275个相对链接均存在且已跟踪；规格A01至A13原文逐行一致，任务仍10项且8项completed，07原13/16勾选及所有历史Comments保持，新增8项未验证。冻结提案与批准和基线逐字节一致，`git diff --check`通过。本次为文档范围同步，产品运行及新增样本结果沿上述证据边界记录。
+
+### 2026-11-08 独立透明续作软件通过与真实图片失败
+
+软件TDD、零图片公开验证及核心/入口修复的新鲜双轴复核通过，见[最终门禁](../evidence/07-intermediate-software-gate.json)。真实入口审阅、批准、同一原请求与返回画布保存见[入口证据](../evidence/07-real-intermediate-entry.md)，实际图片结果见[最终回执](../evidence/intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)及[审计](../evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)。本期真实alpha已用2/2，历史4加本期2达到谱系6/6；两张均因中央实心内面透底孔洞真实审核失败，透明合格0、C01仍缺。原请求failed、task为budget_exhausted、owner released、workflowEnded=true、unknown0，versions与supplementations均为空；旧ledger actual_calls:null保持。
+
+追加组合前两项按软件受控及真实隔离/预算/失败收尾适用证据勾选，故障注入与真实执行分开解释；第三项合格独立版本经根C01补缺、装配及保存导出重开保持未验。07原13/16保持、新追加6/8满足，A01至A13原文/编号不变，仍10项任务、8项completed，06/07保持开放。真实图片失败不改写为软件失败或合格交付，耗尽不产生新许可。
+
+主代理[本期最终收尾报告](../evidence/07-real-intermediate-closeout.md)、[独立复核](../evidence/07-intermediate-final-verification.json)、[原成果保全](../evidence/07-intermediate-after-preservation.json)和[最终保存](../evidence/07-intermediate-final-saved-service.json)补齐浏览器/保护证据。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。原三图4/7、violet1/4、首后继3/3、本期2/2合计实际10次，分属独立批准，不跨范围转移；当前失败终态的画布保存仍不证明合格补缺、装配和保存导出重开。
+
+本轮最终文档基线`cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc`，12份修改文档的364个相对链接均存在且已跟踪；A01至A13原文、07原16项清单及全部历史Comments保持。10项任务仍8项completed，07追加6/8、06/07开放；冻结提案与批准字节不变，当前2/2、6/6、透明0及原终态与最终回执一致，`git diff --check`通过。纯文档核对复用固定范围受控测试、双轴和真实证据，未运行产品、图片或新增生产操作。

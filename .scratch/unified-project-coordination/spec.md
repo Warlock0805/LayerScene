@@ -135,7 +135,7 @@ Status: ready-for-agent
 - 未知、保存失败、归属不明、材料变化、暂停、明确方向替换、熔断或额度耗尽均停止新调用；先核对同一原事务，不重新生成代替保存。已发出的返回继续按原版本保全，暂停或替换保护下延后自动画布应用；用户停止后不自动恢复。恢复沿合法原身份核对，不能绕过原范围保护。
 - 只有真实合格的新PNG才入库为独立组件版本，并通过两代历史的完整谱系明确关联根teal/C01缺件。原失败结果和旧批次receipt保持；普通文字、布局和整屏审核独立核对。实际保存、导出和重开须保留原PNG、版本、补缺关联、新旧分段预算及累计消耗；局部补缺不等于整屏定稿。
 
-新范围先完成TDD、两轴审查及修复复核、零图片公开流程验证，再执行已批准真实样本。新增验收仅扩展上述适用范围，既有07的13/16已满足项及三个正向缺项保留；批准与软件受控通过不表示合格透明素材已经取得。当前新范围实际调用0/2，原后继failed、3/3耗尽且透明合格0的终态继续有效。
+新范围先完成TDD、两轴审查及修复复核、零图片公开流程验证，再执行已批准真实样本。新增验收仅扩展上述适用范围，既有07的13/16已满足项及三个正向缺项保留；批准与软件受控通过不表示合格透明素材已经取得。本期alpha实际2/2已结束，累计谱系6/6，两张均中央实心内面透底孔洞失败，透明合格0；本期failed及原后继failed的独立终态继续保留，合格补缺和保存导出重开仍未验。
 
 #### 与现有逐组件适配的衔接
 
@@ -250,3 +250,11 @@ LayerScene 独立维护组件入库、普通文字、布局、装配和整屏审
 ### 2026-11-08 合格solid独立透明续作已批准
 
 以集成`7c022e77728d044d00cbfea716aa0ff5efe4d329`的真实批准为基线，新增功能及独立最多2次alpha已正式纳入07/06。冻结提案、批准及历史评论原样保留；当前产品能力仍以已合入软件和实际证据为准，新软件尚未合入、实际新调用0/2，07/06继续开放。
+
+### 2026-11-08 独立透明续作真实失败终态
+
+新增软件及零图片公开验证已通过，核心与真实入口追加修复的全新双轴审查及修复复核均通过，见[软件门禁](evidence/07-intermediate-software-gate.json)、[核心审查](evidence/review-alpha-intermediate-final.md)和[入口最终复核](evidence/review-intermediate-snapshot-final.md)。本期真实alpha已用2/2，历史4加本期2达到谱系6/6；两张均因中央实心内面透底孔洞真实审核失败，透明合格0、C01仍缺。原请求failed、task为budget_exhausted、owner released、workflowEnded=true、unknown0，versions与supplementations均为空；旧ledger actual_calls:null保持。依据[最终回执](evidence/intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)与[运行审计](evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)，首轮与第二轮各由不同全新fork_turns="none"执行者、唯一许可、最小冻结包和同次原返回完成真实审核；第二次发生在第一次内容失败之后，耗尽后由原owner纯收尾。
+
+软件、隔离及停止边界通过不等于PNG质量通过；合格独立版本、根C01补缺关联、装配及保存导出重开的正向链仍缺。原10项任务、8项completed及A01至A13原文和编号保持，06/07继续开放。
+
+最终浏览器与原成果保护见[权威收尾报告](evidence/07-real-intermediate-closeout.md)及[独立最终核验](evidence/07-intermediate-final-verification.json)。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。各独立批准实际为原三图4/7、violet1/4、首后继3/3、本期2/2，合计10次；剩余额度不跨范围转移，原奖励预算独立。当前画布保存不代替合格补缺/装配/保存导出重开。

@@ -1,0 +1,104 @@
+{
+  "capturedAt": "2026-11-08T13:01:44.810Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 87,
+  "pages": [
+    {
+      "id": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "instances": [
+        {
+          "id": "f2994c72-f0a8-4ce8-91f3-8c7a69f4d69f",
+          "type": "text",
+          "sha256": "e8cb82629d3ee19584432102e0e73b4d910b043059b005299e75c68e59e3226c"
+        }
+      ]
+    },
+    {
+      "id": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "instances": [
+        {
+          "id": "160926e8-b5eb-4fd9-b95f-5f2eec7fee6b",
+          "type": "image",
+          "sha256": "e3f5052994e9f88577beba0345ab5eb088cfb9c08361cad8492745800ed70374"
+        },
+        {
+          "id": "0dc31cb2-97c2-48f1-b276-d576941674cc",
+          "type": "text",
+          "sha256": "7eb5398af987192e417d52d6b7899a47c880a3d41c527a66bcbf3f2585470275"
+        },
+        {
+          "id": "48a1037a-4a89-40bd-b733-5222734a2611",
+          "type": "text",
+          "sha256": "e2d0477446bc4e399e864401f0648b78c72b406b98384507b45b76c54f24c850"
+        }
+      ]
+    },
+    {
+      "id": "00f4f685-3a12-457e-b9fc-beb1718f4ebd",
+      "instances": []
+    },
+    {
+      "id": "cd233285-7435-4581-b73d-64d79486a7b9",
+      "instances": [
+        {
+          "id": "fd01914d-33ee-44f7-93d3-44ea466fd2e3",
+          "type": "image",
+          "sha256": "11787b13a1c54e88034bf85e8ac4b57fc3d44a335467294e530193653b216387"
+        },
+        {
+          "id": "1280fca0-571a-4275-8e43-9bc3abd38c4d",
+          "type": "text",
+          "sha256": "cc3f55b3b1fc6b11ae7a96d9554a6f0dc94d877f6efae8e44ce26d9cb951ec8a"
+        },
+        {
+          "id": "948e1b8f-b643-4303-8646-80a096e5f6e7",
+          "type": "text",
+          "sha256": "fdc0e99f426fbaa7f173fb88337a3834e31941da8319e9643c7bf03cfff934aa"
+        }
+      ]
+    },
+    {
+      "id": "9e2141c4-84dd-45a8-9169-23feab2d6437",
+      "instances": [
+        {
+          "id": "b778462f-ce01-4561-8dca-118d942b1cbd",
+          "type": "image",
+          "sha256": "da94929a09e8b790d420bd056f642d6e07d2b80eace1caf552dae5c3cd707d38"
+        },
+        {
+          "id": "4201a0d5-3b08-4588-9e93-9d5ec075f929",
+          "type": "text",
+          "sha256": "ee14ab5adcff4bde4d26cf0722cb700512f2430c765e518b322cf4a4be26e512"
+        },
+        {
+          "id": "28cd0b6f-75f2-42cd-9c64-28d04645fd9e",
+          "type": "text",
+          "sha256": "d80afef8455c1d5b00cd7c12b26581867c458fb00450f57972ff9604553d9be6"
+        }
+      ]
+    }
+  ],
+  "versions": [
+    {
+      "id": "c3369419-5144-428c-bcc5-8d2113183a18",
+      "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+      "metadataSha256": "002124d5aa02bf3aec63e8159c6b9d658006051e24bb6787d24bf9979029acc4"
+    },
+    {
+      "id": "866bddd1-aa11-4bf8-b5ba-e55159d6076b",
+      "sha256": "faf1d3afe1417f29fda3298d958b8ae8fede31a436d60c15e622a8db6854cbe5",
+      "metadataSha256": "ea8c8845e47947e80320732d3cb705089f753c13850fef0d75d07bc404164993"
+    },
+    {
+      "id": "8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+      "sha256": "d491d95c5db32b14fb41ee77599871028a1b744929fe3914bbcb66cb1feb2738",
+      "metadataSha256": "d82e6c3e4c563db40957c1a3ca4f0f970781d62fc3e634914f5444b6d9ee628d"
+    },
+    {
+      "id": "9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+      "sha256": "94d565f0e1a8f7a12bd88db689c0bd081d202f2e8f417ea7ee7fdb4355ec38f3",
+      "metadataSha256": "9502c93b38e90fecb704dfc506145bd0a5cb16b111a4f4b931a1edb63b4815b2"
+    }
+  ],
+  "scope": "只读记录续作前既有画布对象与版本元数据摘要；新补缺允许新增对象，原对象按ID逐件保留"
+}

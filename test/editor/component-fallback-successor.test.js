@@ -99,6 +99,24 @@ test('图片准备保存中断后冷重开以同一批准请求任务接续且�
  assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);assert.deepEqual(after.componentGeneration.tasks[0],before.componentGeneration.tasks[0]);assert.deepEqual(after.componentImageCoordination.images.find(i=>i.id===f.a.e.context.imageCoordinationId),before.componentImageCoordination.images[0]);
 });
 
+test('面板在后继准备保存失败冷重开后可补存同批准并投递一次，已登记与unknown只核对原请求',async t=>{
+ const f=await failedPredecessor(t),proposal=(await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:f.a.e.context.id})).value;
+ const approval=(await f.call(f.base+'/fallback-successor/approve',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控用户批准同件后继与独立solid1 alpha2预算'})).value;
+ const blocked=join(f.service.directory(f.p.id),'generation','images');await rm(blocked,{recursive:true});await writeFile(blocked,'受控图片任务包保存故障');
+ assert.equal((await f.call(f.base+'/fallback-successor/start',{approvalId:approval.id})).status,500);
+ await f.restart();const before=(await f.call(f.base)).value,next=before.componentGeneration.tasks.find(task=>task.requestId===approval.requestId);
+ assert.equal(next.preparation.state,'preparing');assert.equal(next.request,undefined);assert.equal(next.attempt,undefined);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,0);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#generation-button');
+ const selector='#successor-start-'+f.a.e.context.id;assert.ok(page.$(selector),'持久准备中的后继在原组件面板提供同批准恢复入口');assert.equal(page.$(selector).disabled,false);
+ await page.click(selector);assert.match(page.$('#generation-status').textContent,/制作要求保留/);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,0);assert.ok(page.$(selector));
+ await rm(blocked);await mkdir(blocked);await Promise.all([page.click(selector),page.click(selector)]);assert.match(page.$('#generation-status').textContent,/独立后继已提交工程主聊天/);assert.equal(page.$(selector),null,'登记成功后移除准备补存入口');
+ const after=(await f.call(f.base)).value,registered=after.componentGeneration.tasks.find(task=>task.id===next.id),envelope=f.envelopes.find(e=>e.requestId===approval.requestId);
+ assert.equal(after.componentGeneration.tasks.length,2);assert.equal(after.componentGeneration.successorApprovals.length,1);assert.equal(registered.requestId,next.requestId);assert.equal(registered.imageCoordinationId,next.imageCoordinationId);assert.equal(registered.approval.id,approval.id);assert.equal(registered.preparation.state,'registered');assert.equal(registered.attempt,undefined);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);assert.deepEqual(after.componentGeneration.tasks[0],before.componentGeneration.tasks[0]);assert.deepEqual(after.componentImageCoordination.images[0],before.componentImageCoordination.images[0]);
+ await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);page.dispose();
+ const unknown=await f.call(`/api/component-codex/callback/${approval.requestId}`,{requestId:approval.requestId,targetThreadId:envelope.targetThreadId,status:'unknown',error:'受控原已投递请求响应未知'},{authorization:'Bearer '+envelope.callback.token});assert.equal(unknown.status,200);
+ await f.restart();const unknownBefore=(await f.call(f.base)).value,reopened=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>reopened.dispose());if(!reopened.$('#project-onboarding').hidden)await reopened.click('#project-onboarding-later');await reopened.click('#generation-button');assert.equal(reopened.$(selector),null);assert.match(reopened.$('#generation-wait-note').textContent,/任务中心/);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);assert.deepEqual((await f.call(f.base)).value.componentGeneration.tasks,unknownBefore.componentGeneration.tasks);await reopened.click('#generation-back');assert.equal(reopened.$('#workflow-panel').hidden,true);
+});
+
 test('后继初始桥认证只保存一份后中断，冷重开核对持久准备窗口后补存同一请求再投递',async t=>{
  const f=await failedPredecessor(t),proposal=(await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:f.a.e.context.id})).value;
  const approval=(await f.call(f.base+'/fallback-successor/approve',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'受控批准后继与独立三次预算'})).value;

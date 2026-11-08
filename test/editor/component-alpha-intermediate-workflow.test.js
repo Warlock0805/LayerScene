@@ -70,6 +70,9 @@ else:
  if operation=='inspect': result=ops.inspect(out)
  elif operation=='prepare': result=t.prepare_next(out,**kw); result={'phase':result['phase'],'reference':result['reference']}
  elif operation=='advance': result=ops.advance(out,**a,**kw)
+ elif operation=='timeout':
+  ctx=t.prepare_next(out,**kw);result=g.defer_timeout_and_persist(ctx['path'],ctx['progress'],'C01',elapsed_seconds=301,**ctx['lock'])
+ elif operation=='timeout-requeue': result=t.requeue_timeout(out,**kw)
  elif operation=='pause': result=wo.pause(out,**kw)
  elif operation=='resume': result=wo.resume(out,owner=kw['owner'],run_id=kw['run_id'])
  elif operation=='accept-return': result=ops.accept_return(out,**a,**kw)
@@ -82,12 +85,13 @@ async function intermediateOp(f,operation,args={},output=join(f.root,'intermedia
  try{return JSON.parse((await run('python',['-B','-c',bridge,intermediateRoot,request],{maxBuffer:2**22,env:{...process.env,PYTHONIOENCODING:'utf-8'}})).stdout);}
  catch(error){throw new Error(error.stderr||error.message);}
 }
-async function endedSuccessor(t){
+async function endedSuccessor(t,{beforeTerminal=false,unknown=false}={}){
  const f=await fixture(t),s=await successor(f);await mkdir(join(f.root,'returns'));
  await writeFile(join(f.root,'returns',f.work.attempt_id+'.json'),await readFile(join(f.root,'returned.json')));
  const save=async(work)=>{const png=await readFile(f.source),returned={image_url:'data:image/png;base64,'+png.toString('base64'),output_hint:work.attempt_id},resultPath=join(f.root,'returns',work.attempt_id+'.json');await writeFile(resultPath,JSON.stringify(returned));return s.op('accept-return',{component_id:'C01',phase:work.phase,attempt_id:work.attempt_id,result_json_path:resultPath,expected_result_fingerprint:hash(canonical(returned)),expected_image_sha256:hash(png),forwarded:true});};
  const solid=(await s.op('advance',{ready:s.ready('fixture-solid')})).reply.work;await save(solid);await s.op('commit-reviewed',{component_id:'C01',phase:'solid',attempt_id:solid.attempt_id,review_note:review(s,hash(await readFile(f.source)))});
- for(let i=0;i<2;i++){const work=(await s.op('advance',{ready:s.ready('fixture-alpha-'+i)})).reply.work;await save(work);await s.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,candidate_sha256:hash(await readFile(f.source)),reason:'受控夹具主体实心区域损伤',review:{content_status:'fail',details:'受控夹具实心按钮内面出现透明孔洞，按原质量口径拒收'}});}
+ for(let i=0;i<2;i++){const work=(await s.op('advance',{ready:s.ready('fixture-alpha-'+i)})).reply.work;if(unknown)return {f,s,solid};await save(work);await s.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,candidate_sha256:hash(await readFile(f.source)),reason:'受控夹具主体实心区域损伤',review:{content_status:'fail',details:'受控夹具实心按钮内面出现透明孔洞，按原质量口径拒收'}});}
+ if(beforeTerminal)return {f,s,solid};
  const ended=await s.op('advance');assert.equal(ended.reply.state,'ended_with_missing');return {f,s,solid};
 }
 test('只读核验已结束后继的合格solid和三份完整原返回，原历史保持原字节',async t=>{
@@ -98,7 +102,7 @@ test('只读核验已结束后继的合格solid和三份完整原返回，原历
 
 test('独立alpha2契约从零次alpha开始且仅复制合格solid原PNG，禁止重做direct或solid',async t=>{
  const {f,s}=await endedSuccessor(t),a=await intermediateOp(f,'intermediate-inspect',{},s.output),before=await snapshot(s.output);
- const initialized=await intermediateOp(f,'initialize-intermediate',{...f.args,call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate});
+ const initialized=await intermediateOp(f,'initialize-intermediate',{...f.args,confirmation_id:'fixture-intermediate-approval',call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate});
  assert.equal(initialized.status.reserved_calls,0);assert.equal(initialized.status.next.phase,'alpha');assert.deepEqual(initialized.status.phase_call_limits,{direct:0,solid:0,alpha:2});
  assert.equal(initialized.contract.intermediate_policy,'reviewed-solid-alpha-intermediate-v1');
  assert.deepEqual(await readFile(initialized.contract.intermediate_reference_path),await readFile(a.intermediate.candidate_path));
@@ -109,7 +113,7 @@ test('独立alpha2契约从零次alpha开始且仅复制合格solid原PNG，禁�
 
 async function initializeIntermediate(f,s,extra={}){
  const a=await intermediateOp(f,'intermediate-inspect',{},s.output);
- const initialized=await intermediateOp(f,'initialize-intermediate',{...f.args,call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate,...extra});
+ const initialized=await intermediateOp(f,'initialize-intermediate',{...f.args,confirmation_id:'fixture-intermediate-approval',call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate,...extra});
  return {authority:a,initialized,output:join(f.root,'intermediate')};
 }
 test('续作在写文件前拒绝旧批准、非单件质量口径及新增direct或solid额度',async t=>{
@@ -118,4 +122,74 @@ test('续作在写文件前拒绝旧批准、非单件质量口径及新增direc
   await assert.rejects(initializeIntermediate(f,s,extra));assert.equal((await readdir(f.root)).includes('intermediate'),false);
  }
  assert.equal(a.intermediate.ancestor_confirmation_id,'fixture-original');
+ await assert.rejects(intermediateOp(f,'initialize-intermediate',{...f.args,confirmation_id:'fixture-intermediate-approval',call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate},join(f.output,'intermediate-child')),/独立/);
+ assert.equal((await readdir(f.output)).includes('intermediate-child'),false);
+});
+
+async function intermediateSave(f,work,path=f.source,extra={}){
+ const png=await readFile(path),returned={image_url:'data:image/png;base64,'+png.toString('base64'),output_hint:work.attempt_id},resultPath=join(f.root,'returns',work.attempt_id+'.json');await writeFile(resultPath,JSON.stringify(returned));
+ return intermediateOp(f,'accept-return',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,result_json_path:resultPath,expected_result_fingerprint:hash(canonical(returned)),expected_image_sha256:hash(png),forwarded:true,...extra});
+}
+function intermediateReview(i,png){return review({initialized:{identity:i.initialized.contract.component_identities.C01,identity_sha256:hash(canonical(i.initialized.contract.component_identities.C01))}},hash(png),{alpha:true});}
+test('透明续作首次合格即按原PNG交付，停止新增许可并保持原1和前次3的历史',async t=>{
+ const {f,s}=await endedSuccessor(t),i=await initializeIntermediate(f,s),before=await snapshot(s.output),original=await snapshot(f.output);
+ const first=(await intermediateOp(f,'advance')).prepared,path=await transparent(f),png=await readFile(path);
+ await intermediateSave(f,first,path);const committed=await intermediateOp(f,'commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:first.attempt_id,review_note:intermediateReview(i,png)});
+ assert.equal(committed.delivered,true);assert.deepEqual(await readFile(join(i.output,'button.png')),png);
+ const ended=await intermediateOp(f,'advance');assert.equal(ended.boundary,'finished');assert.equal(ended.prepared,undefined);
+ const status=(await intermediateOp(f,'inspect')).summary;assert.equal(status.reserved_calls,1);assert.equal(status.actual_calls,null);assert.equal(status.all_components_delivered,true);assert.equal(status.call_limit,2);assert.deepEqual(await snapshot(s.output),before);assert.deepEqual(await snapshot(f.output),original);
+});
+test('两次真实已保存alpha质量失败后纯收尾，额度保持2且不出现新work',async t=>{
+ const {f,s}=await endedSuccessor(t),i=await initializeIntermediate(f,s),before=await snapshot(s.output);let previous;
+ for(let index=0;index<2;index++){
+  const work=(await intermediateOp(f,'advance')).prepared;assert.equal(work.phase,'alpha');assert.notEqual(work.attempt_id,previous);previous=work.attempt_id;
+  await intermediateSave(f,work);await intermediateOp(f,'reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,candidate_sha256:hash(await readFile(f.source)),reason:'受控夹具实心内面透底',review:{content_status:'fail',details:'受控夹具出现按钮实心内面孔洞，按原质量口径拒收'}});
+ }
+ const terminal=await intermediateOp(f,'advance');assert.equal(terminal.boundary,'finished');assert.equal(terminal.prepared,undefined);
+ assert.equal(terminal.summary.reserved_calls,2);assert.equal(terminal.summary.failed_count,1);assert.equal(terminal.summary.all_components_delivered,false);assert.equal(terminal.summary.call_evidence.unknown_dispatch_calls,0);
+ const repeated=await intermediateOp(f,'advance');assert.equal(repeated.boundary,'finished');assert.equal(repeated.summary.reserved_calls,2);assert.deepEqual(await snapshot(s.output),before);assert.deepEqual(await readdir(join(i.output,'stages','C01')),['alpha']);
+});
+test('未知返回不重发且错误归属或摘要不能入账，同次原返回可补存并继续审核',async t=>{
+ const {f,s}=await endedSuccessor(t),i=await initializeIntermediate(f,s),work=(await intermediateOp(f,'advance')).prepared;
+ const unknown=await intermediateOp(f,'advance');assert.equal(unknown.boundary,'reconcile');assert.equal(unknown.prepared,undefined);assert.equal(unknown.summary.reserved_calls,1);assert.equal(unknown.summary.call_evidence.unknown_dispatch_calls,1);
+ await assert.rejects(intermediateSave(f,work,f.source,{attempt_id:'another-attempt'}),/当前已存在 attempt/);
+ await assert.rejects(intermediateSave(f,work,f.source,{phase:'solid'}),/不属于当前父契约/);
+ await assert.rejects(intermediateSave(f,work,f.source,{expected_image_sha256:'0'.repeat(64)}),/摘要不匹配/);
+ const pending=await intermediateOp(f,'advance');assert.equal(pending.summary.reserved_calls,1);assert.equal(pending.summary.call_evidence.unknown_dispatch_calls,1);
+ const path=await transparent(f),png=await readFile(path);await intermediateSave(f,work,path);await intermediateOp(f,'commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,review_note:intermediateReview(i,png)});
+ assert.deepEqual(await readFile(join(i.output,'button.png')),png);assert.equal((await intermediateOp(f,'inspect')).summary.reserved_calls,1);
+});
+test('本期暂停保留同次已发返回，恢复不重置额度或重发已有attempt',async t=>{
+ const {f,s}=await endedSuccessor(t),i=await initializeIntermediate(f,s),work=(await intermediateOp(f,'advance')).prepared;
+ await intermediateOp(f,'pause');const paused=await intermediateOp(f,'advance');assert.equal(paused.boundary,'paused');assert.equal(paused.summary.reserved_calls,1);
+ const path=await transparent(f),png=await readFile(path);await intermediateSave(f,work,path);
+ const resumed=await intermediateOp(f,'resume');assert.equal(resumed.imagegen_calls,0);assert.equal(resumed.summary.reserved_calls,1);
+ const needsReview=await intermediateOp(f,'advance');assert.equal(needsReview.boundary,'review');assert.equal(needsReview.prepared,undefined);
+ await intermediateOp(f,'commit-reviewed',{component_id:'C01',phase:'alpha',attempt_id:work.attempt_id,review_note:intermediateReview(i,png)});assert.deepEqual(await readFile(join(i.output,'button.png')),png);
+});
+test('旧执行期未收尾或仍有未知时拒绝继承，真实暂停也禁止只读核验为可用',async t=>{
+ for(const options of [{beforeTerminal:true},{unknown:true}]){const {f,s}=await endedSuccessor(t,options);await assert.rejects(intermediateOp(f,'intermediate-inspect',{},s.output),/已审核失败结束|未知/);}
+ const {f,s}=await endedSuccessor(t);await s.op('pause');const paused=await snapshot(s.output);await assert.rejects(intermediateOp(f,'intermediate-inspect',{},s.output),/已暂停/);assert.deepEqual(await snapshot(s.output),paused);
+});
+test('冻结完整原返回、solid PNG、审核、身份、源图清单和锁发生变化时拒绝透明续作',async t=>{
+ const {f,s,solid}=await endedSuccessor(t),a=await intermediateOp(f,'intermediate-inspect',{},s.output);
+ const mutations=[
+  [join(f.root,'returns',solid.attempt_id+'.json'),b=>Buffer.from(JSON.stringify({...JSON.parse(b),output_hint:'changed'}))],
+  [a.intermediate.candidate_path,()=>Buffer.from('受控损坏PNG')],
+  [join(s.output,'stages','C01','solid','component-progress.json'),b=>{const x=JSON.parse(b);x.components[0].review_note.content.details='改变原审核事实';return Buffer.from(JSON.stringify(x));}],
+  [f.source,()=>Buffer.from('受控源图变化')],
+  [f.listing,b=>Buffer.concat([b,Buffer.from('\n变更清单')])],
+  [join(s.output,'.workflow.lock'),b=>{const x=JSON.parse(b);x.owner='another-owner';return Buffer.from(JSON.stringify(x));}]
+ ];
+ for(const [path,mutate]of mutations){const original=await readFile(path);await writeFile(path,mutate(original));const before=await snapshot(s.output);await assert.rejects(intermediateOp(f,'intermediate-inspect',{expected:a.intermediate},s.output));assert.deepEqual(await snapshot(s.output),before);await writeFile(path,original);}
+ assert.equal((await intermediateOp(f,'intermediate-inspect',{expected:a.intermediate},s.output)).eligible,true);
+ const i=await initializeIntermediate(f,s);await s.op('pause');await assert.rejects(intermediateOp(f,'advance'),/已暂停/);assert.equal((await intermediateOp(f,'inspect')).summary.reserved_calls,0);assert.equal((await readdir(i.output)).includes('stages'),false);
+});
+
+test('第二次alpha仅限首次真实质量失败，基础设施超时保持原attempt且不能回补',async t=>{
+ const {f,s}=await endedSuccessor(t);await initializeIntermediate(f,s);const first=(await intermediateOp(f,'advance')).prepared;
+ await intermediateOp(f,'timeout');const before=await intermediateOp(f,'inspect');assert.equal(before.summary.reserved_calls,1);
+ await assert.rejects(intermediateOp(f,'timeout-requeue'),/首次真实质量失败|超时.*停止/);
+ const after=await intermediateOp(f,'advance');assert.equal(after.prepared,undefined);assert.equal(after.summary.reserved_calls,1);
+ assert.equal((await readFile(join(f.root,'intermediate','stages','C01','alpha','component-progress.json'),'utf8')).includes(first.attempt_id),true);
 });

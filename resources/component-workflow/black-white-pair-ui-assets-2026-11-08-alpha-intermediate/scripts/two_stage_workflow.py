@@ -124,8 +124,10 @@ def initialize(source, listing, output, *, receipt, owner, run_id, call_limit=No
     rows = g.parse_component_list(listing)
     intermediate = _intermediate['intermediate']
     parent = _root(intermediate['output'])
-    if output == parent or output in parent.parents or parent in output.parents:
-        raise g.GuardError('后继输出必须独立于前驱目录')
+    ancestor = _root(intermediate['predecessor']['output'])
+    if any(output == prior or output in prior.parents or prior in output.parents
+           for prior in (parent, ancestor)):
+        raise g.GuardError('透明续作输出必须独立于原direct与前次后继目录')
     if (rows != [_intermediate['row']] or g.sha256_file(source) != intermediate['source_sha256']
             or g.sha256_file(listing) != intermediate['component_list_sha256']
             or call_limit != 2 or phase_call_limits != {'direct': 0, 'solid': 0, 'alpha': 2}
@@ -567,6 +569,11 @@ def _reserve_locked(output, *, owner, run_id, fencing_token, retry_check=None):
         raise g.GuardError("任务已暂停；先运行 workflow_ops resume，不得新增预留")
     output, contract, summary = _validated_plan(output)
     _verify_successor_predecessor(contract)
+    if summary['reserved_calls'] and summary.get('next'):
+        previous = _load_stage(output, contract, contract['rows'][0], 'alpha')['components'][0]
+        if (previous['lifetime_imagegen_calls'] != 1 or previous['timeout_failures']
+                or len(previous.get('rejection_history', [])) != 1):
+            raise g.GuardError('第二次alpha仅限首次真实质量失败；未知或超时不能新增调用')
     if summary.get('next'):
         _assert_generation_method(output, contract, summary['next']['component_id'])
     if summary.get("circuit_open"):
@@ -736,22 +743,9 @@ def prompt_for(ctx):
 
 
 def requeue_timeout(output, *, owner, run_id, fencing_token):
-    """两阶段共享一次超时回补；在更改子账本前检查总额度。"""
-    output, d = _contract(output)
-    summary = status(output)
-    if summary["budget_exhausted"] or summary["phase_budget_exhausted"]:
-        raise g.GuardError("已达授权调用上限，不能回补")
-    ctx = prepare_next(output, owner=owner, run_id=run_id, fencing_token=fencing_token)
-    if ctx is None:
-        raise g.GuardError("没有待回补阶段")
-    count = 0
-    for phase in all_stages(ctx["row"], d):
-        p = _load_stage(output, d, ctx["row"], phase)
-        count += p["components"][0]["timeout_retries"] if p else 0
-    if count >= 1:
-        raise g.GuardError("同一组件两阶段已用完一次超时回补")
-    g.requeue_timeout_and_persist(ctx["path"], ctx["progress"], "C01", **ctx["lock"])
-    return ctx
+    """本次独立alpha预算仅允许真实质量失败后的第二次调用。"""
+    _contract(output)
+    raise g.GuardError('透明续作超时后停止新增调用；第二次alpha仅限首次真实质量失败')
 
 
 def finalize_timeout(output, *, owner, run_id, fencing_token):

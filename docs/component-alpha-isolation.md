@@ -4,7 +4,7 @@
 
 ## 准备与唯一许可
 
-图片级 owner 核对完整批次确认、实际 direct 质量失败和合格 solid。仅当原账本允许 alpha 时，实际创建全新 `collaboration.spawn_agent`、`fork_turns="none"` 执行者。首次启动仅告知等待本次冻结包；取得原 `advance` 的唯一许可后，再向该执行者交接包路径与 SHA-256。每次合法 alpha 重试都创建另一名新执行者；不得向两个执行者转交同一 attempt。
+图片级owner核对本制作执行期的完整批准、实际direct质量失败与合格solid；独立后继的direct失败依据来自已只读核验的前驱。仅当本期冻结账本允许alpha时，实际创建全新 `collaboration.spawn_agent`、`fork_turns="none"` 执行者。首次启动仅告知等待本次冻结包；取得原 `advance` 的唯一许可后，再向该执行者交接包路径与 SHA-256。每次合法 alpha 重试都创建另一名新执行者；不得向两个执行者转交同一 attempt。
 
 无法嵌套委派时，由工程主协调者代建并将同一次完整委派回执交给原图片级 owner。owner 和图级写入者保持，代建本身不取得调用许可。宿主无法提供隔离执行者或可靠保存时，仅阻塞相关 alpha。
 
@@ -28,6 +28,12 @@
 `toolResult` 原样保留宿主实际结构；本宿主返回 `task_name`，明确返回 `agent_id` 的宿主亦可使用。出现两个标识时均须与 executor 一致。未见于原返回的字段不能补造。此记录标明 `evidenceKind:"reported-tool-result"`，并非宿主原生执行的独立证明。布尔声明、包存在、重复 advance 与恢复查询均不授予图片调用。
 
 只有本次直接 `application.dispatchGranted:true` 且有 `work` 时可使用一次许可。`work.alphaIsolation` 提供最小包的路径和摘要；不得把整个 work、任务信封或本图资料转发给 alpha。
+
+## 独立后继的alpha归属
+
+[独立后继回退](component-fallback-successor.md)使用新的批准、contract、制作执行期（epoch）和图片级owner/run，前驱原材料与旧回执只读保留。其新增direct0、solid1、alpha2与前驱消耗分别计量，alpha许可只属于本期的唯一attempt；制作谱系关联不合并预算或执行身份。
+
+后继每次alpha及合法重试仍创建全新`fork_turns="none"`执行者。前驱失败核验由图片级协调者和确定性门禁完成；专用包仍仅含当前合格中间图及允许字段，不加入前驱源截图、清单、失败候选或旧回执。新的制作执行期不改变本协议的最小输入、同次原返回保全及父owner单写边界。
 
 ## 专用执行者的输入与保存
 
@@ -63,6 +69,6 @@ await saveAlphaReturn({
 
 `memberBudgets` 可包含 `phaseCallLimits`。前景须完整声明 `direct/solid/alpha`，单图须完整声明 `single/recovery`；取值受冻结路线原上限约束。例：`{componentId:"C01",maxCalls:4,phaseCallLimits:{direct:1,solid:1,alpha:2}}`。
 
-应用把该字段冻结在原用户批准，并在首次 initialize 传入原 `phase_call_limits`；实际消费仍由同一原账本同时遵守总上限和阶段上限。恢复核对原契约与该批准一致。未提供阶段上限的历史批准不补写或改变原许可。
+应用把该字段冻结在本期用户批准，并在首次initialize传入`phase_call_limits`；独立后继由固定版本的`initialize-successor`消费其新批准和前驱核验引用；实际消费仍由同一原账本同时遵守总上限和阶段上限。恢复核对原契约与该批准一致。未提供阶段上限的历史批准不补写或改变原许可。
 
 协议测试使用独立临时工程和受控外部返回。真实 alpha 验收必须取得批准范围内的实际回退条件、全新执行者、实际图片工具、原返回保存和视觉审核证据；不为取得该证据制造质量失败。

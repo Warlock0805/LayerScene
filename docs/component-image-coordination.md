@@ -1,6 +1,6 @@
 # 单图组件协调协议
 
-新组件请求使用 `component-image-coordination-v1`。一张已批准源图、该图权威清单及修订、持续界面版本与原批次共同确定一个图片任务。图片任务保存在 `project.componentImageCoordination.images`，原逐件请求与原 `C01` skill 契约保存在原位置；逐件及总预算仍只由原批准和 skill 账本消费。
+新组件请求使用 `component-image-coordination-v1`。一张已批准源图、该图权威清单及修订、持续界面版本与原批次共同确定一个图片任务。图片任务保存在 `project.componentImageCoordination.images`，原逐件请求与原 `C01` skill 契约保存在原位置；逐件及总预算只由本制作执行期的批准和skill账本消费；独立后继的新增批准、执行期和预算与前驱分别记录。
 
 ## 任务包与原成员映射
 
@@ -52,6 +52,12 @@ POST /api/projects/:projectId/image-coordination/confirmation
 全部原成员达到确定终态后，服务一次生成 `receipt`，核对合格原 PNG 摘要并记录原版本、request/task/attempt、原返回路径与摘要、数量和缺件。父级读取同一短回执；不再次进行单件模型审核。`workflowEnded`、`allQualified`、`qualifiedCount` 和 `missing` 分别表达。`actualCalls:null` 表示本地账本不能认证外部工具调用总数，真实宿主工具证据另行核对。
 
 图片任务只负责本图顺序、写入归属与交付映射；跨图系列依赖和共享宿主容量由批次调度负责。恢复原 owner、显式接管和隔离 alpha 沿各自协议扩展，不能借新图片任务重新初始化旧件、回补原额度或重发未知调用。
+
+## 独立后继的执行归属
+
+已审direct失败且原批准耗尽的组件，可按明确新增批准建立[独立后继回退](component-fallback-successor.md)。新图片任务拥有独立contract、epoch、request/task与owner/run，并引用前驱；原图片任务、attempt、审核、完整返回、预算和已结束回执保持原历史。后继执行权来自其新请求的唯一领取，前驱owner身份不自动取得后继执行权。
+
+准备窗口内可沿同批准、同requestId和原图片成员身份补存；已登记、派发或未知后继续核对原后继请求，不新建任务重发。同一前驱只有一个活跃后继，每次alpha仍按[隔离协议](component-alpha-isolation.md)创建全新专用执行者。后继合格版本经补缺关联入库；原批次暂停时延后画布应用，原失败缺件回执继续表示当时结果。
 
 ## 原 owner 恢复核对
 

@@ -254,3 +254,41 @@ test('读取聊天目录期间继续草稿，目录完成后保持审阅并能�
  const original=await s.call(f.base+'/review-during-catalog');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);
  await editor.click('#visual-back');assert.equal(editor.$('#workflow-panel').hidden,true);
 });
+
+test('重新打开草稿读取失败时展示原因并可重试，保留原请求及未提交输入',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project,input={phase:'design-advice',pageId:p.pages[0].id,instructions:'读取恢复后保留的原零图片要求'};
+ await s.call(f.base,{id:'read-retry-original',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});
+ const reviewed=await s.call(f.base+'/read-retry-original/review',{confirmed:true});await s.call(f.base+'/read-retry-original/submit',{confirmed:true,revision:reviewed.draft.revision});
+ await s.call(f.base,{id:'read-retry-input',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input:{...input,instructions:'尚未提交的原输入'}}});
+ const original=await s.call(f.base+'/read-retry-original'),editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-back');
+ const realFetch=globalThis.fetch;let unavailable=true;t.mock.method(globalThis,'fetch',async(url,args)=>unavailable&&new URL(url).pathname===f.base&&(args?.method??'GET')==='GET'?new Response(JSON.stringify({error:'受控草稿存储暂不可读'}),{status:500,headers:{'content-type':'application/json'}}):realFetch(url,args));
+ const delayed=editor.delayNextResponse({path:'/api/host/projects?workspaceId='+p.id,method:'GET'}),opening=editor.$('#conversation-button').onclick().catch(error=>error);await delayed.arrived;
+ try{await editor.idle();assert.match(editor.$('#pending-drafts-status').textContent,/草稿读取失败.*受控草稿存储暂不可读/);assert.equal(editor.$('#pending-drafts-items').childElementCount,0);assert.equal(editor.$('#pending-drafts-retry').hidden,false);}
+ finally{delayed.release();}
+ assert.equal(await opening,undefined,'草稿读取错误已在当前面板处理');
+ await editor.click('#pending-drafts-retry');assert.match(editor.$('#pending-drafts-status').textContent,/草稿读取失败/);assert.equal(editor.$('#pending-drafts-retry').disabled,false);
+ unavailable=false;await editor.click('#pending-drafts-retry');assert.equal(editor.$('#pending-drafts-retry').hidden,true);await editor.click('#pending-draft-check-read-retry-original');assert.match(editor.$('#pending-drafts-status').textContent,new RegExp(original.request.requests[0].requestId));
+ await editor.click('#pending-draft-continue-read-retry-input');await editor.click('#pending-draft-review-read-retry-input');assert.equal(editor.$('#visual-requirements').value,'尚未提交的原输入');assert.equal(editor.$('#visual-drafts').hidden,false);
+ assert.deepEqual((await s.call(f.base+'/read-retry-original')).draft.intent,original.draft.intent);assert.equal((await s.call(f.base+'/read-retry-input')).draft.requestId,undefined);assert.equal(envelopes.length,1);await editor.click('#visual-back');assert.equal(editor.$('#workflow-panel').hidden,true);
+});
+
+for(const navigation of ['切换工程','切换页面','离开后重开'])test(`草稿读取旧错误晚到${navigation}后，保持当前审阅且不显示旧失败`,async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await setup(t),s=await f.start(),p=f.project;
+ let destination=p;if(navigation==='切换工程')destination=await f.service.create({name:'新工程的草稿',width:256,height:256});
+ if(navigation==='切换页面')await f.service.createPage(p.id,{operationId:'read-error-second-page',name:'新页面',width:256,height:256});
+ const save=async(project,id)=>s.call(`/api/projects/${project.id}/pending-drafts`,{id,role:'planning',operation:{path:`/api/projects/${project.id}/suite-request`,input:{phase:'design-advice',pageId:project.pages[0].id,instructions:'当前审阅的零图片输入'}}});
+ await save(p,'read-late-original');if(destination.id!==p.id)await save(destination,'read-late-new');
+ const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ const realFetch=globalThis.fetch;let failNext=true;t.mock.method(globalThis,'fetch',async(url,args)=>{if(failNext&&new URL(url).pathname===f.base&&(args?.method??'GET')==='GET'){failNext=false;return new Response(JSON.stringify({error:'旧草稿读取受控失败'}),{status:500,headers:{'content-type':'application/json'}});}return realFetch(url,args);});
+ const delayed=editor.delayNextResponse({path:f.base,method:'GET'}),opening=editor.$('#conversation-button').onclick().catch(error=>error);await delayed.arrived;
+ try{
+  if(navigation==='切换工程'){await editor.click('#home-button');await editor.$('#delete-project-'+destination.id).parentElement.querySelector('button').onclick();await editor.idle();}
+  else if(navigation==='切换页面'){await editor.$('#page-list').children.find(node=>node.dataset.pageId!==p.pages[0].id).onclick();await editor.idle();}
+  else await editor.click('#conversation-back');
+  await editor.click('#conversation-button');const id=destination.id===p.id?'read-late-original':'read-late-new';await editor.click('#pending-draft-continue-'+id);
+  const review=editor.$('#pending-draft-review-'+id),status=editor.$('#pending-drafts-status').textContent;assert.ok(review);editor.$('#codex-instruction').value='当前视图保留的输入';
+  delayed.release();assert.equal(await opening,undefined);assert.equal(editor.$('#pending-draft-review-'+id),review);assert.equal(editor.$('#pending-drafts-status').textContent,status);assert.equal(editor.$('#pending-drafts-retry').hidden,true);assert.equal(editor.$('#codex-instruction').value,'当前视图保留的输入');
+  assert.equal((await s.call(f.base+'/read-late-original')).draft.requestId,undefined);await editor.click('#conversation-back');assert.equal(editor.$('#workflow-panel').hidden,true);
+ }finally{delayed.release();await opening;}
+});

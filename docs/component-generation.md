@@ -12,6 +12,8 @@
 
 多图制作先完成全部源图识别、系列排序、去重及完整批次确认，见[系列调度](component-batch-scheduling.md)。真实失败后的透明回退见[alpha 隔离](component-alpha-isolation.md)；整屏文字和布局见[界面装配](scene-assembly.md)，明确改方向见[方向替换](direction-replacement.md)。当前真实能力和未完成条件见[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。
 
+原批准已耗尽且 direct 已真实审核失败的透明组件，可在制作记录审阅[独立回退续作](component-fallback-successor.md)，使用独立新增批准从 solid 开始，分别保留原预算、后继预算和执行谱系。
+
 ## 权威与文件
 
 `src/editor/component-skill.py` 用普通 Python 进程协调 LayerScene 随附的 `black-white-pair-ui-assets`。规则、必要参考和 Python 资源位于 `resources/component-workflow/black-white-pair-ui-assets-2026-10-27/`，版本及逐文件 SHA-256 保存在同目录 `manifest.json`。该目录保留规则发布时的原始字节，Git 不转换换行。执行、只读档案核验及恢复共用 `component-runtime.js` 定位和检查的版本；任务 `workflow` 保存版本、总指纹及规则入口。新版本不能悄悄替换原任务的规则。

@@ -22,6 +22,7 @@ import { guardRedesignProduction } from './scene-redesign.js';
 import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes } from './portable-project.js';
 import {approvedPhaseLimits} from './component-phase-limits.js';
 import {assertAlphaReady,freezeAlphaAttempt,verifyAlphaStart,verifyAlphaReturn} from './component-alpha-isolation.js';
+import {createFallbackSuccessor} from './component-fallback-successor.js';
 
 const copy=value=>structuredClone(value), hash=value=>createHash('sha256').update(value).digest('hex');
 const reject=message=>{throw new ProjectError(message,409);};
@@ -69,7 +70,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function invoke(t,operation,operationId,args={},input){
   assertTaskExecution(service,t.projectId,t.id);
   await runtime.requireReady(t.workflow,{requireBinding:true});
-  const journal=['reference','initialize','advance','accept-return','commit-reviewed','reject-reviewed','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'].includes(operation);
+  const journal=['reference','initialize','initialize-successor','advance','accept-return','commit-reviewed','reject-reviewed','timeout','pause','resume','block-undispatched','requeue-timeout','finalize-timeout'].includes(operation);
   if(journal){
    const prior=(t.operations??=[]).find(o=>o.operationId===operationId);
    if(prior)reject('原操作执行结果待核对，请恢复原证据，禁止重复执行');
@@ -149,10 +150,15 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  async function recoverUnlocked(id,{requestId}){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
+  const predecessor=taskOf(id,requestId);
+  if(state(id).successorProposals?.some(p=>p.predecessorTaskId===predecessor.id)){
+   const uncertain=predecessor.inFlight||predecessor.requestStatus==='unknown';
+   return {task:copy(predecessor),issues:uncertain?['前驱原调用仍待核对，独立后继停止新增调用']:[],remainingCalls:0,canContinue:false,checkpoint:hash(JSON.stringify(predecessor)),reference:copy(predecessor.identity??null),nextAction:uncertain?'verify_original_call':'stop_at_approved_limit',dispatchGranted:false,authority:null,request:copy(predecessor.request??null)};
+  }
   let t=taskOf(id,requestId);const issues=[];let inspected,remainingCalls=null,verifiedReference=null,lockIssues=[];
   try{
    await runtime.requireReady(t.workflow,{requireBinding:true});
-   const originalApproval=[...(service.current(id).referencePlanning?.approvals??[]),...(state(id).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
+   const originalApproval=[...(service.current(id).referencePlanning?.approvals??[]),...(state(id).revisionApprovals??[]),...(state(id).successorApprovals??[])].find(a=>a.id===t.approval?.id);
    if(!t.approval?.productionAuthorized||t.approval.actor!=='user'||t.approval.purpose!=='production'||t.approval.route!=='transparent-first-v3'||!isDeepStrictEqual(originalApproval,t.approval)||!t.approval.componentIds.includes(t.componentId)||t.maxCalls>t.approval.maxCalls)throw new Error('原用户批准或组件额度绑定待核对');
    for(const ref of t.references)await checkedFile(ref.path,ref.sha256);await checkedFile(t.listing,t.listingSha256);
    const referenceEvent=t.events.findLast(e=>e.input?.operation==='reference'&&!e.application.authority?.error);
@@ -182,7 +188,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(inspected.initialization){t.initialized=true;Object.assign(t,{identity:inspected.initialization.identity,identitySha256:inspected.initialization.identity_sha256,contractSha256:inspected.initialization.contract_sha256});}
     for(const operation of t.operations??[]){
      if(t.events.some(e=>e.operationId===operation.operationId))continue;
-     if(operation.operation==='initialize'){
+     if(['initialize','initialize-successor'].includes(operation.operation)){
       if(!operation.input)throw new Error('原初始化输入索引缺失');
       if(operation.arguments.identity&&!Object.entries(operation.arguments.identity).filter(([key])=>key!=='reference_path').every(([key,value])=>isDeepStrictEqual(value,t.identity?.[key])))throw new Error('原初始化身份与契约不符');
       t.events.push({operationId:operation.operationId,input:copy(operation.input),application:{status:t.status,taskId:t.id,dispatchGranted:false,authority:copy(inspected.initialization),recovered:true},at:operation.at,recovered:true});continue;
@@ -235,7 +241,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     }
     lockIssues=[inspected.locks?.parent,...(inspected.locks?.stages??[])].filter(Boolean).filter(lock=>lock.error||['missing','expired','corrupt'].includes(lock.state));
     if(inspected.runtime?.matches===false)issues.push(inspected.runtime.diagnostic);
-   }else if(t.operations?.some(o=>o.operation==='initialize'))issues.push('初始化原事务待核对，禁止重新初始化');
+   }else if(t.operations?.some(o=>['initialize','initialize-successor'].includes(o.operation)))issues.push('初始化原事务待核对，禁止重新初始化');
    else if(Array.isArray(t.operations)&&!t.attempt&&!t.events.some(e=>e.application?.work)){
     remainingCalls=t.maxCalls;
     if(t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)))issues.push('原输入操作尚无完整回执，禁止重新冻结或制作');
@@ -353,6 +359,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   approvals.push(a);s.revisionApprovals=approvals;p.revision++;await service.save(id);return copy(a);
  });}
  async function prepare(input){
+  if(input.context?.predecessorTaskId){
+   const key=`${input.context.projectId}:${input.requestId}`,cached=preparedRequests.get(key);
+   if(cached){if(!isDeepStrictEqual(cached.input,input))reject('同一后继请求已有不同输入');return copy(cached.prepared);}
+   const prepared=await successors.prepare(input);preparedRequests.set(key,{input:copy(input),prepared:copy(prepared)});return prepared;
+  }
   const c=input.context,p=service.current(c?.projectId),plan=p.referencePlanning,local=p.componentGeneration?.revisionApprovals?.find(a=>a.id===c?.approvalId),a=local??plan?.approvals.find(a=>a.id===c?.approvalId),d=local?.draft??plan?.versions?.find(d=>d.digest===a?.digest)??plan?.draft;
   assertApprovalExecution(service,p.id,c?.approvalId);
   const preparedKey=`${p.id}:${input.requestId}`,cached=preparedRequests.get(preparedKey);
@@ -409,6 +420,12 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }else if(r.operation==='initialize'){
    assertOriginalExecutionScope(t);
    if(t.initialized)reject('原skill账本已存在，请恢复，禁止重置');
+   if(t.predecessor){
+    const {snapshot}=await successors.validate(t.projectId,t.approval.id);
+    const {reference_path:oldPath,...oldIdentity}=snapshot.authority.identity;
+    const {reference_path:newPath,...newIdentity}=args.identity??{};
+    if(!isDeepStrictEqual(oldIdentity,newIdentity)||!isDeepStrictEqual(args.fallback,snapshot.authority.fallback))reject('后继须保持原组件身份、单件质量规格与回退底色');
+   }
    if(!args.identity?.reference_path||(await realpath(args.identity.reference_path))!==(await realpath(join(rootOf(t),'reference.png'))))reject('局部参考不属于当前任务');
    if(typeof args.identity.visual_spec?.exclusions!=='string')reject('单件规格须完整填写排除内容');
    for(const text of t.ordinaryTexts)if(!args.identity.visual_spec.exclusions.includes(text.content))reject('规格必须排除每条普通文字及数值');
@@ -431,7 +448,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    await installText(join(rootOf(t),'approval.json'),JSON.stringify({approvalId:t.approval.id,parentComponentId:t.componentId,internalComponentId:'C01',maxCalls:t.maxCalls,stopCondition:t.stopCondition}));
    const listing=entries.find(entry=>entry.parentComponentId===t.componentId).path;
    const phaseCallLimits=approvedPhaseLimits(t.approval,t.componentId,t.row.outputType);
-   result=await invoke(t,'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls,...(phaseCallLimits?{phase_call_limits:phaseCallLimits}:{})},r);
+   result=await invoke(t,t.predecessor?'initialize-successor':'initialize',r.operationId,{source:t.source.path,listing,entries,evidence_ref:evidence,receipt_path:join(batch,'confirmation.json'),confirmed_at:Math.floor(Date.parse(t.approval.createdAt)/1000),confirmation_id:t.approval.id,identity:args.identity,fallback:args.fallback,call_limit:t.maxCalls,...(phaseCallLimits?{phase_call_limits:phaseCallLimits}:{}),...(t.predecessor?{predecessor:t.predecessor.authority}:{})},r);
    t=refresh();t.initialized=true;t.identity=result.identity;t.identitySha256=result.identity_sha256;t.contractSha256=result.contract_sha256;t.status='prepared';
   }else if(r.operation==='return-blocked'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.phase!==t.attempt.phase||!['blocked_save_path_unavailable','blocked_ownership_uncertain','blocked_save_failed'].includes(args.code)||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('保存阻塞须绑定原在途attempt、阶段及真实原因；不能作为质量失败或重发依据');
@@ -439,6 +456,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    result={return_preserved:false,attempt_id:args.attempt_id,code:args.code,next_action:'preserve_same_return_no_resend'};
   }else if(r.operation==='image-started'){
    if(!t.inFlight||args.attempt_id!==t.attempt?.attempt_id||args.executor!==t.attempt?.executor||typeof args.evidence!=='string'||!args.evidence.trim()||args.evidence.length>2000)reject('图片开始证据须属于原在途attempt与执行者，并包含实际工具开始依据');
+   if(t.predecessor)await successors.validate(t.projectId,t.approval.id);
    if(t.attempt.phase==='alpha'&&t.attempt.alphaProtocol==='component-alpha-task-v1'){
     if(t.events.some(event=>event.input.operation==='image-started'&&event.input.arguments?.attempt_id===args.attempt_id))reject('alpha原attempt已登记开始或调用未知，禁止再次派发');
     if(t.paused||assertOriginalExecutionScope(t)?.enabled===false||record.status==='unknown'||t.requestStatus==='unknown'||t.returnBlock&&!t.returnBlock.resolvedAt)reject('alpha已停止或调用未知，保留原attempt并核对，禁止派发');
@@ -463,7 +481,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(args.review)reject('审核和派发分别操作，避免审核提交时隐式派发下一调用');
     if(consecutiveTimeouts()>=2)reject('连续两次基础设施超时，停止新增派发；先核对原调用及原skill恢复');
     if(t.inFlight)reject('当前许可已消费或结果未知，请恢复同一attempt，禁止重发');
-    const originalApproval=[...(service.current(t.projectId).referencePlanning?.approvals??[]),...(state(t.projectId).revisionApprovals??[])].find(a=>a.id===t.approval?.id);
+    if(t.predecessor)await successors.validate(t.projectId,t.approval.id);
+    const originalApproval=[...(service.current(t.projectId).referencePlanning?.approvals??[]),...(state(t.projectId).revisionApprovals??[]),...(state(t.projectId).successorApprovals??[])].find(a=>a.id===t.approval?.id);
     if(!isDeepStrictEqual(originalApproval,t.approval))reject('原用户批准已变化，请核对原范围后继续');
     if(['failed','completed'].includes(t.requestStatus)&&!t.binding&&!t.candidateId)reject('原请求已结束，请核对原任务，不新增调用');
     const reason=await queueReason(t);
@@ -601,7 +620,20 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   t.binding={componentId,versionId,instanceId};if(t.deferredApplication)t.deferredApplication=false;if(!event.supplementalRevisionId)t.status='applied';p.revision++;await service.save(projectId);
   return {status:'applied',binding:copy(t.binding),project:copy(service.current(projectId))};
  }
- const complete=(record,event)=>exclusive('all-generation',async()=>{const result=await completeUnlocked(record,event);await captureProductionCorrection(service,record.context.projectId,record.context.id);return {...result,project:copy(service.current(record.context.projectId))};});
+ const complete=(record,event)=>exclusive('all-generation',async()=>{
+  const result=await completeUnlocked(record,event),id=record.context.projectId,t=taskOf(id,record.requestId),p=service.current(id);
+  if(t.predecessor){
+   const version=p.versions.find(v=>v.generation?.taskId===t.id&&v.generation.requestId===t.requestId);
+   if(!version)reject('后继合格版本尚未保存，先核对同一交付');
+   version.generation.predecessor=copy(t.predecessor);
+   const supplements=state(id).supplementations??=[];
+   const prior=supplements.find(s=>s.successorTaskId===t.id);
+   if(prior&&prior.versionId!==version.id)reject('后继补缺关联已有不同版本，保留原交付并核对');
+   if(!prior)supplements.push({id:randomUUID(),predecessorTaskId:t.predecessor.taskId,successorTaskId:t.id,successorRequestId:t.requestId,pageId:t.pageId,interfaceVersionId:t.interfaceVersionId,listDigest:t.listDigest,componentId:t.componentId,versionId:version.id,sourceComponentId:version.componentId,sha256:version.sha256,createdAt:new Date().toISOString()});
+   state(id).supplementations=supplements;await service.save(id);
+  }
+  await captureProductionCorrection(service,id,record.context.id);return {...result,project:copy(service.current(id))};
+ });
  const resumePreservedDelivery=(id,batchId)=>exclusive('all-generation',async()=>{
   const p=service.current(id),batch=p.sceneAssembly?.batches.find(b=>b.id===batchId),resumed=[];if(!batch?.enabled)return resumed;
   assertBatchAuthorization(service,p,batch);
@@ -618,5 +650,6 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
   await service.save(p.id);
  },saveRequest:store.save,restoreRequest:store.restore,async lookupRequest(id){return (await store.restore(id))?.record??[...service.projects.values()].flatMap(p=>p.componentGeneration?.tasks??[]).find(t=>t?.requestId===id)?.request;}};
- return {hooks,state,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,wakeQueue,resumePreservedDelivery,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
+ const successors=createFallbackSuccessor(service,{state,rootOf,runtime,adapter,exclusive,consecutiveTimeouts});
+ return {hooks,state,successors,proposeRevision,approveRevision,recover,recoverAll,coordinationRecord,candidateImage,wakeQueue,resumePreservedDelivery,...createCandidateReuse(service,{state,taskOf,rootOf,invoke,exclusive,complete:completeUnlocked})};
 }

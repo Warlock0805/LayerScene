@@ -6,6 +6,7 @@ import hashlib
 import io
 import sys
 import time
+import subprocess
 from pathlib import Path
 
 
@@ -176,18 +177,20 @@ def main():
     action, args = request['operation'], request.get('arguments', {})
     if action == 'reference':
         result = ci.make_reference(Path(args['source']), Path(args['destination']), args['box'])
-    elif action == 'initialize':
+    elif action in {'initialize', 'initialize-successor'}:
         # 派生五列表只重编号，完整批准清单与映射保留在同一确认凭据中。
         entries = [(Path(item['path']), item['revision']) for item in args['entries']]
         receipt = g.build_confirmation_receipt(entries, evidence_ref=args['evidence_ref'],
             confirmation_id=args['confirmation_id'], confirmed_at=args['confirmed_at'], output_policy=g.DIRECT_FIRST_POLICY)
         ops._install_bytes(Path(args['receipt_path']), lr._encoded(receipt))
         storage = wo.preflight(output.parent)
-        lock = t.initialize(Path(args['source']), Path(args['listing']), output,
+        initialize = t.initialize_successor if action == 'initialize-successor' else t.initialize
+        extra = dict(predecessor=args['predecessor']) if action == 'initialize-successor' else {}
+        lock = initialize(Path(args['source']), Path(args['listing']), output,
             receipt=receipt, owner=request['owner'], run_id=request['task'],
             call_limit=args['call_limit'], identity_specs={'C01': args['identity']},
             fallback_specs={'C01': args['fallback']} if args.get('fallback') else {},
-            phase_call_limits=args.get('phase_call_limits'))
+            phase_call_limits=args.get('phase_call_limits'), **extra)
         contract = t._read(output / 'two-stage-contract.json')
         result = dict(lock=lock, contract_sha256=contract['contract_sha256'],
             storage_preflight=storage,
@@ -196,6 +199,16 @@ def main():
         g.atomic_write_json(output / 'layerscene-runtime.json', lr.runtime_manifest())
     elif action == 'inspect':
         result = inspect_authority(output, request, g, t, ops, lr)
+    elif action == 'predecessor-inspect':
+        if args.get('component_id', 'C01') != 'C01':
+            raise g.GuardError('前驱核验仅支持冻结单件 C01')
+        script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / 'black-white-pair-ui-assets-2026-11-07-successor' / 'scripts' / 'successor_workflow.py'
+        process = subprocess.run([sys.executable, '-B', str(script), '--inspect', request['skill_root'], str(output)],
+            input=json.dumps(args.get('expected', {}), ensure_ascii=False), capture_output=True,
+            text=True, encoding='utf-8', timeout=60)
+        result = json.loads(process.stdout)
+        if process.returncode or result.get('error'):
+            raise g.GuardError(result.get('error', '前驱原冻结权威核验失败'))
     elif action == 'reconcile-operation':
         result = reconcile_operation(output, request, args, g, lr)
     elif action == 'preserve-return':
@@ -267,8 +280,9 @@ def main():
                 if before['next_action'] in {'prepare_stage', 'reserve_new_call', 'reserve_existing_attempt', 'resolve_rejection_without_resend', 'mark_failed_without_resend'}:
                     if not ready.get('executor') or ready.get('storage_verified') is not True:
                         raise g.GuardError('临预留前需要执行者和保存链路就绪')
-                    # 回退时 status.next 可能仍指向 direct；检查下一阶段所有可能的 alpha。
-                    if phase == 'alpha' or (phase == 'solid' and before['next_action'] == 'prepare_stage'):
+                    # 独立后继的首次 solid 由图级执行者启动；alpha 保持全新执行者门禁。
+                    successor = t._contract(output)[1].get('successor_policy') == 'reviewed-direct-failure-successor-v1'
+                    if phase == 'alpha' or (phase == 'solid' and before['next_action'] == 'prepare_stage' and not successor):
                         if ready.get('fork_turns') != 'none' or ready.get('fresh') is not True or ready.get('executor') in ready.get('used_executors', []):
                             raise g.GuardError('alpha需要全新fork_turns=none执行者')
             if action == 'inspect':

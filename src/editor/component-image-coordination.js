@@ -36,12 +36,12 @@ export function createComponentImageCoordination(service){
   image.taskPackage={path,sha256:digest};await service.save(image.projectId);
  }
  async function prepare(context){
-  const p=service.current(context.projectId),batch=p.sceneAssembly?.batches.find(b=>b.id===context.assemblyScope?.batchId);
+  const p=service.current(context.projectId),batch=context.predecessor?null:p.sceneAssembly?.batches.find(b=>b.id===context.assemblyScope?.batchId);
   const key=sha(JSON.stringify([p.id,context.pageId,context.interfaceVersionId,context.source.sha256,context.listDigest,batch?.id??context.approval.id,context.instance?.id??null]));
   let image=state(p.id).images.find(i=>i.key===key);
   if(!image){
    const rows=context.approvedRows,members=batch?batch.members.filter(m=>m.kind!=='qualified-version').map(m=>({...copy(m),internalComponentId:'C01',row:copy(rows.find(r=>r.id===m.componentId)??p.referencePlanning.versions.find(d=>d.digest===m.listDigest)?.rows.find(r=>r.id===m.componentId))})):rows.map(row=>({componentId:row.id,internalComponentId:'C01',row:copy(row),approvalId:context.approval.id,maxCalls:context.approval.memberBudgets?.find(m=>m.componentId===row.id)?.maxCalls??(rows.length===1?context.maxCalls:null),requestId:null,taskId:null}));
-   image={id:randomUUID(),key,projectId:p.id,pageId:context.pageId,interfaceVersionId:context.interfaceVersionId,source:copy(context.source),listing:context.listing,listingSha256:context.listingSha256,listRevision:context.listVersion,listDigest:context.listDigest,workflow:copy(context.workflow),confirmation:{approval:copy(context.approval),...(batch?{batchId:batch.id,authorization:copy(batch.confirmation.authorization)}:{})},members,createdAt:new Date().toISOString()};
+   image={id:randomUUID(),key,projectId:p.id,pageId:context.pageId,interfaceVersionId:context.interfaceVersionId,source:copy(context.source),listing:context.listing,listingSha256:context.listingSha256,listRevision:context.listVersion,listDigest:context.listDigest,workflow:copy(context.workflow),...(context.predecessor?{predecessor:copy(context.predecessor)}:{}),confirmation:{approval:copy(context.approval),...(batch?{batchId:batch.id,authorization:copy(batch.confirmation.authorization)}:{})},members,createdAt:new Date().toISOString()};
    state(p.id).images.push(image);
   }
   if(image.source.sha256!==context.source.sha256||image.listingSha256!==context.listingSha256||!isDeepStrictEqual(image.workflow,context.workflow))fail('图片级任务的源图、权威清单或冻结规则已变化');

@@ -122,6 +122,8 @@ test('续作在写文件前拒绝旧批准、非单件质量口径及新增direc
   await assert.rejects(initializeIntermediate(f,s,extra));assert.equal((await readdir(f.root)).includes('intermediate'),false);
  }
  assert.equal(a.intermediate.ancestor_confirmation_id,'fixture-original');
+ await assert.rejects(intermediateOp(f,'initialize-intermediate',{...f.args,confirmation_id:'fixture-intermediate-approval',call_limit:2,phase_call_limits:{direct:0,solid:0,alpha:2},intermediate:a.intermediate},join(f.output,'intermediate-child')),/独立/);
+ assert.equal((await readdir(f.output)).includes('intermediate-child'),false);
 });
 
 async function intermediateSave(f,work,path=f.source,extra={}){

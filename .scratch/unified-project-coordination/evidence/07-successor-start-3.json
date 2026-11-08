@@ -1,0 +1,19 @@
+{
+  "observedAt": "2026-11-08T07:24:54.850Z",
+  "action": "start",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "predecessorTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+  "humanApprovalFile": "samples/alpha-successor/approval.json",
+  "proposalVersion": 1,
+  "approvedProposalSha256": "42861ad14cbf6155694c602965e49b5de4452d9c85a3c35f0f8ef4a26474228e",
+  "newImageCalls": 0,
+  "approvalId": "5fc203e7-0f10-4cf4-853e-5b22dc322083",
+  "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "requestStatus": "submitting",
+  "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+  "imageCoordinationId": "31f05e17-e467-4aa9-af37-90ff42b94dcf",
+  "workflowVersion": "black-white-pair-ui-assets-2026-11-07-successor",
+  "dispatchGranted": false,
+  "status": 200
+}

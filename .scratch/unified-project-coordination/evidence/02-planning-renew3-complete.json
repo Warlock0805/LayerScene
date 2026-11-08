@@ -1,0 +1,14 @@
+{
+  "observedAt": "2026-11-08T07:17:55.795Z",
+  "status": 200,
+  "operationId": "upc-real-planning-01",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "role": "planning",
+  "state": "ready",
+  "expired": false,
+  "expiresAt": 1794124065350,
+  "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+  "sessionId": "42febbad-8a9e-4ca0-b712-546cec95a6fb",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "scope": "同一工程主聊天的原planning绑定和session原生续期；原请求、批准及预算保持，图片调用0。"
+}

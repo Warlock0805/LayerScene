@@ -1,0 +1,40 @@
+{
+  "observedAt": "2026-11-08T07:18:00.140Z",
+  "phase": "after-reconnect",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "id": "79c5e2f6-67c1-4120-b2ec-22ed710fdcbc",
+  "stage": "ready",
+  "revision": 3,
+  "operation": {
+    "path": "/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/suite-request",
+    "input": {
+      "phase": "design-advice",
+      "pageId": "4552e610-541c-49f2-84e2-aa20f4802f55",
+      "instructions": "UPC02断连验收20261108：只读取当前640×480页面与“继续创作”文字，提供一条留白建议。图片调用上限0，不修改画布。"
+    }
+  },
+  "operationSha256": "f2ed3fb6198a8130e9d4b2aca67dec683687cda61f2c71a21a7c651536ff81c8",
+  "requestId": null,
+  "requestRefs": [],
+  "hasPreparation": false,
+  "scope": {
+    "pageIds": [
+      "4552e610-541c-49f2-84e2-aa20f4802f55"
+    ],
+    "selectedPageIds": [
+      "4552e610-541c-49f2-84e2-aa20f4802f55"
+    ],
+    "readyPageIds": [
+      "4552e610-541c-49f2-84e2-aa20f4802f55"
+    ],
+    "members": []
+  },
+  "pageSha256": "4bd4fc86d78424d2cd86eaa5ca580cd36694edf3e89e972515fbc5f841380533",
+  "pageInstancesSha256": "4d1e352c4b9118d418dffe0eb8ed59eabf9bae6f5e01db8137866cd0aab26082",
+  "componentTaskCount": 5,
+  "inFlightCount": 0,
+  "newModelDispatches": 0,
+  "newImageCalls": 0,
+  "browserEvidenceId": "ev_0791df945d4b42c1e3104b9fe8a7747be64e4908c1c8ce92624ade4365faba38",
+  "sameOriginalDraftAndCanvas": true
+}

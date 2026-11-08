@@ -1,0 +1,40 @@
+{
+  "observedAt": "2026-11-08T07:17:45.354Z",
+  "status": 200,
+  "operationId": "upc-real-planning-01",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "role": "planning",
+  "state": "ready",
+  "expired": true,
+  "expiresAt": 1794048074980,
+  "bindingId": "de894f41-b020-475b-bd71-8a71dbcdaf3b",
+  "sessionId": "42febbad-8a9e-4ca0-b712-546cec95a6fb",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "challenge": {
+    "mode": "current-session-open-v1",
+    "operationId": "upc-real-planning-01",
+    "digest": "711a80425f961cb8d6646228b6ecd1308e9cf3eeb98e602de896b3611dcdc6fa",
+    "createdAt": 1794122265350,
+    "expiresAt": 1794124065350,
+    "expectedHost": "local",
+    "expectedProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+    },
+    "artifact": {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\b3a6fbbd-9a63-47ac-b227-c9d7ce527a47.json",
+      "sha256": "711a80425f961cb8d6646228b6ecd1308e9cf3eeb98e602de896b3611dcdc6fa"
+    }
+  },
+  "instructions": {
+    "tool": "open_in_codex",
+    "arguments": {
+      "target": {
+        "type": "file",
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\b3a6fbbd-9a63-47ac-b227-c9d7ce527a47.json"
+      }
+    },
+    "message": "在同一工程主聊天打开此精确文件完成连接续期；沿原请求与原批准继续。"
+  },
+  "scope": "同一工程主聊天的原planning绑定和session原生续期；原请求、批准及预算保持，图片调用0。"
+}

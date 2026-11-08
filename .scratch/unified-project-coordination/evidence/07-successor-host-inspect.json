@@ -1,0 +1,50 @@
+{
+  "observedAt": "2026-11-08T07:23:17.209Z",
+  "action": "inspect",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "newImageCalls": 0,
+  "operation": {
+    "operationId": "probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83",
+    "kind": "host-diagnostic",
+    "workspaceId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "role": "editing",
+    "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+    "state": "verified",
+    "createdAt": 1794122531029,
+    "message": "当前职责聊天的只读诊断已通过",
+    "requiredFiles": [
+      {
+        "path": "E:\\LayerScene\\CONTEXT.md",
+        "sha256": "0b84a65e269143930e0b4d7d273f8b1a2a7585cd9e145acfad129dcae13b205d"
+      },
+      {
+        "path": "E:\\LayerScene\\docs\\component-generation.md",
+        "sha256": "956efb3f4fed308144400db36784d8d27cde9383965063a07e63d67459ccad94"
+      }
+    ],
+    "capabilities": {
+      "identity": {
+        "status": "verified"
+      },
+      "messageDelivery": {
+        "status": "verified"
+      },
+      "fileAccess": {
+        "status": "verified"
+      },
+      "callback": {
+        "status": "verified"
+      },
+      "imageGeneration": {
+        "status": "verified",
+        "evidenceKind": "native-tool-catalog",
+        "message": "当前聊天已实际列出图片工具契约；图片执行结果由原任务核对"
+      },
+      "imageRead": {
+        "status": "verified",
+        "evidenceKind": "native-tool-catalog"
+      }
+    }
+  },
+  "status": 200
+}

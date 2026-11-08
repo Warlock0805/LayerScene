@@ -1,0 +1,17 @@
+{
+  "observedAt": "2026-11-08T07:22:14.837Z",
+  "action": "claim",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "newImageCalls": 0,
+  "requestId": "probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83",
+  "claimGranted": true,
+  "handoff": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\delivery\\probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83.envelope.json",
+    "sha256": "9757a53247a81dfc672dc19790c34366c62732a2ed6dcc29145b654cadcafa5e"
+  },
+  "instructions": {
+    "tool": "functions.exec",
+    "code": "text(JSON.stringify({operationId:\"probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83\",digest:\"1b5c9764da2a075a6c690ec2cd6e18a6a24bf66353a0ecbeb34c5bdf42723c9e\",tools:ALL_TOOLS.filter(t=>/image_gen|view_image/.test(t.name)).map(t=>({name:t.name,description:t.description}))}));const result=await tools.exec_command({\"cmd\":\"& 'C:\\\\Program Files\\\\nodejs\\\\node.exe' 'E:\\\\LayerScene\\\\src\\\\bridge\\\\diagnostic-runner.mjs' '--message-path' 'C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\LayerScene\\\\.current-sessions\\\\delivery\\\\probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83.envelope.json' '--message-sha256' '9757a53247a81dfc672dc19790c34366c62732a2ed6dcc29145b654cadcafa5e' '--request-id' 'probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83' '--thread-id' '01a1b40e-a7d4-7b20-9b74-a8a631366c26' '--operation-id' 'probe-4e1ecd8ba913a60bd6ea500035de5cec37e9d56eb6278206cb865c597969bd83' '--digest' '1b5c9764da2a075a6c690ec2cd6e18a6a24bf66353a0ecbeb34c5bdf42723c9e' '--runner-sha256' '8b300aadea82b368434c608758b7f8126137b846e78099577510b3c3d5774aae'\",\"sandbox_permissions\":\"require_escalated\",\"justification\":\"允许固定本机脚本核对已确认资料并向原本机诊断回写吗？\"});text(result.output);"
+  },
+  "status": 200
+}

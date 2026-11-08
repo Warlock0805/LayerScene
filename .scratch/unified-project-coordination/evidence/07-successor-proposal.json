@@ -1,0 +1,29 @@
+{
+  "observedAt": "2026-11-08T07:20:21.136Z",
+  "action": "proposal",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "predecessorTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+  "humanApprovalFile": "samples/alpha-successor/approval.json",
+  "proposalVersion": 1,
+  "approvedProposalSha256": "42861ad14cbf6155694c602965e49b5de4452d9c85a3c35f0f8ef4a26474228e",
+  "newImageCalls": 0,
+  "proposalId": "b77ca200-5f5f-4666-8366-eb5b8a28716f",
+  "digest": "d9ee8e311ad9ffddbcc29bdc07801817999036f65dfc1a089a78a3766e72c415",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "componentId": "C01",
+  "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+  "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+  "maxCalls": 3,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 1,
+    "alpha": 2
+  },
+  "originalBudget": {
+    "used": 1,
+    "maxCalls": 1
+  },
+  "lineageCallLimit": 4,
+  "stopCondition": "solid质量失败即停；合格透明提前交付；仅合格中间图进入alpha；alpha合格即停且每次全新隔离；未知、保存失败、暂停、方向替换及熔断停止新增调用",
+  "status": 200
+}

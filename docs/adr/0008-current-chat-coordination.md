@@ -2,7 +2,7 @@
 
 Status: accepted
 
-实施状态：工程主聊天双职责接入、原生身份核验、限定队列唤醒、首次创建及选择已有聊天、图片级协调、alpha隔离协议、已审失败件独立后继回退、系列调度、装配、一次继续及方向替换的软件已整合。首次自动创建、空闲零图片业务唤起、关闭视图后的后台执行、图片级任务实际重叠、已发出原返回的方向替换，以及真实宿主重开后同一原owner恢复审核与交付已取得专项证据；两次原生图片工具未重叠。独立后继的真实图片链路、真实alpha及完整离线浏览器行为继续按[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)核对。目标行为和验收以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准，原接手状态保留在[交接结果](../../.scratch/unified-project-coordination/handoff-received.md)。
+实施状态：工程主聊天双职责接入、原生身份核验、限定队列唤醒、首次创建及选择已有聊天、图片级协调、alpha隔离协议、已审失败件独立后继回退、系列调度、装配、一次继续及方向替换的软件已整合。首次自动创建、空闲零图片业务唤起、关闭视图后的后台执行、图片级任务实际重叠、已发出原返回的方向替换，以及真实宿主重开后同一原owner恢复审核与交付已取得专项证据；两次原生图片工具未重叠。真实不可用连接的反馈、草稿保留与恢复及浏览器保存重开已完成验收。独立后继已实证两次全新隔离alpha、原返回保存、真实质量驳回和原owner失败收尾释放；合格透明补缺及保存导出重开仍开放，见[真实收尾报告](../../.scratch/unified-project-coordination/evidence/07-real-alpha-failed-closeout.md)与[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。目标行为和验收以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准，原接手状态保留在[交接结果](../../.scratch/unified-project-coordination/handoff-received.md)。
 
 每个 LayerScene 工程使用一个主聊天提出要求、确认范围并接收结果。主聊天负责界面设计和组件制作的内部协调，临时执行者处理限定工作。用户不承担在长期职责聊天之间转发批准或补充同一业务范围的工作。
 

@@ -497,9 +497,13 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     const reason=await queueReason(t);
     if(reason&&['prepared','stage_done','rejected_content'].includes(t.status)&&!t.paused)return queueAdvance(t,r,reason);
     if(!reason)await validateComponentBatchDependencies(service,t);
-    if(t.status==='stage_done'&&t.attempt?.phase==='solid'&&(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor)))reject('alpha需要全新fork_turns=none隔离执行者');
-    if(isolatedAlpha(t,record)&&((t.status==='stage_done'&&t.attempt?.phase==='solid')||(t.attempt?.phase==='alpha'&&['rejected_content','infrastructure_timeout','blocked_undispatched'].includes(t.status)))){
-     assertAlphaReady({task:t,ready:args.ready,owner:alphaOwner(t),usedExecutors:usedAlphaExecutors()});args.ready.alpha_protocol='component-alpha-task-v1';
+    if((t.status==='stage_done'&&t.attempt?.phase==='solid')||(t.attempt?.phase==='alpha'&&['rejected_content','infrastructure_timeout','blocked_undispatched'].includes(t.status))){
+     const inspected=await invoke(t,'inspect',`alpha-next-${randomUUID()}`);
+     const alphaMayDispatch=['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend'].includes(inspected.status?.next_action);
+     if(alphaMayDispatch){
+      if(args.ready?.fork_turns!=='none'||args.ready?.fresh!==true||t.executors.includes(args.ready?.executor))reject('alpha需要全新fork_turns=none隔离执行者');
+      if(isolatedAlpha(t,record)){assertAlphaReady({task:t,ready:args.ready,owner:alphaOwner(t),usedExecutors:usedAlphaExecutors()});args.ready.alpha_protocol='component-alpha-task-v1';}
+     }
     }
     if(args.ready)args.ready.used_executors=copy(t.executors);
    }

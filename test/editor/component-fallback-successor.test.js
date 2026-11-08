@@ -245,14 +245,55 @@ test('后继alpha每次隔离唯一许可，保存受阻补存同一返回后可
  const first=await alpha('successor-alpha-1');
  assert.equal((await s.op('return-blocked',{attempt_id:first.attempt_id,phase:'alpha',code:'blocked_save_failed',evidence:'受控当前同次原返回尚待补存'})).status,200);
  assert.equal((await s.op('advance',{ready:ready('forbidden-alpha')})).status,409);
+ assert.equal((await s.op('inspect')).value.application.authority.status.reserved_calls,2);
  assert.equal((await accept(first)).value.application.status,'saved_pending_review');
  assert.equal((await s.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:first.attempt_id,candidate_sha256:sha(f.png),reason:'受控透明候选仍有缺口',review:{content_status:'fail',details:'受控外部审核未达到本次透明质量口径'}})).status,200);
+ assert.equal((await s.op('advance')).status,409,'剩余alpha需要全新执行者');
+ assert.equal((await s.op('advance',{ready:{...ready('inherited-alpha'),fresh:false,fork_turns:'all'}})).status,409);
+ assert.equal((await s.op('advance',{ready:{...ready('unverified-alpha'),delegation:undefined}})).status,409);
  assert.equal((await s.op('advance',{ready:ready('successor-alpha-1')})).status,409);
+ assert.equal((await s.op('inspect')).value.application.authority.status.reserved_calls,2,'隔离门禁拒绝时不分配新attempt');
  const second=await alpha('successor-alpha-2');assert.notEqual(first.attempt_id,second.attempt_id);assert.notEqual(first.alphaIsolation.path,second.alphaIsolation.path);
  await accept(second);const reviewed=await f.review(s,{work:second,identitySha256:prepared.identitySha256});assert.equal(reviewed.value.application.status,'delivered',JSON.stringify(reviewed.value.application));
  const inspected=await s.op('inspect');assert.equal(inspected.status,200,JSON.stringify(inspected.value));const inspect=inspected.value.application.authority;assert.equal(inspect.status.reserved_calls,3);assert.equal(inspect.status.all_components_delivered,true);assert.equal((await f.complete(s)).status,200);
  const project=(await f.call(f.base)).value;assert.equal(project.componentGeneration.tasks[0].maxCalls,1);assert.equal(project.componentGeneration.tasks[0].events.filter(e=>e.application.work).length,1);assert.equal(project.componentGeneration.tasks[1].maxCalls,3);assert.equal(project.componentGeneration.supplementations.length,1);
  await f.call(f.base+'/save',{});await f.restart();const recovery=await f.call(f.base+'/generation-recovery'),next=recovery.value.tasks.find(r=>r.task.requestId===s.e.requestId);assert.equal(next.remainingCalls,0);assert.equal(next.canContinue,false);assert.equal(next.task.predecessor.lineageCallLimit,4);assert.equal(next.task.attempt.attempt_id,second.attempt_id);assert.deepEqual((await f.call(f.base)).value.componentGeneration.supplementations,project.componentGeneration.supplementations);
+});
+
+test('后继两次alpha均内容失败耗尽新增预算后，原owner无需新执行者即可收尾并保留缺件',async t=>{
+ const f=await failedPredecessor(t),predecessor=(await f.call(f.base)).value.componentGeneration.tasks[0],s=await startSuccessor(f),prepared=await f.prepare(s),opaque=solidPng();
+ assert.equal((await f.save(s,prepared.work,opaque)).status,200);
+ assert.equal((await f.review(s,prepared,opaque)).value.application.status,'stage_done');
+ let last;
+ for(const executor of ['rejected-alpha-1','rejected-alpha-2']){
+  const ready={executor,storage_verified:true,fork_turns:'none',fresh:true,delegation:{tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:executor},evidence:'受控全新无历史alpha执行者'}};
+  const advanced=await s.op('advance',{ready});assert.equal(advanced.status,200,JSON.stringify(advanced.value));assert.equal(advanced.value.application.dispatchGranted,true);last=advanced.value.application.work;
+  assert.equal((await s.op('image-started',{attempt_id:last.attempt_id,executor,evidence:'受控外部工具开始',package_sha256:last.alphaIsolation.sha256,observed_reference_sha256:sha(opaque)})).status,200);
+  const receipt=await saveAlphaReturn({packetPath:last.alphaIsolation.path,packageSha256:last.alphaIsolation.sha256,executorId:executor,toolArguments:last.toolArguments,rawResult:{image_url:'data:image/png;base64,'+f.png.toString('base64')},observedReferenceSha256:sha(opaque),forwarded:true});
+  assert.equal((await s.op('accept-return',{component_id:'C01',phase:'alpha',attempt_id:last.attempt_id,result_json_path:receipt.resultJsonPath,expected_result_fingerprint:receipt.resultFingerprint,expected_image_sha256:receipt.imageSha256,forwarded:true,alpha_receipt_path:last.alphaIsolation.save.receiptPath})).status,200);
+  assert.equal((await s.op('reject-reviewed',{component_id:'C01',phase:'alpha',attempt_id:last.attempt_id,candidate_sha256:sha(f.png),reason:'受控透明输出质量失败',review:{content_status:'fail',details:'受控候选未满足冻结透明输出质量要求'}})).status,200);
+ }
+ const before=(await s.op('inspect')).value.application.authority.status;
+ assert.equal(before.reserved_calls,3);assert.equal(before.budget_exhausted,true);assert.equal(before.phase_budget_exhausted,true);assert.equal(before.next_action,'mark_failed_without_resend');
+ const closed=await s.op('advance');assert.equal(closed.status,200,JSON.stringify(closed.value));assert.equal(closed.value.application.dispatchGranted,false);assert.equal(closed.value.application.work,undefined);
+ const repeated=await s.op('advance');assert.equal(repeated.status,200,JSON.stringify(repeated.value));assert.equal(repeated.value.application.dispatchGranted,false);assert.equal(repeated.value.application.work,undefined);
+ const ended=(await s.op('inspect')).value.application.authority.status;assert.equal(ended.reserved_calls,3);assert.equal(ended.workflow_ended,true);assert.deepEqual(ended.failed,['C01']);assert.deepEqual(ended.missing_components,['C01']);
+ assert.equal((await s.callback(undefined,'failed',{error:'受控新增3次耗尽，组件质量未合格'})).status,200);
+ const image=(await f.call(f.base+'/image-coordination/'+s.e.context.imageCoordinationId)).value;assert.equal(image.owner.state,'released');assert.equal(image.receipt.workflowEnded,true);assert.deepEqual(image.receipt.missing,['C01']);
+ const project=(await f.call(f.base)).value,task=project.componentGeneration.tasks.find(task=>task.id===s.e.context.id);
+ assert.equal(task.attempt.attempt_id,last.attempt_id);assert.deepEqual(task.executors,[s.owner,'rejected-alpha-1','rejected-alpha-2']);assert.equal(project.versions.length,0);assert.deepEqual(project.componentGeneration.tasks[0],predecessor);
+});
+
+test('后继alpha调用未知时保留原attempt与消耗，全新执行者不能重新派发',async t=>{
+ const f=await failedPredecessor(t),s=await startSuccessor(f),prepared=await f.prepare(s),opaque=solidPng();
+ await f.save(s,prepared.work,opaque);assert.equal((await f.review(s,prepared,opaque)).value.application.status,'stage_done');
+ const ready=executor=>({executor,storage_verified:true,fork_turns:'none',fresh:true,delegation:{tool:'collaboration.spawn_agent',forkTurns:'none',toolResult:{task_name:executor},evidence:'受控全新alpha执行者'}});
+ const advanced=await s.op('advance',{ready:ready('unknown-alpha')}),work=advanced.value.application.work;assert.equal(advanced.status,200,JSON.stringify(advanced.value));
+ assert.equal((await s.op('image-started',{attempt_id:work.attempt_id,executor:work.executor,evidence:'受控外部工具已开始且返回未知',package_sha256:work.alphaIsolation.sha256,observed_reference_sha256:sha(opaque)})).status,200);
+ assert.equal((await s.callback(undefined,'unknown',{error:'受控外部工具返回未知，核对同一调用'})).status,200);
+ assert.equal((await s.op('advance')).status,409);assert.equal((await s.op('advance',{ready:ready('forbidden-unknown-retry')})).status,409);
+ const inspected=await s.op('inspect');assert.equal(inspected.status,200,JSON.stringify(inspected.value));assert.equal(inspected.value.application.authority.status.reserved_calls,2);
+ const task=(await f.call(f.base)).value.componentGeneration.tasks.find(task=>task.id===s.e.context.id);assert.equal(task.attempt.attempt_id,work.attempt_id);assert.equal(task.inFlight,true);assert.deepEqual(task.executors,[s.owner,'unknown-alpha']);
 });
 
 test('原返回材料漂移在审阅、批准及首次图片许可边界均被拒绝',async t=>{

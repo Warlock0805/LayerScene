@@ -277,7 +277,7 @@ def main():
                 before = t.status(output)
                 phase = (before.get('next') or {}).get('phase')
                 ready = args.pop('ready', {})
-                if before['next_action'] in {'prepare_stage', 'reserve_new_call', 'reserve_existing_attempt', 'resolve_rejection_without_resend', 'mark_failed_without_resend'}:
+                if before['next_action'] in {'prepare_stage', 'reserve_new_call', 'reserve_existing_attempt', 'resolve_rejection_without_resend'}:
                     if not ready.get('executor') or ready.get('storage_verified') is not True:
                         raise g.GuardError('临预留前需要执行者和保存链路就绪')
                     # 独立后继的首次 solid 由图级执行者启动；alpha 保持全新执行者门禁。

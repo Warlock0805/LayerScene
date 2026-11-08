@@ -35,6 +35,12 @@
 
 后继每次alpha及合法重试仍创建全新`fork_turns="none"`执行者。前驱失败核验由图片级协调者和确定性门禁完成；专用包仍仅含当前合格中间图及允许字段，不加入前驱源截图、清单、失败候选或旧回执。新的制作执行期不改变本协议的最小输入、同次原返回保全及父owner单写边界。
 
+## 合格中间图独立透明续作
+
+[独立透明续作](component-alpha-intermediate.md)使用新固定版本`black-white-pair-ui-assets-2026-11-08-alpha-intermediate`，仅建立alpha阶段，独立批准的上限为direct0、solid0、alpha2。原direct失败及合格solid依据由服务和冻结核验器从两代权威材料只读核对；不把原solid写成本期已执行阶段。历史消耗4、本次最多2和谱系上限6分别保存。
+
+本期首次alpha同样先取得全新`fork_turns="none"`委派及最小冻结包，原`advance`唯一许可、`image-started`观察绑定、同次原对象/PNG和短回执核验全部沿本协议。只有首次真实内容质量失败才可第二次；未知或保存失败核对同一原attempt，超时不自动补回调用权。纯终态不索取fresh委派或派发许可。原图级owner保持单写，完整新批准不进入alpha专用包。
+
 ## 专用执行者的输入与保存
 
 包仅包含该 attempt、实际 alpha 身份、父 owner/runId 的必要标识、合格中间图路径及摘要、完整 `toolArguments`、`limit:1`、独立返回路径、暂停标记与只写自身返回的治理信息。包不含源截图、组件清单、批次原文、其他候选、父聊天或历史。完整提示词和参数按冻结记录核验，`referenced_image_paths` 仅为本件中间图，`transparent_background:true`。

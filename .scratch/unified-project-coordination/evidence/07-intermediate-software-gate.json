@@ -1,5 +1,5 @@
 {
-  "ready": false,
+  "ready": true,
   "base": "e5c5dabb385e0b14bfbb504863f935aed1989604",
   "reviewedHead": "f64faca894b531f13a27810e33eef3af2888f464",
   "evidenceHead": "7a27c3347d69f6ec3929bd3953bbe0e2674a5713",
@@ -16,10 +16,16 @@
   "additionalCallLimit": 2,
   "lineageCallLimit": 6,
   "uiReview": {
-    "target": "0683417c93df4374680378d5e08286cc48bc77c8",
+    "initialTarget": "0683417c93df4374680378d5e08286cc48bc77c8",
+    "target": "7285d2cfe4a8175d38649476b87715b905e02504",
     "standardsFindings": 0,
-    "specStatus": "正在复现同次批准及准备结果被后台快照提前观察的异步边界",
-    "ready": false
+    "specFindings": 0,
+    "initialSpecFindings": 1,
+    "fixedBy": "b419c4bbfb68524239479120e98e9ab67311a57e",
+    "domTestsPassed": 30,
+    "legacyPanelTestsPassed": 2,
+    "specStatus": "原P2已由单一全新实施者修复并复核",
+    "ready": true
   },
-  "scope": "核心受控软件与固定快照审查通过；真实入口追加修复的复审尚未完成，继续停止新图片调用"
+  "scope": "核心软件及真实入口追加修复的两轴审查与相关受控复验均通过；实际PNG及装配正向验收仍单独取证"
 }

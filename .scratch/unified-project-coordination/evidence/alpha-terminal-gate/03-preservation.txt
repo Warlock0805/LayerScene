@@ -1,0 +1,10 @@
+✔ 后继alpha每次隔离唯一许可，保存受阻补存同一返回后可合法重试并以新增3次结束 (71337.5889ms)
+✔ 后继alpha调用未知时保留原attempt与消耗，全新执行者不能重新派发 (33277.9527ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 104807.648

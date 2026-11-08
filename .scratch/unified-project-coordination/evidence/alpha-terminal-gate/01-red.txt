@@ -1,0 +1,29 @@
+✖ 后继两次alpha均内容失败耗尽新增预算后，原owner无需新执行者即可收尾并保留缺件 (43102.0283ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 43268.2375
+
+✖ failing tests:
+
+test at test\editor\component-fallback-successor.test.js:258:1
+✖ 后继两次alpha均内容失败耗尽新增预算后，原owner无需新执行者即可收尾并保留缺件 (43102.0283ms)
+  AssertionError [ERR_ASSERTION]: {"error":"alpha需要全新fork_turns=none隔离执行者"}
+
+  409 !== 200
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/upc-alpha-terminal-gate/test/editor/component-fallback-successor.test.js:273:44)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

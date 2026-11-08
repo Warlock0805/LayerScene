@@ -141,3 +141,11 @@
 - root已按既定条件累计移除18个已合入且干净的本轮实施树，原交接六个工作树、全部分支与两个有修改的实施树保留，见[首批记录](execution/worktree-cleanup-20261108.json)和[最后两树记录](execution/worktree-cleanup-final-20261108.json)。文档同步不修改运行工程。
 
 - [最终磁盘保全](evidence/06-final-open-project-preservation.json)：2026-11-08T08:11:38.416Z，唯一打开专项revision87=磁盘87、editorDirty=false/contentMatchesDisk=true，其余工程未打开；产品源码仍为4f26010。
+
+## 2026-11-08 合格solid独立透明续作已批准当前前沿
+
+- 文档基线`7c022e77728d044d00cbfea716aa0ff5efe4d329`；用户2026-11-08T12:39:52.125Z真实批准[提案v1](samples/alpha-intermediate/proposal.md)的新功能及独立最多2次alpha，见[批准](samples/alpha-intermediate/approval.json)。冻结提案SHA`12d665831dbcf4c834c553d848ab4f0d10f61695bb80c792e6fbaee0bad1e0b3`及用户原生14502行SHA`9a2074c35fc74c983bdd3da2a291ec2a89fdeba3152245ff2c310799a2573baa`保持；历史提案状态及Comments不改写。
+- 范围已同步[正式规格](spec.md#已审合格solid的独立透明续作)、07/06及矩阵。仅权威已审solid可用于alpha-only新固定版本；原direct1/1、第一后继3/3、本次最多2分开核对，历史累计4、谱系上限6。旧冻结材料与预算只读，不挪用原7次样本、violet、第一后继旧3次或奖励额度。
+- 新软件尚未合入、实际新图片0/2；原后继failed/owner released/workflowEnded=true、实际3/3耗尽、透明合格0/C01缺件保持。历史终身门禁差异由本次新范围实现跨kind唯一活跃、真实历史终态与累计预算核验、同批准只消费一次解决；批准不直接构成可绕过门禁的调用许可。
+- 当前前沿为新范围TDD、两轴修复复核、零图片公开流程验证，然后执行已批准真实样本。首轮与重试均fresh none，准备/并发/冷恢复、未知/保存失败、暂停/方向替换及返回保存保护均需验证；真实合格PNG经独立版本和两代谱系补齐根C01，装配、普通文字、保存导出与重开仍待取得正向证据。
+- 原10项任务、A01至A13原文及门槛保持；07原16项仍13项已满足、3项正向缺项保留，新增8项未验证。01/02/03/04/05/08/09/10共8项completed，06/07开放。原三图4/7且3/4、violet1/4与verification_incomplete历史限制保持；本次文档同步不操作产品服务或运行工程。

@@ -53,8 +53,8 @@ export function createAlphaIntermediate(service,{state,rootOf,runtime,adapter,ex
    const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);if(!parent||!sameScope(parent,task))continue;
    const child=state(id).tasks.find(t=>t.approval.id===a.id);
    if(!child||child.preparation?.state==='preparing'||child.inFlight||child.requestStatus==='unknown'||!['failed','completed'].includes(child.requestStatus)||p.componentImageCoordination?.images.find(i=>i.id===child.imageCoordinationId)?.owner?.state!=='released')fail('同一缺件已有独立批准或活跃续作，请核对原事务');
-   // 当前批准只覆盖历史4加本期2，已有同缺件透明续作必须保留其消耗。
-   if(child.continuationKind==='alpha-intermediate')fail('该缺件累计谱系已分配至6次，请核对既有透明续作');
+   // 当前新增批准仅覆盖已核验的两代历史4次；额外执行期须先重新核对累计范围。
+   fail('同根缺件还有其他历史执行期，本批准仅覆盖已核验的direct1和首个后继3次，请核对累计范围');
   }
   if(p.sceneAssembly?.batches.find(b=>b.id===old.assemblyScope?.batchId)?.enabled===false)fail('原批次已暂停，停止新增透明续作调用');
   if(consecutiveTimeouts()>=2)fail('连续基础设施超时已熔断，先核对原调用');

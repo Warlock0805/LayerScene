@@ -10,7 +10,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const probe=fileURLToPath(new URL('./component-runtime-probe.py',import.meta.url));
 const version='black-white-pair-ui-assets-2026-10-27',fingerprint='b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24';
 const successorVersion='black-white-pair-ui-assets-2026-11-07-successor',successorFingerprint='7669e5735542fdb2c90311a46b7b4541b033fe45acf609e03dd9f4716cac101a';
-const intermediateVersion='black-white-pair-ui-assets-2026-11-08-alpha-intermediate',intermediateFingerprint='e0b24065fb21f9824c46c18a30df04f41094727e66be8895fe8a33799c008681';
+const intermediateVersion='black-white-pair-ui-assets-2026-11-08-alpha-intermediate',intermediateFingerprint='bf5cea194aff54cdd81131eb0aaa01e678dd85066f367ab6648526c234217b54';
 
 function run(executable,args,{timeoutMs=30000}={}) {
  return new Promise((resolve,reject)=>{

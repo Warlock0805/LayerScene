@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-09T06:36:52.071Z",
+  "action": "inspect",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "inputOperationId": "upc-alpha-single-files-final-20261109",
+  "newImageCalls": 0,
+  "requestId": "probe-80d92f64cbbbf2d3d7c97d8a9082ba4cdbd0b94ab5d40d3849995869ac81aa10",
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "probe-80d92f64cbbbf2d3d7c97d8a9082ba4cdbd0b94ab5d40d3849995869ac81aa10",
+    "state": "verified",
+    "role": "editing",
+    "createdAt": 1794206116638
+  }
+}

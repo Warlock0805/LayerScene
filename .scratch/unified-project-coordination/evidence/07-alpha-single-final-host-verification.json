@@ -1,0 +1,34 @@
+{
+  "verifiedAt": "2026-11-09T06:37:01.228Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "requestId": "probe-80d92f64cbbbf2d3d7c97d8a9082ba4cdbd0b94ab5d40d3849995869ac81aa10",
+  "state": "verified",
+  "claimed": true,
+  "claimable": false,
+  "nativeExecution": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+    "line": 21575,
+    "rawLineSha256": "5fd059f0c852efc2efc23520e7a4f405bb700b2180cd0c53d60c3adac072c692",
+    "callId": "call_b9c5616617914f449222c2b9003f0c5f",
+    "exactCodeSha256": "a7459da321b781764da4e93e13122e2356427d891f82f7e58fe732c76d495207"
+  },
+  "files": [
+    {
+      "path": "E:\\LayerScene\\docs\\component-generation.md",
+      "sha256": "ff6889f118a58b90d8cac2dfeffa4d3b7d1e984f17c1fd0d864c788e53ad4e34"
+    }
+  ],
+  "requiredFileCount": 1,
+  "originalConnection": {
+    "operationId": "upc-real-editing-01",
+    "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+    "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+    "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "state": "ready",
+    "expiresAt": 1794207134213
+  },
+  "projectRevision": 108,
+  "projectSaved": true,
+  "newImageCalls": 0,
+  "scope": "文档同步及最终集成审查后，原主聊天原生执行独立零图片资料诊断；原业务和图片不重派、不创建聊天或Codex环境"
+}

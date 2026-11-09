@@ -2,7 +2,7 @@
 
 Status: accepted
 
-实施状态：工程主聊天双职责接入、原生身份核验、限定队列唤醒、首次创建及选择已有聊天、图片级协调、alpha隔离协议、已审失败件独立后继回退、系列调度、装配、一次继续及方向替换的软件已整合。首次自动创建、空闲零图片业务唤起、关闭视图后的后台执行、图片级任务实际重叠、已发出原返回的方向替换，以及真实宿主重开后同一原owner恢复审核与交付已取得专项证据；两次原生图片工具未重叠。真实不可用连接的反馈、草稿保留与恢复及浏览器保存重开已完成验收。独立后继已实证两次全新隔离alpha、原返回保存、真实质量驳回和原owner失败收尾释放；合格透明补缺及保存导出重开仍开放，见[真实收尾报告](../../.scratch/unified-project-coordination/evidence/07-real-alpha-failed-closeout.md)与[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。目标行为和验收以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准，原接手状态保留在[交接结果](../../.scratch/unified-project-coordination/handoff-received.md)。
+实施状态：原10项专项任务全部completed。工程主聊天协调、真实宿主接入与恢复及本次单次透明续作的完整正向链已有证据；唯一alpha1/1合格，经三代谱系补根C01、独立文字装配、整屏revise审核、幂等、导出及产品进程/Chrome冷重开完成。现产品`1ff51266`、PID52896、地址4325，专项revision108、组件2/2、文字3/3、磁盘一致。历史失败保持，整屏视觉定稿仍待确认。当前结论及原证据边界见[真实收尾](../../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)和[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)；目标行为以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准。
 
 每个 LayerScene 工程使用一个主聊天提出要求、确认范围并接收结果。主聊天负责界面设计和组件制作的内部协调，临时执行者处理限定工作。用户不承担在长期职责聊天之间转发批准或补充同一业务范围的工作。
 
@@ -30,7 +30,11 @@ Status: accepted
 
 已审direct失败且原批准耗尽的组件，明确新增批准后采用[独立后继回退](../component-fallback-successor.md)。后继形成新的制作执行期（epoch），独立保存批准、contract、request/task、owner/run及预算，并引用前驱；原contract/task/attempt、审核、完整返回、owner/run、预算和旧图片回执只读保留。前驱与后继构成制作谱系，合格后继通过明确补缺关联提供新版本，历史失败仍表达当时结果。当前后继固定新增direct0、solid1、alpha2，共3次；本轮teal/C01原direct1/1与新增3的谱系上限4分别核对，未用额度不在样本间转移。每次alpha继续使用全新隔离执行者、最小完整输入及唯一许可。
 
-已审合格solid需要继续透明化时，采用[独立透明续作](../component-alpha-intermediate.md)：新固定版本仅包含alpha，保留独立批准、请求、契约、执行期及owner/run；两代原契约、图片回执、审核、原返回和预算只读。服务只从权威已审核材料选择solid，重新核验原源图/清单/身份、完整返回和图级终态；不接受客户端任意PNG作为合格依据。本轮独立批准仅覆盖历史direct1/1、第一后继3/3后的新增alpha最多2，累计谱系上限6；合格即停，首次真实内容质量失败才允许第二次，首轮与重试均保持全新隔离。该取舍复用已有合格中间图并保留原消耗，不重做direct或solid，也不通过改写旧任务恢复额度。该软件范围及全新双轴复核已通过；本期真实alpha2/2、谱系6/6，透明合格0并完成失败终态释放；合格补缺及保存导出重开仍未验，具体证据见专项矩阵。
+已审合格solid需要继续透明化时，采用[独立透明续作](../component-alpha-intermediate.md)：新固定版本仅包含alpha，保留独立批准、请求、契约、执行期及owner/run；两代原契约、图片回执、审核、原返回和预算只读。服务只从权威已审核材料选择solid，重新核验原源图/清单/身份、完整返回和图级终态；不接受客户端任意PNG作为合格依据。本轮独立批准仅覆盖历史direct1/1、第一后继3/3后的新增alpha最多2，累计谱系上限6；合格即停，首次真实内容质量失败才允许第二次，首轮与重试均保持全新隔离。该取舍复用已有合格中间图并保留原消耗，不重做direct或solid，也不通过改写旧任务恢复额度。该软件范围及全新双轴复核已通过；2026-11-08执行期真实alpha2/2、谱系6/6，透明合格0并完成失败终态释放，当时合格补缺及保存导出重开未验。该历史结果保持，当前交付义务由下述已批准单次续作的真实完整链满足，具体证据见专项矩阵。
+
+针对同一已审solid的单次透明续作，另行批准新固定版本`black-white-pair-ui-assets-2026-11-09-alpha-single`及最多1次alpha。新执行期只读核验三代历史6次，保留原direct1/1、solid后继3/3、上期alpha-only2/2及本次1/1四段预算，谱系7/7；独立批准、request/task、contract、epoch及owner/run不合并旧额度。真实唯一原PNG已合格并补根C01，旧13/16、6/8及两次质量失败保持各自已结束执行期的事实。
+
+当前根成员通过完整谱系和权威补缺解析新版本，原失败任务不加binding，历史requestStatus failed不改，当前qualified/error:null反映现有可用成果。明确装配重新核对原PNG、批准与交付，沿当前及任意祖先保护暂停和方向替换；已替换方向的迟到版本仍保存，恢复与冷重开不自动应用旧方向。当前交付义务由合法single版本和原批次完整持久化链满足，不重判旧失败。软件TDD、双轴修复复核与真实同一PNG的装配导出重开分别留证，见[单次续作](../component-alpha-intermediate.md)及[装配协议](../scene-assembly.md)。整屏revise与单件合格保持独立。
 
 唯一活跃保护跨solid后继与透明续作kind覆盖同根组件谱系，历史终态与累计消耗核验后才允许消费本次新批准；同批准仅消费一次。补缺关联指向根缺件并保留直接前驱，暂停、方向替换和迟到应用均沿完整谱系追溯根任务的原装配批次。这样既保留合法历史续作的可能，也避免把结束的旧批准当成可复用额度。
 

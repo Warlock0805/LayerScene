@@ -1,5 +1,41 @@
 # 合格中间图的独立透明续作
 
+## 已批准单次透明续作的完整交付
+
+专项teal/C01本次唯一alpha实际1/1、合格1/1，历史6加本次1为谱系7/7，unknown0、owner released。独立版本`3b29625d-ff19-489e-aa08-e5656a7cab48`经完整三代前驱补齐根C01，原PNG2172×724、SHA-256 `f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d`在工具原图、原返回、候选、版本、导出与备份中一致。原根批次现组件2/2、独立文字3/3，当前C01卡片qualified、error:null；根请求历史failed与原任务无binding保持。证据见[真实收尾](../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)。
+
+本次已完成真实入口、单件审核、根补缺、明确装配、整屏审核、幂等、导出和产品进程冷重开。现产品代码`1ff51266`、PID52896、地址`http://127.0.0.1:4325/`，专项revision108与磁盘一致、editorDirty=false；2图片和3普通文字共5层。整屏审核为revise，视觉定稿仍待确认；素材合格与整屏待调整分别展示。原10项专项任务全部completed，旧13/16、6/8及旧图片失败是已结束执行期的历史结果，当前相同交付义务由本次合法版本的完整链满足。
+
+### 单次范围、接口与预算
+
+[冻结提案v1](../.scratch/unified-project-coordination/samples/alpha-interior-preservation/proposal.md)及[原生批准](../.scratch/unified-project-coordination/samples/alpha-interior-preservation/approval.json)绑定新增最多1次alpha，提案SHA-256为`67ba9e2c4983b3a162a7f300a72103fffaef97c415ec0bcfdc65c20ba1e46372`。唯一输入为原已审solid，attempt `3c5e4b3161f8422a9e7420d77f52db28`、PNG SHA-256 `5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7`。本次没有重做direct或solid，实际调用一次且无重试；原其他样本与奖励额度独立。
+
+固定版本为`black-white-pair-ui-assets-2026-11-09-alpha-single`，指纹`e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f`，`continuationKind:"alpha-single"`、`intermediate_policy:"reviewed-solid-alpha-single-v1"`、批准schema `component-alpha-single-approval-v1`。公开基础路径`/api/projects/<projectId>/alpha-single`沿本机编辑器认证：GET仅查看，POST `/proposal`审阅三代历史、`/approve`保存实际用户批准、`/start`单独提交工程主聊天请求。实际浏览器验证批准后task0、单独开始后唯一task1；批准、开始及执行权均不代替原advance图片唯一许可，见[真实入口核对](../.scratch/unified-project-coordination/evidence/07-alpha-single-browser-preflight-verification.json)。
+
+新批准、request/task、contract、制作执行期及owner/run独立。`historicalBudgets`分别保留原direct1/1、solid后继3/3、上期alpha-only2/2，`originalBudget`为6/6；本次`maxCalls:1`、阶段上限`{direct:0,solid:0,alpha:1}`、`lineageCallLimit:7`。服务只读核验权威solid、完整原返回/审核/源图/清单/身份和三代终态、owner释放、实际消耗及停止条件，保持跨kind唯一活跃、同批准一次消费、准备并发与冷恢复同身份。旧ledger actual_calls:null不反填，四段预算分别追溯。
+
+### 冻结提示词与隔离
+
+新版本`ALPHA_SINGLE_PROMPT`的完整文本为：
+
+> 将参考图中的完整青绿色按钮作为一整块前景保留：浅青色圆角外缘、青绿色内面和上缘水平高光均属于主体。按钮内面是连续、不透明的实心区域。将按钮圆角外轮廓之外的黑色画布转换为真实透明，只在圆角外边缘保留原有抗锯齿过渡。保持参考图的主体轮廓、横纵比例、颜色和高光位置。输出一张完整按钮组件PNG。
+
+工具参数仅含该prompt、实际冻结的唯一solid `referenced_image_paths`和`transparent_background:true`，不追加源页文字排除或遮挡补全段落，不传`num_last_images_to_include`。实际执行者fresh `fork_turns="none"`，只接收最小完整冻结包和一次许可，观察唯一solid并保存/展示同次完整原对象与原PNG，图级owner单独审核与写账本。[原生图片核验](../.scratch/unified-project-coordination/evidence/07-alpha-single-native-image-verification.json)与[运行独立核对](../.scratch/unified-project-coordination/evidence/07-alpha-single-runtime-verification.json)证明唯一调用、同exec展示及原hint文件字节一致；[原尺寸边缘复核](../.scratch/unified-project-coordination/evidence/07-alpha-single-edge-verification.json)和四个1:1深浅底检查片支持实心内面、边框及高光保持。本次样本合格不表示其他组件必然合格。
+
+一次真实质量失败即结束；未知、保存失败、归属不明、材料变化、暂停、替换、熔断或耗尽均停止新增调用并核对同次原返回。新执行期不改写旧失败、不换工具或算法修补原PNG，也不从其他批准取得额度。
+
+### 完整谱系、装配与持久化
+
+本次`predecessor.taskId`指上期alpha-only，`rootTaskId`指原direct；`lineageTaskIds`完整保留原direct、solid后继、上期alpha-only。补缺的`predecessorTaskId`指根C01，`intermediateTaskId`指直接前驱，`successorTaskId`指本次single，完整谱系与具体版本、PNG摘要共同保存。根成员经核验补缺读取当前合格版本；当前qualified与原requestStatus failed分别保留，历史任务不增加binding。
+
+暂停沿完整谱系追溯根装配批次；暂停时合格原版本保存并延后应用，合法恢复仅应用同一版本。当前或任意祖先方向替换时，同次原PNG与独立版本保存，恢复及冷重开不自动装配旧方向。原根批次漏读补缺已修复，51项软件结果、48项修复复验按各自范围使用且不相加；[全新双轴复核](../.scratch/unified-project-coordination/evidence/review-alpha-single-assembly-final.md)均0。
+
+[最终装配核对](../.scratch/unified-project-coordination/evidence/07-alpha-single-assembly-final-verification.json)证明同一计划实际采用两次只保存一个operation，2图片和3普通文字共5层；原10对象及4旧版本元数据保持。实际整屏审核revise后，[导出](../.scratch/unified-project-coordination/evidence/07-alpha-single-export-verification.json)保留6文件及manifest，完整备份549文件、5版本/5合格档案经[逐件核对](../.scratch/unified-project-coordination/evidence/07-alpha-single-backup-files-verification.json)与原源一致。[真实产品进程冷重开与全新Chrome](../.scratch/unified-project-coordination/evidence/07-alpha-single-browser-final-verification.json)恢复revision108及相同版本、文字、谱系与revise；本次不是新的Codex宿主重开证明，原宿主证据沿[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)复用。新旧材料、奖励和两处已有修改由[最终保护](../.scratch/unified-project-coordination/evidence/07-alpha-single-final-preservation.json)核对。
+
+## 上期2次透明续作的冻结协议与历史结果
+
+下文描述上期独立批准最多2次、累计6的执行期。其实际2/2、质量失败和原缺件结论保持；本次合法single完成同根交付，不重判上期图片。
+
 独立透明续作将已真实审核合格的solid原PNG继续制作成透明组件。它使用独立批准、请求、契约、制作执行期和图片级owner/run，只包含alpha；原direct及第一后继的材料、失败结论、预算和回执保留。适用范围与验收见[正式规格](../.scratch/unified-project-coordination/spec.md#已审合格solid的独立透明续作)和[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。
 
 ## 入口与批准

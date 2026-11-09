@@ -2,7 +2,7 @@
 
 集成分支：`codex/unified-project-coordination`。原代码固定点：`f94054323d6f7f462a942920f50f12ee4fe85a72`。
 
-当前完成：01/02/03/04/05/08/09/10（8项）；开放：06/07。当前证据快照见文末及[验收矩阵](evidence/06-acceptance-matrix.md)。
+当前完成：01/02/03/04/05/06/07/08/09/10（10项）；当前实施与验收前沿为空。本期单次1/1合格及完整装配持久化链已通过，整屏revise保持；历史失败按原执行期记录。现产品1ff51266/PID52896/4325、专项revision108，见文末及[验收矩阵](evidence/06-acceptance-matrix.md)。
 
 ## 2026-11-07 接手与任务 01
 
@@ -165,3 +165,23 @@
 任务仍10项，01/02/03/04/05/08/09/10共8项completed，06/07开放。本期alpha2/2、谱系6/6、两张质量fail、透明合格0/C01缺件及原failed/released/ended保持；本次图片调用0。合格补缺、装配、保存导出重开与06最终组合继续未验，旧样本预算和原奖励保护独立保留。
 
 本次文档同步集成`5d599c5`；选择器修复7a80d0f随3811b11合入，相关61/61、owner3/3及[最终双轴](evidence/review-terminal-wake-final.md)0/0通过。当前产品源`dd65f35e1644d073709ad9fad02135245e308edd`、PID53156、地址4325，见[启动记录](execution/service-20261109-104713.json)。[正式验收](evidence/02-terminal-wake-real-validation.md)负向GET5/5、活跃主聊天r2限定GET至一次领取/原生verified及后续GET停止通过；固定代码摘要匹配，增量只读1份文件，首轮完整性失败与取消保留。Chrome保存7动作及独立新环境重开6动作均complete；[最终保护](evidence/02-terminal-wake-final-preservation.json)确认完整工程revision98、31材料、三代任务/图片、原奖励及两处已有修改与基线一致，无未保存编辑。该证据不增加空闲自动唤醒或真实图片合格结论。
+
+## 2026-11-09 单次合格补缺与专项验收完成
+
+文档交付基线`6e2a002`，业务证据见集成`bf0e8420`的[真实收尾](evidence/07-real-alpha-single-closeout.md)。本次唯一alpha1/1、合格1、unknown0、owner released，独立版本`3b29625d-ff19-489e-aa08-e5656a7cab48`及补缺`d3181224-ac26-4192-9948-633315b1ff1a`保存；同一原PNG在工具返回、版本、导出与549文件完整备份中一致。四段实际预算1/1、3/3、2/2、1/1，谱系7/7；各独立批准实际原三图4/7、violet1/4、首后继3/3、上期2/2、本期1/1，共11次，余量不跨范围转移，旧ledger空字段保持。
+
+根批次投影与明确装配实现`84d5558f`由`65053f41`独立整合；初审唯一P3经全新实施者`6b906306`修复并合入`1ff51266`，[最终fresh双轴](evidence/review-alpha-single-assembly-final.md)0/0。51项软件验证与48项适用复验有重叠，不相加。现产品PID52896加载`1ff51266`，地址4325；根批次2/2、普通文字3/3、当前页5层，同一计划两次实际采用只保留一个operation。实际整屏revise，视觉定稿待确认。
+
+五个最终真实Chrome场景51步均complete（含5个起始步骤，即46个显式动作），page-error0。真实导出`66233285-dbb1-4e27-9d3d-3d9f9dbc8290`、6文件及manifest、549文件完整备份、5版本/5合格档案逐件核对；产品进程在原4325冷重开并由全新Chrome恢复revision108、相同版本/文字/谱系/revise后保存。原10对象、4旧元数据、3历史task/image、31材料、原奖励及两处已有修改保持。现01至10全部completed，当前实施与验收前沿为空；原奖励仍按自身暂停/未知及批准状态独立待续。
+
+原direct、solid后继及上期alpha-only均为已结束历史范围。原13/16、6/8、旧未勾质量项和旧失败回执保留其当时事实；它们不再列为当前待执行样本。当前同类必需正向要求，由已批准单次续作的同一合格PNG及完整链逐项满足，不将旧失败图或根请求改成成功。
+
+| 当前交付义务及历史对应项 | 本次实际满足方式与证据 |
+| --- | --- |
+| 原基础第5项：图级真实审核、提交与工程回流；原后继第8项：真实隔离、工具、审核和回流（A05/A06） | 唯一fresh none、最小完整包、唯一许可、同次原对象/PNG、原尺寸深浅底审核，实际1/1合格、unknown0、owner释放；[原生图片核验](evidence/07-alpha-single-native-image-verification.json)、[独立运行核对](evidence/07-alpha-single-runtime-verification.json)。 |
+| 上期追加第6项的实心内面、边框及高光要求（A05/A06） | 旧两张质量fail保持；本次2172×724原PNG通过图级真实审核及四块1:1检查，[原像素审核](evidence/alpha-single-runtime/teal-eed547b7/edge-review-native-pixels.json)与[边缘复核](evidence/07-alpha-single-edge-verification.json)支持当前pass。 |
+| 原后继第7项、上期追加第8项的独立版本与根C01补缺（A06/A09） | 版本3b29625d与补缺d3181224保存完整三代；当前成员qualified/error:null，根requestStatus failed及无binding保持，[当前投影](evidence/07-alpha-single-current-production-verification.json)及[最终装配](evidence/07-alpha-single-assembly-final-verification.json)。 |
+| 普通文字、明确装配、整屏审核与重复收尾（A07/A08/A10） | 根批次组件2/2、文字3/3、2图片+3普通文字共5层；同一计划两次采用仅一个operation，原对象保持；实际整屏revise，符合素材合格与整屏待调整分别展示，[最终装配](evidence/07-alpha-single-assembly-final-verification.json)、[浏览器核对](evidence/07-alpha-single-browser-final-verification.json)。 |
+| 保存、导出、冷重开、预算及文档一致性（A08/A09/A11/A12） | 原PNG、版本和四段预算1+3+2+1=7保持；导出6文件及manifest、完整备份549文件、5版本/5合格档案逐件匹配；产品进程+全新Chrome恢复revision108、磁盘一致，[导出](evidence/07-alpha-single-export-verification.json)、[备份](evidence/07-alpha-single-backup-files-verification.json)、[最终保存](evidence/07-alpha-single-final-saved-service.json)、[保护](evidence/07-alpha-single-final-preservation.json)。 |
+
+真实宿主接入、空闲唤起、离开视图继续、宿主重开与原owner恢复，沿矩阵E1至E22中原适用证据保持；本次冷重开仅证明产品进程及全新Chrome，不追加新的Codex宿主重开结论。原图片级workflow区间重叠不外推为原生图片工具同时运行，violet历史边界参数限制保持。暂停、方向替换、未知及保存中断的故障保护按公开受控证据解释；本期实际图像未发生这些故障。

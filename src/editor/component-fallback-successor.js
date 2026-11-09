@@ -6,6 +6,7 @@ import {ProjectError} from './project-service.js';
 import {assertTaskExecution,assertApprovalExecution} from './portable-project.js';
 import {assertDirectionDispatch} from './direction-replacement.js';
 import {belongsToCurrentVersion,pageDraft} from './page-state.js';
+import {sameContinuationScope as sameScope,continuationApprovalsInScope} from './component-continuation-scope.js';
 
 const copy=v=>structuredClone(v),sha=v=>createHash('sha256').update(v).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -17,7 +18,6 @@ export function createFallbackSuccessor(service,{state,rootOf,runtime,adapter,ex
  const proposals=id=>state(id).successorProposals??=[];
  const approvals=id=>state(id).successorApprovals??=[];
  const taskOf=(id,taskId)=>{const task=state(id).tasks.find(t=>t.id===taskId);if(!task)fail('前驱组件任务不存在');return task;};
- const sameScope=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest&&a.componentId===b.componentId&&a.source.sha256===b.source.sha256;
  async function materialFiles(task){
   const files={};
   async function visit(path){for(const entry of await readdir(path,{withFileTypes:true})){if(entry.isSymbolicLink())fail('前驱材料包含链接，先核对原文件');const file=join(path,entry.name);if(entry.isDirectory())await visit(file);else if(entry.isFile())files[file]=sha(await readFile(file));}}
@@ -34,10 +34,10 @@ export function createFallbackSuccessor(service,{state,rootOf,runtime,adapter,ex
   if(task.status!=='budget_exhausted'||task.requestStatus!=='failed')fail('前驱尚未按原批准额度结束，先完成原审核与停止核对');
   if(task.operations?.some(o=>!task.events.some(e=>e.operationId===o.operationId)))fail('前驱有未核对的原操作，禁止创建后继');
   if(task.binding||task.candidateId||task.deliveredVersionId||task.supplementalDeliveries?.length||state(id).tasks.some(t=>t.id!==task.id&&sameScope(t,task)&&(t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)))fail('同一缺件已有合格补充，先引用原合格版本');
-  for(const a of [...approvals(id),...(state(id).intermediateApprovals??[]),...(state(id).singleApprovals??[]),...(state(id).solidSingleApprovals??[])]){
+  approvals(id);
+  for(const a of continuationApprovalsInScope(state(id),task)){
    if(a.id===approvalId)continue;
-   const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);
-   if(parent&&sameScope(parent,task))fail('同根缺件已有独立批准或执行期，请核对原事务及累计范围');
+   fail('同根缺件已有独立批准或执行期，请核对原事务及累计范围');
   }
   const image=p.componentImageCoordination?.images.find(i=>i.id===task.imageCoordinationId);
   if(!image?.receipt?.workflowEnded||image.owner?.state!=='released'||!image.receipt.missing.includes(task.componentId))fail('前驱图片级执行期尚未收尾或缺件归属待核对');

@@ -7,6 +7,7 @@ import {assertTaskExecution,assertApprovalExecution} from './portable-project.js
 import {assertDirectionDispatch} from './direction-replacement.js';
 import {belongsToCurrentVersion,pageDraft} from './page-state.js';
 import {snapshotComponentHistoryMaterials} from './component-history-materials.js';
+import {sameContinuationScope as sameScope,continuationApprovalsInScope} from './component-continuation-scope.js';
 
 const copy=v=>structuredClone(v),sha=v=>createHash('sha256').update(v).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -18,7 +19,6 @@ export function createAlphaIntermediate(service,{state,rootOf,runtime,adapter,ex
  const proposals=id=>state(id).intermediateProposals??=[];
  const approvals=id=>state(id).intermediateApprovals??=[];
  const taskOf=(id,taskId)=>{const task=state(id).tasks.find(t=>t.id===taskId);if(!task)fail('前次组件任务不存在');return task;};
- const sameScope=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest&&a.componentId===b.componentId&&a.source.sha256===b.source.sha256;
  const materialFiles=task=>snapshotComponentHistoryMaterials(task,{taskDirectory:rootOf(task),projectDirectory:service.directory(task.projectId)});
  function assertFinished(id,task){
   const p=service.current(id);assertTaskExecution(service,id,task.id);assertDirectionDispatch(p,task);
@@ -40,9 +40,9 @@ export function createAlphaIntermediate(service,{state,rootOf,runtime,adapter,ex
   assertFinished(id,old);
   if([old,task].some(t=>t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)||state(id).tasks.some(t=>sameScope(t,task)&&(t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)))fail('同一缺件已有合格补充，先引用原合格版本');
   // 所有续作类型共用缺件排他；历史批准只在终态与累计预算核对后保留为历史。
-  for(const a of [...(state(id).successorApprovals??[]),...(state(id).singleApprovals??[]),...(state(id).solidSingleApprovals??[]),...approvals(id)]){
+  approvals(id);
+  for(const a of continuationApprovalsInScope(state(id),task)){
    if(a.id===task.approval.id||a.id===approvalId)continue;
-   const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);if(!parent||!sameScope(parent,task))continue;
    const child=state(id).tasks.find(t=>t.approval.id===a.id);
    if(!child||child.preparation?.state==='preparing'||child.inFlight||child.requestStatus==='unknown'||!['failed','completed'].includes(child.requestStatus)||p.componentImageCoordination?.images.find(i=>i.id===child.imageCoordinationId)?.owner?.state!=='released')fail('同一缺件已有独立批准或活跃续作，请核对原事务');
    // 当前新增批准仅覆盖已核验的两代历史4次；额外执行期须先重新核对累计范围。

@@ -54,6 +54,7 @@ if(input.exportDirectory)await check('读取正式导出快照及每个文件摘
 
 // Pillow 只解码输入并将 RGBA 返回 stdout；不修改或另存任何 PNG。
 function rgba(path){const script="from PIL import Image\nimport sys\nim=Image.open(sys.argv[1]); im.load()\nassert im.format == 'PNG' and im.size == (640,480), '要求640x480 PNG'\nsys.stdout.buffer.write(im.convert('RGBA').tobytes())";const result=spawnSync(input.python??'python',['-c',script,path],{maxBuffer:2*1024*1024,windowsHide:true});assert.equal(result.status,0,result.error?.message??result.stderr?.toString());assert.equal(result.stdout.length,640*480*4);return result.stdout;}
+function alphaGeometry(path){const script="from PIL import Image\nimport json,sys\nim=Image.open(sys.argv[1]); im.load()\nassert im.format == 'PNG', '要求原PNG'\nalpha=im.convert('RGBA').getchannel('A')\nprint(json.dumps({'size':im.size,'solid':alpha.point(lambda a:255 if a>=128 else 0).getbbox(),'visible':alpha.getbbox()}))";const result=spawnSync(input.python??'python',['-c',script,path],{encoding:'utf8',windowsHide:true});assert.equal(result.status,0,result.error?.message??result.stderr);return JSON.parse(result.stdout);}
 if(input.baselinePreview&&input.exportDirectory&&input.baselineSha256)await check('640×480 整屏在弹窗框外逐像素 RGBA 保留',async()=>{
  const beforePath=file(input.baselinePreview),afterPath=join(file(input.exportDirectory),'preview.png');assert.equal(sha(await readFile(beforePath)),input.baselineSha256,'冻结基线摘要');
  const before=rgba(beforePath),after=rgba(afterPath);let outsideDifferences=0,insideDifferences=0,firstOutside=null;
@@ -64,7 +65,7 @@ if(snapshots.baseline&&snapshots.reopened&&layout)await check('七个独立图�
  const before=page(snapshots.baseline),after=page(snapshots.reopened);assert.equal(before.instances.length,2);assert.equal(after.instances.length,7);assert.deepEqual(after.instances.slice(0,2),before.instances);
  for(const [i,layer]of before.instances.entries()){assert.equal(layer.type,'image');assert.deepEqual(box(layer),[0,0,640,480]);assert.equal(layer.rotation,0);assert.notEqual(layer.visible,false);const version=snapshots.baseline.versions.find(v=>v.id===layer.versionId);assert.equal(version.sha256,['58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913','ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff'][i]);}
  for(const layer of layout.layers)assert.equal(layer.effectiveVisible,true,'图层必须实际可见');
- for(let i=0;i<2;i++){assert.equal(after.instances[i+2].type,'image');assert.deepEqual(box(after.instances[i+2]),imageBoxes[i]);assert.equal(after.instances[i+2].rotation,0);}
+ for(let i=0;i<2;i++){assert.equal(after.instances[i+2].type,'image');assert.equal(after.instances[i+2].rotation,0);}
  for(let i=0;i<3;i++){const layer=after.instances[i+4];assert.equal(layer.type,'text');assert.equal(layer.content,texts[i]);assert.deepEqual(box(layer),textBoxes[i]);assert.equal(layer.rotation,0);assert.notEqual(layer.visible,false);assert.equal(layer.style.fontFamily,input.fontFamily??'Microsoft YaHei');assert.equal(layer.style.fontSize,24);assert.equal(layer.style.textAlign,'center');assert.equal(layer.style.color.toLowerCase(),'#ffffff');const font=layout.quality.fonts.find(f=>f.instanceId===layer.id);assert.equal(font?.fontFamily,layer.style.fontFamily);assert.equal(font?.available,true,'实际导出字体不可用');const links=layout.ordinaryTexts.filter(t=>t.instanceId===layer.id);assert.equal(links.length,1,'普通文字独立关联缺失');assert.equal(links[0].content,layer.content);}
  compareLayers(layout.layers,after.instances);return after.instances.map((n,z)=>({id:n.id,type:n.type,z,versionId:n.versionId,content:n.content,box:box(n),style:n.style}));
 });
@@ -74,6 +75,25 @@ if(snapshots.saved&&snapshots.reopened&&archivedProject)await check('保存、�
 const originals=input.originals;
 if(!Array.isArray(originals)||originals.length!==2){missing.push('originals（C01、C02 两件原返回）');}else{
  for(let i=0;i<2;i++){const original=originals[i];for(const key of ['componentId','versionId','png','sha256'])needed(original?.[key],`originals[${i}].${key}`);}
+ if(layout&&snapshots.reopened)await check('两件原PNG主体显示框精确对应目标框',()=>{
+  return originals.map((original,i)=>{
+   const layer=page(snapshots.reopened).instances[i+2],decoded=alphaGeometry(file(original.png));
+   const version=snapshots.reopened.versions.find(v=>v.id===layer.versionId),exported=layout.layers[i+2].version;
+   assert.deepEqual(decoded.size,[version?.width,version?.height],'原PNG与工程版本尺寸不符');
+   assert.deepEqual(decoded.size,[exported?.width,exported?.height],'原PNG与导出版本尺寸不符');
+   assert.ok(decoded.visible,'原PNG没有alpha>0可见主体');
+   const [width,height]=decoded.size,target=imageBoxes[i];
+   assert.ok(box(layer).every(Number.isFinite)&&layer.width>0&&layer.height>0,'PNG placement必须为有限正尺寸');
+   const measured=[['alpha>=128',decoded.solid],['alpha>0',decoded.visible]].filter(([,bounds])=>bounds).map(([alphaDefinition,alphaBounds])=>{
+    const [left,top,right,bottom]=alphaBounds;
+    return {alphaDefinition,alphaBounds,mappedBox:[layer.x+left/width*layer.width,layer.y+top/height*layer.height,(right-left)/width*layer.width,(bottom-top)/height*layer.height]};
+   });
+   // 仅允许少量乘除加带来的机器浮点舍入误差，不使用像素容差。
+   const matching=measured.find(m=>m.mappedBox.every((value,j)=>Number.isFinite(value)&&Math.abs(value-target[j])<=Number.EPSILON*8*Math.max(1,Math.abs(value),Math.abs(target[j]))));
+   assert.ok(matching,`${original.componentId} 主体框 ${JSON.stringify(measured)} 与目标 ${JSON.stringify(target)} 不符`);
+   return {componentId:original.componentId,...matching,pngSize:decoded.size,placement:box(layer),targetBox:target,measurements:measured};
+  });
+ });
  if(layout&&archive&&snapshots.reopened)await check('两件原 PNG 字节、具体版本、正式导出及备份一致',async()=>{
   assert.deepEqual(originals.map(o=>o.componentId),['C01','C02']);assert.notEqual(originals[0].versionId,originals[1].versionId);assert.notEqual(originals[0].sha256,originals[1].sha256);
   for(let i=0;i<2;i++){const o=originals[i],bytes=await readFile(file(o.png));assert.equal(sha(bytes),o.sha256,'同次原返回冻结摘要');assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');const layer=layout.layers[i+2];assert.equal(layer.versionId,o.versionId);assert.equal(layer.version.sha256,o.sha256);const version=snapshots.reopened.versions.find(v=>v.id===o.versionId);assert.equal(version.sha256,o.sha256);assert.equal(version.generation.componentId,o.componentId);assert.ok((archive.qualifications??[]).some(q=>q.versionId===o.versionId&&!q.error&&q.sha256===o.sha256&&q.qualification?.summary?.qualification?.all_qualified===true),'备份缺少原单件合格依据');assert.ok((await readFile(join(file(input.exportDirectory),'assets',o.versionId+'.png'))).equals(bytes));const entry=archive.files.find(f=>f.path==='assets/'+o.versionId+'.png');assert.ok(entry&&Buffer.from(entry.base64,'base64').equals(bytes));}

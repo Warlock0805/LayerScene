@@ -1,0 +1,28 @@
+✖ 实际解码PNG尺寸与正式版本尺寸证据不符时拒绝 (973.425ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1058.8735
+
+✖ failing tests:
+
+test at .scratch\workflow-reliability\execution\reward-delivery-check.test.mjs:57:1
+✖ 实际解码PNG尺寸与正式版本尺寸证据不符时拒绝 (973.425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  0 !== 1
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-geometry-02/.scratch/workflow-reliability/execution/reward-delivery-check.test.mjs:59:9)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

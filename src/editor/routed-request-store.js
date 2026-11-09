@@ -26,5 +26,6 @@ export function routedRequestStore(service,namespace){
   }
  }
  async function restoreRequest(id){const v=await read(id);if(!v)return null;if(!service.projects.has(v.record.context.projectId))await service.open(v.record.context.projectId);return {record:v.record,tokenDigest:v.tokenDigest,tokenDigests:v.tokenDigests};}
- return {saveRequest,restoreRequest};
+ async function snapshotRequest(id){const v=await read(id);return v?structuredClone(v.record):null;}
+ return {saveRequest,restoreRequest,snapshotRequest};
 }

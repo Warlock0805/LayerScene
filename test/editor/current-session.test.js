@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,mkdir,writeFile,readFile,rename} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,writeFile,readFile,rename,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -12,6 +12,9 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
+import {createBridge} from '../../src/bridge/server.js';
+import {createCurrentSessionDelivery} from '../../src/bridge/current-session-delivery.js';
+import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
 async function nativeFixture(t,options={}){
@@ -307,6 +310,132 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const {sessionToken,...nativeBody}=body;const nativeClaim=async()=>{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(nativeBody)});return {...await r.json(),httpStatus:r.status};};
  const both=await Promise.all([nativeClaim(),f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:diagnosis.operation.operationId})]);assert.equal(both.filter(r=>r.claimGranted).length,1);assert.match(both.find(r=>r.claimGranted).instructions?.code??'',/tools.exec_command/);assert.equal(both.find(r=>!r.claimGranted).instructions,undefined);assert.equal(both.every(r=>r.httpStatus===200),true);assert.deepEqual(both[0].handoff,both[1].handoff);const original=JSON.parse((await readFile(both[0].handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);assert.equal(original.requestId,diagnosis.operation.operationId);assert.equal(original.targetThreadId,currentThread);
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
+});
+
+test('原诊断已结束且尚未领取时，迟到唤醒不得授予首次执行权',async t=>{
+ const wakes=[],f=await nativeFixture(t,{codex:{transport:{async submit(){throw new Error('不走普通队列');},async wake(value){wakes.push(value);return {accepted:true};}}}}),prepared=await begin(f);
+ await f.open(prepared.operation);await complete(f);
+ const path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'terminal-before-first-claim'});
+ for(let n=0;n<50&&!wakes.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(wakes.length,1);
+ assert.equal((await f.call(path+'/'+diagnosis.operation.operationId+'/cancel',{confirmed:true})).operation.state,'cancelled');
+ const {url,sessionToken,...input}=wakes[0].currentSessionClaim,r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(input)}),claim=await r.json();
+ assert.equal(claim.claimGranted,false,'原诊断已结束；迟到通知不得重新授予执行权');
+ assert.equal(claim.handoff,undefined);assert.equal(claim.instructions,undefined);
+});
+
+async function terminalWakeFixture(t,options={}){
+ const wakes=[],f=await nativeFixture(t,{...options,codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),...options.codex,transport:{async submit(){throw new Error('不走普通队列');},async wake(value){wakes.push(value);return {accepted:true};}}}});
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
+ const waitNotice=async requestId=>{for(let n=0;n<100;n++){const notice=wakes.find(w=>w.currentSessionClaim.requestId===requestId);if(notice){const state=await f.call(f.base+'?operationId=current-open');if(state.delivery.deliveries.find(r=>r.requestId===requestId)?.wake?.status==='queued')return notice;}await new Promise(r=>setTimeout(r,5));}assert.fail('未收到原请求通知');};
+ const readEnvelope=async requestId=>JSON.parse((await readFile(join(f.sessionDirectory,'delivery',requestId+'.envelope.json'),'utf8')).slice('LAYERSCENE_REQUEST_JSON\n'.length));
+ const getStatus=async notice=>{const r=await fetch(notice.currentSessionStatus.url,{headers:{Authorization:'Bearer '+notice.currentSessionClaim.sessionToken}});return {httpStatus:r.status,...await r.json()};};
+ const postClaim=async notice=>{const {url,sessionToken,...input}=notice.currentSessionClaim,r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(input)});return {httpStatus:r.status,...await r.json()};};
+ return {...f,wakes,connected,waitNotice,readEnvelope,getStatus,postClaim};
+}
+async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
+
+test('诊断verified后的已排队通知仅查询最小只读状态，未claimed也不再授予执行权',async t=>{
+ const f=await terminalWakeFixture(t),path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'verified-before-notice'}),requestId=diagnosis.operation.operationId,notice=await f.waitNotice(requestId),envelope=await f.readEnvelope(requestId);
+ const completed=await f.call(envelope.callback.url,{operationId:requestId,digest:envelope.diagnostic.digest},{Authorization:'Bearer '+envelope.callback.token});assert.equal(completed.operation.state,'verified');
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory),status=await f.getStatus(notice);
+ assert.equal(status.httpStatus,200);assert.equal(status.status,'verified');assert.equal(status.claimable,false);assert.equal(status.claimed,false);
+ assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+ const requests=['GET'];if(status.claimable===true){requests.push('POST');await f.postClaim(notice);}assert.deepEqual(requests,['GET']);
+ const denied=await f.postClaim(notice);assert.equal(denied.claimGranted,false);assert.equal(denied.handoff,undefined);assert.equal(denied.instructions,undefined);
+ for(const secret of ['handoff','callback','token','owner','code','原始'])assert.equal(JSON.stringify(status).includes(secret),false);
+});
+
+for(const terminal of ['completed','failed','unknown'])test('业务'+terminal+'后的已排队通知仅GET且不能首次领取，原结果保持',async t=>{
+ const f=await terminalWakeFixture(t);await f.service.addText(f.project.id,{content:'原文案'});const p=f.service.current(f.project.id),instance=p.pages[0].instances[0],binding=await f.call('/api/codex/binding'),requestId='terminal-business-'+terminal;
+ const sent=await f.call('/api/codex/requests',{requestId,text:'生成文案候选',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}},{'X-LayerScene-Session':binding.sessionToken});assert.equal(sent.httpStatus,202,JSON.stringify(sent));
+ const notice=await f.waitNotice(requestId),envelope=await f.readEnvelope(requestId),active=await f.getStatus(notice);assert.equal(active.claimable,true);
+ const event={requestId,targetThreadId:currentThread,status:terminal,...(terminal!=='completed'?{error:'受控原业务待核对或失败'}:{response:'原候选结果',source:{host:'local',interface:'controlled',responseId:requestId},result:{projectId:p.id,pageId:envelope.context.pageId,instanceId:envelope.context.instanceId,inputRevision:envelope.context.inputRevision,targetVersion:envelope.context.targetVersion,commands:[{type:'updateText',changes:{content:'候选文案'}}]}})};
+ assert.equal((await f.call(envelope.callback.url,event,{Authorization:'Bearer '+envelope.callback.token})).httpStatus,200);
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory),status=await f.getStatus(notice),requests=['GET'];if(status.claimable===true){requests.push('POST');await f.postClaim(notice);}
+ assert.equal(status.status,terminal);assert.equal(status.claimable,false);assert.deepEqual(requests,['GET']);assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+ const denied=await f.postClaim(notice);assert.equal(denied.claimGranted,false);assert.equal(denied.handoff,undefined);
+ const original=await f.call('/api/codex/requests/'+requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});assert.equal(original.status,terminal);
+});
+
+test('状态GET后原诊断终结的竞态在claim临界区拒绝，GET与并发准备不推进诊断',async t=>{
+ const f=await terminalWakeFixture(t),path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'between-get-and-claim'}),requestId=diagnosis.operation.operationId,notice=await f.waitNotice(requestId);
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory);
+ const states=await Promise.all(Array.from({length:4},()=>f.getStatus(notice)));assert.equal(states.every(s=>s.claimable===true),true);assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+ const concurrent=await Promise.all([f.getStatus(notice),f.call(path,{confirmed:true,role:'editing',operationId:'concurrent-preparation'})]);assert.equal(concurrent[0].httpStatus,200);assert.equal(concurrent[1].httpStatus,200);
+ await f.call(path+'/'+requestId+'/cancel',{confirmed:true});const claim=await f.postClaim(notice);assert.equal(claim.claimGranted,false);assert.equal(claim.handoff,undefined);assert.equal((await f.getStatus(notice)).claimed,false);
+});
+
+test('活跃原请求状态只读，首次唯一领取后新通知查询claimed并立即停止',async t=>{
+ const f=await terminalWakeFixture(t),diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'claimed-status-original'}),notice=await f.waitNotice(diagnosis.operation.operationId),active=await f.getStatus(notice);assert.equal(active.claimable,true);
+ const claims=await Promise.all([f.postClaim(notice),f.postClaim(notice)]);assert.equal(claims.filter(c=>c.claimGranted===true).length,1);
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory),status=await f.getStatus(notice);assert.equal(status.claimed,true);assert.equal(status.status,'claimed');assert.equal(status.claimable,false);assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+});
+
+test('受限原请求状态拒绝错身份和越权查询，过期只读不续租且不授权',async t=>{
+ let clock=Date.now();const f=await terminalWakeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000}}),path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'restricted-status'}),notice=await f.waitNotice(diagnosis.operation.operationId),url=new URL(notice.currentSessionStatus.url),token=notice.currentSessionClaim.sessionToken;
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory);
+ const cases=[{token:'f'.repeat(64)},{project:'00000000-0000-0000-0000-000000000099'},{key:'operationId',value:'wrong-operation'},{key:'requestId',value:'wrong-request'},{key:'role',value:'planning'},{key:'sessionToken',value:token},{token:null}];
+ for(const c of cases){const target=new URL(url);if(c.project)target.pathname=target.pathname.replace(f.project.id,c.project);if(c.key)target.searchParams.set(c.key,c.value);const r=await fetch(target,{headers:c.token===null?{}:{Authorization:'Bearer '+(c.token??token)}});assert.ok([400,403,404,409].includes(r.status));}
+ assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+ clock+=60001;const expired=await f.getStatus(notice);assert.equal(expired.status,'expired');assert.equal(expired.claimable,false);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);assert.equal((await f.postClaim(notice)).httpStatus,409);
+});
+
+test('宿主可用性核对期间原诊断终结，发送前再次核对并抑制通知',async t=>{
+ let release,entered;const blocked=new Promise(r=>{release=r;}),checking=new Promise(r=>{entered=r;}),f=await terminalWakeFixture(t,{codex:{verifyAvailability:async()=>{entered();await blocked;return {status:'available'};}}});
+ t.after(()=>release());
+ const path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'terminal-before-host-send'});await checking;
+ await f.call(path+'/'+diagnosis.operation.operationId+'/cancel',{confirmed:true});release();
+ for(let n=0;n<100;n++){const state=await f.call(f.base+'?operationId=current-open');if(state.delivery.deliveries[0].wake?.status==='suppressed')break;await new Promise(r=>setTimeout(r,5));}
+ assert.equal(f.wakes.length,0,'发送前已终结原请求不得提交宿主通知');
+ assert.equal((await f.call(f.base+'?operationId=current-open')).delivery.deliveries[0].claimed,false);
+});
+
+test('持久业务已终态而缓存仍排队时安全拒绝，状态GET不恢复或覆盖原记录',async t=>{
+ const f=await terminalWakeFixture(t);await f.service.addText(f.project.id,{content:'原文案'});const p=f.service.current(f.project.id),instance=p.pages[0].instances[0],binding=await f.call('/api/codex/binding'),requestId='persisted-terminal-cache-queued';
+ await f.call('/api/codex/requests',{requestId,text:'文案候选',context:{projectId:p.id,pageId:p.pages[0].id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}},{'X-LayerScene-Session':binding.sessionToken});
+ const notice=await f.waitNotice(requestId),file=join(f.root,'.routed-requests','editing',createHash('sha256').update(requestId).digest('hex')+'.json'),saved=JSON.parse(await readFile(file,'utf8'));saved.record.status='completed';saved.record.response='原持久完成结果';await writeFile(file,JSON.stringify(saved));
+ const before=await fileSnapshot(f.root),status=await f.getStatus(notice);assert.equal(status.status,'completed');assert.equal(status.claimable,false);assert.deepEqual(await fileSnapshot(f.root),before);
+ assert.equal((await f.postClaim(notice)).claimGranted,false);assert.equal((JSON.parse(await readFile(file,'utf8'))).record.response,'原持久完成结果');
+});
+
+for(const namespace of ['editing','component'])test('冷读'+namespace+'原请求终态不打开工程或恢复桥，不改写原文件',async t=>{
+ const f=await terminalWakeFixture(t),delivery=createCurrentSessionDelivery({directory:join(f.sessionDirectory,'delivery')}),store=routedRequestStore(f.service,namespace),requestId='cold-terminal-'+namespace,envelopes=[];
+ const producer=createBridge({threadId:currentThread,apiPrefix:namespace==='editing'?'/api/codex':'/api/component-codex',resolveTarget:()=>({targetThreadId:currentThread,conversation:{hostId:'local',codexProjectId:'native-project',targetThreadId:currentThread,workspaceId:f.project.id,role:'editing',bindingGeneration:f.connected.operation.binding.id}}),prepareRequest:input=>({context:{...input.context,kind:namespace==='component'?'component-generation':'editing'}}),transport:{async submit(envelope){envelopes.push(envelope);return delivery.submit(envelope);}},...store});
+ await startTestServer(()=>producer);t.after(()=>producer.close());
+ await producer.submit({requestId,text:'限定原请求',context:{projectId:f.project.id}});
+ for(let n=0;n<100&&producer.snapshotRequest(requestId)?.status!=='queued';n++)await new Promise(r=>setTimeout(r,5));assert.equal(producer.snapshotRequest(requestId).status,'queued');
+ const envelope=envelopes[0],response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify({requestId,targetThreadId:currentThread,status:'failed',error:'原执行已真实结束'})});assert.equal(response.status,200);
+ await producer.inspectRequest(requestId);
+ const coldService=new ProjectService(f.root);let opens=0;coldService.open=async()=>{opens++;throw new Error('只读状态不得打开工程');};
+ const cold=await startTestServer(()=>createEditorServer({root:f.root,service:coldService,bindingOptions:{privateDirectory:join(f.root,'.private')},currentSessionOptions:{directory:f.sessionDirectory},codex:{routing:true,transport:{async submit(){throw new Error('冷状态不得投递');}}}}));t.after(async()=>{cold.server.closeAllConnections();await new Promise(r=>cold.server.close(r));});
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory),query=new URLSearchParams({operationId:'current-open',role:'editing',requestId}),r=await fetch(cold.origin+f.base+'/request-status?'+query,{headers:{Authorization:'Bearer '+f.connected.sessionToken}}),status=await r.json();
+ assert.equal(r.status,200);assert.equal(status.status,'failed');assert.equal(status.claimable,false);assert.equal(opens,0);assert.equal(coldService.projects.size,0);assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+});
+
+test('活跃原请求的明确制作接续按原delivery唯一领取，原请求结束后接续也关闭',async t=>{
+ const f=await terminalWakeFixture(t),delivery=createCurrentSessionDelivery({directory:join(f.sessionDirectory,'delivery')}),requestId='pending-production-original',envelopes=[],store=routedRequestStore(f.service,'component');
+ const producer=createBridge({threadId:currentThread,apiPrefix:'/api/component-codex',resolveTarget:()=>({targetThreadId:currentThread,conversation:{hostId:'local',codexProjectId:'native-project',targetThreadId:currentThread,workspaceId:f.project.id,role:'editing',bindingGeneration:f.connected.operation.binding.id}}),prepareRequest:input=>({context:input.context}),transport:{async submit(e){envelopes.push(e);return delivery.submit(e);}},...store});await startTestServer(()=>producer);t.after(()=>producer.close());
+ await producer.submit({requestId,text:'原限定任务',context:{id:'production-task',projectId:f.project.id,kind:'component-generation'}});for(let n=0;n<100&&producer.snapshotRequest(requestId)?.status!=='queued';n++)await new Promise(r=>setTimeout(r,5));
+ const record=await producer.inspectRequest(requestId),continuation=await producer.continueCoordination(requestId,{record:{...record,coordinationContext:{requestId,taskId:'production-task',projectId:f.project.id,canContinue:true,remainingCalls:1}},mode:'production',evidence:'服务端已核对同一原任务的剩余许可'}),deliveryId=continuation.coordination.id;
+ const query=new URLSearchParams({operationId:'current-open',role:'editing',requestId:deliveryId}),url=f.origin+f.base+'/request-status?'+query,read=async()=>{const r=await fetch(url,{headers:{Authorization:'Bearer '+f.connected.sessionToken}});assert.equal(r.status,200);return r.json();};
+ assert.equal((await read()).claimable,true,'原活跃请求的服务端明确接续不应因delivery ID不同而被阻断');
+ const original=envelopes[0];await fetch(original.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+original.callback.token},body:JSON.stringify({requestId,targetThreadId:currentThread,status:'failed',error:'原任务已结束'})});
+ assert.equal((await read()).claimable,false);assert.equal((await read()).status,'failed');
+});
+
+for(const originalStatus of ['unknown','failed'])test('原'+originalStatus+'请求的已授权零图片协调恢复可领取自身delivery，原业务与伪造接续保持关闭',async t=>{
+ const f=await terminalWakeFixture(t),delivery=createCurrentSessionDelivery({directory:join(f.sessionDirectory,'delivery')}),requestId='readonly-resume-'+originalStatus,envelopes=[],store=routedRequestStore(f.service,'component');
+ const producer=createBridge({threadId:currentThread,apiPrefix:'/api/component-codex',resolveTarget:()=>({targetThreadId:currentThread,conversation:{hostId:'local',codexProjectId:'native-project',targetThreadId:currentThread,workspaceId:f.project.id,role:'editing',bindingGeneration:f.connected.operation.binding.id}}),prepareRequest:input=>({context:input.context}),transport:{async submit(e){envelopes.push(e);return delivery.submit(e);}},...store});await startTestServer(()=>producer);t.after(()=>producer.close());
+ await producer.submit({requestId,text:'原限定任务',context:{id:'readonly-task',projectId:f.project.id,kind:'component-generation'}});for(let n=0;n<100&&producer.snapshotRequest(requestId)?.status!=='queued';n++)await new Promise(r=>setTimeout(r,5));
+ const original=envelopes[0];await fetch(original.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+original.callback.token},body:JSON.stringify({requestId,targetThreadId:currentThread,status:originalStatus,error:'原状态保留'})});
+ const record=await producer.inspectRequest(requestId),checkpoint='a'.repeat(64),resumed=await producer.continueCoordination(requestId,{record:{...record,coordinationContext:{requestId,taskId:'readonly-task',projectId:f.project.id,checkpoint,nextAction:'inspect'}},evidence:'仅核对原执行者或保全同一次原返回'}),deliveryId=resumed.coordination.id,resumeEnvelope=envelopes[1];
+ const read=async id=>{const query=new URLSearchParams({operationId:'current-open',role:'editing',requestId:id}),r=await fetch(f.origin+f.base+'/request-status?'+query,{headers:{Authorization:'Bearer '+f.connected.sessionToken}});assert.equal(r.status,200);return r.json();};
+ assert.equal((await read(requestId)).claimable,false);assert.equal((await read(deliveryId)).claimable,true,'零图片协调恢复具有自己的持久授权，不恢复原业务执行权');
+ const before=await fileSnapshot(f.root),claim=await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:f.connected.sessionToken,requestId:deliveryId});assert.equal(claim.claimGranted,true);assert.deepEqual(await fileSnapshot(f.root),before);
+ const frozen=JSON.parse((await readFile(claim.handoff.path,'utf8')).slice('LAYERSCENE_REQUEST_JSON\n'.length));assert.equal(frozen.context.kind,'component-generation-resume');assert.equal(frozen.context.originalRequestId,requestId);assert.equal(producer.snapshotRequest(requestId).status,originalStatus);
+ for(const [suffix,kind] of [['wrong-delivery','component-generation-resume'],['wrong-kind','component-generation']]){const forged={...resumeEnvelope,requestId:requestId+'-'+suffix,context:{...resumeEnvelope.context,kind}};await delivery.submit(forged);assert.equal((await read(forged.requestId)).claimable,false);}
+ const second=await producer.continueCoordination(requestId,{record:{...record,coordinationContext:{requestId,taskId:'readonly-task',projectId:f.project.id,checkpoint:'b'.repeat(64),nextAction:'inspect'}},evidence:'另一原只读检查点'}),source=await store.snapshotRequest(requestId);source.coordinationContext.checkpoint='c'.repeat(64);await store.saveRequest(source);
+ assert.equal((await read(second.coordination.id)).claimable,false,'权威检查点与冻结只读投递不一致不得领取');
 });
 
 test('当前主聊天缺失职责沿同一真实核验复用，并发准备只建立一个职责绑定',async t=>{

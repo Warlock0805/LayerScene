@@ -16,11 +16,23 @@
 
 图片成员先沿原制作任务关联组件UUID，再绑定具体合格版本。原页面组件采用局部重生成版本后，布局旁表可明确记录该现有 `instanceId/versionId`；同组件的合格局部版本可继续使用，原清单摘要和局部修订摘要分别保留。
 
-## 独立透明续作的补缺与暂停
+## 上期独立透明续作的补缺与历史结果
 
 [合格中间图独立透明续作](component-alpha-intermediate.md)的合格PNG保存为独立版本，通过根direct任务、直接前驱和本次续作的三方关联补齐原C01。`componentGeneration.supplementations`分别保存`predecessorTaskId`（根任务）、`intermediateTaskId`（第一后继）及`successorTaskId`（本期），并绑定具体版本和摘要；原失败回执保持当时结果。
 
 暂停和方向替换保护沿完整谱系追溯根任务的原装配批次，不能因新执行期未直接携带原批次而绕过。暂停时已发出的合格结果入库，`deferredApplication`与`deliveredVersionId`保留原版本，画布应用延后；合法恢复后只应用同一保存版本。普通文字、人工编辑、原PNG和整屏审核边界保持，保存、导出及重开核对三段预算及补缺谱系。本期真实alpha2/2均质量失败，谱系6/6耗尽，合格版本与补缺关联为空；该正向链保持未验，不能将失败终态保存或受控合格夹具视为真实合格补缺。
+
+## 单次透明续作的完整谱系与当前装配
+
+[已批准单次续作](component-alpha-intermediate.md)的谱系为原direct → solid后继 → 上期alpha-only → 本次single，四段实际预算1/1、3/3、2/2、1/1，累计7/7。本次同一2172×724原PNG已实际合格，版本`3b29625d-ff19-489e-aa08-e5656a7cab48`、根补缺`d3181224-ac26-4192-9948-633315b1ff1a`保存；旧2/2质量失败及三代原failed/released/ended不改。
+
+本次task的`predecessor.taskId`指上期alpha-only，`rootTaskId`指原direct，`lineageTaskIds`保留三个历史task。补缺的`predecessorTaskId`指根C01，`intermediateTaskId`指直接前驱上期alpha-only，`successorTaskId`指本次single，另保存完整谱系、版本与PNG摘要。装配逐级核对同源/页面/界面版本/清单/组件、各代批准、请求、契约和图片级终态，再读取新版本自身的合格交付。原根任务不增加binding，历史requestStatus failed保持；当前成员、制作卡片及页级收尾经已核验补缺投影为qualified、error:null。
+
+合格补缺先成为待明确装配成员；原批次登记具体新版本和现有实例后，才应用独立显示框及普通文字。应用重新核验原PNG和交付，沿完整谱系保护暂停与任意祖先方向替换。暂停时保存原版本并延后应用，合法恢复仅用同一版本；已替换方向的迟到原PNG与独立版本仍保存，恢复和冷重开不自动应用旧方向。软件与审查见[装配验证](../.scratch/unified-project-coordination/evidence/07-alpha-single-assembly-software.md)及[最终双轴](../.scratch/unified-project-coordination/evidence/review-alpha-single-assembly-final.md)，51与48两组适用测试有重叠，不相加。
+
+[真实最终核对](../.scratch/unified-project-coordination/evidence/07-alpha-single-assembly-final-verification.json)确认根批次组件2/2、文字3/3，当前页2图片及3普通文字共5层；同一计划两次实际采用仅一个operation。原10对象、4旧版本元数据保持，显示框与原PNG像素分开。对照640×480原图与实际画布记录整屏revise，视觉定稿待确认；这与单件合格同时准确展示。
+
+[导出](../.scratch/unified-project-coordination/evidence/07-alpha-single-export-verification.json)及[完整备份逐件验证](../.scratch/unified-project-coordination/evidence/07-alpha-single-backup-files-verification.json)核对6文件及manifest、549份备份文件、5版本/5合格档案。新原PNG摘要`f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d`、完整谱系和四段预算保持。产品进程在相同4325重开后，全新Chrome恢复revision108及相同5层、2/2、3/3和revise，再保存且磁盘一致。完整入口、反馈、返回及证据边界见[真实收尾](../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)；旧历史失败不重判，本次产品进程/Chrome重开与原Codex宿主重开证据分别保留。
 
 ## 公共工程接口
 

@@ -1,5 +1,13 @@
 # 透明回退隔离协议
 
+## 单次透明续作的当前验收
+
+新固定版本`black-white-pair-ui-assets-2026-11-09-alpha-single`已完成软件、两轴修复复核、真实入口及唯一alpha实际1/1合格。原direct1/1、solid后继3/3、上期alpha-only2/2和本次1/1为四段独立预算，谱系7/7；旧2/2质量失败不变。[原生图片核验](../.scratch/unified-project-coordination/evidence/07-alpha-single-native-image-verification.json)证明fresh none、唯一工具、同exec展示以及原hint/候选原PNG字节一致；[图级最终回执](../.scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/runtime-final-receipt.json)记录实际审核、unknown0及owner释放。
+
+单次alpha仍按本协议执行：完整新批准和三代历史由图级协调者核验，专用包仅含唯一已审solid及摘要、本次完整冻结prompt/参数、attempt、一次许可、独立返回路径与必要治理；不传源截图、清单、失败候选或父聊天。本次无重试；质量失败即停，未知或保存受阻仅核对同次原返回。具体prompt与单次批准见[独立透明续作](component-alpha-intermediate.md)。
+
+实际合格PNG已形成独立版本和根C01补缺，并完成同一原PNG的明确装配、独立文字、整屏revise审核、导出及产品进程冷重开，见[真实收尾](../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)。当前同类交付义务由该合法版本满足；下文上期alpha2的历史质量结论保持。本次整屏revise与单件合格分别显示，任务完成不构成视觉定稿。
+
 `component-image-coordination-v1` 的新 alpha 预留使用 `component-alpha-task-v1`，在原操作与 attempt 保存该协议标记。direct、solid、alpha 的推进、批准、调用额度、超时与审核仍由原逐件 `C01` skill 契约决定。协议不建立可消费的第二份许可。历史 `component-execution-v1` 请求及升级前已在途且未带新标记的 alpha 继续使用自身冻结接收协议，不追补许可或改写既有输入。
 
 ## 准备与唯一许可
@@ -79,6 +87,6 @@ await saveAlphaReturn({
 
 协议测试使用独立临时工程和受控外部返回。真实 alpha 验收必须取得批准范围内的实际回退条件、全新执行者、实际图片工具、原返回保存和视觉审核证据；不为取得该证据制造质量失败。
 
-## 独立透明续作的真实验收
+## 上期独立透明续作的真实验收
 
 本期两个alpha分别使用不同的全新fork_turns="none"执行者，完整参数、唯一solid摘要、同次原对象/PNG及短回执、展示和真实审核已取得证据；第二次由第一次真实内容失败触发。实际2/2、谱系6/6后由原owner纯收尾并释放，unknown0。两张均实心内面透底孔洞失败、透明合格0；隔离与保存边界通过不表示内容合格，根C01补缺及保存导出重开仍未验。详见[运行审计](../.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)及[专项矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。

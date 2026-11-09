@@ -295,6 +295,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const selectors=Object.fromEntries(url.searchParams);
         if(Object.keys(selectors).some(key=>!['operationId','role','requestId'].includes(key)))throw new ProjectError('原请求状态查询选择器无效',400);
         if([...url.searchParams.keys()].length!==Object.keys(selectors).length)throw new ProjectError('原请求状态查询选择器重复',400);
+        if(['operationId','role','requestId'].some(key=>!selectors[key]?.trim()))throw new ProjectError('原请求状态查询选择器不完整',400);
         return send(200,await currentSession.requestStatus(nativeSessionStatus[1],{...selectors,sessionToken:/^Bearer (.+)$/.exec(req.headers.authorization)[1]}));
       }
       if(nativeSessionClaim&&req.method==='POST'&&req.headers.authorization){

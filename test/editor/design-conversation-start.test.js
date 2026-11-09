@@ -75,13 +75,13 @@ test('工程两类职责聊天跨页面复用，持续界面身份仍各自独�
  const other=await f.service.create({name:'另一工程',width:512,height:512});assert.equal(f.service.conversationState(other.id).planning.current,null);assert.equal(f.service.conversationState(other.id).editing.current,null);
 });
 
-test('画布草稿展示工程、职责、原输入与调用上限，准备聊天并开始一次操作后可返回画布继续编辑',async t=>{
+test('画布草稿展示工程、职责、原输入与调用上限，准备主聊天并开始一次操作后可返回画布继续编辑',async t=>{
  const f=await fixture(t),s=await f.start();await draft(f,s);
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#conversation-button');await page.click('#pending-draft-continue-first-design');
- const button=page.$('#pending-draft-prepare-first-design');assert.ok(button,'摘要提供一次明确的准备并开始入口');assert.match(button.textContent,/准备聊天并开始/);
+ const button=page.$('#pending-draft-prepare-first-design');assert.ok(button,'摘要提供一次明确的准备并开始入口');assert.match(button.textContent,/准备主聊天并开始/);
  assert.match(page.$('#pending-draft-summary-first-design').textContent,/界面设计工程.*界面设计.*1/s);
- await page.click('#pending-draft-prepare-first-design');assert.equal(f.opened.length,1);assert.match(page.$('#pending-drafts-status').textContent,/等待|核验|准备/);
+ await page.click('#pending-draft-prepare-first-design');assert.equal(f.opened.length,1);assert.equal(f.envelopes.length,0);assert.match(page.$('#pending-drafts-status').textContent,/已请求系统打开.*核对.*选择项目后手动发送/);
  await page.click('#conversation-back');assert.equal(page.$('#workflow-panel').hidden,true);
  const receive=await receiver(f,s);await receive.send();await delivered(f);assert.equal(f.envelopes.length,1);
 });

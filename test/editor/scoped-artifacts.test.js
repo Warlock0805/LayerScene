@@ -84,7 +84,9 @@ test('公开预检和实际界面显示必要资料及恢复动作；待授权�
  await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/AGENTS\.md/);assert.match(page.$('#conversation-status').textContent,/授权.*重新检查/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留中文修改');assert.equal(sent.length,0);
  access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await delivered;assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
- const connection=await(await fetch(origin+'/api/codex/binding',{headers:{'X-LayerScene-Token':token}})).json(),persisted=await(await fetch(origin+'/api/codex/requests/'+sent[0].requestId,{headers:{'X-LayerScene-Session':connection.sessionToken}})).json();assert.equal(persisted.status,'queued');
+ const connection=await(await fetch(origin+'/api/codex/binding',{headers:{'X-LayerScene-Token':token}})).json(),deadline=Date.now()+5000;let persisted;
+ do{persisted=await(await fetch(origin+'/api/codex/requests/'+sent[0].requestId,{headers:{'X-LayerScene-Session':connection.sessionToken}})).json();if(persisted.status!=='submitting')break;await new Promise(r=>setTimeout(r,10));}while(Date.now()<deadline);
+ assert.equal(persisted.status,'queued',persisted.error);assert.equal(persisted.requestId,sent[0].requestId);assert.equal(sent.length,1);
 });
 test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天工作目录',async t=>{
  const f=await setup(t),manifest=(await createScopedArtifacts({service:f.service,installationRoot:f.install,verifyHostAccess:allowed}).check(f)).manifest;

@@ -157,7 +157,7 @@ test('组件库展示可读取的真实版本原图，空库反馈准确',async 
 test('制作失败已到批准上限时明确停止，未知等待保留原请求且不能重复制作',async t=>{
   const {page,service,project}=await fixture(t),{$}=page;
   const p=service.current(project.id);
-  p.referencePlanning={references:[],requests:[],versions:[],draft:{digest:'approved',basis:{pageId:p.pages[0].id},rows:[{id:'C01',name:'奖励底板',outputType:'透明PNG'}]},approvals:[{id:'approved',digest:'approved',actor:'user',purpose:'production',route:'transparent-first-v3',productionAuthorized:true,componentIds:['C01']}]};
+  p.referencePlanning={references:[],requests:[],versions:[],draft:{digest:'approved',basis:{pageId:p.pages[0].id},rows:[{id:'C01',name:'奖励底板',outputType:'透明PNG'}],ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[]},approvals:[{id:'approved',digest:'approved',actor:'user',purpose:'production',route:'transparent-first-v3',productionAuthorized:true,componentIds:['C01']}]};
   p.componentGeneration={tasks:[{requestId:'original',componentId:'C01',row:{name:'奖励底板'},approval:{id:'approved'},maxCalls:1,status:'rejected_content',events:[{application:{authority:{result:{next_action:'stop_at_approved_limit'}}}}]}]};p.revision++;
   await page.click('#reference-button');await page.poll();await page.click('#generation-button');
   assert.match($('#generation-history').children[0].textContent,/已停止|额度已用完/);

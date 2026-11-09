@@ -1,0 +1,9 @@
+{
+  "observedAt": "2026-11-09T04:53:58.585Z",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "executorId": "/root/runtime_teal_single_image/single_alpha_executor",
+  "packageSha256": "4c60cf90a167a292dc76e455179abcc419f0f6cf51355bd082d47b7f081d646a",
+  "observedReferenceSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+  "observation": "专用执行者实际view_image观察横向圆角长按钮，浅青色完整圆角外缘、连续青绿色实心内面、靠上水平浅青高光，外侧黑色画布；原图2172x724，查看显示缩放2048x683。包指定pauseMarker不存在。",
+  "newImageCalls": 0
+}

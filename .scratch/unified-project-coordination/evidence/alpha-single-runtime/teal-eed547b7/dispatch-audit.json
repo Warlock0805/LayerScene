@@ -1,0 +1,24 @@
+{
+  "observedAt": "2026-11-09T04:53:20.177Z",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+  "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "dispatchGranted": true,
+  "executorId": "/root/runtime_teal_single_image/single_alpha_executor",
+  "packagePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\alpha\\12eab4a2e5224721b4f376fb9684ed91\\task.json",
+  "packageSha256": "4c60cf90a167a292dc76e455179abcc419f0f6cf51355bd082d47b7f081d646a",
+  "frozenInputPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.generation-input.json",
+  "frozenInputSha256": "cc2b98b1cd1f1945ecf9d50592d49cf67da703f71d6bc5842fce862e1dae092a",
+  "toolArguments": {
+    "prompt": "将参考图中的完整青绿色按钮作为一整块前景保留：浅青色圆角外缘、青绿色内面和上缘水平高光均属于主体。按钮内面是连续、不透明的实心区域。将按钮圆角外轮廓之外的黑色画布转换为真实透明，只在圆角外边缘保留原有抗锯齿过渡。保持参考图的主体轮廓、横纵比例、颜色和高光位置。输出一张完整按钮组件PNG。",
+    "referenced_image_paths": [
+      "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\source-image.png"
+    ],
+    "transparent_background": true
+  },
+  "toolArgumentsSha256": "17cca6a650760b2a4266f5cdcb6c5f52efc4dc2190a7f0f5af6852bcc6c966f8",
+  "actualImageCalls": 0,
+  "actualDispatch": "not-yet-called"
+}

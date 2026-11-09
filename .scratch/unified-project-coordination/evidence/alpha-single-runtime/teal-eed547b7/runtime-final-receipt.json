@@ -1,0 +1,151 @@
+{
+  "schema": "component-alpha-single-runtime-final-v1",
+  "observedAt": "2026-11-09T05:09:25.684Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "pageName": "teal",
+  "componentId": "C01",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+  "executorId": "/root/runtime_teal_single_image",
+  "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "alphaExecutorId": "/root/runtime_teal_single_image/single_alpha_executor",
+  "workflowVersion": "black-white-pair-ui-assets-2026-11-09-alpha-single",
+  "workflowFingerprint": "e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f",
+  "requestStatus": "completed",
+  "taskStatus": "applied",
+  "ownerState": "released",
+  "workflowEnded": true,
+  "allQualified": true,
+  "qualifiedCount": 1,
+  "total": 1,
+  "missing": [],
+  "actualImageCalls": 1,
+  "newCallLimit": 1,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 1
+  },
+  "historicalBudgets": [
+    {
+      "used": 1,
+      "maxCalls": 1,
+      "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0"
+    },
+    {
+      "used": 3,
+      "maxCalls": 3,
+      "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481"
+    },
+    {
+      "used": 2,
+      "maxCalls": 2,
+      "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c"
+    }
+  ],
+  "historicalActualCalls": 6,
+  "lineageActualCalls": 7,
+  "lineageCallLimit": 7,
+  "unknownCalls": 0,
+  "rawResult": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\returns\\12eab4a2e5224721b4f376fb9684ed91.json",
+    "sha256": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+    "fingerprint": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751"
+  },
+  "originalPng": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\assets\\3b29625d-ff19-489e-aa08-e5656a7cab48.png",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "width": 2172,
+    "height": 724
+  },
+  "binding": {
+    "componentId": "10eff6aa-bebb-4741-9197-26d485d75a5c",
+    "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da"
+  },
+  "supplementation": {
+    "id": "d3181224-ac26-4192-9948-633315b1ff1a",
+    "predecessorTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "intermediateTaskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+    "lineageTaskIds": [
+      "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+      "ec08e808-5132-412f-a99a-0f32eaebd481",
+      "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c"
+    ],
+    "successorTaskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "successorRequestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+    "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "componentId": "C01",
+    "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "sourceComponentId": "10eff6aa-bebb-4741-9197-26d485d75a5c",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "createdAt": "2026-11-09T05:07:09.796Z"
+  },
+  "imageReceipt": {
+    "schema": "component-image-receipt-v1",
+    "id": "2507eb5b-c0b5-4385-a6c7-14a5f249d58d",
+    "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "interfaceVersionId": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+    "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+    "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+    "confirmationId": "6ee50b36bdfa4ce6a0e614743e21fd7e",
+    "members": [
+      {
+        "componentId": "C01",
+        "internalComponentId": "C01",
+        "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+        "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+        "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+        "status": "applied",
+        "qualified": true,
+        "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\assets\\3b29625d-ff19-489e-aa08-e5656a7cab48.png",
+        "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+        "width": 2172,
+        "height": 724,
+        "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\returns\\12eab4a2e5224721b4f376fb9684ed91.json",
+        "rawResultSha256": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+        "resultFingerprint": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+        "reservedCalls": 1
+      }
+    ],
+    "qualifiedCount": 1,
+    "total": 1,
+    "missing": [],
+    "workflowEnded": true,
+    "allQualified": true,
+    "actualCalls": null,
+    "evidenceScope": "original_local_ledgers",
+    "createdAt": "2026-11-09T05:07:10.661Z"
+  },
+  "stageState": "done",
+  "projectRevision": 105,
+  "preservation": {
+    "historicalFilesVerified": 59,
+    "historicalDrift": [],
+    "originalCanvasObjects": 10,
+    "originalCanvasUnchanged": true,
+    "totalCanvasObjectsAtCloseout": 11,
+    "originalPngBytesPreserved": true
+  },
+  "quality": {
+    "singleComponent": "pass",
+    "nativePixelTiles": 4,
+    "canvasSize": [
+      2172,
+      724
+    ],
+    "solidInterior": "连续，深浅底未见明显透底或错误孔洞",
+    "edges": "四张1086x724原像素检查片完整覆盖深浅底，外缘连续，无可见背景残留",
+    "nearOpaqueNote": "主体多数alpha253，深浅底无明显视觉影响；近白RGB7770像素全部alpha1至3，未形成可见白边"
+  },
+  "pageLevelAcceptance": "普通文字、布局、整屏审核及保存导出重开由工程主聊天继续",
+  "auditReceipt": "runtime-audit-receipt.json"
+}

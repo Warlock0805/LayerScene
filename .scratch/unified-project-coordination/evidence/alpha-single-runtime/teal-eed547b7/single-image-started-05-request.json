@@ -1,0 +1,21 @@
+{
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_single_image",
+    "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+    "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+    "operationId": "single-image-started-05",
+    "operation": "image-started",
+    "arguments": {
+      "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+      "executor": "/root/runtime_teal_single_image/single_alpha_executor",
+      "package_sha256": "4c60cf90a167a292dc76e455179abcc419f0f6cf51355bd082d47b7f081d646a",
+      "observed_reference_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+      "evidence": "本次全新alpha执行者已核最小冻结包SHA、唯一solid原字节，实际view_image观察浅青连续外缘、青绿实心内面及上方单条高光、外部黑底，原图2172x724；暂停标记不存在。已就绪按冻结完整参数执行本attempt唯一image_gen.imagegen一次，当前尚未实际调用；该开始登记成功后立即向同一执行者交付唯一许可。"
+    }
+  }
+}

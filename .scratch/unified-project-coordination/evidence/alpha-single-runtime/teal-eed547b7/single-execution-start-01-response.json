@@ -1,0 +1,12 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "running",
+  "error": null,
+  "application": {
+    "requestStatus": "running",
+    "status": "execution-started",
+    "executionGranted": false,
+    "message": "组件执行者已开始处理本件冻结输入"
+  }
+}

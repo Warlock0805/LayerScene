@@ -1,0 +1,48 @@
+{
+  "observedAt": "2026-11-09T04:52:33.911Z",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+  "owner": "/root/runtime_teal_single_image",
+  "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+  "contractSha256": "e0cec9bdeed93902b9ce848864c0ff8c4d4f12394a29e21d32c3faf16e0d4113",
+  "identitySha256": "01d11539d10c65be00188824a228a407e8da8c683333a21f6606aef9ec9e0f7f",
+  "policy": "reviewed-solid-alpha-single-v1",
+  "callLimit": 1,
+  "phaseCallLimits": {
+    "alpha": 1,
+    "direct": 0,
+    "solid": 0
+  },
+  "intermediateReferencePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\references\\C01-solid.png",
+  "intermediateReferenceSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+  "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+  "localReferenceSha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+  "historicalBudgets": [
+    {
+      "used": 1,
+      "maxCalls": 1,
+      "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0"
+    },
+    {
+      "used": 3,
+      "maxCalls": 3,
+      "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481"
+    },
+    {
+      "used": 2,
+      "maxCalls": 2,
+      "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c"
+    }
+  ],
+  "historyFilesVerified": 59,
+  "fullConfirmationPath": "E:/LayerScene/.scratch/unified-project-coordination/samples/confirmation-receipt.json",
+  "fullConfirmationSha256": "d43505c8fcb216863f0d0777786fb58d7f0c1e7ca469a46522cac098b2c774f3",
+  "workflow": {
+    "version": "black-white-pair-ui-assets-2026-11-09-alpha-single",
+    "fingerprint": "e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f",
+    "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-11-09-alpha-single\\",
+    "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-11-09-alpha-single\\SKILL.md"
+  },
+  "newImageCalls": 0
+}

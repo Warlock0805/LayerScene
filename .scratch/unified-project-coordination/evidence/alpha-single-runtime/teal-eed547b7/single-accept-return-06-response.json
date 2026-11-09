@@ -1,0 +1,63 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "running",
+  "error": null,
+  "application": {
+    "status": "saved_pending_review",
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "dispatchGranted": false,
+    "authority": {
+      "reply": {
+        "id": "single-accept-return-06",
+        "receipt": "single-accept-return-06",
+        "sha256": "8ff7680f8a8257a24ac66f3d39945f7e024c558f3af6caf8396a6d9f422e15dd",
+        "state": "saved_pending_review",
+        "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+        "work": {
+          "component_id": "C01",
+          "phase": "alpha",
+          "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+          "candidate_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+          "image_sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+          "qa_record": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\qa.json",
+          "previews": {
+            "light": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\light.png",
+            "dark": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\dark.png"
+          },
+          "size": [
+            2172,
+            724
+          ],
+          "alpha0": 374244,
+          "alpha255": 225,
+          "partial": 1198059,
+          "visual_status": "pending"
+        }
+      },
+      "result": {
+        "alpha0": 374244,
+        "alpha255": 225,
+        "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+        "candidate_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+        "component_id": "C01",
+        "image_sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+        "partial": 1198059,
+        "phase": "alpha",
+        "previews": {
+          "dark": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\dark.png",
+          "light": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\light.png"
+        },
+        "qa_record": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\qa.json",
+        "size": [
+          2172,
+          724
+        ],
+        "state": "saved",
+        "visual_status": "pending"
+      },
+      "error": null,
+      "evidence": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\evidence\\single-accept-return-06\\result.json"
+    }
+  }
+}

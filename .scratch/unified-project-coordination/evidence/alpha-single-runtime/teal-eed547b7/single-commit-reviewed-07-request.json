@@ -1,0 +1,77 @@
+{
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "status": "running",
+  "result": {
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_single_image",
+    "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+    "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+    "operationId": "single-commit-reviewed-07",
+    "operation": "commit-reviewed",
+    "arguments": {
+      "component_id": "C01",
+      "phase": "alpha",
+      "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+      "review_note": {
+        "schema": "single-component-review-v1",
+        "identity_review": {
+          "status": "pass",
+          "reviewer": "/root/runtime_teal_single_image",
+          "candidate_sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+          "identity_sha256": "01d11539d10c65be00188824a228a407e8da8c683333a21f6606aef9ec9e0f7f",
+          "checks": {
+            "subject": {
+              "observed": "已对照源图局部、已审solid和本次原PNG，保留单个青绿横向按钮的实心内面、浅青外缘及上方细高光，主体成员齐全。",
+              "status": "pass"
+            },
+            "geometry": {
+              "observed": "横向圆角矩形及连续四边外缘与solid一致，主体长宽和四角轮廓保持；原尺寸深浅底中央连续，没有新增内部孔洞、缺口或明显拉伸。",
+              "status": "pass"
+            },
+            "appearance": {
+              "observed": "青绿色内面和浅青粗外缘、高光仍与源局部及solid同类配色；内面在深浅底均保持连续青绿，未见明显透底、变色或灰雾。",
+              "status": "pass"
+            },
+            "details": {
+              "observed": "上缘内侧一条浅青水平细高光在左右圆角前结束，方向与相对位置保持；没有文字或额外功能符号。",
+              "status": "pass"
+            },
+            "exclusions": {
+              "observed": "候选不含继续、导航·普通状态、说明文字、关闭符号、蓝灰底板或深蓝页面背景；只保留本按钮主体。",
+              "status": "pass"
+            },
+            "completion": {
+              "observed": "原源图继续文字遮挡处与已审solid相同，保持连续青绿内面；本次没有新增装饰或未经约定结构。",
+              "status": "pass"
+            },
+            "effects": {
+              "observed": "保留原有上方细高光，外轮廓没有新增明显发光或投影，也没有裁断主体边缘或高光。",
+              "status": "pass"
+            }
+          },
+          "transparency": {
+            "light_background": {
+              "observed": "实际查看2172x724原尺寸浅底预览：外部原黑画布被透明背景替代，按钮内面完整，未见可见黑底残留、实体棋盘格、白雾或内部透底孔洞。",
+              "status": "pass"
+            },
+            "dark_background": {
+              "observed": "实际查看2172x724原尺寸深底预览：实心青绿内面连续，未见随底色出现的明显变色或透底；浅青外缘与高光完整，无可见黑色矩形底。",
+              "status": "pass"
+            },
+            "holes_edges": {
+              "observed": "实际对照原PNG与两种底色，中央和角部没有错误内孔；圆角外缘连续，轻微低alpha散点未在原尺寸深浅底形成可见杂边。主体多数alpha253，属于近不透明质量提示，未见明显视觉影响。",
+              "status": "pass"
+            }
+          }
+        },
+        "output": {
+          "mode": "透明PNG",
+          "status": "pass",
+          "details": "原PNG2172x724，真实透明背景存在；对照源局部与已审solid，实心内面、外缘及高光完整，原尺寸深浅底无明显透底、错误孔洞或可见背景残留。保留原PNG字节；多数主体像素alpha253的近不透明特征已记录。"
+        }
+      }
+    }
+  }
+}

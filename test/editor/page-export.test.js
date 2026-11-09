@@ -12,6 +12,8 @@ import { createReferencePlanning } from '../../src/editor/reference-planning.js'
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createContinuousCreation } from '../../src/editor/continuous-creation.js';
 import { formalStyleFixture } from '../../test-support/formal-style-fixture.js';
+import { advanceAssemblyBatch } from '../../src/editor/scene-assembly.js';
+import { retireUnstartedBatch, unstartedBatchRetirementState } from '../../src/editor/unstarted-batch-retirement.js';
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-export-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -75,6 +77,19 @@ test('重新采用历史分析后，导出当前采用清单的组件、普通�
   await assert.rejects(creation.create(p.id,{pageId:page.id,listDigest:latest.digest,componentIds:['C01']}),/新分析尚未形成适用清单/);
   assert.equal(planning.state(p.id).approvals.length,0);
  });
+});
+
+test('永久停止的历史批次保留详情，当前完整装配与原底图未审状态分别导出',async t=>{
+ const f=await formalStyleFixture(t),{service,id,pageId,png,batch}=f,planning=createReferencePlanning(service),draft=planning.state(id).draft;
+ await planning.approve(id,{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'核对未开始范围后永久停止',actor:'user',purpose:'production'});
+ const approval=planning.state(id).approvals.at(-1),old=await service.createAssemblyBatch(id,{operationId:'unstarted-export-history',pageId,listDigest:draft.digest,confirmation:{productionReview:fixtureProductionReview(draft)},members:[{componentId:'C01',approvalId:approval.id,maxCalls:1}]});
+ await advanceAssemblyBatch(service,id,{batchId:old.id,enabled:false},()=>assert.fail('导出与停止不应派发制作'));
+ for(const name of ['原底图','原蒙层'])await service.importPng(id,{pageId,name,bytes:png});
+ const state=service.assemblyState(id,batch.id);await service.reviewAssembly(id,{batchId:batch.id,pageDigest:state.pageDigest,status:'pass',reviewer:'受控独立整屏观察',evidence:'原底图与蒙层保留，当前明确成员完整装配'});assert.equal(service.assemblyState(id,batch.id).status,'complete');
+ const prepare=()=>service.preparePageExport(id,{pageId,revision:service.current(id).revision}),paused=await prepare();assert.equal(paused.quality.status,'partial');assert.equal(paused.quality.issues.some(i=>i.kind==='assembly'&&i.batchId===old.id),true,'暂停未停止的原批次继续报告缺件');
+ await retireUnstartedBatch(service,id,{...unstartedBatchRetirementState(service,id,old.id),operationId:'retire-export-history',evidence:'已核对本独立批准无执行、调用和交付，永久停止原批次'});
+ const before=structuredClone(service.current(id)),snapshot=await prepare();assert.equal(snapshot.quality.status,'unreviewed','已停止历史不构成当前缺件，原底图仍待审核');assert.equal(snapshot.quality.issues.some(i=>i.kind==='assembly'&&i.batchId===old.id),false);assert.deepEqual(snapshot.quality.currentBatchIds,[batch.id]);assert.equal(snapshot.quality.assembly.find(b=>b.batchId===old.id).status,'partial','历史缺件事实继续保留');assert.deepEqual(snapshot.quality.unreviewed.map(i=>i.instanceId),before.pages[0].instances.filter(n=>['原底图','原蒙层'].includes(n.name)).map(n=>n.id));assert.deepEqual(service.current(id),before);
+ const reopened=new ProjectService(service.root,{reuseAdapter:f.adapter});await reopened.open(id);const cold=await reopened.preparePageExport(id,{pageId,revision:reopened.current(id).revision});assert.equal(cold.quality.status,'unreviewed');assert.deepEqual(cold.quality.currentBatchIds,[batch.id]);assert.equal(cold.quality.assembly.find(b=>b.batchId===old.id).status,'partial');assert.deepEqual(cold.quality.unreviewed,snapshot.quality.unreviewed);assert.deepEqual(cold.assets.map(a=>a.sha256),snapshot.assets.map(a=>a.sha256));assert.deepEqual(reopened.current(id).executionStops,before.executionStops);
 });
 
 test('当前页导出冻结原图与完整布局，交付原字节并保留艺术字、文字与版本归属',async t=>{

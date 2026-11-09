@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-09T04:42:14.898Z",
+  "label": "deployed",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 98,
+  "editorDirty": false,
+  "proposals": [],
+  "approvals": [],
+  "tasks": [],
+  "images": [],
+  "versions": [],
+  "supplementations": [],
+  "scope": "只读正式单次范围状态；不领取、不派发、不回写；workPermits是已发放许可，不等于实际图片调用",
+  "newImageCallsByThisRead": 0
+}

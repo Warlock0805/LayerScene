@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-11-09T04:41:25.3359560Z",
+  "pid": 55884,
+  "sourceHead": "2c7a565bbd3c21d1a7873e9b9f13d33070f9b532",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\07-alpha-single-service-preupdate.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-124125.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-124125.err.log"
+}

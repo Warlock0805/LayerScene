@@ -1,0 +1,18 @@
+{
+  "observedAt": "2026-11-09T04:48:04.609Z",
+  "action": "claim",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+  "executorId": "/root/runtime_teal_single_image",
+  "statusHttp": 200,
+  "status": {
+    "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+    "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+    "claimed": false,
+    "claimable": true,
+    "status": "queued"
+  },
+  "newImageCalls": 0
+}

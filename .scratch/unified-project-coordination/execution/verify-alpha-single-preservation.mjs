@@ -1,6 +1,7 @@
 import {readFile,writeFile,access} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {localApi} from './local-api.mjs';
 import {createWorkflowRuntime} from '../../../src/editor/component-runtime.js';
 
@@ -16,9 +17,9 @@ assert.equal(sha(await readFile(new URL('samples/alpha-interior-preservation/pro
 const materials=[];for(const entry of baseline.materials){assert.equal(sha(await readFile(entry.path)),entry.sha256,'历史调用材料变化');materials.push(entry);}
 const rewardSha256=sha(await readFile('E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json'));assert.equal(rewardSha256,baseline.rewardSha256);
 for(const file of baseline.originalChanges)assert.equal(sha(await readFile(file.path)),file.sha256,'原有修改发生变化');
-const runtime=createWorkflowRuntime(),frozen=[];for(const version of ['black-white-pair-ui-assets-2026-10-27','black-white-pair-ui-assets-2026-11-07-successor','black-white-pair-ui-assets-2026-11-08-alpha-intermediate']){const w=await runtime.requireWorkflowVersion(version);frozen.push({version:w.version,fingerprint:w.fingerprint,files:w.files});}
+const runtime=createWorkflowRuntime(),frozen=[];for(const version of ['black-white-pair-ui-assets-2026-10-27','black-white-pair-ui-assets-2026-11-07-successor','black-white-pair-ui-assets-2026-11-08-alpha-intermediate']){const w=await runtime.requireWorkflowVersion(version);frozen.push({version:w.version,fingerprint:w.fingerprint});}
 const call=await localApi(),response=await call(`/api/projects/${baseline.projectId}`);assert.equal(response.status,200);
-const {editorDirty,...project}=response.body;assert.equal(editorDirty,false);const disk=await readFile(`E:/LayerScene/.runtime/editor-projects/${baseline.projectId}/project.json`);assert.deepEqual(project,JSON.parse(disk));
+const {editorDirty,...project}=response.body;assert.equal(editorDirty,false);const disk=await readFile(`E:/LayerScene/.runtime/editor-projects/${baseline.projectId}/project.json`);assert(isDeepStrictEqual(project,JSON.parse(disk)),'工程内存与磁盘尚未一致，先沿公开入口保存');
 const tasks=baseline.tasks.map(entry=>{const task=project.componentGeneration.tasks.find(t=>t.id===entry.taskId);const image=project.componentImageCoordination.images.find(i=>i.id===task?.imageCoordinationId);assert.equal(task?.requestStatus,'failed');assert.equal(task?.inFlight,false);assert.equal(image?.owner.state,'released');assert.equal(image?.receipt.workflowEnded,true);const result={taskId:entry.taskId,requestId:task.requestId,taskSha256:objectSha(task),imageSha256:objectSha(image)};assert.deepEqual(result,entry,'历史执行记录变化');return result;});
 const objects=JSON.parse(await readFile(new URL('07-intermediate-existing-page-objects.json',evidence),'utf8'));
 for(const page of objects.pages)for(const item of page.instances)assert.equal(objectSha(project.pages.find(p=>p.id===page.id)?.instances.find(i=>i.id===item.id)),item.sha256,'既有对象内容或布局变化');

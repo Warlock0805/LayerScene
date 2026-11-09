@@ -1,0 +1,33 @@
+{
+  "observedAt": "2026-11-09T04:50:02.743Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "nativeDiagnostic": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+    "line": 19357,
+    "rawLineSha256": "867f223a7e8676263fbb15fc8491eb9c0c8cf050dec3bff98d51f2747ca3b63d",
+    "callId": "call_a15b5208daad4b848a51e36ec54b5080",
+    "exactCodeSha256": "bebd8ccaf371658331a3ce5d1148ba2033ccd62843b7cce1f99abc61817b4efd",
+    "state": "verified"
+  },
+  "imageOwnerSpawn": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+    "line": 19021,
+    "rawLineSha256": "5cdac25fc18648d1b60eab28ab808ca4fc744d19aa22da96ddd0c638123676dc",
+    "callId": "call_fadc82ccfb604d48aacf1936020aced5",
+    "forkTurns": "none",
+    "result": {
+      "path": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+      "line": 19024,
+      "rawLineSha256": "f138cdbf496752e9b62da5f11138e9f9fd6541d3f544fe6ce17b13008f3653cf",
+      "callId": "call_fadc82ccfb604d48aacf1936020aced5"
+    },
+    "toolResult": {
+      "task_name": "/root/runtime_teal_single_image"
+    }
+  },
+  "publishedMemberFiles": 44,
+  "manifestAdditionalFiles": 1,
+  "newImageCallsByVerification": 0,
+  "scope": "仅核对本聊天既有原生诊断调用及图片级spawn工具返回，不执行图片或回调"
+}

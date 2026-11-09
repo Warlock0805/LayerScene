@@ -1,0 +1,14 @@
+{
+  "observedAt": "2026-11-09T04:43:39.341Z",
+  "action": "prepare",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "inputOperationId": "upc-alpha-single-files-20261109",
+  "newImageCalls": 0,
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "probe-f544543222638a17e2a911de58b7ecab6294d489cd72282a1e38f64f89a97367",
+    "state": "waiting",
+    "role": "editing",
+    "createdAt": 1794199419652
+  }
+}

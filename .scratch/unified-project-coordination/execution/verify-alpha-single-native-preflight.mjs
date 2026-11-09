@@ -1,0 +1,20 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const nativePath='C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl';
+const lines=(await readFile(nativePath,'utf8')).split('\n'),sha=value=>createHash('sha256').update(value).digest('hex');
+const root=new URL('../evidence/',import.meta.url),claim=JSON.parse(await readFile(new URL('07-alpha-single-host-claim.json',root),'utf8'));
+const rows=lines.map((line,index)=>{try{return {line:index+1,raw:line,row:JSON.parse(line)};}catch{return null;}}).filter(Boolean);
+const witness=item=>({path:nativePath,line:item.line,rawLineSha256:sha(item.raw),callId:item.row.payload.call_id});
+const diagnostic=rows.filter(item=>item.row.type==='response_item'&&item.row.payload?.type==='custom_tool_call'&&item.row.payload.name==='exec'&&item.row.payload.input?.trimEnd()===claim.instructions.code.trimEnd());
+assert.equal(diagnostic.length,1,'本次诊断须有唯一完全相同的原生exec输入');
+const starts=rows.filter(item=>{const p=item.row.payload;if(item.row.type!=='response_item'||p?.type!=='function_call'||p.name!=='spawn_agent')return false;const args=JSON.parse(p.arguments);return args.task_name==='runtime_teal_single_image'&&args.fork_turns==='none';});
+assert.equal(starts.length,1);
+const output=rows.find(item=>item.row.type==='response_item'&&item.row.payload?.type==='function_call_output'&&item.row.payload.call_id===starts[0].row.payload.call_id);
+assert(output,'缺少图片级协调者的原生工具返回');
+const returned=JSON.parse(output.row.payload.output);assert.equal(returned.task_name,'/root/runtime_teal_single_image');
+const host=JSON.parse(await readFile(new URL('07-alpha-single-host-inspect.json',root),'utf8'));assert.equal(host.operation.state,'verified');
+const manifest=JSON.parse(await readFile('E:/LayerScene/resources/component-workflow/black-white-pair-ui-assets-2026-11-09-alpha-single/manifest.json','utf8'));
+const proof={observedAt:new Date().toISOString(),projectId:'dc7daf79-1057-486a-8633-ed49b722933c',requestId:'87431072-8b60-42cf-8d5a-0e5ac4671f08',nativeDiagnostic:{...witness(diagnostic[0]),exactCodeSha256:sha(claim.instructions.code.trimEnd()),state:'verified'},imageOwnerSpawn:{...witness(starts[0]),forkTurns:'none',result:witness(output),toolResult:returned},publishedMemberFiles:Object.keys(manifest.files).length,manifestAdditionalFiles:1,newImageCallsByVerification:0,scope:'仅核对本聊天既有原生诊断调用及图片级spawn工具返回，不执行图片或回调'};
+await writeFile(new URL('07-alpha-single-native-preflight.json',root),JSON.stringify(proof,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(proof,null,2));

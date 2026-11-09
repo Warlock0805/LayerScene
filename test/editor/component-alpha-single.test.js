@@ -150,6 +150,28 @@ async function startSingle(f,{approval,proposal}= {}){
  return {e,owner,callback,claim,op,approval,proposal,start:()=>callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,evidence:'受控独立透明制作执行期开始'})};
 }
 
+test('根方向替换后单次透明迟到合格保全原版本，恢复批次和冷重开均不自动应用旧方向',async t=>{
+ const f=await endedIntermediate(t,{withAssembly:true}),approved=await approvedSingle(f),before=(await f.call(f.base)).value;
+ const a=await startSingle(f,approved),prepared=await f.prepare(a,{dispatch:false});
+ const advanced=await a.op('advance',{ready:freshReady('single-root-replaced-alpha')});assert.equal(advanced.status,200,JSON.stringify(advanced.value));const work=advanced.value.application.work;
+ assert.equal((await a.op('image-started',{attempt_id:work.attempt_id,executor:work.executor,evidence:'受控原方向唯一alpha已发出',package_sha256:work.alphaIsolation.sha256,observed_reference_sha256:sha(f.opaque)})).status,200);
+ const replacement=await f.call(f.base+'/direction-replacements',{intent:'replace',confirmed:true,operationId:'single-root-replace',requirements:'受控明确替换根方向，保全已发出的原返回',targets:[{requestId:f.a.e.requestId}]});assert.equal(replacement.status,200,JSON.stringify(replacement.value));
+ assert.deepEqual(replacement.value.replacement.affected.map(item=>item.requestId),[f.a.e.requestId]);
+ assert.equal((await a.op('advance',{ready:freshReady('forbidden-root-replaced-alpha')})).status,409);
+ await alphaReturn(f,a,work,sha(f.opaque),{started:true});assert.equal((await f.review(a,{...prepared,work})).value.application.status,'delivered');assert.equal((await a.op('inspect')).value.application.authority.status.reserved_calls,1);
+ const completed=await f.complete(a);assert.equal(completed.status,200,JSON.stringify(completed.value));
+ const project=(await f.call(f.base)).value,task=project.componentGeneration.tasks.at(-1),version=project.versions[0],supplement=project.componentGeneration.supplementations[0];
+ assert.deepEqual(project.pages,before.pages,'祖先旧方向的合格返回应保存原版本，当前画布保持');assert.equal(task.binding,undefined);assert.notEqual(task.deferredApplication,true);assert.equal(task.deliveredVersionId,version.id);
+ assert.equal(version.generation.taskId,a.e.context.id);assert.equal(version.generation.originalResult,work.rawResultPath);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);
+ assert.equal(supplement.predecessorTaskId,f.a.e.context.id);assert.deepEqual(supplement.lineageTaskIds,[f.a.e.context.id,f.s.e.context.id,f.aIntermediate.e.context.id]);assert.equal(supplement.versionId,version.id);
+ assert.deepEqual(project.componentGeneration.tasks.slice(0,3),before.componentGeneration.tasks);
+ for(const snap of [approved.proposal.snapshot,approved.proposal.snapshot.ancestor,approved.proposal.snapshot.root])for(const [path,digest]of Object.entries(snap.files))assert.equal(sha(await readFile(path)),digest);
+ assert.notEqual((await a.op('advance',{ready:freshReady('forbidden-after-replaced-pass')})).value.application?.dispatchGranted,true);
+ await f.call(f.base+'/advance-assembly',{batchId:f.batch.id,enabled:false});await f.call(f.base+'/advance-assembly',{batchId:f.batch.id,enabled:true});
+ await f.call(f.base+'/save',{});await f.restart();const reopened=(await f.call(f.base)).value;
+ assert.deepEqual(reopened.pages,before.pages);assert.deepEqual(reopened.componentGeneration.supplementations,project.componentGeneration.supplementations);assert.equal(reopened.componentGeneration.tasks.at(-1).predecessor.lineageCallLimit,7);assert.equal(f.envelopes.filter(e=>e.requestId===a.e.requestId).length,1);
+});
+
 test('单次批准保存中断冷恢复及并发沿同身份，唯一fresh alpha保全保存失败返回后合格补根并保存重开',async t=>{
  const f=await endedIntermediate(t,{withAssembly:true,withText:true});
  assert.equal((await f.call(f.base+'/text',{pageId:f.p.pages[0].id,name:'普通按钮文字',content:'继续'})).status,200);

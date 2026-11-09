@@ -1,11 +1,12 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {readFile,readdir} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {assertTaskExecution,assertApprovalExecution} from './portable-project.js';
 import {assertDirectionDispatch} from './direction-replacement.js';
 import {belongsToCurrentVersion,pageDraft} from './page-state.js';
+import {snapshotComponentHistoryMaterials} from './component-history-materials.js';
 
 const copy=v=>structuredClone(v),sha=v=>createHash('sha256').update(v).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -18,16 +19,7 @@ export function createAlphaIntermediate(service,{state,rootOf,runtime,adapter,ex
  const approvals=id=>state(id).intermediateApprovals??=[];
  const taskOf=(id,taskId)=>{const task=state(id).tasks.find(t=>t.id===taskId);if(!task)fail('前次组件任务不存在');return task;};
  const sameScope=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest&&a.componentId===b.componentId&&a.source.sha256===b.source.sha256;
- async function materialFiles(task){
-  const files={};
-  async function visit(path){for(const entry of await readdir(path,{withFileTypes:true})){if(entry.isSymbolicLink())fail('前次材料包含链接，先核对原文件');const file=join(path,entry.name);if(entry.isDirectory())await visit(file);else if(entry.isFile())files[file]=sha(await readFile(file));}}
-  for(const name of ['workflow','returns','evidence']){try{await visit(join(rootOf(task),name));}catch(e){if(e.code!=='ENOENT')throw e;}}
-  for(const name of ['reference.png','approval.json']){const file=join(rootOf(task),name);files[file]=sha(await readFile(file));}
-  await visit(join(service.directory(task.projectId),'generation','approvals',task.approval.id));
-  await visit(join(service.directory(task.projectId),'generation','images',task.imageCoordinationId));
-  for(const ref of task.references)files[ref.path]=sha(await readFile(ref.path));files[task.listing]=sha(await readFile(task.listing));
-  return files;
- }
+ const materialFiles=task=>snapshotComponentHistoryMaterials(task,{taskDirectory:rootOf(task),projectDirectory:service.directory(task.projectId)});
  function assertFinished(id,task){
   const p=service.current(id);assertTaskExecution(service,id,task.id);assertDirectionDispatch(p,task);
   const originalApproval=[...(p.referencePlanning?.approvals??[]),...(state(id).revisionApprovals??[]),...(state(id).successorApprovals??[])].find(a=>a.id===task.approval?.id);

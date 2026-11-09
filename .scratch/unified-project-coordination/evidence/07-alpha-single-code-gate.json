@@ -1,0 +1,19 @@
+{
+  "ready": true,
+  "scope": "受控软件实施、独立整合及双轴修复复核；真实公开入口另行核验后才派发唯一图片",
+  "integrationBranch": "codex/unified-project-coordination",
+  "sourceCommit": "c2fe2406cac4f746470309e6ca7ca26332532886",
+  "reviewFixedPoint": "95721e9b277db1d724cb91fc7a46e00bfeaac441",
+  "reviewReport": "review-alpha-single-final.md",
+  "standardsFindings": 0,
+  "specFindings": 0,
+  "workflowVersion": "black-white-pair-ui-assets-2026-11-09-alpha-single",
+  "workflowFingerprint": "e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f",
+  "proposalSha256": "67ba9e2c4983b3a162a7f300a72103fffaef97c415ec0bcfdc65c20ba1e46372",
+  "verification": ["07-alpha-single-software.md", "07-alpha-single-ui.md", "07-alpha-single-review-fix.md"],
+  "historicalCalls": 6,
+  "newCallLimit": 1,
+  "lineageCallLimit": 7,
+  "newImageCalls": 0,
+  "dispatchGranted": false
+}

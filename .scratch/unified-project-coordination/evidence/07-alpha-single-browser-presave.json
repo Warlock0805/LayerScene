@@ -1,0 +1,5260 @@
+{
+  "evidence_id": "ev_a07f5c22b1e7b4047d73775ebf7b285de542d233e393811f9313e879f185a3bb",
+  "subject": null,
+  "provider": {
+    "id": "rea-playwright-browser-scenario",
+    "name": "REA Playwright browser scenario capture provider",
+    "version": "1"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.browser-scenario-capture",
+  "operation": "capture_browser_scenario",
+  "parameters": {
+    "browser": {
+      "mode": "launch",
+      "executable_path": "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+      "headless": true
+    },
+    "start_url": {
+      "url": "http://127.0.0.1:4325/",
+      "query": []
+    },
+    "environment": {
+      "viewport": {
+        "width": 1280,
+        "height": 1000,
+        "device_scale_factor": 1
+      },
+      "locale": "zh-CN",
+      "timezone": "Asia/Shanghai",
+      "color_scheme": "light",
+      "reduced_motion": "reduce",
+      "service_workers": "block"
+    },
+    "actions": [
+      {
+        "step_id": "open-project",
+        "timeout_ms": 20000,
+        "action": "click",
+        "locator": {
+          "kind": "css",
+          "selector": "#projects > :has(#delete-project-dc7daf79-1057-486a-8633-ed49b722933c) > button:not([id])"
+        },
+        "button": "left",
+        "click_count": 1
+      },
+      {
+        "step_id": "save-original-project",
+        "timeout_ms": 20000,
+        "action": "click",
+        "locator": {
+          "kind": "css",
+          "selector": "#save-button"
+        },
+        "button": "left",
+        "click_count": 1
+      },
+      {
+        "step_id": "saved-original",
+        "timeout_ms": 20000,
+        "action": "wait_for",
+        "locator": {
+          "kind": "css",
+          "selector": "#notice:has-text('工程已保存，刷新或重开可继续编辑')"
+        },
+        "state": "visible"
+      }
+    ],
+    "storage": {
+      "cookies": [],
+      "local_storage": [],
+      "session_storage": []
+    },
+    "secrets": [],
+    "capture": {
+      "after_each_step": [
+        "accessibility"
+      ],
+      "at_end": [
+        "accessibility",
+        "screenshot",
+        "url"
+      ],
+      "events": [
+        "network",
+        "page-errors"
+      ],
+      "network": {
+        "request_body": false,
+        "response_body": false,
+        "header_values": false
+      },
+      "limits": {
+        "max_events": 10000,
+        "max_event_allocation_bytes": 4194304,
+        "max_total_event_allocation_bytes": 16777216,
+        "max_network_transactions": 1024,
+        "max_network_body_bytes": 65536,
+        "max_network_body_allocation_bytes": 1048576,
+        "max_network_header_allocation_bytes": 1048576,
+        "max_network_metadata_allocation_bytes": 1048576
+      }
+    },
+    "scenario_sha256": "d9a198d5146a17d26f85a98c3caac47d260b3f06440da45b0d2044111ece0f39"
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "browser": {
+      "mode": "launch",
+      "process_ownership": "provider-owned",
+      "cleanup": "terminated-owned-process",
+      "product": "Chromium",
+      "version": "156.0.8078.80"
+    },
+    "scenario": {
+      "start_origin": "http://127.0.0.1:4325",
+      "action_count": 3,
+      "secret_references": [],
+      "network_content": {
+        "request_body": false,
+        "response_body": false,
+        "header_values": false
+      },
+      "event_families": [
+        "network",
+        "page-errors"
+      ],
+      "limits": {
+        "max_events": 10000,
+        "max_event_allocation_bytes": 4194304,
+        "max_total_event_allocation_bytes": 16777216,
+        "max_network_transactions": 1024,
+        "max_network_body_bytes": 65536,
+        "max_network_body_allocation_bytes": 1048576,
+        "max_network_header_allocation_bytes": 1048576,
+        "max_network_metadata_allocation_bytes": 1048576
+      }
+    },
+    "duration_ms": 2349,
+    "steps": [
+      {
+        "step_index": 0,
+        "step_id": "scenario_start",
+        "action": "goto_start",
+        "elapsed_ms": 553,
+        "before_url": {
+          "url": "about:blank",
+          "origin": null,
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "after_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "event_sequence_start": 1,
+        "event_sequence_end": 127,
+        "artifacts": {
+          "screenshot": {
+            "state": "not_requested"
+          },
+          "dom": {
+            "state": "not_requested"
+          },
+          "accessibility": {
+            "state": "captured",
+            "value": {
+              "sha256": "8d54f7e620d6a3688ab3153d925c08c25401bcf0d0ab8d4573474ada6ad379da",
+              "bytes": 1475,
+              "text": "- document:\n  - banner:\n    - link \"叠境 LayerScene\":\n      - /url: /\n    - text: 本地界面工程 尚未打开工程\n    - navigation \"工程操作\":\n      - button \"工程列表\"\n      - button \"撤销\" [disabled]\n      - button \"恢复\" [disabled]\n      - button \"保存工程\" [disabled]\n      - button \"备份与恢复\"\n      - button \"导出\" [disabled]\n      - button \"图片与组件依赖\"\n      - button \"Codex连接设置\"\n      - button \"项目与聊天\" [disabled]\n      - button \"设置\"\n  - status: 创建或打开工程，在工作台选择功能继续制作。\n  - main:\n    - paragraph: 游戏 UI · 分层创作\n    - heading \"把界面组织成可继续编辑的工程\" [level=1]\n    - paragraph: 原始素材与页面布局分别保存，每个组件实例绑定自己的素材版本。\n    - heading \"新建工程\" [level=2]\n    - text: 工程名称\n    - textbox \"工程名称\": 我的界面\n    - text: 目标宽度\n    - spinbutton \"目标宽度\": \"1280\"\n    - text: × 目标高度\n    - spinbutton \"目标高度\": \"720\"\n    - paragraph: 单位为像素；页面采用固定目标尺寸。\n    - button \"创建并打开\"\n    - heading \"打开本地工程\" [level=2]\n    - button \"打开工程文件夹\"\n    - button \"打开备份文件夹\"\n    - text: 正在读取…\n    - button \"刷新列表\"\n    - paragraph: 完整工程副本通过顶部“备份与恢复”导入；保存、撤销、导出及项目与聊天管理需要先打开工程。"
+            }
+          },
+          "url": {
+            "state": "not_requested"
+          },
+          "history": {
+            "state": "not_requested"
+          },
+          "storage": {
+            "state": "not_requested"
+          }
+        },
+        "completeness": {
+          "status": "complete",
+          "equality_eligible": true,
+          "missing_sections": [],
+          "truncated_sections": []
+        },
+        "status": "completed",
+        "error": null
+      },
+      {
+        "step_index": 1,
+        "step_id": "open-project",
+        "action": "click",
+        "elapsed_ms": 174,
+        "before_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "after_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "event_sequence_start": 128,
+        "event_sequence_end": 130,
+        "artifacts": {
+          "screenshot": {
+            "state": "not_requested"
+          },
+          "dom": {
+            "state": "not_requested"
+          },
+          "accessibility": {
+            "state": "captured",
+            "value": {
+              "sha256": "e1a655aa38333dce12dbbd4c79d2605ee006512c21c969be6cf973a500ea1332",
+              "bytes": 2793,
+              "text": "- document:\n  - banner:\n    - link \"叠境 LayerScene\":\n      - /url: /\n    - text: 本地界面工程 尚未打开工程\n    - navigation \"工程操作\":\n      - button \"工程列表\"\n      - button \"撤销\" [disabled]\n      - button \"恢复\" [disabled]\n      - button \"保存工程\" [disabled]\n      - button \"备份与恢复\"\n      - button \"导出\" [disabled]\n      - button \"图片与组件依赖\"\n      - button \"Codex连接设置\"\n      - button \"项目与聊天\" [disabled]\n      - button \"设置\"\n  - status: 创建或打开工程，在工作台选择功能继续制作。\n  - main:\n    - paragraph: 游戏 UI · 分层创作\n    - heading \"把界面组织成可继续编辑的工程\" [level=1]\n    - paragraph: 原始素材与页面布局分别保存，每个组件实例绑定自己的素材版本。\n    - heading \"新建工程\" [level=2]\n    - text: 工程名称\n    - textbox \"工程名称\": 我的界面\n    - text: 目标宽度\n    - spinbutton \"目标宽度\": \"1280\"\n    - text: × 目标高度\n    - spinbutton \"目标高度\": \"720\"\n    - paragraph: 单位为像素；页面采用固定目标尺寸。\n    - button \"创建并打开\"\n    - heading \"打开本地工程\" [level=2]\n    - button \"打开工程文件夹\"\n    - button \"打开备份文件夹\"\n    - text: 工程主聊天空闲专项验收 工程文件：02bedf9f-2850-4110-8b82-ff5d1e3877e7/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 工作流验收 · 新工程 · 恢复副本 工程文件：18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 历史保护验收·未开始 工程文件：2c76b7b1-2d4d-445a-b639-e2974751dcd2/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 工程主聊天自动创建专项验收 工程文件：6d5f6f71-0849-4e86-bd90-c95203d23dec/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 工作流验收 · 新工程 · 恢复副本 工程文件：82304035-e1f4-4d1d-9503-f25d275c85c3/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 历史保护验收·未开始 · 恢复副本 工程文件：d24954e0-d6ea-4f87-87bb-71208b0786ec/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 工程主聊天专项验收 工程文件：dc7daf79-1057-486a-8633-ed49b722933c/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - text: 历史保护验收·未知执行 工程文件：f2a79ce2-8e5c-403c-8c76-308fc9721d86/project.json\n    - button \"打开\"\n    - button \"删除工程\"\n    - group: 已删除工程\n    - button \"刷新列表\"\n    - paragraph: 完整工程副本通过顶部“备份与恢复”导入；保存、撤销、导出及项目与聊天管理需要先打开工程。"
+            }
+          },
+          "url": {
+            "state": "not_requested"
+          },
+          "history": {
+            "state": "not_requested"
+          },
+          "storage": {
+            "state": "not_requested"
+          }
+        },
+        "completeness": {
+          "status": "complete",
+          "equality_eligible": true,
+          "missing_sections": [],
+          "truncated_sections": []
+        },
+        "status": "completed",
+        "error": null
+      },
+      {
+        "step_index": 2,
+        "step_id": "save-original-project",
+        "action": "click",
+        "elapsed_ms": 407,
+        "before_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "after_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "event_sequence_start": 131,
+        "event_sequence_end": 165,
+        "artifacts": {
+          "screenshot": {
+            "state": "not_requested"
+          },
+          "dom": {
+            "state": "not_requested"
+          },
+          "accessibility": {
+            "state": "captured",
+            "value": {
+              "sha256": "ab4ec33a180bf9e9d1bed5e8e3c47ee5c9bf6a24a3d3108cf0bc536f662d1122",
+              "bytes": 2802,
+              "text": "- document:\n  - banner:\n    - link \"叠境 LayerScene\":\n      - /url: /\n    - text: 工程主聊天专项验收 已保存\n    - navigation \"工程操作\":\n      - button \"工程列表\"\n      - button \"撤销\"\n      - button \"恢复\"\n      - button \"保存工程\"\n      - button \"备份与恢复\"\n      - button \"导出\"\n      - button \"图片与组件依赖\"\n      - button \"Codex连接设置\"\n      - button \"项目与聊天\"\n      - button \"设置\"\n  - status: 工程已打开。可在画布或左侧选择图层。\n  - main:\n    - complementary:\n      - navigation \"主工作区\":\n        - heading \"工作区\" [level=2]\n        - button \"界面设计\"\n        - button \"组件制作\"\n      - navigation \"当前画布工具\":\n        - button \"组件分析\"\n        - button \"风格管理\": 风格\n        - button \"素材管理\": 素材与参考\n        - button \"任务中心\": 任务\n        - button \"工程主聊天\"\n      - region \"页面与图层\":\n        - heading \"界面与进度\" [level=2]\n        - text: 页面排序\n        - combobox \"页面排序\":\n          - option \"按页面创建时间\" [selected]\n          - option \"按页面名称\"\n        - navigation \"工程页面\":\n          - button \"页面 1 · 画布可编辑\"\n          - button \"teal · 需要处理\"\n          - button \"teal2 · 组件制作\"\n          - button \"amber · 画布可编辑\"\n          - button \"violet · 画布可编辑\"\n        - button \"批量导入界面图片\"\n        - button \"新建页面\"\n        - button \"删除页面\"\n        - heading \"图层\" [level=2]\n        - button \"添加普通文字\"\n        - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。\n        - button \"上移\"\n        - button \"下移\"\n        - button \"显示 / 隐藏\"\n        - button \"锁定 / 解锁\"\n        - button \"编组\"\n        - button \"解组\"\n        - button \"选择页面\"\n        - button \"删除选中图层\"\n        - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。\n        - button \"文字 · 普通文字\"\n    - text: 页面 1 · 640 × 480 像素\n    - button \"缩小画布\": −\n    - text: 100%\n    - button \"放大画布\": ＋\n    - button \"适合窗口\"\n    - region \"当前界面原图\":\n      - text: 选择一张 PNG 图片，在主工作区预览后继续。\n      - button \"选择图片\" [disabled]\n    - button \"普通文字\": 继续创作\n    - complementary:\n      - heading \"图层属性\" [level=2]\n      - paragraph: 在画布或图层列表中选择图层\n      - paragraph: 正在核对本工程的绑定准备状态…\n      - paragraph: Codex项目：叠境 · LayerScene · 工程主聊天：实施工程主聊天与分层执行 · 已保存绑定；业务开始前核验可用性"
+            }
+          },
+          "url": {
+            "state": "not_requested"
+          },
+          "history": {
+            "state": "not_requested"
+          },
+          "storage": {
+            "state": "not_requested"
+          }
+        },
+        "completeness": {
+          "status": "complete",
+          "equality_eligible": true,
+          "missing_sections": [],
+          "truncated_sections": []
+        },
+        "status": "completed",
+        "error": null
+      },
+      {
+        "step_index": 3,
+        "step_id": "saved-original",
+        "action": "wait_for",
+        "elapsed_ms": 942,
+        "before_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "after_url": {
+          "url": "http://127.0.0.1:4325/",
+          "origin": "http://127.0.0.1:4325",
+          "query_parameter_names": [],
+          "redacted": false
+        },
+        "event_sequence_start": 166,
+        "event_sequence_end": 171,
+        "artifacts": {
+          "screenshot": {
+            "state": "captured",
+            "value": {
+              "sha256": "3cb9598049e45c65ac39f0a0a9ae89895699ba030148e14af2fe392c1e9de40f",
+              "bytes": 77173,
+              "media_type": "image/png",
+              "savedFile": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-presave-saved-original.png"
+            }
+          },
+          "dom": {
+            "state": "not_requested"
+          },
+          "accessibility": {
+            "state": "captured",
+            "value": {
+              "sha256": "a1591b7b14dffc1b711e76b8cd0f50717ce66cb51ecee196116757800817dd9f",
+              "bytes": 2858,
+              "text": "- document:\n  - banner:\n    - link \"叠境 LayerScene\":\n      - /url: /\n    - text: 工程主聊天专项验收 已保存\n    - navigation \"工程操作\":\n      - button \"工程列表\"\n      - button \"撤销\"\n      - button \"恢复\"\n      - button \"保存工程\"\n      - button \"备份与恢复\"\n      - button \"导出\"\n      - button \"图片与组件依赖\"\n      - button \"Codex连接设置\"\n      - button \"项目与聊天\"\n      - button \"设置\"\n  - status: 工程已保存，刷新或重开可继续编辑。\n  - main:\n    - complementary:\n      - navigation \"主工作区\":\n        - heading \"工作区\" [level=2]\n        - button \"界面设计\"\n        - button \"组件制作\"\n      - navigation \"当前画布工具\":\n        - button \"组件分析\"\n        - button \"风格管理\": 风格\n        - button \"素材管理\": 素材与参考\n        - button \"任务中心\": 任务\n        - button \"工程主聊天\"\n      - region \"页面与图层\":\n        - heading \"界面与进度\" [level=2]\n        - text: 页面排序\n        - combobox \"页面排序\":\n          - option \"按页面创建时间\" [selected]\n          - option \"按页面名称\"\n        - navigation \"工程页面\":\n          - button \"页面 1 · 画布可编辑\"\n          - button \"teal · 需要处理\"\n          - button \"teal2 · 组件制作\"\n          - button \"amber · 画布可编辑\"\n          - button \"violet · 画布可编辑\"\n        - button \"批量导入界面图片\"\n        - button \"新建页面\"\n        - button \"删除页面\"\n        - heading \"图层\" [level=2]\n        - button \"添加普通文字\"\n        - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。\n        - button \"上移\"\n        - button \"下移\"\n        - button \"显示 / 隐藏\"\n        - button \"锁定 / 解锁\"\n        - button \"编组\"\n        - button \"解组\"\n        - button \"选择页面\"\n        - button \"删除选中图层\"\n        - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。\n        - button \"文字 · 普通文字\"\n    - text: 页面 1 · 640 × 480 像素\n    - button \"缩小画布\": −\n    - text: 100%\n    - button \"放大画布\": ＋\n    - button \"适合窗口\"\n    - region \"当前界面原图\":\n      - text: 选择一张 PNG 图片，在主工作区预览后继续。\n      - button \"选择图片\"\n    - button \"普通文字\": 继续创作\n    - complementary:\n      - heading \"图层属性\" [level=2]\n      - paragraph: 在画布或图层列表中选择图层\n      - paragraph: 已有绑定记录，真实身份及可用性待核对 · 已选择先本地编辑，可从项目与聊天绑定。\n      - paragraph: Codex项目：叠境 · LayerScene · 工程主聊天：实施工程主聊天与分层执行 · 已保存绑定；业务开始前核验可用性"
+            }
+          },
+          "url": {
+            "state": "captured",
+            "value": {
+              "url": "http://127.0.0.1:4325/",
+              "origin": "http://127.0.0.1:4325",
+              "query_parameter_names": [],
+              "redacted": false
+            }
+          },
+          "history": {
+            "state": "not_requested"
+          },
+          "storage": {
+            "state": "not_requested"
+          }
+        },
+        "completeness": {
+          "status": "complete",
+          "equality_eligible": true,
+          "missing_sections": [],
+          "truncated_sections": []
+        },
+        "status": "completed",
+        "error": null
+      }
+    ],
+    "events": {
+      "retained": 171,
+      "dropped": 0,
+      "items": [
+        {
+          "sequence": 1,
+          "step_index": 0,
+          "transaction_id": "request-1",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "document",
+          "header_names": [
+            "accept-language",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "upgrade-insecure-requests",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:35.984Z"
+        },
+        {
+          "sequence": 2,
+          "step_index": 0,
+          "transaction_id": "request-1",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "document",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 3,
+          "step_index": 0,
+          "transaction_id": "request-2",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style.css",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "stylesheet",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.014Z"
+        },
+        {
+          "sequence": 4,
+          "step_index": 0,
+          "transaction_id": "request-3",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/app.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.015Z"
+        },
+        {
+          "sequence": 5,
+          "step_index": 0,
+          "transaction_id": "request-1",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "document",
+          "header_names": [
+            "accept-language",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "upgrade-insecure-requests",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:35.984Z",
+          "elapsed_ms": 18.703
+        },
+        {
+          "sequence": 6,
+          "step_index": 0,
+          "transaction_id": "request-2",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style.css",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "stylesheet",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 7,
+          "step_index": 0,
+          "transaction_id": "request-2",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style.css",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "stylesheet",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.016Z",
+          "elapsed_ms": 12.183
+        },
+        {
+          "sequence": 8,
+          "step_index": 0,
+          "transaction_id": "request-3",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/app.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 9,
+          "step_index": 0,
+          "transaction_id": "request-3",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/app.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.016Z",
+          "elapsed_ms": 11.945
+        },
+        {
+          "sequence": 10,
+          "step_index": 0,
+          "transaction_id": "request-4",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/assets-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.025Z"
+        },
+        {
+          "sequence": 11,
+          "step_index": 0,
+          "transaction_id": "request-5",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/data-location-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.035Z"
+        },
+        {
+          "sequence": 12,
+          "step_index": 0,
+          "transaction_id": "request-6",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/production-experience.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 13,
+          "step_index": 0,
+          "transaction_id": "request-7",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/analysis-feedback.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 14,
+          "step_index": 0,
+          "transaction_id": "request-8",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-image-import.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 15,
+          "step_index": 0,
+          "transaction_id": "request-9",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/client-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 16,
+          "step_index": 0,
+          "transaction_id": "request-10",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/runtime-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 17,
+          "step_index": 0,
+          "transaction_id": "request-11",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-component-production.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.036Z"
+        },
+        {
+          "sequence": 18,
+          "step_index": 0,
+          "transaction_id": "request-12",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-visual-creation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.038Z"
+        },
+        {
+          "sequence": 19,
+          "step_index": 0,
+          "transaction_id": "request-13",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/page-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 20,
+          "step_index": 0,
+          "transaction_id": "request-14",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-resource-deletion.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 21,
+          "step_index": 0,
+          "transaction_id": "request-15",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-readiness.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 22,
+          "step_index": 0,
+          "transaction_id": "request-16",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/conversation-workbench.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 23,
+          "step_index": 0,
+          "transaction_id": "request-17",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/project-onboarding.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 24,
+          "step_index": 0,
+          "transaction_id": "request-18",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/business-operation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.039Z"
+        },
+        {
+          "sequence": 25,
+          "step_index": 0,
+          "transaction_id": "request-19",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/pending-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 26,
+          "step_index": 0,
+          "transaction_id": "request-20",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/portable-project.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 27,
+          "step_index": 0,
+          "transaction_id": "request-21",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/suite-plan.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 28,
+          "step_index": 0,
+          "transaction_id": "request-22",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/version-sync.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 29,
+          "step_index": 0,
+          "transaction_id": "request-23",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/restyle-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 30,
+          "step_index": 0,
+          "transaction_id": "request-24",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-visuals.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 31,
+          "step_index": 0,
+          "transaction_id": "request-25",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/export-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 32,
+          "step_index": 0,
+          "transaction_id": "request-26",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-redesign.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 33,
+          "step_index": 0,
+          "transaction_id": "request-27",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-assembly.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 34,
+          "step_index": 0,
+          "transaction_id": "request-28",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-versions.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 35,
+          "step_index": 0,
+          "transaction_id": "request-29",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 36,
+          "step_index": 0,
+          "transaction_id": "request-30",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/layer-controls.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 37,
+          "step_index": 0,
+          "transaction_id": "request-31",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/codex-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 38,
+          "step_index": 0,
+          "transaction_id": "request-32",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/reference-planning.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 39,
+          "step_index": 0,
+          "transaction_id": "request-33",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/task-recovery.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 40,
+          "step_index": 0,
+          "transaction_id": "request-34",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/component-generation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 41,
+          "step_index": 0,
+          "transaction_id": "request-35",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/visual-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 42,
+          "step_index": 0,
+          "transaction_id": "request-36",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/text-renderer.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.043Z"
+        },
+        {
+          "sequence": 43,
+          "step_index": 0,
+          "transaction_id": "request-37",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/workspace-navigation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.044Z"
+        },
+        {
+          "sequence": 44,
+          "step_index": 0,
+          "transaction_id": "request-6",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/production-experience.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 45,
+          "step_index": 0,
+          "transaction_id": "request-6",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/production-experience.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.023Z",
+          "elapsed_ms": 5.783
+        },
+        {
+          "sequence": 46,
+          "step_index": 0,
+          "transaction_id": "request-4",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/assets-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 47,
+          "step_index": 0,
+          "transaction_id": "request-4",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/assets-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.023Z",
+          "elapsed_ms": 6.042
+        },
+        {
+          "sequence": 48,
+          "step_index": 0,
+          "transaction_id": "request-38",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scoped-references.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.059Z"
+        },
+        {
+          "sequence": 49,
+          "step_index": 0,
+          "transaction_id": "request-39",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/disclosure-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.059Z"
+        },
+        {
+          "sequence": 50,
+          "step_index": 0,
+          "transaction_id": "request-7",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/analysis-feedback.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 51,
+          "step_index": 0,
+          "transaction_id": "request-7",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/analysis-feedback.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.023Z",
+          "elapsed_ms": 5.627
+        },
+        {
+          "sequence": 52,
+          "step_index": 0,
+          "transaction_id": "request-8",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-image-import.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 53,
+          "step_index": 0,
+          "transaction_id": "request-8",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-image-import.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.025Z",
+          "elapsed_ms": 7.714
+        },
+        {
+          "sequence": 54,
+          "step_index": 0,
+          "transaction_id": "request-13",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/page-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 55,
+          "step_index": 0,
+          "transaction_id": "request-13",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/page-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.029Z",
+          "elapsed_ms": 9.191
+        },
+        {
+          "sequence": 56,
+          "step_index": 0,
+          "transaction_id": "request-5",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/data-location-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 57,
+          "step_index": 0,
+          "transaction_id": "request-5",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/data-location-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.023Z",
+          "elapsed_ms": 5.91
+        },
+        {
+          "sequence": 58,
+          "step_index": 0,
+          "transaction_id": "request-10",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/runtime-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 59,
+          "step_index": 0,
+          "transaction_id": "request-10",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/runtime-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.026Z",
+          "elapsed_ms": 8.407
+        },
+        {
+          "sequence": 60,
+          "step_index": 0,
+          "transaction_id": "request-18",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/business-operation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 61,
+          "step_index": 0,
+          "transaction_id": "request-18",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/business-operation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.034Z",
+          "elapsed_ms": 13.977
+        },
+        {
+          "sequence": 62,
+          "step_index": 0,
+          "transaction_id": "request-15",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-readiness.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 63,
+          "step_index": 0,
+          "transaction_id": "request-15",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-readiness.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.033Z",
+          "elapsed_ms": 13.376
+        },
+        {
+          "sequence": 64,
+          "step_index": 0,
+          "transaction_id": "request-14",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-resource-deletion.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 65,
+          "step_index": 0,
+          "transaction_id": "request-14",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-resource-deletion.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.030Z",
+          "elapsed_ms": 9.988
+        },
+        {
+          "sequence": 66,
+          "step_index": 0,
+          "transaction_id": "request-12",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-visual-creation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 67,
+          "step_index": 0,
+          "transaction_id": "request-12",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-visual-creation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.029Z",
+          "elapsed_ms": 9.451
+        },
+        {
+          "sequence": 68,
+          "step_index": 0,
+          "transaction_id": "request-17",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/project-onboarding.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 69,
+          "step_index": 0,
+          "transaction_id": "request-17",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/project-onboarding.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.034Z",
+          "elapsed_ms": 14.637
+        },
+        {
+          "sequence": 70,
+          "step_index": 0,
+          "transaction_id": "request-9",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/client-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 71,
+          "step_index": 0,
+          "transaction_id": "request-9",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/client-settings.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.026Z",
+          "elapsed_ms": 8.629
+        },
+        {
+          "sequence": 72,
+          "step_index": 0,
+          "transaction_id": "request-19",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/pending-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 73,
+          "step_index": 0,
+          "transaction_id": "request-19",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/pending-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.034Z",
+          "elapsed_ms": 14.623
+        },
+        {
+          "sequence": 74,
+          "step_index": 0,
+          "transaction_id": "request-11",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-component-production.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 75,
+          "step_index": 0,
+          "transaction_id": "request-11",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/batch-component-production.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.029Z",
+          "elapsed_ms": 9.666
+        },
+        {
+          "sequence": 76,
+          "step_index": 0,
+          "transaction_id": "request-21",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/suite-plan.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 77,
+          "step_index": 0,
+          "transaction_id": "request-21",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/suite-plan.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.035Z",
+          "elapsed_ms": 15.371
+        },
+        {
+          "sequence": 78,
+          "step_index": 0,
+          "transaction_id": "request-25",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/export-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 79,
+          "step_index": 0,
+          "transaction_id": "request-25",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/export-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.039Z",
+          "elapsed_ms": 18.812
+        },
+        {
+          "sequence": 80,
+          "step_index": 0,
+          "transaction_id": "request-23",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/restyle-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 81,
+          "step_index": 0,
+          "transaction_id": "request-23",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/restyle-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.038Z",
+          "elapsed_ms": 16.533
+        },
+        {
+          "sequence": 82,
+          "step_index": 0,
+          "transaction_id": "request-24",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-visuals.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 83,
+          "step_index": 0,
+          "transaction_id": "request-24",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-visuals.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.039Z",
+          "elapsed_ms": 19.021
+        },
+        {
+          "sequence": 84,
+          "step_index": 0,
+          "transaction_id": "request-20",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/portable-project.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 85,
+          "step_index": 0,
+          "transaction_id": "request-20",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/portable-project.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.035Z",
+          "elapsed_ms": 14.667
+        },
+        {
+          "sequence": 86,
+          "step_index": 0,
+          "transaction_id": "request-27",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-assembly.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 87,
+          "step_index": 0,
+          "transaction_id": "request-27",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-assembly.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.040Z",
+          "elapsed_ms": 19.065
+        },
+        {
+          "sequence": 88,
+          "step_index": 0,
+          "transaction_id": "request-22",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/version-sync.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 89,
+          "step_index": 0,
+          "transaction_id": "request-22",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/version-sync.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.036Z",
+          "elapsed_ms": 15.642
+        },
+        {
+          "sequence": 90,
+          "step_index": 0,
+          "transaction_id": "request-30",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/layer-controls.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 91,
+          "step_index": 0,
+          "transaction_id": "request-30",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/layer-controls.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.041Z",
+          "elapsed_ms": 21.321
+        },
+        {
+          "sequence": 92,
+          "step_index": 0,
+          "transaction_id": "request-28",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-versions.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 93,
+          "step_index": 0,
+          "transaction_id": "request-28",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-versions.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.040Z",
+          "elapsed_ms": 19.915
+        },
+        {
+          "sequence": 94,
+          "step_index": 0,
+          "transaction_id": "request-26",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-redesign.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 95,
+          "step_index": 0,
+          "transaction_id": "request-26",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scene-redesign.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.040Z",
+          "elapsed_ms": 19.799
+        },
+        {
+          "sequence": 96,
+          "step_index": 0,
+          "transaction_id": "request-29",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 97,
+          "step_index": 0,
+          "transaction_id": "request-29",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/style-pages.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.041Z",
+          "elapsed_ms": 19.97
+        },
+        {
+          "sequence": 98,
+          "step_index": 0,
+          "transaction_id": "request-16",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/conversation-workbench.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 99,
+          "step_index": 0,
+          "transaction_id": "request-16",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/conversation-workbench.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.033Z",
+          "elapsed_ms": 13.46
+        },
+        {
+          "sequence": 100,
+          "step_index": 0,
+          "transaction_id": "request-33",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/task-recovery.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 101,
+          "step_index": 0,
+          "transaction_id": "request-33",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/task-recovery.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.044Z",
+          "elapsed_ms": 23.123
+        },
+        {
+          "sequence": 102,
+          "step_index": 0,
+          "transaction_id": "request-31",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/codex-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 103,
+          "step_index": 0,
+          "transaction_id": "request-31",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/codex-panel.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.041Z",
+          "elapsed_ms": 21.472
+        },
+        {
+          "sequence": 104,
+          "step_index": 0,
+          "transaction_id": "request-37",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/workspace-navigation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 105,
+          "step_index": 0,
+          "transaction_id": "request-37",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/workspace-navigation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.046Z",
+          "elapsed_ms": 23.588
+        },
+        {
+          "sequence": 106,
+          "step_index": 0,
+          "transaction_id": "request-36",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/text-renderer.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 107,
+          "step_index": 0,
+          "transaction_id": "request-36",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/text-renderer.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.046Z",
+          "elapsed_ms": 23.695
+        },
+        {
+          "sequence": 108,
+          "step_index": 0,
+          "transaction_id": "request-34",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/component-generation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 109,
+          "step_index": 0,
+          "transaction_id": "request-34",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/component-generation.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.044Z",
+          "elapsed_ms": 22.849
+        },
+        {
+          "sequence": 110,
+          "step_index": 0,
+          "transaction_id": "request-32",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/reference-planning.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 111,
+          "step_index": 0,
+          "transaction_id": "request-32",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/reference-planning.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.044Z",
+          "elapsed_ms": 23.413
+        },
+        {
+          "sequence": 112,
+          "step_index": 0,
+          "transaction_id": "request-35",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/visual-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 113,
+          "step_index": 0,
+          "transaction_id": "request-35",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/visual-drafts.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.045Z",
+          "elapsed_ms": 23.52
+        },
+        {
+          "sequence": 114,
+          "step_index": 0,
+          "transaction_id": "request-40",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/saved-style-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.071Z"
+        },
+        {
+          "sequence": 115,
+          "step_index": 0,
+          "transaction_id": "request-38",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scoped-references.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 116,
+          "step_index": 0,
+          "transaction_id": "request-38",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/scoped-references.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.055Z",
+          "elapsed_ms": 4.667
+        },
+        {
+          "sequence": 117,
+          "step_index": 0,
+          "transaction_id": "request-39",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/disclosure-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 118,
+          "step_index": 0,
+          "transaction_id": "request-39",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/disclosure-state.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.055Z",
+          "elapsed_ms": 4.399
+        },
+        {
+          "sequence": 119,
+          "step_index": 0,
+          "transaction_id": "request-41",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/detail-target.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.072Z"
+        },
+        {
+          "sequence": 120,
+          "step_index": 0,
+          "transaction_id": "request-41",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/detail-target.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 121,
+          "step_index": 0,
+          "transaction_id": "request-41",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/detail-target.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.060Z",
+          "elapsed_ms": 2.727
+        },
+        {
+          "sequence": 122,
+          "step_index": 0,
+          "transaction_id": "request-40",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/saved-style-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 123,
+          "step_index": 0,
+          "transaction_id": "request-40",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/saved-style-management.js",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "script",
+          "header_names": [
+            "accept-language",
+            "origin",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.060Z",
+          "elapsed_ms": 2.979
+        },
+        {
+          "sequence": 124,
+          "step_index": 0,
+          "transaction_id": "request-42",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/codex/binding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.088Z"
+        },
+        {
+          "sequence": 125,
+          "step_index": 0,
+          "transaction_id": "request-43",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects?includeDeleted=1",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [
+              "includeDeleted"
+            ],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.088Z"
+        },
+        {
+          "sequence": 126,
+          "step_index": 0,
+          "transaction_id": "request-42",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/codex/binding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-security-policy",
+            "content-type",
+            "cross-origin-resource-policy",
+            "date",
+            "keep-alive",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 127,
+          "step_index": 0,
+          "transaction_id": "request-42",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/codex/binding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.075Z",
+          "elapsed_ms": 1.629
+        },
+        {
+          "sequence": 128,
+          "step_index": 1,
+          "transaction_id": "request-43",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects?includeDeleted=1",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [
+              "includeDeleted"
+            ],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 129,
+          "step_index": 1,
+          "transaction_id": "request-43",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects?includeDeleted=1",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [
+              "includeDeleted"
+            ],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.084Z",
+          "elapsed_ms": 222.712
+        },
+        {
+          "sequence": 130,
+          "step_index": 1,
+          "transaction_id": "request-44",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.383Z"
+        },
+        {
+          "sequence": 131,
+          "step_index": 2,
+          "transaction_id": "request-44",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 132,
+          "step_index": 2,
+          "transaction_id": "request-44",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.384Z",
+          "elapsed_ms": 249.459
+        },
+        {
+          "sequence": 133,
+          "step_index": 2,
+          "transaction_id": "request-45",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/8feea085-dd0d-45e2-984f-32697c59d213",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.725Z"
+        },
+        {
+          "sequence": 134,
+          "step_index": 2,
+          "transaction_id": "request-46",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/11dcddda-76d7-486d-8a0d-695416edfdd6",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.725Z"
+        },
+        {
+          "sequence": 135,
+          "step_index": 2,
+          "transaction_id": "request-47",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/onboarding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 136,
+          "step_index": 2,
+          "transaction_id": "request-48",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 137,
+          "step_index": 2,
+          "transaction_id": "request-49",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/ede5984e-f925-4343-a4cb-87df639e92a5",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 138,
+          "step_index": 2,
+          "transaction_id": "request-50",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/54d909af-a488-463d-a92d-78fcec38ab4b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 139,
+          "step_index": 2,
+          "transaction_id": "request-51",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/80128f48-a421-481d-ba4e-7716f18bad15",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 140,
+          "step_index": 2,
+          "transaction_id": "request-52",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/c3369419-5144-428c-bcc5-8d2113183a18",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 141,
+          "step_index": 2,
+          "transaction_id": "request-53",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/866bddd1-aa11-4bf8-b5ba-e55159d6076b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 142,
+          "step_index": 2,
+          "transaction_id": "request-54",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 143,
+          "step_index": 2,
+          "transaction_id": "request-55",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 144,
+          "step_index": 2,
+          "transaction_id": "request-56",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/pending-drafts",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.726Z"
+        },
+        {
+          "sequence": 145,
+          "step_index": 2,
+          "transaction_id": "request-48",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 146,
+          "step_index": 2,
+          "transaction_id": "request-48",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/06a7983c-b7af-41f2-aabe-27ec70ba898f",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.724Z",
+          "elapsed_ms": 4.64
+        },
+        {
+          "sequence": 147,
+          "step_index": 2,
+          "transaction_id": "request-50",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/54d909af-a488-463d-a92d-78fcec38ab4b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 148,
+          "step_index": 2,
+          "transaction_id": "request-50",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/54d909af-a488-463d-a92d-78fcec38ab4b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.724Z",
+          "elapsed_ms": 4.625
+        },
+        {
+          "sequence": 149,
+          "step_index": 2,
+          "transaction_id": "request-49",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/ede5984e-f925-4343-a4cb-87df639e92a5",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 150,
+          "step_index": 2,
+          "transaction_id": "request-49",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/ede5984e-f925-4343-a4cb-87df639e92a5",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.724Z",
+          "elapsed_ms": 5.151
+        },
+        {
+          "sequence": 151,
+          "step_index": 2,
+          "transaction_id": "request-51",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/80128f48-a421-481d-ba4e-7716f18bad15",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 152,
+          "step_index": 2,
+          "transaction_id": "request-51",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/references/80128f48-a421-481d-ba4e-7716f18bad15",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.724Z",
+          "elapsed_ms": 4.92
+        },
+        {
+          "sequence": 153,
+          "step_index": 2,
+          "transaction_id": "request-52",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/c3369419-5144-428c-bcc5-8d2113183a18",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 154,
+          "step_index": 2,
+          "transaction_id": "request-52",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/c3369419-5144-428c-bcc5-8d2113183a18",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.726Z",
+          "elapsed_ms": 6.198
+        },
+        {
+          "sequence": 155,
+          "step_index": 2,
+          "transaction_id": "request-53",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/866bddd1-aa11-4bf8-b5ba-e55159d6076b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 156,
+          "step_index": 2,
+          "transaction_id": "request-53",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/866bddd1-aa11-4bf8-b5ba-e55159d6076b",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.729Z",
+          "elapsed_ms": 12.898
+        },
+        {
+          "sequence": 157,
+          "step_index": 2,
+          "transaction_id": "request-55",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 158,
+          "step_index": 2,
+          "transaction_id": "request-55",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/9b6533b4-ec1a-47dd-954d-4b0ba9202a96",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.729Z",
+          "elapsed_ms": 12.443
+        },
+        {
+          "sequence": 159,
+          "step_index": 2,
+          "transaction_id": "request-54",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 160,
+          "step_index": 2,
+          "transaction_id": "request-54",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assets/8bd4a0f3-e307-437f-aaf8-b8f5e3b795bf",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "image",
+          "header_names": [
+            "accept-language",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.729Z",
+          "elapsed_ms": 13.871
+        },
+        {
+          "sequence": 161,
+          "step_index": 2,
+          "transaction_id": "request-45",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/8feea085-dd0d-45e2-984f-32697c59d213",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 162,
+          "step_index": 2,
+          "transaction_id": "request-46",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/11dcddda-76d7-486d-8a0d-695416edfdd6",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 163,
+          "step_index": 2,
+          "transaction_id": "request-45",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/8feea085-dd0d-45e2-984f-32697c59d213",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.719Z",
+          "elapsed_ms": 3.341
+        },
+        {
+          "sequence": 164,
+          "step_index": 2,
+          "transaction_id": "request-46",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/assembly-state/11dcddda-76d7-486d-8a0d-695416edfdd6",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.719Z",
+          "elapsed_ms": 3.305
+        },
+        {
+          "sequence": 165,
+          "step_index": 2,
+          "transaction_id": "request-57",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "POST",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/save",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request",
+          "status": null,
+          "failure": null,
+          "observed_at": "2026-11-09T04:39:36.789Z"
+        },
+        {
+          "sequence": 166,
+          "step_index": 3,
+          "transaction_id": "request-47",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/onboarding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 167,
+          "step_index": 3,
+          "transaction_id": "request-47",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/onboarding",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.724Z",
+          "elapsed_ms": 70.338
+        },
+        {
+          "sequence": 168,
+          "step_index": 3,
+          "transaction_id": "request-56",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/pending-drafts",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 169,
+          "step_index": 3,
+          "transaction_id": "request-56",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "GET",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/pending-drafts",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.727Z",
+          "elapsed_ms": 214.044
+        },
+        {
+          "sequence": 170,
+          "step_index": 3,
+          "transaction_id": "request-57",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "POST",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/save",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "cache-control",
+            "connection",
+            "content-type",
+            "date",
+            "keep-alive",
+            "referrer-policy",
+            "transfer-encoding",
+            "x-content-type-options"
+          ],
+          "kind": "response",
+          "status": 200,
+          "failure": null
+        },
+        {
+          "sequence": 171,
+          "step_index": 3,
+          "transaction_id": "request-57",
+          "redirected_from_transaction_id": null,
+          "redirected_from_transaction_state": "root",
+          "method": "POST",
+          "url": {
+            "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/save",
+            "origin": "http://127.0.0.1:4325",
+            "query_parameter_names": [],
+            "redacted": false
+          },
+          "resource_type": "fetch",
+          "header_names": [
+            "accept-language",
+            "content-type",
+            "referer",
+            "sec-ch-ua",
+            "sec-ch-ua-mobile",
+            "sec-ch-ua-platform",
+            "user-agent",
+            "x-layerscene-token"
+          ],
+          "kind": "request-finished",
+          "status": null,
+          "failure": null,
+          "started_at": "2026-11-09T04:39:36.788Z",
+          "elapsed_ms": 301.435
+        }
+      ],
+      "omissions": {
+        "by_kind": [],
+        "network_transactions": [],
+        "network_transaction_range": null
+      }
+    },
+    "completeness": {
+      "status": "complete",
+      "equality_eligible": true,
+      "missing_sections": [],
+      "truncated_sections": []
+    },
+    "limitations": [
+      "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+      "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+      "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+      "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+      "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+      "Storage values are hashed only after declared-secret redaction."
+    ]
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "Chromium@156.0.8078.80",
+    "platform": "unknown",
+    "architecture": "unknown",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "Event sequence records provider receipt order; simultaneous browser causality is not inferred.",
+    "Network content is retained only when selected; Playwright response-body bytes are API results and are not guaranteed to match wire bytes.",
+    "Request bytes are limited to what Playwright exposes; not_exposed does not establish body absence or multipart file coverage.",
+    "Network content reads settle within 5 seconds each and the observer does not request bodies from unfinished responses.",
+    "Playwright scenario events do not expose request initiator stacks; receipt order does not prove causality.",
+    "Storage values are hashed only after declared-secret redaction.",
+    "Browser host platform and architecture were not observed."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}

@@ -1,0 +1,14 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {localApi} from './local-api.mjs';
+const evidence=new URL('../evidence/',import.meta.url),call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',base=`/api/projects/${projectId}`;
+const response=await call(base);assert.equal(response.status,200);const p=response.body,t=p.componentGeneration.tasks.find(t=>t.id==='84cafd94-a417-4dd6-bddc-f22ecf5aa755');
+assert.equal(t.requestStatus,'completed');assert.equal(t.binding.versionId,'3b29625d-ff19-489e-aa08-e5656a7cab48');
+const image=p.componentImageCoordination.images.find(i=>i.id===t.imageCoordinationId);assert.equal(image.owner.state,'released');assert.equal(image.receipt.allQualified,true);
+const version=p.versions.find(v=>v.id===t.binding.versionId);assert.equal(version.sha256,'f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d');
+const sourceBytes=await readFile(t.source.path);assert.equal(createHash('sha256').update(sourceBytes).digest('hex'),t.source.sha256);
+const input={batchId:'1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90',sourceReferenceId:t.source.id,sourceSha256:t.source.sha256,evidence:'root实际查看640×480冻结原图及本次合格PNG的深浅底：源按钮x120至441、y180至261，独立文字继续居中；新PNG保持2172×724，主体alpha>=200边界[0,85,2172,637]，以完整PNG显示框对齐原观察框，不裁切或改写原PNG。原有关闭按钮与T001/T003位置内容保持。',images:[{componentId:'C01',instanceId:t.binding.instanceId,versionId:t.binding.versionId,referenceBBox:[120,180,441,261],placement:{x:120,y:167.53,width:321,height:106.24,rotation:0},placeExisting:true,z:0,evidence:'原尺寸合格PNG主体边界与冻结源框实际对照；只调整本次新增实例的显示变换，完整原PNG不变。'}],texts:[{textRef:t.listDigest+':T002',createNew:true,placement:{x:120,y:198,width:321,height:44,rotation:0},style:{fontFamily:'sans-serif',fontSize:28,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:1,evidence:'实际源图继续位于按钮中央，独立普通文字；现页仅有已明确关联T001/T003，本条显式新建，保持既有对象。'}]};
+await writeFile(new URL('07-alpha-single-assembly-plan-intent.json',evidence),JSON.stringify({observedAt:new Date().toISOString(),projectId,input,newImageCalls:0},null,2)+'\n',{flag:'wx'});
+const planned=await call(base+'/assembly-plan',input),record={observedAt:new Date().toISOString(),projectId,httpStatus:planned.status,plan:planned.status===200?planned.body:undefined,error:planned.status===200?undefined:planned.body.error,newImageCalls:0};
+await writeFile(new URL('07-alpha-single-assembly-plan.json',evidence),JSON.stringify(record,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify({httpStatus:planned.status,digest:planned.body.digest,error:record.error,newImageCalls:0}));assert.equal(planned.status,200);

@@ -1,0 +1,9 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {localApi} from './local-api.mjs';
+const call=await localApi(),projectId='dc7daf79-1057-486a-8633-ed49b722933c',base=`/api/projects/${projectId}`;
+const [project,assembly]=await Promise.all([call(base),call(base+'/assembly-state/1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90')]);assert.equal(project.status,200);assert.equal(assembly.status,200);
+const p=project.body,t=p.componentGeneration.tasks.find(t=>t.id==='84cafd94-a417-4dd6-bddc-f22ecf5aa755'),a=assembly.body;
+const result={observedAt:new Date().toISOString(),projectId,revision:p.revision,sourceHead:'dd18eea',rootBatchId:a.batchId,rootC01:a.members.filter(m=>m.componentId==='C01').map(m=>({taskId:m.taskId,requestId:m.requestId,production:m.production,status:m.status,versionId:m.versionId,instanceId:m.instanceId})),qualified:a.qualified,total:a.total,missing:a.missing,newTask:{id:t.id,status:t.status,requestStatus:t.requestStatus,binding:t.binding},newVersion:p.versions.filter(v=>v.id===t.binding.versionId).map(v=>({id:v.id,componentId:v.componentId,sha256:v.sha256,generation:v.generation})),supplementations:p.componentGeneration.supplementations.filter(s=>s.successorTaskId===t.id),browserEvidence:'07-alpha-single-browser-assembly-first.json',conclusion:'真实合格新版本及完整根补缺已保存，原装配批次仍按失败direct任务投影为缺C01，未解析补缺。浏览器等待合格2/2超时，采用布局尚未点击；无重复图片或原任务改写。',actualNewImageCalls:1,newImageCallsByRead:0};
+assert.equal(result.qualified,1);assert.deepEqual(result.missing,['C01']);assert.equal(t.requestStatus,'completed');
+await writeFile(new URL('../evidence/07-alpha-single-assembly-gap.json',import.meta.url),JSON.stringify(result,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify({qualified:a.qualified,total:a.total,missing:a.missing,newVersion:t.binding.versionId,originalRequestKept:true}));

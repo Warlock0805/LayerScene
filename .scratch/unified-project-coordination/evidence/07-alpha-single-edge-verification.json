@@ -1,0 +1,45 @@
+{
+  "observedAt": "2026-11-09T05:06:20.056607+00:00",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "originalPng": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\alpha\\12eab4a2e5224721b4f376fb9684ed91\\C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "size": [
+      2172,
+      724
+    ]
+  },
+  "nearWhiteRgbMinimum": 240,
+  "nearWhiteAlphaHistogram": {
+    "1": 7586,
+    "2": 160,
+    "3": 24
+  },
+  "nearWhiteAlphaAtLeast200": 0,
+  "previews": [
+    {
+      "kind": "dark",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\dark.png",
+      "sha256": "f9e8fd6a9a529d618cff2ae23fd53dfc3045e3061c33970d200177ba924bce8e",
+      "size": [
+        2172,
+        724
+      ],
+      "actualVisualObservation": "完整实心内面、连续浅青外缘和单条高光；复合图无可见白边、背景矩形或错误孔洞"
+    },
+    {
+      "kind": "light",
+      "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\stages\\C01\\alpha\\temp\\12eab4a2e5224721b4f376fb9684ed91.audit-preview\\light.png",
+      "sha256": "66c75bd763d657e2a591fa71c86439a22c7384e1e78ea5e2cce006a736cbdf31",
+      "size": [
+        2172,
+        724
+      ],
+      "actualVisualObservation": "完整实心内面、连续浅青外缘和单条高光；复合图无可见白边、背景矩形或错误孔洞"
+    }
+  ],
+  "rootDisplayScope": "实际view_image原PNG及两种原尺寸复合文件；模型显示接到2172至2048缩显通知，逐像素数量分析读取原2172x724全部像素；图级负责人另补1:1原像素检查片",
+  "conclusion": "近白RGB像素均alpha1至3；实际深浅底未形成可见白边。原有通过审核保留，继续原事务入库，原PNG未编辑。",
+  "newImageCallsByCheck": 0
+}

@@ -1,0 +1,63 @@
+{
+  "observedAt": "2026-11-09T05:02:50.996Z",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "alphaSpawn": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/09/rollout-2026-11-09T12-30-19-01a1be92-42df-7402-a355-a198f50c2fe7.jsonl",
+    "line": 212,
+    "rawLineSha256": "00e5a16c2f7fb1a629b3171023d4c961b62a3e4c5b3a727d401b999bcc8004a7",
+    "callId": "call_76abeb65978e4123983dab676e9b0ac1",
+    "forkTurns": "none",
+    "toolResult": {
+      "task_name": "/root/runtime_teal_single_image/single_alpha_executor"
+    },
+    "result": {
+      "path": "C:/Users/Administrator/.codex/sessions/2026/11/09/rollout-2026-11-09T12-30-19-01a1be92-42df-7402-a355-a198f50c2fe7.jsonl",
+      "line": 215,
+      "rawLineSha256": "e7ed6babd76942f4f2624eba82865b0637eeb6044d2f3b05028856d1a4e80252",
+      "callId": "call_76abeb65978e4123983dab676e9b0ac1"
+    }
+  },
+  "alphaSession": {
+    "id": "01a1bea6-5374-7102-a19e-ebbab4970d55",
+    "parentThreadId": "01a1be92-42df-7402-a355-a198f50c2fe7",
+    "historyMode": "paginated",
+    "agentPath": "/root/runtime_teal_single_image/single_alpha_executor"
+  },
+  "imageExec": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/09/rollout-2026-11-09T12-52-13-01a1bea6-5374-7102-a19e-ebbab4970d55.jsonl",
+    "line": 84,
+    "rawLineSha256": "a1f1cae615c2f27dd0ff50acee74f231a353d0943873117f820e728762de3bed",
+    "callId": "call_c9b96e12019a44f496a54bda00be2aaa",
+    "inputSha256": "e2bc768d2d1016362d0d36730bbe0e41d95c99859599895fefa4c36882211705",
+    "sameExecGeneratedImage": true,
+    "result": {
+      "path": "C:/Users/Administrator/.codex/sessions/2026/11/09/rollout-2026-11-09T12-52-13-01a1bea6-5374-7102-a19e-ebbab4970d55.jsonl",
+      "line": 87,
+      "rawLineSha256": "455cb36479ae95bac528681fc17d1c55fb0b64988c9c682052c8ceda7c883983",
+      "callId": "call_c9b96e12019a44f496a54bda00be2aaa"
+    }
+  },
+  "vendorResponseId": null,
+  "sourceIdentifierMeaning": "imageExec.callId是实际编排exec调用标识，原图片工具对象未提供vendor responseId",
+  "actualImageCalls": 1,
+  "lineageActualCalls": 7,
+  "originalPng": {
+    "path": "C:/Users/Administrator/.codex/generated_images/01a1bea6-5374-7102-a19e-ebbab4970d55/exec-96030bab-2323-4bfb-9d8d-d06ac26a026c.png",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d"
+  },
+  "candidatePng": {
+    "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/84cafd94-a417-4dd6-bddc-f22ecf5aa755/alpha/12eab4a2e5224721b4f376fb9684ed91/C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d"
+  },
+  "completeRawResult": {
+    "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/84cafd94-a417-4dd6-bddc-f22ecf5aa755/returns/12eab4a2e5224721b4f376fb9684ed91.json",
+    "sha256": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+    "keys": [
+      "image_url",
+      "output_hint"
+    ]
+  },
+  "scope": "独立只读核验真实fresh none、唯一实际工具调用、同次展示/原对象及PNG原字节；不替代实际视觉质量审核"
+}

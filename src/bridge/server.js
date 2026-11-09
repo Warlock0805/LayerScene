@@ -386,6 +386,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   return {
     handle,
     retryReturn,
+    snapshotRequest(id){const record=requests.get(id);return record?structuredClone(view(record)):null;},
     async inspectRequest(id){const record=await loadRequest(id);if(record?.persisting)await record.persisting;return record?{...structuredClone(view(record)),restored:restoredRequests.has(id)}:null;},
     submit,
     closeAnalysis,

@@ -36,7 +36,8 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '回写失败或未知只核对同一原操作，不重复选择、不重派通知、不创建聊天。排队仅表示通知接收，后续业务须沿产品原请求与批准单独执行。',
       ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
-        '先对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文为currentSessionClaim除url和sessionToken之外的字段。sessionToken仅用于此次领取，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。',
+        ...(envelope.currentSessionStatus?['先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。']:[]),
+        '对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。',
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
         '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始和完成须由原认证callback回写；本通知或队列接收不能作为执行证明。',
       ]:envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按消息末尾LAYERSCENE_DIAGNOSTIC_CODE后的服务器冻结公开代码原样执行一次functions.exec；固定本机脚本在进程内读取并核验信封，仅对冻结文件读SHA-256、查看必要原图并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片生成。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [

@@ -55,7 +55,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const token=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -181,6 +181,37 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
+  async function businessRequestState(envelope,decide){
+    const production=envelope.context?.kind==='component-generation-continue',continuation=production||envelope.context?.kind==='component-generation-resume',requestId=continuation?envelope.context.originalRequestId:envelope.requestId;
+    const sources=[['editing','codex',bridge],['planning','planning-codex',planningBridge],['suite','suite-codex',suiteBridge],['visual','visual-codex',visualBridge],['component','component-codex',componentBridge]];
+    const callbackPath=new URL(envelope.callback.url).pathname,source=sources.find(([,prefix])=>callbackPath===`/api/${prefix}/callback/${requestId}`);
+    if(!source)return decide({status:'unknown',claimable:false});
+    const persisted=await routedRequestStore(service,source[0]).snapshotRequest(requestId);
+    // 文件读取之后同步复核内存；原请求终态与领取决定之间没有异步间隙。
+    const records=[persisted,source[2].snapshotRequest(requestId)].filter(Boolean),c=envelope.conversation;
+    const matches=r=>r.requestId===requestId&&r.context?.projectId===envelope.context?.projectId&&r.targetThreadId===envelope.targetThreadId&&r.conversation?.bindingGeneration===c?.bindingGeneration&&r.conversation?.hostId===c?.hostId&&r.conversation?.role===c?.role&&r.conversation?.codexProjectId===c?.codexProjectId;
+    if(!records.length||records.some(r=>!matches(r)))return decide({status:'unknown',claimable:false});
+    const latest=records.reduce((a,b)=>(b.revision??0)>(a.revision??0)?b:a);
+    if(continuation){
+      const alias=production?'productionDelivery':'coordinationDelivery',history=production?'productionDeliveries':'coordinationDeliveries';
+      const deliveries=records.flatMap(r=>[r[alias],...Object.values(r[history]??{})]).filter(d=>d?.id===envelope.requestId);
+      const pending=deliveries.length>0&&deliveries.every(d=>['submitting','queued'].includes(d.status));
+      const context=latest.coordinationContext,frozenContext={...envelope.context};for(const field of ['kind','originalRequestId','evidence'])delete frozenContext[field];
+      const scope=context?.requestId===requestId&&context.projectId===envelope.context.projectId&&context.taskId===envelope.context.taskId&&records.every(r=>r.coordinationContext&&isDeepStrictEqual(JSON.parse(JSON.stringify(r.coordinationContext)),frozenContext));
+      const checkpoint=context?.checkpoint??'legacy',bound=deliveries.every(d=>(d.checkpoint??'legacy')===checkpoint);
+      if(!production){
+        const probe=context?.recoveryProbe,value=service.projects.get(envelope.context.projectId)?.taskContinuation?.requests?.['component:'+requestId];
+        const verifiedProbe=!probe||probe.digest===checkpoint&&probe.operationId===value?.operationId&&isDeepStrictEqual(probe,value?.challenge);
+        // 独立协调交付仅保留既有核对/原返回保全权限，不恢复原业务或图片许可。
+        return decide({status:pending&&scope&&bound&&verifiedProbe?'queued':'unknown',claimable:source[0]==='component'&&pending&&scope&&bound&&verifiedProbe});
+      }
+      const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
+      return decide({status:terminal?.status??latest.status,claimable:!terminal&&pending&&scope&&bound&&context.canContinue===true&&['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
+    }
+    const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
+    if(terminal)return decide({status:terminal.status,claimable:false});
+    return decide({status:latest.status,claimable:['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
+  }
   const taskContinuation=createTaskContinuation({service,generation,bridges:{component:componentBridge,visual:visualBridge,analysis:planningBridge},verifyTaskRecovery:codex.verifyTaskRecovery,getConnectionGeneration:clientConnection.getConnectionGeneration});
   // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
   const localDraft=async draft=>{
@@ -258,6 +289,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const result=await currentSession.completeSelected(nativeSessionComplete[1],/^Bearer (.+)$/.exec(req.headers.authorization)?.[1],input);wakePreparations(nativeSessionComplete[1]);return send(200,result);
       }
       const nativeSessionClaim=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/claim$/);
+      const nativeSessionStatus=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/request-status$/);
+      if(nativeSessionStatus&&req.method==='GET'){
+        if(!/^Bearer (.+)$/.test(req.headers.authorization??''))throw new ProjectError('原请求状态查询需要受限认证',403);
+        const selectors=Object.fromEntries(url.searchParams);
+        if(Object.keys(selectors).some(key=>!['operationId','role','requestId'].includes(key)))throw new ProjectError('原请求状态查询选择器无效',400);
+        if([...url.searchParams.keys()].length!==Object.keys(selectors).length)throw new ProjectError('原请求状态查询选择器重复',400);
+        return send(200,await currentSession.requestStatus(nativeSessionStatus[1],{...selectors,sessionToken:/^Bearer (.+)$/.exec(req.headers.authorization)[1]}));
+      }
       if(nativeSessionClaim&&req.method==='POST'&&req.headers.authorization){
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('当前聊天领取请求过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('当前聊天领取格式无效');}

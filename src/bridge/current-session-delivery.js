@@ -16,7 +16,7 @@ const marker='LAYERSCENE_REQUEST_JSON\n';
 const receipt=route=>({accepted:true,delivery:'direct',requestId:route.requestId,sessionId:route.sessionId,status:'accepted',...(route.diagnosticMessage?{diagnosticMessage:structuredClone(route.diagnosticMessage)}:{})});
 
 // 仅由本机服务在独立核验原生身份后注册；此模块不接受 HTTP 自报身份。
-export function createCurrentSessionDelivery({directory,transport,wake,now=()=>Date.now()}={}) {
+export function createCurrentSessionDelivery({directory,transport,wake,withRequestState,now=()=>Date.now()}={}) {
  if(!isAbsolute(directory??''))fail('当前会话交付需要独立私有绝对目录',400);
  directory=resolve(directory);
  const registry=join(directory,'registry.json');
@@ -68,9 +68,9 @@ export function createCurrentSessionDelivery({directory,transport,wake,now=()=>D
   try{return await pending;}finally{if(transactions.get(directory)===pending)transactions.delete(directory);}
  }
  async function wakeRoute(requestId){
-  const pending=await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};await save();return {session:sessionView(session),requestId,token};});
+  const pending=await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);return requestState(route,session,async status=>{if(status.claimable!==true)return null;const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};await save();return {session:sessionView(session),requestId,token};});});
   if(!pending)return;
-  let result;try{const receipt=await wake(pending);if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});result={status:'queued',acceptedAt:now()};}catch(error){result={status:error.delivery==='rejected'?'unavailable':'unknown',message:error.delivery==='rejected'?'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。':'宿主唤醒接收结果待核对；请核对原请求，避免重复执行。'};}
+  let result;try{const receipt=await wake(pending);if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now()};}catch(error){result={status:error.delivery==='rejected'?'unavailable':'unknown',message:error.delivery==='rejected'?'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。':'宿主唤醒接收结果待核对；请核对原请求，避免重复执行。'};}
   await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(route?.wake){Object.assign(route.wake,result);await save();}});
  }
  const requireValid=session=>{if(now()>=session.expiresAt)fail('当前会话交付身份已过期，请重新核验');};
@@ -79,6 +79,27 @@ export function createCurrentSessionDelivery({directory,transport,wake,now=()=>D
   const scope={projectId:envelope.context?.projectId,bindingId:c?.bindingGeneration,threadId:c?.targetThreadId,hostId:c?.hostId,role:c?.role};
   if(fields.some(key=>!id(scope[key]))||envelope.targetThreadId!==scope.threadId)fail('当前会话交付目标或工程范围不匹配');
   return scope;
+ }
+ async function frozenRequest(route,session){
+  const path=join(directory,route.requestId+'.envelope.json'),text=await read(path);
+  if(sha(text)!==route.digest||!text.startsWith(marker))fail('原冻结信封范围或摘要不匹配');
+  const envelope=JSON.parse(text.slice(marker.length));
+  if(envelope.requestId!==route.requestId||!isDeepStrictEqual(scopeOf(envelope),session.scope))fail('原冻结信封范围或摘要不匹配');
+  return envelope;
+ }
+ async function requestState(route,session,decide){
+  const envelope=await frozenRequest(route,session);
+  return withRequestState?withRequestState(envelope,decide):decide({status:'pending',claimable:true});
+ }
+ function authenticated(state,input){
+  if(!input||Object.keys(input).some(key=>!['sessionId','token','requestId'].includes(key)))fail('当前会话交付领取参数无效',400);
+  const {sessionId,token,requestId}=input;
+  if(!id(sessionId)||!id(requestId)||typeof token!=='string'||token.length!==64)fail('当前会话交付领取凭据无效',403);
+  const session=state.sessions.find(s=>s.sessionId===sessionId),route=state.routes.find(r=>r.requestId===requestId);
+  if(!session)fail('当前会话交付领取凭据无效',403);
+  if(!route||route.mode!=='direct'||route.sessionId!==sessionId)fail('原请求不属于当前会话');
+  if(![session.tokenDigest,route.wake?.tokenDigest].filter(Boolean).some(digest=>timingSafeEqual(Buffer.from(digest),Buffer.from(sha(token)))))fail('当前会话交付领取凭据无效',403);
+  return {session,route};
  }
  return {
   name:'当前会话直接交付',
@@ -135,22 +156,34 @@ export function createCurrentSessionDelivery({directory,transport,wake,now=()=>D
    });
   },
   async claim(input={}) {
-   if(!input||Object.keys(input).some(key=>!['sessionId','token','requestId'].includes(key)))fail('当前会话交付领取参数无效',400);
-   const {sessionId,token,requestId}=input;
-   if(!id(sessionId)||!id(requestId)||typeof token!=='string'||token.length!==64)fail('当前会话交付领取凭据无效',403);
    return locked(async(state,save)=>{
-    const session=state.sessions.find(s=>s.sessionId===sessionId);
-    if(!session)fail('当前会话交付领取凭据无效',403);
+    const {session,route}=authenticated(state,input),{sessionId,requestId}=input;
     requireValid(session);
-    const route=state.routes.find(r=>r.requestId===requestId);
-    if(!route||route.mode!=='direct'||route.sessionId!==sessionId)fail('原请求不属于当前会话');
-    if(![session.tokenDigest,route.wake?.tokenDigest].filter(Boolean).some(digest=>timingSafeEqual(Buffer.from(digest),Buffer.from(sha(token)))))fail('当前会话交付领取凭据无效',403);
-    const path=join(directory,requestId+'.envelope.json'),text=await read(path);
-    if(sha(text)!==route.digest||!text.startsWith(marker)||!isDeepStrictEqual(scopeOf(JSON.parse(text.slice(marker.length))),session.scope))fail('原冻结信封范围或摘要不匹配');
+    return requestState(route,session,async status=>{
+    if(!route.claimed&&status.claimable!==true)return {sessionId,requestId,claimGranted:false,status:status.status};
+    const path=join(directory,requestId+'.envelope.json');
     const claimGranted=!route.claimed;
     if(claimGranted){route.claimed=true;await save();}
     return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{})};
+    });
    });
+  },
+  async requestStatus(input={}){
+   return locked(async state=>{
+    const {session,route}=authenticated(state,input),base={sessionId:session.sessionId,requestId:route.requestId,claimed:!!route.claimed,claimable:false};
+    if(now()>=session.expiresAt)return {...base,status:'expired'};
+    if(route.claimed)return {...base,status:'claimed'};
+    return requestState(route,session,status=>({...base,status:status.status,claimable:status.claimable===true}));
+   });
+  },
+  async notifyIfPending(input,send){
+   const result=await locked(async state=>{
+    const {session,route}=authenticated(state,input);requireValid(session);
+    if(route.claimed)return null;
+    // 同步启动发送，再释放交付锁；不在锁内等待宿主队列回执。
+    return requestState(route,session,status=>{if(status.claimable!==true)return null;const receipt=Promise.resolve(send());receipt.catch(()=>{});return {receipt};});
+   });
+   return result?result.receipt:{accepted:true,suppressed:true};
   },
   async inspect({sessionId,requestId}={}) {
    if(sessionId!==undefined&&!id(sessionId)||requestId!==undefined&&!id(requestId))fail('当前会话交付查询标识无效',400);

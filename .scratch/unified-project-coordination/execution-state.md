@@ -157,3 +157,11 @@
 当前01/02/03/04/05/08/09/10共8项completed，06/07开放，任务总数10及A01至A13原文/编号保持。07原13/16不变，追加6/8按软件与真实适用证据满足；含实心内面保持的质量项失败、合格PNG独立版本/根C01补缺/装配/保存导出重开未验。下一步仅保留尚未满足的正向链与06最终组合，不再派发已耗尽范围，也不转移其他样本余量。
 
 最终浏览器与原成果保护见[权威收尾报告](evidence/07-real-intermediate-closeout.md)及[独立最终核验](evidence/07-intermediate-final-verification.json)。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。各独立批准实际为原三图4/7、violet1/4、首后继3/3、本期2/2，合计10次；剩余额度不跨范围转移，原奖励预算独立。当前画布保存不代替合格补缺/装配/保存导出重开。
+
+## 2026-11-09 02/05迟到唤醒的限定核对
+
+普通终态/unknown业务与诊断通知按权威当前状态抑制，新通知先限定纯GET、明确claimable:true后才原POST，持久领取事务内重核。已授权零图片协调恢复/原返回保全保留独立交付的一次领取与受限callback，原business不改active、不授新图片/advance/预算；制作continue保持原canContinue。软件提交eec28d4及六组100/100、原owner恢复3/3见[软件证据](evidence/02-terminal-wake-fix.md)，正式部署、只读原记录与原字节保护见[矩阵E22](evidence/06-acceptance-matrix.md#新增真实证据)。宿主已接受的旧通知文件和摘要保留，新协议不改写旧正文。
+
+任务仍10项，01/02/03/04/05/08/09/10共8项completed，06/07开放。本期alpha2/2、谱系6/6、两张质量fail、透明合格0/C01缺件及原failed/released/ended保持；本次图片调用0。合格补缺、装配、保存导出重开与06最终组合继续未验，旧样本预算和原奖励保护独立保留。
+
+本次文档同步集成`5d599c5`；选择器修复7a80d0f随3811b11合入，相关61/61、owner3/3及[最终双轴](evidence/review-terminal-wake-final.md)0/0通过。当前产品源`dd65f35e1644d073709ad9fad02135245e308edd`、PID53156、地址4325，见[启动记录](execution/service-20261109-104713.json)。[正式验收](evidence/02-terminal-wake-real-validation.md)负向GET5/5、活跃主聊天r2限定GET至一次领取/原生verified及后续GET停止通过；固定代码摘要匹配，增量只读1份文件，首轮完整性失败与取消保留。Chrome保存7动作及独立新环境重开6动作均complete；[最终保护](evidence/02-terminal-wake-final-preservation.json)确认完整工程revision98、31材料、三代任务/图片、原奖励及两处已有修改与基线一致，无未保存编辑。该证据不增加空闲自动唤醒或真实图片合格结论。

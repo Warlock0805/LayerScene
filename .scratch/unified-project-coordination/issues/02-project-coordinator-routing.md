@@ -61,3 +61,15 @@ Status: ready-for-agent
 第二次真实宿主重开后，保全的上次真实连接在正式服务不可达；[不可用流程](../evidence/02-rea-offline-fixed-flow.json)记录提示、草稿恢复及返回。[恢复前磁盘核对](../evidence/02-before-current-connection-restore-20261108.json)确认revision70已保存；[当前连接恢复流程](../evidence/02-rea-reconnected-final-flow.json)的21个动作及起始步骤完成：同一主聊天核验可用且目录加载后保持，原completed业务仅GET核对，恢复草稿`79c5e2f6-67c1-4120-b2ec-22ed710fdcbc`原输入，保留原文字选择并返回保存成功。未重新开始业务或调用图片。[全新Chrome会话重开](../evidence/02-rea-saved-reopen-final.json)的11个动作及起始步骤完成，同一草稿和原文字保持；最终画布见[保存](../evidence/02-rea-reconnected-final-flow.png)及[重开](../evidence/02-rea-saved-reopen-final.png)。原输入与引号沿原可访问界面和[持久草稿](../evidence/02-browser-draft-after-reconnect.json)核对，不另行转写。
 
 本轮为REA控制实际Chrome；原内置浏览器证据、真实宿主事件与受控回归分别保留。两份最终采集`completeness=incomplete`、缺少完整`events`，仅说明观察结束时后台事件尚未全部收齐，不宣称网络全量或字节级等同性。[聊天展示修复两轴复核](../evidence/review-chat-state-final.md)均0项，组合94/94、标准轴独立3/3已通过。02关闭不外推07透明补缺或06最终组合完成。
+
+### 2026-11-09 迟到通知的限定核对与终态保护
+
+软件提交`eec28d456a8f3d2c5d5605cab045657ef9c5734e`沿原唯一执行要求补齐迟到唤醒：普通业务、诊断在发送前及持久领取事务内核对权威状态；新通知先认证纯GET，仅明确`claimable:true`才原POST。终态但尚未领取返回`claimGranted:false`且无交接或代码，GET后终结也不能取得许可。限定GET只核对同一交付，不触发finalize、原生核验、恢复、工程打开、写入或续租，不返回执行认证。
+
+已持久授权的零图片协调恢复/原返回保全交付，仍按当前身份、原请求、kind、callback namespace、自身delivery/checkpoint和完整上下文一次领取；原unknown/failed不改回active，不增加图片、advance或预算。制作继续仍需原合法`canContinue`。宿主已接受的历史通知保留原文件与摘要，其原正文不变，由当前服务端门禁阻止无效再授权。
+
+[软件证据](../evidence/02-terminal-wake-fix.md)记录公开诊断cancel红绿、明确制作接续及两条unknown/failed协调恢复红绿；必要六组100/100、原owner恢复3/3通过，图片调用0。受控只GET客户端、字节快照、冷读不open和唯一领取证明各自适用；不外推真实宿主迟到消息处理或合格图片交付。原七项验收及历史关闭记录保留，新增证据汇入[矩阵E22](../evidence/06-acceptance-matrix.md#新增真实证据)。
+
+新GET显式要求三个非空选择器，修复提交`7a80d0f`合入`3811b11`；缺role实际HTTP200至400红绿、边界2/2、当前会话61/61及原owner定向3/3通过，见[选择器修复](../evidence/02-terminal-wake-review-fix.md)。[最终两轴复核](../evidence/review-terminal-wake-final.md)均0项；相关测试组存在重叠，不累计为唯一测试数，旧POST省略role的兼容行为保留。
+
+[正式零图片验收](../evidence/02-terminal-wake-real-validation.md)随`5d599c5`提交：产品`dd65f35`、PID53156、4325；正式负向GET5/5通过。真实主聊天r2先限定GET、单次领取后原生verified，执行代码摘要精确匹配，本次增量只读1份文件；后续GET为claimed/claimable:false，未再次领取。该路径由活跃主聊天主动执行，空闲自动唤醒仍沿历史证据解释。首轮代码完整性失败、pending-native及取消分别保留。实际Chrome保存7动作、新profile重开6动作均complete，关闭按钮与T001/T003保留；[最终保护](../evidence/02-terminal-wake-final-preservation.json)确认revision98、完整工程、31份调用材料、三代任务/图片、原奖励及两处已有修改与基线一致，图片新增0。

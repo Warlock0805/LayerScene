@@ -43,7 +43,15 @@
 
 已核验当前主聊天可通过 `POST /api/projects/:projectId/current-session/reuse`，正文 `{confirmed:true,role}`，为尚未绑定的另一职责保存独立绑定与交付会话。服务复核原生挑战及当前工程归属，并发准备沿同一记录复用；已有其他职责聊天须走明确接续。准备原草稿时会优先使用该路径，输入、批准和原请求身份保持原记录。
 
-当前聊天直接交付保存冻结信封后，通过既有 `codex queue` 向同一聊天发送领取通知。通知只携带原请求的限定领取入口，凭据保存在私有消息文件。原生通知使用 `Authorization: Bearer <限定领取凭据>` 访问原 `current-session/claim`，正文为 `operationId`、`role`、`requestId`。该凭据只能领取这一个请求；编辑器直接领取与通知领取共用持久互斥。`claimGranted:false` 表示原请求已领取，接收者结束该通知。队列回执、唯一领取和实际业务开始分别记录；实际业务仍以原 callback 的认证回写为准。
+当前聊天直接交付保存冻结信封后，通过既有 `codex queue` 向同一聊天发送限定通知。发送前核对本次交付的持久领取记录和权威当前状态；普通业务或诊断已结束、未知，或本次交付已领取时，不再发送其通知。凭据保存在私有消息文件，只允许核对和领取这一个限定交付。编辑器直接领取与通知领取共用持久互斥；队列回执、唯一领取和实际业务开始分别记录，实际业务仍以原 callback 的认证回写为准。
+
+接收新通知时，先使用 `Authorization: Bearer <限定领取凭据>` 访问通知的 `currentSessionStatus.url`：`GET /api/projects/:projectId/current-session/request-status?operationId=...&role=...&requestId=...`。三个选择器均须显式提供且包含非空白内容，查询只接受这三个字段，不接受查询参数凭据或重复键；响应仅包含 `sessionId`、`requestId`、`claimed`、`claimable`、`status`。仅在明确 `claimable:true` 时，使用原 `currentSessionClaim` 向 `current-session/claim` POST `operationId`、`role`、`requestId`。
+
+本次交付已领取、过期、未知或无法核对，以及普通业务或诊断已结束时，结束本条通知；`claimGranted:false` 同样结束通知。终态但尚未领取的原请求返回 HTTP 200、`claimGranted:false`，不附交接文件或执行代码。POST 在持久领取互斥区内重新核对当前状态，GET 后状态变化也不能取得无效许可。该 GET 不执行原生身份核验、诊断 finalize、工程恢复或打开、写入及续租，不提供全局编辑器查询权限，也不返回交接文件、执行代码、callback、凭据或 owner 锁。
+
+经安全入口持久授权的零图片协调恢复或原返回保全交付，按当前身份、自身状态及精确 `kind`、`originalRequestId`、callback 命名空间、`delivery.id`、检查点和完整 `coordinationContext` 核对后可一次领取。该交付可沿受限 callback 保全同次原返回或审核合法已保存候选；纯 GET 查询本身保持只读。原业务已结束或未知不会因此改回运行态，也不取得新的图片调用、advance 或预算；制作继续仍须符合原合法可继续条件。`recoveryProbe` 需要已加载原工程的挑战完全匹配，冷态无法在不打开工程的条件下核对时，安全拒绝新领取并保留原记录。
+
+宿主已经接受的排队消息保留原文件和摘要。旧通知可能继续到达并携带原正文；服务端领取门禁按当前权威状态阻止无效交付再次取得许可。
 
 生产服务通过宿主明确提供的 `CODEX_APP_TOOLS_PIPE_PATH` 对既有桌面连接执行只读 `tools/list`，不携带执行器聊天身份；没有连接、断连及响应结构不兼容分别返回待连接、不可达及待核对。限定聊天的原生 `thread_turns` 提供最近忙闲状态。主聊天忙碌时保留排队；空闲时由既有桌面的队列唤醒机制处理，真实零图片业务唤起及原认证回流已取证。同一客户端重开后仍先核对原在途请求与未知结果；当前不自动发现变化后的 pipe。若宿主重开使 pipe 变化，由主代理先保存打开工程，再以宿主提供的新 pipe 在原 4325 地址重启普通 Node 服务。维护操作与业务恢复分别取证；原专项已取得真实宿主重开后同一原owner审核、完成回写及释放的证据，真实离线提示仍按专项矩阵单列。
 

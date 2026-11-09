@@ -17,7 +17,7 @@ function png(width,height,pixel){
  const raw=Buffer.alloc(height*(width*4+1));for(let y=0;y<height;y++)for(let x=0;x<width;x++)Buffer.from(pixel(x,y)).copy(raw,y*(width*4+1)+1+x*4);
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]);
 }
-async function fixture(t,{art=[png(2,2,()=>[180,20,30,255]),png(2,2,()=>[220,170,10,255])],placements=[[120,80,400,300],[220,276,200,56]],dimensions=[[2,2],[2,2]]}={}){
+async function fixture(t,{art=[png(2,2,()=>[180,20,30,255]),png(2,2,()=>[220,170,10,255])],placements=[[120,80,400,300],[220,276,200,56]],dimensions=[[2,2],[2,2]],valueEffects={}}={}){
  const temp=resolve('.scratch/verification-temp');await mkdir(temp,{recursive:true});const root=await mkdtemp(join(temp,'reward-check-'));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const projectId='11111111-1111-4111-8111-111111111111',copyId='22222222-2222-4222-8222-222222222222',pageId='reward-page',exportDirectory=join(root,'export'),copyAssetsDirectory=join(root,copyId,'assets');await mkdir(join(exportDirectory,'assets'),{recursive:true});await mkdir(copyAssetsDirectory,{recursive:true});
  const image=(id,versionId,b)=>({id,type:'image',versionId,componentId:id,name:id,x:b[0],y:b[1],width:b[2],height:b[3],rotation:0});
@@ -29,6 +29,7 @@ async function fixture(t,{art=[png(2,2,()=>[180,20,30,255]),png(2,2,()=>[220,170
  const originals=[];for(let i=0;i<2;i++){const versionId='art-'+i,original=join(root,versionId+'.png');await writeFile(original,art[i]);await writeFile(join(exportDirectory,'assets',versionId+'.png'),art[i]);await writeFile(join(copyAssetsDirectory,versionId+'.png'),art[i]);originals.push({componentId:'C0'+(i+1),versionId,png:original,sha256:sha(art[i])});versions.push({id:versionId,sha256:sha(art[i]),width:dimensions[i][0],height:dimensions[i][1],generation:{componentId:'C0'+(i+1)}});}
  const textBoxes=[[160,110,320,40],[180,190,280,40],[250,286,140,36]],contents=['领取奖励','金币 +100','确认'];
  const textLayers=contents.map((content,i)=>({id:'t'+i,type:'text',content,x:textBoxes[i][0],y:textBoxes[i][1],width:textBoxes[i][2],height:textBoxes[i][3],rotation:0,style:{fontFamily:'Microsoft YaHei',fontSize:24,textAlign:'center',color:'#ffffff'}}));
+ Object.assign(textLayers[1].style,valueEffects);
  const project={id:projectId,revision:9,pages:[{id:pageId,width:640,height:480,instances:[...baselineLayers,image('C01','art-0',placements[0]),image('C02','art-1',placements[1]),...textLayers]}],versions,conversationBindings:{planning:{current:{threadId:'original-design'}},editing:{current:{threadId:'original-components'}}},componentGeneration:{tasks:[{id:'task-1'},{id:'task-2'}]}};
  const archive={format:'layerscene-editable-project',version:1,id:'archive-1',source:{projectId,directory:join(root,projectId)},files:[{path:'project.json',base64:encode(project).toString('base64'),size:encode(project).length,sha256:sha(encode(project))},...originals.map((o,i)=>({path:'assets/'+o.versionId+'.png',base64:art[i].toString('base64'),size:art[i].length,sha256:o.sha256})),...baselineAssets.map((b,i)=>({path:'assets/v'+i+'.png',base64:b.toString('base64'),size:b.length,sha256:sha(b)}))],qualifications:originals.map(o=>({versionId:o.versionId,sha256:o.sha256,qualification:{summary:{qualification:{all_qualified:true}}}}))};archive.digest=sha(encode(archive));
  const fonts=textLayers.map(t=>({instanceId:t.id,fontFamily:t.style.fontFamily,available:true})),layout={projectId,pageId,revision:9,pageDigest:'frozen-page',listDigest:'frozen-list',width:640,height:480,layers:project.pages[0].instances.map((l,z)=>({...l,z,effectiveVisible:true,...(l.type==='image'?{asset:'assets/'+l.versionId+'.png',version:versions.find(v=>v.id===l.versionId)}:{})})),ordinaryTexts:textLayers.map(t=>({content:t.content,instanceId:t.id})),quality:{fonts}};
@@ -42,10 +43,34 @@ async function fixture(t,{art=[png(2,2,()=>[180,20,30,255]),png(2,2,()=>[220,170
  const refresh=async()=>{manifest.files=[];for(const path of ['layout.json','project.layerscene.json','preview.png','components.md','extra.json','assets/v0.png','assets/v1.png',...originals.map(o=>'assets/'+o.versionId+'.png')]){const bytes=await readFile(join(exportDirectory,path));manifest.files.push({path,sha256:sha(bytes),bytes:bytes.length});}await writeFile(join(exportDirectory,'manifest.json'),encode(manifest));};await refresh();
  const input={projectId,pageId,exportDirectory,baselinePreview:join(root,'baseline.png'),baselineSha256:sha(before),originals,snapshots:paths,copyAssetsDirectory};const inputPath=join(root,'input.json');
  const run=async()=>{await writeFile(inputPath,encode(input));const result=spawnSync(process.execPath,[cli,'--input',inputPath],{encoding:'utf8',maxBuffer:4*1024*1024,windowsHide:true});assert.ok(result.stdout,result.stderr);return {code:result.status,result:JSON.parse(result.stdout)};};
- return {root,input,run,refresh,exportDirectory,paths,layout,project,copy,edited};
+ const persistEdited=async()=>{await writeFile(paths.copyReopened,encode(edited));await writeFile(join(copyAssetsDirectory,'..','project.json'),encode(edited));};
+ return {root,input,run,refresh,exportDirectory,paths,layout,project,copy,edited,persistEdited};
 }
 test('缺证据明确未完成，不给出成功',async t=>{const f=await fixture(t);delete f.input.originals;const r=await f.run();assert.equal(r.code,2);assert.equal(r.result.status,'incomplete');assert.ok(r.result.missing.some(m=>m.includes('originals')));});
 test('完整合成产物通过结构核对，结论声明边界',async t=>{const f=await fixture(t),r=await f.run();assert.equal(r.code,0,JSON.stringify(r.result));assert.equal(r.result.status,'pass');assert.match(r.result.boundary,/视觉质量.*单独证明/);});
+
+test('副本仅改数值且将原关闭文字效果显式保存为null时通过',async t=>{
+ const f=await fixture(t),target=f.edited.pages[0].instances[5];Object.assign(target.style,{gradient:null,shadow:null,stroke:null});
+ await f.persistEdited();const r=await f.run();
+ assert.equal(r.code,0,JSON.stringify(r.result.checks.map(({name,status})=>({name,status}))));assert.equal(r.result.status,'pass');
+});
+
+test('副本目标数值层关闭效果由null存为缺省时语义一致',async t=>{
+ const f=await fixture(t,{valueEffects:{gradient:null,shadow:null,stroke:null}});for(const key of ['gradient','shadow','stroke'])delete f.edited.pages[0].instances[5].style[key];await f.persistEdited();assert.equal((await f.run()).code,0);
+});
+
+test('副本目标数值层新增非空或非法效果仍拒绝',async t=>{
+ const cases=[['gradient',{startColor:'#ffffff',endColor:'#000000',angle:180}],['shadow',{offsetX:1,offsetY:2,blur:3,color:'#000000'}],['stroke',{width:1,color:'#000000'}],['gradient',false],['shadow',{}]];
+ for(const [index,[key,value]]of cases.entries())await t.test(key+'-'+index,async t=>{const f=await fixture(t);f.edited.pages[0].instances[5].style[key]=value;await f.persistEdited();const r=await f.run();assert.equal(r.code,1);assert.ok(r.result.checks.some(c=>c.name.includes('编辑隔离')&&c.status==='fail'&&c.error.includes('只改变指定数值文字')));});
+});
+
+test('副本非目标文字关闭效果表示变化仍拒绝',async t=>{
+ const f=await fixture(t);f.edited.pages[0].instances[4].style.shadow=null;await f.persistEdited();const r=await f.run();assert.equal(r.code,1);assert.ok(r.result.checks.some(c=>c.name.includes('编辑隔离')&&c.status==='fail'&&c.error.includes('只改变指定数值文字')));
+});
+
+test('副本目标数值层的几何及其他样式变化仍拒绝',async t=>{
+ for(const [name,change]of [['位置',n=>n.x++],['字号',n=>n.style.fontSize++],['其他关闭键',n=>n.style.other=null]])await t.test(name,async t=>{const f=await fixture(t);change(f.edited.pages[0].instances[5]);await f.persistEdited();const r=await f.run();assert.equal(r.code,1);assert.ok(r.result.checks.some(c=>c.name.includes('编辑隔离')&&c.status==='fail'&&c.error.includes('只改变指定数值文字')));});
+});
 
 test('C02原PNG保留透明留白并将实心主体精确映射到固定目标框',async t=>{
  const f=await fixture(t,{art:[png(2,2,()=>[180,20,30,255]),png(2170,725,(x,y)=>x>=13&&x<2152&&y>=64&&y<664?[220,170,10,128]:x>=5&&x<2160&&y>=60&&y<670?[220,170,10,127]:[0,0,0,0])],dimensions:[[2,2],[2170,725]],placements:[[120,80,400,300],[218.78447872837774,270.02666666666664,202.8985507246377,67.66666666666667]]});

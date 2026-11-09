@@ -1,0 +1,56 @@
+{
+  "kind": "authorized-merged-worktree-closeout",
+  "atUtc": "2026-11-09T13:02:16.1327415Z",
+  "integrationCommit": "6f9f23e35d3deb140f4c3d89c32e73c76fc1ca51",
+  "removed": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02",
+      "branch": "codex/reward-geometry-02",
+      "tip": "63254c5f80e1f6f6af49e67064971593d844be0f",
+      "cleanIncludingIgnored": true,
+      "merged": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\reward-solid-alpha-01",
+      "branch": "codex/reward-solid-alpha-01",
+      "tip": "0e0e62f589f3b624fe00615d4e643c4a91eb5b2d",
+      "cleanIncludingIgnored": true,
+      "merged": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\reward-solid-review-fix",
+      "branch": "codex/reward-solid-review-fix",
+      "tip": "82443c66e54ce158f6feefaf5b7360425e5829e2",
+      "cleanIncludingIgnored": true,
+      "merged": true
+    }
+  ],
+  "remainingWorktrees": [
+    "worktree E:/LayerScene\nHEAD 6f9f23e35d3deb140f4c3d89c32e73c76fc1ca51\nbranch refs/heads/codex/unified-project-coordination",
+    "worktree E:/LayerScene/.scratch/worktrees/current-session-delivery\nHEAD 3790f84c4bf501c983432dd711a947b2d42f3b04\nbranch refs/heads/codex/当前会话交付",
+    "worktree E:/LayerScene/.scratch/worktrees/current-session-identity\nHEAD 1ea4068b6660a057b047a4ecf0e6971849578e0e\nbranch refs/heads/codex/当前会话身份",
+    "worktree E:/LayerScene/.scratch/worktrees/current-session-integration\nHEAD f94054323d6f7f462a942920f50f12ee4fe85a72\nbranch refs/heads/codex/当前会话接入",
+    "worktree E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement\nHEAD 01702a10b936dc74330307a50820a1df98c60a87\nbranch refs/heads/codex/unstarted-batch-retirement",
+    "worktree E:/LayerScene/.scratch/worktrees/upc-01\nHEAD a42b41eaa730aa068e4ce1071e1240709e6dde26\nbranch refs/heads/codex/upc-01",
+    "worktree E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix\nHEAD 3aade951ce8d0a1e04d0333a9ec85618c736e010\nbranch refs/heads/codex/upc-reopen-resume-fix",
+    "worktree E:/LayerScene/.scratch/worktrees/workflow-integration\nHEAD 9d49529c700d821633808b8393fe42bbe7e4e715\nbranch refs/heads/codex/workflow-alignment",
+    "worktree E:/LayerScene/.scratch/worktrees/wr-resume-06\nHEAD 6b104fbc19ccd545b5f748ac2180f817fcf278e7\nbranch refs/heads/codex/wr-resume-06"
+  ],
+  "otherWorktreeRecordsUnchanged": true,
+  "branchRefsPreserved": true,
+  "postVerification": {
+    "atUtc": "2026-11-09T13:03:24.2341156Z",
+    "productUrl": "http://127.0.0.1:4325/",
+    "httpStatus": 200,
+    "productPid": 34584,
+    "originalRevision": 105,
+    "originalProjectSha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+    "copyRevision": 107,
+    "copyProjectSha256": "fd239e53b8de7c016969f0bb5291b0b0bc51a44192399c835060c22778ab08ee",
+    "originalProtectedChangesUnchanged": true,
+    "localSnapshotCount": 9,
+    "localSnapshotHashesUnchanged": true,
+    "browserOriginalGold100Visible": true,
+    "testedCodeUnchanged": true
+  }
+}

@@ -90,6 +90,7 @@
     ".scratch/workflow-reliability/execution/reward-takeover-20261109/24-delivery-final-result.json",
     ".scratch/workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md",
     ".scratch/workflow-reliability/execution/reward-takeover-20261109/25-final-public-state.json",
+    ".scratch/workflow-reliability/execution/reward-takeover-20261109/26-worktree-closeout.json",
     ".scratch/workflow-reliability/execution/reward-takeover-20261109/audit.md",
     ".scratch/workflow-reliability/execution/reward-takeover-20261109/experience-log.md",
     ".scratch/workflow-reliability/issues/06-complete-interface-delivery.md",
@@ -152,11 +153,11 @@
       "sha256": "1e5be68b9b5ba7a8ee343f33609981301203349f88cc937051a05632d42ea2ab"
     }
   ],
-  "selectedBytesExcludingManifest": 3112434,
+  "selectedBytesExcludingManifest": 3116232,
   "verification": {
     "credentialKeyHits": 0,
     "markdownFiles": 19,
-    "localLinksChecked": 194,
+    "localLinksChecked": 196,
     "brokenLinks": 0,
     "excludedProtectedPaths": [
       ".scratch/workflow-reliability/current-session-plan.md",
@@ -170,6 +171,7 @@
       ".scratch/workflow-reliability/execution/reward-takeover-20261109/18-final-original-reopened.json",
       ".scratch/workflow-reliability/execution/reward-takeover-20261109/18-original-after-copy-edit.json",
       ".scratch/workflow-reliability/execution/reward-takeover-20261109/project-r99-before-qualified-source-fix.json"
-    ]
+    ],
+    "jsonFilesChecked": 44
   }
 }

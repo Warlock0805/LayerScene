@@ -5,6 +5,7 @@ import { pngSize } from './png.js';
 import { pageDraft } from './page-state.js';
 import { checkedQualifiedVersion } from './version-reuse.js';
 import { backupProject } from './portable-project.js';
+import { executionStopped } from './unstarted-batch-retirement.js';
 
 const hash=value=>createHash('sha256').update(Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
@@ -72,7 +73,7 @@ export async function preparePageExport(service,id,input){
  });
  layout.artworkTexts=clone(listing?.artworkTexts??[]);
  for(const row of plannedMissing)issues.push({kind:'component',componentId:row.id,message:`清单成员待交付：${row.name}`});
- const candidates=listing?applicable:assembly,reviewed=[...candidates].reverse().find(batch=>coversReviewedPage(project,batch,page)),currentAssembly=reviewed?[reviewed]:candidates;
+ const candidates=(listing?applicable:assembly).filter(batch=>!executionStopped(project,'batch',batch.batchId)),reviewed=[...candidates].reverse().find(batch=>coversReviewedPage(project,batch,page)),currentAssembly=reviewed?[reviewed]:candidates;
  for(const batch of currentAssembly)if(batch.status==='partial')issues.push({kind:'assembly',batchId:batch.batchId,message:'该批次尚有缺件、待关联文字或待装配成员'});
  const unreviewed=layout.layers.filter(l=>l.type==='image'&&l.quality==='unreviewed').map(l=>({kind:'review',instanceId:l.id,versionId:l.versionId,message:`组件待审核：${l.name}`}));
  const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};

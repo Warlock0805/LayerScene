@@ -1,0 +1,15 @@
+# 独立透明续作任务索引
+
+Status: ready-for-agent
+
+规格：[spec.md](spec.md)。集成分支：`codex/unified-project-coordination`。
+
+| 任务 | 依赖 | 当前状态 |
+| --- | --- | --- |
+| [01 两次原制作后的独立透明续作](issues/01-solid-alpha-continuation.md) | 无 | 可执行 |
+
+当前可执行集合：01。实际奖励页面交付继续归属 [工作流任务 06](../workflow-reliability/issues/06-complete-interface-delivery.md)，不复制关闭记录。
+
+## Comments
+
+2026-11-09：用户直接批准本功能及 C01/C02 条件式各最多一次 alpha；先实施、TDD、独立审查及零图片验证。原 C02 制作由既有奖励工程主聊天独立继续，主代理维护固定产品服务。

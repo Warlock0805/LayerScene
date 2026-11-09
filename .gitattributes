@@ -5,3 +5,4 @@
 /.scratch/unified-project-coordination/evidence/intermediate-runtime/** -text whitespace=cr-at-eol
 /.scratch/unified-project-coordination/evidence/alpha-single-runtime/** -text whitespace=cr-at-eol
 /.scratch/unified-project-coordination/evidence/07-alpha-single-*.json -text whitespace=cr-at-eol
+/.scratch/workflow-reliability/execution/reward-takeover-20261109/** -text

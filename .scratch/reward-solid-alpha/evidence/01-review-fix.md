@@ -70,6 +70,20 @@ node --test --test-concurrency=2 --test-name-pattern='Windows分析原返回持�
 
 交付前已同步根集成 `3b89c00cb08fce94ac427a5b1a275bfe823dd4c5`，本树同步合并提交为 `d5c543f10637b3262ccdde27af88cf33100e6831`。该次同步仅增加原实施者的回归证据及任务评论；修复源码保持上述已验证结果。`git diff --check` 通过。
 
+## 同范围批准查询复用
+
+追加审查的 Spec 发现为 0，Standards 明确违例为 0；低优先级重复逻辑建议由本修复者继续处理。基线同步至根集成 `a5b04e07a44bcdfb5e723e0d690f2b1d7d055ab4`，本树同步合并提交为 `3d40fe3145bf3f786cc3bf171c84d9e322437f18`。
+
+`component-continuation-scope.js` 集中同范围定义及四类续作批准的前驱范围查询。范围字段仍为 pageId、interfaceVersionId、listDigest、componentId、source.sha256。候选顺序沿原 intermediate 的 successor、single、solidSingle、intermediate；另两入口对额外候选分别使用各自同一条拒绝规则。各入口继续本地保留当前批准及历史批准排除、活跃状态、owner 释放和累计历史拒绝逻辑。
+
+这是审查阶段纯重构，复用既有公开行为预期；未新增内部测试或构造行为红灯。
+
+```text
+node --test --test-concurrency=2 --test-name-pattern='同范围透明续作批准阻止另一原direct根|回退批准反向阻止透明续作|已审direct失败可独立批准后继且重复批准和并发提交保持唯一谱系|独立批准只消费一次，公开请求并发提交保持同一身份' test/editor/component-solid-alpha-single.test.js test/editor/component-fallback-successor.test.js
+```
+
+重构前 4/4 通过（81828ms），重构后 4/4 通过（84079ms）。覆盖双向冲突、旧方案批准、历史冲突冷重开后开始、C02 范围对照和合法同批准并发开始。旧多代路径由根最终全仓回归覆盖，本轮未重复运行原 13 文件大组。`git diff --check` 通过。
+
 ## 验证边界
 
 上述结论证明受控软件行为。真实宿主、正式浏览器、实际新增 alpha、透明质量及奖励页面交付不在本修复验证范围内。

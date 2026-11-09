@@ -7,6 +7,7 @@ import {assertTaskExecution,assertApprovalExecution} from './portable-project.js
 import {assertDirectionDispatch} from './direction-replacement.js';
 import {belongsToCurrentVersion,pageDraft} from './page-state.js';
 import {snapshotComponentHistoryMaterials} from './component-history-materials.js';
+import {sameContinuationScope as sameScope,continuationApprovalsInScope} from './component-continuation-scope.js';
 
 const copy=v=>structuredClone(v),sha=v=>createHash('sha256').update(v).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
@@ -21,7 +22,6 @@ export function createAlphaSingle(service,{state,rootOf,runtime,adapter,exclusiv
  const approvals=id=>state(id)[collection+'Approvals']??=[];
  const assertProposal=proposal=>{if(rootSolid){const {digest,...body}=proposal;if(sha(JSON.stringify(body))!==digest)fail('原两次制作的续作方案材料或预算已变化，请重新审阅');}};
  const taskOf=(id,taskId)=>{const task=state(id).tasks.find(t=>t.id===taskId);if(!task)fail('前次组件任务不存在');return task;};
- const sameScope=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVersionId&&a.listDigest===b.listDigest&&a.componentId===b.componentId&&a.source.sha256===b.source.sha256;
  const materialFiles=task=>snapshotComponentHistoryMaterials(task,{taskDirectory:rootOf(task),projectDirectory:service.directory(task.projectId)});
  function assertFinished(id,task){
   const p=service.current(id);assertTaskExecution(service,id,task.id);assertDirectionDispatch(p,task);
@@ -45,10 +45,9 @@ export function createAlphaSingle(service,{state,rootOf,runtime,adapter,exclusiv
   assertFinished(id,middle);assertFinished(id,old);
   if(state(id).tasks.some(t=>sameScope(t,task)&&(t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)))fail('同一缺件已有合格补充，先引用原合格版本');
   const historical=new Set([old.approval.id,middle.approval.id,task.approval.id,approvalId]);
-  for(const a of [...(state(id).successorApprovals??[]),...(state(id).intermediateApprovals??[]),...(state(id).singleApprovals??[]),...(state(id).solidSingleApprovals??[])]){
+  for(const a of continuationApprovalsInScope(state(id),task)){
    if(historical.has(a.id))continue;
-   const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);
-   if(parent&&sameScope(parent,task))fail('同根缺件已有其他独立批准或执行期，请核对原事务及累计范围');
+   fail('同根缺件已有其他独立批准或执行期，请核对原事务及累计范围');
   }
   for(const t of [old,middle,task])if(p.sceneAssembly?.batches.find(b=>b.id===t.assemblyScope?.batchId)?.enabled===false)fail('原批次已暂停，停止新增单次透明调用');
   if(consecutiveTimeouts()>=2)fail('连续基础设施超时已熔断，先核对原调用');

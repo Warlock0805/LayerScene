@@ -56,3 +56,26 @@ node --test --test-concurrency=2 --test-name-pattern='同次保存恢复后合�
 `git diff --check` 通过，交付源码和测试没有临时调试输出。根集成仍为 `23f09661026fdaaf3dbc92daf76db7d7d73a9e3b`，是本分支祖先。运行代码差异仅 `src/editor/version-reuse.js`；产品前端、冻结工作流资源、运行目录及真实素材保持主代理保全的状态。
 
 本证据覆盖软件公开链与隔离工作流。真实已合格 PNG 的后续原工程装配、产品重开及最终全仓验证由主代理在独立合并后执行；当前隔离验证不替代这些验收。
+
+## 持久错误的公开恢复链
+
+沿已部署集成 `c9d5eaf9d606819859a0edc93fc58e78ddf0b015` 追加历史状态恢复验证。`GET assembly-state` 投影上一次装配保存的 `member.assetError`，并不调用资格读取；已有操作标识的幂等回放也保持历史结果。来源恢复后，新明确装配操作重新核验资格，成功时删除旧错误。
+
+受控历史服务通过公开 `ProjectService` 构造参数使用原活动 reader；完成合格交付并正式释放父锁后，原计划实际装配失败，持久保存 `missing` 及“锁文件不存在”错误。随后重新构造默认 `ProjectService` 和正式 `createEditorServer`。冷读仍为同一错误；诊断中以“纯 GET 会自动重验”作为预期运行原反馈命令，1 项失败34516ms。该结果确认历史投影症状，并非新资格读取失败。
+
+红灯后列出并检验三项排序假设：
+
+1. GET 投影旧错误：预测 fresh 只读资格成功，同一计划的新明确装配成功并清除错误。
+2. 默认服务构造覆盖只读 reader：预测 fresh 读取或新明确装配仍在已释放父锁处失败。
+3. 来源或历史发生漂移：预测 fresh 档案或装配校验拒绝摘要、身份或资格。
+
+沿同一工程将断言对齐既有协议，验证以下完整链，1/1 通过38065ms：
+
+- 默认服务冷读保留历史缺锁错误。
+- 同一旧 `operationId` 重传返回 `replayed:true`，保留原错误。
+- `ProjectService.readQualifiedDelivery` fresh 读取成功，`all_qualified:true`、原 SHA 一致且 `dispatchGranted:false`。
+- 两种 PNG 漂移继续被拒绝，恢复原字节。
+- 对原 `planDigest` 使用新的明确 `operationId`，原根成功装配，状态 `placed`、`error:null`。
+- PNG、固定显示框、原失败任务、唯一请求与父锁释放状态保持。
+
+第一项假设得到验证。全源码搜索未发现组件服务向 `service.reuseAdapter` 赋值；构造参数以外没有 live reader 注入路径。本次追加仅更新测试、夹具构造参数和本证据，运行源码及发布资源与 `c9d5eaf9d606819859a0edc93fc58e78ddf0b015` 相同，既有8项相关回归仍适用。

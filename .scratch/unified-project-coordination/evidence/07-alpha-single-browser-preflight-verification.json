@@ -1,0 +1,73 @@
+{
+  "observedAt": "2026-11-09T04:51:16.400Z",
+  "files": [
+    {
+      "path": "07-alpha-single-browser-upgrade-save.json",
+      "sha256": "f3f125fbc1d6ac47f9020786a8590b2d24770bf4298f0aed8f64f9b9686ed56f",
+      "evidenceId": "ev_90043517b81fb81e8cadf1e1966705ca9c939da83649c05c2bd3f8e2ba22a695",
+      "completedSteps": 9,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-upgrade-save-saved-upgraded.png",
+          "sha256": "867f89e52a2531c4805e0d56b20facb7cb399f468f296d5f8340a7c2a2760a0d"
+        }
+      ],
+      "posts": []
+    },
+    {
+      "path": "07-alpha-single-browser-approve.json",
+      "sha256": "1490c041ac788d687d1d1a09254ded5c74f9631d3c19a776e58305a064ed406b",
+      "evidenceId": "ev_1883a2f790f4f47a8db3fba90361d0324249709b6c969c8cc33e7d29fd014249",
+      "completedSteps": 11,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-approve-approved-separate-start-visible.png",
+          "sha256": "72f84145380fc1dc7629d7bb70b5fa560b6fd5bfded13e6ab815dfee602cd3f5"
+        }
+      ],
+      "posts": [
+        {
+          "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/alpha-single/proposal",
+          "transactionId": "request-58"
+        },
+        {
+          "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/alpha-single/approve",
+          "transactionId": "request-70"
+        }
+      ]
+    },
+    {
+      "path": "07-alpha-single-browser-start.json",
+      "sha256": "b9e38d207f9665fae584f5fedb7f04167809a4111e87a508d274af36ad67c485",
+      "evidenceId": "ev_a8d72161dc848ac00bae948868f02bce08939e8593d489836cd8ecc3106c0948",
+      "completedSteps": 11,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-start-saved.png",
+          "sha256": "f3ea9b649265a3fa83fc75771bfaaf29ee189f5c41feb68f7e8063236088cd15"
+        }
+      ],
+      "posts": [
+        {
+          "url": "http://127.0.0.1:4325/api/projects/dc7daf79-1057-486a-8633-ed49b722933c/alpha-single/start",
+          "transactionId": "request-58"
+        }
+      ]
+    }
+  ],
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "approvalOnlyBeforeExplicitStart": true,
+  "uniqueTaskAtStart": true,
+  "imageCallsAtStart": 0,
+  "historicalCalls": 6,
+  "newCallLimit": 1,
+  "lineageCallLimit": 7,
+  "scope": "对既有真实浏览器及服务快照只读复核；不重复按钮操作或调用图片"
+}

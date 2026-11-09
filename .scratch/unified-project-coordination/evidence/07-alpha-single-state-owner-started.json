@@ -1,0 +1,139 @@
+{
+  "observedAt": "2026-11-09T04:51:52.496Z",
+  "label": "owner-started",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 100,
+  "editorDirty": false,
+  "proposals": [
+    {
+      "id": "e19a4bd3-3b06-4788-b7ef-6d33dd74b9c0",
+      "predecessorTaskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+      "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "componentId": "C01",
+      "digest": "8cea374339e70020c82843fc41cd50a70bc9be6d8665b659f74638ec24a3bf63",
+      "sourceSha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "listDigest": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c",
+      "qualityProfile": "standalone-components-v1",
+      "maxCalls": 1,
+      "phaseCallLimits": {
+        "direct": 0,
+        "solid": 0,
+        "alpha": 1
+      },
+      "originalBudget": {
+        "used": 6,
+        "maxCalls": 6
+      },
+      "historicalBudgets": [
+        {
+          "used": 1,
+          "maxCalls": 1,
+          "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0"
+        },
+        {
+          "used": 3,
+          "maxCalls": 3,
+          "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481"
+        },
+        {
+          "used": 2,
+          "maxCalls": 2,
+          "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c"
+        }
+      ],
+      "lineageCallLimit": 7,
+      "stopCondition": "仅复用已审合格solid原图进行alpha；主体完整实心内面、边框与高光保持；仅一次全新隔离alpha，无重试；质量失败即结束；合格即停；未知、保存失败、归属不明、材料漂移、暂停、方向替换、熔断或额度耗尽停止新增调用；核对同次原返回，不重生、不换工具、不算法修补原PNG",
+      "solidSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "bba118a4-2a1d-4a16-a1dc-d22789a920d2",
+      "schema": "component-alpha-single-approval-v1",
+      "proposalId": "e19a4bd3-3b06-4788-b7ef-6d33dd74b9c0",
+      "proposalDigest": "8cea374339e70020c82843fc41cd50a70bc9be6d8665b659f74638ec24a3bf63",
+      "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+      "predecessorTaskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+      "continuationKind": "alpha-single",
+      "componentIds": [
+        "C01"
+      ],
+      "maxCalls": 1,
+      "memberBudgets": [
+        {
+          "componentId": "C01",
+          "maxCalls": 1,
+          "phaseCallLimits": {
+            "direct": 0,
+            "solid": 0,
+            "alpha": 1
+          }
+        }
+      ],
+      "stopCondition": "仅复用已审合格solid原图进行alpha；主体完整实心内面、边框与高光保持；仅一次全新隔离alpha，无重试；质量失败即结束；合格即停；未知、保存失败、归属不明、材料漂移、暂停、方向替换、熔断或额度耗尽停止新增调用；核对同次原返回，不重生、不换工具、不算法修补原PNG",
+      "createdAt": "2026-11-09T04:45:00.372Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+      "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+      "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+      "componentId": "C01",
+      "continuationKind": "alpha-single",
+      "status": "prepared",
+      "requestStatus": "running",
+      "maxCalls": 1,
+      "initialized": true,
+      "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+      "workflow": {
+        "version": "black-white-pair-ui-assets-2026-11-09-alpha-single",
+        "fingerprint": "e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f"
+      },
+      "request": {
+        "status": "running",
+        "createdAt": "2026-11-09T04:46:20.080Z",
+        "updatedAt": "2026-11-09T04:51:51.800Z"
+      },
+      "predecessor": {
+        "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+        "rootTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "lineageCallLimit": 7,
+        "historicalBudgets": [
+          {
+            "used": 1,
+            "maxCalls": 1,
+            "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0"
+          },
+          {
+            "used": 3,
+            "maxCalls": 3,
+            "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481"
+          },
+          {
+            "used": 2,
+            "maxCalls": 2,
+            "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c"
+          }
+        ]
+      },
+      "workPermits": []
+    }
+  ],
+  "images": [
+    {
+      "id": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+      "receipt": {},
+      "owner": {
+        "executorId": "/root/runtime_teal_single_image",
+        "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+        "state": "held",
+        "claimedAt": "2026-11-09T04:48:09.629Z"
+      }
+    }
+  ],
+  "versions": [],
+  "supplementations": [],
+  "scope": "只读正式单次范围状态；不领取、不派发、不回写；workPermits是已发放许可，不等于实际图片调用",
+  "newImageCallsByThisRead": 0
+}

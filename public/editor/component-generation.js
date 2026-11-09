@@ -97,7 +97,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const reason=shortReason(correction?.sources?.at(-1)?.reason);
   return `${attempts.size?`；已用额度 ${attempts.size}/${task.maxCalls} 次`:''}${reason?`；修正依据：${reason}`:''}`;
  }
- function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'',predecessor=task.predecessor,lineage=predecessor?`；${task.continuationKind==='alpha-single'?'历史直接透明1/1次、首个后继3/3次、上期透明续作2/2次；历史合计':task.continuationKind==='alpha-intermediate'?'历史直接透明1/1次、首个后继3/3次；历史合计':'原批准已用'} ${predecessor.originalBudget.used}/${predecessor.originalBudget.maxCalls} 次；本次独立新增上限${task.continuationKind==='alpha-single'?'1次（透明化1）':task.continuationKind==='alpha-intermediate'?'2次（透明化2）':'3次（纯色1、透明化2）'}；谱系总上限 ${predecessor.lineageCallLimit} 次`:'';return `${historical(task)?'历史记录 · 原工程：':''}${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}${lineage}。${taskReason(task)}${historical(task)?' 副本不继承原请求、批准与预算的执行权；请回原工程核对。':''}`;}
+ function taskSummary(task){const page=getProject().pages.find(page=>page.id===task.pageId),experience=task.productionExperience,applied=experience?.state==='frozen'?`；已冻结采用 ${experience.applications.length} 条制作经验`:experience?'；经验候选待单件规格确认':'',predecessor=task.predecessor,lineage=predecessor?`；${task.continuationKind==='alpha-solid-single'?'历史direct1次、solid1次；历史合计':task.continuationKind==='alpha-single'?'历史直接透明1/1次、首个后继3/3次、上期透明续作2/2次；历史合计':task.continuationKind==='alpha-intermediate'?'历史直接透明1/1次、首个后继3/3次；历史合计':'原批准已用'} ${predecessor.originalBudget.used}/${predecessor.originalBudget.maxCalls} 次；本次独立新增上限${['alpha-single','alpha-solid-single'].includes(task.continuationKind)?'1次（透明化1）':task.continuationKind==='alpha-intermediate'?'2次（透明化2）':'3次（纯色1、透明化2）'}；谱系总上限 ${predecessor.lineageCallLimit} 次`:'';return `${historical(task)?'历史记录 · 原工程：':''}${page?`${page.name} · `:''}${task.row.name}：${taskLabel(task)}；分配上限 ${task.maxCalls} 次${reviewProgress(task)}${recoveryText(task)}${applied}${lineage}。${taskReason(task)}${historical(task)?' 副本不继承原请求、批准与预算的执行权；请回原工程核对。':''}`;}
  function evidenceText(value,limit=1200){if(value===undefined||value===null)return null;const text=String(value).replace(/data:[^\s"']+;base64,[A-Za-z0-9+/=]+/gi,'[图片数据保存在原返回文件]').replace(/Bearer\s+[^\s"',}]+/gi,'[认证信息保留在服务端]');return text.length>limit?text.slice(0,limit)+'…（完整记录保存在磁盘）':text;}
  function taskEvidence(task){
   const image=getProject().componentImageCoordination?.images?.find(i=>i.id===task.imageCoordinationId);
@@ -113,7 +113,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  function render(){
   const scope=reviewScope();
   if(scope!==intermediateScope){intermediateReviews.clear();singleReviews.clear();intermediateScope=scope;}
-  else for(const [prefix,reviews] of [['intermediate',intermediateReviews],['single',singleReviews]])for(const [id,state] of reviews){const input=root.querySelector?.('#'+prefix+'-evidence-'+id);if(input)state.evidence=input.value;}
+  else for(const [prefix,reviews] of [['intermediate',intermediateReviews],['single',singleReviews]])for(const [id,state] of reviews){const input=root.querySelector?.('#'+(state.prefix??prefix)+'-evidence-'+id);if(input)state.evidence=input.value;}
   preserveDetails(root,projectId+':'+getPage().id,renderContent);const task=originalTask(),entry=task?root.querySelector?.('#generation-task-'+task.id):null;if(entry){entry.open=true;entry.scrollIntoView?.({block:'start'});entry.focus?.();}
  }
  function renderContent(){
@@ -133,6 +133,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
    if(!focusTask&&!historical(task)&&task.requestStatus==='failed'&&!task.inFlight&&task.candidate&&!task.binding&&!task.candidateId)renderReuse(task);
    if(!historical(task)&&!task.predecessor&&task.requestStatus==='failed'&&atApprovedLimit(task)&&task.attempt?.phase==='direct'&&!hasQualifiedResult(task))renderSuccessor(task);
    if(!historical(task)&&task.predecessor&&!task.continuationKind&&task.requestStatus==='failed'&&atApprovedLimit(task)&&task.attempt?.phase==='alpha'&&!hasQualifiedResult(task))renderIntermediate(task);
+   if(!focusTask&&!historical(task)&&!task.inFlight&&!task.paused&&(!task.returnBlock||task.returnBlock.resolvedAt)&&!task.predecessor&&!task.continuationKind&&task.maxCalls===2&&task.requestStatus==='failed'&&atApprovedLimit(task)&&task.attempt?.phase==='solid'&&!hasQualifiedResult(task))renderSingle(task,{rootSolid:true});
    if(!focusTask&&!historical(task)&&!task.inFlight&&!task.paused&&(!task.returnBlock||task.returnBlock.resolvedAt)&&task.continuationKind==='alpha-intermediate'&&task.requestStatus==='failed'&&atApprovedLimit(task)&&task.attempt?.phase==='alpha'&&!hasQualifiedResult(task))renderSingle(task);}
   selectionStatus();
   if(!options.length&&!focusTask)message('当前页面尚无适用制作记录；请在上方清单审阅范围、复用、路线与预算后明确执行。');
@@ -216,25 +217,26 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   }
   list.append(box);
  }
- function renderSingle(task){
-  const approved=getProject().componentGeneration?.singleApprovals?.find(a=>a.predecessorTaskId===task.id),successor=validTasks().find(t=>t.predecessor?.taskId===task.id),box=el('div',null,'single-'+task.id);
+ function renderSingle(task,{rootSolid=false}={}){
+  const prefix=rootSolid?'solid-single':'single',kind=rootSolid?'alpha-solid-single':'alpha-single',collection=rootSolid?'solidSingle':'single';
+  const approved=getProject().componentGeneration?.[collection+'Approvals']?.find(a=>a.predecessorTaskId===task.id),successor=validTasks().find(t=>t.predecessor?.taskId===task.id),box=el('div',null,prefix+'-'+task.id);
   const image=getProject().componentImageCoordination?.images.find(i=>i.id===successor?.imageCoordinationId);
   const preparing=successor&&approved&&successor.approval.id===approved.id&&successor.requestId===approved.requestId&&successor.preparation?.state==='preparing'&&!successor.request&&!successor.requestStatus&&!successor.initialized&&!successor.attempt&&!successor.inFlight&&!image?.owner;
   let state=singleReviews.get(task.id);
   const sameApproval=(a,b)=>!!a&&!!b&&['id','proposalId','predecessorTaskId','requestId'].every(key=>typeof a[key]==='string'&&a[key].length>0&&a[key]===b[key]);
   const awaitingApproval=a=>state?.pending&&state.operation==='approve'&&a?.proposalId===state.proposal?.id&&a?.predecessorTaskId===task.id&&typeof a.requestId==='string'&&a.requestId.length>0;
-  const sameChild=child=>sameApproval(child?.approval,state?.approval)&&child.requestId===state.approval.requestId&&child.predecessor?.taskId===task.id&&child.continuationKind==='alpha-single'&&['pageId','componentId','listDigest','interfaceVersionId'].every(key=>child[key]===task[key]);
+  const sameChild=child=>sameApproval(child?.approval,state?.approval)&&child.requestId===state.approval.requestId&&child.predecessor?.taskId===task.id&&child.continuationKind===kind&&['pageId','componentId','listDigest','interfaceVersionId'].every(key=>child[key]===task[key]);
   const awaitingChild=child=>state?.pending&&state.operation==='start'&&sameChild(child)&&(!state.successorId||child.id===state.successorId)&&!child.initialized&&!child.attempt&&!child.inFlight&&(!child.requestStatus||child.requestStatus==='queued');
   if(state&&(approved&&!sameApproval(approved,state.approval)&&!awaitingApproval(approved)||successor&&(!sameChild(successor)||successor.id!==state.successorId&&!awaitingChild(successor)))){singleReviews.delete(task.id);state=null;}
   if(!state){
-   const proposal=[...(getProject().componentGeneration?.singleProposals??[])].reverse().find(p=>p.predecessorTaskId===task.id&&p.projectId===projectId&&p.pageId===task.pageId&&p.componentId===task.componentId&&p.listDigest===task.listDigest);
-   state={scope:intermediateScope,proposal,evidence:'',reviewing:!!proposal,pending:false,approval:approved,successorId:successor?.id};singleReviews.set(task.id,state);
+   const proposal=[...(getProject().componentGeneration?.[collection+'Proposals']??[])].reverse().find(p=>p.predecessorTaskId===task.id&&p.projectId===projectId&&p.pageId===task.pageId&&p.componentId===task.componentId&&p.listDigest===task.listDigest);
+   state={prefix,scope:intermediateScope,proposal,evidence:'',reviewing:!!proposal,pending:false,approval:approved,successorId:successor?.id};singleReviews.set(task.id,state);
   }
   if(successor&&awaitingChild(successor))state.successorId=successor.id;
   const current=()=>{
    if(root.hidden||focusTask||projectId!==getProject().id||state.scope!==reviewScope()||singleReviews.get(task.id)!==state)return false;
-   const live=validTasks().find(t=>t.id===task.id),a=getProject().componentGeneration?.singleApprovals?.find(a=>a.predecessorTaskId===task.id),child=validTasks().find(t=>t.predecessor?.taskId===task.id);
-   return live&&live.continuationKind==='alpha-intermediate'&&live.componentId===task.componentId&&live.listDigest===task.listDigest&&live.interfaceVersionId===task.interfaceVersionId&&!historical(live)&&!live.inFlight&&!live.paused&&(!live.returnBlock||live.returnBlock.resolvedAt)&&belongsToCurrentVersion(getProject(),live.pageId,live)&&live.requestStatus==='failed'&&atApprovedLimit(live)&&live.attempt?.phase==='alpha'&&!hasQualifiedResult(live)&&(!a||sameApproval(a,state.approval)||awaitingApproval(a))&&(!child||sameChild(child)&&(awaitingChild(child)||child.id===state.successorId&&child.preparation?.state==='preparing'&&!child.request&&!child.requestStatus&&!child.initialized&&!child.attempt&&!child.inFlight));
+   const live=validTasks().find(t=>t.id===task.id),a=getProject().componentGeneration?.[collection+'Approvals']?.find(a=>a.predecessorTaskId===task.id),child=validTasks().find(t=>t.predecessor?.taskId===task.id);
+   return live&&(rootSolid?!live.predecessor&&!live.continuationKind&&live.maxCalls===2:live.continuationKind==='alpha-intermediate')&&live.componentId===task.componentId&&live.listDigest===task.listDigest&&live.interfaceVersionId===task.interfaceVersionId&&!historical(live)&&!live.inFlight&&!live.paused&&(!live.returnBlock||live.returnBlock.resolvedAt)&&belongsToCurrentVersion(getProject(),live.pageId,live)&&live.requestStatus==='failed'&&atApprovedLimit(live)&&live.attempt?.phase===(rootSolid?'solid':'alpha')&&!hasQualifiedResult(live)&&(!a||sameApproval(a,state.approval)||awaitingApproval(a))&&(!child||sameChild(child)&&(awaitingChild(child)||child.id===state.successorId&&child.preparation?.state==='preparing'&&!child.request&&!child.requestStatus&&!child.initialized&&!child.attempt&&!child.inFlight));
   };
   const run=action=>{
    if(busy||state.pending||!current())return;
@@ -244,7 +246,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const control=(text,id,action)=>{const node=button(text,id,action);node.disabled=state.pending;return node;};
   const start=async approval=>{
    if(!current())return;state.operation='start';
-   let result;try{result=await api(`/api/projects/${projectId}/alpha-single/start`,{approvalId:approval.id});}
+   let result;try{result=await api(`/api/projects/${projectId}/${kind}/start`,{approvalId:approval.id});}
    catch(error){if(current())state.blockedReturn='单次透明开始结果待核对；沿原批准读取原请求与同次原返回，不重复提交。';throw error;}
    if(!current())return;
    const child=result?.project?.componentGeneration?.tasks?.find(t=>t.predecessor?.taskId===task.id);
@@ -253,36 +255,36 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   };
   if(successor){
    box.append(el('p',preparing?'单次透明准备尚待保存；可沿同一批准核对并补存。':'单次透明续作已登记；可在本页查看原请求、实际审核及交付。'),el('p',taskSummary(successor)));
-   if(preparing)box.append(control('继续保存已批准的单次透明任务',`single-start-${task.id}`,()=>run(()=>start(approved))));
+   if(preparing)box.append(control('继续保存已批准的单次透明任务',`${prefix}-start-${task.id}`,()=>run(()=>start(approved))));
    list.append(box);return;
   }
   if(state.blockedReturn){
-   box.append(el('p',state.blockedReturn),control('核对单次透明原请求',`single-check-${task.id}`,()=>run(async()=>{
+   box.append(el('p',state.blockedReturn),control('核对单次透明原请求',`${prefix}-check-${task.id}`,()=>run(async()=>{
     const project=await api(`/api/projects/${projectId}`);if(!current()||project.id!==projectId)return;
     acceptProject(project);render();return state.blockedReturn;
    })));list.append(box);return;
   }
   if(approved||state.approval){
-   box.append(el('p','单次透明续作已批准；明确开始后提交工程主聊天，本次最多1次透明调用。'),control('开始单次透明续作',`single-start-${task.id}`,()=>run(()=>start(approved??state.approval))));list.append(box);return;
+   box.append(el('p','单次透明续作已批准；明确开始后提交工程主聊天，本次最多1次透明调用。'),control('开始单次透明续作',`${prefix}-start-${task.id}`,()=>run(()=>start(approved??state.approval))));list.append(box);return;
   }
-  box.append(control('审阅单次透明续作',`single-propose-${task.id}`,()=>run(async()=>{
-   const proposal=state.proposal??await api(`/api/projects/${projectId}/alpha-single/proposal`,{predecessorTaskId:task.id});
+  box.append(control('审阅单次透明续作',`${prefix}-propose-${task.id}`,()=>run(async()=>{
+   const proposal=state.proposal??await api(`/api/projects/${projectId}/${kind}/proposal`,{predecessorTaskId:task.id});
    if(!current())return;state.proposal=proposal;state.reviewing=true;
-   return '请核对历史6次、本次最多1次、累计上限7次及停止条件，再明确批准。';
+   return `请核对历史${proposal.originalBudget.used}次、本次最多1次、累计上限${proposal.lineageCallLimit}次及停止条件，再明确批准。`;
   })));
   if(state.reviewing&&state.proposal){
-   const proposal=state.proposal,solid=proposal.solid??{},review=el('div',null,`single-review-${task.id}`);
-   review.append(el('p',`${proposal.row.name}：复用唯一已审合格实心图并保持完整实心内面、边框及高光。历史direct已用1/1次、首个后继已用3/3次、上期透明续作已用2/2次；历史合计 ${proposal.originalBudget.used}/${proposal.originalBudget.maxCalls} 次；独立新增最多1次（direct0、solid0、透明化1）；谱系总上限 ${proposal.lineageCallLimit} 次。`),el('p',`原组件 ${proposal.componentId}；实心图所属任务 ${solid.taskId}；原attempt ${solid.attemptId}；SHA-256 ${solid.candidateSha256}。`),el('p',proposal.stopCondition));
-   const evidence=el('textarea',null,`single-evidence-${task.id}`);evidence.maxLength=12000;evidence.value=state.evidence;evidence.disabled=state.pending;evidence.oninput=()=>{state.evidence=evidence.value;};review.append(field('本次独立新增范围与额度的批准依据',evidence));
-   review.append(control('批准新增1次透明调用',`single-approve-${task.id}`,()=>{state.evidence=evidence.value;return run(async()=>{
+   const proposal=state.proposal,solid=proposal.solid??{},review=el('div',null,`${prefix}-review-${task.id}`);
+   review.append(el('p',`${proposal.row.name}：复用唯一已审合格实心图并保持完整实心内面、边框及高光。${rootSolid?'历史direct已用1次、solid已用1次':'历史direct已用1/1次、首个后继已用3/3次、上期透明续作已用2/2次'}；历史合计 ${proposal.originalBudget.used}/${proposal.originalBudget.maxCalls} 次；独立新增最多1次（direct0、solid0、透明化1）；谱系总上限 ${proposal.lineageCallLimit} 次。`),el('p',`原组件 ${proposal.componentId}；实心图所属任务 ${solid.taskId}；原attempt ${solid.attemptId}；SHA-256 ${solid.candidateSha256}。`),el('p',proposal.stopCondition));
+   const evidence=el('textarea',null,`${prefix}-evidence-${task.id}`);evidence.maxLength=12000;evidence.value=state.evidence;evidence.disabled=state.pending;evidence.oninput=()=>{state.evidence=evidence.value;};review.append(field('本次独立新增范围与额度的批准依据',evidence));
+   review.append(control('批准新增1次透明调用',`${prefix}-approve-${task.id}`,()=>{state.evidence=evidence.value;return run(async()=>{
     state.operation='approve';
-    const approval=await api(`/api/projects/${projectId}/alpha-single/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:state.evidence});
+    const approval=await api(`/api/projects/${projectId}/${kind}/approve`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:state.evidence});
     if(!current())return;
-    const saved=getProject().componentGeneration?.singleApprovals?.find(a=>a.predecessorTaskId===task.id);
+    const saved=getProject().componentGeneration?.[collection+'Approvals']?.find(a=>a.predecessorTaskId===task.id);
     if(saved&&!sameApproval(saved,approval)){singleReviews.delete(task.id);render();return;}
     state.approval=approval;state.operation=null;
     return '单次透明续作已批准；请明确点击开始，提交本次最多1次透明调用的任务。';
-   });}),control('返回制作记录',`single-return-${task.id}`,()=>{if(!current()||state.pending)return;state.reviewing=false;render();message('已返回制作记录，单次透明方案与批准依据草稿保留。');}));
+   });}),control('返回制作记录',`${prefix}-return-${task.id}`,()=>{if(!current()||state.pending)return;state.reviewing=false;render();message('已返回制作记录，单次透明方案与批准依据草稿保留。');}));
    box.append(review);
   }
   list.append(box);

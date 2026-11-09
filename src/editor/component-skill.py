@@ -177,15 +177,15 @@ def main():
     action, args = request['operation'], request.get('arguments', {})
     if action == 'reference':
         result = ci.make_reference(Path(args['source']), Path(args['destination']), args['box'])
-    elif action in {'initialize', 'initialize-successor', 'initialize-alpha-intermediate', 'initialize-alpha-single'}:
+    elif action in {'initialize', 'initialize-successor', 'initialize-alpha-intermediate', 'initialize-alpha-single', 'initialize-alpha-solid-single'}:
         # 派生五列表只重编号，完整批准清单与映射保留在同一确认凭据中。
         entries = [(Path(item['path']), item['revision']) for item in args['entries']]
         receipt = g.build_confirmation_receipt(entries, evidence_ref=args['evidence_ref'],
             confirmation_id=args['confirmation_id'], confirmed_at=args['confirmed_at'], output_policy=g.DIRECT_FIRST_POLICY)
         ops._install_bytes(Path(args['receipt_path']), lr._encoded(receipt))
         storage = wo.preflight(output.parent)
-        initialize = t.initialize_intermediate if action in {'initialize-alpha-intermediate', 'initialize-alpha-single'} else t.initialize_successor if action == 'initialize-successor' else t.initialize
-        extra = dict(intermediate=args['intermediate']) if action in {'initialize-alpha-intermediate', 'initialize-alpha-single'} else dict(predecessor=args['predecessor']) if action == 'initialize-successor' else {}
+        initialize = t.initialize_intermediate if action in {'initialize-alpha-intermediate', 'initialize-alpha-single', 'initialize-alpha-solid-single'} else t.initialize_successor if action == 'initialize-successor' else t.initialize
+        extra = dict(intermediate=args['intermediate']) if action in {'initialize-alpha-intermediate', 'initialize-alpha-single', 'initialize-alpha-solid-single'} else dict(predecessor=args['predecessor']) if action == 'initialize-successor' else {}
         lock = initialize(Path(args['source']), Path(args['listing']), output,
             receipt=receipt, owner=request['owner'], run_id=request['task'],
             call_limit=args['call_limit'], identity_specs={'C01': args['identity']},
@@ -223,6 +223,16 @@ def main():
         if args.get('component_id', 'C01') != 'C01':
             raise g.GuardError('中间图核验仅支持冻结单件 C01')
         script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / 'black-white-pair-ui-assets-2026-11-09-alpha-single' / 'scripts' / 'intermediate_workflow.py'
+        process = subprocess.run([sys.executable, '-B', str(script), '--inspect', request['skill_root'], str(output)],
+            input=json.dumps(args.get('expected', {}), ensure_ascii=False), capture_output=True,
+            text=True, encoding='utf-8', timeout=60)
+        result = json.loads(process.stdout)
+        if process.returncode or result.get('error'):
+            raise g.GuardError(result.get('error', '合格中间图原冻结权威核验失败'))
+    elif action == 'alpha-solid-single-inspect':
+        if args.get('component_id', 'C01') != 'C01':
+            raise g.GuardError('中间图核验仅支持冻结单件 C01')
+        script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / 'black-white-pair-ui-assets-2026-11-09-solid-alpha-single' / 'scripts' / 'intermediate_workflow.py'
         process = subprocess.run([sys.executable, '-B', str(script), '--inspect', request['skill_root'], str(output)],
             input=json.dumps(args.get('expected', {}), ensure_ascii=False), capture_output=True,
             text=True, encoding='utf-8', timeout=60)

@@ -1,0 +1,28 @@
+✖ C02原PNG保留透明留白并将实心主体精确映射到固定目标框 (1152.8321ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1259.3304
+
+✖ failing tests:
+
+test at .scratch\workflow-reliability\execution\reward-delivery-check.test.mjs:50:1
+✖ C02原PNG保留透明留白并将实心主体精确映射到固定目标框 (1152.8321ms)
+  AssertionError [ERR_ASSERTION]: {"kind":"reward-delivery-offline-artifacts","at":"2026-11-09T08:20:09.557Z","status":"fail","inputPath":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\input.json","inputSha256":"7d678bf03792dac0ddaf50f4d5055180c7264249dc27c821e8dd461fea628278","projectId":"11111111-1111-4111-8111-111111111111","pageId":"reward-page","checks":[{"name":"读取 baseline 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\baseline.json","sha256":"4561ffb59193a0a777f5897d28a99fd05717383faa662e831d1a7863bce35d79","projectId":"11111111-1111-4111-8111-111111111111","revision":1}},{"name":"读取 saved 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\saved.json","sha256":"4c450af701fcfd58eb311de168e1dba81253962ee6e13f6b63d4f1551dfd817f","projectId":"11111111-1111-4111-8111-111111111111","revision":9}},{"name":"读取 reopened 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\reopened.json","sha256":"4c450af701fcfd58eb311de168e1dba81253962ee6e13f6b63d4f1551dfd817f","projectId":"11111111-1111-4111-8111-111111111111","revision":9}},{"name":"读取 copyImported 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\copyImported.json","sha256":"0ead843b4e5dd639c3e9123524189c6726485f57e8ff16a7d62589275f3a69be","projectId":"22222222-2222-4222-8222-222222222222","revision":9}},{"name":"读取 copyReopened 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\copyReopened.json","sha256":"8ba45d1a3f26d54af731b72d8b7da25351068e960849771ab0ecfca95350c62c","projectId":"22222222-2222-4222-8222-222222222222","revision":9}},{"name":"读取 originalAfterCopyEdit 工程快照","status":"pass","detail":{"path":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\originalAfterCopyEdit.json","sha256":"4c450af701fcfd58eb311de168e1dba81253962ee6e13f6b63d4f1551dfd817f","projectId":"11111111-1111-4111-8111-111111111111","revision":9}},{"name":"六个阶段分别保全快照文件","status":"pass"},{"name":"读取正式导出快照及每个文件摘要","status":"pass","detail":{"exportId":"fixture-export","revision":9,"files":9,"archiveId":"archive-1","archiveFiles":5}},{"name":"640×480 整屏在弹窗框外逐像素 RGBA 保留","status":"pass","detail":{"outsideDifferences":0,"insideDifferences":120000,"rect":[120,80,520,380],"baselineSha256":"4e9b01d2418ced8b96ef22d85c19b28c5ca40c5757fd1a64f0a455a5f365307d","previewSha256":"756be4966e6ff3217b7d516a9eb8dab9063582de7f080a1a4d1da6e926b9a38b"}},{"name":"七个独立图层、原底图蒙层及文字内容字体层级","status":"fail","error":"Expected values to be strictly deep-equal:\n+ actual - expected\n\n  [\n+   218.78447872837774,\n+   270.02666666666664,\n+   202.8985507246377,\n+   67.66666666666667\n-   220,\n-   276,\n-   200,\n-   56\n  ]\n"},{"name":"保存、列表重开与导出备份保留同一可编辑内容","status":"pass","detail":{"savedRevision":9,"reopenedRevision":9}},{"name":"两件原 PNG 字节、具体版本、正式导出及备份一致","status":"pass","detail":[{"componentId":"C01","versionId":"art-0","sha256":"e8a4e92b3b706c690385a84af11f398fccc50b6b2250494762b6d1bd5b99880a","originalPath":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\art-0.png"},{"componentId":"C02","versionId":"art-1","sha256":"7f295fdd296a8a7e04c76443f2c0e921bae68f76057f2a1944c213013b348b44","originalPath":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\art-1.png"}]},{"name":"正式独立恢复、副本自有素材及数值编辑隔离","status":"pass","detail":{"originalProjectId":"11111111-1111-4111-8111-111111111111","copyProjectId":"22222222-2222-4222-8222-222222222222","copyAssetsDirectory":"E:\\LayerScene\\.scratch\\worktrees\\reward-geometry-02\\.scratch\\verification-temp\\reward-check-w1bU1d\\22222222-2222-4222-8222-222222222222\\assets","verifiedAssets":["v0","v1","art-0","art-1"],"editedText":"金币 +200","originalText":"金币 +100","bindingsInherited":false}}],"missing":[],"boundary":"仅核对所提供的正式产物。实际生成、宿主认可、操作顺序、图片与整屏视觉质量须由本轮操作和观察证据单独证明；不证明真实源目录离线恢复。"}
+
+  1 !== 0
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-geometry-02/.scratch/workflow-reliability/execution/reward-delivery-check.test.mjs:52:31)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

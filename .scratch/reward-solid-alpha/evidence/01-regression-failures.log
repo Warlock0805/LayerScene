@@ -1,0 +1,50 @@
+原始回归执行会话 9258 的完整失败段与汇总。
+命令：node --test --test-concurrency=3 test/editor/component-solid-alpha-single.test.js test/editor/component-alpha-single.test.js test/editor/component-alpha-single-ui.test.js test/editor/component-alpha-single-workflow.test.js test/editor/component-alpha-intermediate.test.js test/editor/component-alpha-intermediate-ui.test.js test/editor/component-alpha-intermediate-workflow.test.js test/editor/component-fallback-successor.test.js test/editor/component-successor-workflow.test.js test/editor/component-alpha-isolation.test.js test/editor/component-production-workflow.test.js test/editor/component-execution.test.js test/editor/bundled-workflow.test.js
+
+ℹ tests 121
+ℹ suites 0
+ℹ pass 119
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1313155.0848
+
+✖ failing tests:
+
+test at test\editor\component-production-workflow.test.js:77:1
+✖ 一次批次业务确认冻结工程职责成员文字与成果范围，重开重传复用原批准，新增影响被拒绝 (446.5765ms)
+  AssertionError [ERR_ASSERTION]: {"error":"本地服务暂时无法处理请求。"}
+
+  500 !== 200
+
+      at Object.analyze (file:///E:/LayerScene/.scratch/worktrees/reward-solid-alpha-01/test/editor/component-production-workflow.test.js:37:299)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-solid-alpha-01/test/editor/component-production-workflow.test.js:78:29)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\editor\component-production-workflow.test.js:110:1
+✖ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (3226.2871ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  0 !== 1
+
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-solid-alpha-01/test/editor/component-production-workflow.test.js:118:98)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

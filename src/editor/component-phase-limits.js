@@ -3,8 +3,8 @@ import {ProjectError} from './project-service.js';
 export function approvedPhaseLimits(approval,componentId,outputType){
  const limits=approval.memberBudgets?.find(member=>member.componentId===componentId)?.phaseCallLimits;
  if(limits===undefined)return undefined;
- if(approval.continuationKind==='alpha-single'){
-  if(approval.schema!=='component-alpha-single-approval-v1'||!approval.predecessorTaskId||outputType!=='透明PNG'||approval.maxCalls!==1||JSON.stringify(limits)!==JSON.stringify({direct:0,solid:0,alpha:1}))throw new ProjectError('单次透明续作须为独立direct0、solid0、alpha1',409);
+ if(['alpha-single','alpha-solid-single'].includes(approval.continuationKind)){
+  if(approval.schema!==`component-${approval.continuationKind}-approval-v1`||!approval.predecessorTaskId||outputType!=='透明PNG'||approval.maxCalls!==1||JSON.stringify(limits)!==JSON.stringify({direct:0,solid:0,alpha:1}))throw new ProjectError('单次透明续作须为独立direct0、solid0、alpha1',409);
   return structuredClone(limits);
  }
  if(approval.continuationKind==='alpha-intermediate'){

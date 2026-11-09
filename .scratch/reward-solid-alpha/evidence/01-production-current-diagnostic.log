@@ -1,0 +1,30 @@
+[DEBUG-production-qualified] {"qualified":0,"taskContract":null,"taskAttempt":null,"deliveredVersionId":"a4a6250e-4a22-4e37-ab8c-49a8b24dd258","versionContract":null}
+✖ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (996.2754ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1178.638
+
+✖ failing tests:
+
+test at test\editor\component-production-workflow.test.js:110:1
+✖ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (996.2754ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-solid-alpha-01/test/editor/component-production-workflow.test.js:118:469)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

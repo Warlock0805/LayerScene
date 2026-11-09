@@ -18,7 +18,7 @@ export function componentDelivery(project,root){
  if(!root)return null;
  const original=project.versions?.find(v=>v.id===root.binding?.versionId)??deliveredComponentVersion(project,root);
  if(original)return {task:root,version:original};
- const generation=project.componentGeneration,deliveries=[],approvals=[...(project.referencePlanning?.approvals??[]),...(generation?.revisionApprovals??[]),...(generation?.successorApprovals??[]),...(generation?.intermediateApprovals??[]),...(generation?.singleApprovals??[])];
+ const generation=project.componentGeneration,deliveries=[],approvals=[...(project.referencePlanning?.approvals??[]),...(generation?.revisionApprovals??[]),...(generation?.successorApprovals??[]),...(generation?.intermediateApprovals??[]),...(generation?.singleApprovals??[]),...(generation?.solidSingleApprovals??[])];
  for(const supplement of generation?.supplementations??[]){
   if(supplement.predecessorTaskId!==root.id)continue;
   const task=generation.tasks.find(t=>t.id===supplement.successorTaskId),version=deliveredComponentVersion(project,{...task,deliveredVersionId:task?.binding?.versionId??task?.deliveredVersionId});

@@ -34,7 +34,11 @@ export function createFallbackSuccessor(service,{state,rootOf,runtime,adapter,ex
   if(task.status!=='budget_exhausted'||task.requestStatus!=='failed')fail('前驱尚未按原批准额度结束，先完成原审核与停止核对');
   if(task.operations?.some(o=>!task.events.some(e=>e.operationId===o.operationId)))fail('前驱有未核对的原操作，禁止创建后继');
   if(task.binding||task.candidateId||task.deliveredVersionId||task.supplementalDeliveries?.length||state(id).tasks.some(t=>t.id!==task.id&&sameScope(t,task)&&(t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)))fail('同一缺件已有合格补充，先引用原合格版本');
-  if(approvals(id).some(a=>a.predecessorTaskId===task.id&&a.id!==approvalId))fail('该前驱已有独立批准或活跃后继，请查看原后继记录');
+  for(const a of [...approvals(id),...(state(id).intermediateApprovals??[]),...(state(id).singleApprovals??[]),...(state(id).solidSingleApprovals??[])]){
+   if(a.id===approvalId)continue;
+   const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);
+   if(parent&&sameScope(parent,task))fail('同根缺件已有独立批准或执行期，请核对原事务及累计范围');
+  }
   const image=p.componentImageCoordination?.images.find(i=>i.id===task.imageCoordinationId);
   if(!image?.receipt?.workflowEnded||image.owner?.state!=='released'||!image.receipt.missing.includes(task.componentId))fail('前驱图片级执行期尚未收尾或缺件归属待核对');
   const execution=task.request?.execution,member=image.members.find(m=>m.taskId===task.id&&m.requestId===task.requestId&&m.componentId===task.componentId);

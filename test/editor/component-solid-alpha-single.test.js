@@ -33,6 +33,44 @@ async function approved(f){
  const a=await f.call(f.base+'/alpha-solid-single/approve',body);assert.equal(a.status,200,JSON.stringify(a.value));
  return {proposal:p.value,approval:a.value,body};
 }
+async function additionalDirectRoot(f,componentId='C01'){
+ const project=(await f.call(f.base)).value,draft=project.referencePlanning.draft;
+ const approval=await f.call(f.base+'/approve-plan',{pageId:f.p.pages[0].id,digest:draft.digest,componentIds:[componentId],memberBudgets:[{componentId,maxCalls:1}],route:'transparent-first-v3',maxCalls:1,stopCondition:'受控独立原制作，direct一次失败即结束',actor:'user',purpose:'production'});
+ assert.equal(approval.status,200,JSON.stringify(approval.value));
+ const a=await f.submit(componentId,{approvalId:approval.value.referencePlanning.approvals.at(-1).id,memberMaxCalls:1,suffix:'-additional-direct',owner:'additional-direct-owner-'+componentId}),prepared=await f.prepare(a);
+ assert.equal((await f.save(a,prepared.work)).status,200);
+ assert.equal((await a.op('reject-reviewed',{component_id:'C01',phase:'direct',attempt_id:prepared.work.attempt_id,candidate_sha256:sha(f.png),reason:'受控原direct主体孔洞',review:{content_status:'fail',details:'完整内面独立预期未通过'}})).status,200);
+ assert.equal((await a.op('advance',{ready:{executor:a.owner,storage_verified:true}})).value.application.status,'budget_exhausted');
+ assert.equal((await a.callback(undefined,'failed',{error:'受控独立原direct一次额度结束'})).status,200);
+ return a;
+}
+test('同范围透明续作批准阻止另一原direct根申请及批准回退，其他组件仍可审阅',async t=>{
+ const f=await endedRoot(t,{single:false,approvedComponentIds:['C01']}),direct=await additionalDirectRoot(f),other=await additionalDirectRoot(f,'C02');
+ const pending=await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:direct.e.context.id});assert.equal(pending.status,200,JSON.stringify(pending.value));
+ await approved(f);
+ const before=(await f.call(f.base)).value,count=f.envelopes.length;
+ const result=await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:direct.e.context.id});assert.equal(result.status,409,result.value.error??'已有独立透明批准时仍返回可新增3次的回退方案');
+ const stale=await f.call(f.base+'/fallback-successor/approve',{proposalId:pending.value.id,digest:pending.value.digest,actor:'user',evidence:'受控旧方案试图新增回退范围'});assert.equal(stale.status,409,JSON.stringify(stale.value));
+ assert.equal((await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:other.e.context.id})).status,200);
+ const after=(await f.call(f.base)).value;assert.deepEqual(after.componentGeneration.tasks,before.componentGeneration.tasks);assert.equal(after.componentGeneration.successorApprovals?.length??0,0);assert.equal(f.envelopes.length,count);
+});
+test('回退批准反向阻止透明续作，历史双批准冷重开后开始仍拒绝冲突',async t=>{
+ const f=await endedRoot(t),direct=await additionalDirectRoot(f);
+ const pending=await f.call(f.base+'/alpha-solid-single/proposal',{predecessorTaskId:f.a.e.context.id});assert.equal(pending.status,200);
+ const proposal=await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:direct.e.context.id});assert.equal(proposal.status,200);
+ const fallback=await f.call(f.base+'/fallback-successor/approve',{proposalId:proposal.value.id,digest:proposal.value.digest,actor:'user',evidence:'受控独立批准回退新增三次'});assert.equal(fallback.status,200,JSON.stringify(fallback.value));
+ assert.equal((await f.call(f.base+'/alpha-solid-single/proposal',{predecessorTaskId:f.a.e.context.id})).status,409);
+ assert.equal((await f.call(f.base+'/alpha-solid-single/approve',{proposalId:pending.value.id,digest:pending.value.digest,actor:'user',evidence:'受控旧透明方案尝试批准'})).status,409);
+ // 冷重开旧发布可能保存的冲突批准；两份批准均先由公开入口合法生成。
+ const saved=(await f.call(f.base)).value,storedFallback=saved.componentGeneration.successorApprovals;
+ saved.componentGeneration.successorApprovals=[];await writeFile(join(f.service.directory(f.p.id),'project.json'),JSON.stringify(saved));assert.equal((await f.call(f.base+'/open',{})).status,200);
+ await approved(f);
+ const legacy=(await f.call(f.base)).value;legacy.componentGeneration.successorApprovals=storedFallback;
+ await writeFile(join(f.service.directory(f.p.id),'project.json'),JSON.stringify(legacy));assert.equal((await f.call(f.base+'/open',{})).status,200);
+ await f.restart();const before=(await f.call(f.base)).value,count=f.envelopes.length;
+ const start=await f.call(f.base+'/fallback-successor/start',{approvalId:fallback.value.id});assert.equal(start.status,409,start.value.error??'冲突批准意外开始');assert.match(start.value.error,/同根缺件/);
+ const after=(await f.call(f.base)).value;assert.deepEqual(after.componentGeneration.tasks,before.componentGeneration.tasks);assert.deepEqual(after.componentGeneration.successorApprovals,storedFallback);assert.deepEqual(after.componentGeneration.solidSingleApprovals,before.componentGeneration.solidSingleApprovals);assert.equal(f.envelopes.length,count);
+});
 test('独立批准只消费一次，公开请求并发提交保持同一身份',async t=>{
  const f=await endedRoot(t),a=await approved(f);
  assert.equal(a.approval.schema,'component-alpha-solid-single-approval-v1');assert.equal(a.approval.continuationKind,'alpha-solid-single');

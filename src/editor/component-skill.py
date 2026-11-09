@@ -219,20 +219,14 @@ def main():
         result = json.loads(process.stdout)
         if process.returncode or result.get('error'):
             raise g.GuardError(result.get('error', '合格中间图原冻结权威核验失败'))
-    elif action == 'alpha-single-inspect':
+    elif action in {'alpha-single-inspect', 'alpha-solid-single-inspect'}:
         if args.get('component_id', 'C01') != 'C01':
             raise g.GuardError('中间图核验仅支持冻结单件 C01')
-        script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / 'black-white-pair-ui-assets-2026-11-09-alpha-single' / 'scripts' / 'intermediate_workflow.py'
-        process = subprocess.run([sys.executable, '-B', str(script), '--inspect', request['skill_root'], str(output)],
-            input=json.dumps(args.get('expected', {}), ensure_ascii=False), capture_output=True,
-            text=True, encoding='utf-8', timeout=60)
-        result = json.loads(process.stdout)
-        if process.returncode or result.get('error'):
-            raise g.GuardError(result.get('error', '合格中间图原冻结权威核验失败'))
-    elif action == 'alpha-solid-single-inspect':
-        if args.get('component_id', 'C01') != 'C01':
-            raise g.GuardError('中间图核验仅支持冻结单件 C01')
-        script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / 'black-white-pair-ui-assets-2026-11-09-solid-alpha-single' / 'scripts' / 'intermediate_workflow.py'
+        versions = {
+            'alpha-single-inspect': 'black-white-pair-ui-assets-2026-11-09-alpha-single',
+            'alpha-solid-single-inspect': 'black-white-pair-ui-assets-2026-11-09-solid-alpha-single',
+        }
+        script = Path(__file__).resolve().parents[2] / 'resources' / 'component-workflow' / versions[action] / 'scripts' / 'intermediate_workflow.py'
         process = subprocess.run([sys.executable, '-B', str(script), '--inspect', request['skill_root'], str(output)],
             input=json.dumps(args.get('expected', {}), ensure_ascii=False), capture_output=True,
             text=True, encoding='utf-8', timeout=60)

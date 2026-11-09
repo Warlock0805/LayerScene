@@ -7,10 +7,39 @@ import { archivedQualification } from './portable-project.js';
 import { pngSize } from './png.js';
 const copy=v=>structuredClone(v);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const visualIdentity=identity=>identity&&Object.fromEntries(Object.entries(identity).filter(([key])=>key!=='reference_path'));
 export function deliveredComponentVersion(project,task){
  if(!task?.deliveredVersionId)return null;
  const version=project.versions?.find(v=>v.id===task?.deliveredVersionId),g=version?.generation;
  return version?.sha256&&g&&task.contractSha256&&task.attempt?.attempt_id&&g.taskId===task.id&&g.requestId===task.requestId&&g.approvalId===task.approval?.id&&g.componentId===task.componentId&&g.contractSha256===task.contractSha256&&g.attemptId===task.attempt.attempt_id&&g.listDigest===task.listDigest&&g.interfaceVersionId===task.interfaceVersionId&&project.components?.some(c=>c.id===version.componentId)?version:null;
+}
+// 补缺只投影独立后继的真实交付，不把前驱失败任务改成成功或添加绑定。
+export function componentDelivery(project,root){
+ if(!root)return null;
+ const original=project.versions?.find(v=>v.id===root.binding?.versionId)??deliveredComponentVersion(project,root);
+ if(original)return {task:root,version:original};
+ const generation=project.componentGeneration,deliveries=[],approvals=[...(project.referencePlanning?.approvals??[]),...(generation?.revisionApprovals??[]),...(generation?.successorApprovals??[]),...(generation?.intermediateApprovals??[]),...(generation?.singleApprovals??[])];
+ for(const supplement of generation?.supplementations??[]){
+  if(supplement.predecessorTaskId!==root.id)continue;
+  const task=generation.tasks.find(t=>t.id===supplement.successorTaskId),version=deliveredComponentVersion(project,{...task,deliveredVersionId:task?.binding?.versionId??task?.deliveredVersionId});
+  if(!version||!isDeepStrictEqual(version.generation.predecessor,task.predecessor)||supplement.successorRequestId!==task.requestId||supplement.versionId!==version.id||supplement.sourceComponentId!==version.componentId||supplement.sha256!==version.sha256)continue;
+  const lineage=[],seen=new Set();let current=task,valid=true;
+  while(current){
+   if(seen.has(current.id)){valid=false;break;}seen.add(current.id);lineage.unshift(current);
+   if(['projectId','pageId','interfaceVersionId','listDigest','componentId'].some(k=>current[k]!==root[k])||current.source?.id!==root.source?.id||current.source?.sha256!==root.source?.sha256||!isDeepStrictEqual(visualIdentity(current.identity),visualIdentity(root.identity))||!isDeepStrictEqual(current.row,root.row)||!isDeepStrictEqual(current.approval,approvals.find(a=>a.id===current.approval?.id))||current.predecessor?.rootTaskId&&current.predecessor.rootTaskId!==root.id){valid=false;break;}
+   if(!current.predecessor)break;
+   const prior=generation.tasks.find(t=>t.id===current.predecessor.taskId);
+   const priorImage=project.componentImageCoordination?.images.find(i=>i.id===prior?.imageCoordinationId);
+   if(!prior||current.predecessor.requestId!==prior.requestId||current.predecessor.approvalId!==prior.approval?.id||current.predecessor.imageCoordinationId!==prior.imageCoordinationId||current.predecessor.authority?.contract_sha256!==prior.contractSha256||current.predecessor.authority?.identity_sha256!==prior.identitySha256||prior.inFlight||prior.requestStatus!=='failed'||prior.request?.status!=='failed'||!priorImage?.receipt?.workflowEnded||!priorImage.receipt.missing.includes(prior.componentId)||priorImage.owner?.state!=='released'||!isDeepStrictEqual(current.predecessor.owner,priorImage.owner)){valid=false;break;}
+   current=prior;
+  }
+  const ids=lineage.slice(0,-1).map(t=>t.id),predecessor=task.predecessor;
+  if(!valid||lineage[0]!==root||!predecessor||supplement.intermediateTaskId!==(predecessor.rootTaskId?predecessor.taskId:undefined)||predecessor.rootTaskId&&predecessor.rootTaskId!==root.id||!isDeepStrictEqual(supplement.lineageTaskIds,predecessor.lineageTaskIds)||predecessor.lineageTaskIds&&!isDeepStrictEqual(predecessor.lineageTaskIds,ids)||['pageId','interfaceVersionId','listDigest','componentId'].some(k=>supplement[k]!==root[k]))continue;
+  const image=project.componentImageCoordination?.images.find(i=>i.id===task.imageCoordinationId),receipt=image?.receipt?.members?.find(m=>m.taskId===task.id&&m.requestId===task.requestId&&m.componentId===task.componentId);
+  if(task.requestStatus!=='completed'||task.request?.status!=='completed'||task.inFlight||!image?.receipt?.workflowEnded||image.owner?.state!=='released'||!receipt?.qualified||receipt.versionId!==version.id||receipt.sha256!==version.sha256)continue;
+  deliveries.push({task,version,supplementation:supplement,lineage});
+ }
+ return deliveries.length===1?deliveries[0]:null;
 }
 export function qualifiedVersion(service,id,componentId,versionId) {
  const p=service.current(id),version=p.versions.find(v=>v.id===versionId&&v.componentId===componentId),g=version?.generation;

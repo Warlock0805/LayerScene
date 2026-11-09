@@ -150,6 +150,54 @@ async function startSingle(f,{approval,proposal}= {}){
  return {e,owner,callback,claim,op,approval,proposal,start:()=>callback({operation:'execution-start',taskId:e.context.id,coordinatorThreadId:e.targetThreadId,executorId:owner,imageCoordinationId:e.context.imageCoordinationId,evidence:'受控独立透明制作执行期开始'})};
 }
 
+test('根批次明确装配完整谱系的合格单次续作，独立文字、保存冷重开与重复收尾保持原历史',async t=>{
+ const f=await endedIntermediate(t,{withAssembly:true,withText:true}),before=(await f.call(f.base)).value;
+ const a=await startSingle(f),prepared=await f.prepare(a,{dispatch:false}),advanced=await a.op('advance',{ready:freshReady('assembly-single-alpha')});
+ assert.equal(advanced.status,200,JSON.stringify(advanced.value));const work=advanced.value.application.work;
+ await alphaReturn(f,a,work,sha(f.opaque));assert.equal((await f.review(a,{...prepared,work})).value.application.status,'delivered');assert.equal((await f.complete(a)).status,200);
+ const delivered=(await f.call(f.base)).value,supplement=delivered.componentGeneration.supplementations[0],task=delivered.componentGeneration.tasks.at(-1);
+ const state=(await f.call(f.base+'/assembly-state/'+f.batch.id)).value;
+ assert.equal(state.qualified,1,'根批次应识别合格补缺而保持原失败任务');assert.deepEqual(state.missing,[]);assert.equal(state.members[0].versionId,supplement.versionId);assert.equal(state.members[0].instanceId,task.binding.instanceId);assert.equal(state.members[0].status,'pending_placement');
+ assert.equal(state.closeout.gaps.some(g=>g.kind==='component'),false);assert.equal(state.closeout.gaps.some(g=>g.kind==='placement'),true);
+ const production=(await f.call(f.base+'/continuous-state/'+f.p.pages[0].id)).value;
+ assert.equal(production.scope.members[0].qualified,true,'原制作范围须投影已合格补缺');assert.equal(production.cards[0].status,'qualified');assert.equal(production.cards[0].error,null,'当前合格卡片不展示前驱缺件错误');assert.equal(state.members[0].error,null);
+ const plan=await f.call(f.base+'/assembly-plan',{batchId:f.batch.id,sourceReferenceId:f.batch.source.id,sourceSha256:f.batch.source.sha256,evidence:'受控实际独立源框与交付显示框',images:[{componentId:'C01',instanceId:task.binding.instanceId,versionId:supplement.versionId,referenceBBox:prepared.identity.bbox,placement:{x:12,y:18,width:120,height:45,rotation:0},z:0,placeExisting:true,evidence:'合格补缺版本的明确已有实例'}],texts:[{textRef:f.batch.texts[0].textRef,createNew:true,style:{fontFamily:'sans-serif',fontSize:20,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},placement:{x:30,y:25,width:80,height:20,rotation:0},z:1,evidence:'独立普通文字'}]});
+ assert.equal(plan.status,200,JSON.stringify(plan.value));
+ const input={batchId:f.batch.id,planDigest:plan.value.digest,operationId:'apply-qualified-supplement'},applied=await f.call(f.base+'/apply-assembly',input);assert.equal(applied.status,200,JSON.stringify(applied.value));
+ assert.equal(applied.value.state.members[0].status,'placed');assert.equal(applied.value.state.texts[0].status,'placed');assert.equal(applied.value.state.status,'awaiting_layout_review');
+ const image=applied.value.project.pages[0].instances.find(i=>i.id===task.binding.instanceId);assert.deepEqual([image.x,image.y,image.width,image.height],[12,18,120,45]);
+ assert.equal(applied.value.project.pages[0].instances.filter(i=>i.type==='text'&&i.content==='继续').length,1);assert.deepEqual(applied.value.project.componentGeneration.tasks.slice(0,3),before.componentGeneration.tasks);
+ assert.deepEqual(applied.value.project.componentGeneration.tasks.at(-1).binding,task.binding);assert.deepEqual(await f.service.asset(f.p.id,supplement.versionId),f.png);
+ await f.call(f.base+'/save',{});await f.restart();const reopened=await f.call(f.base+'/assembly-state/'+f.batch.id);assert.equal(reopened.value.members[0].status,'placed');
+ const repeated=await f.call(f.base+'/apply-assembly',input);assert.equal(repeated.status,200);assert.equal(repeated.value.replayed,true);assert.deepEqual(repeated.value.project.pages,applied.value.project.pages);assert.deepEqual(repeated.value.project.componentGeneration.tasks.slice(0,3),before.componentGeneration.tasks);
+ await t.test('根谱系的暂停、替换、归属漂移和PNG漂移阻止旧方案应用',async()=>{
+  const observed=await f.call(f.base+'/assembly-plan',{...plan.value,images:plan.value.images.map(m=>({...m,placement:{...m.placement,x:44}})),texts:[]});assert.equal(observed.status,200,JSON.stringify(observed.value));
+  const safe=(await f.call(f.base)).value,attempt=n=>f.call(f.base+'/apply-assembly',{batchId:f.batch.id,planDigest:observed.value.digest,operationId:'guard-supplement-'+n});
+  const restore=async project=>{await writeFile(join(f.service.directory(f.p.id),'project.json'),JSON.stringify(project));assert.equal((await f.call(f.base+'/open',{})).status,200);};
+  const mutations=[
+   ['前驱owner未释放',p=>{p.componentImageCoordination.images.find(i=>i.id===p.componentGeneration.tasks[0].imageCoordinationId).owner.state='running';}],
+   ['根补缺跨页面',p=>{p.componentGeneration.supplementations[0].pageId='other-page';}],
+   ['补缺版本摘要漂移',p=>{p.componentGeneration.supplementations[0].sha256='0'.repeat(64);}],
+   ['完整谱系倒序',p=>{p.componentGeneration.supplementations[0].lineageTaskIds.reverse();}],
+   ['直接前驱请求伪造',p=>{p.componentGeneration.tasks.at(-1).predecessor.requestId='other-request';}],
+   ['祖先源图漂移',p=>{p.componentGeneration.tasks[1].source.sha256='0'.repeat(64);}],
+   ['祖先契约漂移',p=>{p.componentGeneration.tasks[1].contractSha256='0'.repeat(64);}],
+   ['祖先根身份漂移',p=>{p.componentGeneration.tasks[2].predecessor.rootTaskId='other-root';}],
+   ['祖先批准漂移',p=>{p.componentGeneration.tasks[1].approval.maxCalls=4;}],
+   ['根批次成员批准越界',p=>{p.sceneAssembly.batches[0].members[0].approvalId='other-approval';}],
+   ['未合格图级回执',p=>{p.componentImageCoordination.images.at(-1).receipt.members[0].qualified=false;}],
+   ['版本attempt伪造',p=>{p.versions[0].generation.attemptId='other-attempt';}],
+   ['重复补缺歧义',p=>{p.componentGeneration.supplementations.push({...p.componentGeneration.supplementations[0],id:'other-supplement'});}]
+  ];
+  for(const [index,[name,mutate]]of mutations.entries()){const changed=structuredClone(safe);mutate(changed);await restore(changed);const invalid=(await f.call(f.base+'/assembly-state/'+f.batch.id)).value;assert.equal(invalid.qualified,0,name);const denied=await attempt('lineage-'+index);assert.equal(denied.status,409,name+JSON.stringify(denied.value));assert.deepEqual((await f.call(f.base)).value.pages,safe.pages,name);}
+  await restore(safe);assert.equal((await f.call(f.base+'/advance-assembly',{batchId:f.batch.id,enabled:false})).status,200);assert.equal((await attempt('paused')).status,409);assert.deepEqual((await f.call(f.base)).value.pages,safe.pages);
+  await restore(safe);const replaced=await f.call(f.base+'/direction-replacements',{intent:'replace',confirmed:true,operationId:'replace-root-assembly',requirements:'受控根方向已替换，保全原补缺素材',targets:[{requestId:f.a.e.requestId}]});assert.equal(replaced.status,200);assert.equal((await attempt('replaced')).status,409);assert.deepEqual((await f.call(f.base)).value.pages,safe.pages);
+  await restore(safe);const assetPath=join(f.service.directory(f.p.id),safe.versions[0].originalFile),bytes=await readFile(assetPath);await writeFile(assetPath,Buffer.concat([bytes,Buffer.from('controlled-drift')]));
+  const corrupted=await attempt('png-drift');assert.equal(corrupted.status,200,JSON.stringify(corrupted.value));assert.equal(corrupted.value.state.members[0].production,'asset_missing');assert.deepEqual(corrupted.value.project.pages,safe.pages);await writeFile(assetPath,bytes);
+  const restored=await attempt('restored-original');assert.equal(restored.status,200,JSON.stringify(restored.value));assert.equal(restored.value.state.members[0].status,'placed');assert.deepEqual(await f.service.asset(f.p.id,supplement.versionId),f.png);assert.deepEqual(restored.value.project.componentGeneration.tasks.slice(0,3),before.componentGeneration.tasks);
+ });
+});
+
 test('根方向替换后单次透明迟到合格保全原版本，恢复批次和冷重开均不自动应用旧方向',async t=>{
  const f=await endedIntermediate(t,{withAssembly:true}),approved=await approvedSingle(f),before=(await f.call(f.base)).value;
  const a=await startSingle(f,approved),prepared=await f.prepare(a,{dispatch:false});

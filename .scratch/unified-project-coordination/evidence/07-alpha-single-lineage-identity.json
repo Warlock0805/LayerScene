@@ -1,0 +1,151 @@
+{
+  "observedAt": "2026-11-09T05:22:00.779Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 106,
+  "tasks": [
+    {
+      "id": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "source": {
+        "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png"
+      },
+      "identitySha256": "ceb974e1d7171a0dd9a2e27b2a749e17e368c1c695b539f08d5d742c9b9b04f8",
+      "identityReferencePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\4d52ddce-87ab-401a-84f9-fb175b0e11a0\\workflow\\references\\C01.png",
+      "identityReferenceSha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+      "identityBBox": [
+        120,
+        180,
+        441,
+        261
+      ],
+      "identityDeepEqualRoot": true,
+      "identityChangedKeysVsRoot": [],
+      "contractSha256": "71677e0896f5d009d9c43a78a462e87b2402b101bbad37866bde5dd5b5945674",
+      "predecessor": null
+    },
+    {
+      "id": "ec08e808-5132-412f-a99a-0f32eaebd481",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "source": {
+        "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png"
+      },
+      "identitySha256": "cff871d5a1f886e9a08b87d0dc96eff3264b4f713eba8efa88bd3953e98fa490",
+      "identityReferencePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\references\\C01.png",
+      "identityReferenceSha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+      "identityBBox": [
+        120,
+        180,
+        441,
+        261
+      ],
+      "identityDeepEqualRoot": false,
+      "identityChangedKeysVsRoot": [
+        "reference_path"
+      ],
+      "contractSha256": "1c0dcc374c7e4f4394f81f5c249c76007c12a7057f4601d5c28d36dc0fe40ec5",
+      "predecessor": {
+        "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "authority": {
+          "workflow_version": "black-white-pair-ui-assets-2026-10-27",
+          "workflow_fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+          "contract_sha256": "71677e0896f5d009d9c43a78a462e87b2402b101bbad37866bde5dd5b5945674",
+          "identity_sha256": "ceb974e1d7171a0dd9a2e27b2a749e17e368c1c695b539f08d5d742c9b9b04f8",
+          "source_sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "component_list_sha256": "41e529977ffc2cfe4c843e396df915039c776da0880a3de7e89b32de413ebde3",
+          "attempt_id": "ad4b8242d87f48669177d5bb3bd75fc8",
+          "candidate_sha256": "d5ef8ffb6358ad02aea9cc6aecb256228c0048b339d8f83265040bf0a97f8dc2",
+          "call_limit": 1,
+          "reserved_calls": 1
+        }
+      }
+    },
+    {
+      "id": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "source": {
+        "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png"
+      },
+      "identitySha256": "511e2f1831c9114a317e85fde3f8cbef6b261a9e059efe378c660000b07e10fc",
+      "identityReferencePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\workflow\\references\\C01.png",
+      "identityReferenceSha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+      "identityBBox": [
+        120,
+        180,
+        441,
+        261
+      ],
+      "identityDeepEqualRoot": false,
+      "identityChangedKeysVsRoot": [
+        "reference_path"
+      ],
+      "contractSha256": "b7955675f4e3acf76b6a9aca7fdbef012995cb4fbb7b99f88c4447acec23310d",
+      "predecessor": {
+        "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+        "rootTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "authority": {
+          "workflow_version": "black-white-pair-ui-assets-2026-11-07-successor",
+          "workflow_fingerprint": "7669e5735542fdb2c90311a46b7b4541b033fe45acf609e03dd9f4716cac101a",
+          "contract_sha256": "1c0dcc374c7e4f4394f81f5c249c76007c12a7057f4601d5c28d36dc0fe40ec5",
+          "identity_sha256": "cff871d5a1f886e9a08b87d0dc96eff3264b4f713eba8efa88bd3953e98fa490",
+          "source_sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "component_list_sha256": "41e529977ffc2cfe4c843e396df915039c776da0880a3de7e89b32de413ebde3",
+          "attempt_id": "3c5e4b3161f8422a9e7420d77f52db28",
+          "candidate_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+          "call_limit": 3,
+          "reserved_calls": 3
+        }
+      }
+    },
+    {
+      "id": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+      "status": "applied",
+      "requestStatus": "completed",
+      "source": {
+        "id": "06a7983c-b7af-41f2-aabe-27ec70ba898f",
+        "sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\references\\06a7983c-b7af-41f2-aabe-27ec70ba898f.png"
+      },
+      "identitySha256": "01d11539d10c65be00188824a228a407e8da8c683333a21f6606aef9ec9e0f7f",
+      "identityReferencePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\workflow\\references\\C01.png",
+      "identityReferenceSha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+      "identityBBox": [
+        120,
+        180,
+        441,
+        261
+      ],
+      "identityDeepEqualRoot": false,
+      "identityChangedKeysVsRoot": [
+        "reference_path"
+      ],
+      "contractSha256": "e0cec9bdeed93902b9ce848864c0ff8c4d4f12394a29e21d32c3faf16e0d4113",
+      "predecessor": {
+        "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+        "rootTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "authority": {
+          "workflow_version": "black-white-pair-ui-assets-2026-11-08-alpha-intermediate",
+          "workflow_fingerprint": "bf5cea194aff54cdd81131eb0aaa01e678dd85066f367ab6648526c234217b54",
+          "contract_sha256": "b7955675f4e3acf76b6a9aca7fdbef012995cb4fbb7b99f88c4447acec23310d",
+          "identity_sha256": "511e2f1831c9114a317e85fde3f8cbef6b261a9e059efe378c660000b07e10fc",
+          "source_sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+          "component_list_sha256": "41e529977ffc2cfe4c843e396df915039c776da0880a3de7e89b32de413ebde3",
+          "attempt_id": "3c5e4b3161f8422a9e7420d77f52db28",
+          "candidate_sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+          "call_limit": 2,
+          "reserved_calls": 2,
+          "historical_calls": 6
+        }
+      }
+    }
+  ],
+  "scope": "只读原谱系身份对齐，供隔离受控修复复现；新调用0"
+}

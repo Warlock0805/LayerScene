@@ -1,0 +1,17 @@
+{
+  "recordedAt": "2026-11-09T10:03:18.477Z",
+  "sourceCommit": "37ee52eef68eea8bddaf14938397241edd571671",
+  "browserActionAt": "2026-11-09T10:01:50.122Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "revision": 88,
+  "taskId": "8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9",
+  "requestId": "2e771bc4-3f35-44e4-b562-e2e8eb7c2920",
+  "imageCoordinationId": "02e5a890-30fe-4c27-a673-dc826ad971a9",
+  "continuationKind": "alpha-solid-single",
+  "maxCalls": 1,
+  "status": "queued",
+  "requestStatus": "queued",
+  "approvalId": "26162024-7454-4d4f-af57-0d819297e0b8",
+  "imageCallsAtRegistration": 0,
+  "c02NewApproval": false
+}

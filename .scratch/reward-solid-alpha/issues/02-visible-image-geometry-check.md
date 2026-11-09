@@ -26,3 +26,7 @@ Status: ready-for-agent
 2026-11-09：独立分支 `codex/reward-geometry-02` 以 `0fe27aa` 为实施基线，离线 CLI 已按原 PNG 实际 alpha 解码测量 `alpha>0` 外轮廓与 `alpha>=128` 实心主体，至少一个定义精确映射固定目标；同时核对工程/导出版本尺寸。三片红绿过程及最终 15/15 回归见 [验证记录](../evidence/02-geometry-tdd/README.md)，原 8 项回归保持。范围仅检查器、对应测试和说明；实际最终奖励素材与整屏交付仍待独立核对。
 
 2026-11-09：独立合并 `d3ca38f64f4dc1425e900807996f255d9d12c124`，合入后公开 CLI 15/15 通过。全新上下文 Standards 与 Spec 分别 0 项发现，见 [双轴审查](../evidence/02-review.md)。本票检查器验收全部满足；实际工程、图片质量及最终整屏交付仍归原任务 06。
+
+2026-11-09：真实最终产物核对已通过PNG、几何、七层、字体及区域外RGBA零差异。独立副本经正式编辑器改变数值后，将原缺省的关闭文字效果保存为null，原始deepEqual将其误判为额外样式变化；真实失败结果保留在[21次核对](../../workflow-reliability/execution/reward-takeover-20261109/21-delivery-result.json)。本票重开，对精确目标数值层的三项关闭效果补公开CLI红绿与非空效果、非目标变更等严格反例；实际快照及原工程保持，完成修复、审查与真实产物复验后再关闭。
+
+2026-11-09：候选`386a160`经独立双轴复核均0，独立合并`8d09556171829f2185146dbf42e051fd45f2e490`与候选树相同。原15项与新增关闭语义、非空/非法效果、非目标、几何及其他样式反例合计28/28通过；[红绿与范围](../../workflow-reliability/evidence/06-copy-text-effects-validation.md)。集成后沿相同真实输入核对14/14全部通过、缺失0，见[最终产物结果](../../workflow-reliability/execution/reward-takeover-20261109/24-delivery-final-result.json)。原PNG字节、7层顺序、精确主体框、区域外RGBA零差异、原工程与独立副本保护均成立，本票关闭；软件整体回归与业务完整交付由01及原任务06另行收尾。

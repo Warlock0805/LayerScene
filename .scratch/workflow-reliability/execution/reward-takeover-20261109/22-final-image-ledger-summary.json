@@ -1,0 +1,74 @@
+{
+  "kind": "read-only-original-stage-ledgers",
+  "recordedAt": "2026-11-09T11:35:17.627Z",
+  "stages": [
+    {
+      "path": "generation/f1648f18-73a6-4099-8110-6677fb7372d5/workflow/stages/C01/direct/component-progress.json",
+      "components": [
+        {
+          "stageComponentId": "C01",
+          "attemptId": "6a204847fa8445d2ac12c0f5ecf4ee19",
+          "attempts": 1,
+          "lifetimeImageCalls": 1,
+          "maxImageCalls": 2,
+          "status": "failed_max_attempts",
+          "candidateSha256": "f8562534ab5178ef1ecec6d5f207b661b22e0cfea489d99232978aa12d65dc9e",
+          "timeoutFailures": 0,
+          "infrastructureFailures": 0
+        }
+      ]
+    },
+    {
+      "path": "generation/f1648f18-73a6-4099-8110-6677fb7372d5/workflow/stages/C01/solid/component-progress.json",
+      "components": [
+        {
+          "stageComponentId": "C01",
+          "attemptId": "3963bac332404c35883d8319b6005a65",
+          "attempts": 1,
+          "lifetimeImageCalls": 1,
+          "maxImageCalls": 3,
+          "status": "done",
+          "candidateSha256": "a2340b8617cf619e0e4a6b87132031fe299505a8b38234c734ae25bf72090ff0",
+          "outputSha256": "a2340b8617cf619e0e4a6b87132031fe299505a8b38234c734ae25bf72090ff0",
+          "timeoutFailures": 0,
+          "infrastructureFailures": 0
+        }
+      ]
+    },
+    {
+      "path": "generation/c56700f8-7eae-4827-b68e-d7cc7523f776/workflow/stages/C01/direct/component-progress.json",
+      "components": [
+        {
+          "stageComponentId": "C01",
+          "attemptId": "633077ef69b348c69e42c92ff0c9ac2a",
+          "attempts": 1,
+          "lifetimeImageCalls": 1,
+          "maxImageCalls": 2,
+          "status": "done",
+          "candidateSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+          "outputSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+          "timeoutFailures": 0,
+          "infrastructureFailures": 0
+        }
+      ]
+    },
+    {
+      "path": "generation/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9/workflow/stages/C01/alpha/component-progress.json",
+      "components": [
+        {
+          "stageComponentId": "C01",
+          "attemptId": "d1bf7d37fedd4a89bb6d988b18ea47d6",
+          "attempts": 1,
+          "lifetimeImageCalls": 1,
+          "maxImageCalls": 1,
+          "status": "done",
+          "candidateSha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+          "outputSha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+          "timeoutFailures": 0,
+          "infrastructureFailures": 0
+        }
+      ]
+    }
+  ],
+  "scope": "four distinct original attempts; no new image operation performed by this read"
+}

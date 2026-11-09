@@ -1,0 +1,53 @@
+{
+  "observedAt": "2026-11-09T09:56:15.973Z",
+  "scope": "仅已批准C01单次alpha的执行前置；最终全仓与奖励整屏交付另验收",
+  "sourceCommit": "37ee52eef68eea8bddaf14938397241edd571671",
+  "productPid": 45524,
+  "url": "http://127.0.0.1:4325/",
+  "standardsRemaining": 0,
+  "specRemaining": 0,
+  "reviewEvidence": "01-review-final.md",
+  "targetedEvidence": [
+    "01-tdd.md",
+    "01-review-fix.md"
+  ],
+  "fullRegression": {
+    "state": "running",
+    "frozenCommit": "37ee52eef68eea8bddaf14938397241edd571671",
+    "knownOldFixtureFailures": 4,
+    "isolatedFixCommit": "b6d2b11b7346fcdeeed9d7738b452044a368a5cc",
+    "isolatedFixTests": "4/4",
+    "runtimeSourceDifference": false,
+    "incrementalStandardsRemaining": 0,
+    "incrementalSpecRemaining": 0,
+    "finalFullRunRequired": true
+  },
+  "nativeHost": {
+    "workflowProbe": "probe-05aa2b957a1c08547fde405d0d0cf81f6fdca6f9fc48e1c5db029ff2377584f4",
+    "workflowState": "verified",
+    "closeoutProbe": "probe-f27721518039f5ad011cb2310c3f311f9f4bb025c2966b512ad64d9eab120164",
+    "closeoutState": "verified"
+  },
+  "browserEvidence": [
+    "../../workflow-reliability/execution/reward-takeover-20261109/03-alpha-proposal-dom.txt",
+    "../../workflow-reliability/execution/reward-takeover-20261109/04-alpha-approved.json",
+    "../../workflow-reliability/execution/reward-takeover-20261109/05-alpha-cold.json"
+  ],
+  "approvalId": "26162024-7454-4d4f-af57-0d819297e0b8",
+  "requestId": "2e771bc4-3f35-44e4-b562-e2e8eb7c2920",
+  "parentTaskId": "f1648f18-73a6-4099-8110-6677fb7372d5",
+  "newCallLimit": 1,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 1
+  },
+  "lineageCallLimit": 3,
+  "workflowVersion": "black-white-pair-ui-assets-2026-11-09-solid-alpha-single",
+  "workflowFingerprint": "e395cd9e59a14ec851f24c9c36b23683cf68e8e6671d3b859c5f074af120770d",
+  "newImageCalls": 0,
+  "taskCreated": false,
+  "dispatchGranted": false,
+  "c02ExtraApproval": false,
+  "stop": "一次质量失败即停；未知或保存失败保全同次返回，不重生"
+}

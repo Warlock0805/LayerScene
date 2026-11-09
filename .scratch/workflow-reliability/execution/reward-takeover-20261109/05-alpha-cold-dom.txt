@@ -1,0 +1,222 @@
+- banner:
+  - link "叠境 LayerScene":
+    - /url: /
+  - generic: 工作流验收 · 新工程 · 恢复副本
+  - generic: 已保存
+  - navigation "工程操作":
+    - button "工程列表"
+    - generic "编辑历史":
+      - button "撤销"
+      - button "恢复"
+    - button "保存工程"
+    - button "备份与恢复"
+    - button "导出"
+    - button "图片与组件依赖"
+    - button "Codex连接设置"
+    - button "项目与聊天"
+    - button "设置"
+- status: 工程已打开。可在画布或左侧选择图层。
+- main:
+  - complementary:
+    - navigation "主工作区":
+      - heading "工作区" [level=2]
+      - button "界面设计"
+      - button "组件制作" [expanded]
+    - navigation "当前画布工具":
+      - button "组件分析"
+      - button "风格管理": 风格
+      - button "素材管理": 素材与参考
+      - button "任务中心": 任务
+      - button "组件制作聊天"
+    - region "页面与图层":
+      - heading "界面与进度" [level=2]
+      - text: 页面排序
+      - combobox "页面排序":
+        - option "按页面创建时间" [selected]
+        - option "按页面名称"
+      - navigation "工程页面":
+        - button "页面 1 · 画布可编辑"
+        - button "青蓝水墨 · 代表页 · 历史记录"
+        - button "宿主接入核验 · 布局需调整"
+        - button "奖励确认弹窗 · 画布可编辑"
+      - button "批量导入界面图片"
+      - button "新建页面"
+      - button "删除页面"
+      - heading "图层" [level=2]
+      - button "添加普通文字"
+      - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+      - generic "图层操作":
+        - button "上移"
+        - button "下移"
+        - button "显示 / 隐藏"
+        - button "锁定 / 解锁"
+        - button "编组"
+        - button "解组"
+        - button "选择页面"
+        - button "删除选中图层"
+      - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+      - button "文字 · 普通文字 T003"
+      - button "确认按钮底板"
+      - button "独立压暗蒙层 · 保留"
+      - button "游戏底图 · 保留"
+  - generic: 奖励确认弹窗 · 640 × 480 像素
+  - button "缩小画布": −
+  - generic: 90%
+  - button "放大画布": ＋
+  - button "适合窗口"
+  - region "当前界面原图":
+    - generic: 当前原图 · 奖励确认弹窗 · 完整结构参考.png
+    - button "更换原图"
+  - button "游戏底图 · 保留":
+    - img "游戏底图 · 保留"
+  - button "独立压暗蒙层 · 保留":
+    - img "独立压暗蒙层 · 保留"
+  - button "确认按钮底板":
+    - img "确认按钮底板"
+  - button "普通文字 T003":
+    - generic: 确认
+  - complementary "创作面板":
+    - button "收回侧栏" [expanded]
+    - status: 工作流验收 · 新工程 · 恢复副本 · 奖励确认弹窗 · 640 × 480 像素 · 当前原图：奖励确认弹窗 · 完整结构参考.png · 已选 0 个对象
+    - navigation "当前功能工具":
+      - button "制作经验"
+      - text: 处理范围
+      - combobox "处理范围":
+        - option "当前界面" [selected]
+        - option "批量处理"
+    - heading "组件制作与审核" [level=1]
+    - button "返回画布" [active]
+    - heading "选中对象修订与候选" [level=2]
+    - paragraph: 请先选择文字或图片对象
+    - paragraph: 在画布选择一个对象后，回到组件制作查看本对象的修订与候选。
+    - text: 修改方式
+    - combobox "修改方式" [disabled]:
+      - option "文字或布局修改" [selected]
+      - option "重新制作选中图片"
+    - text: 修改意见
+    - textbox "修改意见":
+      - /placeholder: 例如：把文案改为立即购买，或把图片向右移 30 像素
+    - button "提交修改建议" [disabled]
+    - button "新建请求"
+    - button "恢复连接"
+    - status: 输入修改意见并明确提交后才会发送。
+    - generic "查看请求上下文与候选"
+    - heading "指定范围同步组件版本" [level=3]
+    - paragraph: 选择源版本和目标版本，预览后逐项勾选本次范围。实例保留各自布局。
+    - text: 组件
+    - combobox "组件"
+    - text: 当前使用的源版本
+    - combobox "当前使用的源版本"
+    - text: 同步到目标版本
+    - combobox "同步到目标版本"
+    - generic "版本来源详情"
+    - button "预览受影响实例" [disabled]
+    - paragraph: 请预览并勾选本次需要同步的实例。
+    - button "同步勾选的实例" [disabled]
+    - status: 当前尚无同一组件的两个合格版本。完成局部制作后可在此同步。
+    - status: 审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。
+    - paragraph: 当前页面：1 / 2 件图片已有合格成果 · 保留已完成图层，继续处理其余组件。
+    - heading "清单成员、复用与制作" [level=2]
+    - text: 本批制作覆盖
+    - combobox "本批制作覆盖":
+      - option "部分成员"
+      - option "完整界面" [selected]
+    - paragraph: 完整界面；实际制作或复用 C01、C02；未制作：清单成员均已纳入。。范围外沿用当前独立图层；生成提示词不构成精确保留证明。
+    - text: 文字“领取奖励”的底板依赖
+    - combobox "文字“领取奖励”的底板依赖":
+      - option "底板待核对"
+      - option "明确无需底板"
+      - option "C01 弹窗底板" [selected]
+      - option "C02 确认按钮底板"
+    - text: 文字“金币 +100”的底板依赖
+    - combobox "文字“金币 +100”的底板依赖":
+      - option "底板待核对"
+      - option "明确无需底板"
+      - option "C01 弹窗底板" [selected]
+      - option "C02 确认按钮底板"
+    - text: 文字“确认”的底板依赖
+    - combobox "文字“确认”的底板依赖":
+      - option "底板待核对"
+      - option "明确无需底板"
+      - option "C01 弹窗底板"
+      - option "C02 确认按钮底板" [selected]
+    - generic "保留要求与变化区域"
+    - paragraph: 保留图层、文字、数值和蒙层需对照实际画布与输出审核；单件合格与整屏合格分别记录。
+    - paragraph: 工程 工作流验收 · 新工程 · 恢复副本；组件制作聊天 奖励确认弹窗 · 工程主聊天；当前页 奖励确认弹窗；清单版本 4；范围：C01 弹窗底板 · 沿用原批准，剩余0次；C02 确认按钮底板 · 已有合格成果，零新增调用。首次全部合格 0 次；原范围已分配上限 4 次；本次新增上限 0 次。合格图片入库与版本保存、图片与普通文字装配、工程保存均属于本批成果操作。原范围恢复沿用原业务确认；平台审批独立生效。
+    - article:
+      - text: C01 · 弹窗底板
+      - checkbox "C01 · 弹窗底板" [checked]
+      - paragraph: 已停止：批准额度已用完，当前缺件保留
+      - generic "选择已有合格素材 · 0次新增调用"
+      - option "请选择具体合格素材版本" [selected]
+      - option "绿色主外框 · 青蓝水墨 · 代表页 · 版本 ecc29e7a"
+      - option "角色展示框 · 青蓝水墨 · 代表页 · 版本 ee73bb7d"
+    - article:
+      - text: C02 · 确认按钮底板
+      - checkbox "C02 · 确认按钮底板" [checked]
+      - paragraph: 已有合格独立素材 · 已在画布中
+      - generic "选择已有合格素材 · 0次新增调用"
+      - option "请选择具体合格素材版本" [selected]
+      - option "确认按钮底板 · 奖励确认弹窗 · 版本 a78e25e2"
+    - paragraph: 沿用原批准的制作约束与剩余额度；具体路线与停止条件见详情。
+    - generic "原批准的路线、上限与停止条件"
+    - paragraph: 独立可编辑文字：领取奖励、金币 +100、确认。
+    - button "继续原任务 · 2件图片 · 0次新增调用"
+    - status: 奖励确认弹窗 · 弹窗底板：聊天等待结果待核实；保留原请求，尚未领取实际生图调用；分配上限 2 次；实际剩余额度 待原账本核对；经验候选待单件规格确认。等待聊天响应超时，结果待核实
+    - status: 组件运行依赖已就绪，可继续制作。
+    - button "检查组件运行依赖"
+    - button "图片与组件依赖设置"
+    - paragraph: 历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。
+    - text: 查看已批准组件的制作记录
+    - combobox "查看已批准组件的制作记录":
+      - option "C01 · 弹窗底板 · 透明PNG · 批准 2026-11-07 02:03:14 · 总上限 4 次 · 已有制作记录" [selected]
+      - option "C02 · 确认按钮底板 · 透明PNG · 批准 2026-11-07 02:03:14 · 总上限 4 次"
+      - option "C01 · 弹窗底板 · 透明PNG · 批准 2026-11-09 07:42:46 · 总上限 4 次 · 已有制作记录"
+      - option "C02 · 确认按钮底板 · 透明PNG · 批准 2026-11-09 07:42:46 · 总上限 4 次 · 已有制作记录"
+    - paragraph: 奖励确认弹窗 · 弹窗底板：聊天等待结果待核实；保留原请求，尚未领取实际生图调用；分配上限 2 次；实际剩余额度 待原账本核对；经验候选待单件规格确认。等待聊天响应超时，结果待核实
+    - generic "查看制作身份、冻结规格与审核摘要"
+    - paragraph: 奖励确认弹窗 · 弹窗底板：已停止：批准额度已用完；该次未交付，原记录保留；分配上限 2 次；已用额度 2/2 次；修正依据：实际原尺寸深浅底显示面板内部出现大型矩形镂空透底带，平面被破坏；实际剩余额度 0 次；已冻结采用 0 条制作经验。实际原尺寸深浅底显示面板内部出现大型矩形镂空透底带，平面被破坏
+    - generic "查看制作身份、冻结规格与审核摘要"
+    - link "查看原候选 PNG":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5
+    - link "查看原尺寸浅底预览":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5?background=light
+    - link "查看原尺寸深底预览":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5?background=dark
+    - generic "弹窗底板 · 复核已有候选（0次新增调用）"
+    - paragraph: 单次透明续作已批准；明确开始后提交工程主聊天，本次最多1次透明调用。
+    - button "开始单次透明续作"
+    - paragraph: 奖励确认弹窗 · 确认按钮底板：合格版本已在画布使用；分配上限 2 次；已用额度 1/2 次；实际剩余额度 待原账本核对；已冻结采用 0 条制作经验。
+    - generic "查看制作身份、冻结规格与审核摘要"
+    - link "查看原候选 PNG":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776
+    - link "查看已保存素材 PNG":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/assets/a78e25e2-03d7-438c-9a22-8cc4bb9e117b
+    - link "查看原尺寸浅底预览":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776?background=light
+    - link "查看原尺寸深底预览":
+      - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776?background=dark
+    - heading "装配与布局审核" [level=2]
+    - paragraph: 沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。
+    - text: 本页装配批次
+    - combobox "本页装配批次":
+      - option "批次 2026-11-07 02:03:14 · 2 件图片"
+      - option "批次 2026-11-09 07:42:46 · 2 件图片" [selected]
+    - paragraph: 合格 1/2 · 缺件 C01 · 待关联文字 2 · 部分成果 · 整屏待实际对照审核
+    - paragraph: 本批复用 1 件 · 尚未提交 0 件 · 沿用分配上限 4 次 · 原账本已领取调用 3 次。排队不计实际调用；每件达到原上限停止。
+    - paragraph: C01 · 弹窗底板：原请求失败；待装配；C01已使用批准总上限2/2次：direct原候选因内部大型矩形透底带实际审核失败；solid中间图内容审核通过但原PNG全部不透明，未形成要求的透明PNG。原advance已返回budget_exhausted、stop_at_approved_limit，unknown_dispatch=0；保留两次完整原返回、候选、审核和合格solid中间图，最终透明件缺失。
+    - paragraph: C02 · 确认按钮底板：合格结果可复用；已关联画布
+    - paragraph: 普通文字与页级收尾负责人：组件制作协调者 · 原收尾请求失败，保留成果待核对；当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读；E:\LayerScene\AGENTS.md；E:\LayerScene\CONTEXT.md；E:\LayerScene\docs\adr\0003-project-and-interface-conversations.md；E:\LayerScene\docs\adr\0006-design-and-component-conversations.md；E:\LayerScene\docs\scene-assembly.md；在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查
+    - paragraph: C01已使用批准总上限2/2次：direct原候选因内部大型矩形透底带实际审核失败；solid中间图内容审核通过但原PNG全部不透明，未形成要求的透明PNG。原advance已返回budget_exhausted、stop_at_approved_limit，unknown_dispatch=0；保留两次完整原返回、候选、审核和合格solid中间图，最终透明件缺失。
+    - paragraph: 普通文字“领取奖励”待独立关联
+    - paragraph: 普通文字“金币 +100”待独立关联
+    - paragraph: 整屏待实际对照审核
+    - button "继续本页文字与装配" [disabled]
+    - button "暂停本批后续提交"
+    - generic "查看布局来源、明确关联与显示框"
+    - button "采用已记录布局"
+    - text: 全屏对照与微调观察
+    - textbox "全屏对照与微调观察"
+    - button "记录布局合格" [disabled]
+    - button "记录需要微调"
+    - status

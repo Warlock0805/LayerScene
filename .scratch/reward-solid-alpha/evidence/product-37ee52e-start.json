@@ -1,0 +1,13 @@
+{
+  "sourceCommit": "37ee52eef68eea8bddaf14938397241edd571671",
+  "oldPid": 52896,
+  "pid": 45524,
+  "url": "http://127.0.0.1:4325/",
+  "startedAt": "2026-11-09T09:27:45.7487714Z",
+  "verifiedAt": "2026-11-09T09:27:50.2456206Z",
+  "httpStatus": 200,
+  "inheritedDesktopConnection": true,
+  "independentCodexEnvironmentStarted": false,
+  "projectRevisionBefore": 88,
+  "projectSha256Before": "8c80320555f065036bd9258310952aaf195c3743358a0b85569e8949488d61d9"
+}

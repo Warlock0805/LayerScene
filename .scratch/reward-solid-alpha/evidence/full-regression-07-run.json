@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "514b7087aa2d5443850b9da98f42e7ce18daab0d",
+  "finalCommit": "514b7087aa2d5443850b9da98f42e7ce18daab0d",
+  "startedAt": "2026-11-09T12:26:25.0329850Z",
+  "endedAt": "2026-11-09T12:57:34.8670875Z",
+  "elapsedMs": 1869834.0,
+  "fileCount": 120,
+  "concurrency": 4,
+  "exitCode": 0,
+  "headUnchanged": true,
+  "sourceClean": true,
+  "logSha256": "e1e3a68f69995dd2f5c2c897dc66c5b196a4e49a3b92c57c1322a34486bd7f3f",
+  "summary": [
+    "ok 1404 - 编辑器等待工程响应正文及可见画布就绪后才交付页面操作入口",
+    "  ---",
+    "  duration_ms: 588.4212",
+    "  type: 'test'",
+    "  ...",
+    "1..1404",
+    "# tests 1471",
+    "# suites 0",
+    "# pass 1471",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# todo 0",
+    "# duration_ms 1869670.9666"
+  ]
+}

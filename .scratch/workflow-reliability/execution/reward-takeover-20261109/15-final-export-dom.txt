@@ -1,0 +1,127 @@
+- banner:
+  - link "叠境 LayerScene":
+    - /url: /
+  - generic: 工作流验收 · 新工程 · 恢复副本
+  - generic: 已保存
+  - navigation "工程操作":
+    - button "工程列表"
+    - generic "编辑历史":
+      - button "撤销"
+      - button "恢复"
+    - button "保存工程"
+    - button "备份与恢复"
+    - button "导出" [expanded]
+    - button "图片与组件依赖"
+    - button "Codex连接设置"
+    - button "项目与聊天"
+    - button "设置"
+- status: 工程已保存，刷新或重开可继续编辑。
+- main:
+  - complementary:
+    - navigation "主工作区":
+      - heading "工作区" [level=2]
+      - button "界面设计"
+      - button "组件制作"
+    - navigation "当前画布工具":
+      - button "组件分析"
+      - button "风格管理": 风格
+      - button "素材管理": 素材与参考
+      - button "任务中心": 任务
+      - button "组件制作聊天"
+    - region "页面与图层":
+      - heading "界面与进度" [level=2]
+      - text: 页面排序
+      - combobox "页面排序":
+        - option "按页面创建时间" [selected]
+        - option "按页面名称"
+      - navigation "工程页面":
+        - button "页面 1 · 画布可编辑"
+        - button "青蓝水墨 · 代表页 · 历史记录"
+        - button "宿主接入核验 · 布局需调整"
+        - button "奖励确认弹窗 · 画布可编辑"
+      - button "批量导入界面图片"
+      - button "新建页面"
+      - button "删除页面"
+      - heading "图层" [level=2]
+      - button "添加普通文字"
+      - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+      - generic "图层操作":
+        - button "上移"
+        - button "下移"
+        - button "显示 / 隐藏"
+        - button "锁定 / 解锁"
+        - button "编组"
+        - button "解组"
+        - button "选择页面"
+        - button "删除选中图层"
+      - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+      - button "文字 · 普通文字 T003"
+      - button "文字 · 普通文字 T002"
+      - button "文字 · 普通文字 T001"
+      - button "确认按钮底板"
+      - button "弹窗底板"
+      - button "独立压暗蒙层 · 保留"
+      - button "游戏底图 · 保留"
+  - generic: 奖励确认弹窗 · 640 × 480 像素
+  - button "缩小画布": −
+  - generic: 90%
+  - button "放大画布": ＋
+  - button "适合窗口"
+  - region "当前界面原图":
+    - generic: 当前原图 · 奖励确认弹窗 · 完整结构参考.png
+    - button "更换原图"
+  - button "游戏底图 · 保留":
+    - img "游戏底图 · 保留"
+  - button "独立压暗蒙层 · 保留":
+    - img "独立压暗蒙层 · 保留"
+  - button "弹窗底板":
+    - img "弹窗底板"
+  - button "确认按钮底板":
+    - img "确认按钮底板"
+  - button "普通文字 T001":
+    - generic: 领取奖励
+  - button "普通文字 T002":
+    - generic: 金币 +100
+  - button "普通文字 T003":
+    - generic: 确认
+  - complementary "创作面板":
+    - button "展开宽视图"
+    - status: 工作流验收 · 新工程 · 恢复副本 · 奖励确认弹窗 · 640 × 480 像素 · 当前原图：奖励确认弹窗 · 完整结构参考.png · 已选 0 个对象
+    - navigation "当前功能工具"
+    - heading "导出当前页面" [level=2]
+    - paragraph: 奖励确认弹窗 · 640 × 480 像素 · 范围：当前页面全部图层（含隐藏层）
+    - paragraph: 本次交付：待审核 · 页面版本 105
+    - button "组件待审核：游戏底图 · 保留"
+    - button "组件待审核：独立压暗蒙层 · 保留"
+    - checkbox "附上完整可编辑工程备份（所有界面、原始素材与历史版本）" [checked]
+    - generic: 附上完整可编辑工程备份（所有界面、原始素材与历史版本）
+    - button "导出原始组件、整屏预览与布局" [active]
+    - status: 导出已完成。可打开或下载下列交付文件，返回画布继续编辑。
+    - paragraph:
+      - link "原始组件 PNG · 游戏底图 · 保留":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/assets/e01235aa-8e00-4fa1-8005-3eed19c20035.png
+    - paragraph:
+      - link "原始组件 PNG · 独立压暗蒙层 · 保留":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/assets/98d40a5d-fc4a-4124-a890-a4c2201b256d.png
+    - paragraph:
+      - link "原始组件 PNG · 弹窗底板":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/assets/9803413c-51cc-4e92-9f78-66675931629e.png
+    - paragraph:
+      - link "原始组件 PNG · 确认按钮底板":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/assets/a78e25e2-03d7-438c-9a22-8cc4bb9e117b.png
+    - paragraph:
+      - link "整屏预览 PNG":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/preview.png
+    - paragraph:
+      - link "通用布局 JSON":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/layout.json
+    - paragraph:
+      - link "完整可编辑工程备份 · 所有界面与历史素材":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/project.layerscene.json
+    - paragraph:
+      - link "质量状态与文件摘要":
+        - /url: /api/projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/manifest.json
+    - img "奖励确认弹窗 · 本次整屏预览"
+    - generic "本机交付目录"
+    - generic "高级：五列组件清单与交付说明"
+    - button "返回画布"

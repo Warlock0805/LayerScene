@@ -1,0 +1,10 @@
+{
+  "realImageCalls": 0,
+  "recordedAt": "2026-11-09T11:11:55.5942257Z",
+  "reason": "实际已完成批次的正式导出仍将已永久停止旧批次的缺件计为当前partial；只读triage确认候选筛选未应用executionStopped。修复并实际复验后重新冻结全仓。",
+  "sourceCommit": "ce8aa28b4433588a9a413e815881ea72c3ea1b98",
+  "validationResult": "interrupted-not-completed",
+  "testParentPid": 11928,
+  "productServicePid": 53308,
+  "productServiceStopped": false
+}

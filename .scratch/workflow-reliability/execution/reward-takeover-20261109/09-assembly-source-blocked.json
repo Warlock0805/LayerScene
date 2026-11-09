@@ -1,0 +1,48 @@
+{
+  "recordedAt": "2026-11-09T10:33:35.2168298Z",
+  "members": [
+    {
+      "productionStatus": null,
+      "error": "合格来源不可用：9803413c-51cc-4e92-9f78-66675931629e；组件协调待核对：锁文件不存在：E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\generation\\8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9\\workflow\\.workflow.lock",
+      "productionError": null,
+      "status": "missing",
+      "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+      "instanceId": "7895a322-7328-446d-9ed1-a4348a871df8",
+      "componentId": "C01"
+    },
+    {
+      "productionStatus": null,
+      "error": null,
+      "productionError": null,
+      "status": "placed",
+      "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+      "instanceId": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+      "componentId": "C02"
+    }
+  ],
+  "sourceCommit": "23f09661026fdaaf3dbc92daf76db7d7d73a9e3b",
+  "status": "partial",
+  "texts": [
+    {
+      "status": "placed",
+      "instanceId": "63c650ae-34f3-417a-a5f2-af0d37978220",
+      "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T001"
+    },
+    {
+      "status": "placed",
+      "instanceId": "f981aea6-7150-4761-980f-f1dcb5142fb4",
+      "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T002"
+    },
+    {
+      "status": "placed",
+      "instanceId": "1f4bd798-423c-415b-9b7f-0a67e01ecb2e",
+      "textRef": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d:T003"
+    }
+  ],
+  "total": 2,
+  "productRuntime": "37ee52eef68eea8bddaf14938397241edd571671",
+  "missing": [
+    "C01"
+  ],
+  "qualified": 1
+}

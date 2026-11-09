@@ -1,0 +1,91 @@
+- banner:
+  - link "叠境 LayerScene":
+    - /url: /
+  - generic: 工作流验收 · 新工程 · 恢复副本 · 恢复副本
+  - generic: 已保存
+  - navigation "工程操作":
+    - button "工程列表"
+    - generic "编辑历史":
+      - button "撤销"
+      - button "恢复"
+    - button "保存工程"
+    - button "备份与恢复"
+    - button "导出"
+    - button "图片与组件依赖"
+    - button "Codex连接设置"
+    - button "项目与聊天"
+    - button "设置"
+- status: 工程已打开。可在画布或左侧选择图层。
+- main:
+  - complementary:
+    - navigation "主工作区":
+      - heading "工作区" [level=2]
+      - button "界面设计"
+      - button "组件制作"
+    - navigation "当前画布工具":
+      - button "组件分析"
+      - button "风格管理": 风格
+      - button "素材管理": 素材与参考
+      - button "任务中心": 任务
+      - button "界面设计聊天"
+    - region "页面与图层":
+      - heading "界面与进度" [level=2]
+      - text: 页面排序
+      - combobox "页面排序":
+        - option "按页面创建时间" [selected]
+        - option "按页面名称"
+      - navigation "工程页面":
+        - button "页面 1 · 画布可编辑"
+        - button "青蓝水墨 · 代表页 · 历史记录"
+        - button "宿主接入核验 · 历史记录"
+        - button "奖励确认弹窗 · 历史记录"
+      - button "批量导入界面图片"
+      - button "新建页面"
+      - button "删除页面"
+      - heading "图层" [level=2]
+      - button "添加普通文字"
+      - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+      - generic "图层操作":
+        - button "上移"
+        - button "下移"
+        - button "显示 / 隐藏"
+        - button "锁定 / 解锁"
+        - button "编组"
+        - button "解组"
+        - button "选择页面"
+        - button "删除选中图层"
+      - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+      - button "文字 · 普通文字 T003"
+      - button "文字 · 普通文字 T002"
+      - button "文字 · 普通文字 T001"
+      - button "确认按钮底板"
+      - button "弹窗底板"
+      - button "独立压暗蒙层 · 保留"
+      - button "游戏底图 · 保留"
+  - generic: 奖励确认弹窗 · 640 × 480 像素
+  - button "缩小画布": −
+  - generic: 90%
+  - button "放大画布": ＋
+  - button "适合窗口"
+  - region "当前界面原图":
+    - generic: 当前原图 · 奖励确认弹窗 · 完整结构参考.png
+    - button "更换原图"
+  - button "游戏底图 · 保留":
+    - img "游戏底图 · 保留"
+  - button "独立压暗蒙层 · 保留":
+    - img "独立压暗蒙层 · 保留"
+  - button "弹窗底板":
+    - img "弹窗底板"
+  - button "确认按钮底板":
+    - img "确认按钮底板"
+  - button "普通文字 T001":
+    - generic: 领取奖励
+  - button "普通文字 T002":
+    - generic: 金币 +200
+  - button "普通文字 T003":
+    - generic: 确认
+  - complementary:
+    - heading "图层属性" [level=2]
+    - paragraph: 在画布或图层列表中选择图层
+    - paragraph: 尚未绑定Codex项目与界面设计聊天 · 已选择先本地编辑，可从项目与聊天绑定。
+    - paragraph: Codex项目：待选择 · 界面设计：按需准备 · 组件制作：按需准备

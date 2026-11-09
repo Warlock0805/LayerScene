@@ -1,0 +1,22 @@
+{
+  "kind": "native-app-subagent-activity-linkage",
+  "rootReadAt": "2026-11-09T10:39:33.888Z",
+  "mainThreadId": "01a1bf35-7941-7682-9f38-5ed8886d4381",
+  "ownerThreadId": "01a1bfc4-163c-7721-8176-b69b84280294",
+  "ownerPath": "/root/reward_alpha_single_coordinator",
+  "ownerCreatedAt": 1794218661,
+  "ownerTurn": {
+    "id": "01a1bfc4-176b-7970-820c-08239cdf1b2e",
+    "startedAt": 1794218661,
+    "completedAt": 1794220103,
+    "status": "completed"
+  },
+  "alphaChild": {
+    "threadId": "01a1bfc6-dfe9-7b53-af6c-49de80264ced",
+    "path": "/root/reward_alpha_single_coordinator/alpha_once",
+    "nativeStartActivityId": "call_2ba171b144a6435d980286b0644f08b1"
+  },
+  "observedBy": "mcp__codex_app__read_thread: 主聊天原生started活动及owner原生started/completed活动，均与原包executorId一致。",
+  "forkModeEvidence": "fork_turns=none来自07隔离包中的实际委派返回报告；本记录独立证明新child活动关联，不替代该字段的证据口径。",
+  "childTranscriptLimitation": "尝试读取child近期回合时，宿主因单回合体积超限未返回；未重复扫描或把未返回内容写为验证。"
+}

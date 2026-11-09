@@ -1,0 +1,16 @@
+{
+  "pid": 53308,
+  "projectRevisionBefore": 102,
+  "url": "http://127.0.0.1:4325/",
+  "httpStatus": 200,
+  "kind": "saved-reviewed-project-product-process-cold-reopen",
+  "startedAt": "2026-11-09T11:06:55.9977921Z",
+  "independentCodexEnvironmentStarted": false,
+  "projectBytesUnchanged": true,
+  "projectSha256Before": "f5029ceb26bea1cb82047b1f4f5e9ee116276517b875b6c26c4477a562a9a095",
+  "oldPid": 38868,
+  "verifiedAt": "2026-11-09T11:06:57.2145542Z",
+  "inheritedDesktopConnection": true,
+  "projectSha256After": "f5029ceb26bea1cb82047b1f4f5e9ee116276517b875b6c26c4477a562a9a095",
+  "sourceCommit": "ce8aa28b4433588a9a413e815881ea72c3ea1b98"
+}

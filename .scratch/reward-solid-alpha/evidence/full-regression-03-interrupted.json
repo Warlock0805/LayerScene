@@ -1,0 +1,10 @@
+{
+  "validationResult": "interrupted-not-completed",
+  "testParentPid": 44984,
+  "reason": "实际部署后仍复现正常释放父锁导致合格来源不可用；候选尚未完成，停止本轮并保留部分日志，修复后重新冻结完整回归。",
+  "productServicePid": 38868,
+  "sourceCommit": "c9d5eaf9d606819859a0edc93fc58e78ddf0b015",
+  "realImageCalls": 0,
+  "productServiceStopped": false,
+  "recordedAt": "2026-11-09T10:52:34.9684830Z"
+}

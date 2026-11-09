@@ -1,0 +1,12 @@
+{
+  "endCommit": "c9d5eaf9d606819859a0edc93fc58e78ddf0b015",
+  "exitCode": -1,
+  "headUnchanged": true,
+  "sourceCommit": "c9d5eaf9d606819859a0edc93fc58e78ddf0b015",
+  "sourceClean": true,
+  "startedAt": "2026-11-09T10:49:51.4017710Z",
+  "endedAt": "2026-11-09T10:52:35.0734650Z",
+  "elapsedMs": 163671.694,
+  "logSha256": "19c020bcaee333585a1aed96ec413571928855bc31af0ff2c6a33f19b0d366d7",
+  "fileCount": 119
+}

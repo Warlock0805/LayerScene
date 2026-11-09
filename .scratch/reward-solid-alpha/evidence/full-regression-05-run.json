@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+  "finalCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+  "startedAt": "2026-11-09T11:27:06.0534340Z",
+  "endedAt": "2026-11-09T11:36:23.6152878Z",
+  "elapsedMs": 557562.0,
+  "fileCount": 119,
+  "concurrency": 4,
+  "exitCode": -1,
+  "headUnchanged": true,
+  "sourceClean": true,
+  "logSha256": "6df4d1b8fa3d1a2a1adb1bf4c5fa8173b2ef07b921e5e947561170c4f3284a20",
+  "summary": [
+    "  type: 'test'",
+    "  ...",
+    "# Subtest: 本期暂停保留同次已发返回，恢复不重置额度或重发已有attempt",
+    "ok 285 - 本期暂停保留同次已发返回，恢复不重置额度或重发已有attempt",
+    "  ---",
+    "  duration_ms: 54531.7835",
+    "  type: 'test'",
+    "  ...",
+    "# Subtest: 旧执行期未收尾或仍有未知时拒绝继承，真实暂停也禁止只读核验为可用",
+    "ok 286 - 旧执行期未收尾或仍有未知时拒绝继承，真实暂停也禁止只读核验为可用",
+    "  ---",
+    "  duration_ms: 108671.0229",
+    "  type: 'test'",
+    "  ..."
+  ]
+}

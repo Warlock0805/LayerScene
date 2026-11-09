@@ -1,0 +1,8 @@
+{
+  "kind": "explicitly-interrupted-obsolete-regression",
+  "sourceCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+  "at": "2026-11-09T11:36:23.5058333Z",
+  "testParentPid": 55152,
+  "protectedProductPid": 34584,
+  "reason": "实际独立恢复核对显示关闭文字效果的缺省/null表示被工具误判；受控公开CLI已复现，隔离修复后冻结最终核验器与产品源码再跑完整回归。此轮保留原日志，不计作全仓通过。"
+}

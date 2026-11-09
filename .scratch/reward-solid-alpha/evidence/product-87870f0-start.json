@@ -1,0 +1,16 @@
+{
+  "kind": "saved-project-export-fix-deploy",
+  "sourceCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+  "oldPid": 53308,
+  "pid": 40452,
+  "url": "http://127.0.0.1:4325/",
+  "startedAt": "2026-11-09T11:26:03.4559742Z",
+  "verifiedAt": "2026-11-09T11:26:04.0686510Z",
+  "httpStatus": 200,
+  "projectRevisionBefore": 104,
+  "projectSha256Before": "af36ad4a155bfb4552c16c84e510213dcd8306365827102533e1ebb98f9c1c97",
+  "projectSha256After": "af36ad4a155bfb4552c16c84e510213dcd8306365827102533e1ebb98f9c1c97",
+  "projectBytesUnchanged": true,
+  "inheritedDesktopConnection": true,
+  "independentCodexEnvironmentStarted": false
+}

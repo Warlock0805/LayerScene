@@ -1,0 +1,104 @@
+{
+  "kind": "real-native-alpha-qualified-delivery",
+  "recordedAt": "2026-11-09T10:28:46.426Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "taskId": "8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9",
+  "requestId": "2e771bc4-3f35-44e4-b562-e2e8eb7c2920",
+  "attemptId": "d1bf7d37fedd4a89bb6d988b18ea47d6",
+  "status": "applied",
+  "requestStatus": "completed",
+  "binding": {
+    "componentId": "1afc6499-4de8-4551-afd6-3124ca687516",
+    "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+    "instanceId": "7895a322-7328-446d-9ed1-a4348a871df8"
+  },
+  "png": {
+    "path": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/assets/9803413c-51cc-4e92-9f78-66675931629e.png",
+    "sha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+    "width": 1448,
+    "height": 1086,
+    "bytes": 1739471
+  },
+  "rawReturn": {
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\generation\\8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9\\returns\\d1bf7d37fedd4a89bb6d988b18ea47d6.json",
+    "sha256": "358f55ac9aa3f3c124e2a32a86945d0d8d60e6253ef44d5b4d9f4f756b40f3d8",
+    "bytes": 2319906,
+    "topKeys": [
+      "image_url",
+      "output_hint"
+    ],
+    "decodedPngSameBytes": true
+  },
+  "newImageCalls": 1,
+  "qualityReview": {
+    "content": {
+      "details": "实际对照原640×480源图、400×300局部和已审solid，候选为单个深蓝圆角面板，完整保留青蓝闭合外框与顶部浅青横线。；原尺寸1448×1086候选主体保持约4:3横向比例，四角圆滑、左右上下外框连接连续；内部为整块连续底面，未出现孔洞、矩形透底带或断裂。；深蓝底面、亮青外框和浅青顶线的分部颜色身份保持；底面轻微色阶与solid接近，不见新增白斑、强渐变或材质改变。内面alpha240至251产生轻微整体色阶差异，深浅底未见明显透底，按冻结近255视觉容差保留此质量提示。；顶部单根浅青横线位于内侧，与上边缘平行、左右均内缩，两端不接外框；无功能图标或额外装饰。；原文字“领取奖励”“金币 +100”“确认”、动态数值、橙金确认按钮、黑蒙层、底图及外围山形圆形装饰均未出现在候选中。；源局部被标题、数值和按钮遮挡的区域在候选中均补为与周围连续的深蓝底面；没有另造遮挡处装饰，底面整块可用。；青蓝边框、顶线与圆角抗锯齿完整；原尺寸深浅底未见新增外投影、光晕、实体棋盘格或可见黑底残留。",
+      "status": "pass"
+    },
+    "identity_review": {
+      "candidate_sha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+      "checks": {
+        "appearance": {
+          "expected": "底面为均匀深蓝色平面，外框明亮青蓝色细边，顶部内侧为浅青蓝单根细线；色彩平面简洁。",
+          "observed": "深蓝底面、亮青外框和浅青顶线的分部颜色身份保持；底面轻微色阶与solid接近，不见新增白斑、强渐变或材质改变。内面alpha240至251产生轻微整体色阶差异，深浅底未见明显透底，按冻结近255视觉容差保留此质量提示。",
+          "status": "pass"
+        },
+        "completion": {
+          "expected": "文字及按钮遮挡处按批准补全为与周围一致的连续深蓝底面；保留完整闭合面板轮廓，不创造被遮挡的额外装饰。",
+          "observed": "源局部被标题、数值和按钮遮挡的区域在候选中均补为与周围连续的深蓝底面；没有另造遮挡处装饰，底面整块可用。",
+          "status": "pass"
+        },
+        "details": {
+          "expected": "顶部内侧浅青蓝细横线横贯大部分面板宽度，两端不连接外框；不包含任何功能图标。",
+          "observed": "顶部单根浅青横线位于内侧，与上边缘平行、左右均内缩，两端不接外框；无功能图标或额外装饰。",
+          "status": "pass"
+        },
+        "effects": {
+          "expected": "原面板为平面实色和细描边，无可见外投影、光晕或纹理；仅保留圆角边缘正常抗锯齿。",
+          "observed": "青蓝边框、顶线与圆角抗锯齿完整；原尺寸深浅底未见新增外投影、光晕、实体棋盘格或可见黑底残留。",
+          "status": "pass"
+        },
+        "exclusions": {
+          "expected": "清除并排除普通文案“领取奖励”“金币 +100”“确认”、全部动态数值、独立橙金确认按钮及其边框、黑色压暗蒙层、游戏底图、外围山形和圆形装饰；没有普通文字或数值。",
+          "observed": "原文字“领取奖励”“金币 +100”“确认”、动态数值、橙金确认按钮、黑蒙层、底图及外围山形圆形装饰均未出现在候选中。",
+          "status": "pass"
+        },
+        "geometry": {
+          "expected": "主体横向圆角矩形，宽高约4:3；四角圆滑且四条外边框连续闭合；顶部细直横线与上边缘平行并在左右留内缩；内部无孔洞。",
+          "observed": "原尺寸1448×1086候选主体保持约4:3横向比例，四角圆滑、左右上下外框连接连续；内部为整块连续底面，未出现孔洞、矩形透底带或断裂。",
+          "status": "pass"
+        },
+        "subject": {
+          "expected": "单个蓝色圆角矩形弹窗底板；只含完整蓝色底面、连续青蓝外边框和顶部内侧浅青蓝细横线。",
+          "observed": "实际对照原640×480源图、400×300局部和已审solid，候选为单个深蓝圆角面板，完整保留青蓝闭合外框与顶部浅青横线。",
+          "status": "pass"
+        }
+      },
+      "identity_sha256": "9e17862af998aaeff2e4ce7728b9cd913fb2545b537817543f3026bbd4dd5306",
+      "reference_sha256": "dd010625721048fabf4b49d1f503c296c4df82cec7fe32d1dfd17d3503ddd1ed",
+      "reviewer": "/root/reward_alpha_single_coordinator",
+      "status": "pass",
+      "transparency": {
+        "dark_background": {
+          "observed": "实际查看同一原尺寸深底，外部随深底改变，青框和顶线保持；未见黑底残留、矩形暗带或内面缺损，内面轻微整体色阶变化未形成明显透底。",
+          "status": "pass"
+        },
+        "holes_edges": {
+          "observed": "对照已审solid和源局部，实心内面无应外新增孔洞，内矩形区域alpha最小240、无alpha0；边缘仅正常过渡，角外少量低alpha散点在原尺寸深浅底均不可见，未误删边框高光。",
+          "status": "pass"
+        },
+        "light_background": {
+          "observed": "实际查看1448×1086原尺寸浅底，四角外部呈浅底且轮廓干净，内面连续；未见白色矩形带、局部孔洞或明显透底。近255内面带轻微整体色阶变化，记录质量提示。",
+          "status": "pass"
+        }
+      }
+    },
+    "output": {
+      "details": "同次原PNG含真实alpha、非空完整面板，四角背景透明；七项内容及原尺寸深浅底/孔洞边缘实际审核通过。内面近不透明alpha240–251的轻微整体色阶差异作为质量提示保留，不改原像素。",
+      "mode": "透明PNG",
+      "status": "pass"
+    },
+    "schema": "single-component-evidence-v1"
+  },
+  "rootReview": "主代理已独立查看同一原PNG及原尺寸深浅底：完整连续底板、青框及顶线保持，无矩形透底带；近255内面轻微半透明提示按冻结规范保留。图片单件合格，当前整体装配与最终交付另验。"
+}

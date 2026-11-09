@@ -1,0 +1,62 @@
+{
+  "kind": "reward-delivery-final-public-state",
+  "recordedAt": "2026-11-09T11:49:21.706Z",
+  "integrationBranch": "codex/unified-project-coordination",
+  "sourceCommit": "8d09556171829f2185146dbf42e051fd45f2e490",
+  "product": {
+    "url": "http://127.0.0.1:4325/",
+    "pid": 34584,
+    "runtimeCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+    "sourceTree": "f427d27ef5d8b70c38a209175ccb5854f5e0028d",
+    "runtimeEqualToIntegration": true
+  },
+  "original": {
+    "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "revision": 105,
+    "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "pageCount": 4,
+    "otherPagesUnchanged": 3,
+    "existingVersionsUnchanged": 5,
+    "versionCount": 7,
+    "taskCount": 6,
+    "planningThreadId": "01a1b06c-1215-7082-9442-44e015500196",
+    "editingThreadId": "01a1bf35-7941-7682-9f38-5ed8886d4381"
+  },
+  "copy": {
+    "id": "8e584863-5f8f-442f-8461-34b116f22ad1",
+    "revision": 107,
+    "sha256": "fd239e53b8de7c016969f0bb5291b0b0bc51a44192399c835060c22778ab08ee",
+    "boundWorkChats": 0,
+    "numericText": "金币 +200"
+  },
+  "artifacts": {
+    "exportId": "841b6c65-1cc7-4f09-89b9-4f882a0431a1",
+    "exportRoot": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1",
+    "revision": 105,
+    "exportQuality": "unreviewed",
+    "exportIssueCount": 0,
+    "archiveId": "cf9c5abd-5aa5-4210-bdf9-4549c1f99319",
+    "archiveFiles": 433,
+    "archiveBytes": 146319397,
+    "privateQueueOrSessionFileCount": 0,
+    "publicSnapshotCredentialKeysClean": true,
+    "artifactChecksPassed": 14,
+    "artifactChecksFailed": 0
+  },
+  "images": {
+    "actualCalls": 4,
+    "originalProduction": 3,
+    "independentAlpha": 1,
+    "c02AdditionalAlphaApprovalCreated": false,
+    "c01AlphaLimit": 1,
+    "unknownNewCalls": 0,
+    "quality": "C01 and C02 passed; C01 near-opaque interior hint retained"
+  },
+  "verification": {
+    "controlledCheckerTests": 28,
+    "standardsFindings": 0,
+    "specFindings": 0,
+    "fullRegression": "running on frozen source"
+  }
+}

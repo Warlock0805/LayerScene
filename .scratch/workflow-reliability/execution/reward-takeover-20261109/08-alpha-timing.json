@@ -1,0 +1,12 @@
+{
+  "schema": "actual-imagegen-timing-v1",
+  "tool": "image_gen.imagegen",
+  "attempt_id": "d1bf7d37fedd4a89bb6d988b18ea47d6",
+  "started_at_utc": "2026-11-09T10:10:15.741Z",
+  "returned_at_utc": "2026-11-09T10:10:42.944Z",
+  "elapsed_ms": 27203,
+  "sourcePath": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\generation\\8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9/alpha/d1bf7d37fedd4a89bb6d988b18ea47d6/timing.json",
+  "rootReadAt": "2026-11-09T10:39:33.886Z",
+  "saveElapsedMs": null,
+  "saveTimingBoundary": "原执行者未独立计时保存过程，保持未知。"
+}

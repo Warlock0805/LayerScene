@@ -6,3 +6,12 @@
 /.scratch/unified-project-coordination/evidence/alpha-single-runtime/** -text whitespace=cr-at-eol
 /.scratch/unified-project-coordination/evidence/07-alpha-single-*.json -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/** -text
+/.scratch/reward-solid-alpha/evidence/full-regression-*.log -text whitespace=cr-at-eol
+/.scratch/reward-solid-alpha/evidence/full-regression-01.log -text whitespace=cr-at-eol,-blank-at-eol
+/.scratch/reward-solid-alpha/evidence/full-regression-*.json -text whitespace=cr-at-eol
+/.scratch/reward-solid-alpha/evidence/product-*.log -text whitespace=cr-at-eol
+/docs/editor.md -text whitespace=cr-at-eol
+/docs/page-export.md -text whitespace=cr-at-eol
+/docs/scene-assembly.md -text whitespace=cr-at-eol
+/.scratch/workflow-reliability/execution/reward-takeover-20261109/09-assembly-source-blocked.json -text whitespace=cr-at-eol
+/.scratch/workflow-reliability/execution/reward-takeover-20261109/11-first-export-pixels.json -text whitespace=cr-at-eol

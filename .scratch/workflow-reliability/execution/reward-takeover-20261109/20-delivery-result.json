@@ -1,0 +1,383 @@
+{
+  "kind": "reward-delivery-offline-artifacts",
+  "at": "2026-11-09T11:32:48.945Z",
+  "status": "fail",
+  "inputPath": "E:\\LayerScene\\.scratch\\workflow-reliability\\execution\\reward-takeover-20261109\\20-delivery-input.json",
+  "inputSha256": "4485631fec41f5eebb332e7fe0dcda315b54b5dd03e4d27de97c1404567d1d08",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "checks": [
+    {
+      "name": "读取 baseline 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/project-r64-main-baseline.json",
+        "sha256": "27e209c956cef8749551d3445058e6cc080ccf95ea4dc13d8080f333fecdd6b7",
+        "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+        "revision": 64
+      }
+    },
+    {
+      "name": "读取 saved 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/14-final-project-saved.json",
+        "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+        "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+        "revision": 105
+      }
+    },
+    {
+      "name": "读取 reopened 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/18-final-original-reopened.json",
+        "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+        "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+        "revision": 105
+      }
+    },
+    {
+      "name": "读取 copyImported 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/16-copy-imported.json",
+        "sha256": "66c47a6ddc2c2aae5b1c2cbc71da6db493f2cd01731f51cbf30aed75a15031b3",
+        "projectId": "8e584863-5f8f-442f-8461-34b116f22ad1",
+        "revision": 106
+      }
+    },
+    {
+      "name": "读取 copyReopened 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/17-copy-cold-reopened.json",
+        "sha256": "fd239e53b8de7c016969f0bb5291b0b0bc51a44192399c835060c22778ab08ee",
+        "projectId": "8e584863-5f8f-442f-8461-34b116f22ad1",
+        "revision": 107
+      }
+    },
+    {
+      "name": "读取 originalAfterCopyEdit 工程快照",
+      "status": "pass",
+      "detail": {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/18-original-after-copy-edit.json",
+        "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+        "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+        "revision": 105
+      }
+    },
+    {
+      "name": "六个阶段分别保全快照文件",
+      "status": "pass"
+    },
+    {
+      "name": "读取正式导出快照及每个文件摘要",
+      "status": "pass",
+      "detail": {
+        "exportId": "841b6c65-1cc7-4f09-89b9-4f882a0431a1",
+        "revision": 105,
+        "files": 8,
+        "archiveId": "cf9c5abd-5aa5-4210-bdf9-4549c1f99319",
+        "archiveFiles": 433
+      }
+    },
+    {
+      "name": "640×480 整屏在弹窗框外逐像素 RGBA 保留",
+      "status": "pass",
+      "detail": {
+        "outsideDifferences": 0,
+        "insideDifferences": 119706,
+        "rect": [
+          120,
+          80,
+          520,
+          380
+        ],
+        "baselineSha256": "a25a66a6b62a52a2e352acb101b445e36824151f80d4b7fe1b1b99db57701c2d",
+        "previewSha256": "e7dc6515637c6ae1173b21add9f06816339fd8bb12904d1166eaa27a050574c9"
+      }
+    },
+    {
+      "name": "七个独立图层、原底图蒙层及文字内容字体层级",
+      "status": "pass",
+      "detail": [
+        {
+          "id": "a684faf4-f652-4465-bbe3-5607e40d0f20",
+          "type": "image",
+          "z": 0,
+          "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+          "box": [
+            0,
+            0,
+            640,
+            480
+          ]
+        },
+        {
+          "id": "1d44c1ff-7c73-4144-9f35-87a9a41aa48d",
+          "type": "image",
+          "z": 1,
+          "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+          "box": [
+            0,
+            0,
+            640,
+            480
+          ]
+        },
+        {
+          "id": "7895a322-7328-446d-9ed1-a4348a871df8",
+          "type": "image",
+          "z": 2,
+          "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+          "box": [
+            120,
+            80,
+            400,
+            300
+          ]
+        },
+        {
+          "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+          "type": "image",
+          "z": 3,
+          "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+          "box": [
+            218.78447872837774,
+            270.02666666666664,
+            202.8985507246377,
+            67.66666666666667
+          ]
+        },
+        {
+          "id": "63c650ae-34f3-417a-a5f2-af0d37978220",
+          "type": "text",
+          "z": 4,
+          "content": "领取奖励",
+          "box": [
+            160,
+            110,
+            320,
+            40
+          ],
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 24,
+            "color": "#ffffff",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          }
+        },
+        {
+          "id": "f981aea6-7150-4761-980f-f1dcb5142fb4",
+          "type": "text",
+          "z": 5,
+          "content": "金币 +100",
+          "box": [
+            180,
+            190,
+            280,
+            40
+          ],
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 24,
+            "color": "#ffffff",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          }
+        },
+        {
+          "id": "1f4bd798-423c-415b-9b7f-0a67e01ecb2e",
+          "type": "text",
+          "z": 6,
+          "content": "确认",
+          "box": [
+            250,
+            286,
+            140,
+            36
+          ],
+          "style": {
+            "fontFamily": "Microsoft YaHei",
+            "fontSize": 24,
+            "color": "#ffffff",
+            "textAlign": "center",
+            "fontWeight": 400,
+            "lineHeight": 1.2
+          }
+        }
+      ]
+    },
+    {
+      "name": "保存、列表重开与导出备份保留同一可编辑内容",
+      "status": "pass",
+      "detail": {
+        "savedRevision": 105,
+        "reopenedRevision": 105
+      }
+    },
+    {
+      "name": "两件原PNG主体显示框精确对应目标框",
+      "status": "pass",
+      "detail": [
+        {
+          "componentId": "C01",
+          "alphaDefinition": "alpha>=128",
+          "alphaBounds": [
+            0,
+            0,
+            1448,
+            1086
+          ],
+          "mappedBox": [
+            120,
+            80,
+            400,
+            300
+          ],
+          "pngSize": [
+            1448,
+            1086
+          ],
+          "placement": [
+            120,
+            80,
+            400,
+            300
+          ],
+          "targetBox": [
+            120,
+            80,
+            400,
+            300
+          ],
+          "measurements": [
+            {
+              "alphaDefinition": "alpha>=128",
+              "alphaBounds": [
+                0,
+                0,
+                1448,
+                1086
+              ],
+              "mappedBox": [
+                120,
+                80,
+                400,
+                300
+              ]
+            },
+            {
+              "alphaDefinition": "alpha>0",
+              "alphaBounds": [
+                0,
+                0,
+                1448,
+                1086
+              ],
+              "mappedBox": [
+                120,
+                80,
+                400,
+                300
+              ]
+            }
+          ]
+        },
+        {
+          "componentId": "C02",
+          "alphaDefinition": "alpha>=128",
+          "alphaBounds": [
+            13,
+            64,
+            2152,
+            664
+          ],
+          "mappedBox": [
+            220,
+            276,
+            200.00000000000003,
+            56
+          ],
+          "pngSize": [
+            2170,
+            725
+          ],
+          "placement": [
+            218.78447872837774,
+            270.02666666666664,
+            202.8985507246377,
+            67.66666666666667
+          ],
+          "targetBox": [
+            220,
+            276,
+            200,
+            56
+          ],
+          "measurements": [
+            {
+              "alphaDefinition": "alpha>=128",
+              "alphaBounds": [
+                13,
+                64,
+                2152,
+                664
+              ],
+              "mappedBox": [
+                220,
+                276,
+                200.00000000000003,
+                56
+              ]
+            },
+            {
+              "alphaDefinition": "alpha>0",
+              "alphaBounds": [
+                0,
+                61,
+                2157,
+                689
+              ],
+              "mappedBox": [
+                218.78447872837774,
+                275.71999999999997,
+                201.68302945301542,
+                58.61333333333334
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "两件原 PNG 字节、具体版本、正式导出及备份一致",
+      "status": "pass",
+      "detail": [
+        {
+          "componentId": "C01",
+          "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+          "sha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+          "originalPath": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9/alpha/d1bf7d37fedd4a89bb6d988b18ea47d6/C01.d1bf7d37fedd4a89bb6d988b18ea47d6.candidate.png"
+        },
+        {
+          "componentId": "C02",
+          "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+          "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+          "originalPath": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation/c56700f8-7eae-4827-b68e-d7cc7523f776/workflow/stages/C01/direct/temp/C01.633077ef69b348c69e42c92ff0c9ac2a.candidate.png"
+        }
+      ]
+    },
+    {
+      "name": "正式独立恢复、副本自有素材及数值编辑隔离",
+      "status": "fail",
+      "error": "素材目录不能重定向到其他工程\n+ actual - expected\n\n+ 'e:\\\\layerscene\\\\.runtime\\\\editor-projects\\\\8e584863-5f8f-442f-8461-34b116f22ad1\\\\assets'\n- 'e:/layerscene/.runtime/editor-projects/8e584863-5f8f-442f-8461-34b116f22ad1/assets'\n"
+    }
+  ],
+  "missing": [],
+  "boundary": "仅核对所提供的正式产物。实际生成、宿主认可、操作顺序、图片与整屏视觉质量须由本轮操作和观察证据单独证明；不证明真实源目录离线恢复。"
+}

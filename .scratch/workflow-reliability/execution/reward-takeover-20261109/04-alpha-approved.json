@@ -1,0 +1,30 @@
+{
+  "observedAt": "2026-11-09T09:37:04.024Z",
+  "sourceCommit": "37ee52eef68eea8bddaf14938397241edd571671",
+  "proposalId": "0bbc5af7-9b49-4afd-8623-82ac7255b69d",
+  "proposalDigest": "f2589abb38f2e09df1095a9bf89e8a38e1dec34076046cb51dd5e1a3c966f266",
+  "approvalId": "26162024-7454-4d4f-af57-0d819297e0b8",
+  "requestId": "2e771bc4-3f35-44e4-b562-e2e8eb7c2920",
+  "predecessorTaskId": "f1648f18-73a6-4099-8110-6677fb7372d5",
+  "componentId": "C01",
+  "originalBudget": {
+    "used": 2,
+    "maxCalls": 2
+  },
+  "maxCalls": 1,
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 1
+  },
+  "lineageCallLimit": 3,
+  "solid": {
+    "taskId": "f1648f18-73a6-4099-8110-6677fb7372d5",
+    "attemptId": "3963bac332404c35883d8319b6005a65",
+    "candidateSha256": "a2340b8617cf619e0e4a6b87132031fe299505a8b38234c734ae25bf72090ff0"
+  },
+  "taskCount": 5,
+  "newTaskCreated": false,
+  "newImageCalls": 0,
+  "c02ExtraApprovalCreated": false
+}

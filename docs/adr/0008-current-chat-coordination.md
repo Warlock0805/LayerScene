@@ -2,7 +2,7 @@
 
 Status: accepted
 
-实施状态：原10项专项任务全部completed。工程主聊天协调、真实宿主接入与恢复及本次单次透明续作的完整正向链已有证据；唯一alpha1/1合格，经三代谱系补根C01、独立文字装配、整屏revise审核、幂等、导出及产品进程/Chrome冷重开完成。现产品`1ff51266`、PID52896、地址4325，专项revision108、组件2/2、文字3/3、磁盘一致。历史失败保持，整屏视觉定稿仍待确认。当前结论及原证据边界见[真实收尾](../../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)和[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)；目标行为以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准。
+实施状态：原10项专项任务全部completed。工程主聊天协调、真实宿主接入与恢复及单次透明续作的完整正向链已有证据；唯一alpha1/1合格，经三代谱系补根C01、独立文字装配、整屏revise审核、幂等、导出及产品进程/Chrome冷重开完成。原专项交付时产品为`1ff51266`、PID52896、地址4325，专项revision108、组件2/2、文字3/3、磁盘一致。历史失败保持，当时整屏视觉定稿仍待确认。该次结论及证据边界见[真实收尾](../../.scratch/unified-project-coordination/evidence/07-real-alpha-single-closeout.md)和[专项矩阵](../../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)；目标行为以[工程主聊天规格](../../.scratch/unified-project-coordination/spec.md)为准。后续奖励确认弹窗的独立接续、预算和验收沿[奖励交付任务](../../.scratch/workflow-reliability/issues/06-complete-interface-delivery.md)记录。
 
 每个 LayerScene 工程使用一个主聊天提出要求、确认范围并接收结果。主聊天负责界面设计和组件制作的内部协调，临时执行者处理限定工作。用户不承担在长期职责聊天之间转发批准或补充同一业务范围的工作。
 
@@ -45,3 +45,5 @@ Status: accepted
 本决策调整 [ADR-0006](0006-design-and-component-conversations.md) 中职责与独立长期聊天的固定对应关系；双职责、按需准备、持续工程及既有队列兼容路径保留。[新工程基线](0007-fresh-project-baseline.md)与原有数据保护保持。
 
 原direct1加solid1已用尽两次额度且唯一solid内容合格时，采用[两次原制作后的独立单次透明续作](../component-solid-alpha-single.md)。新固定发布、独立批准及执行期只含alpha1，历史2加本次1的谱系上限为3；服务沿原完整材料、失败请求、图级终结与owner释放核验，同根跨kind排他。合格子版本经原补缺解析关联实际根成员，原历史结果保留，普通文字与整屏布局独立验收。
+
+合格组件版本在所属执行期正常结束、owner和锁释放后，仍可作为持久成果供明确装配、导出及备份使用。资格读取核对原PNG、冻结契约、审核和完整历史档案；新执行的写入、调用及预算仍由原执行边界授权。公开状态查询保留上次装配结果；软件修复后，用户以新的明确装配操作重新核验并应用合格版本，旧操作继续幂等返回当时结果。这样既保留正常结束的成果，也保留原失败记录和操作历史。

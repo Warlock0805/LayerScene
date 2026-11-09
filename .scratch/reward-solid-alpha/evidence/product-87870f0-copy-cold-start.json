@@ -1,0 +1,16 @@
+{
+  "kind": "independent-copy-product-process-cold-reopen",
+  "sourceCommit": "87870f085a6f8b925a1b4b8bdbd5128f4c24d942",
+  "oldPid": 40452,
+  "pid": 34584,
+  "startedAt": "2026-11-09T11:31:27.3845926Z",
+  "verifiedAt": "2026-11-09T11:31:29.1941749Z",
+  "url": "http://127.0.0.1:4325/",
+  "httpStatus": 200,
+  "originalProjectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "copyProjectId": "8e584863-5f8f-442f-8461-34b116f22ad1",
+  "originalSha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+  "copySha256": "fd239e53b8de7c016969f0bb5291b0b0bc51a44192399c835060c22778ab08ee",
+  "bothOriginalBytesUnchanged": true,
+  "independentCodexEnvironmentStarted": false
+}

@@ -1,0 +1,32 @@
+{
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "baselinePreview": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-baseline-export/preview.png",
+  "baselineSha256": "a25a66a6b62a52a2e352acb101b445e36824151f80d4b7fe1b1b99db57701c2d",
+  "exportDirectory": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1",
+  "originals": [
+    {
+      "componentId": "C01",
+      "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+      "png": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9/alpha/d1bf7d37fedd4a89bb6d988b18ea47d6/C01.d1bf7d37fedd4a89bb6d988b18ea47d6.candidate.png",
+      "sha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8"
+    },
+    {
+      "componentId": "C02",
+      "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+      "png": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/generation/c56700f8-7eae-4827-b68e-d7cc7523f776/workflow/stages/C01/direct/temp/C01.633077ef69b348c69e42c92ff0c9ac2a.candidate.png",
+      "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e"
+    }
+  ],
+  "snapshots": {
+    "baseline": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/project-r64-main-baseline.json",
+    "saved": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/14-final-project-saved.json",
+    "reopened": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/18-final-original-reopened.json",
+    "copyImported": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/16-copy-imported.json",
+    "copyReopened": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/17-copy-cold-reopened.json",
+    "originalAfterCopyEdit": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-takeover-20261109/18-original-after-copy-edit.json"
+  },
+  "copyAssetsDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\8e584863-5f8f-442f-8461-34b116f22ad1\\assets",
+  "fontFamily": "Microsoft YaHei",
+  "python": "python"
+}

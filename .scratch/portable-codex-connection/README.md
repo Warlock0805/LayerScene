@@ -14,7 +14,9 @@ Status: ready-for-agent
 
 集成分支：`codex/portable-codex-connection`。本阶段实现使用真实编辑器模块、临时 HTTP 服务和持久文件验证，外部客户端与宿主返回受控替代。[验证矩阵](evidence/execution-validation-matrix.md)汇总本轮适用证据与限制。既有运行依赖、数据位置及迁移的完成证据继续适用；历史87项回归与[规范审查](evidence/review-standards.md)、[规格审查](evidence/review-spec.md)只覆盖当时版本，不替代新流程的最终审查。
 
-当前验收缺口是[01手动绑定](issues/01-client-interface-feasibility.md)的真实接收身份契约，以及[12独立联合验收](issues/12-independent-use-validation-docs.md)的完整现场路径。固定产品地址已实测引导、首次绑定说明、客户端设置和返回原画布；真实绑定成功及其他管理、批量现场路径仍待验证。已有[客户端接入研究](evidence/01-native-client-bridge-findings.md)与[身份契约核对](evidence/01-receiver-identity-contract.md)保留真实与静态证据，[最小真实验证计划](evidence/01-real-client-validation-plan.md)区分打开预填和手动发送。未执行环节不写成完成，当前整体规格保持开放。
+本目录原手动预填流程的验收缺口是[01手动绑定](issues/01-client-interface-feasibility.md)的真实接收身份契约，以及[12独立联合验收](issues/12-independent-use-validation-docs.md)的完整现场路径。固定产品地址已实测引导、首次绑定说明、客户端设置和返回原画布；该旧流程的真实回写及其他管理、批量现场路径仍按本目录证据维护。已有[客户端接入研究](evidence/01-native-client-bridge-findings.md)与[身份契约核对](evidence/01-receiver-identity-contract.md)保留真实与静态证据，[最小真实验证计划](evidence/01-real-client-validation-plan.md)区分打开预填和手动发送。未执行环节不写成完成，本目录整体规格保持开放。
+
+后续工程主聊天接入、选择与自动准备采用独立原生挑战核验，已在[工程主聊天专项](../unified-project-coordination/evidence/06-acceptance-matrix.md)完成对应真实验收。当前使用入口见[当前聊天接入](../../docs/current-session.md)；该证据不扩写为本目录所有旧手动流程、管理或批量现场项均通过。
 
 产品基线及既有入口组织见[产品规格](../layerscene/spec.md)与[唯一入口与统一界面规格](../workspace-unification/spec.md)。本目录维护连接与独立使用增量的唯一正文。
 

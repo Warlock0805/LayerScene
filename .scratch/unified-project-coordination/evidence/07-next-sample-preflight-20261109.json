@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-09T03:36:55.679Z",
+  "baseline": "c9291715afa577ea863ba2d0829926e0ae3e0469",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 98,
+  "projectDiskUnchanged": true,
+  "historicalMaterialFiles": 31,
+  "materialHashesUnchanged": true,
+  "rewardUnchanged": true,
+  "originalDirtyFilesUnchanged": true,
+  "proposalSha256": "67ba9e2c4983b3a162a7f300a72103fffaef97c415ec0bcfdc65c20ba1e46372",
+  "checkedLinks": 7,
+  "scope": "只读保护与提案检查；未审批新范围、未创建产品批准或请求、未派发图片",
+  "newImageCalls": 0
+}

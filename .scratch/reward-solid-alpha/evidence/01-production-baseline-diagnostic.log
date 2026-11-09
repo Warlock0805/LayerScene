@@ -1,0 +1,31 @@
+✔ 一次批次业务确认冻结工程职责成员文字与成果范围，重开重传复用原批准，新增影响被拒绝 (1001.5371ms)
+[DEBUG-production-qualified] {"qualified":0,"taskContract":null,"taskAttempt":null,"deliveredVersionId":"2337592b-c80f-4b21-8bbe-26987faeacfb","versionContract":null}
+✖ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (1151.1548ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6429.1097
+
+✖ failing tests:
+
+test at test\editor\component-production-workflow.test.js:110:1
+✖ 本批暂停后保全在途原合格版本和观察且保持画布，重开恢复只应用原结果一次 (1151.1548ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/reward-solid-alpha-01/test/editor/component-production-workflow.test.js:118:469)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

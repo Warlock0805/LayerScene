@@ -1,0 +1,293 @@
+{
+  "schema": "layerscene-alpha-single-worktree-closeout-v1",
+  "startedAt": "2026-11-09T06:40:08.0367291Z",
+  "completedAt": "2026-11-09T06:40:12.9204919Z",
+  "integrationBeforeHEAD": "8c8a1a0581d57804ba01ea6f4da4683767da7d7d",
+  "integrationAfterRemovalHEAD": "8c8a1a0581d57804ba01ea6f4da4683767da7d7d",
+  "operation": "git worktree remove",
+  "worktreesBeforeCount": 15,
+  "worktreesAfterCount": 9,
+  "worktreesBefore": [
+    {
+      "path": "E:/LayerScene",
+      "head": "8c8a1a0581d57804ba01ea6f4da4683767da7d7d",
+      "branch": "refs/heads/codex/unified-project-coordination"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-delivery",
+      "head": "3790f84c4bf501c983432dd711a947b2d42f3b04",
+      "branch": "refs/heads/codex/当前会话交付"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-identity",
+      "head": "1ea4068b6660a057b047a4ecf0e6971849578e0e",
+      "branch": "refs/heads/codex/当前会话身份"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-integration",
+      "head": "f94054323d6f7f462a942920f50f12ee4fe85a72",
+      "branch": "refs/heads/codex/当前会话接入"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement",
+      "head": "01702a10b936dc74330307a50820a1df98c60a87",
+      "branch": "refs/heads/codex/unstarted-batch-retirement"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-01",
+      "head": "a42b41eaa730aa068e4ce1071e1240709e6dde26",
+      "branch": "refs/heads/codex/upc-01"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-assembly-implementation",
+      "head": "830aef594f0923a2ba8e9d2c6dbf4d2c0fdefb2c",
+      "branch": "refs/heads/codex/upc-alpha-single-assembly-implementation"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-assembly-review-fix",
+      "head": "6b906306cc7a3b82b13645036b3d5e681541d1c1",
+      "branch": "refs/heads/codex/upc-alpha-single-assembly-review-fix"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-docs",
+      "head": "b34ae71316845a2ef5d1c2a7aa3260166d84bfbc",
+      "branch": "refs/heads/codex/upc-alpha-single-docs"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-implementation",
+      "head": "290e6314aeac94917aa4a1a558274f2d72759ae7",
+      "branch": "refs/heads/codex/upc-alpha-single-implementation"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-review-fix",
+      "head": "5bd5ecd9dfdc6a90bf9961dbf989efb89b2244f0",
+      "branch": "refs/heads/codex/upc-alpha-single-review-fix"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-alpha-single-ui",
+      "head": "31e9808c8e70ac4b2fe565ae4e166832d4e7610f",
+      "branch": "refs/heads/codex/upc-alpha-single-ui"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix",
+      "head": "3aade951ce8d0a1e04d0333a9ec85618c736e010",
+      "branch": "refs/heads/codex/upc-reopen-resume-fix"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "head": "9d49529c700d821633808b8393fe42bbe7e4e715",
+      "branch": "refs/heads/codex/workflow-alignment"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/wr-resume-06",
+      "head": "6b104fbc19ccd545b5f748ac2180f817fcf278e7",
+      "branch": "refs/heads/codex/wr-resume-06"
+    }
+  ],
+  "targetWorktrees": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-implementation",
+      "branch": "codex/upc-alpha-single-implementation",
+      "mergedHEAD": "290e6314aeac94917aa4a1a558274f2d72759ae7",
+      "checkedAt": "2026-11-09T06:40:08.6911254Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-ui",
+      "branch": "codex/upc-alpha-single-ui",
+      "mergedHEAD": "31e9808c8e70ac4b2fe565ae4e166832d4e7610f",
+      "checkedAt": "2026-11-09T06:40:10.2290888Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-review-fix",
+      "branch": "codex/upc-alpha-single-review-fix",
+      "mergedHEAD": "5bd5ecd9dfdc6a90bf9961dbf989efb89b2244f0",
+      "checkedAt": "2026-11-09T06:40:10.7494633Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-assembly-implementation",
+      "branch": "codex/upc-alpha-single-assembly-implementation",
+      "mergedHEAD": "830aef594f0923a2ba8e9d2c6dbf4d2c0fdefb2c",
+      "checkedAt": "2026-11-09T06:40:11.2828878Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-assembly-review-fix",
+      "branch": "codex/upc-alpha-single-assembly-review-fix",
+      "mergedHEAD": "6b906306cc7a3b82b13645036b3d5e681541d1c1",
+      "checkedAt": "2026-11-09T06:40:11.8477312Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\upc-alpha-single-docs",
+      "branch": "codex/upc-alpha-single-docs",
+      "mergedHEAD": "b34ae71316845a2ef5d1c2a7aa3260166d84bfbc",
+      "checkedAt": "2026-11-09T06:40:12.3738355Z",
+      "checks": {
+        "registeredPathMatches": true,
+        "absolutePathMatches": true,
+        "withinAllowedRoot": true,
+        "ancestorOfIntegration": true,
+        "trackedCount": 0,
+        "untrackedCount": 0,
+        "ignoredFileCount": 0,
+        "rootReparsePoint": false,
+        "nestedReparsePointCount": 0
+      },
+      "result": "removed",
+      "reason": null,
+      "removeExitCode": 0,
+      "pathExistsAfter": false
+    }
+  ],
+  "retainedWorktrees": [
+    {
+      "path": "E:/LayerScene",
+      "head": "8c8a1a0581d57804ba01ea6f4da4683767da7d7d",
+      "branch": "refs/heads/codex/unified-project-coordination"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-delivery",
+      "head": "3790f84c4bf501c983432dd711a947b2d42f3b04",
+      "branch": "refs/heads/codex/当前会话交付"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-identity",
+      "head": "1ea4068b6660a057b047a4ecf0e6971849578e0e",
+      "branch": "refs/heads/codex/当前会话身份"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/current-session-integration",
+      "head": "f94054323d6f7f462a942920f50f12ee4fe85a72",
+      "branch": "refs/heads/codex/当前会话接入"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement",
+      "head": "01702a10b936dc74330307a50820a1df98c60a87",
+      "branch": "refs/heads/codex/unstarted-batch-retirement"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-01",
+      "head": "a42b41eaa730aa068e4ce1071e1240709e6dde26",
+      "branch": "refs/heads/codex/upc-01"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix",
+      "head": "3aade951ce8d0a1e04d0333a9ec85618c736e010",
+      "branch": "refs/heads/codex/upc-reopen-resume-fix"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/workflow-integration",
+      "head": "9d49529c700d821633808b8393fe42bbe7e4e715",
+      "branch": "refs/heads/codex/workflow-alignment"
+    },
+    {
+      "path": "E:/LayerScene/.scratch/worktrees/wr-resume-06",
+      "head": "6b104fbc19ccd545b5f748ac2180f817fcf278e7",
+      "branch": "refs/heads/codex/wr-resume-06"
+    }
+  ],
+  "originalNineRetainedUnchanged": true,
+  "localBranchesBeforeCount": 110,
+  "localBranchesAfterCount": 110,
+  "allLocalBranchReferencesUnchanged": true,
+  "protectedDirtyBefore": [
+    {
+      "path": ".scratch/workflow-reliability/current-session-plan.md",
+      "sha256": "6A7B8E039E706CFDA94C7689B1C38C88AF097809FDB8CA452858B85CF44FD853"
+    },
+    {
+      "path": ".scratch/workflow-reliability/execution/reward-current-state.json",
+      "sha256": "DB296A51E6A143133B93E8C677BD7DAFCFF9D96D6FB69D9A00CFD6EAF7957D2B"
+    }
+  ],
+  "protectedDirtyAfter": [
+    {
+      "path": ".scratch/workflow-reliability/current-session-plan.md",
+      "sha256": "6A7B8E039E706CFDA94C7689B1C38C88AF097809FDB8CA452858B85CF44FD853"
+    },
+    {
+      "path": ".scratch/workflow-reliability/execution/reward-current-state.json",
+      "sha256": "DB296A51E6A143133B93E8C677BD7DAFCFF9D96D6FB69D9A00CFD6EAF7957D2B"
+    }
+  ],
+  "mainIndexEmpty": true,
+  "mainTrackedStatusUnchanged": true,
+  "mainUntrackedBeforeCount": 1683,
+  "mainUntrackedAfterCount": 1683,
+  "mainUntrackedPathsUnchangedBeforeRecord": true,
+  "removedCount": 6,
+  "retainedTargetCount": 0
+}

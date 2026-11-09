@@ -1,0 +1,65 @@
+{
+  "observedAt": "2026-11-09T08:35:17.516Z",
+  "scope": "真实原制作结束后的部分交付；不是奖励整屏完成",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "revision": 88,
+  "projectSha256": "8c80320555f065036bd9258310952aaf195c3743358a0b85569e8949488d61d9",
+  "mainThreadId": "01a1bf35-7941-7682-9f38-5ed8886d4381",
+  "imageCoordinationId": "f16c655c-2514-41e7-a4ff-d1de9e031771",
+  "originalTasks": [
+    {
+      "taskId": "f1648f18-73a6-4099-8110-6677fb7372d5",
+      "requestId": "3f147874-d308-49fd-bebf-5f260b4d5e57",
+      "componentId": "C01",
+      "status": "budget_exhausted",
+      "requestStatus": "failed",
+      "inFlight": false,
+      "reservedCalls": 2,
+      "versionId": null
+    },
+    {
+      "taskId": "c56700f8-7eae-4827-b68e-d7cc7523f776",
+      "requestId": "ca58daf4-c59a-4558-8f0e-129d91afcfbb",
+      "componentId": "C02",
+      "status": "applied",
+      "requestStatus": "completed",
+      "inFlight": false,
+      "reservedCalls": 1,
+      "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b"
+    }
+  ],
+  "ownerState": "released",
+  "workflowEnded": true,
+  "missing": [
+    "C01"
+  ],
+  "actualOriginalCalls": 3,
+  "actualNewAlphaCalls": 0,
+  "newC01AlphaCallLimit": 1,
+  "newC02Eligible": false,
+  "remainingDependentTexts": [
+    "领取奖励",
+    "金币 +100"
+  ],
+  "preservation": {
+    "originalOtherPagesUnchanged": true,
+    "originalPagesSha256": "32584cca7f957c554deb27136ab7be3b678e22e242da27a5172db048e802f559",
+    "originalBackgroundAndOverlayInstancesUnchanged": true
+  },
+  "browser": {
+    "url": "http://127.0.0.1:4325/",
+    "saved": true,
+    "reopened": true,
+    "layerCount": 4,
+    "screenshot": "02-button-partial.jpg"
+  },
+  "remaining": [
+    "单次底板alpha软件审查与零图片验证",
+    "正式批准及原宿主新工作流核验",
+    "C01唯一alpha实际质量",
+    "根批次补缺及独立文字",
+    "整屏对照与区域外精确保留",
+    "保存重开、正式导出及独立恢复"
+  ]
+}

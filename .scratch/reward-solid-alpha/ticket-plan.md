@@ -7,9 +7,9 @@ Status: ready-for-agent
 | 任务 | 依赖 | 当前状态 |
 | --- | --- | --- |
 | [01 两次原制作后的独立透明续作](issues/01-solid-alpha-continuation.md) | 无 | 独立实施中 |
-| [02 核对原PNG主体显示框](issues/02-visible-image-geometry-check.md) | 无 | 可执行 |
+| [02 核对原PNG主体显示框](issues/02-visible-image-geometry-check.md) | 无 | completed |
 
-当前已领取：01，实施者 `/root/reward_solid_alpha_01`，独立分支 `codex/reward-solid-alpha-01`。当前可执行集合：02；软件交付后进入独立合并与双轴审查。实际奖励页面交付继续归属 [工作流任务 06](../workflow-reliability/issues/06-complete-interface-delivery.md)，不复制关闭记录。
+当前实施集合：01，实施者 `/root/reward_solid_alpha_01`，独立分支 `codex/reward-solid-alpha-01`。02 已独立合并为 `d3ca38f64f4dc1425e900807996f255d9d12c124`，集成后 15 项真实 CLI 测试通过，双轴审查均 0 项发现。当前未领取的可执行集合为空；01 软件交付后进入独立合并与双轴审查。实际奖励页面交付继续归属 [工作流任务 06](../workflow-reliability/issues/06-complete-interface-delivery.md)，不复制关闭记录。
 
 ## Comments
 

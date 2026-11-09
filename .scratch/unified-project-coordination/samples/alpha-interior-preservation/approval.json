@@ -1,0 +1,31 @@
+{
+  "schema": "component-alpha-single-sample-approval-v1",
+  "proposal": "proposal.md",
+  "revision": 1,
+  "proposalSha256": "67ba9e2c4983b3a162a7f300a72103fffaef97c415ec0bcfdc65c20ba1e46372",
+  "status": "approved",
+  "approvedAt": "2026-11-09T03:39:30.436Z",
+  "targetThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "componentId": "C01",
+  "pageName": "teal",
+  "newSoftwareScope": "三代历史累计核验及一次性独立透明续作，新固定版本；旧冻结资源与记录保持",
+  "phaseCallLimits": {
+    "direct": 0,
+    "solid": 0,
+    "alpha": 1
+  },
+  "maxCalls": 1,
+  "historicalCalls": 6,
+  "lineageCallLimit": 7,
+  "solidSha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7",
+  "nativeEvidence": {
+    "path": "C:/Users/Administrator/.codex/sessions/2026/11/07/rollout-2026-11-07T11-30-21-01a1b40e-a7d4-7b20-9b74-a8a631366c26.jsonl",
+    "line": 18187,
+    "sha256": "e936a6c9378616365956b8c18714fe8fb24305bdc496470e56ff93398522e04a",
+    "type": "response_item:user"
+  },
+  "userReply": "<send_user_message_question_reply>\n[{\"questionItemId\":\"[\\\"request_user_input_async\\\",\\\"call_e9fc6bcd0b2f4e64812b38bd6d57adda\\\",0]\",\"question\":\"是否批准《E:\\\\LayerScene\\\\.scratch\\\\unified-project-coordination\\\\samples\\\\alpha-interior-preservation\\\\proposal.md》版本1：新增历史累计核验及单次透明续作支持，仅复用 teal/C01 已审合格 solid，新增最多1次 alpha（历史6＋新增1，累计上限7）？先完成TDD、审查和零图片验证；真实失败即停，未知或保存失败不重生，其他样本与奖励额度保持独立。\",\"answer\":\"批准该新增范围与最多1次alpha\"}]\n</send_user_message_question_reply>\n",
+  "stopCondition": "一次质量失败即停止；未知或保存失败不重生；合格即停；原奖励和其他样本额度独立",
+  "newImageCallsAtApproval": 0
+}

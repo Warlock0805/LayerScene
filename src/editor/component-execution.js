@@ -25,7 +25,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
    coordinatorSubmission(record,event);
    if(record.context.imageCoordinationId&&r.operation!=='accept-return'&&r.operation!=='return-blocked')await images.validate(record);
    if(record.context.imageCoordinationId&&r.operation==='advance'&&r.arguments?.ready){
-    const task=service.current(record.context.projectId).componentGeneration.tasks.find(t=>t.id===record.context.id),alpha=['alpha-intermediate','alpha-single'].includes(task.continuationKind)&&task.status==='prepared'&&!task.attempt||task.attempt?.phase==='alpha'||task.status==='stage_done'&&task.attempt?.phase==='solid';
+    const task=service.current(record.context.projectId).componentGeneration.tasks.find(t=>t.id===record.context.id),alpha=['alpha-intermediate','alpha-single','alpha-solid-single'].includes(task.continuationKind)&&task.status==='prepared'&&!task.attempt||task.attempt?.phase==='alpha'||task.status==='stage_done'&&task.attempt?.phase==='solid';
     if(!alpha&&r.arguments.ready.executor!==e.executorId)fail('direct与solid须由本图唯一协调者执行，alpha使用独立隔离边界');
    }
    return original.progressRequest?.(record,event);

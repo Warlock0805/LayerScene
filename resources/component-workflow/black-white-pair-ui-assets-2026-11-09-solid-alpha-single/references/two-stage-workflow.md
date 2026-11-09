@@ -1,0 +1,3 @@
+# 独立alpha执行期
+
+仅initialize_intermediate建立本版本独立契约。只读核对原direct1与solid1的完整两次历史及合格solid；仅创建alpha阶段，direct0、solid0、alpha1，谱系累计3。输出目录须独立于原执行目录。原请求失败、图级workflowEnded及owner释放由工程服务核对，原契约及历史保持。

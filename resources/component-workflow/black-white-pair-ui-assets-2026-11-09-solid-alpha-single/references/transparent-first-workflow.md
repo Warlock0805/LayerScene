@@ -1,0 +1,3 @@
+# 原两次历史后的透明续作
+
+复用原direct1加solid1中的唯一已审合格solid原PNG，完整通用prompt冻结于scripts/two_stage_workflow.py的ALPHA_SINGLE_PROMPT。仅一次全新fork_turns="none"执行者、唯一许可及原样参数；合格即停，质量失败即结束。同次原PNG原尺寸深浅底审核，主体完整不透明内面、边框和高光保持，普通文字与布局独立。

@@ -1,6 +1,6 @@
 # 工程主聊天专项验收矩阵
 
-适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。文档核对集成`cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc`。任务总数10，01/02/03/04/05/08/09/10共8项completed，06/07开放；A01至A13原文及编号保持。新透明续作软件及核心/入口两轮全新双轴复核通过，产品`ae8ea494df3391940fb6d1c7b57781e076ad99ae`、PID25636、地址4325。本期真实alpha2/2、累计谱系6/6，两张均实心内面透底孔洞失败，透明合格0；原请求failed、owner released、workflowEnded=true、unknown0。合格独立版本、根C01补缺、装配及保存导出重开继续未验。
+适用规格：[工程主聊天与分层执行规格](../spec.md)，任务：[06](../issues/06-acceptance-docs.md)。透明续作历史快照核对集成`cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc`；迟到唤醒修复、正式服务与保护范围见E22。任务总数10，01/02/03/04/05/08/09/10共8项completed，06/07开放；A01至A13原文及编号保持。新透明续作软件及核心/入口两轮全新双轴复核通过，其原采集产品`ae8ea494df3391940fb6d1c7b57781e076ad99ae`、PID25636、地址4325。本期真实alpha2/2、累计谱系6/6，两张均实心内面透底孔洞失败，透明合格0；原请求failed、owner released、workflowEnded=true、unknown0。合格独立版本、根C01补缺、装配及保存导出重开继续未验。
 
 ## 证据与结论规则
 
@@ -8,7 +8,7 @@
 - `fail`：已观察到与验收要求不符的产品行为或样本质量；保留具体失败及后续处理。
 - `unverified`：必要真实条件未发生、未操作或证据不足。软件测试通过不会自动改为真实验收通过。
 - **受控**：公开 HTTP、工程应用服务、编辑器模块及外部替身；证明确定性规则。**正式服务**：在 4325 使用实际应用接口及持久工程；仍不等于浏览器点击或真实宿主执行。**真实宿主**：原生身份、原请求、实际回合及认证回写。**实际浏览器**：真实页面操作及返回画布。**真实图片**：实际工具调用、同次原对象与原 PNG、真实视觉审核。
-- 下表当前代码均指上述集成基线；“来源版本”标出切片原验证版本。不同测试组有重叠，不累计成唯一测试数。历史证据只用于其原适用行为。
+- 各行按所列来源版本及实际采集时间解释；本次迟到唤醒修复沿E22追加适用证据。不同测试组有重叠，不累计成唯一测试数。历史证据只用于其原适用行为。
 
 ## 隔离样本与批准
 
@@ -53,7 +53,7 @@
 
 ## 新增真实证据
 
-E1 至 E5 由主代理采集，随 `a519c45` 合入；E6至E21按各自来源提交及实际证据核对。下列证据链接均相对本矩阵，保留原采集时间。只引用公开摘要，不复制凭据、完整私有信封或大块图片返回。
+E1 至 E5 由主代理采集，随 `a519c45` 合入；E6至E22按各自来源提交及实际证据核对。下列证据链接均相对本矩阵，保留原采集时间。只引用公开摘要，不复制凭据、完整私有信封或大块图片返回。
 
 | 标识 | 文件与时间 | 实际覆盖 |
 | --- | --- | --- |
@@ -78,6 +78,7 @@ E1 至 E5 由主代理采集，随 `a519c45` 合入；E6至E21按各自来源提
 | E19 | [工作流验证](07-alpha-intermediate-workflow.md)、[应用验证](07-alpha-intermediate-app.md)、[核心全新双轴](review-alpha-intermediate-final.md)、[入口修复最终双轴](review-intermediate-snapshot-final.md)、[最终门禁](07-intermediate-software-gate.json)、[实际入口](07-real-intermediate-entry.md) | 新固定版本10项、应用7项及相关DOM/兼容通过；核心和入口修复最终双轴均0/0，原P2已修复。软件受控及零图片证据与实际REA入口/批准/原请求/返回保存分别记录，浏览器背景events捕获不完整不外推为全量。 |
 | E20 | [本期运行审计](intermediate-runtime/teal-dd1f00e7/runtime-audit-receipt.json)、[最终回执](intermediate-runtime/teal-dd1f00e7/runtime-final-receipt.json)（2026-11-08T14:20:30.166Z） | task f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c，本期alpha2/2、历史4、本谱系6/6；两名不同fresh none执行者，各自原参数/唯一许可/同次完整对象、2172×724原PNG及真实审核保留。两张均实心内面透底孔洞fail，透明0/C01缺，versions/supplementations空，request failed、task budget_exhausted、owner released、workflowEnded=true、unknown0；localLedgerActualCalls=null不改写。 |
 | E21 | [本期收尾报告](07-real-intermediate-closeout.md)、[独立最终核验](07-intermediate-final-verification.json)、[原成果保护](07-intermediate-after-preservation.json)、[真实Chrome失败收尾](07-rea-intermediate-failed-closeout.json)及[返回保存画布](07-rea-intermediate-failed-closeout.png)、[最终保存](07-intermediate-final-saved-service.json) | 两次14份关键材料摘要、不同执行者及原终态复核通过；2旧task/image/approval、17历史材料、4旧PNG/版本元数据、10旧画布对象及reward字节保持。真实Chrome起始+9动作均完成，completeness complete、page-error0；历史面板核对本期2/2、历史4/4与谱系6，返回画布保存。唯一打开专项revision98、dirty=false且磁盘一致。原4/7、violet1/4、首后继3/3、本期2/2合计实际10次，各批准余量不互转；此保存不证明合格补缺。 |
+| E22 | [迟到唤醒核心证据](02-terminal-wake-fix.md)、[选择器修复](02-terminal-wake-review-fix.md)、[最终双轴](review-terminal-wake-final.md)、[正式零图片报告](02-terminal-wake-real-validation.md)、[修复前保护](02-terminal-wake-before-preservation.json)、[最终保护](02-terminal-wake-final-preservation.json) | 集成5d599c5、产品dd65f35/PID53156/4325。普通终态/unknown抑制、限定纯GET、持久领取重核；合法零图片协调恢复/原返回保全仍按精确自身交付核对，不重开原业务或授新图片/advance/预算。核心100/100、选择器61/61与owner3/3各按原范围，最终双轴0/0，不累计重叠数；正式负向GET5/5。活跃主聊天r2先GET、唯一领取、固定代码摘要匹配并原生verified，增量文件1份，后续GET已claimed/claimable:false；首轮完整性失败和取消保留，不追加空闲自动唤醒证明。实际Chrome保存7动作、新环境重开6动作均complete，关闭按钮及T001/T003保持。完整工程revision98、31材料、三代任务/图片、reward和两处已有修改等同基线，图片新增0。旧通知文件及摘要保持；本期2/2、谱系6/6、透明0及06/07开放不变。 |
 
 ## 当前未完成条件
 

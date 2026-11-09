@@ -42,3 +42,11 @@ Status: ready-for-agent
 用户同一次“继续”沿原operation核对。原生registry缺项、工具包装差异、挑战续窗及原生v2通道分别安全处理；直接callback只发放一次恢复许可。通用send明确拒绝后核对原child与canonical，沿原协作通道恢复同一`/root/runtime_amber_image`、同一native child，未创建替代owner。原owner官方resume返回HTTP200、generation2，仅审核已保存原候选，不授新图片调用；实际深浅底审核通过，原commit-reviewed解除对应unknown，原completed回写成功并释放图级owner。见[一次授权](../evidence/05-real-owner-native-issued.json)、[实际拒绝](../evidence/05-real-owner-send-rejected.json)、[官方恢复公开摘要](../evidence/amber-runtime/10-resume-response-public.json)、[审核提交公开摘要](../evidence/amber-runtime/12-commit-reviewed-response-public.json)、[原完成公开摘要](../evidence/amber-runtime/13-completed-response-public.json)、[中间回执](../evidence/amber-runtime/14-recovery-receipt.json)、[授权范围核对](../evidence/amber-runtime/15-completion-authorization-check.json)、[最终图级收尾](../evidence/amber-runtime/16-image-closeout.json)及[原child最终completed](../evidence/05-original-owner-native-final.json)。14为中间暂停记录，最终完成以13/16及原生最终回合为准。
 
 恢复新增图片调用0，原direct一次合格即停，unused3保留且不移用；原PNG1295×1214字节、完整返回摘要、原attempt和冻结版本保持。实际浏览器已核对成果已保存、图片合格1/1且装配1/1、文字2/2、整屏待审核；旧恢复提示置于可展开历史，默认终态无继续按钮，返回原画布并保存有效，见[终态](../evidence/05-browser-resumed-final-task-center.ax.txt)、[历史](../evidence/05-browser-resumed-final-history.ax.txt)、[返回画布](../evidence/05-browser-resumed-final-canvas.jpg)。明确暂停、原锁身份、重复点击/冷重开唯一授权与未知不重发由[原公开恢复证据](../evidence/05-history-recovery.md)、[原生兼容](../evidence/05-reopened-owner-compatibility.md)、[安全续窗](../evidence/05-reverification-window.md)和[终态展示](../evidence/05-completed-task-history.md)的受控回归验证，不冒称真实故障均发生。奖励原SHA保持；任务关闭不代表整屏定稿或02离线/07alpha通过。
+
+### 2026-11-09 迟到唤醒与独立恢复交付
+
+[迟到唤醒软件证据](../evidence/02-terminal-wake-fix.md)补齐普通终态或unknown请求的通知抑制、限定纯GET及持久领取重核。已授权零图片协调恢复/原返回保全按本次delivery、检查点、完整上下文及当前身份独立核对，保留原unknown/failed上的合法核对、同次原返回保全和已保存候选审核；原业务不改回active，不授新图片、advance或预算。制作继续仍需原合法canContinue，recoveryProbe冷态无法不open核对挑战时拒绝新领取并保留原记录。
+
+软件六组100/100、原owner恢复3/3通过；受控故障、只GET协议客户端与历史真实重开证据分别适用。原八项验收及历史关闭记录保留，新增正式证据见[矩阵E22](../evidence/06-acceptance-matrix.md#新增真实证据)。宿主已接受的旧通知正文、文件和摘要保留，不以新协议改写历史消息。
+
+[正式零图片验收](../evidence/02-terminal-wake-real-validation.md)记录活跃主聊天r2限定GET→单次领取→原生verified→GET停止，增量1份文件及原固定代码摘要核验通过；不是新增宿主重开证据。真实Chrome保存与新环境重开均complete，原关闭按钮和独立文字保留。[最终保护](../evidence/02-terminal-wake-final-preservation.json)确认原三代任务/图片、31材料、完整工程revision98、奖励及两处已有修改保持；本次图片0，原透明续作2/2及谱系6/6停止不变。

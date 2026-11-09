@@ -90,3 +90,11 @@ Status: ready-for-agent
 当前01/02/03/04/05/08/09/10共8项completed，06/07开放，任务总数10及A01至A13原文/编号保持。07原13/16不变，追加6/8按软件与真实适用证据满足；含实心内面保持的质量项失败、合格PNG独立版本/根C01补缺/装配/保存导出重开未验。下一步仅保留尚未满足的正向链与06最终组合，不再派发已耗尽范围，也不转移其他样本余量。
 
 最终浏览器与原成果保护见[权威收尾报告](evidence/07-real-intermediate-closeout.md)及[独立最终核验](evidence/07-intermediate-final-verification.json)。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。各独立批准实际为原三图4/7、violet1/4、首后继3/3、本期2/2，合计10次；剩余额度不跨范围转移，原奖励预算独立。当前画布保存不代替合格补缺/装配/保存导出重开。
+
+### 2026-11-09 迟到唤醒的原任务范围
+
+02/05沿原唯一执行和中断恢复要求补齐限定状态GET、发送前与领取事务内权威核对；普通终态/unknown停止，已持久授权的零图片协调恢复/原返回保全仍按本次精确交付核对，不重开原业务或新增图片许可。软件红绿及100/100必要回归、原owner恢复3/3见[软件证据](evidence/02-terminal-wake-fix.md)，正式服务与原成果保护见[矩阵E22](evidence/06-acceptance-matrix.md#新增真实证据)。旧通知文件、摘要及原正文保留，宿主已接受排队不视为新执行许可。
+
+任务总数10及8项completed保持，02/05历史验收和关闭记录保留，06/07开放。本次软件图片调用0，不改变本期alpha2/2、谱系6/6、两张质量fail和透明合格0；合格独立版本补齐根C01、装配及保存导出重开仍须实际正向证据。
+
+当前文档同步集成`5d599c5`，[选择器修复](evidence/02-terminal-wake-review-fix.md)与[最终两轴复核](evidence/review-terminal-wake-final.md)已完成。[正式零图片验收](evidence/02-terminal-wake-real-validation.md)记录dd65f35/PID53156/4325、负向GET5/5、r2活跃主聊天单次领取与原生verified、后续GET停止，以及Chrome保存7动作/新环境重开6动作complete。完整工程revision98、31材料、三代任务/图片、奖励和两处已有修改均与基线一致，见[最终保护](evidence/02-terminal-wake-final-preservation.json)。原code完整性失败/取消及浏览器选择器失败按报告保留；本次不追加空闲自动唤醒或合格透明PNG验收，06/07未完成条件保持。

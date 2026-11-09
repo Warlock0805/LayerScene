@@ -113,3 +113,13 @@ violet direct真实合格并在1/4后停止，alpha0、余3不移用；原PNG、
 主代理[本期最终收尾报告](../evidence/07-real-intermediate-closeout.md)、[独立复核](../evidence/07-intermediate-final-verification.json)、[原成果保全](../evidence/07-intermediate-after-preservation.json)和[最终保存](../evidence/07-intermediate-final-saved-service.json)补齐浏览器/保护证据。真实Chrome的起始步骤及9个动作全部完成，completeness=complete、page-error0，历史面板核对本期2/2、历史4/4及谱系6后返回原画布保存；唯一打开专项revision98与磁盘一致、editorDirty=false。两次14份关键材料摘要和原终态经独立复核；2旧task/image/approval、17历史材料、4旧PNG及版本元数据、10旧画布对象和reward字节保持。原三图4/7、violet1/4、首后继3/3、本期2/2合计实际10次，分属独立批准，不跨范围转移；当前失败终态的画布保存仍不证明合格补缺、装配和保存导出重开。
 
 本轮最终文档基线`cfe1eac6e81b618b29f6bfaf8c7c1487ebf3e1dc`，12份修改文档的364个相对链接均存在且已跟踪；A01至A13原文、07原16项清单及全部历史Comments保持。10项任务仍8项completed，07追加6/8、06/07开放；冻结提案与批准字节不变，当前2/2、6/6、透明0及原终态与最终回执一致，`git diff --check`通过。纯文档核对复用固定范围受控测试、双轴和真实证据，未运行产品、图片或新增生产操作。
+
+### 2026-11-09 02/05迟到唤醒的组合边界
+
+本次仅补齐02/05原唯一执行与恢复边界：普通业务或诊断终态/unknown不由迟到通知取得新执行许可；新通知限定纯GET后仅claimable:true继续原POST，领取事务内再核对；合法零图片协调恢复/原返回保全仍按独立持久授权及本次精确身份一次领取。软件红绿、100/100必要回归与3/3原owner恢复见[软件证据](../evidence/02-terminal-wake-fix.md)，正式服务及原成果保护按[矩阵E22](../evidence/06-acceptance-matrix.md#新增真实证据)单列。
+
+原10项任务仍8项completed，06/07开放；本期alpha2/2、累计谱系6/6、透明合格0及两张质量fail保持。原验收条文、勾选与历史Comments不改；合格独立PNG、根C01补缺、装配及保存导出重开仍未验。本次软件修复图片调用0，不产生新增调用批准，也不替代上述正向交付。
+
+文档已同步正式证据集成`5d599c5`。[选择器修复](../evidence/02-terminal-wake-review-fix.md)61/61及原owner3/3、[最终两轴复核](../evidence/review-terminal-wake-final.md)0/0与核心100/100按各自范围复用，不相加。[正式零图片报告](../evidence/02-terminal-wake-real-validation.md)记录产品dd65f35/PID53156/4325、负向GET5/5、活跃主聊天r2单次领取和原生verified、后续GET停止；首轮完整性失败/取消保留，增量文件只读1份。实际Chrome保存7动作、新profile重开6动作均complete，原关闭按钮及T001/T003保持；[最终保护](../evidence/02-terminal-wake-final-preservation.json)与更新前完整基线一致，revision98、31材料、三代任务/图片、奖励及两处已有修改保留。该浏览器保存证明原工程与失败终态展示，不替代合格补缺正向链。
+
+本次8份文档354个本地链接均存在且已跟踪；5份任务/状态文档的原正文与历史Comments逐字保留，仅末尾追加，原验收正文及勾选、正式spec、矩阵A01至A13、07和CONTEXT保持。10项任务仍8项completed，06/07开放；更新前与最终保护的完整preserved快照一致，`git diff --check`通过。纯文档验证复用上述适用证据，未另行运行产品、浏览器或图片工具。

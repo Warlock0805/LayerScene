@@ -371,6 +371,32 @@ test('活跃原请求状态只读，首次唯一领取后新通知查询claimed�
  const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory),status=await f.getStatus(notice);assert.equal(status.claimed,true);assert.equal(status.status,'claimed');assert.equal(status.claimable,false);assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
 });
 
+test('原请求状态GET要求显式职责选择器',async t=>{
+ const f=await terminalWakeFixture(t),diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'required-status-role'}),notice=await f.waitNotice(diagnosis.operation.operationId),url=new URL(notice.currentSessionStatus.url);
+ url.searchParams.delete('role');
+ const response=await fetch(url,{headers:{Authorization:'Bearer '+notice.currentSessionClaim.sessionToken}});
+ assert.equal(response.status,400,'新GET缺少role必须拒绝，不沿原操作默认职责查询');
+});
+
+test('原请求状态GET仅接受三个非空且唯一的选择器，旧POST保持默认职责兼容',async t=>{
+ const f=await terminalWakeFixture(t),diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'required-status-selectors'}),notice=await f.waitNotice(diagnosis.operation.operationId),url=new URL(notice.currentSessionStatus.url),headers={Authorization:'Bearer '+notice.currentSessionClaim.sessionToken};
+ const active=await f.getStatus(notice);assert.equal(active.httpStatus,200);assert.equal(active.claimable,true);assert.equal(active.claimed,false);
+ const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory);
+ for(const key of ['operationId','role','requestId'])for(const value of [undefined,'','   ']){
+  const target=new URL(url);if(value===undefined)target.searchParams.delete(key);else target.searchParams.set(key,value);
+  const response=await fetch(target,{headers});assert.equal(response.status,400,`${key} 缺失或空白必须拒绝`);
+ }
+ for(const key of ['operationId','role','requestId','extra','sessionToken']){
+  const target=new URL(url);target.searchParams.append(key,key==='sessionToken'?notice.currentSessionClaim.sessionToken:'unexpected');
+  const response=await fetch(target,{headers});assert.equal(response.status,400,`${key} 重复或额外字段必须拒绝`);
+ }
+ assert.deepEqual(await fileSnapshot(f.root),before);assert.deepEqual(await fileSnapshot(f.sessionDirectory),privateBefore);
+ const {url:claimUrl,sessionToken,role,...input}=notice.currentSessionClaim;
+ const response=await fetch(claimUrl,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(input)}),claim=await response.json();
+ assert.equal(response.status,200);assert.equal(claim.claimGranted,true,'旧POST省略role继续使用原操作职责');
+ assert.equal((await f.getStatus(notice)).claimed,true);
+});
+
 test('受限原请求状态拒绝错身份和越权查询，过期只读不续租且不授权',async t=>{
  let clock=Date.now();const f=await terminalWakeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000}}),path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'restricted-status'}),notice=await f.waitNotice(diagnosis.operation.operationId),url=new URL(notice.currentSessionStatus.url),token=notice.currentSessionClaim.sessionToken;
  const before=await fileSnapshot(f.root),privateBefore=await fileSnapshot(f.sessionDirectory);

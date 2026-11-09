@@ -1,0 +1,153 @@
+- banner:
+  - link "叠境 LayerScene":
+    - /url: /
+  - generic: 工作流验收 · 新工程 · 恢复副本
+  - generic: 已保存
+  - navigation "工程操作":
+    - button "工程列表"
+    - generic "编辑历史":
+      - button "撤销"
+      - button "恢复"
+    - button "保存工程"
+    - button "备份与恢复"
+    - button "导出"
+    - button "图片与组件依赖"
+    - button "Codex连接设置"
+    - button "项目与聊天"
+    - button "设置"
+- status: 工程已打开。可在画布或左侧选择图层。
+- main:
+  - complementary:
+    - navigation "主工作区":
+      - heading "工作区" [level=2]
+      - button "界面设计"
+      - button "组件制作"
+    - navigation "当前画布工具":
+      - button "组件分析"
+      - button "风格管理": 风格
+      - button "素材管理": 素材与参考
+      - button "任务中心" [expanded]: 任务
+      - button "组件制作聊天"
+    - region "页面与图层":
+      - heading "界面与进度" [level=2]
+      - text: 页面排序
+      - combobox "页面排序":
+        - option "按页面创建时间" [selected]
+        - option "按页面名称"
+      - navigation "工程页面":
+        - button "页面 1 · 画布可编辑"
+        - button "青蓝水墨 · 代表页 · 历史记录"
+        - button "宿主接入核验 · 布局需调整"
+        - button "奖励确认弹窗 · 制作中"
+      - button "批量导入界面图片"
+      - button "新建页面"
+      - button "删除页面"
+      - heading "图层" [level=2]
+      - button "添加普通文字"
+      - paragraph: 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+      - generic "图层操作":
+        - button "上移"
+        - button "下移"
+        - button "显示 / 隐藏"
+        - button "锁定 / 解锁"
+        - button "编组"
+        - button "解组"
+        - button "选择页面"
+        - button "删除选中图层"
+      - paragraph: 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+      - button "独立压暗蒙层 · 保留"
+      - button "游戏底图 · 保留"
+  - generic: 奖励确认弹窗 · 640 × 480 像素
+  - button "缩小画布": −
+  - generic: 90%
+  - button "放大画布": ＋
+  - button "适合窗口"
+  - region "当前界面原图":
+    - generic: 当前原图 · 奖励确认弹窗 · 完整结构参考.png
+    - button "更换原图"
+  - button "游戏底图 · 保留":
+    - img "游戏底图 · 保留"
+  - button "独立压暗蒙层 · 保留":
+    - img "独立压暗蒙层 · 保留"
+  - complementary "创作面板":
+    - button "展开宽视图"
+    - status: 工作流验收 · 新工程 · 恢复副本 · 奖励确认弹窗 · 640 × 480 像素 · 当前原图：奖励确认弹窗 · 完整结构参考.png · 已选 0 个对象
+    - navigation "当前功能工具"
+    - heading "任务中心" [level=1]
+    - button "返回画布" [active]
+    - status: 已读取原任务。核对、恢复保存与原预算续作分别明确执行；新任务请在对应功能中确认范围后提交。
+    - button "刷新任务状态"
+    - heading "当前界面：奖励确认弹窗 · 原批次" [level=2]
+    - paragraph: 已保存原成果 0 项；原请求 1 项；草稿 0 份。
+    - paragraph: 原批准历史账本：已用 待核对；预留 待核对；待核对 待核对；历史余额 待核对；原批准上限 4 次。
+    - paragraph: 原未开始批次已永久停止；账本数值仅供追溯，原批准不能再用于派发。
+    - paragraph: 下一安全动作：查看原记录。
+    - paragraph: 弹窗底板：已停止，保留原记录和成果。用户于2026-11-09直接批准接续方案v1：永久停止已证明未开始的原奖励批次并保留历史，由新主聊天确认同上限替代制作。工程与私有原记录均为未领取queued；无初始化、调用、候选或交付；原聊天确认领取HTTP未发送且图片调用0。旧批准停用后，替代C01/C02各最多2次，整个奖励样本实际累计最多4次。
+    - paragraph: 图片：合格 0/2，已装配 0/2；普通文字：已关联 0/3；整屏布局待审核。
+    - paragraph: 等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。
+    - paragraph: 确认按钮底板 尚无合格素材
+    - paragraph: 普通文字“领取奖励”待独立关联
+    - paragraph: 普通文字“金币 +100”待独立关联
+    - paragraph: 普通文字“确认”待独立关联
+    - paragraph: 整屏待实际对照审核
+    - button "查看原记录"
+    - generic "批次与原记录详情"
+    - heading "当前界面：奖励确认弹窗 · 原批次" [level=2]
+    - paragraph: 已保存原成果 0 项；原请求 1 项；草稿 0 份。
+    - paragraph: 图片额度：已用 待核对；预留 待核对；待核对 待核对；剩余待原账本核对；批准上限 4 次。
+    - paragraph: 下一安全动作：在组件制作中审核原候选。
+    - paragraph: 弹窗底板：原候选已保存，等待实际单件审核。
+    - paragraph: 图片：合格 0/2，已装配 0/2；普通文字：已关联 0/3；整屏布局待审核。
+    - paragraph: 弹窗底板 尚无合格素材
+    - paragraph: 确认按钮底板 尚无合格素材
+    - paragraph: 普通文字“领取奖励”待独立关联
+    - paragraph: 普通文字“金币 +100”待独立关联
+    - paragraph: 普通文字“确认”待独立关联
+    - paragraph: 整屏待实际对照审核
+    - button "在组件制作中审核原候选"
+    - generic "批次与原记录详情"
+    - heading "当前界面：奖励确认弹窗 · 原批次" [level=2]
+    - paragraph: 已保存原成果 1 项；原请求 1 项；草稿 0 份。
+    - paragraph: 图片额度：已用 0 次；预留 0 次；待核对 0 次；剩余 0 次；批准上限 0 次。
+    - paragraph: 下一安全动作：查看已保存的原成果。
+    - paragraph: 组件分析：原成果已保存。
+    - button "查看已保存的原成果"
+    - generic "批次与原记录详情"
+    - generic "其他界面的任务 · 5 个批次"
+    - heading "组件分析 · 奖励确认弹窗" [level=2]
+    - paragraph: 原成果已保存
+    - paragraph: 调用额度：剩余 0 次；批准上限 0 次。
+    - generic "原请求与恢复依据"
+    - button "核对原请求与调用状态"
+    - button "查看原任务与结果"
+    - heading "组件制作 · 奖励确认弹窗" [level=2]
+    - paragraph: 已停止，保留原记录和成果
+    - paragraph: 原批准上限 2 次；本批已永久停止，账本仅供追溯。
+    - generic "原请求与恢复依据"
+    - button "查看原任务与结果"
+    - heading "组件制作 · 奖励确认弹窗" [level=2]
+    - paragraph: 原候选已保存，等待实际单件审核
+    - paragraph: 调用额度：剩余 0 次；批准上限 2 次。
+    - generic "原请求与恢复依据"
+    - button "继续（先核对原执行）"
+    - button "核对原请求与调用状态"
+    - button "查看原任务与结果"
+    - paragraph: 原预算续作前，请先核对原调用、冻结输入与原账本。
+    - generic "其他界面的原请求详情"
+    - heading "创作方向" [level=2]
+    - text: 本次要求
+    - textbox "本次要求"
+    - text: 处理方式
+    - combobox "处理方式":
+      - option "未提交草稿" [selected]
+      - option "独立备选"
+      - option "替换旧方向"
+    - text: 目标原任务
+    - combobox "目标原任务":
+      - option "组件制作 · cb174bc3-dc20-4855-b70d-540d0ebcb0b5" [selected]
+      - option "组件制作 · 3f147874-d308-49fd-bebf-5f260b4d5e57"
+    - text: 确认替换所选原任务及其实际依赖，保留在途返回
+    - checkbox "确认替换所选原任务及其实际依赖，保留在途返回"
+    - button "保存草稿或备选"
+    - button "提交方向替换"
+    - paragraph

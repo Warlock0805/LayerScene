@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-09T07:41:34.235Z",
+  "operationId": "reward-retire-unstarted-20261109-v1",
+  "stopId": "64266689-e022-4f49-9c83-3b735f5492bb",
+  "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "revision": 65,
+  "retired": true,
+  "approvalId": "6c074d91-ee15-42ab-9256-5713d63a9b9e",
+  "memberRequestIds": [
+    "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
+    "e264ed8d-ade6-48b7-8f61-683a7e287be5"
+  ],
+  "maximumActualRewardCalls": 4
+}

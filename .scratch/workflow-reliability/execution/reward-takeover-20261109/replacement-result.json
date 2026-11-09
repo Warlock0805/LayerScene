@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-09T07:42:48.646Z",
+  "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+  "batchId": "afc23f10-ceec-417b-82af-4ae5fc953a12",
+  "listDigest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+  "oldBatchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
+  "oldStopId": "64266689-e022-4f49-9c83-3b735f5492bb",
+  "newMainThreadId": "01a1bf35-7941-7682-9f38-5ed8886d4381",
+  "newApprovalIds": [
+    "ac2b1c91-71fc-4520-9796-86d455a28bbd"
+  ],
+  "members": [
+    {
+      "componentId": "C01",
+      "requestId": "3f147874-d308-49fd-bebf-5f260b4d5e57",
+      "taskId": null,
+      "maxCalls": 2
+    },
+    {
+      "componentId": "C02",
+      "requestId": "ca58daf4-c59a-4558-8f0e-129d91afcfbb",
+      "taskId": null,
+      "maxCalls": 2
+    }
+  ],
+  "maximumActualRewardCalls": 4,
+  "revision": 67
+}

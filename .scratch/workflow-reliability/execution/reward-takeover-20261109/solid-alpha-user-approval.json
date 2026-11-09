@@ -1,0 +1,27 @@
+{
+  "at": "2026-11-09T08:10:03.072Z",
+  "scope": "reward-solid-alpha-proposal-v1",
+  "proposal": "solid-alpha-proposal.md",
+  "proposalSha256": "ec8f9d31eb6c47a03d1ff5a77dfb939489cde3a69b7b7de8b9347ef5c7ddba48",
+  "actor": "user",
+  "answer": "批准新增功能及条件式最多2次alpha（推荐）",
+  "newCalls": [
+    {
+      "componentId": "C01",
+      "maxCalls": 1,
+      "phase": "alpha",
+      "condition": "原direct1+solid1终结且唯一solid已审核合格，原owner已释放，先完成软件审查与零图片验证"
+    },
+    {
+      "componentId": "C02",
+      "maxCalls": 1,
+      "phase": "alpha",
+      "condition": "仅原两次结束且留下唯一已审合格solid、无合格透明交付时；否则不创建续作批准"
+    }
+  ],
+  "additionalMaxCalls": 2,
+  "originalMaxCalls": 4,
+  "totalRewardMaximum": 6,
+  "perComponentLineageMaximum": 3,
+  "stopCondition": "每件仅一次；合格即停；质量失败即结束；未知或保存失败不重生；未用额度不转移"
+}

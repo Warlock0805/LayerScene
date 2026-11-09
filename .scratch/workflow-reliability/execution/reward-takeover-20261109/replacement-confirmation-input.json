@@ -1,0 +1,78 @@
+{
+  "at": "2026-11-09T07:42:46.193Z",
+  "userApproval": "接续方案v1直接批准；旧批次已永久停止；同一奖励样本实际累计最多4次。",
+  "body": {
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "listDigest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+    "componentIds": [
+      "C01",
+      "C02"
+    ],
+    "actor": "user",
+    "purpose": "production",
+    "route": "transparent-first-v3",
+    "maxCalls": 4,
+    "memberBudgets": [
+      {
+        "componentId": "C01",
+        "maxCalls": 2
+      },
+      {
+        "componentId": "C02",
+        "maxCalls": 2
+      }
+    ],
+    "stopCondition": "单件合格即停；每件最多2次、总计最多4次；调用结果未知、平台拒绝、身份或界面版本变化、保留失败时停止对应新增调用，保全原结果，不转移旧额度。",
+    "expectedPageDigest": "77af327be302de7c4026586831ed4f878acbf3325a0e2f487adae96ccd91feba",
+    "expectedScope": {
+      "members": [
+        {
+          "componentId": "C01"
+        },
+        {
+          "componentId": "C02"
+        }
+      ],
+      "blockedComponentIds": [],
+      "newComponentIds": [
+        "C01",
+        "C02"
+      ]
+    },
+    "productionReview": {
+      "coverage": "full",
+      "preservation": {
+        "layout": "640×480；C01显示框x120,y80,w400,h300；C02显示框x220,y276,w200,h56；按实际PNG主体透明留白确定placement，两个保留层固定在最底部。",
+        "text": "三条独立文字领取奖励、金币 +100、确认；Microsoft YaHei 24px居中白色；文字框依次160,110,320,40；180,190,280,40；250,286,140,36。",
+        "values": "数值金币 +100逐字保留，属于独立可编辑文字，不进入图片。",
+        "overlay": "独立黑色Alpha128蒙层及游戏底图保持原始PNG字节、位置0,0、尺寸640×480、旋转0及底图在下蒙层在上的层级。",
+        "artwork": "两件透明PNG仅完整蓝色圆角底板青蓝边框顶部线、橙金圆角按钮底板浅金边框；保留原参考造型色彩和连续平面，排除普通文字、背景、蒙层与外围装饰。",
+        "changeArea": "新图层可见像素仅在[120,80,520,380)；区域外RGBA须与正式基线一致；原三页、旧素材与预算保持。"
+      },
+      "preservedLayerIds": [
+        "a684faf4-f652-4465-bbe3-5607e40d0f20",
+        "1d44c1ff-7c73-4144-9f35-87a9a41aa48d"
+      ],
+      "textDependencies": [
+        {
+          "textIndex": 0,
+          "content": "领取奖励",
+          "kind": "component",
+          "componentId": "C01"
+        },
+        {
+          "textIndex": 1,
+          "content": "金币 +100",
+          "kind": "component",
+          "componentId": "C01"
+        },
+        {
+          "textIndex": 2,
+          "content": "确认",
+          "kind": "component",
+          "componentId": "C02"
+        }
+      ]
+    }
+  }
+}

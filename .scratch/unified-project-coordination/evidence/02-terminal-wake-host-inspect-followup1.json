@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-11-09T02:54:03.324Z",
+  "httpStatus": 200,
+  "operationId": "probe-74715b92162e0b1e0f4923b43ba264b4c56707dba338cfdc4cc2780c1c041985",
+  "state": "pending-native",
+  "message": "已收到诊断回写，等待核对当前聊天的实际执行记录",
+  "requiredFiles": [
+    {
+      "path": "E:\\LayerScene\\docs\\component-generation.md",
+      "sha256": "8db292ad20ee796a9fb6821c8b99b282751f5c200c9cc018389e83602d471ec7"
+    }
+  ],
+  "capabilities": {},
+  "newImageCalls": 0,
+  "scope": "同一新诊断只读跟进，不重复领取或执行。"
+}

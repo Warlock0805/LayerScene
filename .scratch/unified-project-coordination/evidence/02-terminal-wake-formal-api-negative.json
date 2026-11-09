@@ -1,0 +1,36 @@
+{
+  "capturedAt": "2026-11-09T02:51:06.835Z",
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "sourceHead": "dd65f35e1644d073709ad9fad02135245e308edd",
+  "revision": 98,
+  "cases": [
+    {
+      "name": "no-bearer",
+      "httpStatus": 403,
+      "error": "原请求状态查询需要受限认证"
+    },
+    {
+      "name": "invalid-bearer",
+      "httpStatus": 403,
+      "error": "工程操作失败，请检查工程文件或本地目录权限"
+    },
+    {
+      "name": "editor-auth-is-not-wake-auth",
+      "httpStatus": 403,
+      "error": "原请求状态查询需要受限认证"
+    },
+    {
+      "name": "missing-explicit-role",
+      "httpStatus": 400,
+      "error": "原请求状态查询选择器不完整"
+    },
+    {
+      "name": "duplicate-role",
+      "httpStatus": 400,
+      "error": "原请求状态查询选择器重复"
+    }
+  ],
+  "newImageCalls": 0,
+  "scope": "正式服务仅GET验证认证/选择器拒绝；未使用旧通知凭据、未POST旧领取，不代表合法Bearer或真实宿主正向验证。"
+}

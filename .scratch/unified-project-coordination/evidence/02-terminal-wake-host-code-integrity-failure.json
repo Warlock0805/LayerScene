@@ -1,0 +1,15 @@
+{
+  "schema": "terminal-wake-host-code-integrity-v1",
+  "requestId": "probe-74715b92162e0b1e0f4923b43ba264b4c56707dba338cfdc4cc2780c1c041985",
+  "actualCallId": "call_81af9b459aad4dea840ee2ee19f80648",
+  "turnId": "01a1be0b-87c5-7c20-8387-1effd4ee6fb5",
+  "expectedCodeSha256": "ac1416d67f869f6591bf0a0814d247221f3517712d54e2d4df9e536dac8f5d1d",
+  "actualCodeSha256": "e735aa349d87a6aaf1c7fc26c47a53bb671d4d3efd8fd4e3d9bb2af6a22b8013",
+  "expectedLength": 1212,
+  "actualLength": 1243,
+  "firstDifference": 349,
+  "exact": false,
+  "result": "原样代码核验未通过；实际读取文件和认证回写已经发生，原生状态pending-native。",
+  "reason": "root从JSON转录固定代码时路径多重转义；保留真实调用，不修改验证器或补造原生证明，不对该原诊断重跑代码。",
+  "newImageCalls": 0
+}

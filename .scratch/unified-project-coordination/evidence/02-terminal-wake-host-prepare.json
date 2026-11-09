@@ -1,0 +1,14 @@
+{
+  "observedAt": "2026-11-09T02:51:26.525Z",
+  "action": "prepare",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "inputOperationId": "upc-terminal-wake-files-20261109",
+  "newImageCalls": 0,
+  "httpStatus": 200,
+  "operation": {
+    "operationId": "probe-74715b92162e0b1e0f4923b43ba264b4c56707dba338cfdc4cc2780c1c041985",
+    "state": "waiting",
+    "role": "editing",
+    "createdAt": 1794192686891
+  }
+}

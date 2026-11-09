@@ -1,0 +1,8 @@
+{
+  "observedAt": "2026-11-09T03:04:20.393Z",
+  "requestId": "probe-74715b92162e0b1e0f4923b43ba264b4c56707dba338cfdc4cc2780c1c041985",
+  "httpStatus": 200,
+  "state": "cancelled",
+  "reason": "结束本轮已确认固定代码转录不一致的自测，保留原始回写与核验记录",
+  "newImageCalls": 0
+}

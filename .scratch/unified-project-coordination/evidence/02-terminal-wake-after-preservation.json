@@ -1,0 +1,168 @@
+{
+  "capturedAt": "2026-11-09T02:47:57.029Z",
+  "phase": "after",
+  "preserved": {
+    "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+    "revision": 98,
+    "diskSha256": "51546c0ce3bd14f3cda8cdf12b6cdb17d7da711b72e2b0d6232356716aba8c68",
+    "projectSha256": "d776dd82667f4e68d497dd9aef4b62e0b011a8f83caf85cd27ba95c921238fa1",
+    "rewardSha256": "ec2da40e3a509140906585ff8bac26a5128e82f41997337eeb2dfb81213c422c",
+    "originalChanges": [
+      {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/current-session-plan.md",
+        "sha256": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/workflow-reliability/execution/reward-current-state.json",
+        "sha256": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+      }
+    ],
+    "tasks": [
+      {
+        "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+        "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+        "taskSha256": "1c818badd34ded7eaedd2eed0da5dab31c1549bbb13731f4fa53f26ac0d5792b",
+        "imageSha256": "54afe0af8ab063cd66ea43df1968e6f253f85bbb785142b619619996791d9257"
+      },
+      {
+        "taskId": "ec08e808-5132-412f-a99a-0f32eaebd481",
+        "requestId": "7a82ef76-bf84-40ea-ba8e-b4ccde3fca6b",
+        "taskSha256": "2ae45b9470c4e31361bf050f291cd1d2a4693a4f0ba2eb392041a4fe26ec407c",
+        "imageSha256": "5fb3911f367ad6a8588d62c4aa5d877b266447d19cacc26c3ab926366cab6fa4"
+      },
+      {
+        "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+        "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+        "taskSha256": "7fe615825f016f8467a55f72fd93695c1b87f9c7a571bcff19ca6e1012c423e1",
+        "imageSha256": "1e09522cdfc4d95cefef7e96ec9691a61f1bc27e36bd6ad1a758b592fa955a29"
+      }
+    ],
+    "materials": [
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-imagegen-parameters-v1.json",
+        "sha256": "7e1b1df42c358e48aba262b37689534845a75f8230822b30f6efb4464b5eb80c"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\3c5e4b3161f8422a9e7420d77f52db28.json",
+        "sha256": "4d69e562ed3ad0c6b4410cafdacb89bad481c3dc66555120295d7efe5912fd75"
+      },
+      {
+        "path": "C:/Users/Administrator/.codex/generated_images/01a1ba0c-602c-7b12-9f04-3341533440eb/exec-2584d5d5-409b-4218-893a-73cc6473a39b.png",
+        "sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\solid\\temp\\C01.3c5e4b3161f8422a9e7420d77f52db28.candidate.png",
+        "sha256": "5291973960f52cbef41b7e4f19ebdb925f0a345cb1c53fd042c3ac86585a15f7"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/solid-actual-visual-review.json",
+        "sha256": "b1b7c46e839da654195709d5ecc84c3fd0fc8c445459248cd0eeba89ac92dccc"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-36656797c9e84835984ecec3c42c1e84/actual-imagegen-parameters-v1.json",
+        "sha256": "654e63178e7db5751681811f1d70db6559906a1cdfbe4377424384b52b22ef76"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\36656797c9e84835984ecec3c42c1e84.json",
+        "sha256": "fe5c2c4a19b8d76f8cd6d6eb9db9be09239a4bbc72ece1c880d7d2b418a49409"
+      },
+      {
+        "path": "C:/Users/Administrator/.codex/generated_images/01a1ba12-a389-72c0-97ec-8014eb9cd0ab/exec-d6cc9e49-8062-4261-9b64-ec7b52b44615.png",
+        "sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.36656797c9e84835984ecec3c42c1e84.candidate.png",
+        "sha256": "7189f5007e270227cbcf60b2e27bd1abae52f298d196386bb40b7e92a5e869c0"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha01-actual-visual-review.json",
+        "sha256": "0d1ea6edbce7d658a524926379900edd9cfe028513f01aa115edad9112b9266a"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\36656797c9e84835984ecec3c42c1e84\\receipt.json",
+        "sha256": "5413bc78c858724770650958c10d25b0b4dfbd3d4fe47897724d38ec988688ba"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/alpha-d1d68bcfac5e4b0fbcfd1ce73dd1e104/actual-imagegen-parameters-v1.json",
+        "sha256": "48d011dea62e669fbfb55bc5ccb50ec739e108c913920e67a23922be833c3d35"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\returns\\d1d68bcfac5e4b0fbcfd1ce73dd1e104.json",
+        "sha256": "36fc0d66808f368483668a995185747d29a9851760c63428aac80b2f091099c2"
+      },
+      {
+        "path": "C:/Users/Administrator/.codex/generated_images/01a1ba16-c3ba-70f0-a36d-8c46bdd1ab8b/exec-da9ad4b9-53dd-4949-83d0-b05ad6daa5df.png",
+        "sha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\workflow\\stages\\C01\\alpha\\temp\\C01.d1d68bcfac5e4b0fbcfd1ce73dd1e104.candidate.png",
+        "sha256": "4bfbd2bc110627da864b95122b02a33e277afaecc61741ea106dc20cb5c3a13b"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/successor-runtime/teal-31f05e17/alpha02-actual-visual-review.json",
+        "sha256": "2a130292eea12310fcdba71900a754cc193f7c91fe10ed7ab4cc5e597f41bf9c"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\ec08e808-5132-412f-a99a-0f32eaebd481\\alpha\\d1d68bcfac5e4b0fbcfd1ce73dd1e104\\receipt.json",
+        "sha256": "c8a60743c0ac82ae844a44f42ae9e17a93151bf6d771498191bea89eb100d2ec"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/04-alpha-01-delegation.json",
+        "sha256": "1bcee809c09764d65434bd6c77265a3aed559feca349048661bc01ba5866af06"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/task.json",
+        "sha256": "09afd14dbf901aed8fd0eb489d18dd2a6d27ddff648b3bab218ec1f863a54d91"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/actual-tool-arguments.json",
+        "sha256": "ab2e3d3de85acc5409561ae887ec8a4fa37543795715fd001618bcd392a316b2"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\0439c7b39b4f4ec4a7ae74a24d48487d.json",
+        "sha256": "84ba7164a34094f777cdd5b362d90db7cbfcf4b69a3cc63f538602abdbcbd739"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\0439c7b39b4f4ec4a7ae74a24d48487d\\C01.0439c7b39b4f4ec4a7ae74a24d48487d.candidate.png",
+        "sha256": "d4e9a5aa9a3d681124eeacba36bc817625c139690c59a6607a67d668c8ce0d91"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/0439c7b39b4f4ec4a7ae74a24d48487d/receipt.json",
+        "sha256": "719cb922a71943448e1d271aa3a1135db6f9345c4458beab24c4294bdff4b1b4"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/09-alpha-01-actual-visual-review.json",
+        "sha256": "7e201225ac4917fc597ff5941233ffb81a2f432cad4dbf3afa6323b989d94a81"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/11-alpha-02-delegation.json",
+        "sha256": "4052de4d3471d8723c8d16b8714eef92d6ca3f0385adf9711810a784682e10ef"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/task.json",
+        "sha256": "fb1b6bcdaad5f5636e2151c85cacca222008d835823d257a08e9c850d02198aa"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/actual-tool-arguments.json",
+        "sha256": "3b5117dc9a7505d9dfd6b4b19076b4a9938ecfc1936865962dc55140e873a409"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\returns\\9eb45b52e5ce49c49931ae5f2fde2290.json",
+        "sha256": "ccc4b76a0a5a9fa8c39aee8ea0ac292563191e8cb9f2817ab4866a9b9e1b5c9e"
+      },
+      {
+        "path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c\\alpha\\9eb45b52e5ce49c49931ae5f2fde2290\\C01.9eb45b52e5ce49c49931ae5f2fde2290.candidate.png",
+        "sha256": "d9f5f98308248d901943107aac904235bc0363d53a7ffdf98b20c52b20a25ae9"
+      },
+      {
+        "path": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/generation/f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c/alpha/9eb45b52e5ce49c49931ae5f2fde2290/receipt.json",
+        "sha256": "fafba975d428e0a85a4d6eea6f39ac2479979e17cafcca513dd3eb2551bcfac1"
+      },
+      {
+        "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/intermediate-runtime/teal-dd1f00e7/17-alpha-02-actual-visual-review.json",
+        "sha256": "0b1e6dee9fb5cd5cdb06b8145b72bb266dd27728d484a7a9035b84a3490ef6d5"
+      }
+    ]
+  },
+  "scope": "只读核对同一专项、三代已结束请求、31份调用材料、原奖励及两处已有修改；不分配、领取或回写请求。"
+}

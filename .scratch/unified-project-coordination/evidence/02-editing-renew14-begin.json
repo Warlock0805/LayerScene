@@ -1,0 +1,41 @@
+{
+  "observedAt": "2026-11-09T02:51:06.946Z",
+  "status": 200,
+  "operationId": "upc-real-editing-01",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "role": "editing",
+  "state": "ready",
+  "expiresAt": 1794147652599,
+  "expired": true,
+  "bindingId": "35aca6ba-05c0-4340-90cb-4fd162538693",
+  "sessionId": "abb32cfe-d18b-4871-a405-86e3636f3936",
+  "threadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+  "challenge": {
+    "mode": "current-session-open-v1",
+    "operationId": "upc-real-editing-01",
+    "digest": "193ea624e5a6d481c705c91ebb046b9636ae0ec7123a29eaa2ada48441859a53",
+    "createdAt": 1794192666942,
+    "expiresAt": 1794194466942,
+    "expectedHost": "local",
+    "expectedProject": {
+      "host": "local",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "name": "叠境 · LayerScene"
+    },
+    "artifact": {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\43ade1c7-a0b7-41d8-8b4a-8143ba07fbb3.json",
+      "sha256": "193ea624e5a6d481c705c91ebb046b9636ae0ec7123a29eaa2ada48441859a53"
+    }
+  },
+  "instructions": {
+    "tool": "open_in_codex",
+    "arguments": {
+      "target": {
+        "type": "file",
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\43ade1c7-a0b7-41d8-8b4a-8143ba07fbb3.json"
+      }
+    },
+    "message": "在同一工程主聊天打开此精确文件完成连接续期；沿原请求与原批准继续。"
+  },
+  "scope": "原生挑战续期保留原 binding、session、请求、批准和预算；凭据保留应用私有存储"
+}

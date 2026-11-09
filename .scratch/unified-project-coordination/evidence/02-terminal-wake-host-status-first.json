@@ -1,0 +1,10 @@
+{
+  "schema": "terminal-wake-host-observation-v1",
+  "requestId": "probe-74715b92162e0b1e0f4923b43ba264b4c56707dba338cfdc4cc2780c1c041985",
+  "action": "status-before",
+  "result": "local_assertion_failed_before_http",
+  "classification": "验收脚本预期错误：原私有连接凭据文件保留旧格式，没有role字段；职责以本次已核验editing操作及新诊断的editing字段明确提供，不改写私有文件。",
+  "httpRequests": 0,
+  "claims": 0,
+  "newImageCalls": 0
+}

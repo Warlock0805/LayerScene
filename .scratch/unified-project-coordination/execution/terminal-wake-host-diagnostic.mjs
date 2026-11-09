@@ -5,13 +5,16 @@ import { createWorkflowRuntime } from '../../../src/editor/component-runtime.js'
 
 const action = process.argv[2];
 assert(['prepare', 'status-before', 'claim', 'inspect', 'status-after'].includes(action));
+const cycle = process.argv[3] ?? 'first';
+assert(['first', 'r2'].includes(cycle));
+const prefix = cycle === 'first' ? '02-terminal-wake-host' : '02-terminal-wake-host-r2';
 const evidence = new URL('../evidence/', import.meta.url);
-const output = new URL(`02-terminal-wake-host-${action}.json`, evidence);
+const output = new URL(`${prefix}-${action}.json`, evidence);
 try { await access(output); throw new Error('该步骤证据已存在，必须核对同一原请求，不重复操作'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 const projectId = 'dc7daf79-1057-486a-8633-ed49b722933c';
 const base = `/api/projects/${projectId}`;
-const inputOperationId = 'upc-terminal-wake-files-20261109';
+const inputOperationId = cycle === 'first' ? 'upc-terminal-wake-files-20261109' : 'upc-terminal-wake-files-20261109-r2';
 const call = await localApi();
 const record = { observedAt: new Date().toISOString(), action, projectId, inputOperationId, newImageCalls: 0 };
 const operationView = operation => Object.fromEntries(['operationId', 'state', 'role', 'projectId', 'threadId', 'createdAt', 'expiresAt'].filter(key => ['string', 'boolean', 'number'].includes(typeof operation?.[key])).map(key => [key, operation[key]]));
@@ -28,7 +31,7 @@ if (action === 'prepare') {
   assert(record.operation.operationId?.startsWith('probe-'));
   assert.notEqual(record.operation.operationId, 'probe-df6cad0521dfa170f643c881b0613a5707e0d449e749abb3a0e264d8dbbb2c08');
 } else {
-  const prepared = JSON.parse(await readFile(new URL('02-terminal-wake-host-prepare.json', evidence), 'utf8'));
+  const prepared = JSON.parse(await readFile(new URL(`${prefix}-prepare.json`, evidence), 'utf8'));
   assert.equal(prepared.inputOperationId, inputOperationId);
   const requestId = prepared.operation.operationId;
   assert(requestId?.startsWith('probe-'));
@@ -41,13 +44,15 @@ if (action === 'prepare') {
   } else {
     const session = JSON.parse(await readFile('C:/Users/Administrator/AppData/Local/LayerScene/.upc-acceptance/editing-session.json', 'utf8'));
     assert.equal(session.operationId, 'upc-real-editing-01');
-    assert.equal(session.role, 'editing');
+    assert.equal(prepared.operation.role, 'editing');
+    assert(session.role === undefined || session.role === 'editing');
+    const role = 'editing';
     assert.equal(typeof session.sessionToken, 'string');
     if (action === 'claim') {
-      const checked = JSON.parse(await readFile(new URL('02-terminal-wake-host-status-before.json', evidence), 'utf8'));
+      const checked = JSON.parse(await readFile(new URL(`${prefix}-status-before.json`, evidence), 'utf8'));
       assert.equal(checked.requestId, requestId);
       assert.equal(checked.status.claimable, true, '未取得明确可领取状态，不提交领取');
-      const response = await fetch('http://127.0.0.1:4325' + base + '/current-session/claim', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.sessionToken }, body: JSON.stringify({ operationId: session.operationId, role: session.role, requestId }) });
+      const response = await fetch('http://127.0.0.1:4325' + base + '/current-session/claim', { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.sessionToken }, body: JSON.stringify({ operationId: session.operationId, role, requestId }) });
       const result = await response.json();
       record.httpStatus = response.status;
       record.claimGranted = result.claimGranted;
@@ -59,7 +64,7 @@ if (action === 'prepare') {
         record.instructions = { code: result.instructions.code };
       }
     } else {
-      const query = new URLSearchParams({ operationId: session.operationId, role: session.role, requestId });
+      const query = new URLSearchParams({ operationId: session.operationId, role, requestId });
       const response = await fetch('http://127.0.0.1:4325' + base + '/current-session/request-status?' + query, { headers: { Authorization: 'Bearer ' + session.sessionToken }, redirect: 'error' });
       const status = await response.json();
       record.httpStatus = response.status;

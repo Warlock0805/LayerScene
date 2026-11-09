@@ -1,0 +1,11 @@
+{
+  "schema": "terminal-wake-formal-observation-v1",
+  "sourceHead": "dd65f35e1644d073709ad9fad02135245e308edd",
+  "case": "missing-role-without-bearer",
+  "expectedByInitialScript": 400,
+  "actualHttpStatus": 403,
+  "scriptResult": "assertion_failed",
+  "classification": "验收脚本预期错误：缺少Bearer认证头时先拒绝认证，尚未进入选择器校验；不是产品缺陷。后续缺字段用例使用非真实Bearer占位，仅通过认证头格式检查，不使用原通知凭据。",
+  "newImageCalls": 0,
+  "oldRequestClaims": 0
+}

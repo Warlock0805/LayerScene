@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { localApi } from './local-api.mjs';
 
 const phase = process.argv[2];
-assert(['before', 'after'].includes(phase), '指定 before 或 after');
+assert(['before', 'after', 'final'].includes(phase), '指定 before、after 或 final');
 const evidence = new URL('../evidence/', import.meta.url);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const projectId = 'dc7daf79-1057-486a-8633-ed49b722933c';
@@ -43,7 +43,7 @@ const tasks = [old.tasks[0].id, old.tasks[1].id, final.taskId].map(id => {
   return { taskId: id, requestId: task.requestId, taskSha256: sha(JSON.stringify(task)), imageSha256: sha(JSON.stringify(image)) };
 });
 const preserved = { projectId, revision: project.revision, diskSha256: sha(disk), projectSha256: sha(JSON.stringify(project)), rewardSha256, originalChanges, tasks, materials };
-if (phase === 'after') {
+if (phase === 'after' || phase === 'final') {
   const before = JSON.parse(await readFile(new URL('02-terminal-wake-before-preservation.json', evidence), 'utf8'));
   assert.deepEqual(preserved, before.preserved, '迟到通知修复期间原工程或材料发生变化');
 }

@@ -38,7 +38,7 @@ node --test test/editor/component-alpha-isolation.test.js
 
 公开应用行为覆盖：三代历史原返回漂移及原批次暂停阻止新增范围；准备认证保存中断503后冷重开沿同批准/request/task/image恢复；并发开始及冷重传只一次投递；跨kind排他及同批准一次消费；首alpha拒绝沿用图级owner；完整最小包与原样参数；保存失败保留原attempt并拒绝新生；暂停后同次受控合格返回原版保存、恢复仅应用该补缺版本；完整谱系补根；三代task及材料原字节保持；已有独立“继续”文字层、位置与尺寸保持；原PNG资产及导出字节一致，保存重新打开保留谱系与预算；已发后方向替换及unknown冷恢复无重生。
 
-四个发布版本通过`createWorkflowRuntime().requireWorkflowVersion`的完整文件/指纹核验；旧三个发布目录相对实施基线没有变化。Node语法、23个Python文件AST及`git diff --check`通过。
+四个发布版本通过`createWorkflowRuntime().requireWorkflowVersion`的完整文件/指纹核验；旧三个发布目录相对实施基线没有变化。Node语法、23个Python文件AST及`git -c core.whitespace=cr-at-eol,-blank-at-eof diff ce9884f --check`通过；该检查接受冻结资源沿用的CRLF和文件末尾空行。
 
 ## 验证范围
 

@@ -13,6 +13,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {openComponentPanel} from '../../test-support/component-page.js';
 import {fixtureProductionReview} from '../../test-support/production-review.js';
+import {fetchTestRoot} from '../../test-support/test-http.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const specIds=['subject','geometry','appearance','details','exclusions','completion','effects'];
 function solidPng(){
@@ -29,7 +30,7 @@ async function fixture(t,{maxCalls=1,single=false,withAssembly=false}={}){
  let server=makeServer();
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:5});});
- let origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ let origin=`http://127.0.0.1:${server.address().port}`,token=(await(await fetchTestRoot({server,origin,phase:'fallback-fixture-initial-root',diagnostic:message=>t.diagnostic(message)})).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};
  const p=await service.create({name:'单图顺序制作协议',width:512,height:512}),planning=createReferencePlanning(service),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=await planning.upload(p.id,{pageId:p.pages[0].id,name:'源图.png',role:'structure',png:png.toString('base64')}),ref=uploaded.referencePlanning.references.at(-1);

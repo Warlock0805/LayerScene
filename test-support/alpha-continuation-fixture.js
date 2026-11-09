@@ -19,8 +19,8 @@ export function solidPng(){
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 
-export async function fixture(t,{maxCalls=1,single=false,withAssembly=false,withText=false,approvedComponentIds=single?['C01']:['C01','C02']}={}){
- const root=await mkdtemp(join(tmpdir(),'ls-image-coordination-')),envelopes=[];let service=new ProjectService(root);
+export async function fixture(t,{maxCalls=1,single=false,withAssembly=false,withText=false,approvedComponentIds=single?['C01']:['C01','C02'],serviceOptions={}}={}){
+ const root=await mkdtemp(join(tmpdir(),'ls-image-coordination-')),envelopes=[];let service=new ProjectService(root,serviceOptions);
  const makeServer=()=>createEditorServer({root,service,codex:{routing:false,componentExecution:true,executionScheduling:true,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:600000,transport:{async submit(e){envelopes.push(e);return {};}}}});
  let server=makeServer();
  server.listen(0,'127.0.0.1');await once(server,'listening');

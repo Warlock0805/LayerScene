@@ -6,6 +6,8 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 async function endedRoot(t,options={}){
  const f=await fixture(t,{single:true,maxCalls:2,...options}),a=await f.submit('C01'),prepared=await f.prepare(a),opaque=solidPng();
@@ -138,6 +140,30 @@ test('同次保存恢复后合格子版本补齐原根，暂停延后应用且�
  const exported=await f.call(f.base+'/finish-export',{exportId:ex.value.id,png:f.png.toString('base64'),fonts:ex.value.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:true})),includeProjectBackup:true});assert.equal(exported.status,200,JSON.stringify(exported.value));assert.ok(exported.value.files.includes('project.layerscene.json'));
  await f.restart();assert.equal((await f.call(f.base+'/assembly-state/'+f.batch.id)).value.members[0].status,'placed');assert.deepEqual(await f.service.asset(f.p.id,supplement.versionId),f.png);
 
+});
+
+test('单次透明合格交付正式释放父锁后冷读仍可按原根装配',async t=>{
+ const f=await endedRoot(t,{withAssembly:true}),original=(await f.call(f.base)).value.componentGeneration.tasks[0],a=await start(f,await approved(f)),prepared=await f.prepare(a,{dispatch:false});
+ const reserved=await a.op('advance',{ready:freshReady('released-qualified-alpha')});assert.equal(reserved.status,200,reserved.value.error);const work=reserved.value.application.work;
+ await alphaSave(f,a,work);assert.equal((await f.review(a,{...prepared,work})).value.application.status,'delivered');assert.equal((await f.complete(a)).status,200);
+ const completed=(await f.call(f.base)).value,child=completed.componentGeneration.tasks.at(-1),version=completed.versions.find(v=>v.id===child.binding.versionId),output=join(child.taskDirectory,'workflow');
+ assert.equal(completed.componentImageCoordination.images.find(image=>image.id===child.imageCoordinationId).owner.state,'released');assert.equal(version.sha256,sha(f.png));
+ const release=String.raw`import json,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from scripts import workflow_guard as g
+path=Path(sys.argv[2])/'.workflow.lock'
+lock=json.loads(path.read_text(encoding='utf-8'))
+g.release_lock(path,sys.argv[3],sys.argv[4],lock['fencing_token'])
+print(json.dumps({'released':not path.exists()}))`;
+ const released=await promisify(execFile)('python',['-B','-c',release,child.workflow.root,output,'layerscene-'+child.id,child.id],{env:{...process.env,PYTHONIOENCODING:'utf-8'}});assert.equal(JSON.parse(released.stdout).released,true);
+ await f.restart();const archive=await f.service.readQualifiedDelivery(f.p.id,version);assert.equal(archive.sha256,version.sha256);assert.equal(archive.summary.qualification.all_qualified,true);assert.equal(archive.dispatchGranted,false);await assert.rejects(readFile(join(output,'.workflow.lock')),{code:'ENOENT'});
+ const placement={operationId:'released-source-integrity',pageId:f.p.pages[0].id,componentId:version.componentId,versionId:version.id},qualifiedPng=await readFile(archive.path),assetPath=join(f.service.directory(f.p.id),'assets',version.id+'.png');
+ await writeFile(archive.path,Buffer.concat([qualifiedPng,Buffer.from('controlled-drift')]));await assert.rejects(f.service.placeVersion(f.p.id,placement),/合格来源不可用/);await writeFile(archive.path,qualifiedPng);
+ await writeFile(assetPath,Buffer.concat([f.png,Buffer.from('controlled-drift')]));await assert.rejects(f.service.placeVersion(f.p.id,placement),/合格原图摘要不符/);await writeFile(assetPath,f.png);
+ const plan=await f.call(f.base+'/assembly-plan',{batchId:f.batch.id,sourceReferenceId:f.batch.source.id,sourceSha256:f.batch.source.sha256,evidence:'正式释放后沿原根合格子版本装配',images:[{componentId:'C01',instanceId:child.binding.instanceId,versionId:version.id,referenceBBox:prepared.identity.bbox,placement:{x:12,y:18,width:120,height:45,rotation:0},z:2,placeExisting:true,evidence:'已审原PNG精确显示框'}],texts:[]});assert.equal(plan.status,200,plan.value.error);
+ const applied=await f.call(f.base+'/apply-assembly',{batchId:f.batch.id,planDigest:plan.value.digest,operationId:'apply-released-solid-alpha'});assert.equal(applied.status,200,applied.value.error);assert.equal(applied.value.state.members[0].status,'placed',applied.value.state.members[0].error);
+ const current=(await f.call(f.base)).value,node=current.pages[0].instances.find(n=>n.id===child.binding.instanceId);assert.deepEqual({x:node.x,y:node.y,width:node.width,height:node.height},{x:12,y:18,width:120,height:45});assert.equal(node.versionId,version.id);assert.deepEqual(await f.service.asset(f.p.id,version.id),f.png);assert.deepEqual(current.componentGeneration.tasks[0],original);assert.equal(f.envelopes.filter(e=>e.requestId===a.e.requestId).length,1);await assert.rejects(readFile(join(output,'.workflow.lock')),{code:'ENOENT'});
 });
 
 const text=node=>[node.textContent,...node.children.map(text)].join(' ');

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createSkillAdapter } from './component-generation.js';
+import { createArchiveReader } from './portable-skill.js';
 import { archivedQualification } from './portable-project.js';
 import { pngSize } from './png.js';
 const copy=v=>structuredClone(v);
@@ -51,7 +51,7 @@ export function qualifiedVersion(service,id,componentId,versionId) {
 export async function checkedQualifiedVersion(service,id,componentId,versionId) {
  const {version,task}=qualifiedVersion(service,id,componentId,versionId),bytes=await service.asset(id,versionId);
  if(hash(bytes)!==version.sha256)throw service.editError(`合格原图摘要不符：${versionId}，请恢复原素材`,409);
- const adapter=service.reuseAdapter??createSkillAdapter({runtime:service.workflowRuntime}),root=join(service.directory(id),'generation',task.id);
+ const adapter=service.reuseAdapter??createArchiveReader({runtime:service.workflowRuntime}),root=join(service.directory(id),'generation',task.id);
  let qualification;
  try{
   qualification=await archivedQualification(service,id,version)??await adapter({operation:'delivery',operation_id:randomUUID(),arguments:{},output:join(root,'workflow'),evidence:join(root,'evidence'),task:task.id,workflow:task.workflow,owner:`layerscene-${task.id}`});

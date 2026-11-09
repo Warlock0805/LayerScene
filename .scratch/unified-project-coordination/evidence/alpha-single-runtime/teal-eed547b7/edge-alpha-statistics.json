@@ -1,0 +1,17 @@
+{
+  "candidatePath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\alpha\\12eab4a2e5224721b4f376fb9684ed91\\C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+  "candidateSha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+  "size": [
+    2172,
+    724
+  ],
+  "criterion": "min(R,G,B)>=240",
+  "pixelCount": 7770,
+  "alphaCounts": {
+    "1": 7586,
+    "2": 160,
+    "3": 24
+  },
+  "alphaAtLeast200": 0,
+  "originalBytesModified": false
+}

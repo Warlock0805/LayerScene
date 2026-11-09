@@ -1,0 +1,31 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "running",
+  "error": null,
+  "application": {
+    "status": "delivered",
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "dispatchGranted": false,
+    "authority": {
+      "reply": {
+        "id": "single-commit-reviewed-07",
+        "receipt": "single-commit-reviewed-07",
+        "sha256": "6a5c8799895e6692dcee62b7d32bb6753bda7a6933084132940212378d0adcc2",
+        "state": "delivered",
+        "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+        "work": {}
+      },
+      "result": {
+        "attempt_id": "12eab4a2e5224721b4f376fb9684ed91",
+        "component_id": "C01",
+        "delivered": true,
+        "delivery": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+        "phase": "alpha",
+        "stage_done": true
+      },
+      "error": null,
+      "evidence": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\evidence\\single-commit-reviewed-07\\result.json"
+    }
+  }
+}

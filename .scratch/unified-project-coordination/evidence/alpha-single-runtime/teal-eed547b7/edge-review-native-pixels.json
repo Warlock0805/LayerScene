@@ -1,0 +1,94 @@
+{
+  "observedAt": "2026-11-09T05:06:11.795Z",
+  "candidateSha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+  "reviewer": "/root/runtime_teal_single_image",
+  "originalSize": [
+    2172,
+    724
+  ],
+  "fullPreviewDisplay": "整张预览文件为2172x724，宿主可能缩显至2048；下述四张检查片不缩放且完整覆盖两种底色",
+  "tiles": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\alpha-single-runtime\\teal-eed547b7\\qa-dark-left-native-pixels.png",
+      "sha256": "087d92abd06a14eec83cde98eaa53d8bc519742608c712fa5d144805852f8bd4",
+      "size": [
+        1086,
+        724
+      ],
+      "box": [
+        0,
+        0,
+        1086,
+        724
+      ],
+      "background": "dark"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\alpha-single-runtime\\teal-eed547b7\\qa-dark-right-native-pixels.png",
+      "sha256": "1c835a52a588abdb199ea2981e97303b8f42887cd88ae47ed593ddffa473851a",
+      "size": [
+        1086,
+        724
+      ],
+      "box": [
+        1086,
+        0,
+        2172,
+        724
+      ],
+      "background": "dark"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\alpha-single-runtime\\teal-eed547b7\\qa-light-left-native-pixels.png",
+      "sha256": "293fe85697e4d6a4849ded9e0217a4a411b5769b747342e9b72c48523d05d70a",
+      "size": [
+        1086,
+        724
+      ],
+      "box": [
+        0,
+        0,
+        1086,
+        724
+      ],
+      "background": "light"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\alpha-single-runtime\\teal-eed547b7\\qa-light-right-native-pixels.png",
+      "sha256": "1d91b3849f349134676b9b3b992abc0e49f5c7c1db0604467dc7c9f45e1b4b09",
+      "size": [
+        1086,
+        724
+      ],
+      "box": [
+        1086,
+        0,
+        2172,
+        724
+      ],
+      "background": "light"
+    }
+  ],
+  "purpose": "原像素QA检查片，仅用于1:1观察，不作成品或替换图",
+  "observation": "实际逐张查看四张1086x724原像素深浅底检查片：上/下沿和四角外缘连续；没有原raw PNG显示中那些显眼近白碎屑形成的实际可见白边或残留，中央内面无错误透底孔洞。原审核结论保持通过。",
+  "rootRecheck": {
+    "nearWhiteRgbPixels": 7770,
+    "alpha1": 7586,
+    "alpha2": 160,
+    "alpha3": 24,
+    "alphaAtLeast200": 0,
+    "evidence": "root在本任务协作消息中报告独立数值，本owner独立复算见edge-alpha-statistics.json；原调用native边界另见07-alpha-single-native-image-verification.json"
+  },
+  "originalPngUnchanged": true,
+  "independentPixelStatistics": {
+    "path": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\alpha-single-runtime\\teal-eed547b7\\edge-alpha-statistics.json",
+    "sha256": "eb727b390ba56647cb8f5b76738bf29fb6b6d53f64596e660018a38ad05ddce9",
+    "pixelCount": 7770,
+    "alphaCounts": {
+      "1": 7586,
+      "2": 160,
+      "3": 24
+    },
+    "alphaAtLeast200": 0
+  }
+}

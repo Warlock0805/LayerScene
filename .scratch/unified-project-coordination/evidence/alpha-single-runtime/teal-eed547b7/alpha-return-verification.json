@@ -1,0 +1,27 @@
+{
+  "observedAt": "2026-11-09T04:56:43.805Z",
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+  "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8",
+  "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+  "executorId": "/root/runtime_teal_single_image/single_alpha_executor",
+  "receiptPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\alpha\\12eab4a2e5224721b4f376fb9684ed91\\receipt.json",
+  "receiptSha256": "ecbb5390a2badf8bd2e4932d29a8050471d310bd354e5beb19691fdacce4829d",
+  "rawResultPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\returns\\12eab4a2e5224721b4f376fb9684ed91.json",
+  "rawResultSha256": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+  "rawResultFingerprint": "3d50f3687a6b0ebbbd744020e330c9a767c3f70158d5d5e0fb2adef58b546751",
+  "rawResultKeys": [
+    "image_url",
+    "output_hint"
+  ],
+  "rawResultBytes": 1521590,
+  "originalPngPath": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\alpha\\12eab4a2e5224721b4f376fb9684ed91\\C01.12eab4a2e5224721b4f376fb9684ed91.candidate.png",
+  "originalPngSha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+  "originalPngBytes": 1140733,
+  "toolArgumentsSha256": "17cca6a650760b2a4266f5cdcb6c5f52efc4dc2190a7f0f5af6852bcc6c966f8",
+  "parametersMatch": true,
+  "ownershipMatch": true,
+  "forwarded": true,
+  "newImageCalls": 1
+}

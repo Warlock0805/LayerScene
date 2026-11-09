@@ -1,0 +1,37 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "running",
+  "error": null,
+  "application": {
+    "status": "queued",
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "dispatchGranted": false,
+    "authority": {
+      "schema": "component-identity-v3",
+      "source_sha256": "d5b925e03b979b677c88555e1b570c9c6f8390af1c294b65a01a2c578e12554d",
+      "bbox": [
+        120,
+        180,
+        441,
+        261
+      ],
+      "reference_path": "E:\\LayerScene\\.runtime\\editor-projects\\dc7daf79-1057-486a-8633-ed49b722933c\\generation\\84cafd94-a417-4dd6-bddc-f22ecf5aa755\\reference.png",
+      "reference_sha256": "e4b664ba6cbcc93a2bfee65dfb76b1db7fafed05e4dcf580de817543e9e72235",
+      "observation": {
+        "status": "pending",
+        "location": ""
+      },
+      "visual_spec": {
+        "subject": "",
+        "geometry": "",
+        "appearance": "",
+        "details": "",
+        "exclusions": "",
+        "completion": "",
+        "effects": ""
+      },
+      "effects_kind": "pending"
+    }
+  }
+}

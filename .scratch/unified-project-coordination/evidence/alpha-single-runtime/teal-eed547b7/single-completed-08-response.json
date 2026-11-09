@@ -1,0 +1,21 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "completed",
+  "error": null,
+  "application": {
+    "status": "applied",
+    "binding": {
+      "componentId": "10eff6aa-bebb-4741-9197-26d485d75a5c",
+      "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+      "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da"
+    }
+  },
+  "result": {
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "coordinatorThreadId": "01a1b40e-a7d4-7b20-9b74-a8a631366c26",
+    "executorId": "/root/runtime_teal_single_image",
+    "imageCoordinationId": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+    "runId": "acd26258-ea03-47fd-9331-c7a7552c83c8"
+  }
+}

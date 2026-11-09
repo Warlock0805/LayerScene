@@ -1,0 +1,15 @@
+{
+  "httpStatus": 200,
+  "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+  "status": "running",
+  "error": null,
+  "application": {
+    "status": "permission_consumed",
+    "taskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "dispatchGranted": false,
+    "authority": {
+      "image_started": true,
+      "attempt_id": "12eab4a2e5224721b4f376fb9684ed91"
+    }
+  }
+}

@@ -302,7 +302,7 @@ test('超时未知的原图项恢复执行后显示当前状态，保留历史�
  let member;
  const deadline=Date.now()+3000;
  do{member=(await call(base+'/batch-visual')).batches[0].reviews[0].members[0];if(member.status!=='unknown')await new Promise(r=>setTimeout(r,10));}while(member.status!=='unknown'&&Date.now()<deadline);
- assert.equal(member.status,'unknown');assert.match(member.error,/等待聊天响应超时/);
+ assert.equal(member.status,'unknown');assert.match(member.error,/等待聊天初始响应超时/);
  const timeoutError=member.error,approvalId=member.approvalId;
  await execution('execution-start');
  member=(await call(base+'/batch-visual')).batches[0].reviews[0].members[0];

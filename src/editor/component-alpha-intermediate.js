@@ -48,7 +48,7 @@ export function createAlphaIntermediate(service,{state,rootOf,runtime,adapter,ex
   assertFinished(id,old);
   if([old,task].some(t=>t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)||state(id).tasks.some(t=>sameScope(t,task)&&(t.binding||t.candidateId||t.deliveredVersionId||t.supplementalDeliveries?.length)))fail('同一缺件已有合格补充，先引用原合格版本');
   // 所有续作类型共用缺件排他；历史批准只在终态与累计预算核对后保留为历史。
-  for(const a of [...(state(id).successorApprovals??[]),...approvals(id)]){
+  for(const a of [...(state(id).successorApprovals??[]),...(state(id).singleApprovals??[]),...approvals(id)]){
    if(a.id===task.approval.id||a.id===approvalId)continue;
    const parent=state(id).tasks.find(t=>t.id===a.predecessorTaskId);if(!parent||!sameScope(parent,task))continue;
    const child=state(id).tasks.find(t=>t.approval.id===a.id);

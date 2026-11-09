@@ -549,6 +549,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,{request,project:structuredClone(service.current(id)),dispatchGranted:false});
         }
       }
+      const alphaSingle=url.pathname.match(/^\/api\/projects\/([^/]+)\/alpha-single(?:\/(proposal|approve|start))?$/);
+      if(alphaSingle){const [,id,action]=alphaSingle;
+        if(req.method==='GET')return send(200,generation.singles.list(id));
+        if(req.method==='POST'&&action==='proposal')return send(200,await generation.singles.propose(id,body));
+        if(req.method==='POST'&&action==='approve')return send(200,await generation.singles.approve(id,body));
+        if(req.method==='POST'&&action==='start'){
+          const input=generation.singles.requestInput(id,body.approvalId);
+          await prepareDispatch(id,'editing',input.context.pageId);componentBridge.setOrigin(`http://${host}`);
+          const request=await componentBridge.submit({...input,targetThreadId:componentThreadId});
+          return send(200,{request,project:structuredClone(service.current(id)),dispatchGranted:false});
+        }
+      }
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
         if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});

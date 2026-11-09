@@ -5,14 +5,16 @@ import { createWorkflowRuntime } from '../../../src/editor/component-runtime.js'
 
 const action = process.argv[2];
 assert(['prepare', 'status-before', 'claim', 'inspect', 'status-after'].includes(action));
-const prefix = '07-alpha-single-host';
+const cycle = process.argv[3] ?? 'initial';
+assert(['initial', 'final'].includes(cycle));
+const prefix = cycle === 'final' ? '07-alpha-single-final-host' : '07-alpha-single-host';
 const evidence = new URL('../evidence/', import.meta.url);
 const output = new URL(`${prefix}-${action}.json`, evidence);
 try { await access(output); throw new Error('该步骤证据已存在，必须核对同一原请求，不重复操作'); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
 const projectId = 'dc7daf79-1057-486a-8633-ed49b722933c';
 const base = `/api/projects/${projectId}`;
-const inputOperationId = 'upc-alpha-single-files-20261109';
+const inputOperationId = cycle === 'final' ? 'upc-alpha-single-files-final-20261109' : 'upc-alpha-single-files-20261109';
 const call = await localApi();
 const record = { observedAt: new Date().toISOString(), action, projectId, inputOperationId, newImageCalls: 0 };
 const operationView = operation => Object.fromEntries(['operationId', 'state', 'role', 'projectId', 'threadId', 'createdAt', 'expiresAt'].filter(key => ['string', 'boolean', 'number'].includes(typeof operation?.[key])).map(key => [key, operation[key]]));
@@ -28,6 +30,10 @@ if (action === 'prepare') {
   record.operation = operationView(prepared.body.operation);
   assert(record.operation.operationId?.startsWith('probe-'));
   assert.notEqual(record.operation.operationId, 'probe-7084eda5b773bf463d4a560006ac4784c8ed9142dd33e57e247a42874f3d96a7');
+  if (cycle === 'final') {
+    const initial = JSON.parse(await readFile(new URL('07-alpha-single-host-prepare.json', evidence), 'utf8'));
+    assert.notEqual(record.operation.operationId, initial.operation.operationId);
+  }
 } else {
   const prepared = JSON.parse(await readFile(new URL(`${prefix}-prepare.json`, evidence), 'utf8'));
   assert.equal(prepared.inputOperationId, inputOperationId);

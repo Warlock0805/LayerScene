@@ -8,6 +8,7 @@ import { createComponentGeneration, createSkillAdapter } from '../../src/editor/
 import { createWorkflowRuntime } from '../../src/editor/component-runtime.js';
 import {openTaskCenterPage} from '../../test-support/task-center-page.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+import {fetchTestRoot} from '../../test-support/test-http.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -447,7 +448,7 @@ test('已保存候选的原尺寸深浅底可从制作面板查看，核对只�
 test('透明审核预览拒绝错误候选摘要、损坏预览和跨任务路径，失败不产生素材或调用',async t=>{
  const f=await generationFixture(t,1),work=(await f.op('advance',{ready})).work,saved=await saveCandidate(f,work);
  const server=createEditorServer({root:f.root,service:f.service});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
- const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetchTestRoot({server,origin,phase:'candidate-preview-initial-root',diagnostic:message=>t.diagnostic(message)})).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const taskId=f.record.context.id,path=`/api/projects/${f.p.id}/generation-candidate/${taskId}?background=light`,get=()=>fetch(origin+path,{headers:{'X-LayerScene-Token':token}});
  const qaPath=saved.authority.result.qa_record,qaBytes=await readFile(qaPath),qa=JSON.parse(qaBytes),previewPath=qa.previews.light,previewBytes=await readFile(previewPath);
  await writeFile(qaPath,JSON.stringify({...qa,candidate_sha256:'0'.repeat(64)}));assert.equal((await get()).status,409);await writeFile(qaPath,qaBytes);

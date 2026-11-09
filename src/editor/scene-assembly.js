@@ -18,6 +18,7 @@ const state=(service,id)=>service.current(id).sceneAssembly??={batches:[],operat
 const batchOf=(service,id,batchId)=>{const b=state(service,id).batches.find(b=>b.id===batchId);if(!b)fail(service,'装配批次不存在');return b;};
 const opId=(s,value)=>{if(typeof value!=='string'||!/^[\w-]{1,100}$/.test(value))fail(s,'需要稳定的操作标识');};
 const pageHash=page=>hash(page);
+const approvedMemberDelivery=(project,member,task)=>task?.approval.id===member.approvalId?componentDelivery(project,task):null;
 const textAssociations=(b,page,texts=[])=>b.texts.map(text=>({textRef:text.textRef,instanceId:texts.find(m=>m.textRef===text.textRef)?.instanceId??b.textBindings?.[text.textRef]??page.instances.find(n=>n.assembly?.batchId===b.id&&n.assembly.textRef===text.textRef)?.id}));
 function textAssociationConflicts(associations){
  const ids=new Set(),conflicts=new Set();for(const m of associations)if(m.instanceId){if(ids.has(m.instanceId))conflicts.add(m.instanceId);ids.add(m.instanceId);}return conflicts;
@@ -98,7 +99,7 @@ export async function planAssembly(service,id,input){
   if(!Array.isArray(box)||box.length!==4||!box.every(Number.isFinite)||box[0]<0||box[1]<0||box[2]<=box[0]||box[3]<=box[1]||box[2]>b.source.width||box[3]>b.source.height)fail(service,'图片参考框超出冻结视觉依据');
   const member=b.members.find(v=>v.componentId===m.componentId),task=p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId);
   if(task?.identity?.bbox&&!isDeepStrictEqual(box,task.identity.bbox))fail(service,'图片参考框与原任务冻结身份不符');
-  const binding=(task?.approval.id===member.approvalId?componentDelivery(p,task):null)?.task.binding;
+  const binding=approvedMemberDelivery(p,member,task)?.task.binding;
   if(!m.instanceId&&binding?.instanceId&&page.instances.some(n=>n.id===binding.instanceId))m.instanceId=binding.instanceId;
  }
  for(const m of [...images,...texts]){
@@ -111,7 +112,7 @@ export async function planAssembly(service,id,input){
 export function assemblyState(service,id,batchId){
  const p=service.current(id),b=batchOf(service,id,batchId),page=service.pageFor(p,b.pageId),tasks=p.componentGeneration?.tasks??[];
  const members=b.members.map(m=>{
-  const t=m.kind==='qualified-version'?null:tasks.find(t=>t.requestId===m.requestId),delivery=t?.approval.id===m.approvalId?componentDelivery(p,t):null,available=m.kind==='qualified-version'||delivery;
+  const t=m.kind==='qualified-version'?null:tasks.find(t=>t.requestId===m.requestId),delivery=approvedMemberDelivery(p,m,t),available=m.kind==='qualified-version'||delivery;
   const version=available?p.versions.find(v=>v.id===(b.imageVersions?.[m.componentId]??(m.kind==='qualified-version'?m.versionId:delivery.version.id))):null;
   const instance=page.instances.find(n=>n.assembly?.batchId===b.id&&n.assembly.componentId===m.componentId)??page.instances.find(n=>n.id===(b.imageBindings?.[m.componentId]??delivery?.task.binding?.instanceId));
   return {...copy(m),taskId:t?.id??m.taskId,production:m.assetError?'asset_missing':version?'qualified':t?.status??'not_dispatched',requestStatus:t?.requestStatus,error:m.assetError??(delivery?.supplementation?null:t?.error)??m.dispatchError??null,execution:copy(t?.request?.execution??null),dispatchError:m.dispatchError,versionId:version?.id,instanceId:instance?.id,...(delivery?.supplementation?{supplementation:copy(delivery.supplementation)}:{}),status:version&&!m.assetError?(instance?.versionId===version.id&&b.imageBindings?.[m.componentId]===instance?.id?'placed':'pending_placement'):'missing'};
@@ -142,7 +143,7 @@ export async function applyAssembly(service,id,input){
    if(m.versionId!==undefined&&m.versionId!==member.versionId)fail(service,'复用布局必须沿用冻结的具体合格版本');
    try{await checkedQualifiedVersion(service,id,member.sourceComponentId,member.versionId);assetErrors.set(m.componentId,null);}catch(error){assetErrors.set(m.componentId,error.message);}continue;
   }
-  const delivery=task?.approval.id===member.approvalId?componentDelivery(p,task):null;
+  const delivery=approvedMemberDelivery(p,member,task);
   if(delivery){try{const version=p.versions.find(v=>v.id===(m.versionId??delivery.version.id));if(delivery.supplementation)await checkedQualifiedVersion(service,id,delivery.version.componentId,version?.id);const bytes=await service.asset(id,version?.id);if(version?.sha256&&createHash('sha256').update(bytes).digest('hex')!==version.sha256)throw service.editError('原素材摘要不符，需恢复合格原图');assetErrors.set(m.componentId,null);}catch(error){assetErrors.set(m.componentId,error.message);}}
  }
  if(service.current(id)!==p||pageHash(service.pageFor(service.current(id),b.pageId))!==frozen)fail(service,'装配期间页面已变化，请重新核对');
@@ -153,7 +154,7 @@ export async function applyAssembly(service,id,input){
  const next=copy(page),bindings={...(b.textBindings??{})},imageBindings={...(b.imageBindings??{})},imageVersions={...(b.imageVersions??{})},placed=[];
  for(const m of [...plan.images,...plan.texts])if(m.instanceId&&(!isDeepStrictEqual(page.instances.find(n=>n.id===m.instanceId),m.targetSnapshot)||service.targetVersion(id,page.instances.find(n=>n.id===m.instanceId))!==m.targetVersion))fail(service,'关联对象已变化，请重新核对布局');
  for(const m of plan.images){
-  const member=b.members.find(v=>v.componentId===m.componentId),reuse=member.kind==='qualified-version',task=reuse?null:p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId),delivery=task?.approval.id===member.approvalId?componentDelivery(p,task):null,version=p.versions.find(v=>v.id===(reuse?member.versionId:m.versionId??delivery?.version.id));
+  const member=b.members.find(v=>v.componentId===m.componentId),reuse=member.kind==='qualified-version',task=reuse?null:p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId),delivery=approvedMemberDelivery(p,member,task),version=p.versions.find(v=>v.id===(reuse?member.versionId:m.versionId??delivery?.version.id));
   if(delivery?.supplementation&&(b.enabled===false||delivery.lineage.some(t=>t.paused||directionReplacementFor(p,t))))fail(service,'原补缺谱系已暂停或方向已替换，保留合格素材与当前画布');
   if(!version||assetErrors.get(m.componentId))continue;
   const original=delivery?.version;

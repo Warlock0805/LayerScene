@@ -1,0 +1,20 @@
+{
+  "checkedAt": "2026-11-09T05:58:24.537Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 106,
+  "diskSha256": "b9444c19a384767683af0bdeb7347672aa188b2d826bed47b029da2cfc942b91",
+  "rootTaskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+  "rootHistoricalStatus": "budget_exhausted",
+  "rootHistoricalRequestStatus": "failed",
+  "qualifiedTaskId": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+  "qualifiedVersionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+  "supplementationId": "d3181224-ac26-4192-9948-633315b1ff1a",
+  "lineageTaskIds": [
+    "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "ec08e808-5132-412f-a99a-0f32eaebd481",
+    "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+    "84cafd94-a417-4dd6-bddc-f22ecf5aa755"
+  ],
+  "projectUnchanged": true,
+  "scope": "更新产品前，以新生产解析器只读核对原专项保存快照；不修改工程、不调用服务、不领取或生成图片"
+}

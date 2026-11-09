@@ -3,3 +3,5 @@
 /.scratch/unified-project-coordination/samples/** -text
 /.scratch/unified-project-coordination/evidence/successor-runtime/** -text whitespace=cr-at-eol
 /.scratch/unified-project-coordination/evidence/intermediate-runtime/** -text whitespace=cr-at-eol
+/.scratch/unified-project-coordination/evidence/alpha-single-runtime/** -text whitespace=cr-at-eol
+/.scratch/unified-project-coordination/evidence/07-alpha-single-*.json -text whitespace=cr-at-eol

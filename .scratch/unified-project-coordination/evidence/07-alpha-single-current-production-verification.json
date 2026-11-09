@@ -1,0 +1,26 @@
+{
+  "verifiedAt": "2026-11-09T06:10:12.710Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "currentMember": {
+    "componentId": "C01",
+    "approvalId": "e558a55d-6fe4-427f-ae79-ffcec0301777",
+    "maxCalls": 1,
+    "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+    "qualified": true,
+    "remainingCalls": 0
+  },
+  "currentCard": {
+    "componentId": "C01",
+    "status": "qualified",
+    "error": null,
+    "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+    "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+    "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da"
+  },
+  "assemblyQualified": 2,
+  "layoutStatus": "revise",
+  "scope": "真实进程冷重开后只读核对当前制作范围和卡片合格投影，原请求历史保持",
+  "newImageCalls": 0
+}

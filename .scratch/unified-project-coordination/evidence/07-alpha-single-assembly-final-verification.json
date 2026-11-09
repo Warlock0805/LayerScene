@@ -1,0 +1,74 @@
+{
+  "verifiedAt": "2026-11-09T06:09:10.147Z",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 108,
+  "editorDirty": false,
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+  "qualified": 2,
+  "total": 2,
+  "missing": [],
+  "currentMember": {
+    "componentId": "C01",
+    "production": "qualified",
+    "error": null,
+    "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da",
+    "historicalRequestStatus": "failed"
+  },
+  "texts": [
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001",
+      "content": "导航 · 普通状态",
+      "instanceId": "0dc31cb2-97c2-48f1-b276-d576941674cc",
+      "status": "placed"
+    },
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T002",
+      "content": "继续",
+      "instanceId": "6c95fc92-6c8c-415e-a697-7d01cd33fb9f",
+      "status": "placed"
+    },
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003",
+      "content": "状态与标题使用独立文字层",
+      "instanceId": "48a1037a-4a89-40bd-b733-5222734a2611",
+      "status": "placed"
+    }
+  ],
+  "layout": {
+    "status": "revise",
+    "review": {
+      "pageDigest": "548382d2f1d9d7e0ea07bf64030d1c979ab14be843d3b3bf1909c7369577fbec",
+      "planDigest": "c1ab67aa58a725e6e391a07db4dc3051f28fe6973db6ddad94b54d6feecdea7f",
+      "status": "revise",
+      "reviewer": "编辑器人工对照",
+      "evidence": "root实际对照640×480冻结原图与浏览器100%画布：C01同一合格原PNG完整显示，青绿实心内面及边框连续；原C02位置保持，导航、继续和状态说明均为独立可读普通文字。原10对象保护，重复采用同一计划未增加图层。本次整屏记录revise：当前透明背景与源图深色整屏背景不同，最终字体度量和视觉定稿仍待确认；单件合格保持，不据布局差异重新生成图片。",
+      "at": "2026-11-09T06:04:54.478Z"
+    }
+  },
+  "status": "awaiting_layout_review",
+  "planDigest": "c1ab67aa58a725e6e391a07db4dc3051f28fe6973db6ddad94b54d6feecdea7f",
+  "applyOperationId": "7db87384-d0b3-48cc-bff3-91e33169a20f",
+  "applyOperationCount": 1,
+  "pageLayerCount": 5,
+  "oldObjectCountPreserved": 10,
+  "oldObjectContentAndRelativeOrderPreserved": true,
+  "rootFailureUnchanged": true,
+  "originalPng": {
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "width": 2172,
+    "height": 724
+  },
+  "newTask": {
+    "id": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "requestStatus": "completed",
+    "attemptId": "12eab4a2e5224721b4f376fb9684ed91",
+    "maxCalls": 1,
+    "ownerState": "released",
+    "workflowEnded": true,
+    "allQualified": true
+  },
+  "newImageCallsByVerification": 0,
+  "scope": "同一真实合格PNG经原批次显式装配、重复同操作、独立文字、整屏待调整审核及实际保存冷重开后只读核对"
+}

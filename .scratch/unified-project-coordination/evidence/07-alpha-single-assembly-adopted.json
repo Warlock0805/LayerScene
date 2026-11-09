@@ -1,0 +1,201 @@
+{
+  "observedAt": "2026-11-09T06:04:03.226Z",
+  "label": "adopted",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "revision": 107,
+  "editorDirty": false,
+  "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "pageDigest": "548382d2f1d9d7e0ea07bf64030d1c979ab14be843d3b3bf1909c7369577fbec",
+  "status": "awaiting_layout_review",
+  "qualified": 2,
+  "total": 2,
+  "missing": [],
+  "layout": {
+    "status": "pending"
+  },
+  "preservation": {
+    "status": "pending-visual-review",
+    "coverage": "partial",
+    "issues": [
+      "本批为部分成员，不能作为完整界面合格"
+    ],
+    "preservedLayerIds": []
+  },
+  "members": [
+    {
+      "componentId": "C01",
+      "taskId": "4d52ddce-87ab-401a-84f9-fb175b0e11a0",
+      "requestId": "e6ed0aec-20e7-4a4b-bac5-82648a431ef9",
+      "production": "qualified",
+      "requestStatus": "failed",
+      "status": "placed",
+      "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+      "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da",
+      "error": null
+    },
+    {
+      "componentId": "C02",
+      "taskId": "46e4b5de-023a-4ecc-8c3a-c012c5e2f8c3",
+      "requestId": "f13a857c-9a50-49f8-96cf-6407dd303ca6",
+      "production": "qualified",
+      "requestStatus": "completed",
+      "status": "placed",
+      "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+      "instanceId": "160926e8-b5eb-4fd9-b95f-5f2eec7fee6b",
+      "error": null
+    }
+  ],
+  "texts": [
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001",
+      "content": "导航 · 普通状态",
+      "status": "placed",
+      "instanceId": "0dc31cb2-97c2-48f1-b276-d576941674cc"
+    },
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T002",
+      "content": "继续",
+      "status": "placed",
+      "instanceId": "6c95fc92-6c8c-415e-a697-7d01cd33fb9f"
+    },
+    {
+      "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003",
+      "content": "状态与标题使用独立文字层",
+      "status": "placed",
+      "instanceId": "48a1037a-4a89-40bd-b733-5222734a2611"
+    }
+  ],
+  "page": {
+    "id": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+    "name": "teal",
+    "width": 640,
+    "height": 480,
+    "instances": [
+      {
+        "id": "160926e8-b5eb-4fd9-b95f-5f2eec7fee6b",
+        "type": "image",
+        "name": "蓝灰关闭按钮",
+        "componentId": "52433817-fcb8-41ce-8d97-ab26043b4c1b",
+        "versionId": "c3369419-5144-428c-bcc5-8d2113183a18",
+        "x": 491,
+        "y": 42,
+        "width": 99,
+        "height": 99,
+        "rotation": 0
+      },
+      {
+        "id": "fb6c4df1-a1e3-43b1-b39a-32c6467844da",
+        "type": "image",
+        "name": "青绿普通按钮底板",
+        "componentId": "10eff6aa-bebb-4741-9197-26d485d75a5c",
+        "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+        "x": 120,
+        "y": 167.53,
+        "width": 321,
+        "height": 106.24,
+        "rotation": 0
+      },
+      {
+        "id": "0dc31cb2-97c2-48f1-b276-d576941674cc",
+        "type": "text",
+        "name": "普通文字 T001",
+        "content": "导航 · 普通状态",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 26,
+          "color": "#e9f2fb",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        },
+        "x": 64,
+        "y": 72,
+        "width": 240,
+        "height": 36,
+        "rotation": 0,
+        "assembly": {
+          "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T001"
+        }
+      },
+      {
+        "id": "48a1037a-4a89-40bd-b733-5222734a2611",
+        "type": "text",
+        "name": "普通文字 T003",
+        "content": "状态与标题使用独立文字层",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 18,
+          "color": "#b6cbd8",
+          "textAlign": "left",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        },
+        "x": 120,
+        "y": 318,
+        "width": 270,
+        "height": 28,
+        "rotation": 0,
+        "assembly": {
+          "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T003"
+        }
+      },
+      {
+        "id": "6c95fc92-6c8c-415e-a697-7d01cd33fb9f",
+        "type": "text",
+        "name": "普通文字 T002",
+        "content": "继续",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "sans-serif",
+          "fontSize": 28,
+          "color": "#ffffff",
+          "textAlign": "center",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        },
+        "x": 120,
+        "y": 198,
+        "width": 321,
+        "height": 44,
+        "rotation": 0,
+        "assembly": {
+          "batchId": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+          "textRef": "faedd11b6d58a982e4dce7b061d833ae88cdb3336ae4ea281b7f34b139bebc1c:T002"
+        }
+      }
+    ],
+    "createdAt": "2026-11-07T04:01:58.302Z"
+  },
+  "task": {
+    "id": "84cafd94-a417-4dd6-bddc-f22ecf5aa755",
+    "requestId": "87431072-8b60-42cf-8d5a-0e5ac4671f08",
+    "status": "applied",
+    "requestStatus": "completed",
+    "inFlight": false,
+    "binding": {
+      "componentId": "10eff6aa-bebb-4741-9197-26d485d75a5c",
+      "versionId": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+      "instanceId": "fb6c4df1-a1e3-43b1-b39a-32c6467844da"
+    },
+    "maxCalls": 1
+  },
+  "image": {
+    "id": "eed547b7-3ec6-417b-9c08-a0de2dbaf9e4",
+    "ownerState": "released",
+    "workflowEnded": true,
+    "allQualified": true
+  },
+  "version": {
+    "id": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "width": 2172,
+    "height": 724
+  },
+  "scope": "只读核对原根批次装配、同一合格版本和独立普通文字；不领取、修改、生成或恢复图片调用",
+  "newImageCallsByRead": 0
+}

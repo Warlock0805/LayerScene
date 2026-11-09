@@ -1,0 +1,428 @@
+{
+  "verifiedAt": "2026-11-09T06:16:07.953Z",
+  "files": [
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-after-preservation.json",
+      "sha256": "e0349f81dba2334b8cbbc98eb7d5e00f8e333e68325012fd87532e40231cb951",
+      "bytes": 11381
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-adopted.json",
+      "sha256": "39f0d3e2c009653f3948798ed5129d61fe6dcf89918d2e77632256b09012ac22",
+      "bytes": 6167
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-final-verification.json",
+      "sha256": "9d4769a469c6afbb2ca69e639296ba04eeb08327c401354902fed1baa908cf1e",
+      "bytes": 3049
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-gap.json",
+      "sha256": "c9a69573aeb7fa907214bb5ad4bd6255920f4ab1ff2edc8faccc486b68af070f",
+      "bytes": 45729
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-plan-intent.json",
+      "sha256": "59065a9ea84f0af03d8dd91b432ebcbdacbb1ee313173582b2cea02747c4a82b",
+      "bytes": 2019
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-plan.json",
+      "sha256": "4d38f635e24ff1482fd70d2b12570f996a1000ce362c4fd2d628368db5cca4eb",
+      "bytes": 2667
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-resolution-preflight.json",
+      "sha256": "9d75e1627bafaa3bb708f316d778cc9ebb68777f66e5a0ab624c10bce4d86467",
+      "bytes": 917
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-assembly-upgrade-saved-service.json",
+      "sha256": "e7614cd84b0d471ea5bc80dba94b8048e93f2ed4512f652ba60ce094b1a946c1",
+      "bytes": 1101
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-backup-files-verification.json",
+      "sha256": "92d84639faf195e7824c657d0990ae2524cd4766c67e26440100c58cdc9f7092",
+      "bytes": 129866
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-before-cold-reopen-saved-service.json",
+      "sha256": "020206cd4285eeaf993bd96d6aec72cac7790b12844c4e242fa1162bd065bbb3",
+      "bytes": 1101
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-before-preservation.json",
+      "sha256": "92ac2569ef691e0d8e8984a936d321f6de9b76d404ed0adc4d0128816c87b257",
+      "bytes": 11382
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-before-service.json",
+      "sha256": "6b7ae28a44ccc27e106f0b31f991a9bef284233a1128e2830e5c2400e9a2d700",
+      "bytes": 1099
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-approve.json",
+      "sha256": "1490c041ac788d687d1d1a09254ded5c74f9631d3c19a776e58305a064ed406b",
+      "bytes": 376408
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-assembly-adopt.json",
+      "sha256": "503cc95f3a6e6b0340e9a01a41c4e20bdb7ff19c88772c074eff81ea9a6a9c39",
+      "bytes": 430851
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-assembly-first.json",
+      "sha256": "becf8c90012b17b9ca79b1dbb53286de0d495c88f2b3cd13f83b0b8983c47503",
+      "bytes": 340714
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-assembly-upgrade-save.json",
+      "sha256": "18166e48f663c8e2265aae752fd73095e01a1c4ff1386405863aed21d08e3a85",
+      "bytes": 181406
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-entry.json",
+      "sha256": "037f421f654095d9ce974a3c8648b0be9d6db24d8e2611b45728541c8aba1d69",
+      "bytes": 218659
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-export.json",
+      "sha256": "b441351c07dac3f89c2912ee0cf6a0835af0f4f3799931b1dc0a0d3af0b6344f",
+      "bytes": 225520
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-final-verification.json",
+      "sha256": "2bf4bf537754c6087166ed518c3ebb3eb5c07a69f8ea37b0d7c507efe0f77937",
+      "bytes": 3724
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-layout-review.json",
+      "sha256": "4d339d2580c5085ce707d24309a922502db2badd48514d15b70dfe13e51eb5a5",
+      "bytes": 337447
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-preflight-verification.json",
+      "sha256": "bb4ce5dcebf1883ba82cf1cafcad4f5d17169124865a3eff75562a7e5a84ef2e",
+      "bytes": 2841
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-presave.json",
+      "sha256": "29966227726c11b7e6f5c373bb1761fc764e5cb08d4b81d59e36b01be8298b2c",
+      "bytes": 175570
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-reopen.json",
+      "sha256": "5bab09d735cbd5119720fc20adeff3358bb7677dd22024a4575acadafce74e3b",
+      "bytes": 337370
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-start.json",
+      "sha256": "b9e38d207f9665fae584f5fedb7f04167809a4111e87a508d274af36ad67c485",
+      "bytes": 318121
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-browser-upgrade-save.json",
+      "sha256": "f3f125fbc1d6ac47f9020786a8590b2d24770bf4298f0aed8f64f9b9686ed56f",
+      "bytes": 242439
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-code-gate.json",
+      "sha256": "11ba73433b3685d48c197a5e6aab54a5041413ef86b281021946e18fa91d621c",
+      "bytes": 917
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-current-production-verification.json",
+      "sha256": "414443f2d0df33c6e9ec9f44c2fe5f7af7f0dc94d755b037389d64e3a362d623",
+      "bytes": 898
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-claim-intent.json",
+      "sha256": "dbd4ff8e89fca29f299d062630596cca2c02bc82db2b9d6f3213ae63a2022f8f",
+      "bytes": 590
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-claim.json",
+      "sha256": "a847d5693af3ff39f9677719c53762fa8a80b70843c89b4f74b6a14b8de3caa6",
+      "bytes": 885
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-execution-claim.json",
+      "sha256": "ec17b7b17e4963dc3c7b18dee1f39a35c56cf9e5b23511f3e7c996fa33d20168",
+      "bytes": 2062
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-execution-intent.json",
+      "sha256": "1fc1d626d7c22e60d8540335ab408e7df76c8bb0b3f3f614a23f361ded91600e",
+      "bytes": 1098
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-status-after.json",
+      "sha256": "7256fef647727e366d27462f218df9b5da80a1a88e237fb61e56af495186b630",
+      "bytes": 598
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-delegation-status-before.json",
+      "sha256": "de6eef3e4c40960a5f5b72738ab88139ec47faec6c990aa0c72a2d435e862551",
+      "bytes": 598
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-edge-verification.json",
+      "sha256": "5b30affbbc4a145639bf359b26c9175f80fcfc98f4f1d89f3a213b1e1a0c89d1",
+      "bytes": 2278
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-export-verification.json",
+      "sha256": "ba42f44a46a88dc3f04c94566b75c4184192602e0292f8399c19b641903a57c2",
+      "bytes": 2441
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-final-preservation.json",
+      "sha256": "919483785df1a3716503badd9265516f934987399dcc69ecaa23e0a43478eb56",
+      "bytes": 11382
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-final-saved-service.json",
+      "sha256": "aa4f28351c8ef79fa8ac353d281053269770e9c9c40471cbb3870efe8b0b32e4",
+      "bytes": 1101
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-host-claim.json",
+      "sha256": "b1d653ed91191741e194d9fa314b3655ecb7f871360fffb9a7f4acacd3b53873",
+      "bytes": 1970
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-host-inspect.json",
+      "sha256": "9cbf43b313dba3d223bf3c4cebc4ddc09eaf954cf6a02e864f7b4166eee3ed97",
+      "bytes": 508
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-host-prepare.json",
+      "sha256": "5066fe67dc79d93bbb73291379b1104cacf1c9d9853550a39ae5044e3e00ba8b",
+      "bytes": 418
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-host-status-after.json",
+      "sha256": "f8eb197d32fee11fd3caa306263ef3a4c46786c92231cde39194dece28cf21fc",
+      "bytes": 555
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-host-status-before.json",
+      "sha256": "511816b93fb1aa907ec34cb9f24aa226aff58310a29b9ceabbcb16e44073b97c",
+      "bytes": 556
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-lineage-identity.json",
+      "sha256": "5416c16629aec50d987d0af72a00ef5113d69c2f89ac7009443707cce371929e",
+      "bytes": 7606
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-native-image-verification.json",
+      "sha256": "d078eb7c5298f1db2815653545a3d6ee9f0cda0c6eb0a8b97758ec11228db540",
+      "bytes": 3289
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-native-preflight.json",
+      "sha256": "cf1839127f7623b4f77d1fcbac992ba9ceb1a853aca1ff1321a096e61cf11380",
+      "bytes": 1571
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-runtime-verification.json",
+      "sha256": "f70c28f2fd63a0f2913ce86cb21c2a05f52b3b68e2b0af9376b1c1d72f16ae9c",
+      "bytes": 17475
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-service-preupdate.json",
+      "sha256": "e4a564c085f02cd5d63553149ab138f41426c275f374009fa5a9f8b7a66263bd",
+      "bytes": 1099
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-software-gate.json",
+      "sha256": "507fab2c8590c9a2549f334052cc8fd778277e2c28000df49d8d984b11e5ddb6",
+      "bytes": 2036
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-state-approved.json",
+      "sha256": "8564bb7dc65f7b1deec47db87bbaa6385833d71cb2c58bb25ac5348bf7d931c1",
+      "bytes": 3285
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-state-delivered.json",
+      "sha256": "082381d6908fb0bdd0cb53ce388a482c028eb8616dcef839c6253c48443e1681",
+      "bytes": 7011
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-state-deployed.json",
+      "sha256": "1ec340b09734e789db7592265efdc3bc80a941e32b7ee1469571e7ee6d712d5c",
+      "bytes": 455
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-state-owner-started.json",
+      "sha256": "3a163bc990977318696e8b21dfc5ad4ddc4634b6f5657ef02fefceedf9e3a27f",
+      "bytes": 5023
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/07-alpha-single-state-started.json",
+      "sha256": "7dd235d56f011f7ce521db3a4fb2275f6fe7515f7b857e7947453bfe53960bb9",
+      "bytes": 4791
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/alpha-delegation.json",
+      "sha256": "68b8a5dc2e5fc98d821ab52e54cd4d89483307a0f15462375abafd23bf01436c",
+      "bytes": 966
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/alpha-reference-observation.json",
+      "sha256": "adb494ba2ac4e10addbe1ad279de73a1e35164674e8a96543983f51c70f81f51",
+      "bytes": 645
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/alpha-return-verification.json",
+      "sha256": "0518eb7de06ef2395eb1c66ffaf8e617c962e1fafe0677b6a2f80ca34bb0f9da",
+      "bytes": 1717
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/dispatch-audit.json",
+      "sha256": "298aacc719c5e4a15a33bbe48143f60d417f88f46da382e5a06e61d6a9dc300f",
+      "bytes": 1933
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/edge-alpha-statistics.json",
+      "sha256": "eb727b390ba56647cb8f5b76738bf29fb6b6d53f64596e660018a38ad05ddce9",
+      "bytes": 566
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/edge-review-native-pixels.json",
+      "sha256": "e642f7e59f993015972906db42b3f7ff8eb52c23cf0d1f9018028a9f33657b28",
+      "bytes": 3107
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/initialization-audit.json",
+      "sha256": "87586a580da2d92f0c528243e8cfe7c8012f01b9751140f15a295bdb0d8b5d86",
+      "bytes": 2143
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/pre-delivery-canvas.json",
+      "sha256": "192cd94d605816fb68337e0e8be26f09a9e613c3f17d9c4510be36af2f51480b",
+      "bytes": 2380
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/qa-dark-left-native-pixels.png",
+      "sha256": "087d92abd06a14eec83cde98eaa53d8bc519742608c712fa5d144805852f8bd4",
+      "bytes": 366744
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/qa-dark-right-native-pixels.png",
+      "sha256": "1c835a52a588abdb199ea2981e97303b8f42887cd88ae47ed593ddffa473851a",
+      "bytes": 365628
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/qa-light-left-native-pixels.png",
+      "sha256": "293fe85697e4d6a4849ded9e0217a4a411b5769b747342e9b72c48523d05d70a",
+      "bytes": 363345
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/qa-light-right-native-pixels.png",
+      "sha256": "1d91b3849f349134676b9b3b992abc0e49f5c7c1db0604467dc7c9f45e1b4b09",
+      "bytes": 367465
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/runtime-audit-receipt.json",
+      "sha256": "b463387a134c977dfd7add925b8d1b0c7e473008d7c355276a379177224e6f29",
+      "bytes": 22658
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/runtime-final-receipt.json",
+      "sha256": "2bdf0ec03a9c7917f2ea2980409bff869ec6df9a452dab53b6429a696ce04967",
+      "bytes": 6264
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-accept-return-06-request.json",
+      "sha256": "b27478c0c2bc064dfd15a3fa6e864edd5de0b69f2bfba74e166894c6bd843931",
+      "bytes": 1319
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-accept-return-06-response.json",
+      "sha256": "67ac3d02a02bfc99911ce9239ee7b734ad6c2c50dbcb0c51e07517285eadf671",
+      "bytes": 3720
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-advance-04-request.json",
+      "sha256": "2100861e969b5c065ca02196174c67725a5076a626bfa69655ef8d8503a8ed45",
+      "bytes": 1402
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-advance-04-response.json",
+      "sha256": "64265d6c3a85e3d63cca8b302b02c4e155dd44e7ea1bdedc1d4258e2ac64343d",
+      "bytes": 10875
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-commit-reviewed-07-request.json",
+      "sha256": "edacffcccd3eaf678251f9f7c492f8ff113fd3fddebdfd1b84930dcfa04ba1d0",
+      "bytes": 4167
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-commit-reviewed-07-response.json",
+      "sha256": "b8bedbb0c677058814dfb5ba84616bd32d560c771a27befdf41fa732ee651933",
+      "bytes": 1094
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-completed-08-request.json",
+      "sha256": "f116b6e9d55bcea94de5443dafc2565983ff26a818bbbca7aa668ba6d9936223",
+      "bytes": 1052
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-completed-08-response.json",
+      "sha256": "6d50ca16bf656a5582617a2a3853c2bcf47345dca715e5fecabffd8e4f6812d6",
+      "bytes": 684
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-component-review.json",
+      "sha256": "f4547391be5cf356cf763a3ec07fd9a4f0c2fb16fddc1af6a4332ee3ecaedd0f",
+      "bytes": 7659
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-execution-start-01-request.json",
+      "sha256": "156a4a3bf7d25aa3b6e70ea939ed862f32d16f88ca9dd357e8d35b957c8ef062",
+      "bytes": 955
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-execution-start-01-response.json",
+      "sha256": "41d9d05ee4d8a5723a21abd5a694b000e9b1ea18a78d242b4c631b1aa36dd911",
+      "bytes": 307
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-image-started-05-request.json",
+      "sha256": "81bd4a362bdcecf93ca1e02cd626437fe67758ec6a75e32e6af7b94e652875de",
+      "bytes": 1298
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-image-started-05-response.json",
+      "sha256": "48eff31fb412a09d27f5efe0626d588b8790607d251d647af212eb83c84615e2",
+      "bytes": 373
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-initialize-03-request.json",
+      "sha256": "81b868906f1f84b10709fb17d72adb76581d96152ab7b4599f9dbb4647dd7294",
+      "bytes": 2883
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-initialize-03-response.json",
+      "sha256": "569faeddf887db40f7ae4fe84050c2da620300e6b5e8df3b0b38cef413d67d89",
+      "bytes": 4654
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-reference-02-request.json",
+      "sha256": "f54e7174af649893ea6d1081d5bb9a7ab05544f12689bd2b220175bc0850536b",
+      "bytes": 625
+    },
+    {
+      "path": ".scratch/unified-project-coordination/evidence/alpha-single-runtime/teal-eed547b7/single-reference-02-response.json",
+      "sha256": "d54cf6e2cc909c08b639685df0ae13d3195e2073a869978253a791f2685f3e98",
+      "bytes": 1068
+    }
+  ],
+  "verifiedFileCount": 84,
+  "indexMatchesOriginalBytes": true,
+  "scope": "核对本期Git暂存证据与原文件逐字节一致；仅固定原字节属性，不修改运行材料、冻结批准、原返回或PNG"
+}

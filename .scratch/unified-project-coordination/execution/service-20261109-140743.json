@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-11-09T06:07:43.9911071Z",
+  "pid": 52896,
+  "sourceHead": "1ff51266a1bb8099d2b2c976a427c6106442f02b",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\07-alpha-single-before-cold-reopen-saved-service.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-140743.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-140743.err.log"
+}

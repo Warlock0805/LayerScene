@@ -1,0 +1,73 @@
+{
+  "verifiedAt": "2026-11-09T06:06:48.690Z",
+  "exportId": "66233285-dbb1-4e27-9d3d-3d9f9dbc8290",
+  "projectId": "dc7daf79-1057-486a-8633-ed49b722933c",
+  "pageId": "e5854a74-ee3e-4d91-9400-8e43d22e2cd6",
+  "revision": 108,
+  "directory": "E:/LayerScene/.runtime/editor-projects/dc7daf79-1057-486a-8633-ed49b722933c/exports/66233285-dbb1-4e27-9d3d-3d9f9dbc8290/",
+  "files": [
+    {
+      "path": "assets/c3369419-5144-428c-bcc5-8d2113183a18.png",
+      "sha256": "83726c35e917197526985d80dae1a694d0eb492f4569753ece9bbe9513d5f720",
+      "bytes": 695591
+    },
+    {
+      "path": "assets/3b29625d-ff19-489e-aa08-e5656a7cab48.png",
+      "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+      "bytes": 1140733
+    },
+    {
+      "path": "components.md",
+      "sha256": "103524e0f83f53bcff9b5c24bb66ec8a3c22de7e8ce4b2f63984c0203a1a0864",
+      "bytes": 672
+    },
+    {
+      "path": "preview.png",
+      "sha256": "abbd0b452f5f9267d43f349d1434d0bab4968a2bc448edde0b655f06c197654b",
+      "bytes": 70433
+    },
+    {
+      "path": "layout.json",
+      "sha256": "a0f992e9c098ee79b9aa92c4865512f73b0a3fe868ceabb5c824310880f28f62",
+      "bytes": 64328
+    },
+    {
+      "path": "project.layerscene.json",
+      "sha256": "33117bbade4877f0efd6676420496284c244ecd3b474589cfec1c42d1a6382d0",
+      "bytes": 148080873
+    }
+  ],
+  "preview": {
+    "sha256": "abbd0b452f5f9267d43f349d1434d0bab4968a2bc448edde0b655f06c197654b",
+    "width": 640,
+    "height": 480
+  },
+  "version": {
+    "id": "3b29625d-ff19-489e-aa08-e5656a7cab48",
+    "sha256": "f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d",
+    "width": 2172,
+    "height": 724,
+    "qualified": true
+  },
+  "independentTextCount": 3,
+  "rootBatch": {
+    "id": "1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90",
+    "qualified": 2,
+    "total": 2,
+    "missing": [],
+    "layout": "revise"
+  },
+  "projectBackup": {
+    "archiveId": "b504e67f-371f-44b9-a6e8-d882d51b5372",
+    "digest": "5948219303cabe09a5d9869c80f21cbb263f634f1d0a7ebd6398b94dd95653e8",
+    "fileCount": 549,
+    "qualificationPreserved": true,
+    "lineageGenerations": 3,
+    "historicalCalls": 6,
+    "newCalls": 1,
+    "lineageCalls": 7
+  },
+  "savedSnapshotMatchesExport": true,
+  "newImageCallsByVerification": 0,
+  "scope": "核对真实浏览器导出的原始PNG、独立文字、布局、整屏待调整结论及完整可编辑备份；不生成、领取或修改工程"
+}

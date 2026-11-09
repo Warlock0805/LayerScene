@@ -1,0 +1,10 @@
+{
+  "startedAt": "2026-11-09T06:02:32.5694315Z",
+  "pid": 25020,
+  "sourceHead": "1ff51266a1bb8099d2b2c976a427c6106442f02b",
+  "url": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "previousSavedEvidence": "E:\\LayerScene\\.scratch\\unified-project-coordination\\evidence\\07-alpha-single-assembly-upgrade-saved-service.json",
+  "stdout": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-140232.out.log",
+  "stderr": "E:\\LayerScene\\.scratch\\unified-project-coordination\\execution\\service-20261109-140232.err.log"
+}

@@ -1,0 +1,34 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
+import {localApi} from './local-api.mjs';
+
+const exportId=process.argv[2];assert.match(exportId??'',/^[0-9a-f-]{36}$/);
+const projectId='dc7daf79-1057-486a-8633-ed49b722933c',pageId='e5854a74-ee3e-4d91-9400-8e43d22e2cd6',batchId='1edc8fda-d44a-4ff5-a4d1-6b820ee7bf90';
+const versionId='3b29625d-ff19-489e-aa08-e5656a7cab48',taskId='84cafd94-a417-4dd6-bddc-f22ecf5aa755',sha256='f44d785bcce563f6be51b85be40fb6659fdd90d47696d2b8da5e21c63b2e694d';
+const directory=`E:/LayerScene/.runtime/editor-projects/${projectId}/exports/${exportId}/`,sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const manifest=JSON.parse(await readFile(directory+'manifest.json','utf8')),layout=JSON.parse(await readFile(directory+'layout.json','utf8'));
+assert.equal(manifest.exportId,exportId);assert.equal(manifest.projectId,projectId);assert.equal(manifest.pageId,pageId);
+assert.equal(layout.width,640);assert.equal(layout.height,480);assert.equal(layout.layers.length,5);
+const files=[];for(const file of manifest.files){assert(!file.path.includes('..'));const bytes=await readFile(directory+file.path);assert.equal(sha(bytes),file.sha256,file.path);assert.equal(bytes.length,file.bytes,file.path);files.push({path:file.path,sha256:file.sha256,bytes:file.bytes});}
+const png=await readFile(directory+'preview.png');assert.equal(png.subarray(1,4).toString(),'PNG');assert.equal(png.readUInt32BE(16),640);assert.equal(png.readUInt32BE(20),480);
+const image=layout.layers.find(layer=>layer.versionId===versionId);assert(image);assert.equal(image.id,'fb6c4df1-a1e3-43b1-b39a-32c6467844da');assert.equal(image.quality,'qualified');
+assert.deepEqual([image.x,image.y,image.width,image.height],[120,167.53,321,106.24]);assert.equal(image.version.generation.taskId,taskId);assert.equal(image.version.sha256,sha256);
+assert.equal(sha(await readFile(directory+image.asset)),sha256);
+const texts=layout.layers.filter(layer=>layer.type==='text');assert.equal(texts.length,3);assert.equal(texts.filter(layer=>layer.content==='继续').length,1);
+assert.equal(new Set(layout.ordinaryTexts.map(text=>text.instanceId)).size,3);assert(layout.ordinaryTexts.every(text=>texts.some(layer=>layer.id===text.instanceId&&layer.content===text.content)));
+const root=manifest.quality.assembly.find(batch=>batch.batchId===batchId);assert(root);assert.equal(root.qualified,2);assert.deepEqual(root.missing,[]);assert(root.members.every(member=>member.status==='placed'));assert(root.texts.every(text=>text.status==='placed'));assert.equal(root.layout.status,'revise');
+assert.notEqual(manifest.quality.status,'qualified');assert.equal(manifest.projectBackup.scope,'whole-project');
+const archive=JSON.parse(await readFile(directory+manifest.projectBackup.path,'utf8'));assert.equal(archive.format,'layerscene-editable-project');
+const {digest,...unsigned}=archive;assert.equal(sha(JSON.stringify(unsigned)),digest);assert.equal(digest,manifest.projectBackup.digest);
+const source=archive.files.find(file=>file.path==='project.json');assert(source);const sourceBytes=Buffer.from(source.base64,'base64');assert.equal(sha(sourceBytes),source.sha256);const project=JSON.parse(sourceBytes);
+assert.equal(project.revision,manifest.revision);assert.equal(project.pages.find(page=>page.id===pageId).instances.length,5);
+const asset=archive.files.find(file=>file.path===`assets/${versionId}.png`);assert(asset);assert.equal(asset.sha256,sha256);assert.equal(sha(Buffer.from(asset.base64,'base64')),sha256);
+const qualification=archive.qualifications.find(item=>item.versionId===versionId);assert(qualification);assert.equal(qualification.error,undefined);assert.equal(qualification.sha256,sha256);assert.equal(qualification.taskId,taskId);
+const supplement=project.componentGeneration.supplementations.find(item=>item.versionId===versionId);assert(supplement);assert.equal(supplement.lineageTaskIds.length,3);assert.equal(supplement.predecessorTaskId,supplement.lineageTaskIds[0]);
+const newTask=project.componentGeneration.tasks.find(task=>task.id===taskId);assert.equal(newTask.maxCalls,1);assert.equal(newTask.requestStatus,'completed');assert.equal(newTask.predecessor.originalBudget.used,6);assert.equal(newTask.predecessor.lineageCallLimit,7);
+const call=await localApi(),current=await call(`/api/projects/${projectId}`);assert.equal(current.status,200);const {editorDirty,...live}=current.body;assert.equal(editorDirty,false);assert(isDeepStrictEqual(project,live),'导出后工程需保持同一保存快照');
+const result={verifiedAt:new Date().toISOString(),exportId,projectId,pageId,revision:manifest.revision,directory,files,preview:{sha256:sha(png),width:640,height:480},version:{id:versionId,sha256,width:2172,height:724,qualified:true},independentTextCount:texts.length,rootBatch:{id:batchId,qualified:root.qualified,total:root.total,missing:root.missing,layout:root.layout.status},projectBackup:{archiveId:archive.id,digest,fileCount:archive.files.length,qualificationPreserved:true,lineageGenerations:3,historicalCalls:6,newCalls:1,lineageCalls:7},savedSnapshotMatchesExport:true,newImageCallsByVerification:0,scope:'核对真实浏览器导出的原始PNG、独立文字、布局、整屏待调整结论及完整可编辑备份；不生成、领取或修改工程'};
+await writeFile(new URL('../evidence/07-alpha-single-export-verification.json',import.meta.url),JSON.stringify(result,null,2)+'\n',{flag:'wx'});
+console.log(JSON.stringify({exportId,revision:manifest.revision,verifiedFiles:files.length,layers:layout.layers.length,rootQualified:root.qualified,layout:root.layout.status,originalPngUnchanged:true,backupFiles:archive.files.length}));

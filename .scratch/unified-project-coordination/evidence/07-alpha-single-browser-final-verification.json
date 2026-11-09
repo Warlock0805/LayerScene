@@ -1,0 +1,90 @@
+{
+  "verifiedAt": "2026-11-09T06:09:02.763Z",
+  "browser": "真实Chrome自动化，临时浏览器配置与固定产品地址4325",
+  "files": [
+    {
+      "path": "07-alpha-single-browser-assembly-upgrade-save.json",
+      "sha256": "18166e48f663c8e2265aae752fd73095e01a1c4ff1386405863aed21d08e3a85",
+      "evidenceId": "ev_5c001efe9fa4d9818df27246bd5fef9fd1f9bc4293f96f586b75d3e08a7cfd75",
+      "completedSteps": 4,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-assembly-upgrade-save-saved-original.png",
+          "sha256": "93d3cb8b7cb53e710984a804d36ab4a48e9bb0f87073fefa5781b01d2cd6710e"
+        }
+      ],
+      "verifiedPostCounts": {}
+    },
+    {
+      "path": "07-alpha-single-browser-assembly-adopt.json",
+      "sha256": "503cc95f3a6e6b0340e9a01a41c4e20bdb7ff19c88772c074eff81ea9a6a9c39",
+      "evidenceId": "ev_95c50ed2420a56e9e03866a20edaccc9e33b9afbee7e551c79accc612d97a294",
+      "completedSteps": 14,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-assembly-adopt-saved-assembled-project.png",
+          "sha256": "ea17fa1a69714d64c98f05de58c79aecea68d685917830215368dc07e43ff384"
+        }
+      ],
+      "verifiedPostCounts": {
+        "apply-assembly": 2
+      }
+    },
+    {
+      "path": "07-alpha-single-browser-layout-review.json",
+      "sha256": "4d339d2580c5085ce707d24309a922502db2badd48514d15b70dfe13e51eb5a5",
+      "evidenceId": "ev_36019bd3bdbe22f4c9291c65dcf7cd1f63ddc493e0bf1a06bdea1850ad80a076",
+      "completedSteps": 11,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-layout-review-saved-reviewed-project.png",
+          "sha256": "0ea57c012fc56763c4ef03ce7505721c657e201ad9d78ceb43ef1fd5d5b0ad64"
+        }
+      ],
+      "verifiedPostCounts": {
+        "review-assembly": 1
+      }
+    },
+    {
+      "path": "07-alpha-single-browser-export.json",
+      "sha256": "b441351c07dac3f89c2912ee0cf6a0835af0f4f3799931b1dc0a0d3af0b6344f",
+      "evidenceId": "ev_55bc2f8c12660e6ffa12f6625989b2b99deb5d32d29eb4cb133f822d236a7e72",
+      "completedSteps": 10,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-export-saved-after-export.png",
+          "sha256": "e57b89d180f7aca874860ae1f943c798c4d4a0eeff48588f87144b2ad0bef8d1"
+        }
+      ],
+      "verifiedPostCounts": {
+        "prepare-export": 1,
+        "finish-export": 1
+      }
+    },
+    {
+      "path": "07-alpha-single-browser-reopen.json",
+      "sha256": "5bab09d735cbd5119720fc20adeff3358bb7677dd22024a4575acadafce74e3b",
+      "evidenceId": "ev_7c57d2be3732377e76be7c03a3592b7b051d65e6d592e0dca1fe7ac22e5ceae2",
+      "completedSteps": 12,
+      "completeness": "complete",
+      "pageErrors": 0,
+      "screenshots": [
+        {
+          "path": "E:/LayerScene/.scratch/unified-project-coordination/evidence/07-alpha-single-browser-reopen-saved-after-cold-reopen.png",
+          "sha256": "0ea57c012fc56763c4ef03ce7505721c657e201ad9d78ceb43ef1fd5d5b0ad64"
+        }
+      ],
+      "verifiedPostCounts": {}
+    }
+  ],
+  "newImageCallsByVerification": 0,
+  "scope": "只读核对原浏览器记录及截图原字节；采用同一计划两次、整屏待调整审核、真实导出及独立冷重开均成功，不重放操作"
+}

@@ -1,0 +1,23 @@
+{
+  "capturedAt": "2026-11-09T02:19:36.996Z",
+  "origin": "http://127.0.0.1:4325",
+  "diagnostic": {
+    "requestId": "probe-df6cad0521dfa170f643c881b0613a5707e0d449e749abb3a0e264d8dbbb2c08",
+    "httpStatus": 200,
+    "operationId": "probe-df6cad0521dfa170f643c881b0613a5707e0d449e749abb3a0e264d8dbbb2c08",
+    "state": "verified"
+  },
+  "business": {
+    "requestId": "0a7b933f-b0c2-4d6d-ab29-48ececa0d097",
+    "taskId": "f3d3e0ec-0705-4ab4-ab3e-60b8961efc5c",
+    "requestStatus": "failed",
+    "taskStatus": "budget_exhausted",
+    "inFlight": false,
+    "ownerState": "released",
+    "workflowEnded": true,
+    "missing": [
+      "C01"
+    ]
+  },
+  "scope": "原正式接口读取已结束诊断和业务记录；未领取、派发、执行、续期或使用旧通知凭据。"
+}

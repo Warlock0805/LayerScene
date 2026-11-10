@@ -82,6 +82,12 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
    for(const slot of [s.planning,s.editing])for(const b of [slot.current,...slot.history].filter(Boolean))if(b.host===identity.host&&b.threadId===identity.threadId)fail('实际聊天已归属已有工程或角色，请核对原绑定');
   }
  }
+ const identityChallenge=order=>({operationId:order.id,digest:order.digest,projectId:order.projectId,createdAt:order.createdAt,updatedAt:order.updatedAt??order.createdAt,bindingGeneration:order.generation,inputDigest:order.digest,resultReceived:!!order.resultDigest,bindingSaved:order.state==='bound',expiresAt:order.expiresAt});
+ async function reverifyCandidate(order){
+  const original=order.returns?.find(value=>value.digest===order.resultDigest)?.result;let identity;
+  try{identity=await verifyIdentity?.({proof:original?.proof,challenge:{...identityChallenge(order),expectedHost:order.identity.host,expectedProject:order.identity.projectId}});}catch{}
+  if(!identity||identity.operationId!==order.id||identity.digest!==order.digest||['host','projectId','projectName','threadId','threadTitle'].some(key=>identity[key]!==order.identity[key]))fail('候选项目或聊天身份已变化或暂时无法核验；原绑定与候选返回保留，请核对原候选。',403);
+ }
  async function publish(order,confirmationDigest){
   return conversationBindingOperation(service,()=>service.candidateOperation(order.projectId,async()=>{
    const p=service.current(order.projectId),state=structuredClone(p.conversationBindings);
@@ -89,7 +95,7 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
    if(stamp(p)!==order.generation){order.state='rejected';order.message='工程绑定代次已变化，原核验结果保留供核对。';await save(order);fail(order.message);}
    if((order.connectionGeneration??0)!==await getConnectionGeneration()){order.state='rejected';order.message='本机连接代次已变化，原核验结果保留供核对。';await save(order);fail(order.message);}
    if(order.kind==='chat-recovery'){if(state.planning.current?.id!==order.previousBindingId)fail('原规划聊天已变化，请核对原连接单');state.planning.history.push(structuredClone(state.planning.current));}
-   if(order.kind==='project-change'){if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');await assertIdentityAvailable(p,order.identity);if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}
+   if(order.kind==='project-change'){if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');await reverifyCandidate(order);await assertIdentityAvailable(p,order.identity);await reverifyCandidate(order);if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}
    if(order.kind==='project-change'){
     (state.projectHistory??=[]).push({generation:state.generation??0,codexProject:structuredClone(state.codexProject),planning:structuredClone(state.planning),editing:structuredClone(state.editing),interfaces:structuredClone(state.interfaces),connectionOrderId:order.id,changedAt:new Date(now()).toISOString()});
     for(const slot of [state.planning,state.editing]){if(slot.current)slot.history.push(structuredClone(slot.current));slot.current=null;slot.creations=[];delete slot.associations;}
@@ -112,7 +118,7 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
   if(stamp(p)!==order.generation){order.state='rejected';order.message='工程绑定代次已变化，原返回摘要已保留。';await save(order);fail(order.message);}
   if((order.connectionGeneration??0)!==await getConnectionGeneration()){order.state='rejected';order.message='本机连接代次已变化，原返回摘要已保留。';await save(order);fail(order.message);}
   if(!verifyIdentity){order.state='identity-unavailable';order.message='缺少实际接收聊天的可信宿主、项目和聊天核验契约；连接凭据及正文自报ID不构成身份证据。';await save(order);fail(order.message,503);}
-  let identity;try{identity=await verifyIdentity({proof:input.proof,challenge:{operationId:order.id,digest:order.digest,projectId:order.projectId,createdAt:order.createdAt,updatedAt:order.updatedAt??order.createdAt,bindingGeneration:order.generation,inputDigest:order.digest,resultReceived:!!order.resultDigest,bindingSaved:order.state==='bound',expiresAt:order.expiresAt}});}catch{order.state='identity-rejected';order.message='接收聊天身份凭据未通过可信宿主核验；请核对原连接单。';await save(order);fail(order.message,403);}
+  let identity;try{identity=await verifyIdentity({proof:input.proof,challenge:identityChallenge(order)});}catch{order.state='identity-rejected';order.message='接收聊天身份凭据未通过可信宿主核验；请核对原连接单。';await save(order);fail(order.message,403);}
   if(!identity||identity.operationId!==order.id||identity.digest!==order.digest||!['host','projectId','projectName','threadId','threadTitle'].every(k=>typeof identity[k]==='string'&&identity[k].trim()&&identity[k].length<=1000)){order.state='identity-rejected';order.message='接收聊天身份未通过可信宿主核验，原返回已保留；请核对原连接单的项目、聊天及原操作身份。';await save(order);fail(order.message,403);}
   if(order.expectedProject&&(identity.host!==order.expectedProject.host||identity.projectId!==order.expectedProject.projectId))fail('接收聊天不属于原连接单预期Codex项目');
   await assertIdentityAvailable(p,identity);

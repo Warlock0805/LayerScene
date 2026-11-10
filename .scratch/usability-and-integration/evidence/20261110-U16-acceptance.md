@@ -25,6 +25,8 @@
 
 结果：**31/31通过，失败0、跳过0、取消0**；其中包含真实无头 Edge 的矩形组合／导出像素检查。交付前合并集成基线 `5ea12b724cfaa7b4c0eb4f85b341dac92bacbfea`，合并提交 `18a4afe06b7121333ef1d2b77d0f3457602b189c` 上复验仍为31/31，见[定向复验日志](20261110-U16-tests.log)。`node --check public/editor/visual-drafts.js` 和 `git diff --check` 通过。测试需使用允许本机临时HTTP与临时工程写入的执行环境；默认受限环境的 `EACCES`／`EPERM` 没有作为业务失败或通过依据。
 
+最终同步集成 `057082fd04156503f4e144f6f5cbe65457d2bbdf`（U14同面板保留文案），合并提交 `6caff0fe61be532b088f4cfeaebf9e7088ae98e6` 自动合并成功。执行 `node --test --test-name-pattern="文字细节以本页候选|圈选细节冻结|矩形视觉稿真实组合" test/editor/visual-drafts.test.js test/editor/export-browser.test.js`，对应三条受影响链 **3/3通过，失败0、跳过0、取消0**；同页局部文案与整图源摘要均保持。
+
 ## 可供主代理审阅的独立真实样本建议
 
 本次只读核对到现有工程 `80b241b8-8aa7-442b-ad55-7d6efc693da4`（磁盘 revision45），页面 `f61d7d5f-4e3c-434d-8df2-99c2fb716ab6`，候选／界面版本 `69db99f9-132f-4306-ae1f-ba30354fcfd2`。原图路径：

@@ -23,7 +23,7 @@
 
 最终命令：`node --test test/editor/visual-drafts.test.js test/editor/export-browser.test.js`。
 
-结果：**31/31通过，失败0、跳过0、取消0**；其中包含真实无头 Edge 的矩形组合／导出像素检查。`node --check public/editor/visual-drafts.js` 和 `git diff --check` 通过。测试需使用允许本机临时HTTP与临时工程写入的执行环境；默认受限环境的 `EACCES`／`EPERM` 没有作为业务失败或通过依据。
+结果：**31/31通过，失败0、跳过0、取消0**；其中包含真实无头 Edge 的矩形组合／导出像素检查。交付前合并集成基线 `619b3212c2229e5538f1ffd9833a3d4b3409bca2`，合并提交 `18a4afe06b7121333ef1d2b77d0f3457602b189c` 上复验仍为31/31，见[定向复验日志](20261110-U16-tests.log)。`node --check public/editor/visual-drafts.js` 和 `git diff --check` 通过。测试需使用允许本机临时HTTP与临时工程写入的执行环境；默认受限环境的 `EACCES`／`EPERM` 没有作为业务失败或通过依据。
 
 ## 可供主代理审阅的独立真实样本建议
 

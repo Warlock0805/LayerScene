@@ -39,6 +39,8 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   binding:{project:state.codexProject,generation:state.generation??p.bindingGeneration??0,planning:state.planning?.current?.id??null,editing:state.editing?.current?.id??null}
  };}
  function changes(prior,current){const values=[];for(const page of current.pages){const old=prior.pages.find(p=>p.id===page.id);if(!page.exists)values.push(`页面已删除：${page.id}`);else if(old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);}if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push('工程、聊天归属或绑定代次已变化');return values;}
+ // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
+ function preparationChanges(prior,current,selected){const changed=changes(prior,{...current,binding:prior.binding});if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');return changed;}
  async function list(id){await project(id);let names;try{names=await readdir(directory(id));}catch(error){if(error.code==='ENOENT')return {drafts:[]};throw new ProjectError('草稿目录无法读取',500);}const drafts=[];for(const name of names.filter(name=>name.endsWith('.json'))){const value=await read(id,name.slice(0,-5));if(value.stage!=='cancelled'){try{value.requestRefs=(await requestRefs(id,value.id)).map(ref=>{if(!ref||typeof ref.namespace!=='string'||typeof ref.requestId!=='string')throw new ProjectError('原请求索引记录损坏',409);return {namespace:checked(ref.namespace),requestId:checked(ref.requestId)};});}catch(error){value.requestRefs=null;value.requestRefsError='原请求索引待核对：'+error.message;}drafts.push(value);}}return {drafts:drafts.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};}
  async function save(id,input){return exclusive(id,async()=>{const p=await project(id),draftId=checked(input.id??randomUUID());let prior;try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}if(prior){if(!isDeepStrictEqual(prior.operation,input.operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);return {draft:clone(prior)};}
   assertNoCredentials(input);const operation=clone(input.operation);if(!operation||typeof operation.path!=='string'||!operation.input||typeof operation.input!=='object')throw new ProjectError('请保存完整业务输入');
@@ -96,21 +98,17 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
  });}
  async function resumeRecord(id,draftId){
   let value=await read(id,draftId);if(value.preparation?.status==='prepared'&&value.stage==='ready'&&!value.requestId)return submitRecord(id,draftId,{confirmed:true,revision:value.revision});if(!value.preparation||value.requestId||value.stage!=='preparing')return inspectRecord(id,draftId);
-  const current=basis(await project(id),value.scope,value.operation),withoutBinding=clone(current);withoutBinding.binding=value.preparation.basis.binding;
-  const changed=changes(value.preparation.basis,withoutBinding);const selected=value.preparation.summary.codexProject;if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');
+  const current=basis(await project(id),value.scope,value.operation),selected=value.preparation.summary.codexProject,changed=preparationChanges(value.preparation.basis,current,selected);
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);
-  const afterPreflight=basis(await project(id),value.scope,value.operation),preparationChanges=changes(value.preparation.basis,{...afterPreflight,binding:value.preparation.basis.binding});
-  if(selected&&(selected.host!==afterPreflight.binding.project?.host||selected.projectId!==afterPreflight.binding.project?.projectId))preparationChanges.push('工程的Codex项目已变化');
-  if(preparationChanges.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+preparationChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
+  const afterPreflight=basis(await project(id),value.scope,value.operation),changedAfterPreflight=preparationChanges(value.preparation.basis,afterPreflight,selected);
+  if(changedAfterPreflight.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changedAfterPreflight.join('；');await write(id,value);return inspectRecord(id,draftId);}
   if(!ready.ready){
    try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??value.preparation.operation?.operation?.message??ready.message??'等待聊天准备与核验';}
    catch(error){value.preparation.status='blocked';value.preparation.message=error.message;}
    await write(id,value);ready=await preflight(value);if(!ready.ready)return inspectRecord(id,draftId);
   }
-  // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
-  const latest=basis(await project(id),value.scope,value.operation),fixed=clone(latest);fixed.binding=value.preparation.basis.binding;
-  const latestChanges=changes(value.preparation.basis,fixed);if(selected&&(selected.host!==latest.binding.project?.host||selected.projectId!==latest.binding.project?.projectId))latestChanges.push('工程的Codex项目已变化');
+  const latest=basis(await project(id),value.scope,value.operation),latestChanges=preparationChanges(value.preparation.basis,latest,selected);
   if(latestChanges.length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅：'+latestChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
   value.sourceBasis=latest;value.stage='ready';value.preparation.status='prepared';value.revision++;await write(id,value);
   return submitRecord(id,draftId,{confirmed:true,revision:value.revision});

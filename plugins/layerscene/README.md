@@ -20,7 +20,7 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 | --- | --- |
 | `layerscene_read_target` | 无参数，读取限定目标和版本，返回工程、职责、聊天范围及实际文字。 |
 | `layerscene_submit_text_edit` | `requestId`、`text`，通过既有 `/api/codex/requests` 提交普通文字候选；原请求标识重试只查询原结果。 |
-| `layerscene_request_state` | `requestId`，查询该工程、页面、文字层及目标聊天的原请求；返回排队、执行、失败、未知或完成及候选信息。 |
+| `layerscene_request_state` | `requestId`，查询该工程、页面、文字层及目标聊天的原执行回执，并附同一候选的当前状态。 |
 
 界面资源为 `ui://layerscene/canvas-v1.html`，使用 `ui/initialize`、`tools/call` 与宿主交互。`layerscene_read_target` 工具元数据同时声明 `openai/ui.entrypoints: [{type:"thread"},{type:"global"}]`，供支持的宿主显示聊天面板与侧栏全屏入口。
 
@@ -37,9 +37,10 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 1. 读取同一范围内的普通文字，核对当前内容与版本。只有 `textSubmissionAllowed:true` 时面板开放输入；该值由启动范围的 `allowSubmit:true` 和 `role:component-production` 共同决定，工具端仍逐次校验，面板不接收范围覆盖。
 2. 用户填写 1 至 4000 字的明确要求并点击“提交文字候选”。面板生成一个稳定 `requestId`，同一面板中的该次要求与标识保持，提交开始后锁定输入及重复提交。
 3. “查询原请求”只调用 `layerscene_request_state`。排队、忙碌、连接错误或等待超时后保留原标识及要求；查询不创建新请求，也不自动重发。其他原请求或文字目标的返回保留为待核对。
-4. 完成时显示原请求状态、回复及候选标识；原文字与画布保持。通过“打开完整编辑器”在共用工程查看、明确采用、保存或继续本地编辑。当前面板只管理一次要求；重开面板前须保留所显示的原 `requestId`，重开后可用查询工具核对原请求。
+4. 完成时分别显示原执行状态和当前候选状态。`status`、`response`、`source`、`application` 是冻结执行回执；`application.status:candidate` 表示执行当时生成了候选。查询在核对原范围后读取同一工程快照，按工程、页面、文字层、原请求及候选标识精确关联；附加的 `currentCandidate` 只含候选标识、当前状态、采用时间及工程版本。已采用显示采用事实；读取失败、候选缺失或不匹配显示当前采用状态待核对，原执行终态保持。工程当前的 `adopted` 状态优先，不用目标变化推翻采用记录。
+5. 通过“打开完整编辑器”在共用工程查看、明确采用、保存或继续本地编辑。状态查询保持只读，面板画布通过“刷新画布”读取当前文字。当前面板只管理一次要求；重开面板前须保留所显示的原 `requestId`，重开后可用查询工具核对原请求。
 
-公开协议及隔离工程回归验证该软件契约；面板脚本测试使用受控宿主桥，不证明 Codex 已实际显示面板。当前真实工具读取因历史范围工程已删除而失败，MCP Apps 面板未在当前会话暴露；真实零图片提交与回流保持待验。验收及后续最小操作说明见 [U02验收记录](../../.scratch/usability-and-integration/evidence/20261110-U02-acceptance.md)。完整插件采用及同任务收益仍由工作流07核对。
+公开协议及隔离工程回归验证该软件契约；面板脚本测试使用受控宿主桥。已批准单文字原请求的真实回流、本地明确采用、保存及冷重开已有证据；MCP Apps 真实面板仍待观察，本票保持开放。具体范围与验证层级见 [U02验收记录](../../.scratch/usability-and-integration/evidence/20261110-U02-acceptance.md)。完整插件采用及同任务收益仍由工作流07核对。
 
 ## 身份与宿主加载
 

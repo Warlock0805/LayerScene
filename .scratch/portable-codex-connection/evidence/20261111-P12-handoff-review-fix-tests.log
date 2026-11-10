@@ -14,9 +14,9 @@
 test at test\editor\manual-binding.test.js:25:57
 ✖ 手动open-failed原说明本地到期自动清空且不查询或重开原单 (198.6332ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
+
   false !== true
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:30:9)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -32,9 +32,9 @@ test at test\editor\manual-binding.test.js:25:57
 test at test\editor\manual-binding.test.js:25:57
 ✖ 手动open-unknown原说明本地到期自动清空且不查询或重开原单 (112.5164ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
+
   false !== true
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:30:9)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -73,9 +73,9 @@ test at test\editor\manual-binding.test.js:25:57
 test at test\editor\manual-binding.test.js:33:63
 ✖ 更换项目open-failed本地到期收起说明和候选确认且保留原项目 (199.4096ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已过期/. Input:
-  
+
   '受控失败 可查看原连接说明，在已打开的Codex目标聊天中手动发送，再核对同一连接单的结果。'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:38:358)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -91,9 +91,9 @@ test at test\editor\manual-binding.test.js:33:63
 test at test\editor\manual-binding.test.js:33:63
 ✖ 更换项目open-unknown本地到期收起说明和候选确认且保留原项目 (112.7181ms)
   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已过期/. Input:
-  
+
   '客户端打开结果未知，请核对已有Codex草稿及连接说明；不会重复打开。'
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:38:358)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -109,9 +109,9 @@ test at test\editor\manual-binding.test.js:33:63
 test at test\editor\manual-binding.test.js:33:63
 ✖ 更换项目candidate本地到期收起说明和候选确认且保留原项目 (136.9873ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
+
   false !== true
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:38:230)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
@@ -150,9 +150,9 @@ test at test\editor\manual-binding.test.js:33:63
 test at test\editor\manual-binding.test.js:41:40
 ✖ 切换工程且新工程查询失败时清空binding原说明，旧到期回调不影响新工程 (211.2003ms)
   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
-  
+
   false !== true
-  
+
       at TestContext.<anonymous> (file:///E:/LayerScene/.scratch/worktrees/ot-p12-handoff-review-fix-20261111/test/editor/manual-binding.test.js:44:80)
       at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
       at async Test.run (node:internal/test_runner/test:1409:7)

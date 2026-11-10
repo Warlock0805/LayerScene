@@ -1,10 +1,10 @@
 {
-  "date": "2026-11-10T08:01:06.830Z",
+  "date": "2026-11-10T08:16:13.877Z",
   "boundary": "受控宿主返回；真实临时文件；公开HTTP预检；不构成真实Codex跨项目证据",
   "installation": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110",
-  "data": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据",
+  "data": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据",
   "reference": {
-    "path": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据\\bc9b9247-2c5d-43c6-b56c-578bd98434a8\\references\\82a34cc3-4881-4f96-90c4-20049b4c279b.png",
+    "path": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据\\be4be89e-9845-4ca2-b2a1-2f0240ba14c9\\references\\94a947fb-4d1d-4a65-8ab5-5dc9c9c3d47d.png",
     "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
   },
   "httpStatus": 200,
@@ -15,8 +15,8 @@
     "kind": "editing",
     "locations": {
       "installation": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110",
-      "data": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据",
-      "project": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据\\bc9b9247-2c5d-43c6-b56c-578bd98434a8",
+      "data": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据",
+      "project": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据\\be4be89e-9845-4ca2-b2a1-2f0240ba14c9",
       "codexWorkspace": {
         "host": "controlled-host",
         "projectId": "controlled-other-project",
@@ -24,8 +24,8 @@
       }
     },
     "project": {
-      "id": "bc9b9247-2c5d-43c6-b56c-578bd98434a8",
-      "file": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据\\bc9b9247-2c5d-43c6-b56c-578bd98434a8\\project.json",
+      "id": "be4be89e-9845-4ca2-b2a1-2f0240ba14c9",
+      "file": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据\\be4be89e-9845-4ca2-b2a1-2f0240ba14c9\\project.json",
       "revision": 3,
       "mutable": true
     },
@@ -50,17 +50,17 @@
         "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110\\docs\\adr\\0003-project-and-interface-conversations.md",
         "source": "installation",
         "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
-        "sha256": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d",
-        "bytes": 3446,
-        "version": "1b9f507c8f8e00031c38740cd3ccc43c62ea01c8e1c1760f0a38fbe89375eb4d"
+        "sha256": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484",
+        "bytes": 3771,
+        "version": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484"
       },
       {
         "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110\\docs\\adr\\0006-design-and-component-conversations.md",
         "source": "installation",
         "relativePath": "docs/adr/0006-design-and-component-conversations.md",
-        "sha256": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b",
-        "bytes": 3180,
-        "version": "faa12a6951194e87d73e3b9baf81c660899399a35b9a9b9521f04b619fb9473b"
+        "sha256": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc",
+        "bytes": 3622,
+        "version": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc"
       },
       {
         "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110\\docs\\adr\\0008-current-chat-coordination.md",
@@ -79,14 +79,14 @@
         "version": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e"
       },
       {
-        "path": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-G78PJ0\\本机 数据\\bc9b9247-2c5d-43c6-b56c-578bd98434a8\\references\\82a34cc3-4881-4f96-90c4-20049b4c279b.png",
+        "path": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\叠境 跨盘资料-2Ipotk\\本机 数据\\be4be89e-9845-4ca2-b2a1-2f0240ba14c9\\references\\94a947fb-4d1d-4a65-8ab5-5dc9c9c3d47d.png",
         "source": "project",
-        "relativePath": "references/82a34cc3-4881-4f96-90c4-20049b4c279b.png",
+        "relativePath": "references/94a947fb-4d1d-4a65-8ab5-5dc9c9c3d47d.png",
         "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4",
         "bytes": 347,
         "version": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
       }
     ],
-    "digest": "1cb26f4eb64cba562c6cb15b41a1697f603ac494183d1a7094a2a827c51879d2"
+    "digest": "391f7047bda260595efde3505acbf7b314c5a6f530a08897434ae17db06d7e6c"
   }
 }

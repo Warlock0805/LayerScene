@@ -57,3 +57,14 @@ root选定样本后，最小资料范围为该次产品预检返回的 `artifact
 产品浏览器验收由root在 `http://127.0.0.1:4325/` 完成：保留一条局部修改输入，打开“项目与聊天”核对业务能力，检查待核对资料及恢复动作，返回画布核对输入保持；实际访问证据补齐后，检查同一范围的正式交接与唯一请求。当前未启动、重启产品服务或打开新的产品验收地址。
 
 本票软件差项及可独立执行的受控验证已完成；真实宿主跨项目访问和固定产品浏览器现场条件保持未验，票不填写完成Resolution。
+
+## 集成版本复验
+
+已将集成 `843daf10115ee416ac187e752cd97bba2022a037` 同步到本票分支，中文合并提交为 `3b8e8a9bc288f7531068abfee09bcc41b9613dc2`。本票实现无冲突；影响资料交接的共享变化为ADR-0003/0006正文更新、当前会话恢复状态、项目更换候选复核及工程引导入口。
+
+```powershell
+node --test --test-timeout=30000 --test-concurrency=1 test/editor/scoped-artifacts.test.js test/editor/current-session.test.js test/editor/project-change.test.js test/editor/project-onboarding.test.js
+node .scratch/portable-codex-connection/evidence/20261110-p09-cross-volume-controlled.mjs
+```
+
+沿上述隔离临时目录配置完成定向复验，104/104通过，失败0、取消0。跨磁盘回执已按集成后当前ADR字节更新，仍为HTTP200、`ready:true`、投递0次。原111项结果属于此前代码基线，当前104项结果证明本次共享边界联动；真实宿主与产品浏览器缺口保持。

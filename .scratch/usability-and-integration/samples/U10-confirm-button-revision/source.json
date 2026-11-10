@@ -1,0 +1,97 @@
+{
+  "kind": "U10-existing-qualified-component-sample",
+  "recordedAt": "2026-11-10T08:14:05.272Z",
+  "scope": "read-only-original-project-and-PNG",
+  "sourceProject": {
+    "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "revision": 105,
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\project.json",
+    "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712"
+  },
+  "page": {
+    "id": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "name": "奖励确认弹窗",
+    "width": 640,
+    "height": 480
+  },
+  "instance": {
+    "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+    "type": "image",
+    "name": "确认按钮底板",
+    "componentId": "6729de8f-b6d4-46aa-bd92-09e54926bcd0",
+    "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+    "x": 218.78447872837774,
+    "y": 270.02666666666664,
+    "width": 202.8985507246377,
+    "height": 67.66666666666667,
+    "rotation": 0
+  },
+  "version": {
+    "id": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+    "componentId": "6729de8f-b6d4-46aa-bd92-09e54926bcd0",
+    "width": 2170,
+    "height": 725,
+    "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+    "path": "E:\\LayerScene\\.runtime\\editor-projects\\82304035-e1f4-4d1d-9503-f25d275c85c3\\assets\\a78e25e2-03d7-438c-9a22-8cc4bb9e117b.png"
+  },
+  "task": {
+    "id": "c56700f8-7eae-4827-b68e-d7cc7523f776",
+    "requestId": "ca58daf4-c59a-4558-8f0e-129d91afcfbb",
+    "status": "applied",
+    "requestStatus": "completed",
+    "row": {
+      "id": "C02",
+      "name": "确认按钮底板",
+      "description": "面板下方居中的单个横向橙金色圆角矩形按钮底板，包含完整橙色平面与连续浅金黄色边框；四角圆滑，外框闭合。清除并排除普通文案“确认”，排除“领取奖励”“金币 +100”、全部其他普通文字及动态数值、蓝色弹窗底板、独立压暗蒙层、游戏底图和外围内容；文字下方保持连续橙色底面。",
+      "outputType": "透明PNG",
+      "englishName": "confirm-button"
+    },
+    "workflow": {
+      "version": "black-white-pair-ui-assets-2026-10-27",
+      "fingerprint": "b10e672e57544d6e4c0a2e656625cbdcc678ed792beb4aa12fbec61e672fea24",
+      "root": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\",
+      "skillFile": "E:\\LayerScene\\resources\\component-workflow\\black-white-pair-ui-assets-2026-10-27\\SKILL.md"
+    }
+  },
+  "qualification": {
+    "qualified": true,
+    "receiptId": "a2795a95-1a66-48c4-9127-ac2467cc0ad7",
+    "imageCoordinationId": "f16c655c-2514-41e7-a4ff-d1de9e031771",
+    "workflowEnded": true,
+    "ownerState": "released",
+    "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+    "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e"
+  },
+  "qualifiedVersions": [
+    {
+      "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8",
+      "componentId": "eecb655c-bb8d-4fc2-a569-e4f66122dc66",
+      "recordedSha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "actualSha256": "795ca07ec8791079990f274cf27b19b7609b0774aa4d7174597b78fa8bb00656",
+      "matches": true
+    },
+    {
+      "versionId": "ee73bb7d-361a-4816-b179-b950204f8807",
+      "componentId": "1848530a-014a-401c-b536-ce4eb1b17359",
+      "recordedSha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "actualSha256": "05d3c915675da973c961dafe0025e6f1fbc2b5faf962ed1d35f0cb7d5a090bc9",
+      "matches": true
+    },
+    {
+      "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+      "componentId": "6729de8f-b6d4-46aa-bd92-09e54926bcd0",
+      "recordedSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "actualSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "matches": true
+    },
+    {
+      "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+      "componentId": "1afc6499-4de8-4551-afd6-3124ca687516",
+      "recordedSha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+      "actualSha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+      "matches": true
+    }
+  ],
+  "newImageCalls": 0,
+  "proposalApproved": false
+}

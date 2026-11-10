@@ -12,9 +12,18 @@ const panelUri='ui://layerscene/canvas-v1.html';
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
 let token;
+async function entryToken(){
+ const response=await fetch(origin,{redirect:'error',signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('本地入口不可用');
+ const value=(await response.text()).match(/name="editor-token" content="([^"]+)"/)?.[1];if(!value)throw new Error('本地入口没有提供工程访问凭据');return value;
+}
 async function api(path,body,headers={}){
- if(!token){const response=await fetch(origin,{redirect:'error',signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('本地入口不可用');token=(await response.text()).match(/name="editor-token" content="([^"]+)"/)?.[1];if(!token)throw new Error('本地入口没有提供工程访问凭据');}
- const response=await fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!token)token=await entryToken();
+ const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+ let response=await request();
+ if(body===undefined&&response.status===403){
+  const fresh=await entryToken();
+  if(fresh!==token){token=fresh;response=await request();}
+ }
  const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error??`本地入口返回 ${response.status}`),{status:response.status});return value;
 }
 async function readTarget(){

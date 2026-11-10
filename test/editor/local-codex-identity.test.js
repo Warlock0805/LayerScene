@@ -167,6 +167,25 @@ test('当前聊天兼容opened回执与一致的结构化回执，分别保留�
  assert.equal(verified.nativeEvidence.receiptStatus,'opened');assert.equal(verified.nativeEvidence.itemId,'native-item-distinct-from-call');assert.equal(verified.nativeEvidence.callId,'native-call');
 });
 
+test('宿主探测跳过同回合不可解析的无关原生命令并核验冻结命令',async t=>{
+ const f=await currentSessionFixture(t);f.insert();
+ await mkdir(join(f.home,'sessions'));const rollout=join(f.home,'sessions','probe.jsonl');
+ const state=new DatabaseSync(join(f.home,'state_5.sqlite'));state.exec('ALTER TABLE threads ADD COLUMN rollout_path TEXT');state.prepare('UPDATE threads SET rollout_path = ? WHERE id = ?').run(rollout,f.proof.threadId);state.close();
+ const command='approved-probe-command',code='const result=await tools.exec_command({cmd:"approved-probe-command"});text(result.output);',files=[{path:'E:\\LayerScene\\fixture.txt',sha256:'a'.repeat(64),readable:true}];
+ const challenge={operationId:'probe-operation',digest:'probe-digest',createdAt:1000,expiresAt:4000,expectedHost:'local',expectedProject:'project-1',currentSessionChallenge:f.challenge,command,code,files};
+ const output={operationId:'probe-operation',digest:'probe-digest',files};
+ const unrelated={type:'commandExecution',source:'unifiedExecStartup',status:'completed',exitCode:0,command:'"C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" -Command "unrelated\ncommand"',aggregatedOutput:JSON.stringify(output)};
+ const records=[{timestamp:new Date(1800).toISOString(),type:'response_item',payload:{type:'custom_tool_call',name:'exec',call_id:'probe-call',input:code,internal_chat_message_metadata_passthrough:{turn_id:'probe-turn'}}},{timestamp:new Date(2200).toISOString(),type:'response_item',payload:{type:'custom_tool_call_output',call_id:'probe-call',output:[{type:'text',text:JSON.stringify(output)}],internal_chat_message_metadata_passthrough:{turn_id:'probe-turn'}}}];
+ await writeFile(rollout,records.map(r=>JSON.stringify(r)).join('\n'));
+ f.insert(unrelated,{itemId:'unrelated-only',turnId:'probe-turn',itemType:'commandExecution'});
+ assert.equal(await f.adapter.verifyProbe({proof:f.proof,challenge}),null);
+ f.insert({...unrelated,command:'"C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" -Command '+JSON.stringify(command)},{itemId:'frozen-command',turnId:'probe-turn',itemType:'commandExecution'});
+ f.insert(unrelated,{itemId:'later-unrelated-command',turnId:'probe-turn',itemType:'commandExecution',createdAt:2300});
+ const verified=await f.adapter.verifyProbe({proof:f.proof,challenge});
+ assert.equal(verified?.status,'verified');
+ assert.equal(verified?.nativeEvidence.commandItemId,'frozen-command');
+});
+
 test('当前聊天宿主探测复核私有原挑战后仍核对实际脚本和关联原生命令输出',async t=>{
  const f=await currentSessionFixture(t);f.insert();
  await mkdir(join(f.home,'sessions'));const rollout=join(f.home,'sessions','probe.jsonl');

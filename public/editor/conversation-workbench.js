@@ -5,6 +5,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>id==='conversation-stop-wait'?action():act(action);return n;};
  const pause=()=>new Promise(resolve=>setTimeout(resolve,700));
  const recoveryConfirmations=new Map();
+ const connectionRenewals=new Map();
  const foregroundActions=new Map();
  const pending=new Set(),operationHistory=new Map(),operations=new Map(),messages=new Map(),projectChoices=new Map();let viewKey='',epoch=0,stateSequence=0,displayedState=null,timer=null,choiceProject=null,waitDeadline=null,waitingEnabled=false,waitGeneration=0,lateCandidateChecks=0;
  const currentScope=()=>({projectId:getProject()?.id,pageId:getPage()?.id});
@@ -165,6 +166,14 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
     if(current){
      box.append(el('p',`当前状态：${statusNames[availability?.status]??'待核对'}${availability?.activity?.state==='busy'?' · 主聊天忙碌，任务排队':availability?.activity?.state==='idle'?' · 主聊天空闲':''} · 最后核验：${availability?.checkedAt??'尚未核验'}`,`conversation-${role}-availability`));
      box.append(button('核验当前聊天',`conversation-${role}-check`,async()=>{const viewEpoch=epoch;await api(base(id)+'/availability',input);await readState(id,page.id,viewEpoch);}));
+     if(current.currentSession?.protocol==='current-session-open-v1'){
+      const operationId=current.currentSession.operationId,renewalKey=JSON.stringify([id,current.id]),renewal=connectionRenewals.get(renewalKey),own={projectId:id,pageId:page.id};
+      box.append(button('续期当前聊天连接',`conversation-${role}-renew`,async()=>{const value=await api(`/api/projects/${id}/current-session/renew-begin`,{confirmed:true,operationId});connectionRenewals.set(renewalKey,value);viewKey='';say('请在原工程主聊天执行下方工具参数，打开本次精确连接文件，再点击核验并保存。原输入与请求保持。',own);}));
+      if(renewal){
+       box.append(el('p','在原工程主聊天执行以下参数，完成后核验保存。'),el('pre',JSON.stringify({tool:renewal.instructions.tool,arguments:renewal.instructions.arguments},null,2),`conversation-${role}-renew-instructions`));
+       box.append(button('核验并保存连接续期',`conversation-${role}-renew-complete`,async()=>{await api(`/api/projects/${id}/current-session/renew-complete`,{confirmed:true,operationId,threadId:current.threadId});connectionRenewals.delete(renewalKey);viewKey='';await readState(id,page.id,epoch);say('当前聊天连接续期已保存；请返回原功能，核对原输入后单独开始。',own);}));
+      }
+     }
      if(role==='planning'&&availability?.status!=='available')box.append(button('重新手动连接',`conversation-${role}-manual`,async()=>{
       if(recoveryConfirmations.get(id)!==current.id){recoveryConfirmations.set(id,current.id);say('再次点击将打开Codex并填入接续连接说明，请选择当前项目后手动发送。保存后仅后续新请求使用新聊天，原请求与预算保持。',{projectId:id,pageId:page.id});return;}
       startForeground();const viewEpoch=epoch,ownGeneration=waitGeneration,result=await api(`/api/projects/${id}/manual-binding/begin`,{kind:'chat-recovery',confirmed:true,previousBindingId:current.id});acceptBinding(id,result,ownGeneration===waitGeneration);if(ownGeneration===waitGeneration)watch();await readState(id,page.id,viewEpoch);

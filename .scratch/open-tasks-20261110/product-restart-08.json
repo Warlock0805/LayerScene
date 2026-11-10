@@ -1,0 +1,8 @@
+{
+  "reason": "文字候选采用保存后同地址冷重开验收",
+  "sourceCommit": "c0f6048ce4dd9c2c2bd6fe6d9ab346106e576138",
+  "at": "2026-11-10T15:17:49.3191992Z",
+  "pid": 13452,
+  "address": "http://127.0.0.1:4325/",
+  "validatedProductSource": "3c19afad9c88a7c5e0dc433562736d7a8fc733ba"
+}

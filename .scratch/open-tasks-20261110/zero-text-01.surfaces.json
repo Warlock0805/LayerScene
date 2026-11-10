@@ -1,0 +1,31 @@
+{
+  "at": "2026-11-10T15:22:40.131Z",
+  "apps": [],
+  "browsers": [
+    {
+      "id": "2",
+      "metadata": {
+        "codexSessionId": "01a1c46f-e4d9-7c22-b1c5-ce346b52b843"
+      },
+      "name": "ChatGPT in-app browser",
+      "type": "iab",
+      "tabs": [
+        {
+          "id": "1",
+          "providerTabId": "browser-use:ec9e781f-0230-457b-abc2-0c4687951f58",
+          "title": "叠境 · 本地界面工程",
+          "url": "http://127.0.0.1:4325/"
+        }
+      ]
+    },
+    {
+      "id": "1",
+      "metadata": {
+        "codexSessionId": "01a1c46f-e4d9-7c22-b1c5-ce346b52b843"
+      },
+      "name": "Codex MCP Apps",
+      "type": "mcpapps",
+      "tabs": []
+    }
+  ]
+}

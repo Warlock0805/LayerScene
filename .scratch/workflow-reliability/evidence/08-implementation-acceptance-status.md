@@ -105,3 +105,7 @@ R01–R06沿原已完成票及固定证据，R08仅关闭本票文档条件。R0
 需求正文保持原文，任务编号、依赖和 `ready-for-agent` 标签保持。任务 01–05 顶部记录 `Resolution: completed`，06–08 继续开放。运行[只读校验脚本](../execution/check-acceptance-docs.mjs)：`node .scratch/workflow-reliability/execution/check-acceptance-docs.mjs --open=06,07,08`，检查结果见[最终文档核对](../execution/final-doc-check.json)。该脚本验证引用、需求正文、编号、依赖、标签及状态，业务验收由上述证据承担。
 
 本轮八个已合并开发工作区的核验和移除结果见[工作区收尾](../execution/worker-worktree-closeout.json)，剩余修复工作区已按最终检查结果完成[独立收尾](../execution/fixer-worktree-closeout.json)。用户原工作区和分支保留。最终检查后的交付记录及任务状态更新不改变已验证的源码、测试和运行资料。
+
+## 2026-11-10单文字现场补充
+
+0.1.2真实MCP工具恢复读取，用户额外批准的原接入单次续期已核验保存；唯一文字请求已实际回流，经完整编辑器明确采用、保存及同地址产品/浏览器冷重开，revision119仅目标文字内容改变。见[单文字真实链](../../open-tasks-20261110/zero-text-01.real-chain.md)。实际MCP Apps面板仍待观察，画布02保持开放；本条不构成工作流07的完整同任务承载或操作收益证据，不改变任何图片质量结论。

@@ -1,0 +1,19 @@
+{
+  "at": "2026-11-10T15:09:21.191Z",
+  "tool": "layerscene_submit_text_edit",
+  "value": {
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "role": "component-production",
+    "targetThreadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+    "hostIdentity": "unverified",
+    "localEntry": "http://127.0.0.1:4325/",
+    "requestId": "u02-zero-text-20261110-4097515c-01",
+    "status": "submitting",
+    "lastConfirmedStatus": "submitting",
+    "response": null,
+    "error": null,
+    "text": "仅将“插件零图片验收文字”的“原始文字”改为“已回流文字”；保留其他文字、位置、尺寸及样式，图片调用上限0。"
+  }
+}

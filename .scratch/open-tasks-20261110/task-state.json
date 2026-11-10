@@ -38,7 +38,7 @@
       "id": "P06",
       "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
       "blockedBy": [],
-      "state": "completed",
+      "state": "in-revalidation",
       "branch": "codex/ot-p06-20261110",
       "commit": "73df9d754eab2e7ecda3b1b4d234ddda1aad5f7e",
       "merged": true
@@ -209,13 +209,12 @@
       "merged": true
     }
   ],
-  "updatedAt": "2026-11-10T10:28:03.095Z",
+  "updatedAt": "2026-11-10T10:36:06.517Z",
   "productSource": "a5dd39ba64e4ca5e616611f68090094bc9f1c534",
   "completedThisScope": [
     "P02",
     "P04",
     "P05",
-    "P06",
     "P07",
     "P09",
     "P13",
@@ -223,6 +222,7 @@
     "W08"
   ],
   "openThisScope": [
+    "P06",
     "P12",
     "U02",
     "U05",
@@ -236,7 +236,7 @@
     "W07"
   ],
   "executable": [
-    "P12",
+    "P06",
     "U02",
     "U05",
     "U09",

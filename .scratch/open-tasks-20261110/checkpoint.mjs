@@ -8,7 +8,7 @@ const completed=[];
 for(const ticket of state.tickets){
  const done=/\*\*Resolution:\*\* completed/.test(await readFile(ticket.path,'utf8'));
  if(done){ticket.state='completed';completed.push(ticket.id);}
- else if(ticket.branch&&ticket.merged)ticket.state='merged-awaiting-applicable-acceptance';
+ else if(ticket.branch&&ticket.merged&&ticket.state!=='in-revalidation')ticket.state='merged-awaiting-applicable-acceptance';
 }
 for(const ticket of state.tickets)if(!ticket.branch&&ticket.state!=='completed')ticket.state=ticket.blockedBy.every(id=>completed.includes(id))?'ready':'waiting-dependencies';
 Object.assign(state,{updatedAt:new Date().toISOString(),productSource:'a5dd39ba64e4ca5e616611f68090094bc9f1c534',completedThisScope:completed,openThisScope:state.tickets.filter(t=>t.state!=='completed').map(t=>t.id),executable:state.tickets.filter(t=>t.state!=='completed'&&t.blockedBy.every(id=>completed.includes(id))).map(t=>t.id)});

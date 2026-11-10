@@ -1,0 +1,31 @@
+{
+  "kind": "U10-real-qualified-source-public-service-check",
+  "at": "2026-11-10T08:17:33.138Z",
+  "scope": "temporary-local-import-and-qualified-reuse-only",
+  "archivePath": "E:/LayerScene/.runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/exports/841b6c65-1cc7-4f09-89b9-4f882a0431a1/project.layerscene.json",
+  "archiveSha256": "c022379cf3f517539df07f4fd9389341c3dfd2624e185ec7eb26a401dd33515c",
+  "sourceProjectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+  "copyProjectId": "c085fae6-26ca-4b93-b172-03fbef19620a",
+  "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+  "pngSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+  "qualification": true,
+  "publicReuse": true,
+  "coldServiceReopen": true,
+  "planningBinding": {
+    "current": null,
+    "history": [],
+    "creations": []
+  },
+  "editingBinding": {
+    "current": null,
+    "history": [],
+    "creations": []
+  },
+  "newImageCalls": 0,
+  "newHostOperations": 0,
+  "temporaryCopyRemoved": true,
+  "originalProjectSha256After": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+  "originalProjectPreserved": true,
+  "originalPngSha256After": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+  "originalPngPreserved": true
+}

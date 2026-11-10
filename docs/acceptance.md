@@ -2,6 +2,8 @@
 
 状态：实施验收依据。网页消息闭环已通过原产品任务 01 的实际验证；工程主聊天增量以[稳定编号 A01 至 A13](../.scratch/unified-project-coordination/spec.md)及[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准，各项完成状态以对应任务证据为准。
 
+当前分类结论见[批次工作流实施与验收索引](../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)：R01–R06已有完成记录，R08交付当前文档，R07插件完整同任务比较保持开放。工程主聊天原10项专项已完成；奖励确认弹窗在其独立批准下完成两件透明 PNG、三条独立文字、七层装配与整屏审核，以及保存、导出和独立恢复。软件回归、真实宿主、实际浏览器、图片质量及完整体验分别留证；专项整屏 `revise`、奖励底图与蒙层的原 `unreviewed` 元数据及各历史失败继续保留。以下是全产品验收要求，奖励样本不代表所有创作起点、多界面并发或局部版本均已真实通过；插件最终采用结论由[工作流07](../.scratch/workflow-reliability/issues/07-plugin-entry-comparison.md)维护。
+
 ## 1. 网页与聊天联通
 
 - 在 Codex 中打开 LayerScene 编辑界面。

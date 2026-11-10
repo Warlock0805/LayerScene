@@ -1,0 +1,191 @@
+{
+  "date": "2026-11-10",
+  "integrationBranch": "codex/open-tasks-integration-20261110",
+  "baseline": "1c15370e727f01ad49293ada5c40b8175c164d61",
+  "originalTrackedChanges": [
+    ".scratch/workflow-reliability/current-session-plan.md",
+    ".scratch/workflow-reliability/execution/reward-current-state.json"
+  ],
+  "tickets": [
+    {
+      "id": "P02",
+      "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p02-20261110",
+      "commit": null
+    },
+    {
+      "id": "P04",
+      "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p04-20261110",
+      "commit": null
+    },
+    {
+      "id": "P05",
+      "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p05-20261110",
+      "commit": null
+    },
+    {
+      "id": "P06",
+      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p06-20261110",
+      "commit": null
+    },
+    {
+      "id": "P07",
+      "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p07-20261110",
+      "commit": null
+    },
+    {
+      "id": "P09",
+      "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-p09-20261110",
+      "commit": null
+    },
+    {
+      "id": "P12",
+      "path": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+      "blockedBy": [
+        "P02",
+        "P04",
+        "P05",
+        "P06",
+        "P07",
+        "P09",
+        "P13"
+      ],
+      "state": "waiting-dependencies",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "P13",
+      "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U02",
+      "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-u02-20261110",
+      "commit": null
+    },
+    {
+      "id": "U05",
+      "path": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U06",
+      "path": ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+      "blockedBy": [
+        "U05"
+      ],
+      "state": "waiting-dependencies",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U07",
+      "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U09",
+      "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U10",
+      "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U13",
+      "path": ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+      "blockedBy": [
+        "U06",
+        "U07",
+        "U09",
+        "U10",
+        "U14",
+        "U15",
+        "U16"
+      ],
+      "state": "waiting-dependencies",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U14",
+      "path": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U15",
+      "path": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "U16",
+      "path": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
+      "blockedBy": [],
+      "state": "queued",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "W07",
+      "path": ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+      "blockedBy": [
+        "U02"
+      ],
+      "state": "waiting-dependencies",
+      "branch": null,
+      "commit": null
+    },
+    {
+      "id": "W08",
+      "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      "blockedBy": [],
+      "state": "implementing",
+      "branch": "codex/ot-w08-20261110",
+      "commit": null
+    }
+  ]
+}

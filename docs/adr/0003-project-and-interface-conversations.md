@@ -2,7 +2,11 @@
 
 Status: accepted
 
-聊天职责、页面归属与首次准备交互采用[界面设计与组件制作的双聊天分工](0006-design-and-component-conversations.md)，运行与验收起点采用[新工程基线](0007-fresh-project-baseline.md)。本文保留历史设计依据；当前代码、受控验证与实际验收分别见[实施与验收索引](../../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)。
+当前聊天组织与首次准备交互采用[工程主聊天统一协调](0008-current-chat-coordination.md)：每工程一个主聊天承接界面设计和组件制作两种内部职责。该决策调整本文及[双聊天分工](0006-design-and-component-conversations.md)的长期聊天对应关系；运行与验收起点沿[新工程基线](0007-fresh-project-baseline.md)。当前代码、分类证据与各项限制见[实施与验收索引](../../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)。
+
+## 历史设计依据
+
+以下保留本决策形成时的职责划分、归属与交接理由；当前入口和聊天组织按 ADR-0008 核对，工程隔离、原请求及历史认证保护继续适用。
 
 每个LayerScene工程选择并保存一个Codex项目，同工程的规划、各界面编辑及接续聊天均归入该项目。初次设置在LayerScene点击“绑定项目”先看说明，再次点击打开Codex新聊天并预填连接说明；用户在Codex选择项目后手动发送，真实回写通过核验并保存后建立归属；不同工程可明确选择同一Codex项目，但聊天身份仍各自独立。
 

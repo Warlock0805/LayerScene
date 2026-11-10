@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,mkdir,rename} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -34,6 +34,39 @@ async function receiver(f,s,overrides={}){
  return {order,payload,async send(body=payload){const response=await fetch(s.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify(body)});return {status:response.status,...await response.json()};}};
 }
 
+test('打开失败后可查看原连接单公开说明，原操作重查与重开服务不新建或再次打开',async t=>{
+ let opens=0;const f=await setup(t,{openClient:async()=>{opens++;throw Error('受控系统链接未关联');}}),s=await f.start();
+ const begun=await s.call(f.path+'/begin',{confirmed:true}),r=await receiver(f,s),handoff=begun.operation.handoff;
+ assert.equal(begun.operation.state,'open-failed');assert.ok(handoff,'打开失败时提供原连接单转交说明');
+ assert.deepEqual({path:handoff.path,digest:handoff.digest,projectId:handoff.projectId,projectName:handoff.projectName,operationId:handoff.operationId,createdAt:handoff.createdAt,expiresAt:handoff.expiresAt},{path:join(f.privateDirectory,'.connection-orders',r.order.id+'.json'),digest:r.order.digest,projectId:f.project.id,projectName:f.project.name,operationId:r.order.id,createdAt:r.order.createdAt,expiresAt:r.order.expiresAt});
+ assert.ok(handoff.prompt.includes(handoff.path));assert.ok(handoff.prompt.includes(r.order.digest));assert.match(handoff.prompt,/仅初始化.*Unix 毫秒.*不要分析、制作或生成图片/);
+ const publicText=JSON.stringify(begun.operation);assert.ok(!publicText.includes(r.order.callbackToken));assert.ok(!publicText.includes(r.order.callbackUrl));assert.doesNotMatch(publicText,/callbackToken|Bearer|authorization|summary|artifacts/);
+ assert.deepEqual((await s.call(f.path)).operation.handoff,handoff);assert.deepEqual((await s.call(f.path+'/begin',{confirmed:true})).operation.handoff,handoff);
+ const restarted=await f.start();assert.deepEqual((await restarted.call(f.path)).operation.handoff,handoff);assert.equal(opens,1);assert.equal((await restarted.call(f.path)).operation.id,r.order.id);
+});
+
+test('手动连接打开未知时可选取原说明，核验保存后收起说明且不自动投递业务',async t=>{
+ const native=trustedBoundary();let opens=0;const f=await setup(t,{verifyIdentity:native.verifyIdentity,openClient:async()=>{opens++;return {status:'unknown'};}}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ editor.$('#codex-instruction').value='保留的本地要求';await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
+ const state=await s.call(f.path),details=editor.$('#conversation-binding-handoff');assert.ok(details,'原卡片应提供可展开的原连接说明');assert.equal(details.hidden,false);
+ const text=editor.$('#conversation-binding-handoff-text').textContent;assert.ok(text.includes(state.operation.handoff.prompt));assert.ok(text.includes(f.project.id));assert.ok(text.includes(state.operation.id));assert.ok(text.includes(String(state.operation.expiresAt)));
+ const r=await receiver(f,s);assert.ok(!text.includes(r.order.callbackToken));r.payload.proof=native.proof(r.order);assert.equal((await r.send()).bound,true);
+ await editor.click('#conversation-binding-check');assert.equal(details.hidden,true);assert.equal(editor.$('#conversation-binding-handoff-text').textContent,'');assert.equal(opens,1);assert.equal(f.service.current(f.project.id).instanceEditing,undefined);
+ await editor.click('#conversation-back');assert.equal(editor.$('#codex-instruction').value,'保留的本地要求');
+});
+
+test('工程绑定代次变化后原连接说明收起，原单仍保留供核对',async t=>{
+ const f=await setup(t),s=await f.start(),begun=await s.call(f.path+'/begin',{confirmed:true});assert.ok(begun.operation.handoff);
+ await f.service.selectCodexProject(f.project.id,{actor:'user',host:'changed-host',projectId:'changed-project',name:'新归属'});
+ const state=await s.call(f.path);assert.equal(state.operation.id,begun.operation.id);assert.equal(state.operation.handoff,null);assert.equal(f.opened.length,1);
+});
+
+test('重开历史打开失败单时展示同原单转交说明与接续提示',async t=>{
+ const f=await setup(t,{openClient:async()=>{throw Error('链接未关联');}}),s=await f.start();await s.call(f.path+'/begin',{confirmed:true});const r=await receiver(f,s);
+ r.order.message='链接未关联。 可停止原连接单，修复客户端后再次两次点击绑定项目。';await writeFile(join(f.privateDirectory,'.connection-orders',r.order.id+'.json'),JSON.stringify(r.order));
+ const restarted=await f.start(),state=await restarted.call(f.path);assert.equal(state.operation.id,r.order.id);assert.ok(state.operation.handoff);assert.match(state.operation.message,/原连接说明.*已打开的Codex/);assert.doesNotMatch(state.operation.message,/停止原连接单|再次两次点击/);
+});
+
 test('绑定入口先说明，再次点击保存连接单并只打开一次预填草稿，重开仍查询原单',async t=>{
  const f=await setup(t),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');
@@ -43,6 +76,7 @@ test('绑定入口先说明，再次点击保存连接单并只打开一次预�
  assert.equal(f.opened.length,1);const url=new URL(f.opened[0]);assert.equal(url.protocol,'codex:');assert.equal(url.pathname,'/new');
  assert.match(url.searchParams.get('prompt'),/连接单.*SHA-256/);assert.doesNotMatch(f.opened[0],/Bearer|callbackToken/);
  const first=await s.call(f.path);assert.equal(first.operation.state,'awaiting-return');assert.equal(first.bound,false);
+ assert.equal(first.operation.handoff.prompt,url.searchParams.get('prompt'));
  const order=JSON.parse(await readFile(join(f.privateDirectory,'.connection-orders',first.operation.id+'.json'),'utf8'));
  assert.equal(order.summary.artifacts.schema,'layerscene-scoped-artifacts-v1');assert.equal(order.summary.artifacts.locations.project,f.service.directory(f.project.id));assert.ok(order.summary.artifacts.files.some(file=>file.relativePath==='AGENTS.md'&&file.path.endsWith('AGENTS.md')));
  await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);
@@ -69,11 +103,13 @@ test('日常刷新优先提示连接单过期并保留原单，明确取消后�
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');const original=(await s.call(f.path)).operation.id;
  now+=101;await editor.advanceTimers(1200);const expired=await s.call(f.path);
  assert.equal(expired.operation.state,'awaiting-return');assert.equal(expired.operation.expired,true);assert.equal(expired.operation.resultReceived,false);
+ assert.equal(expired.operation.handoff,null);assert.equal(editor.$('#conversation-binding-handoff').hidden,true);assert.equal(editor.$('#conversation-binding-handoff-text').textContent,'');
  assert.match(editor.$('#conversation-binding-status').textContent,/已过期.*取消.*重新连接/);assert.doesNotMatch(editor.$('#conversation-binding-status').textContent,/手动发送|等待核验结果/);
  assert.equal(editor.$('#conversation-bind-project').hidden,true);assert.equal(editor.$('#conversation-binding-cancel').hidden,false);
  await editor.click('#conversation-binding-check');assert.match(editor.$('#conversation-binding-check-feedback').textContent,/已过期.*取消.*重新连接/);await editor.poll();
  assert.equal((await s.call(f.path)).operation.id,original);assert.equal(f.opened.length,1);
  await editor.click('#conversation-binding-cancel');assert.equal((await s.call(f.path)).operation.state,'cancelled');assert.equal(editor.$('#conversation-bind-project').disabled,false);
+ assert.equal((await s.call(f.path)).operation.handoff,null);
  await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);await editor.click('#conversation-bind-project');
  const next=await s.call(f.path);assert.notEqual(next.operation.id,original);assert.equal(next.operation.expired,false);assert.equal(f.opened.length,2);
 });

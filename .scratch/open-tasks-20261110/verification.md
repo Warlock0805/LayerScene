@@ -93,3 +93,11 @@ P09实际候选cwd为`E:\P0021\art\UI\备份`，不同于安装`E:\LayerScene`�
 [10:19:15.199 UTC文字预检](target-text-preflight-02.response.json)返回200/ready，资料及宿主可用性仍成立；原current-session已于10:03到期，预检没有单列该交付有效期，提前准备提示不准确。代码仍保留最终到期拒绝门禁（静态核对/受控用例）；本次未尝试实际业务，没有业务请求。P06已撤下Resolution、回到补修复验，P12重新受其整票前置约束；全局当前123/3/12，本轮8票completed。
 
 到期预检及同原操作续期UI由fresh独立执行者TDD补修hostOps与server wiring，尚未合入；不将分支工作写为当前源码已修复。P09两条原诊断和真实资料摘要核验仍有效，不重做诊断。当前final-regression仍运行，不提前判定通过；原九票完成记录保留其历史节点，图片仍0且未授权。
+
+## a5dd39ba完整回归终态
+
+源码节点a5dd39ba64e4ca5e616611f68090094bc9f1c534；[启动清单](final-regression/full-regression-start.json)、[最终结果](final-regression/full-regression-result.json)、[完整日志](final-regression/full-regression.log)。2026-11-10T10:04:05.559Z开始、10:39:19.347Z结束，耗时2,113,788毫秒。121文件、1468/1468通过，失败/取消/跳过/todo均0，退出0；TAP顶层1..1405包含子测试后总计1468。
+
+启动HEADfaa51ab2、结束HEAD60adf28e，期间仅文档变化；496受跟踪源码文件摘要前后同为78c6819d1c1e17d5c1c64e722fb99a7171130a6f211ba307f389a69c09c19f8d，sourceUnchanged=true。日志SHA-256：c9a21f558d81aeca0756484884732a36d7e631920db91c4287cc0f26b18afad6，主代理重新计算一致。
+
+该完整结果适用于a5dd源码。后续插件凭据与直接交付有效期补修另以其提交和专项验证记录，不改写本次源码摘要或总数；真实面板、文字回流、图片质量及原生图片并发继续按各票分别验收。

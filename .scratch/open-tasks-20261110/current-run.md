@@ -10,7 +10,7 @@
 
 ## 验证
 
-旧源码84ebed1a完整回归121文件1461/1461通过，sourceUnchanged=true，记录为根目录full-regression-result.json/log。当前源码a5dd39ba的完整回归于2026-11-10T10:04:05.559Z启动，exec session13065，证据位于final-regression目录；终态未取得前不宣称通过。后续纯文档提交不改变冻结源码摘要。各补修适用窄回归及真实原操作核验分别记录。
+旧源码84ebed1a完整回归121文件1461/1461通过，sourceUnchanged=true，记录为根目录full-regression-result.json/log。源码a5dd39ba完整回归已于2026-11-10T10:39:19.347Z结束，121文件1468/1468通过、退出0，sourceUnchanged=true；final-regression目录保留原始结果与日志。插件凭据及直接交付有效期后续补修另记专项，不合并计数。
 
 实际浏览器证据见browser-acceptance.md。独立副本4097515c已完成源主聊天双职责、真实Codex项目更换、候选同主聊天双职责保存及两次跨目录真实资料诊断；普通文字预检ready。真实原操作沿原ID继续，没有重生。原奖励工程revision105及摘要保持，原用户两份未提交文件保持。
 

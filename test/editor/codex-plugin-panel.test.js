@@ -44,6 +44,7 @@ test('文字提交断连后仅查询同一原请求，忙碌排队与完成均�
  const submitting=p.click('submit-text');
  [...p.timers.values()].at(-1)();await submitting;
  assert.match(p.nodes.get('request-state').textContent,/结果待核对/);
+ assert.doesNotMatch(p.nodes.get('request-state').textContent,/原执行状态：已完成|原执行状态：执行失败/);
  const query=p.click('check-request'),message=p.messages.at(-1);
  assert.equal(message.params.name,'layerscene_request_state');
  assert.deepEqual(JSON.parse(JSON.stringify(message.params.arguments)),{requestId:'plugin-text-request-1'});
@@ -67,11 +68,38 @@ test('面板再次查询已采用候选时区分原执行回执与当前采用�
  assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);
 });
 
-test('面板按当前候选事实显示待采用、冲突或待核对，并保留原执行失败',async()=>{
+test('已确认回执在后续查询失败或超时时保留，仅当前采用状态待核对',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const receipt={...target,requestId:'plugin-text-request-1',status:'completed',response:'已完成文字候选',application:{status:'candidate',candidateId:'candidate-1'},currentCandidate:{candidateId:'candidate-1',status:'adopted',adoptedAt:'2026-11-10T10:00:00.000Z',revision:9}};
+ const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:receipt});await submitting;
+ for(const failure of ['error','timeout','foreign']){
+  const querying=p.click('check-request'),message=p.messages.at(-1);
+  if(failure==='timeout')[...p.timers.values()].at(-1)();
+  else p.reply(message,failure==='error'?{isError:true,content:[{type:'text',text:'工程连接失败'}]}:{structuredContent:{...receipt,instanceId:'another-text',status:'failed'}});
+  await querying;
+  const text=p.nodes.get('request-state').textContent;
+  assert.match(text,/原执行状态：已完成/);assert.match(text,/已完成文字候选/);assert.match(text,/当前采用状态：待核对/);
+  assert.doesNotMatch(text,/当前候选状态：已采用|采用时间：|工程版本：|原执行状态：执行失败/);
+  if(failure==='timeout'){
+   p.reply(message,{structuredContent:receipt});
+   assert.equal(p.nodes.get('request-state').textContent,text,'迟到回包不能改变该次已超时查询的呈现');
+  }
+ }
+ const recovered=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:receipt});await recovered;
+ assert.match(p.nodes.get('request-state').textContent,/当前候选状态：已采用/);
+ const failed=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...receipt,status:'failed',application:undefined,error:'原执行失败'}});await failed;
+ const timeout=p.click('check-request');[...p.timers.values()].at(-1)();await timeout;
+ assert.match(p.nodes.get('request-state').textContent,/原执行状态：执行失败/);
+ assert.match(p.nodes.get('request-state').textContent,/原执行失败/);
+ assert.doesNotMatch(p.nodes.get('request-state').textContent,/原执行状态：已完成|当前候选状态：已采用/);
+ assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);
+});
+
+test('面板按当前候选事实显示尚未采用、冲突或待核对，并保留原执行失败',async()=>{
  const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
  const receipt={...target,requestId:'plugin-text-request-1',status:'completed',application:{status:'candidate',candidateId:'candidate-1',message:'候选已保存，请比较后明确采用。'}};
  const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:{...receipt,currentCandidate:{candidateId:'candidate-1',status:'candidate'}}});await submitting;
- assert.match(p.nodes.get('request-state').textContent,/当前候选状态：待采用/);
+ assert.match(p.nodes.get('request-state').textContent,/当前候选状态：尚未采用/);
  for(const currentCandidate of [{candidateId:'candidate-1',status:'conflict'},{candidateId:'candidate-1',status:'unverified'},undefined,{candidateId:'another-candidate',status:'adopted'}]){
   const querying=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...receipt,currentCandidate}});await querying;
   const text=p.nodes.get('request-state').textContent;assert.match(text,/原执行状态：已完成/);

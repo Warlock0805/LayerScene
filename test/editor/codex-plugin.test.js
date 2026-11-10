@@ -20,11 +20,11 @@ async function fixture(t,{routing=false,allowSubmit=true,role='component-product
  return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath)};
 }
 
-function plugin(t,scopePath){
+function plugin(t,scopePath,{timeoutMs=5000}={}){
  const child=spawn(process.execPath,[resolve('plugins/layerscene/server.mjs'),'--scope',scopePath],{stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';
  child.stderr.on('data',b=>stderr+=b);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const value=JSON.parse(line);pending.get(value.id)?.(value);pending.delete(value.id);});child.on('close',code=>{for(const done of pending.values())done({error:{message:`适配进程退出 ${code}: ${stderr}`}});pending.clear();});
  t.after(()=>{lines.close();child.kill();});
- const rpc=(method,params={})=>new Promise((done,reject)=>{const current=++id;const timeout=setTimeout(()=>reject(new Error(`等待 ${method} 超时: ${stderr}`)),5000);pending.set(current,value=>{clearTimeout(timeout);done(value);});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');});
+ const rpc=(method,params={})=>new Promise((done,reject)=>{const current=++id;const timeout=setTimeout(()=>reject(new Error(`等待 ${method} 超时: ${stderr}`)),timeoutMs);pending.set(current,value=>{clearTimeout(timeout);done(value);});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');});
  const tool=async(name,args={})=>{const value=await rpc('tools/call',{name,arguments:args});assert.equal(value.error,undefined,JSON.stringify(value.error));return value.result;};
  return {rpc,tool};
 }
@@ -101,6 +101,29 @@ test('公开状态查询在当前工程读取失败、候选缺失或关联不�
  record={...original,context:{...scope,instanceId:'another-text'}};const before=paths.length;
  const denied=await f.tool('layerscene_request_state',{requestId});assert.equal(denied.isError,true);assert.match(denied.content[0].text,/超出限定/);assert.equal(paths.slice(before).some(p=>p.path.startsWith('/api/projects/')),false);
  assert.ok(paths.every(p=>p.method==='GET'));assert.deepEqual([...new Set(paths.map(p=>p.path))].sort(),['/','/api/codex/binding',`/api/codex/requests/${requestId}`,`/api/projects/${scope.projectId}`].sort());
+});
+
+test('当前工程响应挂起时在面板截止前降级返回已确认的原执行回执',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-plugin-state-deadline-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const scope={projectId:'project-1',pageId:'page-1',instanceId:'text-1',targetThreadId:'thread-1',role:'component-production'},requestId='original-deadline';
+ const original={requestId,status:'completed',targetThreadId:scope.targetThreadId,context:scope,response:'已完成文字候选',source:{host:'controlled-host'},application:{status:'candidate',candidateId:'candidate-1'}};
+ let projectReads=0;
+ const running=await startTestServer(()=>createServer((req,res)=>{
+  res.setHeader('content-type','application/json');
+  if(req.url==='/'){res.setHeader('content-type','text/html');return res.end('<meta name="editor-token" content="controlled-token">');}
+  if(req.url==='/api/codex/binding')return res.end(JSON.stringify({sessionToken:'controlled-session'}));
+  if(req.url===`/api/codex/requests/${requestId}`){setTimeout(()=>res.end(JSON.stringify(original)),2500);return;}
+  if(req.url===`/api/projects/${scope.projectId}`){projectReads++;res.writeHead(200);res.flushHeaders();return;}
+  res.writeHead(404);res.end('{}');
+ }));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify({...scope,origin:running.origin}));
+ // 宿主面板等待 10 秒；测试要求降级回包在 9.5 秒内可用，给消息传递留下余量。
+ const f=plugin(t,scopePath,{timeoutMs:9500}),result=await f.tool('layerscene_request_state',{requestId});
+ assert.equal(result.isError,undefined);
+ for(const key of ['status','response','source','application'])assert.deepEqual(result.structuredContent[key],original[key]);
+ assert.deepEqual(result.structuredContent.currentCandidate,{candidateId:'candidate-1',status:'unverified'});
+ assert.equal(projectReads,1);
 });
 
 test('生产身份未核验时拒绝派发，限定工程仍可读取和本地编辑',async t=>{

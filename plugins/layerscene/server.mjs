@@ -41,7 +41,17 @@ const cleanRequest=value=>{
  return {...identity,requestId,status,lastConfirmedStatus,reasonCode,response,error,application,source,text};
 };
 async function session(){return (await api('/api/codex/binding')).sessionToken;}
-async function requestState(requestId){return cleanRequest(await api(`/api/codex/requests/${encodeURIComponent(requestId)}`,undefined,{'x-layerscene-session':await session()}));}
+async function requestState(requestId){
+ const value=cleanRequest(await api(`/api/codex/requests/${encodeURIComponent(requestId)}`,undefined,{'x-layerscene-session':await session()}));
+ const candidateId=value.application?.candidateId;if(!candidateId)return value;
+ value.currentCandidate={candidateId,status:'unverified'};
+ try{
+  const p=await api(`/api/projects/${scope.projectId}`),page=p.pages?.find(p=>p.id===scope.pageId),target=page?.instances?.find(i=>i.id===scope.instanceId);
+  const candidate=p.instanceEditing?.candidates?.find(c=>c.id===candidateId&&c.requestId===value.requestId&&value.requestId===requestId&&c.pageId===scope.pageId&&c.instanceId===scope.instanceId);
+  if(p.id===scope.projectId&&target?.type==='text'&&candidate&&['candidate','conflict','adopted'].includes(candidate.status))value.currentCandidate={candidateId,status:candidate.status,...(typeof candidate.adoptedAt==='string'?{adoptedAt:candidate.adoptedAt}:{}),...(Number.isInteger(p.revision)?{revision:p.revision}:{})};
+ }catch{}
+ return value;
+}
 async function call(name,args={}){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须为对象');
  if(name==='layerscene_read_target'){if(Object.keys(args).length)throw new Error('读取入口不接受范围覆盖');return readTarget();}

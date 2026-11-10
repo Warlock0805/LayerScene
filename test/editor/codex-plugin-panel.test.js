@@ -56,6 +56,40 @@ test('文字提交断连后仅查询同一原请求，忙碌排队与完成均�
  assert.equal(p.nodes.get('text-request').value,'改成确认成功');
 });
 
+test('面板再次查询已采用候选时区分原执行回执与当前采用事实',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const receipt={...target,requestId:'plugin-text-request-1',status:'completed',response:'已完成文字候选',application:{status:'candidate',candidateId:'candidate-1',message:'候选已保存，请比较后明确采用。'}};
+ const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:receipt});await submitting;
+ const querying=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...receipt,currentCandidate:{candidateId:'candidate-1',status:'adopted',adoptedAt:'2026-11-10T10:00:00.000Z',revision:9}}});await querying;
+ const text=p.nodes.get('request-state').textContent;
+ assert.match(text,/原执行状态：已完成/);assert.match(text,/当前候选状态：已采用/);assert.match(text,/采用时间：2026-11-10T10:00:00.000Z/);assert.match(text,/工程版本：9/);
+ assert.doesNotMatch(text,/请比较后明确采用/);assert.equal(p.nodes.get('target').textContent,'原文字');
+ assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);
+});
+
+test('面板按当前候选事实显示待采用、冲突或待核对，并保留原执行失败',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const receipt={...target,requestId:'plugin-text-request-1',status:'completed',application:{status:'candidate',candidateId:'candidate-1',message:'候选已保存，请比较后明确采用。'}};
+ const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:{...receipt,currentCandidate:{candidateId:'candidate-1',status:'candidate'}}});await submitting;
+ assert.match(p.nodes.get('request-state').textContent,/当前候选状态：待采用/);
+ for(const currentCandidate of [{candidateId:'candidate-1',status:'conflict'},{candidateId:'candidate-1',status:'unverified'},undefined,{candidateId:'another-candidate',status:'adopted'}]){
+  const querying=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...receipt,currentCandidate}});await querying;
+  const text=p.nodes.get('request-state').textContent;assert.match(text,/原执行状态：已完成/);
+  assert.match(text,currentCandidate?.status==='conflict'?/当前候选状态：目标已变更/:/当前采用状态：待核对/);
+  assert.doesNotMatch(text,/当前候选状态：已采用|请比较后明确采用/);
+ }
+ const querying=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...receipt,status:'failed',application:undefined,error:'原执行失败'}});await querying;
+ assert.match(p.nodes.get('request-state').textContent,/原执行状态：执行失败/);assert.match(p.nodes.get('request-state').textContent,/原执行失败/);
+ assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);assert.equal(p.nodes.get('target').textContent,'原文字');
+});
+
+test('回流未形成候选时面板保留执行回执中的拒绝原因',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:{...target,requestId:'plugin-text-request-1',status:'completed',application:{status:'rejected',message:'回写目标或输入版本不匹配'}}});await submitting;
+ assert.match(p.nodes.get('request-state').textContent,/原执行状态：已完成/);assert.match(p.nodes.get('request-state').textContent,/执行回执：回写目标或输入版本不匹配/);
+ assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);
+});
+
 test('面板保留原请求并拒绝把其他文字目标的返回展示为完成',async()=>{
  const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
  const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:{...target,instanceId:'another-text',requestId:'another-request',status:'completed'}});await submitting;

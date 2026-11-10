@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>叠境工程入口</title>
 <style>[hidden]{display:none!important}body{font:16px system-ui;margin:20px;line-height:1.6;color:#20252d}h1{font-size:22px;margin:0 0 8px}button,a{padding:10px 14px}button{cursor:pointer}button:disabled{cursor:wait}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#viewport{overflow:hidden;width:100%;position:relative;background:#29303c;border-radius:8px}#canvas{position:absolute;left:0;top:0;transform-origin:top left;overflow:hidden}#target{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;outline:1px dashed #a0bfff}#editor-link{display:inline-block}#canvas-label{font-size:14px}</style>
 <h1>叠境工程画布</h1><p>查看当前工程中的文字目标；完整编辑操作在共用编辑器继续。</p><button id="read">刷新画布</button><a id="editor-link" href="http://127.0.0.1:4325/" target="_blank" rel="noreferrer noopener">打开完整编辑器</a><p id="status" role="status">等待连接宿主</p><p id="canvas-label"></p><div id="viewport" hidden><div id="canvas"><div id="target"></div></div></div>
-<section aria-label="单文字候选"><p id="submission-scope">读取目标后核对文字提交范围。</p><label for="text-request">文字修改要求</label><textarea id="text-request" rows="3" maxlength="4000" disabled></textarea><button id="submit-text" disabled>提交文字候选</button><button id="check-request" disabled>查询原请求</button><pre id="request-state" role="status"></pre><p>候选返回后，在完整编辑器查看并决定是否采用。</p></section>
+<section aria-label="单文字候选"><p id="submission-scope">读取目标后核对文字提交范围。</p><label for="text-request">文字修改要求</label><textarea id="text-request" rows="3" maxlength="4000" disabled></textarea><button id="submit-text" disabled>提交文字候选</button><button id="check-request" disabled>查询原请求</button><pre id="request-state" role="status"></pre><p>可在完整编辑器查看候选与继续本地编辑。</p></section>
 <details><summary>工程与连接信息</summary><pre id="result"></pre></details>
 <script>
 let nextId=0;const pending=new Map();
@@ -16,7 +16,16 @@ document.getElementById('submission-scope').textContent=allowed?'已限定当前
 function renderRequest(value){
 if(value?.requestId!==activeRequest.requestId||['projectId','pageId','instanceId','targetThreadId'].some(key=>value[key]!==snapshot[key]))throw new Error('返回与原请求或限定文字目标不一致，请查询原请求。');
 const labels={submitting:'正在提交',queued:'排队等候',running:'处理中',completed:'已完成',failed:'执行失败',unknown:'结果待核对',closed:'已结束'};
-document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n状态：'+(labels[value.status]??'结果待核对')+(value.reasonCode==='busy'?'\n主聊天忙碌，正在排队。':'')+(value.response?'\n'+value.response:'')+(value.application?.candidateId?'\n候选：'+value.application.candidateId:'')+(value.application?.message?'\n'+value.application.message:'')+(value.error?'\n'+value.error:'');
+let current='';
+if(value.application?.candidateId){
+ const candidate=value.currentCandidate?.candidateId===value.application.candidateId?value.currentCandidate:null;
+ current='\n候选：'+value.application.candidateId;
+ if(candidate?.status==='adopted')current+='\n当前候选状态：已采用'+(candidate.adoptedAt?'\n采用时间：'+candidate.adoptedAt:'')+(Number.isInteger(candidate.revision)?'\n工程版本：'+candidate.revision:'');
+ else if(candidate?.status==='candidate')current+='\n当前候选状态：待采用。请在完整编辑器比较后明确采用。';
+ else if(candidate?.status==='conflict')current+='\n当前候选状态：目标已变更，候选保留。请在完整编辑器核对当前对象。';
+ else current+='\n当前采用状态：待核对。请在完整编辑器核对原候选。';
+}
+document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n原执行状态：'+(labels[value.status]??'结果待核对')+(value.reasonCode==='busy'?'\n主聊天忙碌，正在排队。':'')+(value.response?'\n'+value.response:'')+(!value.application?.candidateId&&value.application?.message?'\n执行回执：'+value.application.message:'')+current+(value.error?'\n'+value.error:'');
 }
 function render(value){
 if(!value?.target||!value?.page)return;snapshot=value;

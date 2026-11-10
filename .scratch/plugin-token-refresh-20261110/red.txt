@@ -1,0 +1,24 @@
+修复前真实执行输出：
+node --test test/editor/codex-plugin-credentials.test.js
+
+✖ 插件在入口凭据更新后仍读取同一批准文字目标 (214.8758ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 395.0956
+
+✖ failing tests:
+
+test at test\editor\codex-plugin-credentials.test.js:40:1
+✖ 插件在入口凭据更新后仍读取同一批准文字目标 (214.8758ms)
+  AssertionError [ERR_ASSERTION]: {"isError":true,"content":[{"type":"text","text":"连接凭据已失效，请刷新编辑器"}]}
+  + actual - expected
+
+  + true
+  - undefined
+
+退出码：1。

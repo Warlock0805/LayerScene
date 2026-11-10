@@ -240,7 +240,7 @@ Status: ready-for-agent
 
 用户故事与C01–C21编号保持；其原要求、现行解释、承接范围及证据边界逐条见[适用映射](requirements-map.md)。该映射追踪编号，不替代本文产品定义。
 
-现有任务编号及历史评论保持。01、03、14已按确认标记为被替代，08、10、11保留既有完成；其余任务先复核已有实现与适用证据。新的切片范围和明确阻塞边见[拆分审阅方案](../spec-ticket-revision/review-plan.md)，确认前不改写独立票或发布新票。
+现有任务编号及历史评论保持。01、03、14已按确认标记为被替代，08、10、11保留既有完成；其余任务先复核已有实现与适用证据。切片范围和整票阻塞边已按[20项确认方案](../spec-ticket-revision/review-plan.md)发布，见[任务索引](ticket-plan.md)；12只串联一条接续链及联动差项。
 
 [接入研究](evidence/01-native-client-bridge-findings.md)与[旧创建研究](evidence/01-selected-project-chat-creation.md)保留历史用途。旧手动预填、发送及回写限制不因新入口通过而变成成功，也不再成为当前主流程前置。
 

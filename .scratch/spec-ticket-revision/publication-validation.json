@@ -1,0 +1,543 @@
+{
+  "date": "2026-11-10",
+  "baseCommit": "ddd2442b97e2794f192aa2f67f2f3f3756d98c48",
+  "status": "passed",
+  "scope": "按已确认20项方案发布规格、任务、索引及映射；未启动开发、聊天、产品服务操作或图片调用。",
+  "approval": {
+    "answer": "按20项方案发布（推荐）",
+    "published": true,
+    "newImplementationAuthorizedByThisPublication": false
+  },
+  "files": [
+    ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+    ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+    ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+    ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+    ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+    ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+    ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+    ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+    ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+    ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+    ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+    ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+    ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+    ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+    ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+    ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
+    ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
+    ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
+    ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+    ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+    ".scratch/portable-codex-connection/ticket-plan.md",
+    ".scratch/usability-and-integration/ticket-plan.md",
+    ".scratch/workflow-reliability/ticket-plan.md",
+    ".scratch/portable-codex-connection/requirements-map.md",
+    ".scratch/usability-and-integration/requirements-map.md",
+    ".scratch/workflow-reliability/requirements-map.md",
+    ".scratch/portable-codex-connection/spec.md",
+    ".scratch/usability-and-integration/spec.md",
+    ".scratch/workflow-reliability/spec.md",
+    ".scratch/spec-ticket-revision/review-plan.md",
+    ".scratch/spec-ticket-applicability.md",
+    ".scratch/spec-ticket-revision/publication-validation.json"
+  ],
+  "totals": {
+    "specs": 8,
+    "tickets": 138,
+    "completed": 115,
+    "superseded": 3,
+    "open": 20
+  },
+  "perSpec": [
+    {
+      "spec": "layerscene",
+      "total": 44,
+      "completed": 44,
+      "superseded": 0,
+      "open": 0
+    },
+    {
+      "spec": "portable-codex-connection",
+      "total": 14,
+      "completed": 3,
+      "superseded": 3,
+      "open": 8
+    },
+    {
+      "spec": "reward-solid-alpha",
+      "total": 2,
+      "completed": 2,
+      "superseded": 0,
+      "open": 0
+    },
+    {
+      "spec": "unified-project-coordination",
+      "total": 10,
+      "completed": 10,
+      "superseded": 0,
+      "open": 0
+    },
+    {
+      "spec": "usability-and-integration",
+      "total": 16,
+      "completed": 6,
+      "superseded": 0,
+      "open": 10
+    },
+    {
+      "spec": "workflow-alignment",
+      "total": 23,
+      "completed": 23,
+      "superseded": 0,
+      "open": 0
+    },
+    {
+      "spec": "workflow-reliability",
+      "total": 8,
+      "completed": 6,
+      "superseded": 0,
+      "open": 2
+    },
+    {
+      "spec": "workspace-unification",
+      "total": 21,
+      "completed": 21,
+      "superseded": 0,
+      "open": 0
+    }
+  ],
+  "tickets": {
+    "P02": {
+      "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+      "title": "客户端设置与实际可用反馈",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P04": {
+      "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+      "title": "有限等待与同一原操作恢复",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P05": {
+      "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+      "title": "更换工程Codex项目",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P06": {
+      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+      "title": "主聊天失效检查与明确接续",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P07": {
+      "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+      "title": "草稿保存与唯一提交",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P09": {
+      "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+      "title": "跨项目资料访问核验",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "P12": {
+      "path": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+      "title": "独立使用的一条完整接续链",
+      "kind": "综合验收与文档",
+      "blockedBy": [
+        "P02",
+        "P04",
+        "P05",
+        "P06",
+        "P07",
+        "P09",
+        "P13"
+      ]
+    },
+    "P13": {
+      "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "title": "工程引导与稍后本地编辑",
+      "kind": "引导范围同步与验收",
+      "blockedBy": []
+    },
+    "U02": {
+      "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+      "title": "插件最小零图片回流",
+      "kind": "独立插件调查",
+      "blockedBy": []
+    },
+    "U05": {
+      "path": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+      "title": "截图换风格与保留项",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U06": {
+      "path": ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+      "title": "代表界面采用后扩展整批",
+      "kind": "验收复核",
+      "blockedBy": [
+        "U05"
+      ]
+    },
+    "U07": {
+      "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "title": "单界面制作与可编辑装配",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U09": {
+      "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+      "title": "多图调度与局部中断恢复",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U10": {
+      "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+      "title": "单实例修订与明确同步",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U13": {
+      "path": ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+      "title": "核心创作与交付的综合体验",
+      "kind": "综合体验范围同步与验收",
+      "blockedBy": [
+        "U06",
+        "U07",
+        "U09",
+        "U10",
+        "U14",
+        "U15",
+        "U16"
+      ]
+    },
+    "U14": {
+      "path": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
+      "title": "保留内容的布局调整",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U15": {
+      "path": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
+      "title": "文字创作整体视觉稿",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "U16": {
+      "path": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
+      "title": "整图局部细节修改",
+      "kind": "验收复核",
+      "blockedBy": []
+    },
+    "W07": {
+      "path": ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+      "title": "插件完整同任务比较与采用结论",
+      "kind": "独立插件比较",
+      "blockedBy": [
+        "U02"
+      ]
+    },
+    "W08": {
+      "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      "title": "当前核心流程与证据文档同步",
+      "kind": "文档与结论同步",
+      "blockedBy": []
+    }
+  },
+  "dependencyGraph": {
+    "P02": [],
+    "P04": [],
+    "P05": [],
+    "P06": [],
+    "P07": [],
+    "P09": [],
+    "P12": [
+      "P02",
+      "P04",
+      "P05",
+      "P06",
+      "P07",
+      "P09",
+      "P13"
+    ],
+    "P13": [],
+    "U02": [],
+    "U05": [],
+    "U06": [
+      "U05"
+    ],
+    "U07": [],
+    "U09": [],
+    "U10": [],
+    "U13": [
+      "U06",
+      "U07",
+      "U09",
+      "U10",
+      "U14",
+      "U15",
+      "U16"
+    ],
+    "U14": [],
+    "U15": [],
+    "U16": [],
+    "W07": [
+      "U02"
+    ],
+    "W08": []
+  },
+  "dependencyEdges": 16,
+  "acyclic": true,
+  "frontier": [
+    "P02",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P09",
+    "P13",
+    "U02",
+    "U05",
+    "U07",
+    "U09",
+    "U10",
+    "U14",
+    "U15",
+    "U16",
+    "W08"
+  ],
+  "topologicalOrder": [
+    "P02",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P09",
+    "P13",
+    "P12",
+    "U02",
+    "U05",
+    "U06",
+    "U07",
+    "U09",
+    "U10",
+    "U14",
+    "U15",
+    "U16",
+    "U13",
+    "W07",
+    "W08"
+  ],
+  "requirementsMapping": {
+    "portable-codex-connection": {
+      "stories": 58,
+      "acceptanceGroups": 21
+    },
+    "usability-and-integration": {
+      "stories": 70,
+      "acceptanceGroups": 12
+    },
+    "workflow-reliability": {
+      "stories": 44,
+      "acceptanceGroups": 8
+    }
+  },
+  "requirementsMappingTotal": 213,
+  "originalCommentsPreserved": [
+    "P02",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P09",
+    "P12",
+    "P13",
+    "U02",
+    "U05",
+    "U06",
+    "U07",
+    "U09",
+    "U10",
+    "U13",
+    "W07",
+    "W08"
+  ],
+  "completedAndSupersededUnchanged": {
+    ".scratch/layerscene/issues/01-codex-message-roundtrip.md": "fc6c52b8c575b5b0f598c3385f3249c21f359ef8a67f792ab19eec4449e0aa1b",
+    ".scratch/layerscene/issues/02-request-state-and-deduplication.md": "fa2a3f4cefa98ccf5c5c8739246a3186dd49c70baf5d893e3cd6b39d32a503e0",
+    ".scratch/layerscene/issues/03-local-scene-project.md": "c3b3e7f6c51b681e87e751e7562c5e301221a9483f1385501d744228c9cc9300",
+    ".scratch/layerscene/issues/04-editable-text-layers.md": "5aadd5a6d664302cacf65a25c02f5c06fc81f05bd300e0d258f232680371a6c4",
+    ".scratch/layerscene/issues/05-layers-and-undo.md": "fff30ece17d21048e9f3bdee8fac182685c40afa511a54e46b3cc4ab29eee920",
+    ".scratch/layerscene/issues/06-codex-object-editing.md": "39336a5dbcf25d7e7df05210052dcac68bbd2aad927767cd0a29f744b35997a1",
+    ".scratch/layerscene/issues/07-reference-and-component-plan.md": "a6b82f724b353df9963471ac436daf4b61924c8880578f740512799fcb109f51",
+    ".scratch/layerscene/issues/08-text-to-visual-draft.md": "359fd5e42b0df6149fc04c0c6a5d8fda737e578afed8e792595fef732b19a423",
+    ".scratch/layerscene/issues/09-component-generation-and-review.md": "364b451d04ea73c28ef7c89fc352551b0eec2705c0cc47b25ddadfe9604939c6",
+    ".scratch/layerscene/issues/10-scene-generation-and-assembly.md": "01e1b0d80582fee2e6872cc9bafb50e8c2a366102740d397a5f3c7bb68cbd425",
+    ".scratch/layerscene/issues/11-generation-resume.md": "df5fece8f982d62c1857aa8fa35d75da1ee38480133a4e773bc1ff0a0a1e960f",
+    ".scratch/layerscene/issues/12-instance-regeneration-history.md": "08a1d41e0fa767dcdeff44e74864519241d034bb24f3e3fc35622e47322c2c62",
+    ".scratch/layerscene/issues/13-pages-and-component-reuse.md": "a629a5330502d3c5bf7b6c4de76f7cd70ba54152671969c472f937e350b1bd61",
+    ".scratch/layerscene/issues/14-scoped-version-sync.md": "e39b8033037b17581f592c12adbaa5e2b5df398fe4486ab93ec30ab515ca7f61",
+    ".scratch/layerscene/issues/15-finalize-style-version.md": "e58cf0070125a8514907aedf1440cfa4bb59a558323d451e7fb05ff21f25ad06",
+    ".scratch/layerscene/issues/16-ui-suite-component-plan.md": "242443a1a5d702bdd4570fa85e6ae46cc1a14a01de234ce137d0fe60b558d4c0",
+    ".scratch/layerscene/issues/17-new-scene-from-style.md": "21058dfd85c587cc908d834be779ea4037bc06439d1fbb8f4ceb9c2bf964e42a",
+    ".scratch/layerscene/issues/18-restyle-uploaded-scene.md": "bdebc661696f5667543901c02a013723d0aad325791716109ea1990126cb13ed",
+    ".scratch/layerscene/issues/19-regenerate-scene-visuals.md": "41bee1431dcf8cf0f7970f606b75441040d6e7963263f075fb8742078d70ebc8",
+    ".scratch/layerscene/issues/20-redesign-scene.md": "ff98a36fa28c115d16b21ed23c51780d55157d401752d1db42f92c3bd1c6c49f",
+    ".scratch/layerscene/issues/21-assets-preview-layout-export.md": "925afa368577d2f7c91d59708700ded86d877702bbc65d3cd412832e7e38ae88",
+    ".scratch/layerscene/issues/22-portable-project-recovery.md": "4b9ec0dc6c4f59c9196fc8bec4a76d14e47351e2db0d454e19b94d9d228205bf",
+    ".scratch/layerscene/issues/23-canvas-workbench.md": "cee34f1232ead86453bac54aec6257155046e48b49b293a11240b75938eae2e3",
+    ".scratch/layerscene/issues/24-continuous-layered-creation.md": "6c77b98eaa09ba2f4dd83e77720969cac0e9523ce77716bdf774427940692b1f",
+    ".scratch/layerscene/issues/25-editable-text-effects.md": "96bd06edaa04934c3853eb4e13cbdbcac98341459a92114b1f6d0f638ebd28c0",
+    ".scratch/layerscene/issues/26-workflow-panel-preferences.md": "29389c295ed5741577f5391c4909db7d4378f034d74934d146039d817521081c",
+    ".scratch/layerscene/issues/27-windows-service-launcher.md": "afaa10697928bbb91bfe4a3624fb9e92c3531912efab60731a369a05a734cca0",
+    ".scratch/layerscene/issues/28-delete-layers-library.md": "af7c1e511a32c9148c49c79edbb1ca82cbef442edc92be67833f64de1b529221",
+    ".scratch/layerscene/issues/29-delete-pages.md": "d232b0ffa4523a5ec0dfdcfa1931a4c7691356e1f530a794c849c03ef34d6555",
+    ".scratch/layerscene/issues/30-project-interface-chat-identity.md": "37580e41d8d7e9f8994867758b86e9836ab0b120e409412225eb1efa6bc3a14e",
+    ".scratch/layerscene/issues/31-project-chat-routing-adapter.md": "bc3a9561146a2dc9dc7dec887146daaeb27291842d876e18e6fa74f7c71fe52e",
+    ".scratch/layerscene/issues/32-chat-handoff-lifecycle-workbench.md": "53d8ac2d54d2838b789a0b19623a24739cb7dc550906eac97526463daeeb3a4d",
+    ".scratch/layerscene/issues/33-chat-routing-product-validation.md": "299da764484a7dd96c6620fca5abebcb6a8d4ee68136602fa5c5f4dcca18ec57",
+    ".scratch/layerscene/issues/34-delete-projects-and-uploaded-references.md": "9e7f3c3de2a468d13b6b58df3111c7cf0698566afea6df7624576cde697cdfdf",
+    ".scratch/layerscene/issues/35-project-list-folder-actions.md": "9708a338e9810f884fa48c08ed5876c30de5b7908276fa04d4ee1734c3609cb1",
+    ".scratch/layerscene/issues/36-project-deletion-dialogs-and-visible-folders.md": "f96ffa8d9e2ce6e3d42affca55e612dec05946aca76f574795fa23050830fd3d",
+    ".scratch/layerscene/issues/37-project-files-and-owned-backup-deletion.md": "3b7fd37812fa016fee45d628d1be71d8926c4b758723c0933698d51ad213eb2e",
+    ".scratch/layerscene/issues/38-reference-removal-with-pending-analysis.md": "f94ee316560a972886bf8eeed9109f060e557e0e96460ac0af5f5c6aad74d8e0",
+    ".scratch/layerscene/issues/39-resource-trash-permanent-deletion.md": "7ed084d644623e8382a882545b996a96c6e4f4c59cc9468ed3d99dd5f50e6c32",
+    ".scratch/layerscene/issues/40-disclosure-state-during-refresh.md": "a5c0e55d75c1d1e538c8e2563586c6a1d5e888365cb431235b9dfe38789e3495",
+    ".scratch/layerscene/issues/41-analysis-request-closeout.md": "8658e5a78b748a2d9c7fed032dd2da890a98817449eaf8b4ed135a2a24e7eb5c",
+    ".scratch/layerscene/issues/42-batch-resource-deletion.md": "02c0680c449e0f3cac1e30200480d5f8149490dd87d3e40812840b49f24310c1",
+    ".scratch/layerscene/issues/43-page-list-sorting.md": "d61bd6334058a364a58cb93ed068b8073dfddbbb7f3c78f503fd6c03775131cd",
+    ".scratch/layerscene/issues/44-batch-deletion-sorting.md": "50e007e99b40e0de342861c497052778bb13197b0086b7b6bab6ada6ed6a6e90",
+    ".scratch/portable-codex-connection/issues/08-image-component-runtime-setup.md": "7cebaf7fb9fb7462f298ff972ec7aa1dff8303a9502b7f8c87f58eb06e16d3a5",
+    ".scratch/portable-codex-connection/issues/10-stable-local-data-location.md": "a8f217545bea72bf2308ded16c2a241a98b3cec38b52f78bf779a622c321702c",
+    ".scratch/portable-codex-connection/issues/11-data-location-migration-recovery.md": "aaadae0328acfd462a3c7383320ca513f88455f8f0bb4f02a437565edd957400",
+    ".scratch/reward-solid-alpha/issues/01-solid-alpha-continuation.md": "e4612a4ed52c5e1029bb5a8837e71a975bdcc05acda145446ad6f3fd38be2d7b",
+    ".scratch/reward-solid-alpha/issues/02-visible-image-geometry-check.md": "829db11e1b87f1c2c56a6108a9ca065dffd419c4f122a9cc6edb2a17fe761af8",
+    ".scratch/unified-project-coordination/issues/01-handoff-host-baseline.md": "a57d8082e0b92e945744d3c901e9eff44d6ec627a185e8f2f6f7ea742d4fbf77",
+    ".scratch/unified-project-coordination/issues/02-project-coordinator-routing.md": "229f4938929e83c24f7fc452711615e7640bff10c4213bbe8a2b9974e6456348",
+    ".scratch/unified-project-coordination/issues/03-image-coordination.md": "cfff670c366fcafdac9550a71daf20f14387deb480e5fa7e7596692d59176076",
+    ".scratch/unified-project-coordination/issues/04-workspaces-delivery.md": "9940f8fcd5209df4fd7249d32563c127808f38f0fb79707d8e60107291aa5883",
+    ".scratch/unified-project-coordination/issues/05-history-recovery.md": "10c1018d1d46e09b5381c640adcff3fe7dc110e968f35b956f3b327033cf019f",
+    ".scratch/unified-project-coordination/issues/06-acceptance-docs.md": "9c9761fa8fe87f6ec24a1a6e78dceed405ce94ec4d00b9b15264e1bd88a49f69",
+    ".scratch/unified-project-coordination/issues/07-isolated-alpha-fallback.md": "c9563573af094d2d146c6ec8abc1bb68db51ae294c675dafd34d7f43a48bcc5d",
+    ".scratch/unified-project-coordination/issues/08-multi-image-scheduling.md": "5f91955c312212496144606920208a1e35cd810196fa6d8ab80261d761fb3bd6",
+    ".scratch/unified-project-coordination/issues/09-direction-replacement.md": "410fedf35509f66e359e57fa720e91c5afc99f4e1742e31a4b8ce1053a2ec123",
+    ".scratch/unified-project-coordination/issues/10-historical-project-continuation.md": "3261fc65409a94d9406778d76e9980029d66ca0cff2691a1b2048b487f600796",
+    ".scratch/usability-and-integration/issues/01-fresh-project-baseline.md": "4dd77220362bfdbc8f24006476bbc7afddaa69c1dc38ef40d0caf543fde5bc4a",
+    ".scratch/usability-and-integration/issues/03-design-conversation-start.md": "8a650330a16d8d248fbe7c479420b75f1e4f40b49202b7bd7911d938b56b787b",
+    ".scratch/usability-and-integration/issues/04-component-analysis-workflow.md": "86281b783dbe7a21ae92aeda1a85e45e4ef9d6370904ad2bb4d6c23b49d2030a",
+    ".scratch/usability-and-integration/issues/08-batch-budget-allocation.md": "68f8994a1cd61f284851c01157fc6f642014704f69cfe4036b8203e53b862569",
+    ".scratch/usability-and-integration/issues/11-contextual-style-assets.md": "c9c10e11be378a921c1d72368cfabadb4624b598194822ee0b2069c8bfc45fe4",
+    ".scratch/usability-and-integration/issues/12-editable-project-delivery.md": "ca598c8f76a6251975a2ea4d6c3bf8c13e066e43ae75af433e1e906c4e419997",
+    ".scratch/workflow-alignment/issues/01-workflow-workspace.md": "51c58cffe4f58f74dd0085d4f3f15cc7e052090eb357622e234c04ca99c3f3bb",
+    ".scratch/workflow-alignment/issues/02-interface-version-ownership.md": "a95dab7a9b4cd400790f03c53477fff920968b609a18458be50a7109cac20121",
+    ".scratch/workflow-alignment/issues/03-bundled-component-workflow.md": "028adc81feec72589da22be18021a7ab44fcec428bce314e20435d326f4e3e6f",
+    ".scratch/workflow-alignment/issues/04-style-layout-creation.md": "3aac96c9900f1013a7ee481718123fb48a52a3420d0765216bb5fe9cdc1832a5",
+    ".scratch/workflow-alignment/issues/05-scoped-reference-images.md": "ccffe44b7210c562afaa91dfe9d461e098043ff87aedd28dc7b719d900eb4bca",
+    ".scratch/workflow-alignment/issues/06-targeted-detail-editing.md": "f25dc718fee69ceb8a4c04d76308704e05a5fb66279b40e1af07eade77f67ee0",
+    ".scratch/workflow-alignment/issues/07-save-and-reuse-style.md": "2065abd61282c2960e9d2fecc10f6c4a610f442004ff9cd3dea6100b2a1e733b",
+    ".scratch/workflow-alignment/issues/08-cross-project-style-use.md": "f36f7bdf1e9fcb02119ab43667c08177bebca392ab15314aa4dd1cf2cac8a5cb",
+    ".scratch/workflow-alignment/issues/09-component-analysis-editing.md": "bf1708e48c06c63b370178554f1bf334b9c2bb3a93d0865f982068f5f608ca8b",
+    ".scratch/workflow-alignment/issues/10-component-reuse-approval.md": "e1201b817add1e3d3801a2e02396e3b49fd361124da26c2421f851797a82b336",
+    ".scratch/workflow-alignment/issues/11-automatic-component-production.md": "a82c8e3562a1130c0357fa0d43dbdf9f6270f220fe3b8fbba383376dbf684a97",
+    ".scratch/workflow-alignment/issues/12-review-driven-repair.md": "32e95cf2b6eb426fde68344190b6b74f32e4666c0665231e1d2ee905dc7e2069",
+    ".scratch/workflow-alignment/issues/13-component-assembly-delivery.md": "b5f0766df663042b8dd6cb7c8c63b45ae3239c72ab8daf3985a8e2d4744a38f7",
+    ".scratch/workflow-alignment/issues/14-visual-analysis-scheduling.md": "a8b477b9374e21a1afc847a0b234565e79f597f16c39ed5307f6d1db11fe8e3f",
+    ".scratch/workflow-alignment/issues/15-component-scheduling.md": "49639576b57ce26ec37f1fe618cfed65f798db98e7b6ca8be70415cb2de47ebf",
+    ".scratch/workflow-alignment/issues/16-task-recovery.md": "2eb9172f7c936da4cb2673ba65c55a7a8a04032e57b2f8038c79f6b09a025385",
+    ".scratch/workflow-alignment/issues/17-workflow-upgrade-compatibility.md": "c17d344864d3e46cf81be8cdf7c646b83e6e56b0d9a02e78f30b6709acc4076d",
+    ".scratch/workflow-alignment/issues/18-production-experience-evidence.md": "6d426e33113fbabff926b5e8f806849abd0cc9dcec15ceacae1ef11def2c6324",
+    ".scratch/workflow-alignment/issues/19-experience-application-controls.md": "db7661b144c22154cb214ddc55258372f553cb2fe8fdc5175c4c808d3efa84d3",
+    ".scratch/workflow-alignment/issues/20-portable-project-workflow-validation.md": "4a07afe136976b40630e26ec71277938c2e929d0407c0f2d6eee5885ba19bbf4",
+    ".scratch/workflow-alignment/issues/21-batch-image-import.md": "5d13cca1b22af21acfbcd0f8ed2e76627797b744e29de9148030dee66b58770a",
+    ".scratch/workflow-alignment/issues/22-batch-visual-creation.md": "fd7052e031724d9cf4af822d7661e2b0e540a089b58d609faae25f33d13dacd4",
+    ".scratch/workflow-alignment/issues/23-batch-component-production.md": "37225488ff7022eec48d5d79a8179d5cc7c308e7aa3e011a0364f295ac59de67",
+    ".scratch/workflow-reliability/issues/01-trusted-host-return.md": "336513f0596d14ec9facc82184e9b80d9d2ee36e21ebb790349608428bc461d6",
+    ".scratch/workflow-reliability/issues/02-batch-authorization-execution.md": "d39bfeed3eeb33db509859023596dcdf6f453c59227da06fc7c377d13ccaea2b",
+    ".scratch/workflow-reliability/issues/03-page-text-assembly-closeout.md": "2bf77cb94cb8086706bbaf5087cd99ca80e66b97fbd63230405c0eda54e695bd",
+    ".scratch/workflow-reliability/issues/04-task-summary-recovery.md": "652a3e736d4db06437fd6a4fa470951c053cbf78d93a25073d7d3978607b5dc0",
+    ".scratch/workflow-reliability/issues/05-production-scope-preservation.md": "ac2b328bdbaa65dcdd784ec7b6c55ef5366211d2abdbcb2a2a373a6ff6068f87",
+    ".scratch/workflow-reliability/issues/06-complete-interface-delivery.md": "2902f4588d0088d86c696d9a048f22f1f6744d1734d35d582e1b1f8041b3cab4",
+    ".scratch/workspace-unification/issues/01-workspace-navigation-context.md": "9eaeef31a9b4a4f1aa21865a1f70aa723bd116fad54580fd5ea2ed748bba8ba7",
+    ".scratch/workspace-unification/issues/02-unified-text-screenshot-creation.md": "925a03721a5d01a2782fbbd4546ce716eab9367f7ff3887a8965eb4b81fe3336",
+    ".scratch/workspace-unification/issues/03-unified-analysis-and-component-list.md": "05b0999aa9825bd24617fc49887e80a76081195abc923da67be193d8c8551b9d",
+    ".scratch/workspace-unification/issues/04-unified-assets-and-references.md": "70c834427e17c3e93b85446b1e970fcd28df7c36bca98253e5dc16732ab388bc",
+    ".scratch/workspace-unification/issues/05-unified-style-management.md": "9e3bb21632b3413c4582c85acbb97f1a460257ce478b7bdb669da091a0c6d8bb",
+    ".scratch/workspace-unification/issues/06-unified-component-production-assembly.md": "5ef0e5d0050abcf443d37dab662cbb984836efdfe5cc7d00c73fbb1e5d17d6d1",
+    ".scratch/workspace-unification/issues/07-unified-component-revision-candidates.md": "a0b77b0fbcabb78ce01f16eb5fa372419c66cc628128027ccf455fa3f9c790fb",
+    ".scratch/workspace-unification/issues/08-scoped-component-version-sync.md": "116329a3c8731f28b4be7b02b317b932bf24617d0c8b2292eb5c3de7daecfa63",
+    ".scratch/workspace-unification/issues/09-production-experience-management.md": "5694b56454a151064d96799e13b960b46fb6544e23acfe493b1aabbf837db1d8",
+    ".scratch/workspace-unification/issues/10-unified-redesign-scene-appearance.md": "4649ad48d0020685cdf37e6f5eba6c8ca10d894ead9b98787f9a69f9d5eb9577",
+    ".scratch/workspace-unification/issues/11-unified-style-reuse-restyling.md": "d610cc0139bbace95144bb202755fb11911ce33c525db5374da01719aa3f71b8",
+    ".scratch/workspace-unification/issues/12-unified-batch-import-creation.md": "b9310308bcabca8338d7d0ad529ffe4e4c73a44421e08234281aa7ebaf51ec8e",
+    ".scratch/workspace-unification/issues/13-unified-batch-analysis-production.md": "440a053ed155c6e86121a69888c022d922b832e28fafc0dd655ce5bf6513a881",
+    ".scratch/workspace-unification/issues/14-unified-task-center-recovery.md": "6403b0f9af71a4b89ad02463bdb6ca64ccbe66e5d6db17b67ca039268f9b3023",
+    ".scratch/workspace-unification/issues/15-unified-deletion-restoration.md": "44106166aa780d4c14f05c8f9e89ea9e3270fe84571542ab796a15b6dd0324af",
+    ".scratch/workspace-unification/issues/16-unified-project-operations-portability.md": "afeda40a2f75debe61fd7dbb22f0dfc6291fa067be164c37a2533cadfc093c18",
+    ".scratch/workspace-unification/issues/17-workflow-integration-entry-closeout.md": "f003ddd5ca70eacd1d835920846ae565f162fa01d47f28fde47a56a456c262c3",
+    ".scratch/workspace-unification/issues/18-current-page-component-scope.md": "c372c104a4d8abfebfe60047c32c275ce8c51151a05b7ee0e37669da7f9e6186",
+    ".scratch/workspace-unification/issues/19-quick-page-selection.md": "098d4859da204f1d43ca2c395bc9b128ac085de7a70547eee971ce028fee4fae",
+    ".scratch/workspace-unification/issues/20-imported-image-selection.md": "3c94a5b129977ce6f422a387f1d33ada32e41123ac37d7e061aaafbbd791f514",
+    ".scratch/workspace-unification/issues/21-codex-project-required.md": "ffaa9f3f9a5e250f31b17970fceb45bec8b7010a3722b62d964f617b7a2eb38b",
+    ".scratch/portable-codex-connection/issues/01-client-interface-feasibility.md": "46c4d9b6ccf01dbc6da77fd8550bef499fcce99fa2538e09ea0780ad1f22b842",
+    ".scratch/portable-codex-connection/issues/03-submission-preflight-routing.md": "80cdc8b0b5bfc3496b71e88bd1328ae8ffaffb412bffb2555aa0e96be22a9f1d",
+    ".scratch/portable-codex-connection/issues/14-batch-chat-readiness.md": "0878813b191c0f5f22294ba1eccf5d58ec3a9e0f0c82e2f74409e1c8f1d446aa"
+  },
+  "historicalValidationReceiptsUnchanged": true,
+  "localMarkdownLinksChecked": 300,
+  "protectedUserChanges": {
+    ".scratch/workflow-reliability/current-session-plan.md": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+    ".scratch/workflow-reliability/execution/reward-current-state.json": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+  },
+  "worktreesPreserved": 9,
+  "checks": [
+    "票数、标签及状态",
+    "213条映射编号与基线故事不变",
+    "17票历史评论完整保留",
+    "115张完成与3张被替代票内容保持",
+    "直接依赖与确认方案一致且无环",
+    "三个任务索引与独立票一致",
+    "本地Markdown链接存在",
+    "原用户修改SHA-256保持",
+    "历史验证回执保持",
+    "仅范围内文档修改，暂存区初始为空",
+    "git diff --check通过"
+  ],
+  "documentSha256": {
+    ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md": "8921a5849de3fc2bc52244e879f6bf7008e5d0ad3e3e6d66f4f8d152958cdf7d",
+    ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md": "1a4b51dbffb05c68641b7107bfd660ea0b454392afc7685f49f8546501643e77",
+    ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md": "8e4bcbb5f33c119132e04dee6cc41b43d3a200520c98b8beb9b1d4441f46aa27",
+    ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md": "893fd9cdc0f54465e1880f747349f8f0a803b1daa0de34d803029acd7feb1650",
+    ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md": "959e8ac8d77127536b5dba71666bbb6b118c06673294045db748468bec0140b2",
+    ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md": "f16fce7f10648dfb34884e9204422761f27d2d8a090f5967caf442f8a636b779",
+    ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md": "e30325966a8d4ae7f730b978d32526d0889f9f215caf4f69c705d021bbf6e952",
+    ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md": "058716179c3534d2cc7e3f7a71e126a194e7461ccb3ef3b85cdc6f9c0d25721f",
+    ".scratch/usability-and-integration/issues/02-codex-entry-probe.md": "094541d6cc6f6fc877cfb6103a350c89a2dc77b4ab1f325546a56a274f750aae",
+    ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md": "6c892965c9ff27b7e52017bccaf36a10f624e02499353155a73737850eef0572",
+    ".scratch/usability-and-integration/issues/06-representative-page-batch.md": "6055d067a27806d677adacd7ce280d7ab46fe39f7d27b9c139bbd83f36e98da1",
+    ".scratch/usability-and-integration/issues/07-component-production-assembly.md": "e86d56cdcaf79cbbe1c66471a270f416fd7e87b518f9e84820698c74b7acb03d",
+    ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md": "91ff29a5ac40c3fad094a414a1878b09d66aa655e3a2efe82ca429d904d831b4",
+    ".scratch/usability-and-integration/issues/10-component-version-reuse.md": "a53c9a35e494b38110f9a4a774e3412dd1a09fba5949aa7a0e55ea3e030d2820",
+    ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md": "902be6ed197ba3a92feadaa8a0065e46fb7ae1e2ac0a7e65548f0f54625a6183",
+    ".scratch/usability-and-integration/issues/14-layout-adjustment.md": "6a616271e99ae4221aab6677f5cbb38ee1275a8592370bb4fbb92a95e27001d5",
+    ".scratch/usability-and-integration/issues/15-text-visual-creation.md": "b72e44efc3649b50d35b0f050137f59077f34b2e8b962de8c31b27061ab7116c",
+    ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md": "de90fbb6992ea37b8e0b6bd32c9929340bf71e497f310158b060ae2e70692073",
+    ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md": "e0a13721523250e22bf7dbf6f8631124013c0167732243bd35c8c234607205f8",
+    ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md": "356c31ae70a46a1ce6cfd7f192738cb7e2c146d06f8560d1d6800041adedf1ce",
+    ".scratch/portable-codex-connection/ticket-plan.md": "a84e10e9924abfb5e37e516a99cbf06c2ee959a41f6330c55422ed93578e7934",
+    ".scratch/usability-and-integration/ticket-plan.md": "1e0763f3d58a204a7a3b1fa7aa811a4d10d5c374978d25505ee2b468bba1c40a",
+    ".scratch/workflow-reliability/ticket-plan.md": "f5307785ee13e6d6af191e01e91d018ec9879f2980455899a98619538133d98d",
+    ".scratch/portable-codex-connection/requirements-map.md": "d612f11ca1cf01e6f4a21497c76be7e3058443a14e869c893d7355b85ff42fdd",
+    ".scratch/usability-and-integration/requirements-map.md": "541d360945eec1e09f79138bd4c37409343ad04f870b8e0068559871c443596e",
+    ".scratch/workflow-reliability/requirements-map.md": "12fa241a19ba8b408543d2782191da3f44466b57f1c733e60983a85634ea1cf7",
+    ".scratch/portable-codex-connection/spec.md": "a60f3d75e29b9c2025051366aff21bc78710564248ad7eadbf2353e0dc1f3c18",
+    ".scratch/usability-and-integration/spec.md": "966a1e6a12ed8bb2f0cb52f364df6211a8146d6763c947cb7448be8c10fcf6cd",
+    ".scratch/workflow-reliability/spec.md": "823051a3347d92462c829edbfe6316234ccd6420a3b4fdf5cda549ed8054776b",
+    ".scratch/spec-ticket-revision/review-plan.md": "649fce49696bd636d0ed2b087d98431f431e867dea788397935376897e199157",
+    ".scratch/spec-ticket-applicability.md": "19d4990fcd410009f29ac19f9142862ae08cb713f661af9b7342fcdb3b527b68"
+  }
+}

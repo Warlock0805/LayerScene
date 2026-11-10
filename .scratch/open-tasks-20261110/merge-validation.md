@@ -26,6 +26,7 @@
 | U10 | `02a4bdc8f61b0be7d101711743cdedbd39668b07` | `bee4be0685d4c73648048981e7a9c19eef7efeea` | 三份 Markdown 的 17 个本地链接全部可解析，两份 JSON 解析通过；98/98、生成核心 65/65 及真实源复用沿交付证据复用 |
 | 审查整理 | `3e68696d4b53e0a33944f09ace90d5bf3c3cddc5` | `84ebed1ae4d072db9deee620b64424d0344c2da1` | `pending-drafts.test.js` 31/31 通过，三个异步边界沿统一纯函数保持；语法与差异检查通过 |
 | 原生挑战路径核验 | `4d36872a35d0861efda58c01048b3c328316cdd4` | `8044ca5d441b959a59a515906c18e38b49b8ef88` | `local-codex-identity.test.js` 60/60 通过，等价 Windows 分隔符通过，不同文件与非绝对路径拒绝 |
+| 更换项目后主聊天复用 | `73529226c3036a99a2ac9afe014d5e8bfb82b102` | `2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe` | `current-session` 精确五项 5/5、`conversation-bindings.test.js` 12/12 通过，合计 17 项 |
 
 每次合并差异及相应批次均执行 `git diff --check`，通过。W08、U07 保持各自已成立的完成条件；其他任务的真实宿主、产品浏览器、质量或并发未验项仍按各票保留，不由定向测试数量替代。
 
@@ -72,3 +73,16 @@ root 已报告冻结源码 `84ebed1ae4d072db9deee620b64424d0344c2da1` 的完整�
 修复交付前的增量证据为身份适配器 60/60、`current-session` 与 `local-codex-probe` 关联 63/63，以及同一真实原挑战的只读核验摘要；合并后独立运行 `node --test test/editor/local-codex-identity.test.js`，60/60 通过，失败、取消、跳过均 0。该组包含重复反斜杠及正斜杠的等价文件、不同文件重复分隔符、非绝对路径、重复及冲突回执等保护。合并差异与工作区空白检查通过。
 
 新源码 `8044ca5d441b959a59a515906c18e38b49b8ef88` 的本次合并后证据是上述 60 项窄回归，不宣称已重跑完整 1461 项。产品重启、沿同一原结果补存和现场验证仍由 root 负责；本合并代理未启动产品、发送消息或执行回写。真实核验摘要由 root 保存在 `.scratch/open-tasks-20261110/source-main-identity-diagnosis.json`，未随这次两文件修复提交。
+
+## 更换项目后主聊天复用增量
+
+后续两文件补修在 `assertExclusiveBinding` 中处理同工程同一当前归属的兼容连接单历史：历史无 `currentSession`、其角色及界面与原槽匹配、宿主／项目／聊天与当前绑定完全一致，且当前绑定具备本次独立核验证明时，允许沿同一主聊天准备另一职责。历史记录保持原样；跨工程、其他界面、普通聊天跨角色共享及伪造证明仍受原门禁保护。
+
+交付前关联 89/89 结果沿修复代理证据复用。合并 `2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe` 后执行：
+
+```text
+node --test --test-name-pattern='更换项目后接入|当前主聊天缺失职责|普通聊天已承担|当前聊天模式始终拒绝跨工程|同一真实核验当前聊天分别接续' test/editor/current-session.test.js
+node --test test/editor/conversation-bindings.test.js
+```
+
+结果分别为 5/5、12/12 通过，失败、取消、跳过均 0。新增链经过项目更换、同候选独立接入、另一职责复用、原连接单与项目历史保持及冷重开；相关排他与并发保护通过。合并差异空白检查通过。本次新源码的合并后结果为上述 17 项窄增量，不将 `84ebed1a` 的 1461 项全套或 `8044ca5d` 的 60 项适配器结果改记为新源码完整回归。真实原操作复验、保存和同地址重启由 root 处理，合并代理未执行这些动作。

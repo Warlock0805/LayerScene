@@ -17,6 +17,11 @@ import {createCurrentSessionDelivery} from '../../src/bridge/current-session-del
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
+const verifiedBusinessHost={
+ checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(key=>[key,{status:'verified'}])),
+ verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),
+ verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,connectionGeneration,checkedAt:new Date().toISOString(),status:'available'})
+};
 async function nativeFixture(t,options={}){
  const home=await mkdtemp(join(tmpdir(),'ls-current-native-')),privateDirectory=join(home,'private'),sessionDirectory=join(privateDirectory,'.current-sessions'),queue=[];
  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:4,retryDelay:30}));
@@ -497,6 +502,27 @@ test('会话续期经全新原生挑战保持原绑定与已排队请求，不�
  const invalid=await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread});assert.equal(invalid.httpStatus,403);
  await f.open(renewal.operation);const renewed=await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread});assert.equal(renewed.httpStatus,200,JSON.stringify(renewed));assert.equal(renewed.operation.binding.id,bindingId);assert.equal(renewed.operation.expired,false);assert.equal(renewed.delivery.deliveries[0].requestId,diagnosis.operation.operationId);
  const claim=await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:diagnosis.operation.operationId});assert.equal(claim.claimGranted,true);assert.equal((await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:diagnosis.operation.operationId})).claimGranted,false);assert.equal(f.service.conversationState(f.project.id).editing.history.length,1);assert.equal(f.queue.length,0);
+});
+
+test('公开业务预检独立阻止过期主聊天，原操作续期后恢复且保留资料和可用性事实',async t=>{
+ let clock=Date.now();const f=await nativeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost}),prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f),path=`/api/projects/${f.project.id}/conversations/preflight`,input={role:'editing',pageId:f.project.pages[0].id};
+ assert.equal((await f.call(path,input)).ready,true);
+ clock+=60001;
+ const blocked=await f.call(path,input);assert.equal(blocked.ready,false);assert.equal(blocked.availability.status,'available');assert.equal(blocked.checks.find(c=>c.capability==='fileAccess').status,'verified');assert.equal(blocked.checks.find(c=>c.id==='current-session').ready,false);assert.match(blocked.message,/过期/);assert.equal(blocked.conversationWait.reason,'current-session-required');assert.equal(blocked.currentSession.verified,false);assert.equal(blocked.currentSession.operationId,'current-open');assert.equal(blocked.currentSession.sessionToken,undefined);
+ const renewal=await f.call(f.base+'/renew-begin',{confirmed:true,operationId:blocked.currentSession.operationId});assert.equal((await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread})).httpStatus,403);
+ assert.equal((await f.call(path,input)).ready,false);
+ await f.open(renewal.operation);assert.equal((await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread})).httpStatus,200);
+ const ready=await f.call(path,input);assert.equal(ready.ready,true);assert.equal(ready.binding.id,connected.operation.binding.id);assert.equal(ready.currentSession.operationId,'current-open');assert.equal(ready.checks.find(c=>c.id==='current-session').ready,true);assert.equal(f.queue.length,0);
+});
+
+test('编辑职责从界面沿规划原接入续期，原生核验失败可修正成功并返回原输入',async t=>{
+ let clock=Date.now();const f=await nativeFixture(t,{unboundProject:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost});await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});await f.service.addText(f.project.id,{content:'原始文字'});
+ const planning=await connectRole(f,'planning','planning-primary'),editing=await f.call(f.base+'/reuse',{confirmed:true,role:'editing'});assert.equal(editing.operation.operationId,'planning-primary');const before=f.service.conversationState(f.project.id);clock+=60001;
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('.instance');page.$('#codex-instruction').value='保留这次文字修改要求';await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/连接时效.*过期/);
+ assert.ok(page.$('#conversation-editing-renew'),'当前职责可进入原操作续期');await page.click('#conversation-editing-renew');const instructions=JSON.parse(page.$('#conversation-editing-renew-instructions').textContent);assert.equal(instructions.tool,'open_in_codex');assert.equal(instructions.arguments.threadId,undefined);
+ await page.click('#conversation-editing-renew-complete');assert.match(page.$('#conversation-status').textContent,/新原生文件核验/);assert.equal((await f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'})).ready,false);
+ await f.open({operationId:'planning-primary',challenge:{artifact:instructions.arguments.target}});await page.click('#conversation-editing-renew-complete');assert.match(page.$('#conversation-status').textContent,/续期已保存/);assert.equal((await f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'})).ready,true);
+ const after=f.service.conversationState(f.project.id);assert.equal(after.editing.current.id,before.editing.current.id);assert.equal(after.planning.current.id,planning.operation.binding.id);await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留这次文字修改要求');assert.equal(f.service.current(f.project.id).pages[0].instances[0].content,'原始文字');assert.equal(f.queue.length,0);
 });
 
 test('错误领取凭据的公开失败提示可定位原请求且不消费唯一许可',async t=>{

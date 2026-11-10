@@ -21,7 +21,7 @@ function toolIdentity(value,depth=0,withProject=false){
 }
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -301,9 +301,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(artifacts?.checks)checks.push(...artifacts.checks);
   const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
   const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
+  const currentSession=await inspectCurrentSession?.(id,s.slot.current.id);
+  if(currentSession)checks.push({id:'current-session',name:'当前聊天连接时效',ready:currentSession.verified,status:currentSession.verified?'verified':'unverified',detail:currentSession.verified?'当前直接交付连接已核验。':currentSession.message,action:'在项目与聊天沿原接入操作续期当前聊天连接，再返回原功能单独开始。'});
   const latest=selection(id,input),stable=latest.slot.current?.id===s.slot.current.id&&(latest.current.generation??0)===(s.current.generation??0);
-  const ready=stable&&capabilitiesReady&&verified.ready;
-  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
+  const ready=stable&&capabilitiesReady&&verified.ready&&currentSession?.verified!==false;
+  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(currentSession?{currentSession}:{}),...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':currentSession?.verified===false?'current-session-required':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':currentSession?.verified===false?currentSession.message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
  }
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);

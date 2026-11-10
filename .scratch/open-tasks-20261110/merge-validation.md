@@ -28,6 +28,7 @@
 | 原生挑战路径核验 | `4d36872a35d0861efda58c01048b3c328316cdd4` | `8044ca5d441b959a59a515906c18e38b49b8ef88` | `local-codex-identity.test.js` 60/60 通过，等价 Windows 分隔符通过，不同文件与非绝对路径拒绝 |
 | 更换项目后主聊天复用 | `73529226c3036a99a2ac9afe014d5e8bfb82b102` | `2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe` | `current-session` 精确五项 5/5、`conversation-bindings.test.js` 12/12 通过，合计 17 项 |
 | 原生命令解析异常隔离 | `e21bd308990ec3e319a04afdb68b14f5ca88a5cd` | `a5dd39ba64e4ca5e616611f68090094bc9f1c534` | `local-codex-identity.test.js` 与 `host-diagnostics.test.js` 合计 71/71 通过 |
+| P12 | `460bdb6cef1fd3e960458da96b051ff0eb789487` | `21a59e45d7da97e41b8a58262da23070996fc835` | 三份 Markdown 的 59 个本地链接全部可解析，静态证据 JSON 解析通过；交付静态 47 项核对沿原回执复用 |
 
 每次合并差异及相应批次均执行 `git diff --check`，通过。W08、U07 保持各自已成立的完成条件；其他任务的真实宿主、产品浏览器、质量或并发未验项仍按各票保留，不由定向测试数量替代。
 
@@ -93,3 +94,9 @@ node --test test/editor/conversation-bindings.test.js
 原生探测读取同回合多条命令时，无关命令的显示封套可能无法按已观察的 PowerShell 编码解析。本次为 `nativeCommand` 解码边界增加异常捕获，无法解析的单条命令返回 `null`，不会中断后续冻结命令核验；原命令、回合、原生证据及结果摘要匹配要求保持。公开 `verifyProbe` 回归先确认只有坏命令时拒绝，再确认同回合合法冻结命令存在且较晚坏命令出现时，只认定该合法命令。
 
 合并源码 `a5dd39ba64e4ca5e616611f68090094bc9f1c534` 后执行 `node --test test/editor/local-codex-identity.test.js test/editor/host-diagnostics.test.js`，结果 71/71 通过，失败、取消、跳过均 0。合并差异及工作区空白检查通过。证据说明随 `.scratch/probe-parse-evidence.md` 交付；本次仅适配器两行异常边界、公开回归及该证据三个文件。旧冻结全套结果及前两轮增量各自保持原适用版本；当前源码只声明本次 71 项合并后窄回归通过。root 负责同地址升级与原诊断查询，合并代理未发送新诊断、执行真实回写或操作产品服务。
+
+## P12 综合文档整合
+
+P12 在 `21a59e45d7da97e41b8a58262da23070996fc835` 仅合入四份任务与证据文档。合并后逐条检查三个 Markdown 文件的 59 个本地链接，全部可解析；静态证据审计 JSON 可解析；合并差异与工作区空白检查通过。产品与测试目录相对 `a5dd39ba64e4ca5e616611f68090094bc9f1c534` 无差异，当前全套运行期间没有合入待调度的插件源码。
+
+本票第 2、3、6 项继续开放，未添加完成 `Resolution`。清洁配置设置后接入的同一完整现场链尚未成立；原草稿 `p07-local-cancel-20261110` 在项目更换前已经取消，文字表单与就绪预检不能证明该草稿在更换后重审并唯一提交。历史兼容联合测试、当前主聊天及真实现场证据按各自版本和样本引用，本次文档合并没有新增产品测试或外部动作。root 的授权账本、任务状态、映射同步及原用户文件保持各自未提交状态。

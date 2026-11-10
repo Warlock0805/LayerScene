@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-10T10:27:14.693Z",
+  "at": "2026-11-10T10:34:21.332Z",
   "files": 48,
-  "localLinks": 483,
+  "localLinks": 484,
   "missing": [],
   "results": [
     {
@@ -94,7 +94,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/review.md",
-      "links": 9
+      "links": 10
     },
     {
       "file": ".scratch/open-tasks-20261110/verification.md",

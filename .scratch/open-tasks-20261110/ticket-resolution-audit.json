@@ -1,12 +1,12 @@
 {
-  "at": "2026-11-10T10:15:38.321Z",
+  "at": "2026-11-10T10:34:10.166Z",
   "baseline": "1c15370e727f01ad49293ada5c40b8175c164d61",
-  "head": "3902e497ec20f8608220229c7d7b0ea1f819f4de",
+  "head": "112145aa16ba1cbbd26f093353308a7ca079bbec",
   "totals": {
     "tickets": 138,
-    "completed": 124,
+    "completed": 123,
     "wontfix": 3,
-    "open": 11
+    "open": 12
   },
   "previousCompleted115AndWontfix3Preserved": true,
   "changes": [
@@ -22,11 +22,6 @@
     },
     {
       "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
-      "before": "open",
-      "after": "completed"
-    },
-    {
-      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
       "before": "open",
       "after": "completed"
     },
@@ -305,7 +300,7 @@
     {
       "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
       "before": "open",
-      "after": "completed"
+      "after": "open"
     },
     {
       "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",

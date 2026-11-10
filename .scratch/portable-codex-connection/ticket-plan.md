@@ -13,19 +13,19 @@ Status: ready-for-agent
 | 03 | [界面聊天按需绑定与统一业务路由](issues/03-submission-preflight-routing.md) | 被替代 | 由主聊天01/02/04承接 |
 | 04 | [有限等待与同一原操作恢复](issues/04-management-timeout-reconciliation.md) | completed | 各票最终证据成立 |
 | 05 | [更换工程Codex项目](issues/05-change-engine-codex-project.md) | completed | 各票最终证据成立 |
-| 06 | [主聊天失效检查与明确接续](issues/06-work-chat-availability-continuation.md) | completed | 各票最终证据成立 |
+| 06 | [主聊天失效检查与明确接续](issues/06-work-chat-availability-continuation.md) | 补修与复验中 | current-session到期与预检提示联动差项；Resolution已撤下 |
 | 07 | [草稿保存与唯一提交](issues/07-persistent-pending-drafts.md) | completed | 各票最终证据成立 |
 | 08 | [图片与组件运行环境准备](issues/08-image-component-runtime-setup.md) | completed | 沿原完成 |
 | 09 | [跨项目资料访问核验](issues/09-scoped-artifacts-access.md) | completed | 各票最终证据成立 |
 | 10 | [稳定的数据位置与既有目录接入](issues/10-stable-local-data-location.md) | completed | 沿原完成 |
 | 11 | [数据目录迁移与失败恢复](issues/11-data-location-migration-recovery.md) | completed | 沿原完成 |
-| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | 七张前置已完成；1/4/5核对、2/3/6开放 |
+| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | P06重新开放；保留已交付复核，不重启P12 |
 | 13 | [工程引导与稍后本地编辑](issues/13-project-binding-onboarding.md) | completed | 各票最终证据成立 |
 | 14 | [批量聊天准备与就绪范围确认](issues/14-batch-chat-readiness.md) | 被替代 | 由主聊天08承接 |
 
 ## 执行与验收
 
-- 当前14票为10张completed、3张wontfix、1张开放。02、04、05、06、07、09、13本轮完成；12的七张整票前置已满足，独立复核已合入21a59e45，第1/4/5项已核对，第2/3/6项开放，尚未completed。
+- 当前14票为9张completed、3张wontfix、2张开放。本轮02、04、05、07、09、13完成，06回到补修复验并重新成为12的开放整票前置；12已合入21a59e45的独立复核记录保留，不重新启动。此前七前置完成为历史节点结论。
 - [P12复核交付](evidence/20261110-P12-acceptance.md)保留同一清洁配置成功设置、项目更换后原草稿重审唯一提交及完整链条件；分段现场和预检ready不替代这些未验项。
 - 08、10、11复用原完成范围，01、03、14保留被替代的`wontfix`，不计为验收通过；已完成依据不是新增阻塞边。
 - 已有实现先核对适用证据，真实项目更换、客户端设置和跨项目访问各自取证，不用聊天接续或同目录可读代替。

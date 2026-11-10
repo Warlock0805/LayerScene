@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-10T10:28:03.108Z",
+  "at": "2026-11-10T10:36:06.535Z",
   "files": [
     ".scratch/open-tasks-20261110/acceptance-status.md",
     ".scratch/open-tasks-20261110/audit-document-links.mjs",
@@ -18,6 +18,7 @@
     ".scratch/open-tasks-20261110/candidate-current-begin.response.json",
     ".scratch/open-tasks-20261110/candidate-current-complete.request.json",
     ".scratch/open-tasks-20261110/candidate-current-complete.response.json",
+    ".scratch/open-tasks-20261110/candidate-current-status-02.json",
     ".scratch/open-tasks-20261110/candidate-main-reuse-editing-02.response.json",
     ".scratch/open-tasks-20261110/candidate-main-reuse-editing.request.json",
     ".scratch/open-tasks-20261110/candidate-main-reuse-editing.response.json",
@@ -108,6 +109,7 @@
     ".scratch/open-tasks-20261110/worktree-cleanup-audit.json",
     ".scratch/open-tasks-20261110/worktree-cleanup-result.json",
     ".scratch/open-tasks-20261110/zero-image-authorization.json",
+    ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
     ".scratch/open-tasks-20261110/zero-image-http.mjs",
     ".scratch/portable-codex-connection/evidence/20261110-P02-acceptance.md",
     ".scratch/portable-codex-connection/evidence/20261110-P04-acceptance.md",
@@ -129,7 +131,6 @@
     "P02",
     "P04",
     "P05",
-    "P06",
     "P07",
     "P09",
     "P13",

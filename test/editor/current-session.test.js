@@ -471,6 +471,24 @@ test('当前主聊天缺失职责沿同一真实核验复用，并发准备只�
  const diagnostic=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'planning',operationId:'reused-planning-diagnostic'});assert.equal(diagnostic.operation.state,'waiting');const claimant=results.find(r=>r.sessionToken);assert.ok(claimant);const claim=await f.call(f.base+'/claim',{operationId:claimant.operation.operationId,role:'planning',sessionToken:claimant.sessionToken,requestId:diagnostic.operation.operationId});assert.equal(claim.claimGranted,true);assert.equal((await f.call(`/api/projects/${f.project.id}/manual-binding`)).bindingStatus,'verified');
 });
 
+test('更换项目后接入同一候选主聊天可复用组件制作职责并保留连接单历史',async t=>{
+ const f=await nativeFixture(t,{unboundProject:true,bindingOptions:{openClient:async()=>({status:'opened'}),verifyIdentity:async({challenge})=>({...challenge,host:'local',projectId:'native-project',projectName:'宿主项目',threadId:currentThread,threadTitle:'候选主聊天'})}});
+ await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'original-project',name:'原项目'});
+ await f.service.bindConversation(f.project.id,{actor:'user',role:'planning',operationId:'original-planning',evidence:'原工程绑定',binding:{host:'local',projectId:'original-project',threadId:'original-main',title:'原主聊天'}});
+ const path=`/api/projects/${f.project.id}/manual-binding`;
+ const started=await f.call(path+'/begin',{confirmed:true,kind:'project-change'});assert.equal(started.httpStatus,200,JSON.stringify(started));
+ const order=JSON.parse(await readFile(join(f.root,'.private','.connection-orders',started.operation.id+'.json'),'utf8'));
+ const response=await fetch(f.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify({projectId:f.project.id,operationId:order.id,digest:order.digest,proof:'受控候选身份'})});assert.equal(response.status,200,await response.text());
+ const preview=await f.call(path+'/preview'),changed=await f.call(path+'/confirm',{confirmed:true,orderId:order.id,confirmationDigest:preview.change.confirmationDigest});assert.equal(changed.httpStatus,200,JSON.stringify(changed));
+ const manual=changed.project.conversationBindings.planning.current,projectHistory=changed.project.conversationBindings.projectHistory;
+ const connected=await connectRole(f,'planning','candidate-main');assert.equal(connected.httpStatus,200,JSON.stringify(connected));assert.equal(connected.operation.state,'ready');
+ const before=await f.call(`/api/projects/${f.project.id}/conversations`);
+ assert.deepEqual(before.planning.history.at(-1),manual);assert.equal(manual.currentSession,undefined);
+ const reused=await f.call(`/api/projects/${f.project.id}/conversations/ensure`,{confirmed:true,role:'editing',pageId:f.project.pages[0].id});assert.equal(reused.httpStatus,200,JSON.stringify(reused));assert.equal(reused.state,'bound');
+ const state=await f.call(`/api/projects/${f.project.id}/conversations`);assert.equal(state.editing.current.threadId,currentThread);assert.equal(state.editing.current.projectId,'native-project');assert.equal(state.editing.current.currentSession.role,'editing');assert.notEqual(state.editing.current.id,state.planning.current.id);assert.deepEqual(state.planning,before.planning);assert.deepEqual(state.projectHistory,projectHistory);
+ const saved=await f.call(`/api/projects/${f.project.id}`),cold=new ProjectService(f.service.root),reopened=await cold.open(f.project.id);assert.deepEqual(reopened.conversationBindings,saved.conversationBindings);assert.equal(f.queue.length,0);
+});
+
 
 test('会话续期经全新原生挑战保持原绑定与已排队请求，不重复要求业务确认或派发',async t=>{
  let clock=Date.now();const f=await nativeFixture(t,{currentSessionOptions:{now:()=>clock,ttlMs:60000}}),prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f),bindingId=connected.operation.binding.id;

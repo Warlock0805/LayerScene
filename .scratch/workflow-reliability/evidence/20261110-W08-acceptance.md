@@ -30,7 +30,7 @@
 
 本次通过 `node --input-type=module` 的标准输入执行独立只读断言，退出0：7份本次文档、174个本地链接全部可解析；01–08标题编号与`ready-for-agent`标签、R01–R08对应及Resolution逐项核对；07明确依赖画布02、08无前置；旧索引正文仅增加历史层级标签，原评论逐字保留；规格、适用映射及总索引与发布基线内容保持。奖励产物JSON为14项pass、missing空，固定全量元数据为1471/1471、exitCode0、sourceClean/headUnchanged均true。`git diff --check`退出0。本次没有重跑1471项历史测试。
 
-交付前以中文合并说明同步 `codex/open-tasks-integration-20261110`，分支当时仍为发布基线 `1c15370e`，结果 `Already up to date`；本票文档与原固定证据复核范围保持。
+交付前以中文合并说明同步 `codex/open-tasks-integration-20261110` 最新 `62c9aa2b`，合入六份任务协调与原状态快照记录，产品代码未变；随后定向复核本票七份文档、174个本地链接、历史保留、当前状态及原固定证据，全部通过。
 
 ## 真实限制与后续对象
 

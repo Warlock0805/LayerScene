@@ -17,6 +17,7 @@ function equivalentToolResult(left,right){
 
 // 只解码已观察到的 PowerShell -Command 显示封套，不执行或展开任何 shell 表达式。
 function nativeCommand(value){
+ try{
  const wrapper=typeof value==='string'?value.match(/^("(?:[^"\\]|\\.)*") -Command ([\s\S]+)$/):null;
  if(!wrapper||!/[\\/](?:pwsh|powershell)\.exe$/i.test(JSON.parse(wrapper[1])))return null;
  let remaining=wrapper[2],decoded='';
@@ -30,6 +31,7 @@ function nativeCommand(value){
   remaining=remaining.slice(part[0].length);
  }
  return decoded;
+ }catch{return null;}
 }
 
 // 私有本机索引是兼容适配边界。只读取服务启动时明确允许的线程；schema 漂移安全返回未知。

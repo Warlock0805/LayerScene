@@ -9,6 +9,49 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {openDataLocation} from '../../src/editor/data-location.js';
+import {runInNewContext} from 'node:vm';
+import {projectMainConversation} from '../../public/editor/workspace-navigation.js';
+
+// 页面模块的公开 DOM/HTTP 接缝；时钟独立于服务，定时器模拟浏览器的最大延迟。
+async function timedWorkbench(editor,{project,api,now}){
+ const timers=new Map();let sequence=0,current=project;
+ class Clock extends Date {static now(){return now();}}
+ const source=await readFile(new URL('../../public/editor/conversation-workbench.js',import.meta.url),'utf8');
+ const create=runInNewContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function ','function ')+'\ncreateConversationWorkbench',{document:editor.document,projectMainConversation,Date:Clock,structuredClone,setTimeout(fn,ms=0){const delay=ms>2147483647?1:ms;timers.set(++sequence,{fn,due:now()+delay});return sequence;},clearTimeout:id=>timers.delete(id)});
+ const root=editor.document.createElement('section'),workbench=create({root,summary:editor.document.createElement('p'),api,getProject:()=>current,getPage:()=>current.pages[0],onBack(){},onMetadata(id,value){if(current.id===id&&value.project)current=value.project;}});workbench.render();
+ return {root,workbench,$:selector=>root.querySelector(selector),click:async selector=>root.querySelector(selector).onclick(),switchProject(project){current=project;workbench.render();},async tick(){for(const [id,timer] of [...timers])if(timer.due<=now()&&timers.delete(id))await timer.fn();},delays:()=>[...timers.values()].map(timer=>timer.due-now())};
+}
+
+for(const clientState of ['open-failed','open-unknown'])test(`手动${clientState}原说明本地到期自动清空且不查询或重开原单`,async t=>{
+ let now=Date.now(),calls=0,opens=0;const f=await setup(t,{now:()=>now,ttlMs:1000,openClient:async()=>{opens++;if(clientState==='open-failed')throw Error('受控失败');return {status:'unknown'};}}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ editor.$('#codex-instruction').value='原输入';const ui=await timedWorkbench(editor,{project:await s.call(`/api/projects/${f.project.id}`),now:()=>now,api:(...args)=>{calls++;return s.call(...args);}});
+ await ui.click('#conversation-bind-project');await ui.click('#conversation-bind-project');assert.equal(ui.$('#conversation-binding-handoff').hidden,false);ui.$('#conversation-binding-handoff').open=true;
+ await ui.click('#conversation-stop-wait');const before=calls;now+=1001;await ui.tick();
+ assert.equal(ui.$('#conversation-binding-handoff').hidden,true);assert.equal(ui.$('#conversation-binding-handoff').open,false);assert.equal(ui.$('#conversation-binding-handoff-text').textContent,'');assert.match(ui.$('#conversation-binding-status').textContent,/已过期/);assert.equal(calls,before);assert.equal(opens,1);assert.equal(editor.$('#codex-instruction').value,'原输入');
+});
+
+for(const state of ['open-failed','open-unknown','candidate'])test(`更换项目${state}本地到期收起说明和候选确认且保留原项目`,async t=>{
+ let now=Date.now(),calls=0,opens=0;const native=trustedBoundary(),f=await setup(t,{verifyIdentity:native.verifyIdentity,now:()=>now,ttlMs:1000,openClient:async()=>{opens++;if(state==='open-unknown')return {status:'unknown'};throw Error('受控失败');}});await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'original-project',name:'原项目'});
+ const s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());const ui=await timedWorkbench(editor,{project:await s.call(`/api/projects/${f.project.id}`),now:()=>now,api:(...args)=>{calls++;return s.call(...args);}});
+ await ui.click('#conversation-change-project');await ui.click('#conversation-change-project');assert.equal(ui.$('#conversation-change-handoff').hidden,false);
+ if(state==='candidate'){const r=await receiver(f,s);r.payload.proof=native.proof(r.order);assert.equal((await r.send()).operation.state,'awaiting-confirmation');await ui.click('#conversation-change-check');assert.equal(ui.$('#conversation-change-confirm').hidden,false);}
+ await ui.click('#conversation-stop-wait');const before=calls;now+=1001;await ui.tick();assert.equal(ui.$('#conversation-change-handoff').hidden,true);assert.equal(ui.$('#conversation-change-handoff-text').textContent,'');assert.equal(ui.$('#conversation-change-confirm').hidden,true);assert.equal(ui.$('#conversation-change-impact').textContent,'');assert.match(ui.$('#conversation-change-status').textContent,/已过期/);assert.equal(calls,before);assert.equal(opens,1);assert.equal((await s.call(f.path)).project.conversationBindings.codexProject.projectId,'original-project');
+});
+
+for(const kind of ['binding','change'])test(`切换工程且新工程查询失败时清空${kind}原说明，旧到期回调不影响新工程`,async t=>{
+ let now=Date.now();const f=await setup(t,{now:()=>now,ttlMs:1000,openClient:async()=>{throw Error('受控失败');}});await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'original-project',name:'原项目'});const other=await f.service.create({name:'新工程',width:64,height:64}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
+ const ui=await timedWorkbench(editor,{project:await s.call(`/api/projects/${f.project.id}`),now:()=>now,api:(path,...args)=>{if(path===`/api/projects/${other.id}/manual-binding`)throw Error('受控查询失败');return s.call(path,...args);}}),button=kind==='binding'?'#conversation-bind-project':'#conversation-change-project';await ui.click(button);await ui.click(button);assert.equal(ui.$(`#conversation-${kind}-handoff`).hidden,false);
+ ui.workbench.close();ui.switchProject(other);await ui.workbench.open();assert.equal(ui.$(`#conversation-${kind}-handoff`).hidden,true);assert.equal(ui.$(`#conversation-${kind}-handoff-text`).textContent,'');const before=ui.$(`#conversation-${kind}-status`).textContent;now+=1001;await ui.tick();assert.equal(ui.$(`#conversation-${kind}-status`).textContent,before);
+});
+
+test('长有效期分段等待不会因浏览器定时器溢出提前收起原说明',async t=>{
+ let now=Date.now();const f=await setup(t,{now:()=>now,ttlMs:2147484647,openClient:async()=>{throw Error('受控失败');}}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());const ui=await timedWorkbench(editor,{project:await s.call(`/api/projects/${f.project.id}`),now:()=>now,api:s.call});await ui.click('#conversation-bind-project');await ui.click('#conversation-bind-project');await ui.click('#conversation-stop-wait');
+ now+=1;await ui.tick();assert.equal(ui.$('#conversation-binding-handoff').hidden,false);now+=2147483646;await ui.tick();assert.equal(ui.$('#conversation-binding-handoff').hidden,false);now+=999;await ui.tick();assert.equal(ui.$('#conversation-binding-handoff').hidden,false);now++;await ui.tick();assert.equal(ui.$('#conversation-binding-handoff').hidden,true);assert.equal(ui.$('#conversation-binding-handoff-text').textContent,'');
+});
+
+for(const kind of ['binding','change'])test(`取消${kind}后旧到期回调不清除后续明确新建的连接说明`,async t=>{
+ let now=Date.now();const f=await setup(t,{now:()=>now,ttlMs:1000,openClient:async()=>{throw Error('受控失败');}});await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'original-project',name:'原项目'});const s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());const ui=await timedWorkbench(editor,{project:await s.call(`/api/projects/${f.project.id}`),now:()=>now,api:s.call}),button=kind==='binding'?'#conversation-bind-project':'#conversation-change-project';await ui.click(button);await ui.click(button);now+=500;await ui.click(`#conversation-${kind}-cancel`);assert.equal(ui.$(`#conversation-${kind}-handoff-text`).textContent,'');await ui.click(button);await ui.click(button);await ui.click('#conversation-stop-wait');const text=ui.$(`#conversation-${kind}-handoff-text`).textContent;now+=501;await ui.tick();assert.equal(ui.$(`#conversation-${kind}-handoff`).hidden,false);assert.equal(ui.$(`#conversation-${kind}-handoff-text`).textContent,text);now+=500;await ui.tick();assert.equal(ui.$(`#conversation-${kind}-handoff`).hidden,true);
+});
 
 async function setup(t,options={}){
  const base=await mkdtemp(join(tmpdir(),'ls-manual-binding-')),root=join(base,'projects'),privateDirectory=join(base,'private');

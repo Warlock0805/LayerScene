@@ -17,7 +17,7 @@ export async function discoverCodexProgram(){
 }
 export async function inspectCodexProgram(executable){
  if(process.platform!=='win32')fail('当前平台尚未提供只读程序身份核验，请使用受支持的客户端检查方式。',503);
- const metadata=await powershell(`$ErrorActionPreference='Stop'; $item=Get-Item -LiteralPath $env:LAYERSCENE_CLIENT_PROGRAM; if($item.PSIsContainer -or $item.Extension -ne '.exe'){throw '需要客户端程序'}; $sig=Get-AuthenticodeSignature -LiteralPath $item.FullName; @{executable=$item.FullName; version=$item.VersionInfo.ProductVersion; product=$item.VersionInfo.ProductName; publisher=$sig.SignerCertificate.Subject; signature=[string]$sig.Status} | ConvertTo-Json -Compress`,{LAYERSCENE_CLIENT_PROGRAM:executable});
+ const metadata=await powershell(`$ErrorActionPreference='Stop'; $item=Get-Item -LiteralPath $env:LAYERSCENE_CLIENT_PROGRAM; if($item.PSIsContainer -or $item.Extension -ne '.exe'){throw '需要客户端程序'}; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -ErrorAction Stop; $sig=Get-AuthenticodeSignature -LiteralPath $item.FullName; @{executable=$item.FullName; version=$item.VersionInfo.ProductVersion; product=$item.VersionInfo.ProductName; publisher=$sig.SignerCertificate.Subject; signature=[string]$sig.Status} | ConvertTo-Json -Compress`,{LAYERSCENE_CLIENT_PROGRAM:executable}).catch(()=>fail('客户端程序检查失败，请核对程序位置、文件访问权限及系统核验环境后重新检查。',503));
  if(metadata.signature!=='Valid'||!/codex/i.test(metadata.product??'')||!/(OpenAI|Microsoft Corporation)/i.test(metadata.publisher??''))fail('程序身份尚未通过Codex产品与有效发布者签名核验，请选择正式客户端并重新检查。');
  const registered=await discoverCodexProgram();
  return {executable:metadata.executable,version:metadata.version,versionSource:'program-file',identity:metadata.product+'|'+metadata.publisher,reachable:true,capabilities:{open:{status:registered?.toLowerCase()===metadata.executable.toLowerCase()?'verified':'unavailable',detail:registered?.toLowerCase()===metadata.executable.toLowerCase()?'已核对系统 codex:// 注册与此程序一致；打开仅在明确绑定时执行。':'系统 codex:// 未关联此程序，请在客户端或系统设置中修复后重新检查。'}}};
@@ -32,7 +32,7 @@ export function createClientConnection({privateDirectory=join(process.env.LOCALA
  async function check(executable,shouldSave=false){
   if(busy)fail('连接检查或保存正在进行，请稍后核对原操作。',409);busy=true;
   try{await load();executable??=configuration?.executable??await discover();
-   if(!executable){lastResult={status:'unconfigured',message:'未发现Codex客户端，请安装后重新检查，或填写已安装程序的完整路径。',client:null,capabilities:unknown(),saved:false,generation:configuration?.generation??0,checkedAt:new Date(now()).toISOString()};return lastResult;}
+   if(!executable){lastResult={status:'unconfigured',message:'自动定位尚未取得可核验的Codex程序位置，请手动填写已安装程序的完整路径并验证保存，或重新检查。',client:null,capabilities:unknown(),saved:false,generation:configuration?.generation??0,checkedAt:new Date(now()).toISOString()};return lastResult;}
    if(typeof executable!=='string'||!isAbsolute(executable))fail('请填写客户端程序的完整绝对路径。');
    const result=await inspectProgram(executable);
    if(!result?.reachable)fail('客户端程序不可达，请确认文件存在及访问权限后重新选择。',503);

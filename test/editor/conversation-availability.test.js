@@ -1,12 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {DatabaseSync} from 'node:sqlite';
+import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
 
 async function fixture(t,verifyAvailability){
  const root=await mkdtemp(join(tmpdir(),'ls-chat-availability-')),service=new ProjectService(root),p=await service.create({name:'持续编辑',width:64,height:64}),envelopes=[],proofs=new Map();
@@ -36,6 +38,25 @@ test('归档、移出项目、不可达及未知按宿主证据分别呈现，�
  for(const [input,expected] of [[{status:'archived'},'archived'],[{status:'available',projectId:'other-project'},'moved'],[{status:'unreachable'},'unreachable'],[{status:'deleted',host:'another-host'},'unknown'],['throw','unknown'],[{},'unknown']]){
   evidence=input;const r=await s.call(f.path,{role:'planning',status:'deleted',host:'local'});assert.equal(r.availability.status,expected);assert.equal(r.ready,false);
  }
+});
+
+test('原生索引确认聊天移到其他项目时显示移出，原绑定和其他职责保持',async t=>{
+ let native;const f=await fixture(t,context=>native.verifyAvailability(context)),home=join(f.root,'native');await mkdir(home);
+ await writeFile(join(home,'.codex-global-state.json'),'{}');
+ const state=new DatabaseSync(join(home,'state_5.sqlite'));
+ state.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,project_id TEXT,cwd TEXT,archived INTEGER,name TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE project_roots(project_id TEXT,path TEXT,position INTEGER)');
+ const original=f.service.conversationState(f.p.id).planning.current;
+ state.prepare('INSERT INTO threads VALUES(?,?,?,?,?)').run(original.threadId,'native-project','E:\\LayerScene',0,'原主聊天');
+ for(const id of ['native-project','other-project']){state.prepare('INSERT INTO projects VALUES(?,?)').run(id,id);state.prepare('INSERT INTO project_roots VALUES(?,?,?)').run(id,'E:\\LayerScene',0);}
+ state.close();native=createLocalCodexIdentity({codexHome:home});const s=await f.start(),before=f.service.conversationState(f.p.id);
+ assert.equal((await s.call(f.path,{role:'planning'})).availability.status,'available');
+ const moved=new DatabaseSync(join(home,'state_5.sqlite'));moved.prepare('UPDATE threads SET project_id=? WHERE id=?').run('other-project',original.threadId);moved.close();
+ const result=await s.call(f.path,{role:'planning'});assert.equal(result.availability.status,'moved');assert.equal(result.ready,false);assert.match(result.availability.message,/移出/);
+ const cold=new ProjectService(f.root);await cold.open(f.p.id);const reopened=await f.start(cold,'generation-2'),cached=await reopened.call(f.path+'?role=planning');
+ assert.equal(cached.availability.status,'unknown');assert.equal(cached.availability.lastKnownStatus,'moved');assert.equal((await reopened.call(f.path,{role:'planning'})).availability.status,'moved');
+ const missing=new DatabaseSync(join(home,'state_5.sqlite'));missing.prepare('DELETE FROM threads WHERE id=?').run(original.threadId);missing.close();
+ assert.equal((await reopened.call(f.path,{role:'planning'})).availability.status,'unknown','仅本机索引缺项不能证明真实聊天已删除');
+ assert.deepEqual(f.service.conversationState(f.p.id),before);assert.equal(f.envelopes.length,0);
 });
 
 test('核验入口显示失效原因和时间，核对原连接单及返回画布保留原输入',async t=>{

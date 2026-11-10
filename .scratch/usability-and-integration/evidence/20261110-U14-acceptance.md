@@ -1,6 +1,6 @@
 # U14 布局调整验收记录
 
-日期：2026-11-10。票：[保留内容的布局调整](../issues/14-layout-adjustment.md)。软件复核基线：`9d17ce33`，工作分支：`codex/ot-u14-20261110`。
+日期：2026-11-10。票：[保留内容的布局调整](../issues/14-layout-adjustment.md)。工作分支：`codex/ot-u14-20261110`。最终复验已同步主代理指定的稳定集成 `272bb7f81218038eb9e7d0e0de71965eb542b402`，包含 U05 的六项保留规则提示词补修及本票 `f8472435` 的默认规则修复。
 
 ## 软件结果
 
@@ -13,15 +13,15 @@ TDD 经真实面板脚本与公开工程 HTTP 接口验证：从一张已上传�
 验证命令：
 
 ```text
-node --test test/editor/layout-adjustment.test.js test/editor/visual-drafts.test.js test/editor/two-workspaces-browser.test.js
+node --test test/editor/layout-adjustment.test.js test/editor/screenshot-restyle-workflow.test.js test/editor/visual-drafts.test.js test/editor/two-workspaces-browser.test.js
 ```
 
-2026-11-10 实际结果：30/30 通过，失败、取消、跳过、todo 均 0，耗时 9349.9567ms。所有测试服务使用 `listen(0)`，没有启动或重启产品服务。
+2026-11-10 集成后实际结果：33/33 通过，失败、取消、跳过、todo 均 0，耗时 7318.4966ms。本票专项核对原图、明确布局目标、风格保留控制及用户详细美术规则均进入实际 `parameters.prompt`；共享截图专项覆盖全部六项规则。所有测试服务使用 `listen(0)`，没有启动或重启产品服务。相关 JavaScript 语法、证据相对链接及 `git diff --check` 通过。
 
 | 适用条件 | 本次可核对证据 | 边界 |
 | --- | --- | --- |
 | 已有图、布局与风格分开、保留规则可纠正 | 新增 `layout-adjustment.test.js` 经面板保存与提交；既有“截图仅改布局时从源图保留风格…”测试 | 面板脚本表面受控；本票布局专属的产品浏览器操作待 root 核对 |
-| 冻结目标、原图与预算来源 | 原图路径、摘要、`creationControls`、六项规则及独立批准进入冻结请求；既有截图布局、dispatch 一次握手测试 | 六项规则进入实际图片参数的公共补修由 U05 负责，集成后复用；本票没有真实图片结果 |
+| 冻结目标、原图与预算来源 | 原图路径、摘要、`creationControls`、六项规则及独立批准进入冻结请求；本票布局目标和详细美术规则进入实际图片参数，共享截图专项核对全部六项；既有 dispatch 一次握手测试 | 已复用 U05 公共提示词补修；本票没有真实图片结果 |
 | 比较与明确采用、保存重开 | 既有截图布局采用、恢复冻结输入、两窗口幂等、原字节保存及重开测试 | 外部宿主与图片返回为受控替身；真实新旧版本比较及保留质量待验 |
 | 失败、未知与迟到保护 | 既有未知调用不重派、迟到原返回归档、输入变更与人工编辑保护、源页版本漂移门禁测试 | 复用同一视觉稿服务；没有人为破坏真实工程或聊天制造故障 |
 | 返回与工作区 | 本票面板返回；本机 Edge 真实窄窗键盘切换、输入继续、返回与查看不派发测试通过 | Edge 使用隔离工程、临时测试地址；当前产品验收地址仍为 `http://127.0.0.1:4325/` |

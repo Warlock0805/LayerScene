@@ -8,14 +8,14 @@ import {createInterface} from 'node:readline';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t,{routing=false}={}){
+async function fixture(t,{routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'}}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-plugin-')),envelopes=[],threadId='00000000-0000-0000-0000-000000000092';
- const running=await startTestServer(()=>createEditorServer({root,codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'受控宿主已接收'};}}}}));
+ const running=await startTestServer(()=>createEditorServer({root,codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return r.json();};
  let p=await call('/api/projects',{name:'入口能力验收',width:128,height:128});p=await call(`/api/projects/${p.id}/text`,{content:'原始文字'});
- const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role:'component-production',allowSubmit:true},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));
+ const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role,allowSubmit},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));
  const child=spawn(process.execPath,[resolve('plugins/layerscene/server.mjs'),'--scope',scopePath],{stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';
  child.stderr.on('data',b=>stderr+=b);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const value=JSON.parse(line);pending.get(value.id)?.(value);pending.delete(value.id);});child.on('close',code=>{for(const done of pending.values())done({error:{message:`适配进程退出 ${code}: ${stderr}`}});pending.clear();});
  t.after(()=>{lines.close();child.kill();});
@@ -30,6 +30,16 @@ test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主�
  assert.deepEqual(result.structuredContent.page,{id:f.p.pages[0].id,width:128,height:128});
  const tools=await f.rpc('tools/list');assert.deepEqual(tools.result.tools[0]._meta['openai/ui'].entrypoints,[{type:'thread'},{type:'global'}]);
  const resource=await f.rpc('resources/read',{uri:'ui://layerscene/canvas-v1.html'});assert.equal(resource.result.contents[0].mimeType,'text/html;profile=mcp-app');assert.match(resource.result.contents[0].text,/tools\/call/);
+});
+
+test('文字面板只在明确许可的组件制作范围开放提交',async t=>{
+ const writable=await fixture(t),readonly=await fixture(t,{allowSubmit:false}),design=await fixture(t,{role:'interface-design'});
+ assert.equal((await writable.tool('layerscene_read_target')).structuredContent.textSubmissionAllowed,true);
+ for(const f of [readonly,design]){
+  assert.equal((await f.tool('layerscene_read_target')).structuredContent.textSubmissionAllowed,false);
+  const blocked=await f.tool('layerscene_submit_text_edit',{requestId:'scope-readonly',text:'改成接入成功'});
+  assert.equal(blocked.isError,true);assert.equal(f.envelopes.length,0);
+ }
 });
 
 test('MCP 提交原文字请求，重复操作与未知查询不重发，认证迟到回传可在本地采用并保存重开',async t=>{
@@ -51,4 +61,13 @@ test('生产身份未核验时拒绝派发，限定工程仍可读取和本地�
  const unknown=await f.tool('layerscene_request_state',{requestId:'missing'});assert.equal(unknown.isError,true);assert.equal(f.envelopes.length,0);
  await f.call(`/api/projects/${f.p.id}/text/${f.scope.instanceId}`,{pageId:f.scope.pageId,content:'本地继续编辑'});
  const local=await f.tool('layerscene_read_target');assert.equal(local.structuredContent.target.content,'本地继续编辑');assert.equal(local.structuredContent.hostIdentity,'unverified');
+});
+
+test('宿主忙碌时原请求保持排队，重复提交与查询均不增加派发',async t=>{
+ const f=await fixture(t,{receipt:{reasonCode:'busy'}}),input={requestId:'plugin-busy-1',text:'改成确认成功'};
+ await f.tool('layerscene_submit_text_edit',input);
+ const state=await f.tool('layerscene_request_state',{requestId:input.requestId});
+ assert.equal(state.structuredContent.lastConfirmedStatus,'queued');assert.equal(state.structuredContent.reasonCode,'busy');
+ await f.tool('layerscene_submit_text_edit',input);await f.tool('layerscene_request_state',{requestId:input.requestId});
+ assert.equal(f.envelopes.length,1);assert.equal((await f.call(`/api/projects/${f.p.id}`)).pages[0].instances[0].content,'原始文字');
 });

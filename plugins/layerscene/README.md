@@ -6,13 +6,13 @@
 
 启动前由本机服务管理者准备范围文件，包含 `origin`、`projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `allowSubmit`。职责值为 `interface-design` 或 `component-production`。文字候选提交仅在组件制作职责且 `allowSubmit: true` 时可用；所有工具都不能覆盖启动范围。
 
-已登记的独立验收范围在 `.scratch/usability-and-integration/evidence/02-design-scope.json` 与 `02-component-scope.json`。在 `E:\LayerScene` 中调用公开工具：
+历史独立验收范围在 `.scratch/usability-and-integration/evidence/02-design-scope.json` 与 `02-component-scope.json`。在 `E:\LayerScene` 中可通过显式范围文件调用公开工具：
 
 ```powershell
 node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/evidence/02-design-scope.json --call '{"name":"layerscene_read_target"}'
 ```
 
-不提供 `--call` 时使用逐行 JSON-RPC 的 MCP STDIO 协议。插件 `mcp.json` 启动 `${PLUGIN_ROOT}/server.mjs`，读取同目录的 `scope.json`。当前范围为上述已批准验收工程的只读界面设计范围；后续安装前由管理者核对实际批准范围。缺少范围会明确停止，服务不自动选择工程。也可直接以 `--scope` 或 `LAYERSCENE_PLUGIN_SCOPE` 指定实际文件。
+不提供 `--call` 时使用逐行 JSON-RPC 的 MCP STDIO 协议。插件 `mcp.json` 启动 `${PLUGIN_ROOT}/server.mjs`，读取同目录的 `scope.json`。该文件保留历史工程的只读界面设计范围，当前读取返回工程已删除；后续实际操作须由管理者重新核对并冻结本次获授权的精确范围。缺少范围会明确停止，服务不自动选择工程。也可直接以 `--scope` 或 `LAYERSCENE_PLUGIN_SCOPE` 指定实际文件。
 
 ## 工具
 
@@ -24,11 +24,22 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 
 界面资源为 `ui://layerscene/canvas-v1.html`，使用 `ui/initialize`、`tools/call` 与宿主交互。`layerscene_read_target` 工具元数据同时声明 `openai/ui.entrypoints: [{type:"thread"},{type:"global"}]`，供支持的宿主显示聊天面板与侧栏全屏入口。
 
-最小画布按服务返回的真实页面尺寸、文字层位置及基本文字样式呈现当前目标；收到工具结果即可刷新，并提供同一 `4325` 完整编辑器的链接。此资源是当前文字目标的只读画布，完整页面的所有图层与编辑工具由后续画布整合接续。后续整合可继续复用此 UI URI 注册方式、`tools/call` 工程服务边界以及本地完整编辑器地址。当前服务的跨站访问保护保持生效，不通过嵌套跨站 iframe 绕过该边界。
+最小画布按服务返回的真实页面尺寸、文字层位置及基本文字样式呈现当前目标；收到工具结果即可刷新，并提供同一 `4325` 完整编辑器的链接。资源中的画布预览只读，完整页面的所有图层与编辑工具由完整编辑器提供。单文字候选提交按下述契约工作。后续整合可继续复用此 UI URI 注册方式、`tools/call` 工程服务边界以及本地完整编辑器地址。当前服务的跨站访问保护保持生效，不通过嵌套跨站 iframe 绕过该边界。
 
 刷新按钮有重复点击保护与连接超时反馈。插件未加载时，本机完整编辑器继续可用。资源声明和受控协议测试通过不证明当前桌面实际显示面板，仍需安装后的宿主验收。
 
 服务复用既有工程 HTTP 接口与现有候选采用流程，不自动采用结果、授予图片预算或创建聊天。凭据仅在本机进程与原服务之间传递；重定向被拒绝，来源限定为 `127.0.0.1`。网络错误不触发重新派发，恢复后使用原 `requestId` 查询。
+
+## 单文字最小契约
+
+仓库候选版本为 `0.1.2`。工具读取结果中的 `projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `revision` 确定当前目标及内部职责；这些范围字段不证明当前调用聊天身份。生产入口继续独立核验已有绑定。
+
+1. 读取同一范围内的普通文字，核对当前内容与版本。只有 `textSubmissionAllowed:true` 时面板开放输入；该值由启动范围的 `allowSubmit:true` 和 `role:component-production` 共同决定，工具端仍逐次校验，面板不接收范围覆盖。
+2. 用户填写 1 至 4000 字的明确要求并点击“提交文字候选”。面板生成一个稳定 `requestId`，同一面板中的该次要求与标识保持，提交开始后锁定输入及重复提交。
+3. “查询原请求”只调用 `layerscene_request_state`。排队、忙碌、连接错误或等待超时后保留原标识及要求；查询不创建新请求，也不自动重发。其他原请求或文字目标的返回保留为待核对。
+4. 完成时显示原请求状态、回复及候选标识；原文字与画布保持。通过“打开完整编辑器”在共用工程查看、明确采用、保存或继续本地编辑。当前面板只管理一次要求；重开面板前须保留所显示的原 `requestId`，重开后可用查询工具核对原请求。
+
+公开协议及隔离工程回归验证该软件契约；面板脚本测试使用受控宿主桥，不证明 Codex 已实际显示面板。当前真实工具读取因历史范围工程已删除而失败，MCP Apps 面板未在当前会话暴露；真实零图片提交与回流保持待验。验收及后续最小操作说明见 [U02验收记录](../../.scratch/usability-and-integration/evidence/20261110-U02-acceptance.md)。完整插件采用及同任务收益仍由工作流07核对。
 
 ## 身份与宿主加载
 

@@ -73,17 +73,21 @@
         "P09",
         "P13"
       ],
-      "state": "ready",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-p12-20261110",
+      "commit": "460bdb6cef1fd3e960458da96b051ff0eb789487",
+      "mergeCommit": "21a59e45d7da97e41b8a58262da23070996fc835",
+      "merged": true
     },
     {
       "id": "P13",
       "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
       "blockedBy": [],
       "state": "completed",
-      "branch": null,
-      "commit": "843daf10115ee416ac187e752cd97bba2022a037"
+      "branch": "codex/ot-p13-20261110",
+      "commit": "13876fbdf925e78fe438570ebb04188ca4d9538e",
+      "mergeCommit": "843daf10115ee416ac187e752cd97bba2022a037",
+      "merged": true
     },
     {
       "id": "U02",
@@ -118,16 +122,20 @@
       "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
       "blockedBy": [],
       "state": "completed",
-      "branch": null,
-      "commit": "0998e93133ecc37a63dd3f82a206662a91a09b8a"
+      "branch": "codex/ot-u07-20261110",
+      "commit": "8384ba3f955528187dd14a672826fb0e13c6e0c9",
+      "mergeCommit": "0998e93133ecc37a63dd3f82a206662a91a09b8a",
+      "merged": true
     },
     {
       "id": "U09",
       "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
       "blockedBy": [],
-      "state": "ready",
-      "branch": null,
-      "commit": "4c7224c1996b36b77d214a01a37dbf52dc1ce1e8"
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u09-20261110",
+      "commit": "747de57df90c19d915dc5e0271ae200daf2f6b74",
+      "mergeCommit": "4c7224c1996b36b77d214a01a37dbf52dc1ce1e8",
+      "merged": true
     },
     {
       "id": "U10",
@@ -201,7 +209,7 @@
       "merged": true
     }
   ],
-  "updatedAt": "2026-11-10T10:10:38.645Z",
+  "updatedAt": "2026-11-10T10:28:03.095Z",
   "productSource": "a5dd39ba64e4ca5e616611f68090094bc9f1c534",
   "completedThisScope": [
     "P02",
@@ -236,5 +244,6 @@
     "U14",
     "U15",
     "U16"
-  ]
+  ],
+  "readyForNewImplementer": []
 }

@@ -1,6 +1,10 @@
 {
-  "at": "2026-11-10T10:10:38.657Z",
+  "at": "2026-11-10T10:28:03.108Z",
   "files": [
+    ".scratch/open-tasks-20261110/acceptance-status.md",
+    ".scratch/open-tasks-20261110/audit-document-links.mjs",
+    ".scratch/open-tasks-20261110/audit-resolutions.mjs",
+    ".scratch/open-tasks-20261110/audit-worktrees.mjs",
     ".scratch/open-tasks-20261110/browser-acceptance.md",
     ".scratch/open-tasks-20261110/browser-candidate-main-preserved-text.jpg",
     ".scratch/open-tasks-20261110/browser-copy-onboarding.jpg",
@@ -24,6 +28,7 @@
     ".scratch/open-tasks-20261110/capture-local-qa.mjs",
     ".scratch/open-tasks-20261110/checkpoint-files.json",
     ".scratch/open-tasks-20261110/checkpoint.mjs",
+    ".scratch/open-tasks-20261110/cleanup-merged-worktrees.mjs",
     ".scratch/open-tasks-20261110/complete-candidate-original.mjs",
     ".scratch/open-tasks-20261110/complete-source-original.mjs",
     ".scratch/open-tasks-20261110/cross-project-editing-diagnostic-state-01.json",
@@ -34,6 +39,7 @@
     ".scratch/open-tasks-20261110/cross-project-planning-diagnostic.request.json",
     ".scratch/open-tasks-20261110/cross-project-planning-diagnostic.response.json",
     ".scratch/open-tasks-20261110/current-run.md",
+    ".scratch/open-tasks-20261110/document-link-audit.json",
     ".scratch/open-tasks-20261110/full-regression-result.json",
     ".scratch/open-tasks-20261110/full-regression-start.json",
     ".scratch/open-tasks-20261110/full-regression.log",
@@ -53,6 +59,8 @@
     ".scratch/open-tasks-20261110/plugin-012-reload-processes.json",
     ".scratch/open-tasks-20261110/plugin-012-scope-before.json",
     ".scratch/open-tasks-20261110/plugin-approved-scope.json",
+    ".scratch/open-tasks-20261110/plugin-read-target-02.json",
+    ".scratch/open-tasks-20261110/plugin-review.md",
     ".scratch/open-tasks-20261110/product-02.stderr.log",
     ".scratch/open-tasks-20261110/product-02.stdout.log",
     ".scratch/open-tasks-20261110/product-03-error.log",
@@ -91,10 +99,14 @@
     ".scratch/open-tasks-20261110/source-main-original-completion.json",
     ".scratch/open-tasks-20261110/source-main-reuse-planning.request.json",
     ".scratch/open-tasks-20261110/source-main-reuse-planning.response.json",
+    ".scratch/open-tasks-20261110/target-text-preflight-02.response.json",
     ".scratch/open-tasks-20261110/target-text-preflight.request.json",
     ".scratch/open-tasks-20261110/target-text-preflight.response.json",
     ".scratch/open-tasks-20261110/task-state.json",
+    ".scratch/open-tasks-20261110/ticket-resolution-audit.json",
     ".scratch/open-tasks-20261110/verification.md",
+    ".scratch/open-tasks-20261110/worktree-cleanup-audit.json",
+    ".scratch/open-tasks-20261110/worktree-cleanup-result.json",
     ".scratch/open-tasks-20261110/zero-image-authorization.json",
     ".scratch/open-tasks-20261110/zero-image-http.mjs",
     ".scratch/portable-codex-connection/evidence/20261110-P02-acceptance.md",
@@ -124,8 +136,5 @@
     "U07",
     "W08"
   ],
-  "ready": [
-    "P12",
-    "U09"
-  ]
+  "ready": []
 }

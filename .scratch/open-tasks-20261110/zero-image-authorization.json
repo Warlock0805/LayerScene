@@ -106,6 +106,30 @@
       "status": "transport-closed",
       "scopeSha256": "e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d",
       "candidateSubmitted": false
+    },
+    {
+      "at": "2026-11-10T10:14:01.577Z",
+      "action": "真实插件只读入口复核，未投递候选",
+      "tool": "layerscene_read_target",
+      "result": "连接凭据已失效，请刷新编辑器",
+      "submitted": false,
+      "imageCalls": 0,
+      "observedProcesses": [
+        {
+          "pid": 42724,
+          "version": "0.1.1"
+        },
+        {
+          "pid": 12680,
+          "version": "0.1.1"
+        },
+        {
+          "pid": 24832,
+          "version": "0.1.2"
+        }
+      ],
+      "mcpAppsTabs": 0,
+      "interpretation": "真实root调用尚未返回目标，不能据此确定已使用012范围或声称插件回流完成。缓存凭据行为交独立实施者复核，当前无业务投递。"
     }
   ],
   "actualParticipants": [

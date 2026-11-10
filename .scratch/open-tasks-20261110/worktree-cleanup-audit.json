@@ -1,0 +1,221 @@
+{
+  "at": "2026-11-10T10:16:12.679Z",
+  "root": "E:\\LayerScene",
+  "entries": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-identity-fix-20261110",
+      "head": "4d36872a35d0861efda58c01048b3c328316cdd4",
+      "branch": "codex/ot-identity-fix-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-main-reuse-fix-20261110",
+      "head": "73529226c3036a99a2ac9afe014d5e8bfb82b102",
+      "branch": "codex/ot-main-reuse-fix-20261110",
+      "merged": true,
+      "statusCount": 1,
+      "status": [
+        "!! .scratch/main-reuse-regression.log"
+      ],
+      "eligible": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p02-20261110",
+      "head": "50e6d1e3f831e1264c32e5e4fb40c1d17ea72448",
+      "branch": "codex/ot-p02-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p04-20261110",
+      "head": "3b603dc07e1c2f7dbae5533eca0f32520caa3454",
+      "branch": "codex/ot-p04-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p05-20261110",
+      "head": "b6d275a0c17ec01f2b063a89efa3b6ef1a4d5ec4",
+      "branch": "codex/ot-p05-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p06-20261110",
+      "head": "73df9d754eab2e7ecda3b1b4d234ddda1aad5f7e",
+      "branch": "codex/ot-p06-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p07-20261110",
+      "head": "ba3020a1eecbdd88ddf07bab57600b60c1148785",
+      "branch": "codex/ot-p07-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110",
+      "head": "b2e9ba4545b473325d93e099f9a2cd9c4f89832e",
+      "branch": "codex/ot-p09-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p12-20261110",
+      "head": "3902e497ec20f8608220229c7d7b0ea1f819f4de",
+      "branch": "codex/ot-p12-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p13-20261110",
+      "head": "13876fbdf925e78fe438570ebb04188ca4d9538e",
+      "branch": "codex/ot-p13-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-plugin-token-fix-20261110",
+      "head": "3902e497ec20f8608220229c7d7b0ea1f819f4de",
+      "branch": "codex/ot-plugin-token-fix-20261110",
+      "merged": true,
+      "statusCount": 2,
+      "status": [
+        "M plugins/layerscene/server.mjs",
+        "?? test/editor/codex-plugin-credentials.test.js"
+      ],
+      "eligible": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-probe-parse-fix-20261110",
+      "head": "e21bd308990ec3e319a04afdb68b14f5ca88a5cd",
+      "branch": "codex/ot-probe-parse-fix-20261110",
+      "merged": true,
+      "statusCount": 1,
+      "status": [
+        "!! .scratch/probe-parse-green.log"
+      ],
+      "eligible": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-review-fix-20261110",
+      "head": "3e68696d4b53e0a33944f09ace90d5bf3c3cddc5",
+      "branch": "codex/ot-review-fix-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u02-20261110",
+      "head": "ffaca232a55352022636139bf0fb25f4b0a27f54",
+      "branch": "codex/ot-u02-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u05-20261110",
+      "head": "82b11d305d5fbb53977a952da9e564b92e4fc20f",
+      "branch": "codex/ot-u05-20261110",
+      "merged": true,
+      "statusCount": 5,
+      "status": [
+        "!! .scratch/u05-baseline-tests.log",
+        "!! .scratch/u05-green.log",
+        "!! .scratch/u05-red.log",
+        "!! .scratch/u05-routing-after-merge.log",
+        "!! .scratch/u05-routing.log"
+      ],
+      "eligible": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u07-20261110",
+      "head": "8384ba3f955528187dd14a672826fb0e13c6e0c9",
+      "branch": "codex/ot-u07-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u09-20261110",
+      "head": "747de57df90c19d915dc5e0271ae200daf2f6b74",
+      "branch": "codex/ot-u09-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u10-20261110",
+      "head": "02a4bdc8f61b0be7d101711743cdedbd39668b07",
+      "branch": "codex/ot-u10-20261110",
+      "merged": true,
+      "statusCount": 2,
+      "status": [
+        "!! .scratch/usability-and-integration/evidence/20261110-U10-tests-workspace-temp.log",
+        "!! .scratch/usability-and-integration/evidence/20261110-U10-tests.log"
+      ],
+      "eligible": false
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u14-20261110",
+      "head": "6b393eba70daa259ade6c22fef6b7be89b841ff0",
+      "branch": "codex/ot-u14-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u15-20261110",
+      "head": "fa85bc96278442564ca5f5b5376a0c7178900f65",
+      "branch": "codex/ot-u15-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u16-20261110",
+      "head": "ba850065c2f2a74f8ba1f700b333ebed7e9aa881",
+      "branch": "codex/ot-u16-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-w08-20261110",
+      "head": "d1d320f36b42f1e770708d3965069b85bb48912f",
+      "branch": "codex/ot-w08-20261110",
+      "merged": true,
+      "statusCount": 0,
+      "status": [],
+      "eligible": true
+    }
+  ],
+  "originalHistoricalWorktreesUntouched": true
+}

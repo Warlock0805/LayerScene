@@ -1,0 +1,7 @@
+import{readFile,writeFile}from'node:fs/promises';import{execFileSync}from'node:child_process';
+const base='.scratch/open-tasks-20261110/',git=(...a)=>execFileSync('git',a,{encoding:'utf8'}).trim(),baseline='1c15370e727f01ad49293ada5c40b8175c164d61';
+const pub=JSON.parse(await readFile('.scratch/spec-ticket-revision/publication-validation.json','utf8')),entries=[],changes=[],totals={tickets:0,completed:0,wontfix:0,open:0};
+const resolution=s=>s.match(/^\*\*Resolution:\*\*\s*(\S+)/m)?.[1]??(/^\*\*Status:\*\*\s*wontfix\s*$/m.test(s)?'wontfix':'open');
+for(const {spec}of pub.perSpec){for(const path of git('ls-files','--','.scratch/'+spec+'/issues').split(/\r?\n/).filter(p=>p.endsWith('.md'))){const now=await readFile(path,'utf8'),old=git('show',baseline+':'+path),before=resolution(old),after=resolution(now);totals.tickets++;totals[after==='completed'?'completed':after==='wontfix'?'wontfix':'open']++;if(before!=='open'&&before!==after)throw Error('原历史结论变化:'+path);if(before!==after)changes.push({path,before,after});entries.push({path,before,after});}}
+if(totals.tickets!==138||totals.completed!==124||totals.wontfix!==3||totals.open!==11)throw Error('票数与当前预期不同:'+JSON.stringify(totals));
+await writeFile(base+'ticket-resolution-audit.json',JSON.stringify({at:new Date().toISOString(),baseline,head:git('rev-parse','HEAD'),totals,previousCompleted115AndWontfix3Preserved:true,changes,entries},null,2)+'\n');console.log(JSON.stringify({totals,newlyCompleted:changes.length}));

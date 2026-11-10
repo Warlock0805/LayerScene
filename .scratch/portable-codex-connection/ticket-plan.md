@@ -9,26 +9,27 @@ Status: ready-for-agent
 | 编号 | 任务 | 当前工作 | 前置与承接 |
 | --- | --- | --- | --- |
 | 01 | [项目与规划聊天手动绑定闭环](issues/01-client-interface-feasibility.md) | 被替代 | 由主聊天01/02承接 |
-| 02 | [客户端设置与实际可用反馈](issues/02-local-client-connection-projects.md) | 验收复核 | 无，可独立开始 |
+| 02 | [客户端设置与实际可用反馈](issues/02-local-client-connection-projects.md) | completed | 各票最终证据成立 |
 | 03 | [界面聊天按需绑定与统一业务路由](issues/03-submission-preflight-routing.md) | 被替代 | 由主聊天01/02/04承接 |
-| 04 | [有限等待与同一原操作恢复](issues/04-management-timeout-reconciliation.md) | 验收复核 | 无，可独立开始 |
-| 05 | [更换工程Codex项目](issues/05-change-engine-codex-project.md) | 验收复核 | 无，可独立开始 |
-| 06 | [主聊天失效检查与明确接续](issues/06-work-chat-availability-continuation.md) | 验收复核 | 无，可独立开始 |
-| 07 | [草稿保存与唯一提交](issues/07-persistent-pending-drafts.md) | 验收复核 | 无，可独立开始 |
+| 04 | [有限等待与同一原操作恢复](issues/04-management-timeout-reconciliation.md) | completed | 各票最终证据成立 |
+| 05 | [更换工程Codex项目](issues/05-change-engine-codex-project.md) | completed | 各票最终证据成立 |
+| 06 | [主聊天失效检查与明确接续](issues/06-work-chat-availability-continuation.md) | completed | 各票最终证据成立 |
+| 07 | [草稿保存与唯一提交](issues/07-persistent-pending-drafts.md) | completed | 各票最终证据成立 |
 | 08 | [图片与组件运行环境准备](issues/08-image-component-runtime-setup.md) | completed | 沿原完成 |
-| 09 | [跨项目资料访问核验](issues/09-scoped-artifacts-access.md) | 验收复核 | 无，可独立开始 |
+| 09 | [跨项目资料访问核验](issues/09-scoped-artifacts-access.md) | completed | 各票最终证据成立 |
 | 10 | [稳定的数据位置与既有目录接入](issues/10-stable-local-data-location.md) | completed | 沿原完成 |
 | 11 | [数据目录迁移与失败恢复](issues/11-data-location-migration-recovery.md) | completed | 沿原完成 |
-| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 综合验收与文档 | 连接02、连接04、连接05、连接06、连接07、连接09、连接13整票完成 |
-| 13 | [工程引导与稍后本地编辑](issues/13-project-binding-onboarding.md) | 引导范围同步与验收 | 无，可独立开始 |
+| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | 七张前置已完成；1/4/5核对、2/3/6开放 |
+| 13 | [工程引导与稍后本地编辑](issues/13-project-binding-onboarding.md) | completed | 各票最终证据成立 |
 | 14 | [批量聊天准备与就绪范围确认](issues/14-batch-chat-readiness.md) | 被替代 | 由主聊天08承接 |
 
 ## 执行与验收
 
-- 02、04、05、06、07、09、13可独立开始，共7项；12等待上述7票整票完成，只串联一条独立使用接续链及联动差项。
+- 当前14票为10张completed、3张wontfix、1张开放。02、04、05、06、07、09、13本轮完成；12的七张整票前置已满足，独立复核已合入21a59e45，第1/4/5项已核对，第2/3/6项开放，尚未completed。
+- [P12复核交付](evidence/20261110-P12-acceptance.md)保留同一清洁配置成功设置、项目更换后原草稿重审唯一提交及完整链条件；分段现场和预检ready不替代这些未验项。
 - 08、10、11复用原完成范围，01、03、14保留被替代的`wontfix`，不计为验收通过；已完成依据不是新增阻塞边。
 - 已有实现先核对适用证据，真实项目更换、客户端设置和跨项目访问各自取证，不用聊天接续或同目录可读代替。
-- 发布依据为[20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)。本次仅发布规格和任务修订，不启动开发、聊天、服务操作或图片调用；后续先复用既有实现和证据，确有行为缺口才补修。
+- [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前完成与分类证据以[需求映射](requirements-map.md)、各独立票及[本轮验证](../open-tasks-20261110/verification.md)为准。本次索引同步不执行产品操作或扩展调用许可。
 
 ## 需求承接
 

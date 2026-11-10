@@ -7,12 +7,12 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
-async function setup(t,options={}){
+async function setup(t,options={},codexOptions={}){
  const base=await mkdtemp(join(tmpdir(),'ls-onboarding-')),root=join(base,'projects'),opened=[],envelopes=[];
  t.after(()=>rm(base,{recursive:true,force:true}));
  const service=new ProjectService(root),project=await service.create({name:'本地创作',width:512,height:512});
  const start=async(active=service)=>{
-  const running=await startTestServer(()=>createEditorServer({root,service:active,codex:{routing:true,transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}}},bindingOptions:{privateDirectory:join(base,'private'),openClient:async url=>{opened.push(url);return {status:'opened'};},...options}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:active,codex:{routing:true,transport:{async submit(value){envelopes.push(value);return {receipt:'controlled'};}},...codexOptions},bindingOptions:{privateDirectory:join(base,'private'),openClient:async url=>{opened.push(url);return {status:'opened'};},...options}}));
   t.after(()=>new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);}));
   const html=await(await fetch(running.origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body)=>{const response=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,...await response.json()};};
@@ -36,6 +36,17 @@ test('首次打开展示引导，稍后返回画布并跨重开记忆，主动�
  assert.equal(reopened.$('#project-onboarding').hidden,true);
  await reopened.click('#conversation-button');await reopened.click('#conversation-bind-project');assert.equal(f.opened.length,0);
  await reopened.click('#conversation-bind-project');assert.equal(f.opened.length,1);
+});
+
+test('工程引导进入可用主聊天选择器时聚焦项目选择，返回保留输入且零业务',async t=>{
+ const f=await setup(t,{}, {readProjectCatalog:async()=>({projects:[{projectId:'controlled-project',hostId:'local',projectKind:'local',label:'本工程项目',path:'E:\\LayerScene'}],selectionOnly:true})}),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
+ page.$('#codex-instruction').value='当前工程待编辑文字';
+ await page.click('#project-onboarding-bind');
+ assert.equal(page.$('#conversation-workbench').hidden,false);
+ assert.equal(page.document.activeElement.id,'conversation-projects');
+ assert.equal((await s.call(`/api/projects/${f.project.id}/conversations`)).codexProject,null);
+ await page.click('#conversation-back');
+ assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(page.$('#codex-instruction').value,'当前工程待编辑文字');assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
 });
 test('独立恢复副本重新引导，保留页面并隔离来源稍后选择与聊天',async t=>{
  const f=await setup(t),s=await f.start();await s.call(f.path,{deferred:true});

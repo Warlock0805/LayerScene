@@ -1,0 +1,78 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+const html=await readFile(new URL('../../plugins/layerscene/entry.html',import.meta.url),'utf8');
+const target={projectId:'project-1',pageId:'page-1',instanceId:'text-1',targetThreadId:'thread-1',hostIdentity:'unverified',role:'component-production',textSubmissionAllowed:true,projectName:'隔离工程',pageName:'确认页',revision:7,localEntry:'http://127.0.0.1:4325/',page:{width:720,height:1280},target:{content:'原文字',x:24,y:24,width:240,height:80,style:{fontSize:32}}};
+
+function panel(){
+ const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>{
+  const attributes=html.slice(m.index,html.indexOf('>',m.index));
+  return [m[1],{id:m[1],style:{},value:'',textContent:'',clientWidth:480,href:attributes.match(/\bhref="([^"]*)"/)?.[1],hidden:/\bhidden\b/.test(attributes),disabled:/\bdisabled\b/.test(attributes)}];
+ }));
+ const messages=[],timers=new Map(),listeners=new Map();let timerId=0;
+ const parent={postMessage(message){messages.push(message);}},window={parent,addEventListener(name,fn){listeners.set(name,fn);}};
+ const context=vm.createContext({window,document:{getElementById:id=>nodes.get(id)},URL,crypto:{randomUUID:()=> 'request-1'},setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)});
+ vm.runInContext(html.match(/<script>([\s\S]*)<\/script>/)[1],context);
+ const receive=message=>listeners.get('message')({source:parent,data:message});
+ const notify=value=>receive({method:'ui/notifications/tool-result',params:{structuredContent:value}});
+ const reply=(message,value)=>receive({jsonrpc:'2.0',id:message.id,result:value});
+ const click=id=>{assert.ok(nodes.has(id),`面板应包含 ${id}`);assert.equal(nodes.get(id).disabled,false,`${id} 应可操作`);return nodes.get(id).onclick();};
+ return {nodes,messages,timers,notify,reply,click};
+}
+
+test('插件面板按真实范围显示单文字提交，回流候选后保持原文字并提供本地返回入口',async()=>{
+ const p=panel();p.notify(target);
+ assert.equal(p.nodes.get('text-request')?.disabled,false);
+ p.nodes.get('text-request').value='将原文字改为确认成功';
+ const submitting=p.click('submit-text'),request=p.messages.at(-1);
+ assert.equal(request.method,'tools/call');assert.equal(request.params.name,'layerscene_submit_text_edit');
+ assert.equal(request.params.arguments.text,'将原文字改为确认成功');
+ assert.equal(request.params.arguments.requestId,'plugin-text-request-1');
+ assert.equal(p.nodes.get('submit-text').disabled,true);
+ p.reply(request,{structuredContent:{...target,requestId:'plugin-text-request-1',status:'completed',response:'候选已返回',application:{status:'candidate',candidateId:'candidate-1'}}});await submitting;
+ assert.match(p.nodes.get('request-state').textContent,/候选已返回/);
+ assert.match(p.nodes.get('request-state').textContent,/candidate-1/);
+ assert.equal(p.nodes.get('target').textContent,'原文字');
+ assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');
+ assert.equal(p.messages.filter(m=>m.method==='tools/call').length,1);
+});
+
+test('文字提交断连后仅查询同一原请求，忙碌排队与完成均不重复提交',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const submitting=p.click('submit-text');
+ [...p.timers.values()].at(-1)();await submitting;
+ assert.match(p.nodes.get('request-state').textContent,/结果待核对/);
+ const query=p.click('check-request'),message=p.messages.at(-1);
+ assert.equal(message.params.name,'layerscene_request_state');
+ assert.deepEqual(JSON.parse(JSON.stringify(message.params.arguments)),{requestId:'plugin-text-request-1'});
+ p.reply(message,{structuredContent:{...target,requestId:'plugin-text-request-1',status:'queued',response:'主聊天忙碌，等待接收'}});await query;
+ assert.match(p.nodes.get('request-state').textContent,/主聊天忙碌/);
+ assert.equal(p.nodes.get('submit-text').disabled,true);
+ const querying=p.click('check-request');p.reply(p.messages.at(-1),{structuredContent:{...target,requestId:'plugin-text-request-1',status:'completed',application:{status:'candidate',candidateId:'candidate-1'}}});await querying;
+ assert.match(p.nodes.get('request-state').textContent,/已完成/);
+ assert.equal(p.messages.filter(m=>m.params?.name==='layerscene_submit_text_edit').length,1);
+ assert.equal(p.nodes.get('text-request').value,'改成确认成功');
+});
+
+test('面板保留原请求并拒绝把其他文字目标的返回展示为完成',async()=>{
+ const p=panel();p.notify(target);p.nodes.get('text-request').value='改成确认成功';
+ const submitting=p.click('submit-text');p.reply(p.messages.at(-1),{structuredContent:{...target,instanceId:'another-text',requestId:'another-request',status:'completed'}});await submitting;
+ assert.match(p.nodes.get('request-state').textContent,/结果待核对/);
+ assert.doesNotMatch(p.nodes.get('request-state').textContent,/已完成/);
+ assert.equal(p.nodes.get('check-request').disabled,false);
+ assert.equal(p.nodes.get('target').textContent,'原文字');
+});
+
+test('未读取目标、只读范围及旧版未声明许可时，面板均不提交文字',async()=>{
+ const p=panel();assert.equal(p.nodes.get('submit-text').disabled,true);
+ assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');assert.equal(p.nodes.get('editor-link').hidden,false);
+ for(const allowed of [false,undefined]){
+  p.notify({...target,textSubmissionAllowed:allowed});
+  assert.equal(p.nodes.get('text-request').disabled,true);assert.equal(p.nodes.get('submit-text').disabled,true);
+  p.nodes.get('text-request').value='改成新文字';await p.nodes.get('submit-text').onclick();
+  assert.equal(p.messages.filter(m=>m.method==='tools/call').length,0);
+  assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');
+ }
+});

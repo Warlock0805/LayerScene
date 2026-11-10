@@ -1,0 +1,104 @@
+{
+  "kind": "spec-ticket-applicability-document-validation",
+  "date": "2026-11-10",
+  "sourceCommit": "2843814d3a0219119a3f4d09d4bbad0117d9612e",
+  "scope": "规格、任务及索引同步；未重新执行产品或真实业务验收",
+  "files": [
+    ".scratch/portable-codex-connection/README.md",
+    ".scratch/portable-codex-connection/issues/01-client-interface-feasibility.md",
+    ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+    ".scratch/portable-codex-connection/issues/03-submission-preflight-routing.md",
+    ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+    ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+    ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+    ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+    ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+    ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+    ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+    ".scratch/portable-codex-connection/issues/14-batch-chat-readiness.md",
+    ".scratch/portable-codex-connection/spec.md",
+    ".scratch/portable-codex-connection/ticket-plan.md",
+    ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+    ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+    ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+    ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+    ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+    ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+    ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+    ".scratch/usability-and-integration/spec.md",
+    ".scratch/usability-and-integration/ticket-plan.md",
+    ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+    ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+    ".scratch/workflow-reliability/spec.md",
+    ".scratch/workflow-reliability/ticket-plan.md",
+    "README.md",
+    ".scratch/spec-ticket-applicability.md",
+    ".scratch/spec-ticket-applicability-check.json"
+  ],
+  "specCount": 8,
+  "ticketCount": 135,
+  "completedUnchanged": 115,
+  "superseded": 3,
+  "remainingOpen": 17,
+  "bySpec": {
+    "layerscene": {
+      "total": 44,
+      "completed": 44,
+      "superseded": 0,
+      "open": 0
+    },
+    "portable-codex-connection": {
+      "total": 14,
+      "completed": 3,
+      "superseded": 3,
+      "open": 8
+    },
+    "reward-solid-alpha": {
+      "total": 2,
+      "completed": 2,
+      "superseded": 0,
+      "open": 0
+    },
+    "unified-project-coordination": {
+      "total": 10,
+      "completed": 10,
+      "superseded": 0,
+      "open": 0
+    },
+    "usability-and-integration": {
+      "total": 13,
+      "completed": 6,
+      "superseded": 0,
+      "open": 7
+    },
+    "workflow-alignment": {
+      "total": 23,
+      "completed": 23,
+      "superseded": 0,
+      "open": 0
+    },
+    "workflow-reliability": {
+      "total": 8,
+      "completed": 6,
+      "superseded": 0,
+      "open": 2
+    },
+    "workspace-unification": {
+      "total": 21,
+      "completed": 21,
+      "superseded": 0,
+      "open": 0
+    }
+  },
+  "updatedTicketCount": 20,
+  "historicalCommentBlocksPreserved": 20,
+  "completedTicketContentsUnchanged": 115,
+  "localLinksChecked": 260,
+  "brokenLinks": [],
+  "originalChangesProtected": {
+    ".scratch/workflow-reliability/current-session-plan.md": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+    ".scratch/workflow-reliability/execution/reward-current-state.json": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+  },
+  "runtimeCodeRulesAndADRUnchanged": true,
+  "worktreeCount": 9
+}

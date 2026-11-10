@@ -5,6 +5,7 @@
 ## 项目文档
 
 - [产品规格](.scratch/layerscene/spec.md)：问题、解决方案、用户故事、实现决策及测试边界。
+- [规格与任务适用关系](.scratch/spec-ticket-applicability.md)：当前需求、被替代任务、待验收范围及执行前沿。
 - [产品与实施计划](docs/product-plan.md)：目标、已确认边界、工作流与实施顺序。
 - [验收清单](docs/acceptance.md)：消息接入、生成、编辑、复用、导出及恢复的预期行为。
 - [需求决策树](docs/decision-tree.md)：已确认决策、技术验证项和分支归属。

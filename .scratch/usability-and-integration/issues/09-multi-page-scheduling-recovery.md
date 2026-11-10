@@ -2,9 +2,15 @@
 
 Status: ready-for-agent
 
-**What to build:** 同工程多个界面的组件任务由一个组件聊天协调，用户能看到准确进度并从局部失败或中断继续。
+## 当前适用范围
 
-**Blocked by:** [08：用整批总额预分配并执行组件制作](08-batch-budget-allocation.md)。
+**工作类型：** 验收复核。
+
+不重新开发并发与恢复；工作流区间重叠不证明原生图片工具同时调用，按各自证据记录。具体承接和仍有效要求见[规格与任务适用关系](../../spec-ticket-applicability.md)。
+
+**What to build:** 复用主聊天多图调度、恢复及方向替换实现，核对跨界面状态、独立失败、实际容量、原身份与余额保护。
+
+**Blocked by:** [08](08-batch-budget-allocation.md)已有完成记录；复用已完成的[主聊天05](../../unified-project-coordination/issues/05-history-recovery.md)、[08](../../unified-project-coordination/issues/08-multi-image-scheduling.md)及[09](../../unified-project-coordination/issues/09-direction-replacement.md)。
 
 **规格：** [画布工作流与 Codex 接入](../spec.md)
 
@@ -23,3 +29,5 @@ Status: ready-for-agent
 2026-11-06：已接入跨界面组件任务的画布持续进度、任务执行与图片调用分阶段显示、未知请求新增许可保护，以及原请求恢复和迟到完成提示。合并最新集成后的调度、恢复、管理状态、原队列协议及组件版本复用局部回归 80 项通过；组件账本完整回归 62 项通过。受控验证范围与实际宿主待验项目见[多界面组件任务调度与恢复](../evidence/09-multi-page-scheduling-recovery.md)。真实宿主工作与实际图片重叠未执行，保留待实际验收状态。
 
 - 2026-11-06：恢复与调度公开回归通过；两个同源组件的实际串行不作为多界面或图片工具时间重叠证据，保持开放。 当前结果与边界见[集成实现与产品验收](../evidence/15-final-implementation-check.md)。
+
+2026-11-10：按已确认的工程主聊天方案及用户确认的适用关系调整，本票当前工作类型为“验收复核”。不重新开发并发与恢复；工作流区间重叠不证明原生图片工具同时调用，按各自证据记录。原有历史评论及验收结果保留，本次仅整理文档、依赖和执行前沿，没有新增运行、聊天或图片调用证据。

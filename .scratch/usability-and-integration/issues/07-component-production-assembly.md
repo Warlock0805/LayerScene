@@ -2,9 +2,15 @@
 
 Status: ready-for-agent
 
-**What to build:** 用户确认一个界面的清单、制作路线及现有预算后，组件制作聊天通过 subagent 完成素材制作、审核和分层装配。
+## 当前适用范围
 
-**Blocked by:** [04：组件聊天接收图片并形成可修订清单](04-component-analysis-workflow.md)。
+**工作类型：** 验收复核。
+
+不重做组件制作与装配机制；奖励小样本不自动替代原清单成员及其他整屏条件。具体承接和仍有效要求见[规格与任务适用关系](../../spec-ticket-applicability.md)。
+
+**What to build:** 复用工程主聊天的图片级协调、真实审核、独立文字和装配实现，按本票原清单逐项核对软件及实际交付证据。
+
+**Blocked by:** [04](04-component-analysis-workflow.md)已有完成记录；复用已完成的[主聊天03](../../unified-project-coordination/issues/03-image-coordination.md)、[04](../../unified-project-coordination/issues/04-workspaces-delivery.md)及[奖励交付06](../../workflow-reliability/issues/06-complete-interface-delivery.md)。
 
 **规格：** [画布工作流与 Codex 接入](../spec.md)
 
@@ -23,3 +29,5 @@ Status: ready-for-agent
 2026-11-06：已实施组件职责协调与无历史执行者协议，沿用原预算、审核、合法修正、接续及装配边界。公开 HTTP 的三项受控场景通过；相关制作、装配、路由及队列回归的具体结果与实际验收范围见[实施证据](../evidence/07-component-production-implementation.md)。实际宿主委派、真实新图质量及完整用户任务仍待统一产品服务验收，保持待验收状态。
 
 - 2026-11-06：两张PNG各调用一次、独立审核并从原请求入画布；聊天创建一个标题，主代理补齐其余13项原清单文字，人工标题保留。当前部分重建的布局为revise，全自动整屏质量闭合未证明，保持开放。 当前结果与边界见[集成实现与产品验收](../evidence/15-final-implementation-check.md)。
+
+2026-11-10：按已确认的工程主聊天方案及用户确认的适用关系调整，本票当前工作类型为“验收复核”。不重做组件制作与装配机制；奖励小样本不自动替代原清单成员及其他整屏条件。原有历史评论及验收结果保留，本次仅整理文档、依赖和执行前沿，没有新增运行、聊天或图片调用证据。

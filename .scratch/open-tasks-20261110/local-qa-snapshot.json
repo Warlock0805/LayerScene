@@ -1,9 +1,9 @@
 {
-  "at": "2026-11-10T10:50:04.764Z",
+  "at": "2026-11-10T15:23:29.915Z",
   "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
   "name": "工作流验收 · 新工程 · 恢复副本 · 恢复副本",
-  "revision": 117,
-  "projectSha256": "c556e091f5c38469e9236cf1869a1c709e69817a2f05b3fd8d2f55865570fccf",
+  "revision": 119,
+  "projectSha256": "63ae2f3f287d6ec3254bbf0ae781d619e439085d42b8aba39da143a877a785c5",
   "codexProject": {
     "host": "local",
     "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
@@ -68,7 +68,7 @@
           "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
           "type": "text",
           "name": "插件零图片验收文字",
-          "content": "原始文字"
+          "content": "已回流文字"
         }
       ]
     },

@@ -1,0 +1,8 @@
+{
+  "pid": 54004,
+  "sourceCommit": "c0f6048ce4dd9c2c2bd6fe6d9ab346106e576138",
+  "validatedProductSource": "3c19afad9c88a7c5e0dc433562736d7a8fc733ba",
+  "address": "http://127.0.0.1:4325/",
+  "at": "2026-11-10T15:04:45.6259988Z",
+  "reason": "用户重载后在原地址恢复已保存工程服务"
+}

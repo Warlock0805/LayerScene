@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-10T15:18:58.741Z",
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+  "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+  "role": "component-production",
+  "targetThreadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "hostIdentity": "unverified",
+  "localEntry": "http://127.0.0.1:4325/",
+  "textSubmissionAllowed": true,
+  "projectName": "工作流验收 · 新工程 · 恢复副本 · 恢复副本",
+  "revision": 119,
+  "pageName": "页面 1",
+  "page": {
+    "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "width": 720,
+    "height": 1280
+  },
+  "target": {
+    "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "type": "text",
+    "name": "插件零图片验收文字",
+    "content": "已回流文字",
+    "role": "ordinary",
+    "x": 24,
+    "y": 24,
+    "width": 240,
+    "height": 80,
+    "rotation": 0,
+    "style": {
+      "fontFamily": "sans-serif",
+      "fontSize": 32,
+      "color": "#ffffff",
+      "textAlign": "left",
+      "fontWeight": 400,
+      "lineHeight": 1.2,
+      "gradient": null,
+      "stroke": null,
+      "shadow": null
+    }
+  }
+}

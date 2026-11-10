@@ -1,0 +1,23 @@
+{
+  "at": "2026-11-10T15:17:15.746Z",
+  "beforeRevision": 117,
+  "adoptedRevision": 119,
+  "changedTopLevelKeys": [
+    "revision",
+    "pages",
+    "instanceEditing",
+    "targetVersions"
+  ],
+  "pageContentDifferences": [
+    {
+      "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+      "keys": [
+        "content"
+      ],
+      "before": "原始文字",
+      "after": "已回流文字"
+    }
+  ],
+  "originalRewardSha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712"
+}

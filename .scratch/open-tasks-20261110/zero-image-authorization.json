@@ -23,7 +23,7 @@
     "newMainChats": 2,
     "identityDeliveries": 4,
     "diagnosticDeliveries": 2,
-    "textCandidateRequests": 0,
+    "textCandidateRequests": 1,
     "imageCalls": 0
   },
   "pluginUpdate": {
@@ -142,6 +142,50 @@
       "renewComplete": "blocked-by-approval-not-executed",
       "businessRequests": 0,
       "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T15:07:00.096Z",
+      "action": "预留唯一额外原操作身份续期投递",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "challengeFile": "ea325f8c-a215-4470-99db-b6fc51ee024c.json",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T15:08:52.208Z",
+      "action": "预留原批准的唯一插件文字候选",
+      "requestId": "u02-zero-text-20261110-4097515c-01",
+      "status": "reserved",
+      "projectBeforeSha256": "c556e091f5c38469e9236cf1869a1c709e69817a2f05b3fd8d2f55865570fccf",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T15:08:52.206Z",
+      "action": "原操作额外一次身份续期核验保存",
+      "status": "completed",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "additionalIdentityRenewalsUsed": 1
+    },
+    {
+      "at": "2026-11-10T15:15:55.534Z",
+      "action": "同一原文字请求迟到回流",
+      "requestId": "u02-zero-text-20261110-4097515c-01",
+      "status": "completed",
+      "candidateId": "6ee86362-49f7-479b-a07b-74562fd5e856",
+      "submissions": 1,
+      "claims": 1,
+      "followup": "仅补原handoff精确路径，未重派",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T15:20:11.297Z",
+      "action": "文字候选明确采用保存及同地址冷重开",
+      "status": "verified",
+      "revision": 119,
+      "requestCount": 1,
+      "proof": "zero-text-01.real-chain.md",
+      "imageCalls": 0
     }
   ],
   "actualParticipants": [
@@ -157,5 +201,25 @@
       "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
       "state": "已核验保存"
     }
-  ]
+  ],
+  "additionalAuthorizations": [
+    {
+      "at": "2026-11-10T15:05:27.411Z",
+      "source": "用户明确答复批准这1次续期、已重载",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "identityRenewals": 1,
+      "newMainChats": 0,
+      "diagnosticDeliveries": 0,
+      "textCandidateRequestsAdditional": 0,
+      "imageCalls": 0,
+      "status": "completed",
+      "identityRenewalsUsed": 1,
+      "challengeFile": "ea325f8c-a215-4470-99db-b6fc51ee024c.json",
+      "reservedAt": "2026-11-10T15:07:00.096Z",
+      "verifiedAt": "2026-11-10T15:08:52.206Z"
+    }
+  ],
+  "textCandidateRequestId": "u02-zero-text-20261110-4097515c-01"
 }

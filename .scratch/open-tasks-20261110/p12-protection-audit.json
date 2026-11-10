@@ -1,0 +1,52 @@
+{
+  "at": "2026-11-10T16:37:56.557Z",
+  "checks": [
+    {
+      "path": ".runtime/editor-projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/project.json",
+      "sha256": "63ae2f3f287d6ec3254bbf0ae781d619e439085d42b8aba39da143a877a785c5",
+      "unchanged": true
+    },
+    {
+      "path": ".runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json",
+      "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/current-session-plan.md",
+      "sha256": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/execution/reward-current-state.json",
+      "sha256": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b",
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\client-connection.json",
+      "exists": false,
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\data-location.json",
+      "exists": true,
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\image-runtime.json",
+      "exists": false,
+      "unchanged": true
+    }
+  ],
+  "originalFilesUnchanged": true,
+  "p12": {
+    "id": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+    "revision": 122,
+    "targetUnchanged": true,
+    "currentCodexProjectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "projectChangeConfirmed": false,
+    "diagnosticDeliveries": 0,
+    "textCandidateRequests": 0,
+    "imageCalls": 0
+  },
+  "qualification": "原返回身份被拒绝后的磁盘保护核对；不替代最终冷重开或项目更换验收"
+}

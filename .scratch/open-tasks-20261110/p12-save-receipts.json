@@ -1,0 +1,41 @@
+{
+  "at": "2026-11-10T16:40:34.574Z",
+  "entries": [
+    {
+      "localFile": "p12-save-before-handoff-update.response.json",
+      "localOnly": true,
+      "bytes": 20003192,
+      "sha256": "b548b2f48993cdb9011927d705f10fb53725205bc5e593c8072e8a270b8afe37",
+      "at": "2026-11-10T16:17:08.010Z",
+      "httpStatus": 200,
+      "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "revision": 122,
+      "pageIds": [
+        "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "a0e6f8fe-e37e-43fd-9813-166284704c12",
+        "25af3006-165a-48b0-ac11-36e55a8f1792",
+        "58b561b8-35f6-4bbe-ad4a-0075b9aff35c"
+      ],
+      "qualification": "保留原始工程返回于本地；分支提交去素材摘要"
+    },
+    {
+      "localFile": "p12-save-before-original-environment.response.json",
+      "localOnly": true,
+      "bytes": 20003192,
+      "sha256": "111fbbf0b22b8788822dc184b78c2bca0905bbe17eeef32fcc9deecf5705f122",
+      "at": "2026-11-10T16:33:38.877Z",
+      "httpStatus": 200,
+      "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "revision": 122,
+      "pageIds": [
+        "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "a0e6f8fe-e37e-43fd-9813-166284704c12",
+        "25af3006-165a-48b0-ac11-36e55a8f1792",
+        "58b561b8-35f6-4bbe-ad4a-0075b9aff35c"
+      ],
+      "qualification": "保留原始工程返回于本地；分支提交去素材摘要"
+    }
+  ]
+}

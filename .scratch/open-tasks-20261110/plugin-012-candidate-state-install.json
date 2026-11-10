@@ -1,0 +1,23 @@
+{
+  "at": "2026-11-10T16:09:54.430Z",
+  "version": "0.1.2",
+  "gitHead": "9fd25d656fa8bbc9d06e66266581786c7fba7304",
+  "scopeSha256": "e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d",
+  "scopeUnchanged": true,
+  "changes": [
+    {
+      "name": "server.mjs",
+      "backup": "E:/LayerScene/.scratch/open-tasks-20261110/plugin-012-server-before-candidate-state.mjs",
+      "oldSha256": "c90e062d64eab5420b786adc497138a65342328ef97260c6ae7bd09e82cd2ee0",
+      "newSha256": "f09cd0c97885e48c7382e4f3ec1d27a19bc93be6d636fd922860b76ef336c372"
+    },
+    {
+      "name": "entry.html",
+      "backup": "E:/LayerScene/.scratch/open-tasks-20261110/plugin-012-entry-before-candidate-state.html",
+      "oldSha256": "f731d3ce045315c00a0406cb3c0963f2827940cd88cf6b5d6602bbd8221844ed",
+      "newSha256": "17efb13a0f64c84c91dd655fc09ef552458bc62bb33f044b9e508b8b757f3b00"
+    }
+  ],
+  "nativeHostLoaded": false,
+  "livePanelVerified": false
+}

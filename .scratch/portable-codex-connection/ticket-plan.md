@@ -19,7 +19,7 @@ Status: ready-for-agent
 | 09 | [跨项目资料访问核验](issues/09-scoped-artifacts-access.md) | completed | 各票最终证据成立 |
 | 10 | [稳定的数据位置与既有目录接入](issues/10-stable-local-data-location.md) | completed | 沿原完成 |
 | 11 | [数据目录迁移与失败恢复](issues/11-data-location-migration-recovery.md) | completed | 沿原完成 |
-| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | 七张整票前置重新成立；自身2/3/6仍开放 |
+| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 现场接续，保持开放 | 清洁配置与源接入已实际执行；候选原回写身份被拒绝，同草稿后续未提交 |
 | 13 | [工程引导与稍后本地编辑](issues/13-project-binding-onboarding.md) | completed | 各票最终证据成立 |
 | 14 | [批量聊天准备与就绪范围确认](issues/14-batch-chat-readiness.md) | 被替代 | 由主聊天08承接 |
 
@@ -27,6 +27,7 @@ Status: ready-for-agent
 
 - 当前14票为10张completed、3张wontfix、1张开放。02、04、05、06、07、09、13本轮完成；P06时效补修合入3c19afad后按票内口径恢复完成。12七张整票前置重新成立，独立复核21a59e45的1/4/5已核对、2/3/6开放结论保留，不重新启动。
 - [P12复核交付](evidence/20261110-P12-acceptance.md)仍保留同一清洁配置成功设置、项目更换后原草稿重审唯一提交及完整链条件；分段现场、预检ready和子票完成不替代这些未验项。
+- [P12独立副本现场](../open-tasks-20261110/p12-live-chain.md)记录已批准的清洁设置、源主聊天原生核验、原草稿和同一项目更换单。候选回写HTTP403、identity-rejected，诊断/文字均未投递；不以接收排队或受控测试替代身份通过。原说明补修及两项审查问题已修复，双轴0未闭合发现；真实后续条件继续开放。
 - 08、10、11复用原完成范围，01、03、14保留被替代的`wontfix`，不计为验收通过；已完成依据不是新增阻塞边。
 - 已有实现先核对适用证据，真实项目更换、客户端设置和跨项目访问各自取证，不用聊天接续或同目录可读代替。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前证据以[需求映射](requirements-map.md)、各独立票及[本轮验证](../open-tasks-20261110/verification.md)为准。本次索引同步不执行产品操作或扩展调用许可。

@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-10T16:34:09.6499274Z",
+  "sourceCommit": "7587df69016a17713b806fa6fed2990d5b0ca5c3",
+  "pid": 27764,
+  "address": "http://127.0.0.1:4325/",
+  "reason": "保存P12现场后恢复原产品环境",
+  "localAppData": "C:\\Users\\Administrator\\AppData\\Local",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "independentCodexEnvironment": false,
+  "p12Preserved": true,
+  "originalOperationExpired": true
+}

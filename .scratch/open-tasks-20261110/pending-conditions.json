@@ -1,8 +1,8 @@
 {
-  "at": "2026-11-10T15:20:11.298Z",
+  "at": "2026-11-10T16:36:40.877Z",
   "goalComplete": false,
   "integrationBranch": "codex/open-tasks-integration-20261110",
-  "productSource": "3c19afad9c88a7c5e0dc433562736d7a8fc733ba",
+  "productSource": "26265ae2309fafebe00d98de0c72fbffa714856d",
   "completed": [
     "P02",
     "P04",
@@ -17,11 +17,11 @@
   "open": [
     {
       "id": "P12",
-      "condition": "同链清洁配置接入、项目更换后原草稿重审唯一业务提交尚缺真实证据，外部动作需专门范围。"
+      "condition": "清洁设置及源主聊天真实接入已执行；候选同原单身份HTTP403且已到期，原返回/草稿保留。诊断和文字未投递，后续需新的具体接续授权及适用原生用户消息；不得沿过期说明继续。"
     },
     {
       "id": "U02",
-      "condition": "真实MCP工具单次文字回流、本地采用保存及冷重开已验；真实插件面板仍未观察，等待打开后核对。文字预算1/1，后续不得重新提交。"
+      "condition": "原文字单次回流、采用保存冷开已验；当前采用视图21项及双轴复验通过，缓存已更新scope保持。真实宿主仍返回旧版查询形态，最新加载及MCP Apps面板未验，需要重载既有插件并打开面板，仅查原请求。"
     },
     {
       "id": "U05",
@@ -62,12 +62,12 @@
   ],
   "blockingAudit": {
     "consecutiveFullyBlockedGoalTurns": 0,
-    "resumedBy": "用户批准额外1次原身份续期并确认插件重载",
     "classification": "progress",
-    "completionClaimed": false
+    "completionClaimed": false,
+    "progress": "插件状态补修及P12原说明补修经独立双轴复验整合；清洁配置/source真实核验、原草稿及项目更换失败/拒绝/到期已保全，原环境恢复"
   },
   "pendingUserQuestions": [
-    "打开叠境真实插件面板并保持打开，无需提交新请求"
+    "重载审查后同版本0.1.2既有插件并打开实际叠境面板；不提交业务"
   ],
   "used": {
     "newMainChats": 2,
@@ -90,5 +90,28 @@
     "identity": "已批准原续期完成；后续新业务须重新核对当时有效期",
     "textCandidateRequestsRemaining": 0,
     "imageCallsApproved": 0
+  },
+  "pluginSource": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
+  "integrationHead": "7587df69016a17713b806fa6fed2990d5b0ca5c3",
+  "productPid": 27764,
+  "productProfile": "原LOCALAPPDATA及.runtime/editor-projects已恢复，浏览器回到原QA119",
+  "usedScope": "U02原独立账本，保持历史，不转给P12",
+  "p12Authorization": "p12-authorization.json",
+  "p12Used": {
+    "newMainChats": 2,
+    "initializationMessages": 2,
+    "identityDeliveries": 2,
+    "diagnosticDeliveries": 0,
+    "textCandidateRequests": 0,
+    "imageCalls": 0
+  },
+  "p12Continuation": {
+    "status": "stopped-identity-rejected-and-expired",
+    "newMainChatsNeeded": 0,
+    "additionalDeliveriesAuthorized": false,
+    "originalManualPromptExpired": true,
+    "diagnosticsSent": 0,
+    "textRequestsSent": 0,
+    "imageCalls": 0
   }
 }

@@ -209,8 +209,8 @@
       "merged": true
     }
   ],
-  "updatedAt": "2026-11-10T15:31:29.810Z",
-  "productSource": "3c19afad9c88a7c5e0dc433562736d7a8fc733ba",
+  "updatedAt": "2026-11-10T16:41:18.981Z",
+  "productSource": "26265ae2309fafebe00d98de0c72fbffa714856d",
   "completedThisScope": [
     "P02",
     "P04",
@@ -245,5 +245,52 @@
     "U15",
     "U16"
   ],
-  "readyForNewImplementer": []
+  "readyForNewImplementer": [],
+  "frontierDefinition": "executable仅表示整票依赖满足；外部许可、真实宿主和样本条件另按pending-conditions.json核对，不能据此自动调用。",
+  "operationalBlockers": [
+    {
+      "id": "P12",
+      "condition": "清洁设置及源主聊天真实接入已执行；候选同原单身份HTTP403且已到期，原返回/草稿保留。诊断和文字未投递，后续需新的具体接续授权及适用原生用户消息；不得沿过期说明继续。"
+    },
+    {
+      "id": "U02",
+      "condition": "原文字单次回流、采用保存冷开已验；当前采用视图21项及双轴复验通过，缓存已更新scope保持。真实宿主仍返回旧版查询形态，最新加载及MCP Apps面板未验，需要重载既有插件并打开面板，仅查原请求。"
+    },
+    {
+      "id": "U05",
+      "condition": "真实截图换风格图片样本与质量待批准。"
+    },
+    {
+      "id": "U06",
+      "condition": "等待U05整票完成。"
+    },
+    {
+      "id": "U09",
+      "condition": "原生图片工具同时调用尚未验证，不转移历史额度。"
+    },
+    {
+      "id": "U10",
+      "condition": "真实局部新候选及指定实例同步样本待图片批准。"
+    },
+    {
+      "id": "U13",
+      "condition": "等待U06/U09/U10/U14/U15/U16整票完成；U07已完成。"
+    },
+    {
+      "id": "U14",
+      "condition": "真实布局图片样本与质量待批准。"
+    },
+    {
+      "id": "U15",
+      "condition": "真实文字创作图片样本与质量待批准。"
+    },
+    {
+      "id": "U16",
+      "condition": "真实整图局部图片样本与质量待批准。"
+    },
+    {
+      "id": "W07",
+      "condition": "用户要求保留开放，等待完整同任务插件能力。"
+    }
+  ]
 }

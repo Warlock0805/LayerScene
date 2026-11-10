@@ -1,0 +1,56 @@
+{
+  "at": "2026-11-10T15:50:50.744Z",
+  "method": "GET",
+  "path": "/api/client-connection",
+  "status": 200,
+  "value": {
+    "status": "unavailable",
+    "message": "客户端已定位；请按分项结果恢复当前动作所需能力。",
+    "client": {
+      "executable": "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1013.4894.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe",
+      "version": "155.0.8059.80",
+      "versionSource": "program-file"
+    },
+    "capabilities": {
+      "open": {
+        "status": "unavailable",
+        "detail": "系统 codex:// 未关联此程序，请在客户端或系统设置中修复后重新检查。"
+      },
+      "prefill": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "login": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "identity": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "message": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "imageRead": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "imageGeneration": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "fileAccess": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      },
+      "callback": {
+        "status": "unknown",
+        "detail": "尚未取得当前客户端的适用证据。"
+      }
+    },
+    "saved": true,
+    "generation": 1,
+    "checkedAt": "2026-11-10T15:50:50.744Z"
+  }
+}

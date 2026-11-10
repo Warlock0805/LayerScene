@@ -1,0 +1,10 @@
+{
+  "at": "2026-11-10T16:20:31.6398447Z",
+  "sourceCommit": "e7fcca4ce4e9b98e0740369d3b2dc90ef63bc2fb",
+  "pid": 32992,
+  "address": "http://127.0.0.1:4325/",
+  "reason": "P12同原连接说明恢复入口",
+  "localAppData": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\local-appdata",
+  "independentCodexEnvironment": false,
+  "originalOperationId": "ff746704-ec2d-4773-b569-54b2f4988f0d"
+}

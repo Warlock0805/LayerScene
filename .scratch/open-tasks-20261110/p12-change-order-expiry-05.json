@@ -1,0 +1,45 @@
+{
+  "at": "2026-11-10T16:33:17.358Z",
+  "method": "GET",
+  "path": "/api/projects/28bf0b54-8730-45cf-ba04-34c97690a9ca/manual-binding",
+  "status": 200,
+  "value": {
+    "bound": false,
+    "savedBinding": true,
+    "bindingStatus": "saved-unverified",
+    "operation": {
+      "id": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+      "kind": "project-change",
+      "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "role": "planning",
+      "state": "identity-rejected",
+      "createdAt": 1794326584316,
+      "updatedAt": 1794327826073,
+      "bindingGeneration": "094a8c5176f3fad4836a3dfa90066f0f0525b958646056b010b75582a8475c20",
+      "inputDigest": "0b23a4e08ff3a5137facd2e23666c400d000886181e0f64ad0e5a352302caceb",
+      "resultReceived": false,
+      "bindingSaved": false,
+      "expiresAt": 1794328384316,
+      "message": "接收聊天身份未通过可信宿主核验，原返回已保留；请核对原连接单的项目、聊天及原操作身份。",
+      "identity": null,
+      "digest": "0b23a4e08ff3a5137facd2e23666c400d000886181e0f64ad0e5a352302caceb",
+      "connectionGeneration": 1,
+      "expired": true,
+      "handoff": null
+    },
+    "identityVerification": "available",
+    "message": "当前聊天接入已过期，请核对原操作；请沿原接入记录重新核验。",
+    "project": {
+      "id": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "revision": 122,
+      "pageIds": [
+        "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "a0e6f8fe-e37e-43fd-9813-166284704c12",
+        "25af3006-165a-48b0-ac11-36e55a8f1792",
+        "58b561b8-35f6-4bbe-ad4a-0075b9aff35c"
+      ],
+      "snapshotSha256": "d0cd558038f0324a038f2380ee3f1d9d51cb6c2d5c2fd4a6fba3eb0b2181c058"
+    }
+  }
+}

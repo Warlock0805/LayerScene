@@ -1,0 +1,51 @@
+{
+  "id": "p12-project-change-text-20261110",
+  "role": "editing",
+  "operation": {
+    "path": "/api/codex/requests",
+    "input": {
+      "requestId": "p12-text-20261110-28bf0b54-01",
+      "text": "仅将“插件零图片验收文字”的“已回流文字”改为“P12接续确认”；保留其他文字、位置、尺寸、样式和素材。图片调用上限0。",
+      "context": {
+        "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+        "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+        "targetSnapshot": {
+          "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+          "type": "text",
+          "name": "插件零图片验收文字",
+          "content": "已回流文字",
+          "role": "ordinary",
+          "x": 24,
+          "y": 24,
+          "width": 240,
+          "height": 80,
+          "rotation": 0,
+          "style": {
+            "fontFamily": "sans-serif",
+            "fontSize": 32,
+            "color": "#ffffff",
+            "textAlign": "left",
+            "fontWeight": 400,
+            "lineHeight": 1.2,
+            "gradient": null,
+            "stroke": null,
+            "shadow": null
+          }
+        },
+        "imageCalls": 0
+      }
+    }
+  },
+  "scope": {
+    "pageIds": [
+      "1b9e81e7-0a99-4001-adee-c2859942057a"
+    ],
+    "selectedPageIds": [
+      "1b9e81e7-0a99-4001-adee-c2859942057a"
+    ],
+    "readyPageIds": [
+      "1b9e81e7-0a99-4001-adee-c2859942057a"
+    ]
+  }
+}

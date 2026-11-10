@@ -1,0 +1,52 @@
+{
+  "at": "2026-11-10T15:54:46.202Z",
+  "method": "GET",
+  "path": "/api/host/operations/first-main-ec041f56df9dbb449d7a714754cfbb110d348917bd2f8d2a256d49b21af362f4",
+  "status": 200,
+  "value": {
+    "state": "pending",
+    "binding": null,
+    "operation": {
+      "operationId": "first-main-ec041f56df9dbb449d7a714754cfbb110d348917bd2f8d2a256d49b21af362f4",
+      "kind": "threads.create",
+      "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "role": "editing",
+      "state": "initializing",
+      "createdAt": 1794326044528,
+      "expiresAt": 1794327844528,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": null,
+      "session": null,
+      "message": "核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "first-main-ec041f56df9dbb449d7a714754cfbb110d348917bd2f8d2a256d49b21af362f4",
+        "digest": "c4f71185627d9f9ea7ec639cf8cc3485db14c75691875d6c78b5e1af7cf42e04",
+        "createdAt": 1794326044528,
+        "expiresAt": 1794327844528,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "name": "叠境 · LayerScene"
+        },
+        "artifact": {
+          "path": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\local-appdata\\LayerScene\\.current-sessions\\challenges\\a4d3ebc2-8c23-4f9f-ab70-17aa3ed38178.json",
+          "sha256": "c4f71185627d9f9ea7ec639cf8cc3485db14c75691875d6c78b5e1af7cf42e04"
+        }
+      },
+      "inputDigest": "c4f71185627d9f9ea7ec639cf8cc3485db14c75691875d6c78b5e1af7cf42e04",
+      "bindingGeneration": "1f7a91be10f8296e0f4a76d0cf4a1f6ffa4b29a2bc038c77ce7391e79743f51b",
+      "connectionGeneration": 1,
+      "updatedAt": 1794326048556,
+      "resultReceived": true,
+      "bindingSaved": false,
+      "creationPermissionGranted": true,
+      "workspaceId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "delivery": {
+        "status": "queued"
+      }
+    }
+  }
+}

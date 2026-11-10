@@ -1,0 +1,110 @@
+{
+  "authorizedDate": "2026-11-10",
+  "source": "用户明确答复批准该P12零图片范围",
+  "proposal": "p12-live-scope-proposal.md",
+  "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+  "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+  "fromText": "已回流文字",
+  "toText": "P12接续确认",
+  "codexProjects": [
+    "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "ed5dcd3b-4390-4d60-969f-cdf5b98e8743"
+  ],
+  "limits": {
+    "newMainChats": 2,
+    "initializationMessages": 2,
+    "identityDeliveries": 3,
+    "diagnosticDeliveries": 1,
+    "textCandidateRequests": 1,
+    "imageCalls": 0
+  },
+  "used": {
+    "newMainChats": 2,
+    "initializationMessages": 2,
+    "identityDeliveries": 2,
+    "diagnosticDeliveries": 0,
+    "textCandidateRequests": 0,
+    "imageCalls": 0
+  },
+  "events": [
+    {
+      "at": "2026-11-10T15:54:04.435Z",
+      "action": "预留源主聊天唯一创建、初始说明及同一身份通知",
+      "operationId": "first-main-ec041f56df9dbb449d7a714754cfbb110d348917bd2f8d2a256d49b21af362f4",
+      "status": "reserved",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T15:55:08.457Z",
+      "action": "原源创建取得真实主聊天及唯一身份通知排队",
+      "threadId": "01a1c62a-a533-76f3-954c-43a4d8c388e1",
+      "operationId": "first-main-ec041f56df9dbb449d7a714754cfbb110d348917bd2f8d2a256d49b21af362f4",
+      "status": "created-identity-pending"
+    },
+    {
+      "at": "2026-11-10T16:14:54.493011Z",
+      "action": "预留候选项目主聊天唯一创建及初始化说明",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T16:15:08.9068225Z",
+      "action": "候选主聊天唯一创建返回",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "status": "created-initialized"
+    },
+    {
+      "at": "2026-11-10T16:21:51.9612097Z",
+      "action": "预留候选项目同一原连接单首次身份通知",
+      "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T16:26:13.622Z",
+      "action": "候选原回写身份被拒绝",
+      "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "httpStatus": 403,
+      "state": "identity-rejected",
+      "newIdentitySent": false,
+      "diagnosticSent": false,
+      "businessSent": false
+    },
+    {
+      "at": "2026-11-10T16:33:17.358Z",
+      "action": "原项目更换单到期仅核对原操作",
+      "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+      "state": "identity-rejected",
+      "expired": true,
+      "newOrderCreated": false,
+      "renewal": false
+    },
+    {
+      "at": "2026-11-10T16:34:09.6499274Z",
+      "action": "P12副本保存后恢复原产品环境",
+      "pid": 27764,
+      "address": "http://127.0.0.1:4325/"
+    }
+  ],
+  "stopOn": [
+    "范围或摘要变化",
+    "失败或未知仅查原操作",
+    "额外身份或续期需求",
+    "保存失败保全原返回"
+  ],
+  "historicalAllowancesTransferred": false,
+  "sourceMainThreadId": "01a1c62a-a533-76f3-954c-43a4d8c388e1",
+  "candidateMainThreadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+  "pendingAdditionalIdentityQuestion": {
+    "status": "window-expired-no-answer",
+    "additionalUsed": 0,
+    "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+    "expiredAt": "2026-11-10T16:33:04.316Z",
+    "instruction": "原人工说明仅保留证据，不再发送；后续新操作需要新的具体范围"
+  }
+}

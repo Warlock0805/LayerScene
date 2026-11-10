@@ -1,0 +1,10 @@
+本条由用户在候选主聊天中亲自发送，批准仅重新核验同一原连接单的已保全结果；不创建连接单、不新增聊天、不续期、不投递诊断或业务，图片0。原单若已过期则停止并保留原结果。
+
+原LayerScene工程：28bf0b54-8730-45cf-ba04-34c97690a9ca
+候选Codex项目：叠境测试 ed5dcd3b-4390-4d60-969f-cdf5b98e8743
+候选主聊天：01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac
+原项目更换操作：ff746704-ec2d-4773-b569-54b2f4988f0d
+原摘要：0b23a4e08ff3a5137facd2e23666c400d000886181e0f64ad0e5a352302caceb
+到期：2026-11-11 00:33:04.316（北京时间），Unix毫秒1794328384316
+
+请仅读取精确原单 E:\LayerScene\.scratch\open-tasks-20261110\p12-fixture\local-appdata\LayerScene\.connection-orders\ff746704-ec2d-4773-b569-54b2f4988f0d.json；在进程内核对UTF-8 JSON.stringify(summary)的SHA-256等于上述摘要、工程/操作和有效期。仅使用实际CODEX_THREAD_ID作为聊天选择器，按原instructions.callback向原callbackUrl提交已保全的同一结果。proof仅包含实际候选projectId和实际threadId，归属和这条原生用户消息由产品独立核验。不要输出原单或回写凭据；只报告摘要、有效期及HTTP状态。普通沙箱EACCES可申请同一原回写的本机网络权限。失败/未知只查原操作，不重复投递、不重生。不要执行诊断、文字业务、采用或图片。

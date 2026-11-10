@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-10T16:20:42.092Z",
+  "method": "GET",
+  "path": "/api/projects/28bf0b54-8730-45cf-ba04-34c97690a9ca/manual-binding",
+  "status": 404,
+  "value": {
+    "error": "请先打开工程"
+  }
+}

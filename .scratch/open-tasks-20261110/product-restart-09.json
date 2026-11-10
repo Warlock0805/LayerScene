@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "2d9c347895d0d15cd89b7e52706636943fac57ab",
+  "address": "http://127.0.0.1:4325/",
+  "at": "2026-11-10T15:47:08.0269143Z",
+  "reason": "P12已批准的清洁配置现场",
+  "codexHomeUnchanged": true,
+  "independentCodexEnvironment": false,
+  "localAppData": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\local-appdata",
+  "originalLocalAppData": "C:\\Users\\Administrator\\AppData\\Local",
+  "originalConfigFiles": [
+    {
+      "exists": false,
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\client-connection.json",
+      "sha256": null
+    },
+    {
+      "exists": true,
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\data-location.json",
+      "sha256": "EC4FDFB229E6F6DC280EC45D10CEE4C4E2594B19A234344CD39ED0532C0443FD"
+    },
+    {
+      "exists": false,
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\image-runtime.json",
+      "sha256": null
+    }
+  ],
+  "originalCodexHome": null,
+  "pid": 22836
+}

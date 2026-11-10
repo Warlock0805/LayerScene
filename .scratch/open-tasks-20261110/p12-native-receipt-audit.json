@@ -1,0 +1,24 @@
+{
+  "at": "2026-11-10T16:26:13.623Z",
+  "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+  "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+  "digest": "0b23a4e08ff3a5137facd2e23666c400d000886181e0f64ad0e5a352302caceb",
+  "query": "限定同一原操作的只读原生接收事件元数据；不输出聊天正文或凭据",
+  "events": [
+    {
+      "itemId": "fco_01a1c644-3d9b-75c0-bc7b-a78fa8ca8f7b",
+      "turnId": "01a1c644-3d9b-75c0-bc7b-a777b33a207b",
+      "receivedAt": 1794327723716,
+      "eventType": "functionCallOutput",
+      "namespace": "codex_app",
+      "tool": "send_message_to_thread",
+      "containsOriginalOperation": true,
+      "containsOriginalDigest": true
+    }
+  ],
+  "manualVerificationContract": "仅接受原生userMessage；functionCallOutput仅在挑战冻结expectedSenderThreadId时适用",
+  "originalOrderHasExpectedSender": false,
+  "publicResult": "p12-change-order-original-result-04.json",
+  "httpStatus": 403,
+  "qualification": "真实宿主接收形态与原手动协议不匹配，未通过身份；没有修改信任契约或追加核验"
+}

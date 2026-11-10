@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-10T16:31:59.094Z",
+  "forceUsed": false,
+  "originalHistoricalWorktreesUnchanged": true,
+  "historicalCount": 8,
+  "entries": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u02-state-view-fix-20261110",
+      "head": "1b535bcc986cc97777c08be899845b8732963553",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-candidate-state-review-fix-20261110",
+      "head": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p12-original-handoff-20261111",
+      "head": "05b1b377fd52e9be43a6d4d2cad75ac8d2ab2f06",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p12-handoff-review-fix-20261111",
+      "head": "7f155dd409c15634108a8918e43c1c2c8c6ed1ab",
+      "status": "removed-clean-merged"
+    }
+  ]
+}

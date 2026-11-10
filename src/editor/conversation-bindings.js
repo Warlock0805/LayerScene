@@ -111,7 +111,9 @@ async function assertExclusiveBinding(service,id,role,interfaceId,value,currentS
   for(const target of slots)for(const bound of [target.current,...target.history].filter(Boolean)){
    if(bound.host!==value.host||bound.threadId!==value.threadId)continue;
    if(project.id!==id)throw service.editError('该聊天已归属其他工程',409);
-   if(target.interfaceId!==interfaceId||target.role!==role&&!sameSession(bound,currentSession,id))throw service.editError('该聊天已归属其他界面或角色',409);
+   // 兼容连接单的同一归属历史沿用当前独立证明，历史记录保持原样。
+   const verifiedSession=sameSession(bound,currentSession,id)||bound!==target.current&&bound.currentSession===undefined&&bound.role===target.role&&bound.interfaceId===target.interfaceId&&['host','projectId','threadId'].every(key=>bound[key]===target.current?.[key])&&sameSession(target.current,currentSession,id);
+   if(target.interfaceId!==interfaceId||target.role!==role&&!verifiedSession)throw service.editError('该聊天已归属其他界面或角色',409);
   }
  }
 }

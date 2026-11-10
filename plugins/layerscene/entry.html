@@ -15,17 +15,25 @@ document.getElementById('submission-scope').textContent=allowed?'已限定当前
 }
 function renderRequest(value){
 if(value?.requestId!==activeRequest.requestId||['projectId','pageId','instanceId','targetThreadId'].some(key=>value[key]!==snapshot[key]))throw new Error('返回与原请求或限定文字目标不一致，请查询原请求。');
+activeRequest.receipt=value;
 const labels={submitting:'正在提交',queued:'排队等候',running:'处理中',completed:'已完成',failed:'执行失败',unknown:'结果待核对',closed:'已结束'};
 let current='';
 if(value.application?.candidateId){
  const candidate=value.currentCandidate?.candidateId===value.application.candidateId?value.currentCandidate:null;
  current='\n候选：'+value.application.candidateId;
  if(candidate?.status==='adopted')current+='\n当前候选状态：已采用'+(candidate.adoptedAt?'\n采用时间：'+candidate.adoptedAt:'')+(Number.isInteger(candidate.revision)?'\n工程版本：'+candidate.revision:'');
- else if(candidate?.status==='candidate')current+='\n当前候选状态：待采用。请在完整编辑器比较后明确采用。';
+ else if(candidate?.status==='candidate')current+='\n当前候选状态：尚未采用。请在完整编辑器核对并比较候选。';
  else if(candidate?.status==='conflict')current+='\n当前候选状态：目标已变更，候选保留。请在完整编辑器核对当前对象。';
  else current+='\n当前采用状态：待核对。请在完整编辑器核对原候选。';
 }
 document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n原执行状态：'+(labels[value.status]??'结果待核对')+(value.reasonCode==='busy'?'\n主聊天忙碌，正在排队。':'')+(value.response?'\n'+value.response:'')+(!value.application?.candidateId&&value.application?.message?'\n执行回执：'+value.application.message:'')+current+(value.error?'\n'+value.error:'');
+}
+function renderRequestError(error){
+const receipt=activeRequest.receipt;
+if(receipt&&['completed','failed','closed'].includes(receipt.status)){
+ renderRequest({...receipt,currentCandidate:undefined});
+ document.getElementById('request-state').textContent+='\n本次查询未核对：'+error.message;
+}else document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n结果待核对：'+error.message;
 }
 function render(value){
 if(!value?.target||!value?.page)return;snapshot=value;
@@ -51,14 +59,14 @@ if(!text.trim()||text.length>4000){document.getElementById('request-state').text
 activeRequest={requestId:'plugin-text-'+crypto.randomUUID(),text};requestPending=true;submissionControls();
 document.getElementById('request-state').textContent='正在提交原请求 '+activeRequest.requestId;
 try{const result=await rpc('tools/call',{name:'layerscene_submit_text_edit',arguments:activeRequest});if(result.isError)throw new Error(result.content?.map(c=>c.text??'').join('\n')||'提交结果待核对');renderRequest(result.structuredContent);}
-catch(error){document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n结果待核对：'+error.message;}
+catch(error){renderRequestError(error);}
 finally{requestPending=false;submissionControls();}
 };
 document.getElementById('check-request').onclick=async()=>{
 if(!activeRequest||requestPending)return;
 requestPending=true;submissionControls();
 try{const result=await rpc('tools/call',{name:'layerscene_request_state',arguments:{requestId:activeRequest.requestId}});if(result.isError)throw new Error(result.content?.map(c=>c.text??'').join('\n')||'原请求结果待核对');renderRequest(result.structuredContent);}
-catch(error){document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n结果待核对：'+error.message;}
+catch(error){renderRequestError(error);}
 finally{requestPending=false;submissionControls();}
 };
 rpc('ui/initialize',{appInfo:{name:'layerscene',version:'0.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{window.parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');document.getElementById('status').textContent='宿主桥已响应；可以读取工程';}).catch(error=>document.getElementById('status').textContent=error.message);

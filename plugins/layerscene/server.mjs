@@ -12,16 +12,17 @@ const panelUri='ui://layerscene/canvas-v1.html';
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
 let token;
-async function entryToken(){
- const response=await fetch(origin,{redirect:'error',signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('本地入口不可用');
+async function entryToken(signal=AbortSignal.timeout(5000)){
+ const response=await fetch(origin,{redirect:'error',signal});if(!response.ok)throw new Error('本地入口不可用');
  const value=(await response.text()).match(/name="editor-token" content="([^"]+)"/)?.[1];if(!value)throw new Error('本地入口没有提供工程访问凭据');return value;
 }
-async function api(path,body,headers={}){
- if(!token)token=await entryToken();
- const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+async function api(path,body,headers={},signal){
+ signal?.throwIfAborted();
+ if(!token)token=await entryToken(signal);
+ const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
  let response=await request();
  if(body===undefined&&response.status===403){
-  const fresh=await entryToken();
+  const fresh=await entryToken(signal);
   if(fresh!==token){token=fresh;response=await request();}
  }
  const value=await response.json();if(!response.ok)throw Object.assign(new Error(value.error??`本地入口返回 ${response.status}`),{status:response.status});return value;
@@ -42,11 +43,13 @@ const cleanRequest=value=>{
 };
 async function session(){return (await api('/api/codex/binding')).sessionToken;}
 async function requestState(requestId){
+ // 附加状态共用从查询开始计时的期限，为宿主 10 秒等待留出回包余量。
+ const candidateDeadline=AbortSignal.timeout(8000);
  const value=cleanRequest(await api(`/api/codex/requests/${encodeURIComponent(requestId)}`,undefined,{'x-layerscene-session':await session()}));
  const candidateId=value.application?.candidateId;if(!candidateId)return value;
  value.currentCandidate={candidateId,status:'unverified'};
  try{
-  const p=await api(`/api/projects/${scope.projectId}`),page=p.pages?.find(p=>p.id===scope.pageId),target=page?.instances?.find(i=>i.id===scope.instanceId);
+  const p=await api(`/api/projects/${scope.projectId}`,undefined,{},candidateDeadline),page=p.pages?.find(p=>p.id===scope.pageId),target=page?.instances?.find(i=>i.id===scope.instanceId);
   const candidate=p.instanceEditing?.candidates?.find(c=>c.id===candidateId&&c.requestId===value.requestId&&value.requestId===requestId&&c.pageId===scope.pageId&&c.instanceId===scope.instanceId);
   if(p.id===scope.projectId&&target?.type==='text'&&candidate&&['candidate','conflict','adopted'].includes(candidate.status))value.currentCandidate={candidateId,status:candidate.status,...(typeof candidate.adoptedAt==='string'?{adoptedAt:candidate.adoptedAt}:{}),...(Number.isInteger(p.revision)?{revision:p.revision}:{})};
  }catch{}

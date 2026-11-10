@@ -10,14 +10,14 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
 
-async function setup(t,{verify=true,identityVerifier,projectFileIO,initial=false,routed=false,clientOptions}={}){
+async function setup(t,{verify=true,identityVerifier,projectFileIO,initial=false,routed=false,clientOptions,openClient,now}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-project-change-')),service=new ProjectService(join(root,'projects'),{projectFileIO}),privateDirectory=join(root,'private'),opened=[],envelopes=[];const originalPlanning=routed?'00000000-0000-0000-0000-000000000081':'original-planning',originalEditing=routed?'00000000-0000-0000-0000-000000000082':'original-editing',candidatePlanning=routed?'00000000-0000-0000-0000-000000000083':'candidate-planning';
  const p=await service.create({name:'更换项目工程',width:512,height:512});
  await service.addText(p.id,{content:'保留的原稿'});
  if(!initial){await service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'original-project',name:'原项目'});
  for(const role of ['planning','editing'])await service.bindConversation(p.id,{actor:'user',role,pageId:p.pages[0].id,operationId:'original-'+role,evidence:'既有绑定',binding:{host:'local',projectId:'original-project',threadId:role==='planning'?originalPlanning:originalEditing,title:role==='planning'?'原规划聊天':'原编辑聊天'}});}
  const servers=[],services=new Set([service]);const start=async(active=service)=>{services.add(active);
-  const server=await startTestServer(()=>createEditorServer({root:service.root,service:active,clientOptions,...(routed?{codex:{routing:true,timeoutMs:10,verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控宿主边界'}]))}}:{}),bindingOptions:{privateDirectory,openClient:async url=>{opened.push(url);return {status:'opened'};},...(verify?{verifyIdentity:identityVerifier??(async({proof,challenge})=>{if(proof!=='native-test-proof')throw Error('无效');return {...challenge,host:'local',projectId:'new-project',projectName:'候选项目',threadId:candidatePlanning,threadTitle:'候选规划聊天'};})}:{})}}));
+  const server=await startTestServer(()=>createEditorServer({root:service.root,service:active,clientOptions,...(routed?{codex:{routing:true,timeoutMs:10,verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport:{async submit(e){envelopes.push(e);return {receipt:'queued'};}},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:'verified',evidence:'受控宿主边界'}]))}}:{}),bindingOptions:{privateDirectory,...(now?{now}:{}),openClient:async url=>{opened.push(url);return openClient?openClient(url):{status:'opened'};},...(verify?{verifyIdentity:identityVerifier??(async({proof,challenge})=>{if(proof!=='native-test-proof')throw Error('无效');return {...challenge,host:'local',projectId:'new-project',projectName:'候选项目',threadId:candidatePlanning,threadTitle:'候选规划聊天'};})}:{})}}));
   servers.push(server.server);
   const token=(await(await fetch(server.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(server.origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {...await r.json(),status:r.status};};return {...server,call};
@@ -27,6 +27,30 @@ async function setup(t,{verify=true,identityVerifier,projectFileIO,initial=false
  const returned=async(s,proof='native-test-proof')=>{const state=await s.call(path),order=JSON.parse(await readFile(join(privateDirectory,'.connection-orders',state.operation.id+'.json'),'utf8'));const payload={projectId:p.id,operationId:order.id,digest:order.digest,proof};return {order,async send(){const r=await fetch(s.origin+`/api/manual-binding/${order.id}/result`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+order.callbackToken},body:JSON.stringify(payload)});return {...await r.json(),status:r.status};}};};
  return {root,service,p,opened,envelopes,start,path,returned,originalPlanning,originalEditing,candidatePlanning};
 }
+
+test('更换项目打开失败可查看原说明，原回写后仍须核对影响并明确确认',async t=>{
+ const f=await setup(t,{openClient:async()=>{throw Error('受控链接未关联');}}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>editor.dispose());
+ editor.$('#codex-instruction').value='项目更换前的本地要求';await editor.click('#conversation-button');await editor.click('#conversation-change-project');await editor.click('#conversation-change-project');
+ const original=await s.call(f.path),details=editor.$('#conversation-change-handoff');assert.ok(details,'项目更换卡片应显示原连接说明');assert.equal(details.hidden,false);assert.ok(editor.$('#conversation-change-handoff-text').textContent.includes(original.operation.handoff.prompt));
+ assert.equal(original.operation.handoff.prompt,new URL(f.opened[0]).searchParams.get('prompt'));assert.equal(editor.$('#conversation-change-confirm').hidden,true);
+ await editor.click('#conversation-change-check');assert.equal((await s.call(f.path+'/begin',{confirmed:true,kind:'project-change'})).operation.id,original.operation.id);assert.equal(f.opened.length,1);
+ const r=await f.returned(s);assert.equal((await r.send()).operation.state,'awaiting-confirmation');await editor.click('#conversation-change-check');assert.equal(details.hidden,true);assert.equal(editor.$('#conversation-change-handoff-text').textContent,'');assert.equal(editor.$('#conversation-change-confirm').hidden,false);assert.equal((await s.call(f.path)).project.conversationBindings.codexProject.projectId,'original-project');
+ await editor.click('#conversation-change-confirm');assert.equal((await s.call(f.path)).operation.state,'bound');await editor.click('#conversation-back');assert.equal(editor.$('#codex-instruction').value,'项目更换前的本地要求');assert.equal(f.service.current(f.p.id).instanceEditing,undefined);assert.equal(f.opened.length,1);
+});
+
+test('候选连接单过期后收起原说明与确认入口，保留原项目供核对',async t=>{
+ let now=Date.now();const f=await setup(t,{now:()=>now,openClient:async()=>{throw Error('受控链接未关联');}}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#conversation-change-project');await editor.click('#conversation-change-project');const begun=await s.call(f.path);assert.equal(editor.$('#conversation-change-handoff').hidden,false);
+ const r=await f.returned(s);await r.send();await editor.click('#conversation-change-check');assert.equal(editor.$('#conversation-change-confirm').hidden,false);
+ now=begun.operation.expiresAt+1;await editor.click('#conversation-change-check');const state=await s.call(f.path);assert.equal(state.operation.id,begun.operation.id);assert.equal(state.operation.handoff,null);assert.equal(editor.$('#conversation-change-handoff').hidden,true);assert.equal(editor.$('#conversation-change-confirm').hidden,true);assert.match(editor.$('#conversation-change-status').textContent,/已过期/);assert.equal(state.project.conversationBindings.codexProject.projectId,'original-project');assert.equal(f.opened.length,1);
+});
+
+test('切换工程后项目更换卡片不保留上一工程的原连接说明',async t=>{
+ const f=await setup(t,{openClient:async()=>{throw Error('受控链接未关联');}}),other=await f.service.create({name:'另一工程',width:64,height:64});await f.service.selectCodexProject(other.id,{actor:'user',host:'local',projectId:'other-project',name:'另一项目'});
+ const s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#conversation-change-project');await editor.click('#conversation-change-project');assert.equal(editor.$('#conversation-change-handoff').hidden,false);
+ await editor.click('#conversation-back');await editor.click('#home-button');const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');
+ assert.equal(editor.$('#conversation-change-handoff').hidden,true);assert.equal(editor.$('#conversation-change-handoff-text').textContent,'');assert.equal((await s.call(`/api/projects/${other.id}/manual-binding`)).operation,null);assert.equal(f.opened.length,1);
+});
 
 test('更换项目先核验候选再展示影响，明确确认后原子更换且冷重开保留本地成果与原聊天历史',async t=>{
  const f=await setup(t),s=await f.start(),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));await f.service.importPng(f.p.id,{name:'保留原图',bytes:png});const before=structuredClone(f.service.current(f.p.id));
@@ -143,7 +167,7 @@ test('更换项目停止页面等待后迟到打开响应只更新原候选，�
 });
 
 test('原生候选回写后移出项目时确认保留原归属，恢复原身份后仅保存同一更换结果',async t=>{
- let native;const f=await setup(t,{identityVerifier:input=>native.verifyIdentity(input)}),home=join(f.root,'native-codex');await mkdir(home);
+ let native;const f=await setup(t,{identityVerifier:input=>native.verifyIdentity(input),openClient:async()=>{throw Error('受控链接未关联');}}),home=join(f.root,'native-codex');await mkdir(home);
  const indexPath=join(home,'state_5.sqlite'),index=new DatabaseSync(indexPath);
  index.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,project_id TEXT,cwd TEXT,archived INTEGER,name TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE project_roots(project_id TEXT,path TEXT,position INTEGER)');
  index.prepare('INSERT INTO projects VALUES(?,?)').run('native-candidate-project','候选项目');
@@ -153,10 +177,11 @@ test('原生候选回写后移出项目时确认保留原归属，恢复原身�
  const historyPath=join(home,'thread_history_1.sqlite'),history=new DatabaseSync(historyPath);
  history.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');history.close();
  native=createLocalCodexIdentity({codexHome:home});const s=await f.start(),before=(await s.call(`/api/projects/${f.p.id}`));
- await s.call(f.path+'/begin',{confirmed:true,kind:'project-change'});const r=await f.returned(s,{threadId:f.candidatePlanning,projectId:'new-project'});
+ const opened=await s.call(f.path+'/begin',{confirmed:true,kind:'project-change'});const r=await f.returned(s,{threadId:f.candidatePlanning,projectId:'new-project'});
+ assert.equal(opened.operation.state,'open-failed');assert.equal(opened.operation.handoff.operationId,r.order.id);assert.equal(opened.operation.handoff.digest,r.order.digest);assert.equal(opened.operation.handoff.prompt,new URL(f.opened[0]).searchParams.get('prompt'));
  assert.equal((await r.send()).status,403);assert.equal((await s.call(f.path)).project.conversationBindings.codexProject.projectId,'original-project');
  const received=new DatabaseSync(historyPath);received.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?)').run(f.candidatePlanning,'candidate-user-message','candidate-turn',Date.now(),'userMessage',JSON.stringify({content:`初始化 ${r.order.id} ${r.order.digest}`}),1);received.close();
- assert.equal((await r.send()).operation.state,'awaiting-confirmation');const preview=await s.call(f.path+'/preview');assert.equal(preview.change.candidate.projectId,'new-project');
+ const receivedCandidate=await r.send();assert.equal(receivedCandidate.operation.state,'awaiting-confirmation');assert.equal(receivedCandidate.operation.id,r.order.id);assert.equal(receivedCandidate.operation.handoff,null);assert.equal(receivedCandidate.project.conversationBindings.codexProject.projectId,'original-project');const preview=await s.call(f.path+'/preview');assert.equal(preview.change.candidate.projectId,'new-project');
  const move=projectId=>{const db=new DatabaseSync(indexPath);db.prepare('UPDATE threads SET project_id = ? WHERE id = ?').run(projectId,f.candidatePlanning);db.close();};
  move('other-native-project');
  const input={confirmed:true,orderId:r.order.id,confirmationDigest:preview.change.confirmationDigest},rejected=await s.call(f.path+'/confirm',input);

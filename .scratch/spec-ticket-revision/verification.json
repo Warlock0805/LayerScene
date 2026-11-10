@@ -1,0 +1,113 @@
+{
+  "kind": "spec-and-draft-ticket-validation",
+  "date": "2026-11-10",
+  "baseCommit": "c13bd8331e03b1b3d0c4bf4e45f773c5c615857e",
+  "files": [
+    ".scratch/spec-ticket-applicability.md",
+    ".scratch/portable-codex-connection/spec.md",
+    ".scratch/usability-and-integration/spec.md",
+    ".scratch/workflow-reliability/spec.md",
+    ".scratch/portable-codex-connection/requirements-map.md",
+    ".scratch/usability-and-integration/requirements-map.md",
+    ".scratch/workflow-reliability/requirements-map.md",
+    ".scratch/spec-ticket-revision/review-plan.md",
+    ".scratch/spec-ticket-revision/verification.json"
+  ],
+  "requirements": [
+    {
+      "spec": "portable-codex-connection",
+      "stories": 58,
+      "scenarios": 21,
+      "mappingComplete": true
+    },
+    {
+      "spec": "usability-and-integration",
+      "stories": 70,
+      "scenarios": 12,
+      "mappingComplete": true
+    },
+    {
+      "spec": "workflow-reliability",
+      "stories": 44,
+      "scenarios": 8,
+      "mappingComplete": true
+    }
+  ],
+  "mappedTotal": 213,
+  "existingTicketsUnchanged": 135,
+  "completedUnchanged": 115,
+  "supersededUnchanged": 3,
+  "publishedOpenUnchanged": 17,
+  "draftTickets": 20,
+  "draftPublished": false,
+  "draftBlockingEdges": {
+    "连接02": [],
+    "连接04": [],
+    "连接05": [],
+    "连接06": [],
+    "连接07": [],
+    "连接09": [],
+    "连接13": [],
+    "画布05": [],
+    "画布14": [],
+    "画布15": [],
+    "画布16": [],
+    "画布06": [
+      "画布05"
+    ],
+    "画布07": [],
+    "画布09": [],
+    "画布10": [],
+    "连接12": [
+      "连接02",
+      "连接04",
+      "连接05",
+      "连接06",
+      "连接07",
+      "连接09",
+      "连接13"
+    ],
+    "画布13": [
+      "画布06",
+      "画布07",
+      "画布09",
+      "画布10",
+      "画布14",
+      "画布15",
+      "画布16"
+    ],
+    "画布02": [],
+    "工作流07": [
+      "画布02"
+    ],
+    "工作流08": []
+  },
+  "draftFrontier": [
+    "连接02",
+    "连接04",
+    "连接05",
+    "连接06",
+    "连接07",
+    "连接09",
+    "连接13",
+    "画布05",
+    "画布14",
+    "画布15",
+    "画布16",
+    "画布07",
+    "画布09",
+    "画布10",
+    "画布02",
+    "工作流08"
+  ],
+  "draftAcyclic": true,
+  "localLinksChecked": 90,
+  "brokenLinks": 0,
+  "sourceRulesADRUnchanged": true,
+  "protectedOriginalChanges": {
+    ".scratch/workflow-reliability/current-session-plan.md": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+    ".scratch/workflow-reliability/execution/reward-current-state.json": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b"
+  },
+  "worktreeCount": 9,
+  "validationScope": "文档、编号、映射、依赖及既有成果保护；未运行产品或图片验收"
+}

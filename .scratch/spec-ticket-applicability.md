@@ -2,7 +2,7 @@
 
 核对日期：2026-11-10。需求依据为已确认的[工程主聊天规格](unified-project-coordination/spec.md)、[方案确认](unified-project-coordination/design-review.md)及[ADR-0008](../docs/adr/0008-current-chat-coordination.md)。本索引只组织跨规格关系，不另行定义产品行为。
 
-任务计数、历史评论保护及本地链接的核对结果见[验证记录](spec-ticket-applicability-check.json)。
+上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。本次规格正文及逐条映射见[拆分审阅方案](spec-ticket-revision/review-plan.md)与[本次验证](spec-ticket-revision/verification.json)；拟议切片确认前，下面的17张开放票及135张总数仍是已发布状态。
 
 ## 当前使用规则
 

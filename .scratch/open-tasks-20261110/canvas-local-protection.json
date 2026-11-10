@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-10T17:12:41.401Z",
+  "checks": [
+    {
+      "path": ".runtime/editor-projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/project.json",
+      "sha256": "63ae2f3f287d6ec3254bbf0ae781d619e439085d42b8aba39da143a877a785c5",
+      "unchanged": true
+    },
+    {
+      "path": ".runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json",
+      "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/current-session-plan.md",
+      "sha256": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/execution/reward-current-state.json",
+      "sha256": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b",
+      "unchanged": true
+    }
+  ],
+  "originalFilesUnchanged": true,
+  "address": "http://127.0.0.1:4325/",
+  "productPid": 27764,
+  "restoredProjectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf"
+}

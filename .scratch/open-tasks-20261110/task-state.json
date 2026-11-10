@@ -209,7 +209,7 @@
       "merged": true
     }
   ],
-  "updatedAt": "2026-11-10T16:45:28.469Z",
+  "updatedAt": "2026-11-10T17:25:04.449Z",
   "productSource": "26265ae2309fafebe00d98de0c72fbffa714856d",
   "completedThisScope": [
     "P02",
@@ -292,5 +292,11 @@
       "id": "W07",
       "condition": "用户要求保留开放，等待完整同任务插件能力。"
     }
-  ]
+  ],
+  "lastLocalBrowserEvidence": {
+    "path": "canvas-local-browser.md",
+    "projectId": "e2e1d413-038c-4da4-9fc6-e782176b4e81",
+    "revision": 128,
+    "newExternalOperations": 0
+  }
 }

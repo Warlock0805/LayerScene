@@ -1,6 +1,6 @@
 # 20项任务验收状态
 
-集成分支：`codex/open-tasks-integration-20261110`。当前产品核心补修：`26265ae2309fafebe00d98de0c72fbffa714856d`，插件补修`57da6bcc89ed5f54bb0e12f50870582f6ddd210a`。更新时间：2026-11-10T16:36:40.877Z。
+集成分支：`codex/open-tasks-integration-20261110`。当前产品核心补修：`26265ae2309fafebe00d98de0c72fbffa714856d`，插件补修`57da6bcc89ed5f54bb0e12f50870582f6ddd210a`。更新时间：2026-11-10T17:23:35.843Z。
 
 本范围9项完成、11项开放；全库138票为124 completed、3 wontfix、11开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
@@ -15,18 +15,20 @@
 | [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置及源主聊天实际接入已执行；候选同原单身份HTTP403，原返回保留，尚未确认项目更换或重审提交同草稿。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
 | [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 真实工具单文字回流、采用保存冷开已验；当前采用视图补修21项及双轴复验通过，实际MCP Apps面板及最新缓存宿主加载仍未验。 |
-| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 受控软件验证已整合；独立截图换风格真实图片及视觉质量待批准、待验。 |
+| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证，首项结合适用窄窗用例核对；真实图片和视觉质量仍待批准、待验。 |
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验；原生图片工具同时调用未验，保持开放。 |
-| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 真实源版本复用已验；指定局部新候选及跨实例验收仍待图片批准。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 固定地址精确单实例及未批准局部提案已核对；指定新候选、质量及跨实例同步仍待图片批准。 |
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
-| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 软件布局保留与明确位移验证已整合；真实图片及视觉质量待批准、待验。 |
-| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 文字需求与512×512样本已准备；真实创作及视觉质量待批准、待验。 |
-| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 整图局部框选/版本/保存软件链已整合；真实局部细节图及视觉质量待批准、待验。 |
+| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 固定地址保留风格、按钮整体右移50px输入及审阅/返回/重开已补证；真实图片及质量待验。 |
+| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 固定地址无原图文字起点及512×512原需求已复核；真实创作及质量待验。 |
+| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 固定地址具体版本、实际矩形圈选及保存重开已补证；真实局部细节图及质量仍待验。 |
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | 等待U02；用户明确保留开放，后续需插件完整同任务承载与收益比较能力。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 
 [合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过；后续插件补修14项、时效补修139项及合并增量14项单列，额外批准的原身份续期已保存，唯一文字请求已回流采用并冷重开；[真实链](zero-text-01.real-chain.md)分别记录MCP工具、宿主与浏览器事实，实际插件面板待验。图片调用0。
 
 最新增量见[插件当前状态审查](candidate-state-review.md)、[P12原说明审查](p12-handoff-review.md)及[P12真实现场](p12-live-chain.md)。P12原回写拒绝后已到期并保全，原环境及QA119恢复；该票没有提交文字或图片。所有11张未验票继续开放。
+
+[固定地址五路线点验](canvas-local-browser.md)补足本地入口、未批准审阅、返回和浏览器重开，源文件及原工程保持；U05首项核对，整票9/20结论保持。真实宿主和图片质量继续按各票核对。

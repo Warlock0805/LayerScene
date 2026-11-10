@@ -1,0 +1,278 @@
+{
+  "at": "2026-11-10T17:10:24.094Z",
+  "phase": "after-reopen",
+  "projectId": "e2e1d413-038c-4da4-9fc6-e782176b4e81",
+  "revision": 128,
+  "projectFileSha256": "553a5a7307a4e4a076608ea34fda6aa6474b159067224d0a98da8a7feffdee21",
+  "checks": {
+    "sourceQAUnchanged": true,
+    "originalFivePagesUnchanged": true,
+    "noCurrentCodexBinding": true,
+    "layoutSourceMatches": true,
+    "layoutControlsMatch": true,
+    "restyleControlsMatch": true,
+    "detailSourceMatches": true,
+    "detailRegionMatches": true,
+    "textHasNoSource": true,
+    "newInputsUnapproved": true,
+    "visualHistoryIdsUnchanged": true,
+    "instanceGeometryAndVersionUnchanged": true,
+    "candidateFileUnchanged": true,
+    "buttonFileUnchanged": true,
+    "revisionApprovalsUnchanged": true,
+    "savedBytesUnchanged": true
+  },
+  "pages": [
+    {
+      "id": "9aa1fd04-348e-4318-a816-78159e518c4e",
+      "name": "布局调整 · 零图片现场",
+      "width": 640,
+      "height": 480,
+      "instanceIds": [],
+      "input": {
+        "digest": "ea3788ae9f60f5dc5f2fab6edea1b79acc5b54813e6a5fc9878e5af2711ec1b2",
+        "functions": "深蓝底图、压暗蒙层、蓝色奖励弹窗、橙金确认按钮；文字“领取奖励”“金币 +100”“确认”。",
+        "visualRequirements": "",
+        "creationControls": {
+          "style": "preserve",
+          "layout": "change",
+          "layoutRequirements": "确认按钮底板和“确认”整体右移50px，垂直位置、尺寸不变；标题“领取奖励”、数值“金币 +100”、面板与外围元素保持原位置。",
+          "instructions": "仅将橙金色确认按钮底板与“确认”文字作为整体向右移动50个源图像素；保留原风格、全部其他内容、文字、数值及蒙层。"
+        },
+        "structureReference": {
+          "id": "0502ac63-209e-4e31-a0d7-bc240dfa9cac",
+          "sha256": "e7dc6515637c6ae1173b21add9f06816339fd8bb12904d1166eaa27a050574c9",
+          "width": 640,
+          "height": 480
+        },
+        "detailTarget": null,
+        "preservation": {
+          "rules": {
+            "layout": "仅确认按钮底板及“确认”整体右移50px，原尺寸与垂直位置保持，其余元素位置和比例保持。",
+            "text": "“领取奖励”“金币 +100”“确认”逐字及字体、字号、颜色保持；“确认”随按钮移动。",
+            "values": "金币 +100的符号与数字完整保持。",
+            "overlay": "原有整体压暗、弹窗与底图的模态前后层次及透明关系保持。",
+            "artwork": "保留深蓝底图、蓝色面板、青蓝边框与顶部内线、橙金按钮的原材质、配色、圆角与效果。",
+            "changeArea": "仅按钮及其文字的新旧占位区域允许变化，原占位处用同一面板底面衔接；其他区域保持。"
+          },
+          "region": null
+        }
+      },
+      "applicableApprovalIds": [],
+      "attemptIds": [],
+      "requestIds": [],
+      "candidateIds": []
+    },
+    {
+      "id": "fb29ac48-2714-4771-a5fd-d09072fca525",
+      "name": "截图换风格 · 零图片现场",
+      "width": 640,
+      "height": 480,
+      "instanceIds": [],
+      "input": {
+        "digest": "9cb03f8ae91349c0e455a080595247939e56db487c4fe68327e421aa4bb9c2f6",
+        "functions": "深蓝底图、独立压暗蒙层、奖励弹窗底板、确认按钮底板；普通文字“领取奖励”“金币 +100”“确认”。",
+        "visualRequirements": "将奖励确认弹窗改为青蓝水墨表现，保留全部功能、位置比例、文字“领取奖励”“金币 +100”“确认”、原蒙层压暗及模态前后关系。",
+        "creationControls": {
+          "style": "change",
+          "layout": "preserve",
+          "layoutRequirements": ""
+        },
+        "structureReference": {
+          "id": "29bb4531-47ad-40a8-9381-66ee45096927",
+          "sha256": "e7dc6515637c6ae1173b21add9f06816339fd8bb12904d1166eaa27a050574c9",
+          "width": 640,
+          "height": 480
+        },
+        "detailTarget": null,
+        "preservation": {
+          "rules": {
+            "layout": "所有功能成员、区域顺序、相对位置、大小比例保持原图。",
+            "text": "“领取奖励”“金币 +100”“确认”逐字保留，保持对应位置和可读性。",
+            "values": "+100的符号与数字完整保留。",
+            "overlay": "保留整层压暗，弹窗在前、底图在后的模态关系及透明层次。",
+            "artwork": "只将配色、造型、材质与装饰统一为青蓝水墨表现，不增删功能成员。",
+            "changeArea": "仅改变整体视觉表现；布局、功能内容、普通文字和数值保持。"
+          },
+          "region": null
+        }
+      },
+      "applicableApprovalIds": [],
+      "attemptIds": [],
+      "requestIds": [],
+      "candidateIds": []
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "width": 941,
+      "height": 1671,
+      "instanceIds": [
+        "8cb8af8a-3bd3-4e44-b9c0-a1e6e11c5061",
+        "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+        "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+        "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+        "c6dec763-f859-4233-817e-ee542168965a",
+        "2b89aadb-c5f6-4d7d-974d-33d638fc0e93",
+        "addcfb16-a8fa-4c05-b485-041cd8869432",
+        "1dc9f4c7-66a0-4b18-b9d5-c43ffaf13b7a",
+        "35651775-c171-47fd-aaf6-8b661dda9882",
+        "a984b773-611d-422e-9283-dca00025fb23",
+        "70852bc3-a905-4e22-909f-a51045589c23",
+        "694ed592-b283-4dc2-9aa4-018c56ee18dd",
+        "5b7788ff-0641-4de9-a011-ff71e3731326",
+        "2d04fff5-263a-4010-ab6a-fc783e848b5e",
+        "94f49c6f-0178-493e-8efb-3f28627a8b03",
+        "e3408576-92bb-48c0-9358-23cce385c755",
+        "3fe6a604-35ac-4e73-9369-6f902994e112"
+      ],
+      "input": {
+        "digest": "7e0b2baddfe94fa183bd392bb46d1051602cc86610678e749ffbdfddfbc633d9",
+        "functions": "保持所选941×1671视觉稿的全部功能、卡位、普通文字和数值，只修改第一张问号卡的底板表现。",
+        "visualRequirements": "",
+        "creationControls": {
+          "style": "preserve",
+          "layout": "preserve",
+          "layoutRequirements": "",
+          "instructions": "只把中部左上第一张问号卡的紫色底板改为与所选视觉稿一致的青蓝水墨材质；保持问号、白色边框、卡位几何和所有其他内容。"
+        },
+        "structureReference": {
+          "id": "db622312-b711-4d33-af46-e7f4cf404870",
+          "sha256": "94a00c34e0f37eaef58ef5d4adcb7330dc88cf7b7752bbec593e351df8e8335d",
+          "width": 941,
+          "height": 1671
+        },
+        "detailTarget": {
+          "kind": "region",
+          "description": "仅修改中部第一张问号卡的底板配色与材质；问号、白色边框、位置和尺寸保持。矩形外全部内容保持原图。",
+          "source": {
+            "kind": "candidate",
+            "id": "69db99f9-132f-4306-ae1f-ba30354fcfd2",
+            "interfaceVersionId": "69db99f9-132f-4306-ae1f-ba30354fcfd2",
+            "file": "visual-drafts/69db99f9-132f-4306-ae1f-ba30354fcfd2/original.png",
+            "sha256": "be469ee2e97bda0cdbe442cf0a859d4d9dec4476ea1305654b7c17fa31bbd6cd",
+            "width": 941,
+            "height": 1671
+          },
+          "preserveOutside": {
+            "content": true,
+            "layout": true,
+            "style": true
+          },
+          "region": {
+            "x": 131,
+            "y": 850,
+            "width": 130,
+            "height": 81
+          }
+        },
+        "preservation": {
+          "rules": {
+            "layout": "所有卡位、边框、相对位置、尺寸和整体布局保持所选视觉稿。",
+            "text": "全部普通文字与问号字形保持，不增加、删减或改写。",
+            "values": "全部原数值和符号保持。",
+            "overlay": "原有蒙层、透明关系及前后层级保持。",
+            "artwork": "仅第一张问号卡底板改为青蓝水墨材质，问号与白色边框、其余美术保持。",
+            "changeArea": "只允许原图圈选x131、y850、宽130、高81内的卡底板变化；矩形外与原图逐像素一致。"
+          },
+          "region": {
+            "x": 131,
+            "y": 850,
+            "width": 130,
+            "height": 81
+          }
+        }
+      },
+      "applicableApprovalIds": [],
+      "attemptIds": [
+        "69db99f9-132f-4306-ae1f-ba30354fcfd2"
+      ],
+      "requestIds": [
+        "535463a0-5af4-473a-bb5e-d6ab804d94b5"
+      ],
+      "candidateIds": [
+        "69db99f9-132f-4306-ae1f-ba30354fcfd2"
+      ]
+    },
+    {
+      "id": "58b561b8-35f6-4bbe-ad4a-0075b9aff35c",
+      "name": "文字创作验收 · 奖励展示",
+      "width": 512,
+      "height": 512,
+      "instanceIds": [],
+      "input": {
+        "digest": "8d7ad643cef8cdb4e810116672b7134172af720b5d5bfbb95fd003cc7e3f6485",
+        "functions": "温暖、明亮的休闲游戏木质奖励展示页。顶部标题“奖励展示”，中央一个金币图标与数值“100”，底部一个完整按钮，文案“领取”。512×512，内容完整可见、可读，无额外玩家功能。",
+        "visualRequirements": "温暖、明亮的休闲游戏木质奖励展示页。顶部标题“奖励展示”，中央一个金币图标与数值“100”，底部一个完整按钮，文案“领取”。512×512，内容完整可见、可读，无额外玩家功能。",
+        "creationControls": {
+          "style": "change",
+          "layout": "change",
+          "layoutRequirements": ""
+        },
+        "structureReference": null,
+        "detailTarget": null,
+        "preservation": {
+          "rules": {
+            "layout": "按已确认布局控制执行",
+            "text": "保留未明确要求修改的全部普通文字",
+            "values": "保留未明确要求修改的全部数值",
+            "overlay": "保留原蒙层与模态层次，须实际对照",
+            "artwork": "按已确认风格控制执行，保留未明确指定修改的原美术",
+            "changeArea": "按已确认范围执行；圈选时仅合入矩形内候选"
+          },
+          "region": null
+        }
+      },
+      "applicableApprovalIds": [],
+      "attemptIds": [],
+      "requestIds": [],
+      "candidateIds": []
+    }
+  ],
+  "visualHistory": [
+    {
+      "key": "approvals",
+      "unchangedIds": true
+    },
+    {
+      "key": "attempts",
+      "unchangedIds": true
+    },
+    {
+      "key": "requests",
+      "unchangedIds": true
+    },
+    {
+      "key": "candidates",
+      "unchangedIds": true
+    }
+  ],
+  "instance": {
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "target": {
+      "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+      "type": "image",
+      "name": "确认按钮底板",
+      "componentId": "6729de8f-b6d4-46aa-bd92-09e54926bcd0",
+      "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+      "x": 218.78447872837774,
+      "y": 270.02666666666664,
+      "width": 202.8985507246377,
+      "height": 67.66666666666667,
+      "rotation": 0
+    },
+    "revisionProposalIds": [
+      "e3f45a48-70c4-45ff-9598-2633ea4549a1"
+    ],
+    "revisionApprovalIds": []
+  },
+  "newExternalOperations": {
+    "newMainChats": 0,
+    "identityDeliveries": 0,
+    "diagnosticDeliveries": 0,
+    "businessRequests": 0,
+    "imageCalls": 0
+  },
+  "qualification": "真实浏览器仅保存输入和准备未批准局部范围；保留的历史请求/候选不计为新业务，不证明宿主或图片质量",
+  "savedBytesUnchanged": true
+}

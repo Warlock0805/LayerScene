@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-10T17:22:26.585Z",
+  "requestId": "u02-zero-text-20261110-4097515c-01",
+  "status": "completed",
+  "hasCurrentCandidate": false,
+  "currentCandidate": null,
+  "isError": false,
+  "kind": "真实宿主只读查询同一原请求；无新业务，当前采用字段尚未返回"
+}

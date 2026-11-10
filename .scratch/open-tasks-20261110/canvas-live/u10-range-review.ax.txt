@@ -1,0 +1,288 @@
+Browser tab: 1, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+0 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	1 container
+		2 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		3 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本
+		697 text 已保存
+		5 container Description: 工程操作, ID: project-actions
+			6 button 工程列表, ID: home-button
+			7 container Description: 编辑历史, ID: history-actions
+				8 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				9 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			10 button 保存工程, ID: save-button
+			11 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			12 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			13 button 图片与组件依赖, ID: runtime-settings-button
+			14 button Codex连接设置, ID: client-settings-button
+			15 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			16 button 设置, ID: settings-button
+	259 text 原图已保存并显示，可继续修改或分析。
+	18 container editor
+		19 container
+			20 container Description: 主工作区, ID: workflow-navigation
+				21 heading 工作区, Value: 2
+					22 text 工作区
+				23 button (collapsed) Description: 界面设计, ID: visual-button, Secondary Actions: Expand
+				24 button (expanded) Description: 组件制作, ID: generation-button, Secondary Actions: Collapse
+			25 container Description: 当前画布工具, ID: workspace-context-tools
+				26 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				27 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				28 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				29 button (collapsed) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Expand
+				30 button 组件制作聊天, ID: workspace-chat
+			31 container 页面与图层
+				32 heading 界面与进度, Value: 2
+					33 text 界面与进度
+				34 container
+					35 text 页面排序
+					36 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						37 menu
+							38 (selected) 按页面创建时间
+							39 按页面名称
+				40 container Description: 工程页面, ID: page-list
+					613 button 页面 1 · 画布可编辑, Help: 720 × 1280 像素 · 2 个对象
+					614 button 青蓝水墨 · 代表页 · 历史记录, Help: 941 × 1671 像素 · 17 个对象
+					615 button 宿主接入核验 · 历史记录, Help: 640 × 480 像素 · 4 个对象
+					616 button 奖励确认弹窗 · 历史记录, Help: 640 × 480 像素 · 7 个对象
+					617 button 文字创作验收 · 奖励展示 · 视觉稿待提交, Help: 512 × 512 像素 · 0 个对象
+					618 button 布局调整 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+					619 button 截图换风格 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+				46 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				47 button 新建页面, ID: new-page-button
+				48 button 删除页面, ID: batch-delete-pages
+				49 heading 图层, Value: 2
+					50 text 图层
+				51 button 添加普通文字, ID: add-text
+				52 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				53 container 图层操作
+					54 button 上移
+					55 button 下移
+					56 button 显示 / 隐藏
+					57 button 锁定 / 解锁
+					58 button 编组
+					59 button 解组
+					60 button 选择页面
+					61 button 删除选中图层, ID: delete-layer
+				62 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+				367 container layer-list
+					620 checkbox 文字 · 普通文字 T003, Value: 0
+					621 checkbox 文字 · 普通文字 T002, Value: 0
+					622 checkbox 文字 · 普通文字 T001, Value: 0
+					623 checkbox 确认按钮底板, Value: 1
+					624 checkbox 弹窗底板, Value: 0
+					625 checkbox 独立压暗蒙层 · 保留, Value: 0
+					626 checkbox 游戏底图 · 保留, Value: 0
+		66 container
+			627 text 奖励确认弹窗 · 640 × 480 像素
+			68 button Description: 缩小画布, ID: zoom-out
+			681 text 51%
+			70 button Description: 放大画布, ID: zoom-in
+			71 button 适合窗口, ID: fit-button
+			72 container Description: 当前界面原图, ID: page-source-tools
+				628 text 当前原图 · 奖励确认弹窗 · 完整结构参考.png
+				74 button 更换原图, ID: page-source-choose
+			378 container stage
+				629 button 游戏底图 · 保留
+					630 image 游戏底图 · 保留
+				631 button 独立压暗蒙层 · 保留
+					632 image 独立压暗蒙层 · 保留
+				633 button 弹窗底板
+					634 image 弹窗底板
+				635 button 确认按钮底板
+					636 image 确认按钮底板
+				637 button 普通文字 T001
+				638 button 普通文字 T002
+				639 button 普通文字 T003
+		391 container Description: 创作面板, ID: workflow-panel
+			392 button (expanded) 收回侧栏, ID: workflow-size, Secondary Actions: Collapse
+			640 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本 · 奖励确认弹窗 · 640 × 480 像素 · 当前原图：奖励确认弹窗 · 完整结构参考.png · 已选 1 个对象
+			394 container Description: 当前功能工具, ID: function-tools
+				395 container production-tools
+					396 button (collapsed) 制作经验, ID: experience-button, Secondary Actions: Expand
+					397 container
+						398 text 处理范围
+						399 pop up button (collapsed, settable) 处理范围, Value: 当前界面, ID: production-scope, Secondary Actions: Expand
+							400 menu
+								401 (selected) 当前界面
+								402 批量处理
+			403 container component-generation
+				404 container
+					405 heading 组件制作与审核, Value: 1
+						406 text 组件制作与审核
+					407 button 返回画布, ID: generation-back
+				408 container codex-panel
+					409 heading 选中对象修订与候选, Value: 2
+						410 text 选中对象修订与候选
+					682 text 当前选中：工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本 / 奖励确认弹窗 / 确认按钮底板
+					683 text 仅选中实例；素材版本 1 · 原图 2170 × 725；位置 218.78447872837774, 270.02666666666664 · 显示 202.8985507246377 × 67.66666666666667。局部要求由下方文字明确；布局、普通文字与其他实例保持。
+					413 container
+						414 text 修改方式
+						415 pop up button (collapsed, settable) 修改方式, Value: 重新制作选中图片, ID: codex-mode, Secondary Actions: Expand
+							416 menu
+								417 文字或布局修改
+								418 (selected) 重新制作选中图片
+						419 text 修改意见
+						420 text entry area (settable) 修改意见, Value: 仅加粗本实例确认按钮底板的浅金边框；完整外轮廓、圆角、横向比例、橙色内面、材质及透明背景保持，不增加文字，不改变其他实例。, ID: codex-instruction
+						514 text 本次新增调用上限
+						515 stepper (settable, integer) 本次新增调用上限, Value: 1, ID: revision-budget
+						516 text 停止条件
+						517 text field (settable) 停止条件, Value: 取得第一份返回后停止；失败或未知停止核对，不重试、不追加调用。, ID: revision-stop
+						421 button 审阅局部制作范围, ID: codex-submit
+						422 button 新建请求, ID: codex-new
+						423 button 恢复连接, ID: codex-recover
+						643 text 仅修改 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本 / 奖励确认弹窗 / 确认按钮底板；原版本 1，原素材 2170 × 725。要求：仅加粗本实例确认按钮底板的浅金边框；完整外轮廓、圆角、横向比例、橙色内面、材质及透明背景保持，不增加文字，不改变其他实例。。透明优先；本次新增最多 1 次；取得第一份返回后停止；失败或未知停止核对，不重试、不追加调用。。保留布局及其他引用；普通文字独立。确认后才会提交。
+						644 button 确认新增范围并提交, ID: revision-approve
+					684 text 请审阅本次新增制作范围与调用上限。
+					425 container instance-candidates
+						426 heading 当前对象的候选与历史, Value: 3
+							427 text 当前对象的候选与历史
+						428 text 当前对象还没有修改候选。
+						429 button 返回当前显示, ID: candidate-current
+						430 container
+							431 text 素材版本 1 · 已审核生成 · 当前绑定
+							432 button 比较此版本, ID: version-preview-a78e25e2-03d7-438c-9a22-8cc4bb9e117b
+							433 button (disabled) 恢复此版本, ID: version-restore-a78e25e2-03d7-438c-9a22-8cc4bb9e117b
+					434 button (collapsed) 查看请求上下文与候选, Secondary Actions: Expand
+						435 text 查看请求上下文与候选
+				436 container version-sync
+					437 heading 指定范围同步组件版本, Value: 3
+						438 text 指定范围同步组件版本
+					439 text 选择源版本和目标版本，预览后逐项勾选本次范围。实例保留各自布局。
+					440 container
+						441 text 组件
+						442 pop up button (collapsed, settable) 组件, ID: sync-component, Secondary Actions: Expand
+					443 container
+						444 text 当前使用的源版本
+						445 pop up button (collapsed, settable) 当前使用的源版本, ID: sync-source, Secondary Actions: Expand
+					446 container
+						447 text 同步到目标版本
+						448 pop up button (collapsed, settable) 同步到目标版本, ID: sync-target, Secondary Actions: Expand
+					449 button (collapsed) 版本来源详情, Secondary Actions: Expand
+						450 text 版本来源详情
+					451 button (disabled) 预览受影响实例, ID: sync-preview
+					452 text 请预览并勾选本次需要同步的实例。
+					453 button (disabled) 同步勾选的实例, ID: sync-apply
+					454 text 当前尚无同一组件的两个合格版本。完成局部制作后可在此同步。
+				519 container continuous-production-review
+					520 text 审阅当前已保存清单的实际成员、复用、路线与预算；尚无清单时请先从“组件分析”完成分析。
+					685 text 历史记录 · 原工程：2 / 2 件图片已有合格成果；副本保留素材与记录，不继承原任务执行权。
+					522 container planning-production-step
+						523 heading 清单成员、复用与制作, Value: 2
+							524 text 清单成员、复用与制作
+						525 container
+							526 text 本批制作覆盖
+							527 pop up button (collapsed, settable) 本批制作覆盖, Value: 完整界面, ID: continuous-coverage, Secondary Actions: Expand
+								528 menu
+									529 部分成员
+									530 (selected) 完整界面
+						686 text 完整界面；实际制作或复用 C01、C02；未制作：清单成员均已纳入。。范围外沿用当前独立图层；生成提示词不构成精确保留证明。
+						532 container continuous-text-dependencies
+							533 container
+								534 text 文字“领取奖励”的底板依赖
+								535 pop up button (collapsed, settable) 文字“领取奖励”的底板依赖, Value: C01 弹窗底板, ID: continuous-text-dependency-0, Secondary Actions: Expand
+									536 menu
+										537 底板待核对
+										538 明确无需底板
+										539 (selected) C01 弹窗底板
+										540 C02 确认按钮底板
+							541 container
+								542 text 文字“金币 +100”的底板依赖
+								543 pop up button (collapsed, settable) 文字“金币 +100”的底板依赖, Value: C01 弹窗底板, ID: continuous-text-dependency-1, Secondary Actions: Expand
+									544 menu
+										545 底板待核对
+										546 明确无需底板
+										547 (selected) C01 弹窗底板
+										548 C02 确认按钮底板
+							549 container
+								550 text 文字“确认”的底板依赖
+								551 pop up button (collapsed, settable) 文字“确认”的底板依赖, Value: C02 确认按钮底板, ID: continuous-text-dependency-2, Secondary Actions: Expand
+									552 menu
+										553 底板待核对
+										554 明确无需底板
+										555 C01 弹窗底板
+										556 (selected) C02 确认按钮底板
+						557 button (collapsed) 保留要求与变化区域, Secondary Actions: Expand
+							558 text 保留要求与变化区域
+						687 text 保留图层、文字、数值和蒙层需对照实际画布与输出审核；单件合格与整屏合格分别记录。
+						688 text 工程 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本；组件制作聊天 待准备；当前页 奖励确认弹窗；清单版本 4；范围：C01 弹窗底板 · 已有合格成果，零新增调用；C02 确认按钮底板 · 已有合格成果，零新增调用。首次全部合格 0 次；原范围已分配上限 4 次；本次新增上限 0 次。合格图片入库与版本保存、图片与普通文字装配、工程保存均属于本批成果操作。历史批准与余额供核对，副本不继承原请求、批准与预算的执行权。
+						561 container continuous-production-members
+							562 container
+								563 checkbox (settable, integer) Description: C01 · 弹窗底板, Value: 1, ID: production-member-C01
+								564 text 历史记录 · 原工程：已有合格独立素材 · 已在画布中
+								565 button (collapsed) 选择已有合格素材 · 0次新增调用, Secondary Actions: Expand
+									566 text 选择已有合格素材 · 0次新增调用
+							567 container
+								568 checkbox (settable, integer) Description: C02 · 确认按钮底板, Value: 1, ID: production-member-C02
+								569 text 历史记录 · 原工程：已有合格独立素材 · 已在画布中
+								570 button (collapsed) 选择已有合格素材 · 0次新增调用, Secondary Actions: Expand
+									571 text 选择已有合格素材 · 0次新增调用
+						689 text 历史范围只读；副本不继承原工程执行权。请回原工程核对原任务；副本新制作须保存当前清单并另行确认新范围与预算。
+						573 button (collapsed) 原批准的路线、上限与停止条件, Secondary Actions: Expand
+							574 text 原批准的路线、上限与停止条件
+						575 text 独立可编辑文字：领取奖励、金币 +100、确认。
+						576 button (disabled) 历史范围只读 · 2件图片, ID: continuous-create
+				651 text 历史记录 · 原工程：奖励确认弹窗 · 弹窗底板：聊天等待结果待核实；保留原请求，尚未领取实际生图调用；分配上限 2 次；原工程剩余额度 待原账本核对（历史账本记录）；经验候选待单件规格确认。等待聊天响应超时，结果待核实 副本不继承原请求、批准与预算的执行权；请回原工程核对。
+				456 text 组件运行依赖已就绪，可继续制作。
+				457 button 检查组件运行依赖, ID: generation-check-dependencies
+				458 button 图片与组件依赖设置, ID: generation-prepare-dependencies
+				652 text 历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。
+				460 container
+					461 text 查看已批准组件的制作记录
+					462 pop up button (collapsed, settable) 查看已批准组件的制作记录, Value: C01 · 弹窗底板 · 透明PNG · 批准 2026-11-07 02:03:14 · 总上限 4 次 · 已有制作记录, ID: generation-component, Secondary Actions: Expand
+						463 menu
+							653 (selected) C01 · 弹窗底板 · 透明PNG · 批准 2026-11-07 02:03:14 · 总上限 4 次 · 已有制作记录
+							654 C02 · 确认按钮底板 · 透明PNG · 批准 2026-11-07 02:03:14 · 总上限 4 次
+							655 C01 · 弹窗底板 · 透明PNG · 批准 2026-11-09 07:42:46 · 总上限 4 次 · 已有制作记录
+							656 C02 · 确认按钮底板 · 透明PNG · 批准 2026-11-09 07:42:46 · 总上限 4 次 · 已有制作记录
+				468 container generation-history
+					657 text 历史记录 · 原工程：奖励确认弹窗 · 弹窗底板：聊天等待结果待核实；保留原请求，尚未领取实际生图调用；分配上限 2 次；原工程剩余额度 待原账本核对（历史账本记录）；经验候选待单件规格确认。等待聊天响应超时，结果待核实 副本不继承原请求、批准与预算的执行权；请回原工程核对。
+					658 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						659 text 查看制作身份、冻结规格与审核摘要
+					660 text 历史记录 · 原工程：奖励确认弹窗 · 弹窗底板：已停止：批准额度已用完；该次未交付，原记录保留；分配上限 2 次；已用额度 2/2 次；修正依据：实际原尺寸深浅底显示面板内部出现大型矩形镂空透底带，平面被破坏；原工程剩余额度 0 次（历史账本记录）；已冻结采用 0 条制作经验。实际原尺寸深浅底显示面板内部出现大型矩形镂空透底带，平面被破坏 副本不继承原请求、批准与预算的执行权；请回原工程核对。
+					661 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						662 text 查看制作身份、冻结规格与审核摘要
+					663 link Description: 查看原候选 PNG, ID: generation-candidate-f1648f18-73a6-4099-8110-6677fb7372d5, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5
+					664 link Description: 查看原尺寸浅底预览, ID: generation-preview-light-f1648f18-73a6-4099-8110-6677fb7372d5, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5?background=light
+					665 link Description: 查看原尺寸深底预览, ID: generation-preview-dark-f1648f18-73a6-4099-8110-6677fb7372d5, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/f1648f18-73a6-4099-8110-6677fb7372d5?background=dark
+					666 text 历史记录 · 原工程：奖励确认弹窗 · 确认按钮底板：合格版本已在画布使用；分配上限 2 次；已用额度 1/2 次；原工程剩余额度 待原账本核对（历史账本记录）；已冻结采用 0 条制作经验。 副本不继承原请求、批准与预算的执行权；请回原工程核对。
+					667 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						668 text 查看制作身份、冻结规格与审核摘要
+					669 link Description: 查看原候选 PNG, ID: generation-candidate-c56700f8-7eae-4827-b68e-d7cc7523f776, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776
+					670 link Description: 查看已保存素材 PNG, ID: generation-result-c56700f8-7eae-4827-b68e-d7cc7523f776, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/assets/a78e25e2-03d7-438c-9a22-8cc4bb9e117b
+					671 link Description: 查看原尺寸浅底预览, ID: generation-preview-light-c56700f8-7eae-4827-b68e-d7cc7523f776, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776?background=light
+					672 link Description: 查看原尺寸深底预览, ID: generation-preview-dark-c56700f8-7eae-4827-b68e-d7cc7523f776, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/c56700f8-7eae-4827-b68e-d7cc7523f776?background=dark
+					673 text 历史记录 · 原工程：奖励确认弹窗 · 弹窗底板：合格版本已在画布使用；分配上限 1 次；已用额度 1/1 次；原工程剩余额度 0 次（历史账本记录）；历史direct1次、solid1次；历史合计 2/2 次；本次独立新增上限1次（透明化1）；谱系总上限 3 次。 副本不继承原请求、批准与预算的执行权；请回原工程核对。
+					674 button (collapsed) 查看制作身份、冻结规格与审核摘要, Secondary Actions: Expand
+						675 text 查看制作身份、冻结规格与审核摘要
+					676 link Description: 查看原候选 PNG, ID: generation-candidate-8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9
+					677 link Description: 查看已保存素材 PNG, ID: generation-result-8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/assets/9803413c-51cc-4e92-9f78-66675931629e
+					678 link Description: 查看原尺寸浅底预览, ID: generation-preview-light-8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9?background=light
+					679 link Description: 查看原尺寸深底预览, ID: generation-preview-dark-8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9, Value: 127.0.0.1:4325/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/generation-candidate/8d5d98cd-468c-4f42-b666-2d9cb1e0d9c9?background=dark
+				492 container scene-assembly
+					493 heading 装配与布局审核, Value: 2
+						494 text 装配与布局审核
+					495 text 沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。
+					496 container
+						497 text 本页装配批次
+						498 pop up button (collapsed, settable) 本页装配批次, Value: 批次 2026-11-09 07:42:46 · 2 件图片, ID: assembly-batch, Secondary Actions: Expand
+							606 menu
+								698 批次 2026-11-07 02:03:14 · 2 件图片
+								699 (selected) 批次 2026-11-09 07:42:46 · 2 件图片
+					692 text 合格 2/2 · 缺件 已齐备 · 待关联文字 0 · 整屏布局合格
+					693 text 本批复用 1 件 · 尚未提交 0 件 · 沿用分配上限 4 次 · 原账本已领取调用 3 次。排队不计实际调用；每件达到原上限停止。
+					611 container assembly-members
+						694 text C01 · 弹窗底板：合格结果可复用；已关联画布
+						695 text C02 · 确认按钮底板：合格结果可复用；已关联画布
+					696 text 普通文字与页级收尾负责人：组件制作协调者 · 整页已通过审核；当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读；E:\LayerScene\AGENTS.md；E:\LayerScene\CONTEXT.md；E:\LayerScene\docs\adr\0003-project-and-interface-conversations.md；E:\LayerScene\docs\adr\0006-design-and-component-conversations.md；E:\LayerScene\docs\scene-assembly.md；在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查
+					501 button (disabled) 继续本页文字与装配, ID: assembly-closeout-continue
+					502 button 暂停本批后续提交, ID: assembly-pause
+					503 button (collapsed) 查看布局来源、明确关联与显示框, Secondary Actions: Expand
+						504 text 查看布局来源、明确关联与显示框
+					505 button 采用已记录布局, ID: assembly-apply
+					506 container
+						507 text 全屏对照与微调观察
+						508 text entry area (settable) 全屏对照与微调观察, ID: assembly-review-evidence, Value: 已实际对照原640×480参考和当前七层整屏：底图、独立蒙层、C01、C02、领取奖励、金币 +100、确认依次为z0至z6；三条白字分别独立、框位置与原规格一致。完整青框蓝底板及橙金按钮清晰，原PNG和底图蒙层保持。先前正式导出已验证区域外RGBA零差异；本次文字层级调整后三框互不重叠，最终导出继续严格核对。底板内面近不透明提示保留。
+					509 button 记录布局合格, ID: assembly-pass
+					510 button 记录需要微调, ID: assembly-revise
+
+The focused UI element is 0 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/

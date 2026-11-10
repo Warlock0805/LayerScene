@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-10T16:53:18.134Z",
+  "method": "POST",
+  "path": "/api/projects/e2e1d413-038c-4da4-9fc6-e782176b4e81/pages",
+  "status": 400,
+  "value": {
+    "error": "需要稳定的操作标识"
+  }
+}

@@ -1,0 +1,120 @@
+Browser tab: 1, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+1 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	2 container
+		3 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		18 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本
+		181 text 已保存
+		6 container Description: 工程操作, ID: project-actions
+			7 button 工程列表, ID: home-button
+			8 container Description: 编辑历史, ID: history-actions
+				9 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				10 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			11 button 保存工程, ID: save-button
+			12 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			13 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			14 button 图片与组件依赖, ID: runtime-settings-button
+			15 button Codex连接设置, ID: client-settings-button
+			16 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			17 button 设置, ID: settings-button
+	20 text 工程已打开。可在画布或左侧选择图层。
+	21 container editor
+		22 container
+			23 container Description: 主工作区, ID: workflow-navigation
+				24 heading 工作区, Value: 2
+					25 text 工作区
+				26 button (expanded) Description: 界面设计, ID: visual-button, Secondary Actions: Collapse
+				27 button (collapsed) Description: 组件制作, ID: generation-button, Secondary Actions: Expand
+			28 container Description: 当前画布工具, ID: workspace-context-tools
+				29 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				30 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				31 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				32 button (collapsed) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Expand
+				33 button 界面设计聊天, ID: workspace-chat
+			34 container 页面与图层
+				35 heading 界面与进度, Value: 2
+					36 text 界面与进度
+				37 container
+					38 text 页面排序
+					39 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						40 menu
+							41 (selected) 按页面创建时间
+							42 按页面名称
+				43 container Description: 工程页面, ID: page-list
+					182 button 页面 1 · 画布可编辑, Help: 720 × 1280 像素 · 2 个对象
+					183 button 青蓝水墨 · 代表页 · 历史记录, Help: 941 × 1671 像素 · 17 个对象
+					184 button 宿主接入核验 · 历史记录, Help: 640 × 480 像素 · 4 个对象
+					185 button 奖励确认弹窗 · 历史记录, Help: 640 × 480 像素 · 7 个对象
+					186 button 文字创作验收 · 奖励展示 · 视觉稿待提交, Help: 512 × 512 像素 · 0 个对象
+					187 button 布局调整 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+					188 button 截图换风格 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+				51 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				52 button 新建页面, ID: new-page-button
+				53 button 删除页面, ID: batch-delete-pages
+				54 heading 图层, Value: 2
+					55 text 图层
+				56 button 添加普通文字, ID: add-text
+				57 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				58 container 图层操作
+					59 button 上移
+					60 button 下移
+					61 button 显示 / 隐藏
+					62 button 锁定 / 解锁
+					63 button 编组
+					64 button 解组
+					65 button 选择页面
+					66 button 删除选中图层, ID: delete-layer
+				67 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+				189 checkbox 原图 · preview.png, Value: 0, ID: page-source-layer
+		76 container
+			190 text 截图换风格 · 零图片现场 · 640 × 480 像素
+			78 button Description: 缩小画布, ID: zoom-out
+			191 text 82%
+			80 button Description: 放大画布, ID: zoom-in
+			81 button 适合窗口, ID: fit-button
+			82 container Description: 当前界面原图, ID: page-source-tools
+				192 text 原图预览 · preview.png · 可继续修改或分析组件
+				84 button 更换原图, ID: page-source-choose
+			193 button Description: 选择原图：preview.png, ID: page-source-preview
+		139 container Description: 创作面板, ID: workflow-panel
+			140 button (expanded) 收回侧栏, ID: workflow-size, Secondary Actions: Collapse
+			194 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本 · 截图换风格 · 零图片现场 · 640 × 480 像素 · 当前原图：preview.png · 已选 0 个对象
+			142 container Description: 当前功能工具, ID: function-tools
+			143 container visual-drafts
+				144 container
+					145 heading 界面设计, Value: 1
+						146 text 界面设计
+					147 button 返回画布, ID: visual-back
+				195 text 沿用主工作区的当前图片，填写本次风格、布局或细节修改要求。
+				149 container visual-range-tools
+					150 container
+						151 text 创作数量范围
+						152 pop up button (collapsed, settable) Description: 创作数量范围, Value: 当前一项, ID: visual-range, Secondary Actions: Expand
+							153 menu
+								154 (selected) 当前一项
+								155 导入图片中的一项或多项
+					156 text 已有图片批次
+				157 container 视觉稿步骤
+					158 button 1 · 页面需求, ID: visual-step-input
+					159 button 2 · 范围与预算, ID: visual-step-approval
+					160 button (disabled) 3 · 结果与版本, ID: visual-step-execution
+				161 container visual-approval-step
+					162 heading 2 · 确认整体视觉稿探索, Value: 2
+						196 text 2 · 确认整体视觉稿探索
+					197 text 来源：preview.png；当前界面 截图换风格 · 零图片现场 · 640 × 480；风格：修改；文字：保留；布局：保留。结果为当前界面的整屏视觉稿候选。
+					166 container
+						167 text 本次探索范围
+						168 text entry area (settable) 本次探索范围, Value: 当前页面的一份整体视觉稿, ID: visual-scope
+					169 container
+						170 text 最多实际生图调用次数（含失败或未知调用）
+						171 stepper (settable, integer) 最多实际生图调用次数（含失败或未知调用）, Value: 1, ID: visual-budget
+					172 container
+						173 text 停止条件
+						174 text entry area (settable) 停止条件, Value: 取得一份返回后停止；失败或未知停止核对, ID: visual-stop
+					175 text 点击确认即记录本次用户操作、范围、预算与停止条件。
+					176 button 确认视觉稿范围与预算, ID: visual-approve
+					198 text 当前创作需求尚待确认视觉稿范围、预算和停止条件。
+					199 text 视觉稿预算独立记录。组件清单与制作调用额度在后续页面另行确认。
+				179 button (collapsed) 请求与实际调用记录, Secondary Actions: Expand
+					180 text 请求与实际调用记录
+
+The focused UI element is 147 button 返回画布, ID: visual-back

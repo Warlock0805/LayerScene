@@ -1,0 +1,147 @@
+Browser tab: 1, Title: "叠境 · 本地界面工程", URL: "http://127.0.0.1:4325/".
+0 AXWebArea 叠境 · 本地界面工程, URL: 127.0.0.1:4325/
+	1 container
+		2 link Description: 叠境 LayerScene, Value: 127.0.0.1:4325/
+		3 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本
+		359 text 已保存
+		5 container Description: 工程操作, ID: project-actions
+			6 button 工程列表, ID: home-button
+			7 container Description: 编辑历史, ID: history-actions
+				8 button 撤销, Help: 打开工程后可撤销或恢复编辑
+				9 button 恢复, Help: 打开工程后可撤销或恢复编辑
+			10 button 保存工程, ID: save-button
+			11 button (collapsed) 备份与恢复, ID: backup-button, Secondary Actions: Expand
+			12 button (collapsed) 导出, ID: export-button, Secondary Actions: Expand
+			13 button 图片与组件依赖, ID: runtime-settings-button
+			14 button Codex连接设置, ID: client-settings-button
+			15 button (collapsed) 项目与聊天, ID: conversation-button, Secondary Actions: Expand
+			16 button 设置, ID: settings-button
+	259 text 原图已保存并显示，可继续修改或分析。
+	18 container editor
+		19 container
+			20 container Description: 主工作区, ID: workflow-navigation
+				21 heading 工作区, Value: 2
+					22 text 工作区
+				23 button (expanded) Description: 界面设计, ID: visual-button, Secondary Actions: Collapse
+				24 button (collapsed) Description: 组件制作, ID: generation-button, Secondary Actions: Expand
+			25 container Description: 当前画布工具, ID: workspace-context-tools
+				26 button (collapsed) Description: 组件分析, ID: reference-button, Secondary Actions: Expand
+				27 button (collapsed) Description: 风格管理, ID: style-button, Secondary Actions: Expand
+				28 button (collapsed) Description: 素材管理, ID: assets-button, Secondary Actions: Expand
+				29 button (collapsed) Description: 任务中心, ID: task-recovery-button, Secondary Actions: Expand
+				30 button 界面设计聊天, ID: workspace-chat
+			31 container 页面与图层
+				32 heading 界面与进度, Value: 2
+					33 text 界面与进度
+				34 container
+					35 text 页面排序
+					36 pop up button (collapsed, settable) 页面排序, Value: 按页面创建时间, ID: page-sort, Secondary Actions: Expand
+						37 menu
+							38 (selected) 按页面创建时间
+							39 按页面名称
+				40 container Description: 工程页面, ID: page-list
+					261 button 页面 1 · 画布可编辑, Help: 720 × 1280 像素 · 2 个对象
+					262 button 青蓝水墨 · 代表页 · 历史记录, Help: 941 × 1671 像素 · 17 个对象
+					263 button 宿主接入核验 · 历史记录, Help: 640 × 480 像素 · 4 个对象
+					264 button 奖励确认弹窗 · 历史记录, Help: 640 × 480 像素 · 7 个对象
+					265 button 文字创作验收 · 奖励展示 · 视觉稿待提交, Help: 512 × 512 像素 · 0 个对象
+					266 button 布局调整 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+					267 button 截图换风格 · 零图片现场 · 视觉稿待提交, Help: 640 × 480 像素 · 0 个对象
+				46 button (collapsed) 批量导入界面图片, ID: batch-import-button, Secondary Actions: Expand
+				47 button 新建页面, ID: new-page-button
+				48 button 删除页面, ID: batch-delete-pages
+				49 heading 图层, Value: 2
+					50 text 图层
+				51 button 添加普通文字, ID: add-text
+				52 text 标题、按钮文案和数值分别添加为文字层。底板图片应排除这些文字。
+				53 container 图层操作
+					54 button 上移
+					55 button 下移
+					56 button 显示 / 隐藏
+					57 button 锁定 / 解锁
+					58 button 编组
+					59 button 解组
+					60 button 选择页面
+					61 button 删除选中图层, ID: delete-layer
+				62 text 上方为前景。Shift 多选后编组；双击画布组员可编辑成员。
+		66 container
+			268 text 文字创作验收 · 奖励展示 · 512 × 512 像素
+			68 button Description: 缩小画布, ID: zoom-out
+			269 text 77%
+			70 button Description: 放大画布, ID: zoom-in
+			71 button 适合窗口, ID: fit-button
+			72 container Description: 当前界面原图, ID: page-source-tools
+				270 text 选择一张 PNG 图片，在主工作区预览后继续。
+				74 button 选择图片, ID: page-source-choose
+			271 text 添加文字或导入 PNG 图片
+		272 container Description: 创作面板, ID: workflow-panel
+			273 button (collapsed) 展开宽视图, ID: workflow-size, Secondary Actions: Expand
+			274 text 工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 恢复副本 · 文字创作验收 · 奖励展示 · 512 × 512 像素 · 尚未选择原图，可在主工作区选择 · 已选 0 个对象
+			275 container Description: 当前功能工具, ID: function-tools
+			276 container visual-drafts
+				277 container
+					278 heading 界面设计, Value: 1
+						279 text 界面设计
+					280 button 返回画布, ID: visual-back
+				281 text 填写页面功能与外观，审阅整体视觉稿范围和独立预算。
+				282 container visual-range-tools
+					283 container
+						284 text 创作数量范围
+						285 pop up button (collapsed, settable) Description: 创作数量范围, Value: 当前一项, ID: visual-range, Secondary Actions: Expand
+							286 menu
+								287 (selected) 当前一项
+								288 导入图片中的一项或多项
+					289 text 已有图片批次
+				290 container 视觉稿步骤
+					291 button 1 · 页面需求, ID: visual-step-input
+					292 button 2 · 范围与预算, ID: visual-step-approval
+					293 button (disabled) 3 · 结果与版本, ID: visual-step-execution
+				314 container visual-input-step
+					315 heading 1 · 图片与创作要求, Value: 2
+						316 text 1 · 图片与创作要求
+					317 container
+						318 text 创作来源
+						319 pop up button (collapsed, settable) 创作来源, Value: 文字描述, ID: visual-source-mode, Secondary Actions: Expand
+							320 menu
+								321 (selected) 文字描述
+								322 当前界面图片
+								323 当前分层界面
+					324 container
+						325 text 创作或修改要求
+						326 text entry area (settable) 创作或修改要求, Value: 温暖、明亮的休闲游戏木质奖励展示页。顶部标题“奖励展示”，中央一个金币图标与数值“100”，底部一个完整按钮，文案“领取”。512×512，内容完整可见、可读，无额外玩家功能。, ID: visual-requirements
+					327 container
+						328 text 布局控制
+						329 pop up button (collapsed, settable) 布局控制, Value: 调整布局, ID: visual-layout-control, Secondary Actions: Expand
+							330 menu
+								331 (selected) 调整布局
+								332 保留布局
+					333 container
+						334 text 文字控制
+						335 pop up button (collapsed, settable) 文字控制, Value: 保留文字与数值, ID: visual-text-control, Secondary Actions: Expand
+							336 menu
+								337 (selected) 保留文字与数值
+								338 按要求修改文字与数值
+					339 text 文字：保留文字与数值；风格：按风格要求创作；布局：按页面需求与布局要求组织。保留项需有可读取的截图、已采用版本或已选风格依据。
+					340 container visual-detail-target
+						341 heading 修改细节, Value: 3
+							342 text 修改细节
+						343 container
+							344 text 本次创作方式
+							345 pop up button (collapsed, settable) 本次创作方式, Value: 整体创作, ID: visual-detail-mode, Secondary Actions: Expand
+								346 menu
+									347 (selected) 整体创作
+									348 文字描述细节
+									349 图片圈选细节
+						350 button 返回画布选择已装配图层, ID: visual-detail-layer
+					351 button (collapsed) 高级选项：内容、尺寸、风格与参考, Secondary Actions: Expand
+						352 text 高级选项：内容、尺寸、风格与参考
+					353 button 保存创作需求, ID: visual-save-input
+					354 container visual-advice
+						355 heading 设计建议, Value: 3
+							356 text 设计建议
+						357 text 根据当前要求提供文字建议，图片调用上限为 0。
+						358 button 获取设计建议（零图片）, ID: visual-request-advice
+				311 button (collapsed) 请求与实际调用记录, Secondary Actions: Expand
+					312 text 请求与实际调用记录
+
+The focused UI element is 291 button 1 · 页面需求, ID: visual-step-input

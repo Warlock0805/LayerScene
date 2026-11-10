@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-10T16:44:30.721Z",
-  "files": 66,
-  "localLinks": 646,
+  "at": "2026-11-10T17:23:35.997Z",
+  "files": 68,
+  "localLinks": 689,
   "missing": [],
   "results": [
     {
@@ -42,7 +42,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
-      "links": 5
+      "links": 7
     },
     {
       "file": ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
@@ -58,7 +58,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
-      "links": 7
+      "links": 9
     },
     {
       "file": ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
@@ -66,15 +66,15 @@
     },
     {
       "file": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
-      "links": 4
+      "links": 6
     },
     {
       "file": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
-      "links": 4
+      "links": 6
     },
     {
       "file": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
-      "links": 4
+      "links": 6
     },
     {
       "file": ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
@@ -86,11 +86,11 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/acceptance-status.md",
-      "links": 29
+      "links": 30
     },
     {
       "file": ".scratch/open-tasks-20261110/browser-acceptance.md",
-      "links": 11
+      "links": 12
     },
     {
       "file": ".scratch/open-tasks-20261110/review.md",
@@ -98,7 +98,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/verification.md",
-      "links": 36
+      "links": 37
     },
     {
       "file": ".scratch/open-tasks-20261110/plugin-review.md",
@@ -114,7 +114,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/current-run.md",
-      "links": 19
+      "links": 20
     },
     {
       "file": ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
@@ -145,6 +145,14 @@
       "links": 2
     },
     {
+      "file": ".scratch/open-tasks-20261110/real-validation-proposal.md",
+      "links": 5
+    },
+    {
+      "file": ".scratch/open-tasks-20261110/canvas-local-browser.md",
+      "links": 17
+    },
+    {
       "file": ".scratch/portable-codex-connection/requirements-map.md",
       "links": 19
     },
@@ -154,11 +162,11 @@
     },
     {
       "file": ".scratch/usability-and-integration/requirements-map.md",
-      "links": 28
+      "links": 29
     },
     {
       "file": ".scratch/usability-and-integration/ticket-plan.md",
-      "links": 27
+      "links": 28
     },
     {
       "file": ".scratch/workflow-reliability/requirements-map.md",
@@ -206,7 +214,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-u05-acceptance.md",
-      "links": 3
+      "links": 4
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-u07-acceptance.md",
@@ -218,19 +226,19 @@
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-U10-acceptance.md",
-      "links": 8
+      "links": 9
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-U14-acceptance.md",
-      "links": 2
+      "links": 3
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-U15-acceptance.md",
-      "links": 4
+      "links": 5
     },
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-U16-acceptance.md",
-      "links": 3
+      "links": 4
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P06-current-session-ttl.md",

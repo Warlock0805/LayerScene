@@ -25,6 +25,8 @@
 node --test test/editor/current-session.test.js test/editor/role-routing.test.js test/editor/conversation-availability.test.js test/editor/manual-binding.test.js test/editor/pending-drafts.test.js
 ```
 
+同步集成文档提交 `60adf28e88721038a849a2a2ad972f023eabb354` 后，两条新增公开行为测试再次 `2/2` 通过。软件源与139项回归使用的版本保持相同；同步仅包含任务状态与现场证据文档。
+
 首次沙箱内运行受限于临时文件和本机回环访问，迁入专属测试临时目录并使用允许临时 HTTP 的执行环境后，以上红绿与回归结论成立。普通 Node 测试不初始化独立 Codex 或 Windows 沙箱账户。
 
 ## 验收边界

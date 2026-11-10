@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-10T09:31:41.603Z",
+  "beforeRevision": 114,
+  "afterRevision": 115,
+  "project": {
+    "host": "local",
+    "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+    "name": "叠境测试"
+  },
+  "planningThread": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "projectHistory": 1,
+  "changedKeys": [
+    "revision",
+    "conversationBindings"
+  ],
+  "domains": [
+    {
+      "key": "pages",
+      "equal": true,
+      "beforeSha256": "511d12877b2bc471ab0c2aae2602a5cd67d16a4e86989363e9a35ee411882ca0",
+      "afterSha256": "511d12877b2bc471ab0c2aae2602a5cd67d16a4e86989363e9a35ee411882ca0"
+    },
+    {
+      "key": "components",
+      "equal": true,
+      "beforeSha256": "ca32c5343bd6aa5a0151c56a78d32feb8d0c02908e5a8f31c4b75426623eb41d",
+      "afterSha256": "ca32c5343bd6aa5a0151c56a78d32feb8d0c02908e5a8f31c4b75426623eb41d"
+    },
+    {
+      "key": "versions",
+      "equal": true,
+      "beforeSha256": "fcfea0ba75ee6019c8a6f46ec7666ba44e39d12add5c7adecc297942dabfc69d",
+      "afterSha256": "fcfea0ba75ee6019c8a6f46ec7666ba44e39d12add5c7adecc297942dabfc69d"
+    },
+    {
+      "key": "visualDrafts",
+      "equal": true,
+      "beforeSha256": "b14afedc5ac7f58e660f16db8f1d939941e6bf4aa7eb13a78e4f02f8de64a7a2",
+      "afterSha256": "b14afedc5ac7f58e660f16db8f1d939941e6bf4aa7eb13a78e4f02f8de64a7a2"
+    }
+  ]
+}

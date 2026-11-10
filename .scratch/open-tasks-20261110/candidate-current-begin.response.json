@@ -1,0 +1,49 @@
+{
+  "at": "2026-11-10T09:33:02.772Z",
+  "method": "POST",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/current-session/begin",
+  "status": 200,
+  "value": {
+    "operation": {
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "kind": "current-session",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "planning",
+      "state": "prepared",
+      "createdAt": 1794303182768,
+      "expiresAt": 1794304982768,
+      "expired": false,
+      "previousBindingId": "442a1862-dde3-4628-8fd1-9def1ee5512a",
+      "binding": null,
+      "session": null,
+      "message": null,
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "candidate-main-zero-20261110-01a1c4c5",
+        "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564",
+        "createdAt": 1794303182768,
+        "expiresAt": 1794304982768,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+          "name": "叠境测试"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\97a63f94-a9b9-4708-94fd-43455b1bbdd4.json",
+          "sha256": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+        }
+      }
+    },
+    "instructions": {
+      "tool": "open_in_codex",
+      "arguments": {
+        "target": {
+          "type": "file",
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\97a63f94-a9b9-4708-94fd-43455b1bbdd4.json"
+        }
+      },
+      "message": "在当前聊天打开精确挑战文件；使用默认当前聊天目标，然后提交当前聊天选择器核验。"
+    }
+  }
+}

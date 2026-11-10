@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-10T09:35:53.151Z",
+  "method": "POST",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/conversations/ensure",
+  "status": 409,
+  "value": {
+    "error": "该聊天已归属其他界面或角色"
+  }
+}

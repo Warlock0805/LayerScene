@@ -1,0 +1,71 @@
+{
+  "at": "2026-11-10T09:21:38.894Z",
+  "originalRequestId": "prepare-5046258ad99bba288063ce88b7febd164ae41860d76111dfda31bbcb71228453",
+  "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+  "status": 200,
+  "value": {
+    "operation": {
+      "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+      "kind": "current-session",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "editing",
+      "state": "ready",
+      "createdAt": 1794301810460,
+      "expiresAt": 1794303610460,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": {
+        "id": "a3e2d1e1-fbf2-42d7-b53f-3e266edc196f",
+        "host": "local",
+        "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+        "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+        "title": "工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 工程主聊天",
+        "role": "editing",
+        "interfaceId": null,
+        "boundAt": "2026-11-10T09:21:38.630Z",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+          "role": "editing",
+          "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+          "digest": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768"
+        }
+      },
+      "session": {
+        "sessionId": "ecd0f091-6d4f-4161-be76-2bc79ad74eee",
+        "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+        "scope": {
+          "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+          "bindingId": "a3e2d1e1-fbf2-42d7-b53f-3e266edc196f",
+          "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+          "hostId": "local",
+          "role": "editing"
+        },
+        "expiresAt": 1794303610460,
+        "createdAt": 1794302498875
+      },
+      "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+        "digest": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768",
+        "createdAt": 1794301810460,
+        "expiresAt": 1794303610460,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "name": "叠境 · LayerScene"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\b20dceec-c283-41e0-9336-69331ce95591.json",
+          "sha256": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768"
+        }
+      }
+    },
+    "sessionToken": "[凭据省略]"
+  }
+}

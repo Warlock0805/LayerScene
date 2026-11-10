@@ -1,0 +1,125 @@
+{
+  "authorizedAt": "2026-11-10",
+  "source": "用户对real-validation-proposal.md的三项明确答复",
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "codexProjects": [
+    "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "ed5dcd3b-4390-4d60-969f-cdf5b98e8743"
+  ],
+  "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+  "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+  "text": {
+    "from": "原始文字",
+    "to": "已回流文字"
+  },
+  "limits": {
+    "newMainChats": 2,
+    "identityDeliveries": 4,
+    "diagnosticDeliveries": 2,
+    "textCandidateRequests": 1,
+    "imageCalls": 0
+  },
+  "used": {
+    "newMainChats": 2,
+    "identityDeliveries": 4,
+    "diagnosticDeliveries": 2,
+    "textCandidateRequests": 0,
+    "imageCalls": 0
+  },
+  "pluginUpdate": {
+    "name": "layerscene@layerscene-local",
+    "from": "0.1.1",
+    "to": "0.1.2",
+    "scope": "仅上述文字"
+  },
+  "workflow07": "保留开放，等待完整能力",
+  "events": [
+    {
+      "at": "2026-11-10T09:07:17.7519944Z",
+      "action": "预留源项目正式入口首次主聊天创建及一次零图片核验通知",
+      "status": "reserved",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346"
+    },
+    {
+      "at": "2026-11-10T09:12:40.0770108Z",
+      "action": "正式插件更新",
+      "status": "installed",
+      "version": "0.1.2",
+      "oldBackup": "plugin-011-backup",
+      "scopeChanged": false
+    },
+    {
+      "at": "2026-11-10T09:10:10.478Z",
+      "action": "源主聊天唯一创建及核验",
+      "status": "created-identity-pending",
+      "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+      "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+      "identityRequestId": "prepare-5046258ad99bba288063ce88b7febd164ae41860d76111dfda31bbcb71228453"
+    },
+    {
+      "at": "2026-11-10T09:23:55.914979Z",
+      "action": "预留候选项目唯一主聊天与原项目更换连接说明",
+      "status": "reserved",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "operationId": "1e7739f1-b6e3-4f95-acb0-463a10e4dde2"
+    },
+    {
+      "at": "2026-11-10T09:28:30.428Z",
+      "action": "同一候选原连接单第3次身份接收准备",
+      "status": "reserved",
+      "operationId": "1e7739f1-b6e3-4f95-acb0-463a10e4dde2"
+    },
+    {
+      "at": "2026-11-10T09:34:02.4353392Z",
+      "action": "预留候选同一主聊天原生文件核验第4次身份准备",
+      "status": "reserved",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5"
+    },
+    {
+      "at": "2026-11-10T09:37:54.7046206Z",
+      "action": "预留候选跨目录资料诊断第1次",
+      "status": "reserved",
+      "role": "planning",
+      "referenceId": "3b4188ce-2170-48d6-b507-aa63ebde444a",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T09:55:01.8850063Z",
+      "action": "预留同一候选editing职责第2次资料诊断",
+      "status": "reserved",
+      "role": "editing",
+      "referenceId": "3b4188ce-2170-48d6-b507-aa63ebde444a",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T09:59:44.729Z",
+      "action": "两个原资料诊断核验完成",
+      "status": "verified",
+      "planning": "probe-00a82c11222d39bf1b75433848b61efa5018a14fe5862c62739ad4ac1bbc23f5",
+      "editing": "probe-abc9c06eafbda279ddcefffd8672cb669eb159539acf69da5d3af776bb3224f0",
+      "businessRequests": 0,
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-10T10:03:24.6408027Z",
+      "action": "真实插件宿主读取",
+      "status": "transport-closed",
+      "scopeSha256": "e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d",
+      "candidateSubmitted": false
+    }
+  ],
+  "actualParticipants": [
+    {
+      "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+      "role": "源主聊天",
+      "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+      "state": "历史归属保持"
+    },
+    {
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "role": "当前双职责主聊天",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "state": "已核验保存"
+    }
+  ]
+}

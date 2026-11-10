@@ -1,0 +1,6 @@
+{
+ "id":"p07-local-cancel-20261110",
+ "role":"planning",
+ "operation":{"path":"/api/planning-codex/requests","input":{"text":"P07本地一次性草稿：只读取当前页面并给出一条留白建议。图片调用上限0；本草稿仅验证跨标签恢复与取消，不提交外部业务。","context":{"projectId":"4097515c-3aca-4862-b3d5-45cd7a7c2ddf","pageId":"1b9e81e7-0a99-4001-adee-c2859942057a","imageCalls":0}}},
+ "scope":{"pageIds":["1b9e81e7-0a99-4001-adee-c2859942057a"],"selectedPageIds":["1b9e81e7-0a99-4001-adee-c2859942057a"],"readyPageIds":["1b9e81e7-0a99-4001-adee-c2859942057a"]}
+}

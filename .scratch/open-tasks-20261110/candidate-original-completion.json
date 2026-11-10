@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-10T09:30:02.301Z",
+  "originalReturnDigest": "5447c05dcfcb55a325686560a9730de1e7ae2cf9821caf0fee05a2138704f56b",
+  "status": 200,
+  "value": {
+    "bound": true,
+    "savedBinding": true,
+    "bindingStatus": "verified",
+    "operation": {
+      "id": "1e7739f1-b6e3-4f95-acb0-463a10e4dde2",
+      "kind": "project-change",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "planning",
+      "state": "awaiting-confirmation",
+      "createdAt": 1794302547038,
+      "updatedAt": 1794303002089,
+      "bindingGeneration": "fce99ac6488fa6cae3a167f0c7598ae6a7ada6702ea34fec741505db81d08568",
+      "inputDigest": "520af5dd1a6f09fdb4623e3dbbf92772034ff7bc487f644fe0937128c6e00e19",
+      "resultReceived": true,
+      "bindingSaved": false,
+      "expiresAt": 1794304347038,
+      "checkedAt": "2026-11-10T09:30:02.089Z",
+      "message": "候选项目与规划聊天已核验，请核对影响并明确确认更换。",
+      "identity": {
+        "host": "local",
+        "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+        "projectName": "叠境测试",
+        "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+        "threadTitle": "叠境零图片验收 · 候选工程主聊天"
+      },
+      "digest": "520af5dd1a6f09fdb4623e3dbbf92772034ff7bc487f644fe0937128c6e00e19",
+      "connectionGeneration": 0,
+      "expired": false
+    },
+    "identityVerification": "available",
+    "message": "工程主聊天身份已核验并保存；业务能力与执行状态按当前任务核对。",
+    "project": {
+      "id": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "revision": 114
+    }
+  }
+}

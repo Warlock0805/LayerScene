@@ -1,0 +1,53 @@
+{
+  "checkedAt": "2026-11-10T09:17:32.450Z",
+  "scope": "指定工程主聊天与原挑战的只读核验",
+  "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+  "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+  "nativeProjectId": "01a18b7a-6d2b-7f81-95ad-c2229eab99cc",
+  "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+  "artifact": {
+    "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\b20dceec-c283-41e0-9336-69331ce95591.json",
+    "sha256": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768",
+    "matchesChallenge": true
+  },
+  "nativeEvent": {
+    "itemId": "exec-171ddc4a-7870-4837-8118-cb3dc50dd084",
+    "turnId": "01a1c4b9-07a7-7153-91db-c0af731aa75e",
+    "createdAt": 1794301860325,
+    "server": "codex_app",
+    "tool": "open_in_codex",
+    "status": "completed",
+    "arguments": {
+      "target": {
+        "type": "file",
+        "path": "C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\LayerScene\\\\.current-sessions\\\\challenges\\\\b20dceec-c283-41e0-9336-69331ce95591.json"
+      }
+    },
+    "durationMs": 8,
+    "result": {
+      "status": "queued",
+      "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b"
+    }
+  },
+  "rootCause": "原生请求将每段Windows路径分隔符写为双反斜杠，原字符串比较未识别同一挑战文件；项目归属匹配。",
+  "verified": {
+    "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+    "digest": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768",
+    "host": "local",
+    "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+    "projectName": "叠境 · LayerScene",
+    "threadId": "01a1c4b8-db07-7c71-8622-ba707280649b",
+    "threadTitle": "工作流验收 · 新工程 · 恢复副本 · 恢复副本 · 工程主聊天",
+    "nativeEvidence": {
+      "source": "local-codex-readonly-index",
+      "nativeProjectId": "01a18b7a-6d2b-7f81-95ad-c2229eab99cc",
+      "itemId": "exec-171ddc4a-7870-4837-8118-cb3dc50dd084",
+      "callId": "exec-171ddc4a-7870-4837-8118-cb3dc50dd084",
+      "turnId": "01a1c4b9-07a7-7153-91db-c0af731aa75e",
+      "receivedAt": 1794301860325,
+      "eventType": "mcpToolCall",
+      "receiptStatus": "queued"
+    }
+  },
+  "readOnly": true
+}

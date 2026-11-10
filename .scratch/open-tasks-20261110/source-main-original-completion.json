@@ -1,0 +1,9 @@
+{
+  "at": "2026-11-10T09:20:39.410Z",
+  "originalRequestId": "prepare-5046258ad99bba288063ce88b7febd164ae41860d76111dfda31bbcb71228453",
+  "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+  "status": 404,
+  "value": {
+    "error": "请先打开工程"
+  }
+}

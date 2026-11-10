@@ -1,0 +1,287 @@
+{
+  "at": "2026-11-10T09:48:12.395Z",
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "name": "工作流验收 · 新工程 · 恢复副本 · 恢复副本",
+  "revision": 117,
+  "projectSha256": "c556e091f5c38469e9236cf1869a1c709e69817a2f05b3fd8d2f55865570fccf",
+  "codexProject": {
+    "host": "local",
+    "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+    "name": "叠境测试"
+  },
+  "planning": {
+    "id": "64c9dc88-8b0d-4e8c-b8ef-c9da93cdc48b",
+    "host": "local",
+    "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+    "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+    "title": "叠境零图片验收 · 候选工程主聊天",
+    "role": "planning",
+    "interfaceId": null,
+    "boundAt": "2026-11-10T09:35:42.963Z",
+    "previousBindingId": "442a1862-dde3-4628-8fd1-9def1ee5512a",
+    "currentSession": {
+      "protocol": "current-session-open-v1",
+      "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "planning",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "host": "local",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+    }
+  },
+  "editing": {
+    "id": "3a00c535-cf7b-4819-a4df-175b447ab56b",
+    "host": "local",
+    "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+    "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+    "title": "叠境零图片验收 · 候选工程主聊天",
+    "role": "editing",
+    "interfaceId": null,
+    "boundAt": "2026-11-10T09:45:38.461Z",
+    "currentSession": {
+      "protocol": "current-session-open-v1",
+      "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "editing",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "host": "local",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+    }
+  },
+  "pages": [
+    {
+      "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+      "name": "页面 1",
+      "width": 720,
+      "height": 1280,
+      "source": null,
+      "instances": [
+        {
+          "id": "3f270a40-b2cf-47da-88d2-2661841943f3",
+          "type": "text",
+          "name": "普通文字",
+          "content": "新工程文字可编辑"
+        },
+        {
+          "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+          "type": "text",
+          "name": "插件零图片验收文字",
+          "content": "原始文字"
+        }
+      ]
+    },
+    {
+      "id": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "name": "青蓝水墨 · 代表页",
+      "width": 941,
+      "height": 1671,
+      "source": null,
+      "instances": [
+        {
+          "id": "8cb8af8a-3bd3-4e44-b9c0-a1e6e11c5061",
+          "type": "image",
+          "name": "代表页原图.png",
+          "versionId": "f2f8d655-3aa0-4291-9738-aac5e11b8391"
+        },
+        {
+          "id": "1562646e-7361-4dae-8b8d-1ccdf8b9b861",
+          "type": "image",
+          "name": "绿色主外框",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8"
+        },
+        {
+          "id": "82d9c6ce-d7f6-49ca-bd1f-13c53bf35083",
+          "type": "image",
+          "name": "角色展示框",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807"
+        },
+        {
+          "id": "7787086d-7380-4ea0-8cf5-dd47ec96a02e",
+          "type": "text",
+          "name": "标题 · 侠侣",
+          "content": "侠侣"
+        },
+        {
+          "id": "c6dec763-f859-4233-817e-ee542168965a",
+          "type": "text",
+          "name": "普通文字 T002",
+          "content": "结伴"
+        },
+        {
+          "id": "2b89aadb-c5f6-4d7d-974d-33d638fc0e93",
+          "type": "text",
+          "name": "普通文字 T003",
+          "content": "羁绊"
+        },
+        {
+          "id": "addcfb16-a8fa-4c05-b485-041cd8869432",
+          "type": "text",
+          "name": "普通文字 T004",
+          "content": "重置"
+        },
+        {
+          "id": "1dc9f4c7-66a0-4b18-b9d5-c43ffaf13b7a",
+          "type": "text",
+          "name": "普通文字 T005",
+          "content": "归隐"
+        },
+        {
+          "id": "35651775-c171-47fd-aaf6-8b661dda9882",
+          "type": "text",
+          "name": "普通文字 T006",
+          "content": "传功"
+        },
+        {
+          "id": "a984b773-611d-422e-9283-dca00025fb23",
+          "type": "text",
+          "name": "普通文字 T007",
+          "content": "洗练"
+        },
+        {
+          "id": "70852bc3-a905-4e22-909f-a51045589c23",
+          "type": "text",
+          "name": "普通文字 T008",
+          "content": "上阵"
+        },
+        {
+          "id": "694ed592-b283-4dc2-9aa4-018c56ee18dd",
+          "type": "text",
+          "name": "普通文字 T009",
+          "content": "升级"
+        },
+        {
+          "id": "5b7788ff-0641-4de9-a011-ff71e3731326",
+          "type": "text",
+          "name": "普通文字 T010",
+          "content": "0"
+        },
+        {
+          "id": "2d04fff5-263a-4010-ab6a-fc783e848b5e",
+          "type": "text",
+          "name": "普通文字 T011",
+          "content": "10"
+        },
+        {
+          "id": "94f49c6f-0178-493e-8efb-3f28627a8b03",
+          "type": "text",
+          "name": "普通文字 T012",
+          "content": "100"
+        },
+        {
+          "id": "e3408576-92bb-48c0-9358-23cce385c755",
+          "type": "text",
+          "name": "普通文字 T013",
+          "content": "侠侣(0/6)"
+        },
+        {
+          "id": "3fe6a604-35ac-4e73-9369-6f902994e112",
+          "type": "text",
+          "name": "普通文字 T014",
+          "content": "啊啊"
+        }
+      ]
+    },
+    {
+      "id": "a0e6f8fe-e37e-43fd-9813-166284704c12",
+      "name": "宿主接入核验",
+      "width": 640,
+      "height": 480,
+      "source": null,
+      "instances": [
+        {
+          "id": "ef54bc75-1bf3-4f0e-a930-2cbee26b2119",
+          "type": "image",
+          "name": "主框",
+          "versionId": "ecc29e7a-d658-4925-99b6-98f7ab12c7b8"
+        },
+        {
+          "id": "4f4665a1-c76c-4c68-8052-77ebf6545438",
+          "type": "image",
+          "name": "角色框",
+          "versionId": "ee73bb7d-361a-4816-b179-b950204f8807"
+        },
+        {
+          "id": "ddb6b8dc-6e04-450d-8de4-d56df3dde16a",
+          "type": "text",
+          "name": "普通文字 T001",
+          "content": "宿主接入核验"
+        },
+        {
+          "id": "49b4dce0-8ac5-480f-96be-4bc64f7ff347",
+          "type": "text",
+          "name": "普通文字 T002",
+          "content": "继续编辑"
+        }
+      ]
+    },
+    {
+      "id": "25af3006-165a-48b0-ac11-36e55a8f1792",
+      "name": "奖励确认弹窗",
+      "width": 640,
+      "height": 480,
+      "source": null,
+      "instances": [
+        {
+          "id": "a684faf4-f652-4465-bbe3-5607e40d0f20",
+          "type": "image",
+          "name": "游戏底图 · 保留",
+          "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035"
+        },
+        {
+          "id": "1d44c1ff-7c73-4144-9f35-87a9a41aa48d",
+          "type": "image",
+          "name": "独立压暗蒙层 · 保留",
+          "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d"
+        },
+        {
+          "id": "7895a322-7328-446d-9ed1-a4348a871df8",
+          "type": "image",
+          "name": "弹窗底板",
+          "versionId": "9803413c-51cc-4e92-9f78-66675931629e"
+        },
+        {
+          "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+          "type": "image",
+          "name": "确认按钮底板",
+          "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b"
+        },
+        {
+          "id": "63c650ae-34f3-417a-a5f2-af0d37978220",
+          "type": "text",
+          "name": "普通文字 T001",
+          "content": "领取奖励"
+        },
+        {
+          "id": "f981aea6-7150-4761-980f-f1dcb5142fb4",
+          "type": "text",
+          "name": "普通文字 T002",
+          "content": "金币 +100"
+        },
+        {
+          "id": "1f4bd798-423c-415b-9b7f-0a67e01ecb2e",
+          "type": "text",
+          "name": "普通文字 T003",
+          "content": "确认"
+        }
+      ]
+    },
+    {
+      "id": "58b561b8-35f6-4bbe-ad4a-0075b9aff35c",
+      "name": "文字创作验收 · 奖励展示",
+      "width": 512,
+      "height": 512,
+      "source": null,
+      "instances": []
+    }
+  ],
+  "originalReward": {
+    "revision": 105,
+    "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712"
+  },
+  "onboarding": {
+    "deferred": true,
+    "deferredAt": "2026-11-10T08:49:15.912Z"
+  }
+}

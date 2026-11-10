@@ -11,49 +11,55 @@
       "id": "P02",
       "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p02-20261110",
-      "commit": null
+      "commit": "50e6d1e3f831e1264c32e5e4fb40c1d17ea72448",
+      "merged": true
     },
     {
       "id": "P04",
       "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p04-20261110",
-      "commit": null
+      "commit": "3b603dc07e1c2f7dbae5533eca0f32520caa3454",
+      "merged": true
     },
     {
       "id": "P05",
       "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p05-20261110",
-      "commit": null
+      "commit": "b6d275a0c17ec01f2b063a89efa3b6ef1a4d5ec4",
+      "merged": true
     },
     {
       "id": "P06",
       "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p06-20261110",
-      "commit": null
+      "commit": "73df9d754eab2e7ecda3b1b4d234ddda1aad5f7e",
+      "merged": true
     },
     {
       "id": "P07",
       "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p07-20261110",
-      "commit": null
+      "commit": "ba3020a1eecbdd88ddf07bab57600b60c1148785",
+      "merged": true
     },
     {
       "id": "P09",
       "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-p09-20261110",
-      "commit": null
+      "commit": "b2e9ba4545b473325d93e099f9a2cd9c4f89832e",
+      "merged": true
     },
     {
       "id": "P12",
@@ -67,7 +73,7 @@
         "P09",
         "P13"
       ],
-      "state": "waiting-dependencies",
+      "state": "ready",
       "branch": null,
       "commit": null
     },
@@ -75,25 +81,27 @@
       "id": "P13",
       "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
       "blockedBy": [],
-      "state": "queued",
+      "state": "completed",
       "branch": null,
-      "commit": null
+      "commit": "843daf10115ee416ac187e752cd97bba2022a037"
     },
     {
       "id": "U02",
       "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "merged-awaiting-applicable-acceptance",
       "branch": "codex/ot-u02-20261110",
-      "commit": null
+      "commit": "ffaca232a55352022636139bf0fb25f4b0a27f54",
+      "merged": true
     },
     {
       "id": "U05",
       "path": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
       "blockedBy": [],
-      "state": "queued",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u05-20261110",
+      "commit": "82b11d305d5fbb53977a952da9e564b92e4fc20f",
+      "merged": true
     },
     {
       "id": "U06",
@@ -109,25 +117,26 @@
       "id": "U07",
       "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
       "blockedBy": [],
-      "state": "queued",
+      "state": "completed",
       "branch": null,
-      "commit": null
+      "commit": "0998e93133ecc37a63dd3f82a206662a91a09b8a"
     },
     {
       "id": "U09",
       "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
       "blockedBy": [],
-      "state": "queued",
+      "state": "ready",
       "branch": null,
-      "commit": null
+      "commit": "4c7224c1996b36b77d214a01a37dbf52dc1ce1e8"
     },
     {
       "id": "U10",
       "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
       "blockedBy": [],
-      "state": "queued",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u10-20261110",
+      "commit": "02a4bdc8f61b0be7d101711743cdedbd39668b07",
+      "merged": true
     },
     {
       "id": "U13",
@@ -149,25 +158,28 @@
       "id": "U14",
       "path": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
       "blockedBy": [],
-      "state": "queued",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u14-20261110",
+      "commit": "6b393eba70daa259ade6c22fef6b7be89b841ff0",
+      "merged": true
     },
     {
       "id": "U15",
       "path": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
       "blockedBy": [],
-      "state": "queued",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u15-20261110",
+      "commit": "fa85bc96278442564ca5f5b5376a0c7178900f65",
+      "merged": true
     },
     {
       "id": "U16",
       "path": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
       "blockedBy": [],
-      "state": "queued",
-      "branch": null,
-      "commit": null
+      "state": "merged-awaiting-applicable-acceptance",
+      "branch": "codex/ot-u16-20261110",
+      "commit": "ba850065c2f2a74f8ba1f700b333ebed7e9aa881",
+      "merged": true
     },
     {
       "id": "W07",
@@ -183,9 +195,46 @@
       "id": "W08",
       "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
       "blockedBy": [],
-      "state": "implementing",
+      "state": "completed",
       "branch": "codex/ot-w08-20261110",
-      "commit": null
+      "commit": "d1d320f36b42f1e770708d3965069b85bb48912f",
+      "merged": true
     }
+  ],
+  "updatedAt": "2026-11-10T10:10:38.645Z",
+  "productSource": "a5dd39ba64e4ca5e616611f68090094bc9f1c534",
+  "completedThisScope": [
+    "P02",
+    "P04",
+    "P05",
+    "P06",
+    "P07",
+    "P09",
+    "P13",
+    "U07",
+    "W08"
+  ],
+  "openThisScope": [
+    "P12",
+    "U02",
+    "U05",
+    "U06",
+    "U09",
+    "U10",
+    "U13",
+    "U14",
+    "U15",
+    "U16",
+    "W07"
+  ],
+  "executable": [
+    "P12",
+    "U02",
+    "U05",
+    "U09",
+    "U10",
+    "U14",
+    "U15",
+    "U16"
   ]
 }

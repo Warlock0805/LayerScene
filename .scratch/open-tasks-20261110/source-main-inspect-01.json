@@ -1,0 +1,52 @@
+{
+  "at": "2026-11-10T09:10:24.301Z",
+  "method": "GET",
+  "path": "/api/host/operations/first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+  "status": 200,
+  "value": {
+    "state": "pending",
+    "binding": null,
+    "operation": {
+      "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+      "kind": "threads.create",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "editing",
+      "state": "initializing",
+      "createdAt": 1794301810460,
+      "expiresAt": 1794303610460,
+      "expired": false,
+      "previousBindingId": null,
+      "binding": null,
+      "session": null,
+      "message": "核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "first-main-c79ff3b342d163f386213a4f8237cb8a309fbeb3f297fcd2c27bca322f73788c",
+        "digest": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768",
+        "createdAt": 1794301810460,
+        "expiresAt": 1794303610460,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+          "name": "叠境 · LayerScene"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\b20dceec-c283-41e0-9336-69331ce95591.json",
+          "sha256": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768"
+        }
+      },
+      "inputDigest": "9f95fba1dc1393bf360a149c0fe5338716ad82b1cc210ea60a24254314ab7768",
+      "bindingGeneration": "1f7a91be10f8296e0f4a76d0cf4a1f6ffa4b29a2bc038c77ce7391e79743f51b",
+      "connectionGeneration": 0,
+      "updatedAt": 1794301814100,
+      "resultReceived": true,
+      "bindingSaved": false,
+      "creationPermissionGranted": true,
+      "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "delivery": {
+        "status": "queued"
+      }
+    }
+  }
+}

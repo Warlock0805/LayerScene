@@ -1,0 +1,5 @@
+这是用户已批准零图片验收范围内向同一候选工程主聊天投递的第3次身份准备；只接续原连接单，不创建新操作。原操作operationId=1e7739f1-b6e3-4f95-acb0-463a10e4dde2，digest=520af5dd1a6f09fdb4623e3dbbf92772034ff7bc487f644fe0937128c6e00e19，目标聊天01a1c4c5-8897-7e72-88d6-7a0f28e1bea6，候选项目ed5dcd3b-4390-4d60-969f-cdf5b98e8743，LayerScene工程4097515c-3aca-4862-b3d5-45cd7a7c2ddf。
+上一条由create_thread转交的初始说明是原生functionCallOutput，兼容连接单没有授权接受该forward，因此服务正确403拒绝；本条沿现有队列送达后由服务独立核对原生接收事件。不要修改服务或伪造事件，不降低门禁。
+仅在本聊天真实CODEX_THREAD_ID与目标一致时，用普通Node读取精确文件C:\Users\Administrator\AppData\Local\LayerScene\.connection-orders\1e7739f1-b6e3-4f95-acb0-463a10e4dde2.json，在进程内核对summary的UTF-8 JSON.stringify SHA-256等于上述digest、原operationId/工程及Unix毫秒有效窗口。严禁打印完整连接单、callback凭据或正文；只输出摘要核对结果和HTTP状态。现state=identity-rejected是上一条真实拒绝，原单仍在有效窗口，允许相同结果在真实接收事件就绪后重新核验；不是新建或重投业务。
+向原单callbackUrl按其instructions.callback认证POST同一正文：projectId=上述LayerScene工程、operationId/digest原样、proof={projectId:上述候选项目,threadId:本聊天实际CODEX_THREAD_ID}。proof只作为原生索引选择器，实际归属和接收由服务独立核验。普通沙箱EACCES可申请同次本机回写权限；不更改CODEX_HOME、客户端配置、项目规则或沙箱账户。
+结果失败或未知时保存同一原记录并停止，不重新准备、不查旧插件scope、不发送其他消息。不创建聊天、不调用图片、不读其他聊天正文、不确认项目更换、不开始任何业务。候选HTTP成功只待root审阅影响与明确采用。报告无凭据结果后等待原请求。

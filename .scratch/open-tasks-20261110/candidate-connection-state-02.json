@@ -1,0 +1,44 @@
+{
+  "at": "2026-11-10T09:29:33.185Z",
+  "method": "GET",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/manual-binding",
+  "status": 200,
+  "value": {
+    "bound": true,
+    "savedBinding": true,
+    "bindingStatus": "verified",
+    "operation": {
+      "id": "1e7739f1-b6e3-4f95-acb0-463a10e4dde2",
+      "kind": "project-change",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "planning",
+      "state": "identity-rejected",
+      "createdAt": 1794302547038,
+      "updatedAt": 1794302703735,
+      "bindingGeneration": "fce99ac6488fa6cae3a167f0c7598ae6a7ada6702ea34fec741505db81d08568",
+      "inputDigest": "520af5dd1a6f09fdb4623e3dbbf92772034ff7bc487f644fe0937128c6e00e19",
+      "resultReceived": false,
+      "bindingSaved": false,
+      "expiresAt": 1794304347038,
+      "message": "接收聊天身份未通过可信宿主核验，原返回已保留；请核对原连接单的项目、聊天及原操作身份。",
+      "identity": null,
+      "digest": "520af5dd1a6f09fdb4623e3dbbf92772034ff7bc487f644fe0937128c6e00e19",
+      "connectionGeneration": 0,
+      "expired": false
+    },
+    "identityVerification": "available",
+    "message": "工程主聊天身份已核验并保存；业务能力与执行状态按当前任务核对。",
+    "project": {
+      "id": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "revision": 114,
+      "pageIds": [
+        "1b9e81e7-0a99-4001-adee-c2859942057a",
+        "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "a0e6f8fe-e37e-43fd-9813-166284704c12",
+        "25af3006-165a-48b0-ac11-36e55a8f1792",
+        "58b561b8-35f6-4bbe-ad4a-0075b9aff35c"
+      ],
+      "snapshotSha256": "28f734fa5fb99ec70346bb08c2f8faa765f752d804a4ed535e5e6db103a48812"
+    }
+  }
+}

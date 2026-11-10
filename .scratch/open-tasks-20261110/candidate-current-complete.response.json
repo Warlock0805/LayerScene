@@ -1,0 +1,72 @@
+{
+  "at": "2026-11-10T09:35:43.343Z",
+  "method": "POST",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/current-session/complete",
+  "status": 200,
+  "value": {
+    "operation": {
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "kind": "current-session",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "role": "planning",
+      "state": "ready",
+      "createdAt": 1794303182768,
+      "expiresAt": 1794304982768,
+      "expired": false,
+      "previousBindingId": "442a1862-dde3-4628-8fd1-9def1ee5512a",
+      "binding": {
+        "id": "64c9dc88-8b0d-4e8c-b8ef-c9da93cdc48b",
+        "host": "local",
+        "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+        "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+        "title": "叠境零图片验收 · 候选工程主聊天",
+        "role": "planning",
+        "interfaceId": null,
+        "boundAt": "2026-11-10T09:35:42.963Z",
+        "previousBindingId": "442a1862-dde3-4628-8fd1-9def1ee5512a",
+        "currentSession": {
+          "protocol": "current-session-open-v1",
+          "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+          "role": "planning",
+          "operationId": "candidate-main-zero-20261110-01a1c4c5",
+          "host": "local",
+          "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+          "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+          "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+        }
+      },
+      "session": {
+        "sessionId": "bcfcc65b-9a0b-4834-90bd-c92f2738e4bd",
+        "operationId": "candidate-main-zero-20261110-01a1c4c5",
+        "scope": {
+          "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+          "bindingId": "64c9dc88-8b0d-4e8c-b8ef-c9da93cdc48b",
+          "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+          "hostId": "local",
+          "role": "planning"
+        },
+        "expiresAt": 1794304982768,
+        "createdAt": 1794303343235
+      },
+      "message": "当前聊天已接续本工程职责；业务按原请求范围领取。",
+      "challenge": {
+        "mode": "current-session-open-v1",
+        "operationId": "candidate-main-zero-20261110-01a1c4c5",
+        "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564",
+        "createdAt": 1794303182768,
+        "expiresAt": 1794304982768,
+        "expectedHost": "local",
+        "expectedProject": {
+          "host": "local",
+          "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+          "name": "叠境测试"
+        },
+        "artifact": {
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\97a63f94-a9b9-4708-94fd-43455b1bbdd4.json",
+          "sha256": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+        }
+      }
+    },
+    "sessionToken": "[凭据省略]"
+  }
+}

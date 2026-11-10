@@ -1,0 +1,11 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+const root='E:/LayerScene/.runtime/editor-projects';
+const qaId='4097515c-3aca-4862-b3d5-45cd7a7c2ddf';
+const bytes=await readFile(`${root}/${qaId}/project.json`),p=JSON.parse(bytes);
+const result={at:new Date().toISOString(),projectId:p.id,name:p.name,revision:p.revision,projectSha256:createHash('sha256').update(bytes).digest('hex'),codexProject:p.conversationBindings?.codexProject??null,planning:p.conversationBindings?.planning?.current??null,editing:p.conversationBindings?.editing?.current??null,pages:p.pages.map(page=>({id:page.id,name:page.name,width:page.width,height:page.height,source:page.source??null,instances:page.instances.map(i=>({id:i.id,type:i.type,name:i.name,content:i.content,versionId:i.versionId}))})),originalReward:{}};
+const original=await readFile(`${root}/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json`);
+result.onboarding=p.onboarding;
+result.originalReward={revision:JSON.parse(original).revision,sha256:createHash('sha256').update(original).digest('hex')};
+await writeFile(new URL('./local-qa-snapshot.json',import.meta.url),JSON.stringify(result,null,2)+'\n');
+console.log(JSON.stringify({projectId:p.id,revision:p.revision,pages:p.pages.length,bindingsEmpty:!result.codexProject&&!result.planning&&!result.editing,originalReward:result.originalReward}));

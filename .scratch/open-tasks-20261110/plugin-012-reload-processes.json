@@ -1,0 +1,14 @@
+[
+  {
+    "ProcessId": 51720,
+    "ParentProcessId": 40792,
+    "CreationDate": "2026-11-10T17:10:11.828315+08:00",
+    "CommandLine": "\"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\Administrator\\.codex\\plugins\\cache\\layerscene-local\\layerscene\\0.1.2/server.mjs --scope C:\\Users\\Administrator\\.codex\\plugins\\cache\\layerscene-local\\layerscene\\0.1.2/scope.json"
+  },
+  {
+    "ProcessId": 41968,
+    "ParentProcessId": 40792,
+    "CreationDate": "2026-11-10T17:24:02.480655+08:00",
+    "CommandLine": "\"C:\\Program Files\\nodejs\\node.exe\" C:\\Users\\Administrator\\.codex\\plugins\\cache\\layerscene-local\\layerscene\\0.1.2/server.mjs --scope C:\\Users\\Administrator\\.codex\\plugins\\cache\\layerscene-local\\layerscene\\0.1.2/scope.json"
+  }
+]

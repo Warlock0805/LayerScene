@@ -1,0 +1,64 @@
+{
+  "at": "2026-11-10T09:14:45.178Z",
+  "method": "POST",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/pending-drafts",
+  "status": 200,
+  "value": {
+    "draft": {
+      "schemaVersion": 1,
+      "id": "p07-local-cancel-20261110",
+      "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+      "operation": {
+        "path": "/api/planning-codex/requests",
+        "input": {
+          "text": "P07本地一次性草稿：只读取当前页面并给出一条留白建议。图片调用上限0；本草稿仅验证跨标签恢复与取消，不提交外部业务。",
+          "context": {
+            "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+            "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+            "imageCalls": 0
+          }
+        }
+      },
+      "scope": {
+        "pageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "selectedPageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "readyPageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "members": []
+      },
+      "role": "editing",
+      "approvalRefs": [],
+      "sourceBasis": {
+        "pages": [
+          {
+            "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+            "exists": true,
+            "source": "5474eeee8f063ce067ef7ba5459d45b25dec8d2595135a99335501fa59c11ef3"
+          }
+        ],
+        "expiredVisualInputs": [],
+        "references": "f7034f864944af16b57f74769ac01d8057f5cf6f172efd7242d9278271540e8e",
+        "approvals": "581376182ca0d91ab07a8d7085b57dd5f54c95bc1d5976b4451ac8940d1a0c37",
+        "binding": {
+          "project": {
+            "host": "local",
+            "projectId": "ab321b9f-c672-447a-87b3-13efdb30a346",
+            "name": "叠境 · LayerScene"
+          },
+          "generation": 0,
+          "planning": null,
+          "editing": null
+        }
+      },
+      "stage": "waiting",
+      "revision": 1,
+      "createdAt": "2026-11-10T09:14:45.176Z",
+      "updatedAt": "2026-11-10T09:14:45.176Z"
+    }
+  }
+}

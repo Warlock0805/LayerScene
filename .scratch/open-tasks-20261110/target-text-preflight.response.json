@@ -1,0 +1,152 @@
+{
+  "at": "2026-11-10T10:00:42.130Z",
+  "method": "POST",
+  "path": "/api/projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/conversations/preflight",
+  "status": 200,
+  "value": {
+    "ready": true,
+    "checks": [
+      {
+        "capability": "identity",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "messageDelivery",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "fileAccess",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "callback",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "id": "artifacts",
+        "name": "任务资料",
+        "ready": true,
+        "status": "ready",
+        "detail": "必要资料的位置、版本和摘要已核对",
+        "files": []
+      },
+      {
+        "id": "artifact-access",
+        "name": "宿主资料访问",
+        "ready": true,
+        "status": "ready",
+        "detail": "当前工作聊天宿主的必要资料访问已核验",
+        "files": []
+      }
+    ],
+    "bindingGeneration": 1,
+    "availability": {
+      "status": "available",
+      "bindingId": "3a00c535-cf7b-4819-a4df-175b447ab56b",
+      "checkedAt": "2026-11-10T10:00:42.126Z",
+      "lastKnownStatus": "available",
+      "connectionGeneration": 0,
+      "needsVerification": false,
+      "message": "工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。",
+      "activity": {
+        "state": "idle",
+        "turnId": "01a1c4e2-00b3-7731-bf70-6fc7953e4db5"
+      }
+    },
+    "artifacts": {
+      "schema": "layerscene-scoped-artifacts-v1",
+      "kind": "editing",
+      "locations": {
+        "installation": "E:\\LayerScene",
+        "data": "E:\\LayerScene\\.runtime\\editor-projects",
+        "project": "E:\\LayerScene\\.runtime\\editor-projects\\4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+        "codexWorkspace": {
+          "host": "local",
+          "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+          "directory": null
+        }
+      },
+      "project": {
+        "id": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+        "file": "E:\\LayerScene\\.runtime\\editor-projects\\4097515c-3aca-4862-b3d5-45cd7a7c2ddf\\project.json",
+        "revision": 117,
+        "mutable": true
+      },
+      "files": [
+        {
+          "path": "E:\\LayerScene\\AGENTS.md",
+          "source": "installation",
+          "relativePath": "AGENTS.md",
+          "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+          "bytes": 2023,
+          "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+        },
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "source": "installation",
+          "relativePath": "CONTEXT.md",
+          "sha256": "fb7c5ae66c9923dcb376a3b1b414c47183221bea9ed5a6173751e3cb908d4d1e",
+          "bytes": 9306,
+          "version": "fb7c5ae66c9923dcb376a3b1b414c47183221bea9ed5a6173751e3cb908d4d1e"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+          "sha256": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484",
+          "bytes": 3771,
+          "version": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+          "sha256": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc",
+          "bytes": 3622,
+          "version": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0008-current-chat-coordination.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0008-current-chat-coordination.md",
+          "sha256": "8aa74a95d8047d8f1efdeca9e585c2c7b542d37f667a7e151efa511390f6291d",
+          "bytes": 12758,
+          "version": "8aa74a95d8047d8f1efdeca9e585c2c7b542d37f667a7e151efa511390f6291d"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\codex-editing.md",
+          "source": "installation",
+          "relativePath": "docs/codex-editing.md",
+          "sha256": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e",
+          "bytes": 9086,
+          "version": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e"
+        }
+      ],
+      "digest": "10562bb5e061fa6447997f921d5c46ea58ab0c64ea464efe00c2d68f1ce63c21"
+    },
+    "binding": {
+      "id": "3a00c535-cf7b-4819-a4df-175b447ab56b",
+      "host": "local",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+      "title": "叠境零图片验收 · 候选工程主聊天",
+      "role": "editing",
+      "interfaceId": null,
+      "boundAt": "2026-11-10T09:45:38.461Z",
+      "currentSession": {
+        "protocol": "current-session-open-v1",
+        "workspaceId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+        "role": "editing",
+        "operationId": "candidate-main-zero-20261110-01a1c4c5",
+        "host": "local",
+        "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+        "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+        "digest": "623abb0a9d1df068d2671b3edc9fca11bd6b3ec32de7e6ff31fa988205430564"
+      }
+    }
+  }
+}

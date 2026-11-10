@@ -1,0 +1,86 @@
+{
+  "at": "2026-11-10T08:19:33.418Z",
+  "origin": "http://127.0.0.1:4325",
+  "dataLocation": {
+    "status": "ready",
+    "message": "",
+    "source": "configuration",
+    "currentDirectory": "E:\\LayerScene\\.runtime\\editor-projects",
+    "backupDirectory": "E:\\LayerScene\\.runtime\\editor-projects\\.backups",
+    "privateDirectory": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene",
+    "runtimeDirectory": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\runtime",
+    "configFile": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\data-location.json",
+    "canSelect": true,
+    "pendingDirectory": null,
+    "migration": {
+      "targetDirectory": null,
+      "status": null
+    }
+  },
+  "projects": [
+    {
+      "id": "02bedf9f-2850-4110-8b82-ff5d1e3877e7",
+      "name": "工程主聊天空闲专项验收",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "18bd83cc-b36d-4c63-8664-b9f2a8e9cd6b",
+      "name": "工作流验收 · 新工程 · 恢复副本",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "2c76b7b1-2d4d-445a-b639-e2974751dcd2",
+      "name": "历史保护验收·未开始",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "354a6d8a-62ac-45b3-880c-9825e4213b24",
+      "name": "20项任务 · 本地流程验收 · 20261110",
+      "loaded": true,
+      "revision": 3,
+      "editorDirty": false
+    },
+    {
+      "id": "6d5f6f71-0849-4e86-bd90-c95203d23dec",
+      "name": "工程主聊天自动创建专项验收",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+      "name": "工作流验收 · 新工程 · 恢复副本",
+      "loaded": true,
+      "revision": 105,
+      "editorDirty": false
+    },
+    {
+      "id": "8e584863-5f8f-442f-8461-34b116f22ad1",
+      "name": "工作流验收 · 新工程 · 恢复副本 · 恢复副本",
+      "loaded": true,
+      "revision": 107,
+      "editorDirty": false
+    },
+    {
+      "id": "d24954e0-d6ea-4f87-87bb-71208b0786ec",
+      "name": "历史保护验收·未开始 · 恢复副本",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "dc7daf79-1057-486a-8633-ed49b722933c",
+      "name": "工程主聊天专项验收",
+      "loaded": false,
+      "status": 404
+    },
+    {
+      "id": "f2a79ce2-8e5c-403c-8c76-308fc9721d86",
+      "name": "历史保护验收·未知执行",
+      "loaded": false,
+      "status": 404
+    }
+  ],
+  "savedDirty": 0
+}

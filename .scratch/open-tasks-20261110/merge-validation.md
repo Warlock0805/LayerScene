@@ -29,6 +29,8 @@
 | 更换项目后主聊天复用 | `73529226c3036a99a2ac9afe014d5e8bfb82b102` | `2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe` | `current-session` 精确五项 5/5、`conversation-bindings.test.js` 12/12 通过，合计 17 项 |
 | 原生命令解析异常隔离 | `e21bd308990ec3e319a04afdb68b14f5ca88a5cd` | `a5dd39ba64e4ca5e616611f68090094bc9f1c534` | `local-codex-identity.test.js` 与 `host-diagnostics.test.js` 合计 71/71 通过 |
 | P12 | `460bdb6cef1fd3e960458da96b051ff0eb789487` | `21a59e45d7da97e41b8a58262da23070996fc835` | 三份 Markdown 的 59 个本地链接全部可解析，静态证据 JSON 解析通过；交付静态 47 项核对沿原回执复用 |
+| 插件入口凭据更新 | `f8f48607aa2be405fcdf175a364d898b5586a392` | `4c0430d83b0fa2e0f250a187562ac76ed5cd962b` | `codex-plugin-credentials`、`codex-plugin`、`codex-plugin-panel` 三文件 14/14 通过 |
+| 当前聊天连接时效 | `c3b0e28cf823639b36c8fa425d7974a3a9fcfe30` | `3c19afad9c88a7c5e0dc433562736d7a8fc733ba` | `current-session` 四条续期链 4/4、`role-routing.test.js` 10/10 通过，合计 14 项 |
 
 每次合并差异及相应批次均执行 `git diff --check`，通过。W08、U07 保持各自已成立的完成条件；其他任务的真实宿主、产品浏览器、质量或并发未验项仍按各票保留，不由定向测试数量替代。
 
@@ -100,3 +102,18 @@ node --test test/editor/conversation-bindings.test.js
 P12 在 `21a59e45d7da97e41b8a58262da23070996fc835` 仅合入四份任务与证据文档。合并后逐条检查三个 Markdown 文件的 59 个本地链接，全部可解析；静态证据审计 JSON 可解析；合并差异与工作区空白检查通过。产品与测试目录相对 `a5dd39ba64e4ca5e616611f68090094bc9f1c534` 无差异，当前全套运行期间没有合入待调度的插件源码。
 
 本票第 2、3、6 项继续开放，未添加完成 `Resolution`。清洁配置设置后接入的同一完整现场链尚未成立；原草稿 `p07-local-cancel-20261110` 在项目更换前已经取消，文字表单与就绪预检不能证明该草稿在更换后重审并唯一提交。历史兼容联合测试、当前主聊天及真实现场证据按各自版本和样本引用，本次文档合并没有新增产品测试或外部动作。root 的授权账本、任务状态、映射同步及原用户文件保持各自未提交状态。
+
+## 全套基线后的插件与连接时效增量
+
+root 已确认 `a5dd39ba64e4ca5e616611f68090094bc9f1c534` 完整回归 1468/1468 通过，测试会话 `13065` 退出 0，`sourceUnchanged:true`；最终回执与日志摘要已由 root 核对，纯证据提交为 `c1414bc64c67aff7ba6389e90a63c62800e24560`。root 随后正式解除源码冻结，授权先插件凭据补修、后连接时效补修；该全套结论不外推到下述新源码。
+
+插件最终交付 `f8f48607aa2be405fcdf175a364d898b5586a392` 已同步 `60adf28e`，合并前核对其生产 `server.mjs` 及新增凭据测试相对原交付 `5b4edef9` 字节相同。实际五文件为一个插件源码、一个公开测试及三份独立证据。只读 GET 收到 403 后最多读取一次同一本机入口凭据；凭据发生变化时重查同一资源一次。POST 继续只发送一次，错误及未知分别反馈。合并 `4c0430d83b0fa2e0f250a187562ac76ed5cd962b` 后运行三个插件文件，14/14 通过，失败、取消、跳过均 0。
+
+随后合并连接时效补修 `3c19afad9c88a7c5e0dc433562736d7a8fc733ba`，实际七文件：统一预检接入已有 `inspectBinding`、公开续期入口及其文档与回归。过期主聊天独立阻止开始，资料与可用性事实保持；复用编辑职责从规划原接入记录准备、核验并保存续期，缺少新原生证据时拒绝，双绑定和原输入保持。合并后执行：
+
+```text
+node --test --test-name-pattern='公开业务预检独立阻止过期主聊天|编辑职责从界面沿规划原接入续期|会话续期经全新原生挑战|连接代次变化后新原生挑战' test/editor/current-session.test.js
+node --test test/editor/role-routing.test.js
+```
+
+结果分别 4/4、10/10 通过，失败、取消、跳过均 0。`host-operations.js`、`server.js`、`conversation-workbench.js` 语法与合并差异检查通过。交付前五组 139/139 及同步后新增两例 2/2 保留在本票证据，本次不重记为合并后全套。P06 没有完成 `Resolution`，真实固定地址反馈及原生续期等待 root 核对。合并代理未启动产品、操作真实插件缓存、打开真实身份挑战或投递业务；原用户两文件保持未暂存。

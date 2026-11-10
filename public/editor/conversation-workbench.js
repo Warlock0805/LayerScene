@@ -5,7 +5,15 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function handoffDetails(prefix,guidance){
   const section=el('details',null,`${prefix}-handoff`),text=el('pre',null,`${prefix}-handoff-text`);section.hidden=true;
   section.append(el('summary','查看原连接说明'),el('p',guidance),text);
-  return {section,show(operation){const value=operation?.handoff;section.hidden=!value;text.textContent=value?`工程：${value.projectName}（${value.projectId}）\n原操作：${value.operationId}\n有效期（Unix 毫秒）：${value.createdAt} – ${value.expiresAt}\n\n${value.prompt}`:'';if(!value)section.open=false;}};
+  let expiryTimer;
+  return {section,show(operation,onExpire){
+   clearTimeout(expiryTimer);
+   const expiresAt=operation?.expiresAt,value=operation?.handoff;
+   section.hidden=!value;text.textContent=value?`工程：${value.projectName}（${value.projectId}）\n原操作：${value.operationId}\n有效期（Unix 毫秒）：${value.createdAt} – ${value.expiresAt}\n\n${value.prompt}`:'';if(!value)section.open=false;
+   if(Number.isFinite(expiresAt)&&!operation.expired&&!['bound','cancelled','expired','rejected'].includes(operation.state)){
+    const check=()=>{const remaining=expiresAt-Date.now();if(remaining>0){expiryTimer=setTimeout(check,Math.min(remaining,2147483647));return;}section.hidden=true;section.open=false;text.textContent='';onExpire?.();};check();
+   }
+  }};
  }
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>id==='conversation-stop-wait'?action():act(action);return n;};
  const pause=()=>new Promise(resolve=>setTimeout(resolve,700));
@@ -50,15 +58,15 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const previous=getProject()?.conversationBindings,next=value.project?.conversationBindings;
   if(next&&previous){const retain=(a,b)=>{if(a?.current?.id===b?.current?.id&&b?.availability)a.availability=b.availability;};retain(next.planning,previous.planning);retain(next.editing,previous.editing);}
   onMetadata(id,value);
-  bindingHandoff.show(value.operation?.kind==='project-change'?null:value.operation);
-  const expired=value.operation?.expired&&!value.bound&&!['pending-save','cancelled'].includes(value.operation.state);
+  const expired=(value.operation?.expired||value.operation?.expiresAt<=Date.now())&&!value.bound&&!['pending-save','cancelled'].includes(value.operation?.state);
   bindingSection.dataset.identityVerification=value.identityVerification??'unknown';bindingSection.dataset.bound=value.bound?'true':'false';
   bindingStatus.dataset.pendingSave=value.operation?.state==='pending-save'?'true':'false';bindingStatus.dataset.active=value.operation&&!['bound','cancelled','expired','rejected'].includes(value.operation.state)?'true':'false';
   if(value.operation&&observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!expired&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
   if(!operations.size&&(expired||value.bound&&(!value.operation||value.operation.state==='bound'))){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
-  if(!value.operation&&bindingConfirmedFor===id&&!value.bound)return;
+  if(!value.operation&&bindingConfirmedFor===id&&!value.bound){bindingHandoff.show(null);return;}
   const labels={opening:'正在请求打开', 'awaiting-return':'等待手动发送与回写', 'open-failed':'打开失败', 'open-unknown':'打开结果未知', 'identity-unavailable':'身份核验不可用', 'identity-rejected':'身份核验未通过', 'pending-save':'原结果待保存', bound:'绑定已保存', cancelled:'已停止', expired:'已过期', rejected:'原结果待核对'};
   bindingStatus.textContent=expired?'本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。':value.identityVerification==='unavailable'&&!value.bound?'当前无法完成连接：服务尚未接入真实聊天身份核验。重复检查不会完成绑定。'+(value.operation?.state==='open-unknown'?'客户端打开结果未知。':''):value.operation?.state==='awaiting-return'?'已请求打开Codex。请在Codex确认连接说明、选择项目并手动发送；这里等待核验结果。':(value.operation?.message??value.message)+(value.operation?` · ${labels[value.operation.state]??'待核对'}`:'');if(value.operation?.updatedAt)bindingStatus.title=`最后状态时间：${new Date(value.operation.updatedAt).toLocaleString()}`;if(value.bound)bindingStatus.textContent+=preparedNotice()?' '+preparedNotice():' 返回原功能后请单独点击开始。';
+  bindingHandoff.show(expired||value.operation?.kind==='project-change'||value.operation?.state==='pending-save'?null:value.operation,()=>{bindingStatus.textContent='本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。';if(!bindingCheckFeedback.hidden)bindingCheckFeedback.textContent=bindingStatus.textContent;});
  }
  async function checkBinding(explicit=false){
   const own=currentScope(),viewEpoch=epoch;if(!own.projectId||explicit&&checkingBinding)return;
@@ -95,10 +103,10 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  });
  function acceptChange(id,value,startWaiting=true){
   if(getProject()?.id!==id||value.operation?.kind!=='project-change')return;onMetadata(id,value);
-  const expired=value.operation.expired&&value.operation.state!=='bound';
+  const expired=(value.operation.expired||value.operation.expiresAt<=Date.now())&&value.operation.state!=='bound';
   if(observedManualOperation!==value.operation.id){observedManualOperation=value.operation.id;if(startWaiting&&!waitingEnabled&&!['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state))startForeground();}
   if(expired||['bound','cancelled','expired','rejected','open-failed'].includes(value.operation.state)){waitingEnabled=false;clearTimeout(timer);clearTimeout(waitDeadline);}
-  changeHandoff.show(value.operation);changeStatus.textContent=expired?'本次项目更换连接单已过期，原操作保留供核对。':value.operation.message??'等待用户手动发送连接说明与可信回写。';
+  changeHandoff.show(expired?null:value.operation,()=>{changePreview=null;changeConfirm.hidden=true;changeImpact.textContent='';changeStatus.textContent='本次项目更换连接单已过期，原操作保留供核对。';});changeStatus.textContent=expired?'本次项目更换连接单已过期，原操作保留供核对。':value.operation.message??'等待用户手动发送连接说明与可信回写。';
   changePreview=null;changeConfirm.hidden=true;changeImpact.textContent='';
   if(value.change&&!expired&&value.operation.state!=='bound'){
    changePreview=value.change;const c=value.change,candidateRole=value.operation.role==='editing'?'组件制作':'界面设计';
@@ -147,7 +155,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function paint(){
   const p=getProject(),page=getPage();if(!p){return;}
   const value=p.conversationBindings,selected=value?.codexProject;
-  if(changeProject!==p.id){changeHandoff.show(null);changeProject=p.id;changeConfirmedFor=null;changePreview=null;changeStatus.textContent='通过新的连接单准备候选项目，核对影响后确认更换。';changeImpact.textContent='';changeConfirm.hidden=true;}
+  if(changeProject!==p.id){bindingHandoff.show(null);bindingConfirmedFor=null;observedManualOperation=null;bindingStatus.textContent='';bindingStatus.dataset.active='false';bindingSection.dataset.identityVerification='unknown';bindingSection.dataset.bound='false';resetBindingCheck();changeHandoff.show(null);changeProject=p.id;changeConfirmedFor=null;changePreview=null;changeStatus.textContent='通过新的连接单准备候选项目，核对影响后确认更换。';changeImpact.textContent='';changeConfirm.hidden=true;}
   changeSection.hidden=!selected;changeButton.hidden=!selected;projectActions.hidden=!selected;roles.hidden=!selected;bindButton.disabled=catalogAvailable&&!!value?.planning?.current;
   const liveManual=bindingStatus.dataset.active==='true';bindingSection.hidden=catalogAvailable&&!!value?.planning?.current&&!liveManual;bindButton.hidden=liveManual;if(bindingConfirmedFor!==p.id)bindButton.textContent='查看连接说明';
   const chosenSlot=selectionRole==='editing'?value?.editing:value?.planning;

@@ -20,7 +20,7 @@ async function api(path,body,headers={}){
 async function readTarget(){
  const p=await api(`/api/projects/${scope.projectId}`),page=p.pages.find(p=>p.id===scope.pageId),target=page?.instances.find(i=>i.id===scope.instanceId);
  if(!target||target.type!=='text')throw new Error('范围内普通文字目标不存在；请核对原工程，不自动换目标');
- return {...identity,projectName:p.name,revision:p.revision,pageName:page.name,page:{id:page.id,width:page.width,height:page.height},target};
+ return {...identity,textSubmissionAllowed:scope.allowSubmit===true&&scope.role==='component-production',projectName:p.name,revision:p.revision,pageName:page.name,page:{id:page.id,width:page.width,height:page.height},target};
 }
 const requestSchema={type:'object',properties:{requestId:{type:'string',minLength:1,maxLength:128}},required:['requestId'],additionalProperties:false};
 const definitions=[{name:'layerscene_read_target',description:'读取已批准单工程的普通文字目标。职责与聊天来自范围文件，宿主身份仍需独立核验。',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true},_meta:metadata},
@@ -51,7 +51,7 @@ async function call(name,args={}){
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.1'}};
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.2'}};
   case 'ping':return {};
   case 'tools/list':return {tools:definitions};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}

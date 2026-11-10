@@ -1,6 +1,6 @@
 # 集成验证汇总
 
-日期：2026-11-10。分支：`codex/open-tasks-integration-20261110`。本记录依据实际运行日志及专项证据整理；完整回归适用的源码节点为`84ebed1ae4d072db9deee620b64424d0344c2da1`，后续身份路径修复节点为`8044ca5d441b959a59a515906c18e38b49b8ef88`，本次追加主聊天复用修复节点为`2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe`。
+日期：2026-11-10。分支：`codex/open-tasks-integration-20261110`。当前记录节点258e468a、产品源码3c19afad。本记录依据实际日志及专项证据整理：84节点完整1461项、a5dd节点完整1468项及后续插件和TTL窄回归分别适用。
 
 ## 冻结完整回归
 
@@ -82,17 +82,19 @@ P09实际候选cwd为`E:\P0021\art\UI\备份`，不同于安装`E:\LayerScene`�
 
 ## 当前收尾进度
 
-文档核对节点`86c5c90b`、软件源码a5dd39ba：新一轮`final-regression`仍在运行，尚无最终通过结论。84节点1461项完整回归与各增量结果保留各自范围；待最终结果与源码摘要成立后再记录该轮结论。
+记录节点258e468a；当前产品源码3c19afad、PID4836，统一地址4325。全局138票为124 completed、3 wontfix、11 open，本轮完成P02/P04/P05/P06/P07/P09/P13、U07、W08共9票。P06到期预检差项使中间状态短暂为123/3/12，修复合入并按票内受控/现场口径复验后恢复完成；发布115/3/20保留为历史快照。
 
-当前全局138票为123 completed、3 wontfix、12 open；发布115/3/20及86c5c90b节点124/3/11是历史快照。本轮当前完成P02/P04/P05/P07/P09/P13、U07、W08共8票，P06回到复验。P12独立复核已合入21a59e45，历史第1/4/5项核对、第2/3/6项开放；P06重新成为开放整票前置，不重启P12；U06/U13整票阻塞，W07按用户明确要求保留开放等待完整能力。当前索引与映射已按[跨规格关系](../spec-ticket-applicability.md)同步，不改动P12工作票及证据。
+[P12独立复核](../portable-codex-connection/evidence/20261110-P12-acceptance.md)已交付，七张整票前置重新成立，其自身1/4/5核对、2/3/6开放结论保持，不重新启动或改写证据。U06/U13仍整票阻塞，W07按用户要求等待完整插件能力。
 
-真实插件0.1.2已安装，此前宿主工具返回Transport closed；10:14最新只读调用返回“连接凭据已失效，请刷新编辑器”，实际MCP Apps面板和单文字回流未确认。按[零图片授权](zero-image-authorization.json)，新主聊天2/2、身份准备4/4、只读诊断2/2已用；唯一文字业务已用0/1，图片0且未授权。安装、catalog和IAB完整编辑器不证明插件完整链或图片执行；[浏览器记录](browser-acceptance.md)维护真实动作。
+10:03原接入到期、[10:19预检ready](target-text-preflight-02.response.json)是补修前真实HTTP事实；当时未尝试业务，最终到期拒绝仅为静态/受控门禁证据。当前TTL3c19afad已独立列出currentSession过期并ready:false，P09原资料核验与宿主可用性保持，原诊断不重做。
 
-[P12独立复核](../portable-codex-connection/evidence/20261110-P12-acceptance.md)已合入21a59e45，记录节点86c5c90b：1/4/5项核对，2/3/6项开放，未completed。[10:14插件只读结果](plugin-read-target-02.json)为凭据失效，没有目标返回，不能确定当前scope成功生效。凭据刷新补修当前tip5b4edef9已同步112145aa，独立分支专项14/14通过、双轴静态均0，仍未合root或部署；仍需最终回归完成后协调合入及实际宿主复验。
+插件补修4c0430d8已合入，实际缓存012 server备份同步，scope SHA e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d保持；nativeHostLoaded:false，不能把缓存更新记为真实宿主加载。[10:14凭据失效](plugin-read-target-02.json)及更早Transport closed保留原时间范围，真实目标scope、面板和文字回流仍未成功验证。额外一次原接入身份续期及pluginreload状态待用户答复，文字业务0/1、图片0且未授权；[原授权计数](zero-image-authorization.json)保持原动作范围。
 
-[10:19:15.199 UTC文字预检](target-text-preflight-02.response.json)返回200/ready，资料及宿主可用性仍成立；原current-session已于10:03到期，预检没有单列该交付有效期，提前准备提示不准确。代码仍保留最终到期拒绝门禁（静态核对/受控用例）；本次未尝试实际业务，没有业务请求。P06已撤下Resolution、回到补修复验，P12重新受其整票前置约束；全局当前123/3/12，本轮8票completed。
+## 当前增量与现场边界
 
-到期预检及同原操作续期UI由fresh独立执行者TDD补修hostOps与server wiring，尚未合入；不将分支工作写为当前源码已修复。P09两条原诊断和真实资料摘要核验仍有效，不重做诊断。当前final-regression仍运行，不提前判定通过；原九票完成记录保留其历史节点，图片仍0且未授权。
+插件14/14专项、TTL139/139关联、新增HTTP/UI两条2/2及TTL合后14项分别通过；插件和TTL的全新双轴静态审查均0发现，见[插件审查](plugin-review.md)、[TTL审查](ttl-review.md)及[合并验证](merge-validation.md)。这些窄回归不累计为当前3c19afad的新全套结果。
+
+固定4325实际验证：过期独立阻塞→editing沿同原operation准备本地挑战→显示精确参数→返回原完整文字；原项目、素材和副本revision117保持。[核验保存](browser-acceptance.md)点击被平台审批拒绝，动作没有执行，未取得实际HTTP403或真实成功。按P06#8及P06/C08受控元数据/外部返回口径，已有受控恢复、现场反馈和返回足以闭合P06；真实原生续期和业务继续未验。
 
 ## a5dd39ba完整回归终态
 

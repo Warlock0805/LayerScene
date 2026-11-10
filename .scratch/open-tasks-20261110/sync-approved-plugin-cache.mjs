@@ -1,0 +1,7 @@
+import{readFile,writeFile}from'node:fs/promises';import{createHash}from'node:crypto';import{execFileSync}from'node:child_process';
+const root='E:/LayerScene',base=root+'/.scratch/open-tasks-20261110/',cache='C:/Users/Administrator/.codex/plugins/cache/layerscene-local/layerscene/0.1.2',hash=b=>createHash('sha256').update(b).digest('hex');
+execFileSync('git',['merge-base','--is-ancestor','de55f297','HEAD'],{cwd:root});
+const scope=await readFile(cache+'/scope.json');if(hash(scope)!=='e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d')throw Error('安装scope已变化，停止覆盖');
+const manifest=JSON.parse(await readFile(cache+'/plugin.json','utf8'));if(manifest.version!=='0.1.2'||manifest.name!=='layerscene')throw Error('安装版本不符');
+const old=await readFile(cache+'/server.mjs'),source=await readFile(root+'/plugins/layerscene/server.mjs'),backup=base+'plugin-012-server-before-token-refresh.mjs';await writeFile(backup,old,{flag:'wx'});await writeFile(cache+'/server.mjs',source);if(hash(await readFile(cache+'/server.mjs'))!==hash(source))throw Error('安装源码核对失败');
+const result={at:new Date().toISOString(),version:'0.1.2',installedPath:cache+'/server.mjs',backup,oldSha256:hash(old),newSha256:hash(source),scopeSha256:hash(scope),scopeUnchanged:true,gitHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),nativeHostLoaded:false};await writeFile(base+'plugin-012-token-refresh-install.json',JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result));

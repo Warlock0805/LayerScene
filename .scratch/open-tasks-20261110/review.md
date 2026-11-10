@@ -1,6 +1,6 @@
 # 集成审查汇总
 
-日期：2026-11-10。分支：`codex/open-tasks-integration-20261110`。原审查范围为 `1c15370e727f01ad49293ada5c40b8175c164d61...c03b75921ee3c78b65d39fe850c15ccaf21b576b`；草稿整理节点为`84ebed1ae4d072db9deee620b64424d0344c2da1`，身份路径修复节点为`8044ca5d441b959a59a515906c18e38b49b8ef88`，本次追加的主聊天复用修复节点为`2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe`。
+日期：2026-11-10。分支：`codex/open-tasks-integration-20261110`。当前记录节点258e468a、产品源码3c19afad。原审查范围为`1c15370e727f01ad49293ada5c40b8175c164d61...c03b75921ee3c78b65d39fe850c15ccaf21b576b`，后续草稿整理、身份路径、主聊天复用、命令解析、插件凭据与TTL补修按以下两轴分别保留审查范围和结论。
 
 ## Standards
 
@@ -15,6 +15,8 @@
 追加`8044ca5d..2faff3e3`主聊天复用补修的独立Standards静态复核新增发现 **0 项**、未解决 **0 项**（主代理回传）。修复仅处理同工程同当前身份的兼容历史与独立当前证明之间的职责复用，未扩大跨工程或其他聊天共享范围。
 
 追加`2faff3e3..a5dd39ba`原生命令解析异常隔离补修的独立Standards静态复核新增发现 **0 项**、未解决 **0 项**（主代理回传）。无法解析的无关命令仅跳过该候选，冻结命令、身份及精确证据门禁保持。
+
+插件4c0430d8与TTL3c19afad两轮补修的全新Standards独立静态审查均硬规则违反0、判断建议0；证据分别为[插件审查](plugin-review.md#standards)和[TTL审查](ttl-review.md#standards)。
 
 ## Spec
 
@@ -34,10 +36,10 @@
 
 追加`2faff3e3..a5dd39ba`解析异常隔离的独立Spec静态复核新增问题 **0 项**、未解决 **0 项**（主代理回传）。只接受同回合实际合法的冻结命令，不可解析候选不阻断后续匹配；原诊断GET完成核验，没有重投。P09两职责真实跨目录限定访问及固定地址反馈返回已补齐，条2正式交接和唯一投递沿111/104项受控验证，八项适用条件成立；图片生成catalog与真实生图分别表达。
 
-历史文档节点`86c5c90b`曾记录本轮9票完成：P02/P04/P05/P06/P07/P09/P13、U07、W08。全局138票为124 completed、3 wontfix、11 open；115/3/20保留为发布快照。P12前置已满足，独立复核已交付，第1/4/5项核对、第2/3/6项开放，尚未completed；U06/U13整票阻塞，W07按用户要求开放等待完整插件能力。未验条件按票保留，不计为本次新增缺陷或通过。
+当前记录节点258e468a、产品源码3c19afad/PID4836，固定4325。本轮9票完成：P02/P04/P05/P06/P07/P09/P13、U07、W08；全局124 completed、3 wontfix、11 open。86c5c90b曾记录相同数量，随后到期预检差项使P06短暂复验；当前时效补修及适用复验后恢复完成。发布115/3/20与中间123/3/12均保留其历史时间范围。
 
-当前源码a5dd39ba的`final-regression`仍运行，静态无发现及既有窄回归不替代该全套结果。插件0.1.2安装与此前真实工具Transport closed、10:14最新只读为“连接凭据已失效，请刷新编辑器”分别表达；唯一文字业务0，图片0且未授权，依据[授权计数](zero-image-authorization.json)及[现场记录](browser-acceptance.md)。
+P06按票内#8及P06/C08受控元数据与外部返回口径闭合，未追加真实原生续期成功门槛。新增两条具体HTTP/UI断言、139项关联及合后14项证明过期独立阻塞和同原操作恢复；固定4325实际执行过期反馈→editing同原operation本地准备→精确参数→返回完整原文。核验保存点击被平台拒绝且未执行，不是实际HTTP403或真实续期成功。详见[TTL专项](../portable-codex-connection/evidence/20261110-P06-current-session-ttl.md)和[现场](browser-acceptance.md)。P12七张整票前置重新成立，其[已交付复核](../portable-codex-connection/evidence/20261110-P12-acceptance.md)自身2/3/6保持开放；U06/U13阻塞，W07按用户要求开放。
 
-[P12复核交付](../portable-codex-connection/evidence/20261110-P12-acceptance.md)已合入21a59e45，记录节点86c5c90b；第1/4/5项核对，第2/3/6项保持开放，不宣称整票完成。[插件最新只读](plugin-read-target-02.json)未成功返回目标，scope仍未实际验证；凭据刷新补修当前tip5b4edef9已同步112145aa，专项14/14通过、独立双轴静态均0，仍未合root或部署，审查范围及两轴结果见[插件增量审查](plugin-review.md)。
+插件补修合入4c0430d8、TTL补修合入3c19afad，两组全新独立审查的Standards与Spec均0发现，详见[插件增量审查](plugin-review.md)及[TTL增量审查](ttl-review.md)。静态范围、受控专项、固定地址反馈和真实宿主分别适用。a5dd完整1468/1468已结束，后续修复不冒充新源码全套。
 
-当前工作区为123 completed、3 wontfix、12 open，本轮当前8票完成：P02/P04/P05/P07/P09/P13、U07、W08。P06因真实current-session10:03到期而10:19预检仍ready的联动差项撤下Resolution、回到复验；代码仍保留最终到期拒绝门禁（静态核对/受控用例），本次未尝试实际业务；差项是提前准备提示不准确。fresh独立TDD补修涉及hostOps、server wiring与原操作续期UI，尚未合入，不预记实现或验收完成。P12保留21a59e45独立复核历史，P06重新成为开放整票前置，不重新启动P12。P09真实资料与原诊断核验继续有效。
+实际012缓存server已备份同步，scope SHA e722保持，但nativeHostLoaded:false；真实面板及唯一文字业务仍未验。额外一次原接入身份续期和pluginreload状态待用户答复；业务0、图片0且图片未授权。P09原资料诊断继续有效，依据[授权计数](zero-image-authorization.json)及[现场记录](browser-acceptance.md)。

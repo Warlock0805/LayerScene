@@ -1,20 +1,20 @@
 # 20项任务验收状态
 
-集成分支：`codex/open-tasks-integration-20261110`。当前产品源码：`a5dd39ba64e4ca5e616611f68090094bc9f1c534`。更新时间：2026-11-10T10:17:22.499Z。
+集成分支：`codex/open-tasks-integration-20261110`。当前产品源码：`3c19afad9c88a7c5e0dc433562736d7a8fc733ba`。更新时间：2026-11-10T10:56:04.958Z。
 
-本范围8项完成、12项开放；全库138票为123 completed、3 wontfix、12开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
+本范围9项完成、11项开放；全库138票为124 completed、3 wontfix、11开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
 | 任务 | 验收结论 | 当前证据与剩余条件 |
 | --- | --- | --- |
 | [P02](../portable-codex-connection/issues/02-local-client-connection-projects.md) | completed | 已验客户端入口、本地编辑、失败提示及返回。 |
 | [P04](../portable-codex-connection/issues/04-management-timeout-reconciliation.md) | completed | 已验原管理操作核对、超时恢复、停止及重新连接。 |
 | [P05](../portable-codex-connection/issues/05-change-engine-codex-project.md) | completed | 真实候选Codex项目更换已确认保存，原工程内容与历史保持。 |
-| [P06](../portable-codex-connection/issues/06-work-chat-availability-continuation.md) | 开放 | 原资料与可用性证据保留；实际到期后预检仍ready，正补修直接交付有效期检查及原操作续期入口。 |
+| [P06](../portable-codex-connection/issues/06-work-chat-availability-continuation.md) | completed | 时效补修受控成功/失败与固定地址过期阻塞、原操作准备及返回通过；真实额外续期仍未执行。 |
 | [P07](../portable-codex-connection/issues/07-persistent-pending-drafts.md) | completed | 已验真实双标签草稿继续、取消、刷新及不自动提交。 |
 | [P09](../portable-codex-connection/issues/09-scoped-artifacts-access.md) | completed | 两职责真实跨目录限定访问、预检及返回输入保持通过；图片生成仅工具目录证据。 |
-| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 独立复核已交付；P06回到复验，同链草稿在项目更换后重审并唯一业务提交尚未发生。 |
+| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 七张整票前置已完成，独立复核已交付；同链草稿在项目更换后重审并唯一业务提交尚未发生。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
-| [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 软件入口已整合；真实插件目标读取/面板/单次文字回流未完成，凭据刷新补修14项专项与两轴静态通过，等待整合及真实加载。 |
+| [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 软件入口已整合；真实插件目标读取/面板/单次文字回流未完成，凭据刷新补修14项专项与两轴静态通过，已合入并同步安装缓存，真实宿主待重载。 |
 | [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 受控软件验证已整合；独立截图换风格真实图片及视觉质量待批准、待验。 |
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
@@ -27,4 +27,4 @@
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | 等待U02；用户明确保留开放，后续需插件完整同任务承载与收益比较能力。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 
-[合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；当前源码完整回归final-regression尚在运行，未取得终态。所有图片调用维持0，唯一插件文字候选尚未提交。
+[合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过；后续插件补修14项、时效补修139项及合并增量14项单列，当前真实续期待批。所有图片调用维持0，唯一插件文字候选尚未提交。

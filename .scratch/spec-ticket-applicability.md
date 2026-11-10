@@ -2,7 +2,7 @@
 
 核对日期：2026-11-10。需求依据为已确认的[工程主聊天规格](unified-project-coordination/spec.md)、[方案确认](unified-project-coordination/design-review.md)及[ADR-0008](../docs/adr/0008-current-chat-coordination.md)。本索引只组织跨规格关系，不另行定义产品行为。
 
-上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。当前工作区（`86c5c90b`记录后）：共138张票，123张completed、3张wontfix、12张开放；发布时115/3/20保留为历史快照。
+上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。当前记录节点`258e468a`：共138张票，124张completed、3张wontfix、11张开放；发布时115/3/20保留为历史快照。
 
 ## 当前使用规则
 
@@ -23,7 +23,7 @@
 | 同上 | [03](portable-codex-connection/issues/03-submission-preflight-routing.md) | 被替代 | 每界面长期编辑聊天及其准备路由由主聊天01/02/04承接；内部双职责和旧请求保护保持。 |
 | 同上 | [04](portable-codex-connection/issues/04-management-timeout-reconciliation.md) | completed | 有限等待、原操作核对和保存失败恢复；复用主聊天02/05，不重建状态机。 |
 | 同上 | [05](portable-codex-connection/issues/05-change-engine-codex-project.md) | completed | 更换Codex项目仍需独立核对；更换主聊天证据不能代替项目迁移。 |
-| 同上 | [06](portable-codex-connection/issues/06-work-chat-availability-continuation.md) | 补修与复验中 | 主聊天可用性、明确接续及旧请求归属；同工程同一真实聊天允许承接两个职责。 |
+| 同上 | [06](portable-codex-connection/issues/06-work-chat-availability-continuation.md) | completed | 主聊天可用性、明确接续及旧请求归属；同工程同一真实聊天允许承接两个职责。 |
 | 同上 | [07](portable-codex-connection/issues/07-persistent-pending-drafts.md) | completed | 草稿持久化、明确提交、跨标签去重及未知原请求保护。 |
 | 同上 | [09](portable-codex-connection/issues/09-scoped-artifacts-access.md) | completed | 跨工作目录及项目的规则、素材和宿主访问证明，不能用同目录可读代替。 |
 | 同上 | [12](portable-codex-connection/issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | 沿现有映射串联设置、主聊天、草稿及项目更换的一条完整链，只补验联动差项。 |
@@ -49,11 +49,11 @@
 3. 当前流程的文档同步不等待插件能力调查；插件同任务比较有其独立前置和验收，未完成时保持开放。
 4. 只有确认的行为缺口才进入补开发，不把旧标签、缺少完成标记或已失败的历史样本直接当作待实现功能。
 
-8份规格共138张票：当前123张`completed`、3张`wontfix`（被替代）、12张开放。本轮当前完成8票为连接02、04、05、07、09、13，画布07及工作流08。P06因实际到期与预检联动差项撤下Resolution、回到补修复验；此前9票完成为86c5c90b及之前的历史结论。被替代不计为验收通过。发布时115/3/20及16项可独立开始是发布快照，不作当前数量。
+8份规格共138张票：当前124张`completed`、3张`wontfix`（被替代）、11张开放。本轮完成9票为连接02、04、05、06、07、09、13，画布07及工作流08。P06到期预检及原操作续期补修已合入3c19afad，按票内受控元数据和外部返回口径结合固定地址反馈复验恢复完成；此前短暂回到复验为历史节点。发布115/3/20及16项可独立开始保留为发布快照。
 
-连接12独立复核已合入21a59e45，其历史第1/4/5项核对、第2/3/6项开放记录保留；P06现重新成为开放整票前置，不重启P12。当前开放的12票为连接06、12；画布02、05、06、09、10、13、14、15、16；工作流07。画布06等待05，画布13等待06、09、10、14、15、16（07已完成）；工作流07等待画布02且用户明确保留开放，等待完整插件能力。整票前置关系保留，未验条件按票维护。
+连接12独立复核已合入21a59e45，第1/4/5项核对、第2/3/6项开放；当前七张整票前置重新成立，P12本身仍开放，不重新启动或改写其历史证据。当前开放11票为连接12；画布02、05、06、09、10、13、14、15、16；工作流07。画布06等待05，画布13等待06、09、10、14、15、16（07已完成），工作流07按用户要求开放等待完整插件能力。
 
-当前产品源码为`a5dd39ba`，最后完整回归`final-regression`仍运行，尚无通过结论；此前84节点1461项及各修复窄回归分别适用，见[验证汇总](open-tasks-20261110/verification.md)。真实插件0.1.2已安装，早期Transport closed与[10:14凭据失效返回](open-tasks-20261110/plugin-read-target-02.json)分别保留；scope未实际成功验证，面板及单文字回流仍未确认，唯一文字业务已用0、图片0且图片未授权。凭据刷新补修当前tip`5b4edef9`已同步`112145aa`，专项14/14通过、独立两轴静态均0，仍未合root或部署。10:19[预检ready](open-tasks-20261110/target-text-preflight-02.response.json)发生在current-session10:03到期之后，代码仍保留最终到期拒绝门禁（静态核对/受控用例），本次未尝试实际业务；提前准备提示不准确；fresh独立TDD补修尚未合入。P09资料核验保持有效，不重做原诊断。范围与计数沿[零图片授权](open-tasks-20261110/zero-image-authorization.json)及[浏览器记录](open-tasks-20261110/browser-acceptance.md)。
+当前产品源码`3c19afad`、PID4836、统一4325。a5dd源码完整回归121文件1468/1468、退出0、sourceUnchanged:true已结束；旧84源码1461项、插件14项、TTL139项及合后14项分别适用，见[验证汇总](open-tasks-20261110/verification.md)。插件凭据补修已合入4c0430d8，缓存012 server已备份同步且scope SHA e722保持，但nativeHostLoaded:false；真实面板及文字回流仍未验。TTL现场仅执行过期阻塞、同原operation本地准备、精确参数及返回原文；核验保存点击被平台拒绝且未执行，不记实际403或真实续期成功。额外一次原接入身份续期及pluginreload状态待用户答复，文字业务0、图片0且图片未授权；P09原资料诊断仍有效。依据：[现场记录](open-tasks-20261110/browser-acceptance.md)、[零图片授权](open-tasks-20261110/zero-image-authorization.json)。
 
 基础功能44项、工作区统一21项、工作流对齐23项、工程主聊天10项、奖励透明续作2项的既有完成记录保持。旧验收中的历史失败、未勾条件和具体样本均保留，不由本索引改写。
 
@@ -61,8 +61,8 @@
 
 | 事实面 | 本轮状态 |
 | --- | --- |
-| 代码 | 本次索引同步不修改源码；当前a5dd39ba及原修复证据沿各票定位。 |
-| 运行态 | 引用已有实际浏览器、宿主及授权记录；本次文档同步不执行产品操作，final-regression仍运行，不提前作结论。 |
+| 代码 | 本次索引同步不修改源码；当前3c19afad及原修复证据沿各票定位。 |
+| 运行态 | 引用已有实际浏览器、宿主及授权记录；本次文档同步不执行产品操作，a5dd完整回归已结束，后续修复与真实宿主分别列证。 |
 | 文档 | changed-and-verified：核对任务编号、标签、依赖、完成标记、历史评论和本地链接。 |
 | 规则 | verified-current：沿本地任务规则与已确认需求；未修改工作规则、hooks或领域决策。 |
 | 记忆 | out-of-scope：没有授权写入记忆。 |

@@ -130,6 +130,18 @@
       ],
       "mcpAppsTabs": 0,
       "interpretation": "真实root调用尚未返回目标，不能据此确定已使用012范围或声称插件回流完成。缓存凭据行为交独立实施者复核，当前无业务投递。"
+    },
+    {
+      "at": "2026-11-10T10:51:42.662Z",
+      "action": "同原操作本地续期准备及固定地址返回复验",
+      "operationId": "candidate-main-zero-20261110-01a1c4c5",
+      "challengeFile": "7b7f22d2-2b43-4a10-9b6e-d3ce58a293f6.json",
+      "status": "prepared-local-only",
+      "nativeOpen": false,
+      "messageDeliveries": 0,
+      "renewComplete": "blocked-by-approval-not-executed",
+      "businessRequests": 0,
+      "imageCalls": 0
     }
   ],
   "actualParticipants": [

@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-10T10:34:21.332Z",
-  "files": 48,
-  "localLinks": 484,
+  "at": "2026-11-10T10:56:05.073Z",
+  "files": 55,
+  "localLinks": 519,
   "missing": [],
   "results": [
     {
@@ -18,7 +18,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
-      "links": 8
+      "links": 11
     },
     {
       "file": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
@@ -90,15 +90,15 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/browser-acceptance.md",
-      "links": 7
+      "links": 9
     },
     {
       "file": ".scratch/open-tasks-20261110/review.md",
-      "links": 10
+      "links": 14
     },
     {
       "file": ".scratch/open-tasks-20261110/verification.md",
-      "links": 27
+      "links": 32
     },
     {
       "file": ".scratch/open-tasks-20261110/plugin-review.md",
@@ -109,8 +109,20 @@
       "links": 0
     },
     {
+      "file": ".scratch/open-tasks-20261110/ttl-review.md",
+      "links": 0
+    },
+    {
+      "file": ".scratch/open-tasks-20261110/current-run.md",
+      "links": 0
+    },
+    {
+      "file": ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
+      "links": 0
+    },
+    {
       "file": ".scratch/portable-codex-connection/requirements-map.md",
-      "links": 14
+      "links": 15
     },
     {
       "file": ".scratch/portable-codex-connection/ticket-plan.md",
@@ -118,19 +130,19 @@
     },
     {
       "file": ".scratch/usability-and-integration/requirements-map.md",
-      "links": 25
+      "links": 26
     },
     {
       "file": ".scratch/usability-and-integration/ticket-plan.md",
-      "links": 25
+      "links": 26
     },
     {
       "file": ".scratch/workflow-reliability/requirements-map.md",
-      "links": 9
+      "links": 10
     },
     {
       "file": ".scratch/workflow-reliability/ticket-plan.md",
-      "links": 17
+      "links": 18
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P02-acceptance.md",
@@ -146,7 +158,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P06-acceptance.md",
-      "links": 10
+      "links": 13
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P07-acceptance.md",
@@ -195,6 +207,22 @@
     {
       "file": ".scratch/usability-and-integration/evidence/20261110-U16-acceptance.md",
       "links": 3
+    },
+    {
+      "file": ".scratch/portable-codex-connection/evidence/20261110-P06-current-session-ttl.md",
+      "links": 0
+    },
+    {
+      "file": ".scratch/plugin-token-refresh-20261110/acceptance.md",
+      "links": 2
+    },
+    {
+      "file": "docs/current-session.md",
+      "links": 10
+    },
+    {
+      "file": "plugins/layerscene/README.md",
+      "links": 1
     }
   ]
 }

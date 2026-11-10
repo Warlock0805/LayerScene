@@ -107,6 +107,17 @@
       "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-w08-20261110",
       "head": "d1d320f36b42f1e770708d3965069b85bb48912f",
       "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-plugin-token-fix-20261110",
+      "head": "f8f48607aa2be405fcdf175a364d898b5586a392",
+      "status": "removed-clean-merged-after-review"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-session-ttl-fix-20261110",
+      "head": "c3b0e28cf823639b36c8fa425d7974a3a9fcfe30",
+      "status": "removed-clean-merged-after-review"
     }
-  ]
+  ],
+  "updatedAt": "2026-11-10T10:53:25.329Z"
 }

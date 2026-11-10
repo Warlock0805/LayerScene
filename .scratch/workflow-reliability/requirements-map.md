@@ -10,7 +10,7 @@
 
 截至`86c5c90b`，工作流08已按[任务完成记录](issues/08-implementation-acceptance-docs.md)完成当前核心流程及分类证据文档，本目录7张completed、1张开放。工作流07等待画布02整票及完整同任务比较，用户明确保留开放；W08完成不代表W07通过。
 
-真实插件0.1.2已安装，此前宿主工具Transport closed，10:14最新只读返回“连接凭据已失效，请刷新编辑器”，面板及单文字回流仍未确认；唯一文字业务0，图片0且未授权。依据：[浏览器记录](../open-tasks-20261110/browser-acceptance.md)、[零图片授权计数](../open-tasks-20261110/zero-image-authorization.json)。当前a5dd39ba的final-regression仍运行，此前84节点1461项、历史奖励514b708节点1471项和各修复窄回归分别适用，见[验证汇总](../open-tasks-20261110/verification.md)。
+真实插件0.1.2已安装，此前宿主工具Transport closed，10:14最新只读返回“连接凭据已失效，请刷新编辑器”，面板及单文字回流仍未确认；唯一文字业务0，图片0且未授权。依据：[浏览器记录](../open-tasks-20261110/browser-acceptance.md)、[零图片授权计数](../open-tasks-20261110/zero-image-authorization.json)。a5dd39ba完整回归1468/1468已结束，当前源码3c19afad的后续修复另列专项，此前84节点1461项、历史奖励514b708节点1471项和各修复窄回归分别适用，见[验证汇总](../open-tasks-20261110/verification.md)。
 
 ## 用户故事
 
@@ -77,5 +77,4 @@
 ## 完成与范围
 
 本表共44条用户故事、8组验收，原编号保持。当前R08仅关闭文档交付范围，R07的真实比较、收益及最终插件结论继续开放。本次映射同步不运行产品、修改票据Resolution或扩大许可；原奖励、失败样本与预算保持各自适用范围。
-
-当前跨规格快照为123 completed、3 wontfix、12 open，本轮8票完成；P06因到期预检联动差项回到复验，P12保留已交付复核且重新受P06整票前置约束，见[跨规格当前状态](../spec-ticket-applicability.md)。插件凭据补修tip5b4edef9已同步112145aa，专项14/14及独立两轴静态0已完成，仍未合root或部署；最终回归仍运行。
+当前跨规格124 completed、3 wontfix、11 open，本轮9票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件凭据补修已合入4c0430d8、缓存012 server备份同步且scope保持，nativeHostLoaded:false；真实面板、文字回流及额外原接入身份续期未执行，等待用户答复，业务0、图片0且未授权。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。

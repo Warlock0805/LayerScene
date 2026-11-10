@@ -11,7 +11,7 @@ for(const ticket of state.tickets){
  else if(ticket.branch&&ticket.merged&&ticket.state!=='in-revalidation')ticket.state='merged-awaiting-applicable-acceptance';
 }
 for(const ticket of state.tickets)if(!ticket.branch&&ticket.state!=='completed')ticket.state=ticket.blockedBy.every(id=>completed.includes(id))?'ready':'waiting-dependencies';
-Object.assign(state,{updatedAt:new Date().toISOString(),productSource:'a5dd39ba64e4ca5e616611f68090094bc9f1c534',completedThisScope:completed,openThisScope:state.tickets.filter(t=>t.state!=='completed').map(t=>t.id),executable:state.tickets.filter(t=>t.state!=='completed'&&t.blockedBy.every(id=>completed.includes(id))).map(t=>t.id)});
+Object.assign(state,{updatedAt:new Date().toISOString(),productSource:'3c19afad9c88a7c5e0dc433562736d7a8fc733ba',completedThisScope:completed,openThisScope:state.tickets.filter(t=>t.state!=='completed').map(t=>t.id),executable:state.tickets.filter(t=>t.state!=='completed'&&t.blockedBy.every(id=>completed.includes(id))).map(t=>t.id)});
 await writeFile(stateFile,JSON.stringify(state,null,2)+'\n');
 const protectedFiles=[['.scratch/workflow-reliability/current-session-plan.md','6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853'],['.scratch/workflow-reliability/execution/reward-current-state.json','db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b']];
 for(const [path,expected]of protectedFiles)if(createHash('sha256').update(await readFile(path)).digest('hex')!==expected)throw Error('原用户文件已变化，停止提交：'+path);

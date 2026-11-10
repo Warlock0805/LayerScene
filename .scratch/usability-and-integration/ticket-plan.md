@@ -34,5 +34,4 @@ Status: ready-for-agent
 - 02只交付插件最小零图片链，完整同任务比较与插件采用收益全部由[工作流07](../workflow-reliability/issues/07-plugin-entry-comparison.md)验收；13核心综合体验不等待插件。
 - 代表稿此前未通过、未采用及未扩展结果保持；首次生成或补缺不能替代单实例修订。不同样本、真实并发和受控结果分别取证。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前完成范围以各票及[需求映射](requirements-map.md)为准。插件0.1.2虽已安装，此前真实工具返回Transport closed；10:14最新只读返回“连接凭据已失效，请刷新编辑器”，实际面板与单文字回流未确认；唯一文字业务0、图片0且图片未授权，见[授权计数](../open-tasks-20261110/zero-image-authorization.json)和[现场记录](../open-tasks-20261110/browser-acceptance.md)。
-
-当前跨规格快照为123 completed、3 wontfix、12 open，本轮8票完成；P06因到期预检联动差项回到复验，P12保留已交付复核且重新受P06整票前置约束，见[跨规格当前状态](../spec-ticket-applicability.md)。插件凭据补修tip5b4edef9已同步112145aa，专项14/14及独立两轴静态0已完成，仍未合root或部署；最终回归仍运行。
+当前跨规格124 completed、3 wontfix、11 open，本轮9票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件凭据补修已合入4c0430d8、缓存012 server备份同步且scope保持，nativeHostLoaded:false；真实面板、文字回流及额外原接入身份续期未执行，等待用户答复，业务0、图片0且未授权。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。

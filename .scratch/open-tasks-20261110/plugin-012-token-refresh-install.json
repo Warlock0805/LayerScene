@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-10T10:47:32.219Z",
+  "version": "0.1.2",
+  "installedPath": "C:/Users/Administrator/.codex/plugins/cache/layerscene-local/layerscene/0.1.2/server.mjs",
+  "backup": "E:/LayerScene/.scratch/open-tasks-20261110/plugin-012-server-before-token-refresh.mjs",
+  "oldSha256": "a19f132690380528533b09145ecf5711c264e628612bf09b116e4ac2b447e93f",
+  "newSha256": "c90e062d64eab5420b786adc497138a65342328ef97260c6ae7bd09e82cd2ee0",
+  "scopeSha256": "e722e8e219da7cba8d323d05a40c2347509dab04ac4369848320d2395cfa4e4d",
+  "scopeUnchanged": true,
+  "gitHead": "258e468a0a0b784aa4785573b0ccf0147a156abe",
+  "nativeHostLoaded": false
+}

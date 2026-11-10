@@ -27,6 +27,7 @@
 | 审查整理 | `3e68696d4b53e0a33944f09ace90d5bf3c3cddc5` | `84ebed1ae4d072db9deee620b64424d0344c2da1` | `pending-drafts.test.js` 31/31 通过，三个异步边界沿统一纯函数保持；语法与差异检查通过 |
 | 原生挑战路径核验 | `4d36872a35d0861efda58c01048b3c328316cdd4` | `8044ca5d441b959a59a515906c18e38b49b8ef88` | `local-codex-identity.test.js` 60/60 通过，等价 Windows 分隔符通过，不同文件与非绝对路径拒绝 |
 | 更换项目后主聊天复用 | `73529226c3036a99a2ac9afe014d5e8bfb82b102` | `2faff3e3ba43f5bcc4864c7c4c124e41fe4fb0fe` | `current-session` 精确五项 5/5、`conversation-bindings.test.js` 12/12 通过，合计 17 项 |
+| 原生命令解析异常隔离 | `e21bd308990ec3e319a04afdb68b14f5ca88a5cd` | `a5dd39ba64e4ca5e616611f68090094bc9f1c534` | `local-codex-identity.test.js` 与 `host-diagnostics.test.js` 合计 71/71 通过 |
 
 每次合并差异及相应批次均执行 `git diff --check`，通过。W08、U07 保持各自已成立的完成条件；其他任务的真实宿主、产品浏览器、质量或并发未验项仍按各票保留，不由定向测试数量替代。
 
@@ -86,3 +87,9 @@ node --test test/editor/conversation-bindings.test.js
 ```
 
 结果分别为 5/5、12/12 通过，失败、取消、跳过均 0。新增链经过项目更换、同候选独立接入、另一职责复用、原连接单与项目历史保持及冷重开；相关排他与并发保护通过。合并差异空白检查通过。本次新源码的合并后结果为上述 17 项窄增量，不将 `84ebed1a` 的 1461 项全套或 `8044ca5d` 的 60 项适配器结果改记为新源码完整回归。真实原操作复验、保存和同地址重启由 root 处理，合并代理未执行这些动作。
+
+## 原生命令解析异常隔离增量
+
+原生探测读取同回合多条命令时，无关命令的显示封套可能无法按已观察的 PowerShell 编码解析。本次为 `nativeCommand` 解码边界增加异常捕获，无法解析的单条命令返回 `null`，不会中断后续冻结命令核验；原命令、回合、原生证据及结果摘要匹配要求保持。公开 `verifyProbe` 回归先确认只有坏命令时拒绝，再确认同回合合法冻结命令存在且较晚坏命令出现时，只认定该合法命令。
+
+合并源码 `a5dd39ba64e4ca5e616611f68090094bc9f1c534` 后执行 `node --test test/editor/local-codex-identity.test.js test/editor/host-diagnostics.test.js`，结果 71/71 通过，失败、取消、跳过均 0。合并差异及工作区空白检查通过。证据说明随 `.scratch/probe-parse-evidence.md` 交付；本次仅适配器两行异常边界、公开回归及该证据三个文件。旧冻结全套结果及前两轮增量各自保持原适用版本；当前源码只声明本次 71 项合并后窄回归通过。root 负责同地址升级与原诊断查询，合并代理未发送新诊断、执行真实回写或操作产品服务。

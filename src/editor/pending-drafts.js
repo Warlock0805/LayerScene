@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
-import {componentPageItems} from './page-state.js';
+import {componentPageItems,visualPageState} from './page-state.js';
 import {componentAnalysisOperation} from '../../public/editor/business-operation.js';
 
 const clone=value=>structuredClone(value);
@@ -32,12 +32,13 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   }catch(cause){const error=new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500);error.cause=cause;throw error;}
  }
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
- function basis(p,scope){const state=service.conversationState(p.id);return {
+ function basis(p,scope,operation){const state=service.conversationState(p.id),body=operation.input,visualInputs=operation.path==='/api/visual-codex/requests'?[body.context]:/\/batch-visual\/advance$/.test(operation.path)?(p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId)?.members??[]).map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest})):[];return {
   pages:scope.pageIds.map(id=>{const page=p.pages.find(page=>page.id===id);return {id,exists:!!page,source:page?digest({source:page.source,sourceImage:page.sourceImage,instances:page.instances,versions:p.versions.filter(v=>page.instances.some(i=>i.versionId===v.id))}):null};}),
+  expiredVisualInputs:visualInputs.filter(input=>input?.inputDigest&&visualPageState(p,input.pageId).input?.digest!==input.inputDigest).map(input=>input.pageId),
   references:digest(p.referencePlanning?.references??[]),approvals:digest({planning:p.referencePlanning?.approvals??[],visual:p.visualDrafts?.approvals??[],revision:p.componentGeneration?.revisionApprovals??[]}),
   binding:{project:state.codexProject,generation:state.generation??p.bindingGeneration??0,planning:state.planning?.current?.id??null,editing:state.editing?.current?.id??null}
  };}
- function changes(prior,current){const values=[];for(const page of current.pages){const old=prior.pages.find(p=>p.id===page.id);if(!page.exists)values.push(`页面已删除：${page.id}`);else if(old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);}if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push('工程、聊天归属或绑定代次已变化');return values;}
+ function changes(prior,current){const values=[];for(const page of current.pages){const old=prior.pages.find(p=>p.id===page.id);if(!page.exists)values.push(`页面已删除：${page.id}`);else if(old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);}if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push('工程、聊天归属或绑定代次已变化');return values;}
  async function list(id){await project(id);let names;try{names=await readdir(directory(id));}catch(error){if(error.code==='ENOENT')return {drafts:[]};throw new ProjectError('草稿目录无法读取',500);}const drafts=[];for(const name of names.filter(name=>name.endsWith('.json'))){const value=await read(id,name.slice(0,-5));if(value.stage!=='cancelled'){try{value.requestRefs=(await requestRefs(id,value.id)).map(ref=>{if(!ref||typeof ref.namespace!=='string'||typeof ref.requestId!=='string')throw new ProjectError('原请求索引记录损坏',409);return {namespace:checked(ref.namespace),requestId:checked(ref.requestId)};});}catch(error){value.requestRefs=null;value.requestRefsError='原请求索引待核对：'+error.message;}drafts.push(value);}}return {drafts:drafts.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};}
  async function save(id,input){return exclusive(id,async()=>{const p=await project(id),draftId=checked(input.id??randomUUID());let prior;try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}if(prior){if(!isDeepStrictEqual(prior.operation,input.operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);return {draft:clone(prior)};}
   assertNoCredentials(input);const operation=clone(input.operation);if(!operation||typeof operation.path!=='string'||!operation.input||typeof operation.input!=='object')throw new ProjectError('请保存完整业务输入');
@@ -51,8 +52,8 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(scope.readyPageIds.some(id=>!scope.selectedPageIds.includes(id))||scope.selectedPageIds.some(id=>!scope.pageIds.includes(id)))throw new ProjectError('就绪范围必须来自原选页面');
   if(derived.some(id=>!scope.selectedPageIds.includes(id)))throw new ProjectError('草稿范围须保留业务原选成员',409);
   const approvals=[...(input.approvalRefs??[]),body.approvalId,body.context?.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
-  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
- async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
+  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
+ async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
   const blocked=current.pages.some(page=>!page.exists)||changed.some(text=>text.startsWith('批准依据'));
   if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(service.current(id),value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
   return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true)};});}
@@ -68,10 +69,10 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
  async function inspectRecord(id,draftId){const value=await read(id,draftId);value.requestRefs=await requestRefs(id,draftId);const request=value.requestId?await lookup(value):null;if(value.stage==='submitted'&&request?.submissionReceipt&&!isDeepStrictEqual(value.submissionReceipt,request.submissionReceipt)){assertNoCredentials(request.submissionReceipt);value.submissionReceipt=clone(request.submissionReceipt);await write(id,value);}return {draft:value,request};}
  async function submit(id,draftId,input={}){return exclusive(id,()=>submitRecord(id,draftId,input));}
  async function submitRecord(id,draftId,input={}){const value=await read(id,draftId);if(value.stage==='cancelled')throw new ProjectError('草稿已取消',409);if(value.requestId)return {...await inspectRecord(id,draftId),reused:true};if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请先继续草稿并审阅，再单独点击开始',409);
-  const current=basis(await project(id),value.scope),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
+  const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
   const prepared=await preflight(value);if(!prepared.ready){const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);error.conversationWait=prepared.conversationWait;throw error;}
-  const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope));if(afterChecks.length)throw new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);
+  const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));if(afterChecks.length)throw new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);
   value.requestId=value.operation.input.requestId??randomUUID();value.stage='unknown';value.updatedAt=new Date().toISOString();value.intent={registeredAt:value.updatedAt,requestId:value.requestId};
   // 排他文件是跨标签和服务重启后的派发资格；即使登记后中断，也不重投。
   await mkdir(directory(id),{recursive:true});let claim;try{claim=await open(join(directory(id),checked(draftId)+'.intent'),'wx',0o600);await claim.writeFile(JSON.stringify(value.intent));await claim.sync();}catch(error){if(error.code==='EEXIST'){const original=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));value.requestId=original.requestId;value.intent=original;await write(id,value);return {draft:value,reused:true};}throw new ProjectError('草稿提交意图保存失败；业务尚未发送',500);}finally{await claim?.close();}
@@ -89,13 +90,13 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(value.requestId)return {...await inspectRecord(id,draftId),reused:true};
   if(value.preparation&&!(value.stage==='ready'&&value.preparation.status==='reviewed'))return resumeRecord(id,draftId);
   if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请核对任务摘要后明确准备聊天并开始',409);
-  const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
+  const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope,value.operation));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
   value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
   return resumeRecord(id,draftId);
  });}
  async function resumeRecord(id,draftId){
   let value=await read(id,draftId);if(value.preparation?.status==='prepared'&&value.stage==='ready'&&!value.requestId)return submitRecord(id,draftId,{confirmed:true,revision:value.revision});if(!value.preparation||value.requestId||value.stage!=='preparing')return inspectRecord(id,draftId);
-  const current=basis(await project(id),value.scope),withoutBinding=clone(current);withoutBinding.binding=value.preparation.basis.binding;
+  const current=basis(await project(id),value.scope,value.operation),withoutBinding=clone(current);withoutBinding.binding=value.preparation.basis.binding;
   const changed=changes(value.preparation.basis,withoutBinding);const selected=value.preparation.summary.codexProject;if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);
@@ -105,8 +106,9 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
    await write(id,value);ready=await preflight(value);if(!ready.ready)return inspectRecord(id,draftId);
   }
   // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
-  const latest=basis(await project(id),value.scope),fixed=clone(latest);fixed.binding=value.preparation.basis.binding;
-  if(changes(value.preparation.basis,fixed).length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅';await write(id,value);return inspectRecord(id,draftId);}
+  const latest=basis(await project(id),value.scope,value.operation),fixed=clone(latest);fixed.binding=value.preparation.basis.binding;
+  const latestChanges=changes(value.preparation.basis,fixed);if(selected&&(selected.host!==latest.binding.project?.host||selected.projectId!==latest.binding.project?.projectId))latestChanges.push('工程的Codex项目已变化');
+  if(latestChanges.length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅：'+latestChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
   value.sourceBasis=latest;value.stage='ready';value.preparation.status='prepared';value.revision++;await write(id,value);
   return submitRecord(id,draftId,{confirmed:true,revision:value.revision});
  }

@@ -9,9 +9,9 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {createPendingDrafts} from '../../src/editor/pending-drafts.js';
 
 async function setup(t,codexOptions={}){
- const root=await mkdtemp(join(tmpdir(),'ls-pending-drafts-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const root=await mkdtemp(join(tmpdir(),'ls-pending-drafts-')),servers=[];t.after(async()=>{for(const server of servers){server.closeAllConnections();await new Promise(r=>server.close(r));}await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:20});});
  const service=new ProjectService(root),project=await service.create({name:'草稿工程',width:256,height:256});
- const start=async(activeService=service)=>{const {server,origin}=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,transport:{async submit(){throw new Error('测试不允许外部发送');}},...codexOptions}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];return {origin,call:async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};}};};
+ const start=async(activeService=service)=>{const {server,origin}=await startTestServer(()=>createEditorServer({root,service:activeService,codex:{routing:true,transport:{async submit(){throw new Error('测试不允许外部发送');}},...codexOptions}}));servers.push(server);const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];return {origin,call:async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};}};};
  return {root,service,project,start,base:`/api/projects/${project.id}/pending-drafts`};
 }
 
@@ -122,18 +122,18 @@ test('异步能力预检期间页面依据变化，草稿停止在登记之前�
 });
 
 test('准备并开始期间工程归属变化时保留原草稿，重新审阅前不派发到新项目',async t=>{
- let move=false;const envelopes=[],threadId='00000000-0000-0000-0000-000000000077';
- const f=await setup(t,{verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),checkCapabilities:async()=>{
-  if(move){move=false;const bindings=f.service.conversationState(p.id);bindings.codexProject={host:'local',projectId:'new-project',name:'新归属'};bindings.generation=(bindings.generation??0)+1;for(const role of ['planning','editing']){bindings[role].current.projectId='new-project';bindings[role].current.id='new-'+role;}await f.service.save(p.id,{conversationBindings:bindings});}
+ let move=false,creations=0;const envelopes=[],threadId='00000000-0000-0000-0000-000000000077';
+ const f=await setup(t,{createMainThread:async()=>{creations++;throw new Error('禁止为变化后的项目创建聊天');},verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),checkCapabilities:async()=>{
+  if(move){move=false;const bindings=f.service.conversationState(p.id);delete bindings.interfaceId;bindings.codexProject={host:'local',projectId:'new-project',name:'新归属'};bindings.generation=(bindings.generation??0)+1;for(const role of ['planning','editing']){bindings[role].history.push(bindings[role].current);bindings[role].current=null;}await f.service.save(p.id,{conversationBindings:bindings});}
   return Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead','imageGeneration'].map(k=>[k,{status:'verified'}]));
  },transport:{async submit(e){envelopes.push(e);return {};}}}),p=f.project;
  async function bind(projectId){await f.service.selectCodexProject(p.id,{actor:'user',host:'local',projectId,name:projectId});for(const role of ['planning','editing'])await f.service.bindConversation(p.id,{actor:'user',role,pageId:p.pages[0].id,operationId:projectId+'-'+role,evidence:'受控归属变化',binding:{host:'local',projectId,threadId:role==='planning'?threadId:'00000000-0000-0000-0000-000000000079',title:role}});}
  await bind('original-project');const s=await f.start(),input={phase:'design-advice',pageId:p.pages[0].id,instructions:'只在审阅过的工程归属中给出零图片建议'};
  await s.call(f.base,{id:'prepare-project-race',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});const reviewed=await s.call(f.base+'/prepare-project-race/review',{confirmed:true});move=true;
  const result=await s.call(f.base+'/prepare-project-race/prepare-start',{confirmed:true,revision:reviewed.draft.revision});
- assert.equal(result.status,200);assert.equal(result.draft.preparation.status,'blocked');assert.match(result.draft.preparation.message,/Codex项目已变化/);assert.equal(result.draft.requestId,undefined);assert.deepEqual(result.draft.operation.input,input);assert.equal(envelopes.length,0);
+ assert.equal(result.status,200);assert.equal(result.draft.preparation.status,'blocked');assert.match(result.draft.preparation.message,/Codex项目已变化/);assert.equal(result.draft.requestId,undefined);assert.deepEqual(result.draft.operation.input,input);assert.equal(envelopes.length,0);assert.equal(creations,0);
  const reopened=await s.call(f.base+'/prepare-project-race');assert.equal(reopened.draft.preparation.status,'blocked');assert.equal(reopened.draft.requestId,undefined);assert.equal(envelopes.length,0);
- const nextReview=await s.call(f.base+'/prepare-project-race/review',{confirmed:true});assert.match(nextReview.changes.join('；'),/归属或绑定代次/);assert.equal(envelopes.length,0);
+ await bind('new-project');const nextReview=await s.call(f.base+'/prepare-project-race/review',{confirmed:true});assert.match(nextReview.changes.join('；'),/归属或绑定代次/);assert.equal(envelopes.length,0);
  const continued=await s.call(f.base+'/prepare-project-race/prepare-start',{confirmed:true,revision:nextReview.draft.revision});assert.equal(continued.draft.stage,'submitted');for(let n=0;n<50&&!envelopes.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(envelopes.length,1);assert.equal(envelopes[0].conversation.codexProjectId,'new-project');assert.equal(envelopes[0].context.maxCalls,0);assert.deepEqual(continued.draft.operation.input,input);
 });
 

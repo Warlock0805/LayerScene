@@ -8,7 +8,7 @@
 
 本次补齐两处核对：
 
-- 已选 Codex 项目的草稿在异步能力检查及聊天准备完成后，再次比较原确认的 `host/projectId`。发生变化时保留原输入、停止在提交意图登记之前，并提示返回审阅。用户重新审阅后可明确开始一次新归属下的原操作。
+- 已选 Codex 项目的草稿在异步能力检查后、尝试准备聊天前及聊天准备完成后，再次比较原确认的 `host/projectId`。发生变化时保留原输入、停止在提交意图登记之前，并提示返回审阅。用户重新审阅后可明确开始一次新归属下的原操作。
 - 单张和批量视觉草稿比较冻结 `inputDigest` 与对应页面的当前创作输入。输入过期时审阅提示具体页面及批准适用性，直接确认也不能使旧输入通过；提交前不登记、不派发，原批准和预算保持。
 
 ## 已验证
@@ -40,7 +40,7 @@ Node `v24.22.2`，Windows；临时工程位于本工作树专用测试目录，�
 node --test test/editor/pending-drafts.test.js test/editor/design-conversation-start.test.js test/editor/project-change.test.js test/editor/batch-readiness.test.js test/editor/visual-drafts.test.js
 ```
 
-结果：97/97通过，0失败、0取消、0跳过，耗时24813.1778毫秒。原始结果见[关联回归日志](20261110-P07-tests.log)。`git diff --check` 通过。
+同步集成快照 `89e52788` 后结果：98/98通过，0失败、0取消、0跳过，耗时25549.2742毫秒。原始结果见[关联回归日志](20261110-P07-tests.log)。本票夹具按先关闭临时服务、再清理临时目录的顺序收尾，并对 Windows 目录清理使用有界重试；最终草稿专项31/31通过，0失败、0取消、0跳过，耗时27339.7664毫秒，见[集成后专项复验日志](20261110-P07-integration-tests.log)。业务断言和通过门槛保持。`git diff --check` 通过。
 
 ## 待主代理验证与真实限制
 

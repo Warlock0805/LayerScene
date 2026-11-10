@@ -100,6 +100,9 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   const changed=changes(value.preparation.basis,withoutBinding);const selected=value.preparation.summary.codexProject;if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);
+  const afterPreflight=basis(await project(id),value.scope,value.operation),preparationChanges=changes(value.preparation.basis,{...afterPreflight,binding:value.preparation.basis.binding});
+  if(selected&&(selected.host!==afterPreflight.binding.project?.host||selected.projectId!==afterPreflight.binding.project?.projectId))preparationChanges.push('工程的Codex项目已变化');
+  if(preparationChanges.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+preparationChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
   if(!ready.ready){
    try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??value.preparation.operation?.operation?.message??ready.message??'等待聊天准备与核验';}
    catch(error){value.preparation.status='blocked';value.preparation.message=error.message;}

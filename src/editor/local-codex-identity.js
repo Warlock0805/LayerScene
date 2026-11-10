@@ -148,6 +148,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
  }
  async function verifyAvailability({binding,connectionGeneration}){
   const actual=binding?.host==='local'?await inspectThread(binding):null,base={host:binding?.host,threadId:binding?.threadId,projectId:binding?.projectId,connectionGeneration,checkedAt:new Date(now()).toISOString()};
+  if(!actual&&binding?.host==='local'){
+   const current=await inspectInheritedCaller({threadId:binding.threadId});
+   if(current&&current.projectId!==binding.projectId)return {...base,projectId:current.projectId,status:'moved'};
+  }
   if(!actual||actual.archived)return {...base,status:actual?'archived':'unknown'};
   if(desktopPipe||requireDesktopConnection){const desktop=await desktopConnection();if(desktop.status!=='available')return {...base,...desktop};}
   let history,activity={state:'unknown'};

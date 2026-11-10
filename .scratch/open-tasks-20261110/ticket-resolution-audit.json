@@ -1,0 +1,751 @@
+{
+  "at": "2026-11-10T10:15:38.321Z",
+  "baseline": "1c15370e727f01ad49293ada5c40b8175c164d61",
+  "head": "3902e497ec20f8608220229c7d7b0ea1f819f4de",
+  "totals": {
+    "tickets": 138,
+    "completed": 124,
+    "wontfix": 3,
+    "open": 11
+  },
+  "previousCompleted115AndWontfix3Preserved": true,
+  "changes": [
+    {
+      "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      "before": "open",
+      "after": "completed"
+    }
+  ],
+  "entries": [
+    {
+      "path": ".scratch/layerscene/issues/01-codex-message-roundtrip.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/02-request-state-and-deduplication.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/03-local-scene-project.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/04-editable-text-layers.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/05-layers-and-undo.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/06-codex-object-editing.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/07-reference-and-component-plan.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/08-text-to-visual-draft.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/09-component-generation-and-review.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/10-scene-generation-and-assembly.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/11-generation-resume.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/12-instance-regeneration-history.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/13-pages-and-component-reuse.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/14-scoped-version-sync.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/15-finalize-style-version.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/16-ui-suite-component-plan.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/17-new-scene-from-style.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/18-restyle-uploaded-scene.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/19-regenerate-scene-visuals.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/20-redesign-scene.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/21-assets-preview-layout-export.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/22-portable-project-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/23-canvas-workbench.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/24-continuous-layered-creation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/25-editable-text-effects.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/26-workflow-panel-preferences.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/27-windows-service-launcher.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/28-delete-layers-library.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/29-delete-pages.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/30-project-interface-chat-identity.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/31-project-chat-routing-adapter.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/32-chat-handoff-lifecycle-workbench.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/33-chat-routing-product-validation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/34-delete-projects-and-uploaded-references.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/35-project-list-folder-actions.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/36-project-deletion-dialogs-and-visible-folders.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/37-project-files-and-owned-backup-deletion.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/38-reference-removal-with-pending-analysis.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/39-resource-trash-permanent-deletion.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/40-disclosure-state-during-refresh.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/41-analysis-request-closeout.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/42-batch-resource-deletion.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/43-page-list-sorting.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/44-batch-deletion-sorting.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/01-client-interface-feasibility.md",
+      "before": "wontfix",
+      "after": "wontfix"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/03-submission-preflight-routing.md",
+      "before": "wontfix",
+      "after": "wontfix"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/08-image-component-runtime-setup.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/10-stable-local-data-location.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/11-data-location-migration-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/14-batch-chat-readiness.md",
+      "before": "wontfix",
+      "after": "wontfix"
+    },
+    {
+      "path": ".scratch/reward-solid-alpha/issues/01-solid-alpha-continuation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/reward-solid-alpha/issues/02-visible-image-geometry-check.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/01-handoff-host-baseline.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/02-project-coordinator-routing.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/03-image-coordination.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/04-workspaces-delivery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/05-history-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/06-acceptance-docs.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/07-isolated-alpha-fallback.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/08-multi-image-scheduling.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/09-direction-replacement.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/10-historical-project-continuation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/01-fresh-project-baseline.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/03-design-conversation-start.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/04-component-analysis-workflow.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/08-batch-budget-allocation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/11-contextual-style-assets.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/12-editable-project-delivery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/01-workflow-workspace.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/02-interface-version-ownership.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/03-bundled-component-workflow.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/04-style-layout-creation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/05-scoped-reference-images.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/06-targeted-detail-editing.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/07-save-and-reuse-style.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/08-cross-project-style-use.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/09-component-analysis-editing.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/10-component-reuse-approval.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/11-automatic-component-production.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/12-review-driven-repair.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/13-component-assembly-delivery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/14-visual-analysis-scheduling.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/15-component-scheduling.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/16-task-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/17-workflow-upgrade-compatibility.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/18-production-experience-evidence.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/19-experience-application-controls.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/20-portable-project-workflow-validation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/21-batch-image-import.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/22-batch-visual-creation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/23-batch-component-production.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/01-trusted-host-return.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/02-batch-authorization-execution.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/03-page-text-assembly-closeout.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/04-task-summary-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/05-production-scope-preservation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/06-complete-interface-delivery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+      "before": "open",
+      "after": "open"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/01-workspace-navigation-context.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/02-unified-text-screenshot-creation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/03-unified-analysis-and-component-list.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/04-unified-assets-and-references.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/05-unified-style-management.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/06-unified-component-production-assembly.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/07-unified-component-revision-candidates.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/08-scoped-component-version-sync.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/09-production-experience-management.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/10-unified-redesign-scene-appearance.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/11-unified-style-reuse-restyling.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/12-unified-batch-import-creation.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/13-unified-batch-analysis-production.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/14-unified-task-center-recovery.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/15-unified-deletion-restoration.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/16-unified-project-operations-portability.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/17-workflow-integration-entry-closeout.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/18-current-page-component-scope.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/19-quick-page-selection.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/20-imported-image-selection.md",
+      "before": "completed",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/21-codex-project-required.md",
+      "before": "completed",
+      "after": "completed"
+    }
+  ]
+}

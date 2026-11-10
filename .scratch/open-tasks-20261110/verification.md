@@ -79,3 +79,15 @@ P06本票明确采用受控元数据制造失效、受控外部返回验证接�
 P09实际候选cwd为`E:\P0021\art\UI\备份`，不同于安装`E:\LayerScene`。[planning原诊断](cross-project-planning-diagnostic-state-02.json)及[editing原诊断](cross-project-editing-diagnostic-state-01.json)均GET200/verified，七文件原字节摘要及原生imageRead成立；解析补修后查询同一原诊断，没有重投。[文字预检](target-text-preflight.response.json)于10:00:42.130 UTC返回ready:true，匹配当前editing binding、available/idle和六规则manifest，任务资料及宿主访问ready。
 
 固定4325浏览器在限定文字输入后核对能力：先显示六文件待核对和恢复动作，原诊断完成后再查能力、资料及宿主访问已验证，返回原功能保持完整`codex-instruction`；未提交业务，原文字仍为“原始文字”。结合原111/104项受控交接及唯一投递，P09八项适用条件成立并完成。真实为E盘不同目录，C/E跨盘受控；imageGeneration仅native-tool-catalog，图片执行及质量另列，历史零调用阶段保持原义。
+
+## 当前收尾进度
+
+文档核对节点`86c5c90b`、软件源码a5dd39ba：新一轮`final-regression`仍在运行，尚无最终通过结论。84节点1461项完整回归与各增量结果保留各自范围；待最终结果与源码摘要成立后再记录该轮结论。
+
+当前全局138票为124 completed、3 wontfix、11 open；发布115/3/20是历史快照。本轮完成P02/P04/P05/P06/P07/P09/P13、U07、W08共9票。P12七张整票前置已完成，独立复核已合入21a59e45，第1/4/5项核对、第2/3/6项开放，尚未completed；U06/U13整票阻塞，W07按用户明确要求保留开放等待完整能力。当前索引与映射已按[跨规格关系](../spec-ticket-applicability.md)同步，不改动P12工作票及证据。
+
+真实插件0.1.2已安装，此前宿主工具返回Transport closed；10:14最新只读调用返回“连接凭据已失效，请刷新编辑器”，实际MCP Apps面板和单文字回流未确认。按[零图片授权](zero-image-authorization.json)，新主聊天2/2、身份准备4/4、只读诊断2/2已用；唯一文字业务已用0/1，图片0且未授权。安装、catalog和IAB完整编辑器不证明插件完整链或图片执行；[浏览器记录](browser-acceptance.md)维护真实动作。
+
+[P12独立复核](../portable-codex-connection/evidence/20261110-P12-acceptance.md)已合入21a59e45，记录节点86c5c90b：1/4/5项核对，2/3/6项开放，未completed。[10:14插件只读结果](plugin-read-target-02.json)为凭据失效，没有目标返回，不能确定当前scope成功生效。凭据刷新补修1cec9850在独立分支专项14/14通过、双轴静态均0发现，尚未合入或部署；仍需最终回归完成后协调合入及实际宿主复验。
+
+[10:19:15.199 UTC文字预检](target-text-preflight-02.response.json)返回200/ready，证明该次预检的绑定、资料及可用性条件；它不证明实际业务发送时current-session未过期，也没有产生业务请求。当前全套final-regression仍运行，9票completed、11票open及零图片状态不变。

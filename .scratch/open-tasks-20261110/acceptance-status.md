@@ -1,0 +1,30 @@
+# 20项任务验收状态
+
+集成分支：`codex/open-tasks-integration-20261110`。当前产品源码：`a5dd39ba64e4ca5e616611f68090094bc9f1c534`。更新时间：2026-11-10T10:17:22.499Z。
+
+本范围9项完成、11项开放；全库138票为124 completed、3 wontfix、11开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
+
+| 任务 | 验收结论 | 当前证据与剩余条件 |
+| --- | --- | --- |
+| [P02](../portable-codex-connection/issues/02-local-client-connection-projects.md) | completed | 已验客户端入口、本地编辑、失败提示及返回。 |
+| [P04](../portable-codex-connection/issues/04-management-timeout-reconciliation.md) | completed | 已验原管理操作核对、超时恢复、停止及重新连接。 |
+| [P05](../portable-codex-connection/issues/05-change-engine-codex-project.md) | completed | 真实候选Codex项目更换已确认保存，原工程内容与历史保持。 |
+| [P06](../portable-codex-connection/issues/06-work-chat-availability-continuation.md) | completed | 按票适用范围，受控失效接续与当前真实主聊天可用性证据齐备。 |
+| [P07](../portable-codex-connection/issues/07-persistent-pending-drafts.md) | completed | 已验真实双标签草稿继续、取消、刷新及不自动提交。 |
+| [P09](../portable-codex-connection/issues/09-scoped-artifacts-access.md) | completed | 两职责真实跨目录限定访问、预检及返回输入保持通过；图片生成仅工具目录证据。 |
+| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 独立实施者核对综合接续；同链草稿在项目更换后重审并唯一业务提交尚未发生。 |
+| [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
+| [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 软件入口已整合；真实插件目标读取/面板/单次文字回流未完成，正在复现凭据刷新缺口。 |
+| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 受控软件验证已整合；独立截图换风格真实图片及视觉质量待批准、待验。 |
+| [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
+| [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
+| [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验；原生图片工具同时调用未验，保持开放。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 真实源版本复用已验；指定局部新候选及跨实例验收仍待图片批准。 |
+| [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
+| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 软件布局保留与明确位移验证已整合；真实图片及视觉质量待批准、待验。 |
+| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 文字需求与512×512样本已准备；真实创作及视觉质量待批准、待验。 |
+| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 整图局部框选/版本/保存软件链已整合；真实局部细节图及视觉质量待批准、待验。 |
+| [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | 等待U02；用户明确保留开放，后续需插件完整同任务承载与收益比较能力。 |
+| [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
+
+[合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；当前源码完整回归final-regression尚在运行，未取得终态。所有图片调用维持0，唯一插件文字候选尚未提交。

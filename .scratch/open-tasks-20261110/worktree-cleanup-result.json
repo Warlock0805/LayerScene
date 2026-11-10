@@ -1,0 +1,112 @@
+{
+  "at": "2026-11-10T10:24:08.748Z",
+  "originalHistoricalWorktreesUntouched": true,
+  "forceUsed": false,
+  "entries": [
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-identity-fix-20261110",
+      "head": "4d36872a35d0861efda58c01048b3c328316cdd4",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-main-reuse-fix-20261110",
+      "status": "retained-local-files"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p02-20261110",
+      "head": "50e6d1e3f831e1264c32e5e4fb40c1d17ea72448",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p04-20261110",
+      "head": "3b603dc07e1c2f7dbae5533eca0f32520caa3454",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p05-20261110",
+      "head": "b6d275a0c17ec01f2b063a89efa3b6ef1a4d5ec4",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p06-20261110",
+      "head": "73df9d754eab2e7ecda3b1b4d234ddda1aad5f7e",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p07-20261110",
+      "head": "ba3020a1eecbdd88ddf07bab57600b60c1148785",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p09-20261110",
+      "head": "b2e9ba4545b473325d93e099f9a2cd9c4f89832e",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p12-20261110",
+      "head": "460bdb6cef1fd3e960458da96b051ff0eb789487",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-p13-20261110",
+      "head": "13876fbdf925e78fe438570ebb04188ca4d9538e",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-plugin-token-fix-20261110",
+      "status": "retained-active-review"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-probe-parse-fix-20261110",
+      "status": "retained-local-files"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-review-fix-20261110",
+      "head": "3e68696d4b53e0a33944f09ace90d5bf3c3cddc5",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u02-20261110",
+      "head": "ffaca232a55352022636139bf0fb25f4b0a27f54",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u05-20261110",
+      "status": "retained-local-files"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u07-20261110",
+      "head": "8384ba3f955528187dd14a672826fb0e13c6e0c9",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u09-20261110",
+      "head": "747de57df90c19d915dc5e0271ae200daf2f6b74",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u10-20261110",
+      "status": "retained-local-files"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u14-20261110",
+      "head": "6b393eba70daa259ade6c22fef6b7be89b841ff0",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u15-20261110",
+      "head": "fa85bc96278442564ca5f5b5376a0c7178900f65",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-u16-20261110",
+      "head": "ba850065c2f2a74f8ba1f700b333ebed7e9aa881",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.scratch\\worktrees\\ot-w08-20261110",
+      "head": "d1d320f36b42f1e770708d3965069b85bb48912f",
+      "status": "removed-clean-merged"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
 
 ## 当前证据与状态
 
-当前记录节点258e468a，连接02、04、05、06、07、09、13均completed；P06时效补修合入3c19afad，受控新增HTTP/UI断言、139项及合后14项与固定地址过期反馈、同原操作准备、精确参数、返回原文复验共同满足本票口径。此前核验保存被平台拒绝而未执行的历史保持；用户追加单次许可后，同原操作真实续期已完成保存，证据见[真实链](../open-tasks-20261110/zero-text-01.real-chain.md)。P12七张整票前置重新成立，[独立复核交付](evidence/20261110-P12-acceptance.md)保持1/4/5核对、2/3/6开放，不重新启动。证据：[P02](evidence/20261110-P02-acceptance.md)、[P04](evidence/20261110-P04-acceptance.md)、[P05](evidence/20261110-P05-acceptance.md)、[P06](evidence/20261110-P06-acceptance.md)、[TTL专项](evidence/20261110-P06-current-session-ttl.md)、[P07](evidence/20261110-P07-acceptance.md)、[P09](evidence/20261110-p09-acceptance.md)、[P13](evidence/20261110-P13-acceptance.md)。
+连接02、04、05、06、07、09、13均completed；P06时效补修合入3c19afad，受控新增HTTP/UI断言、139项及合后14项与固定地址过期反馈、同原操作准备、精确参数、返回原文复验共同满足本票口径。此前核验保存被平台拒绝而未执行的历史保持；用户追加单次许可后，同原操作真实续期已完成保存，证据见[真实链](../open-tasks-20261110/zero-text-01.real-chain.md)。P12七张整票前置重新成立，[独立复核交付](evidence/20261110-P12-acceptance.md)保持1/4/5核对、2/3/6开放，不重新启动。证据：[P02](evidence/20261110-P02-acceptance.md)、[P04](evidence/20261110-P04-acceptance.md)、[P05](evidence/20261110-P05-acceptance.md)、[P06](evidence/20261110-P06-acceptance.md)、[TTL专项](evidence/20261110-P06-current-session-ttl.md)、[P07](evidence/20261110-P07-acceptance.md)、[P09](evidence/20261110-p09-acceptance.md)、[P13](evidence/20261110-P13-acceptance.md)。
 
 P05真实项目更换、P06受控失效接续和当前时效/返回、P09不同E盘工作目录七文件与图片读取分别分类取证；C/E跨盘受控，imageGeneration仅catalog，P09原诊断继续有效。当前源码3c19afad，a5dd完整回归1468/1468已结束，旧84完整1461及后续窄回归各自适用，见[验证汇总](../open-tasks-20261110/verification.md)。插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。
 

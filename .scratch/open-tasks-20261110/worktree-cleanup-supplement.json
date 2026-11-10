@@ -1,0 +1,18 @@
+{
+  "at": "2026-11-10T15:30:43.338Z",
+  "forceUsed": false,
+  "originalHistoricalWorktreesUnchanged": true,
+  "historicalCount": 8,
+  "entries": [
+    {
+      "path": "E:\\LayerScene\\.worktrees\\ot-u02-live-proof-20261110",
+      "head": "6014fcafb47eae6f2207bdd144d600dbda6354fd",
+      "status": "removed-clean-merged"
+    },
+    {
+      "path": "E:\\LayerScene\\.worktrees\\ot-editing-docs-20261110",
+      "head": "11228559f4e69c41b2666d9b1147b662f6dc6b79",
+      "status": "removed-clean-merged"
+    }
+  ]
+}

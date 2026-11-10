@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-10T15:23:41.947Z",
+  "at": "2026-11-10T15:31:29.815Z",
   "files": [
     ".scratch/open-tasks-20261110/acceptance-status.md",
     ".scratch/open-tasks-20261110/audit-document-links.mjs",
@@ -94,6 +94,7 @@
     ".scratch/open-tasks-20261110/product-restart.json",
     ".scratch/open-tasks-20261110/product.stderr.log",
     ".scratch/open-tasks-20261110/product.stdout.log",
+    ".scratch/open-tasks-20261110/protocol-document-version.json",
     ".scratch/open-tasks-20261110/queue-candidate-original.mjs",
     ".scratch/open-tasks-20261110/real-validation-proposal.md",
     ".scratch/open-tasks-20261110/renewal-01.request.json",
@@ -123,6 +124,7 @@
     ".scratch/open-tasks-20261110/target-text-preflight-02.response.json",
     ".scratch/open-tasks-20261110/target-text-preflight-03.response.json",
     ".scratch/open-tasks-20261110/target-text-preflight-04.response.json",
+    ".scratch/open-tasks-20261110/target-text-preflight-05.response.json",
     ".scratch/open-tasks-20261110/target-text-preflight.request.json",
     ".scratch/open-tasks-20261110/target-text-preflight.response.json",
     ".scratch/open-tasks-20261110/task-state.json",
@@ -131,6 +133,7 @@
     ".scratch/open-tasks-20261110/verification.md",
     ".scratch/open-tasks-20261110/worktree-cleanup-audit.json",
     ".scratch/open-tasks-20261110/worktree-cleanup-result.json",
+    ".scratch/open-tasks-20261110/worktree-cleanup-supplement.json",
     ".scratch/open-tasks-20261110/zero-image-authorization.json",
     ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
     ".scratch/open-tasks-20261110/zero-image-http.mjs",

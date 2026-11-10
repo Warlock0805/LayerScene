@@ -1,0 +1,14 @@
+{
+  "at": "2026-11-10T15:30:01.724Z",
+  "file": "docs/codex-editing.md",
+  "previousSha256": "c010902ca8b521491ce6efa7c0cb0679d25de616ddc247f36d30fc5ef0260f3e",
+  "currentSha256": "699e7c08f424d22fee041d2766e41dde2333fa44582d30461ab1b0cba8d3f2ed",
+  "frozenRequestId": "u02-zero-text-20261110-4097515c-01",
+  "frozenEnvelopeUnchanged": true,
+  "previousDiagnosticsRewritten": false,
+  "futureBusinessReady": false,
+  "reason": "当前使用文档更新；旧资料诊断仅覆盖原冻结版本。公开预检要求核对新摘要，未投递新诊断。",
+  "preflight": "target-text-preflight-05.response.json",
+  "additionalMessages": 0,
+  "imageCalls": 0
+}

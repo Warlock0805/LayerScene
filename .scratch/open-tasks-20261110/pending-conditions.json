@@ -84,5 +84,11 @@
     "goalStatusToSet": "blocked",
     "completionClaimed": false
   },
-  "additionalIdentityRenewalsUsed": 1
+  "additionalIdentityRenewalsUsed": 1,
+  "futureBusinessPreconditions": {
+    "artifactAccess": "当前docs/codex-editing.md新摘要尚无宿主读取核验；旧诊断保留原版本，未来诊断需要适用授权",
+    "identity": "已批准原续期完成；后续新业务须重新核对当时有效期",
+    "textCandidateRequestsRemaining": 0,
+    "imageCallsApproved": 0
+  }
 }

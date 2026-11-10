@@ -40,7 +40,7 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
    catch(error){errors.push({path,source,message:error.code==='ENOENT'?'资料缺失':error.message,action:source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
   }
   const kind=input.kind??input.context?.kind??(input.role==='planning'?'planning':'editing'),protocol=protocols[kind];
-  for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
+  for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md','docs/adr/0008-current-chat-coordination.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
   const context=input.context??input,materials=[],seen=new Set();
   let workflow;
   if(context.workflow||kind==='reference-analysis'||kind.startsWith('component-generation')){
@@ -68,6 +68,8 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   const checks=[issue('artifacts','任务资料',errors.length?'blocked':'ready',errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对',errors.length?'恢复下列资料后重新检查':null,errors)];
   if(errors.length)return {checks,manifest};
   checks.push(await hostCheck({id,input,binding,manifest}));
+  for(const file of files)try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('宿主核验期间资料摘要已变化');}catch(error){errors.push({path:file.path,source:file.source,message:error.code==='ENOENT'?'宿主核验期间资料缺失':error.message,action:file.source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
+  if(errors.length)checks[0]=issue('artifacts','任务资料','blocked','宿主核验期间必要资料已变化','恢复下列资料后重新检查',errors);
   return {checks,manifest};
  }
  return {check,verifyFrozen};

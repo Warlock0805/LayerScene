@@ -17,7 +17,7 @@ import {openDataLocation} from '../../src/editor/data-location.js';
 async function setup(t){
  const root=await realpath(await mkdtemp(join(tmpdir(),'叠境 资料-')));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const install=join(root,'工具 安装'),data=join(root,'本机 数据');
- await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
+ await mkdir(install,{recursive:true});for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md','docs/adr/0008-current-chat-coordination.md','docs/codex-editing.md']){await mkdir(resolve(install,path,'..'),{recursive:true});await writeFile(join(install,path),path+' 版本一');}
  const service=new ProjectService(data),project=await service.create({name:'奖励弹窗',width:100,height:100});
  const binding={id:'binding-1',host:'host-1',projectId:'other-project',threadId:'thread-1',cwd:join(root,'其他 项目')};
  return {root,install,data,service,project,binding,id:project.id,input:{kind:'editing',role:'editing',pageId:project.pages[0].id}};
@@ -84,6 +84,7 @@ test('公开预检和实际界面显示必要资料及恢复动作；待授权�
  await page.click('#conversation-button');await page.click('#conversation-editing-preflight');assert.match(page.$('#conversation-status').textContent,/AGENTS\.md/);assert.match(page.$('#conversation-status').textContent,/授权.*重新检查/);
  await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'保留中文修改');assert.equal(sent.length,0);
  access=true;await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await delivered;assert.equal(sent.length,1);assert.ok(sent[0].context.artifactManifest);assert.ok(sent[0].conversation.handoff.artifacts.files.some(file=>file.path===join(f.install,'docs/codex-editing.md')));
+ assert.ok(sent[0].context.artifactManifest.files.some(file=>file.path===join(f.install,'docs/adr/0008-current-chat-coordination.md')),'正式业务交接安装目录的现行工程主聊天规则');
  const connection=await(await fetch(origin+'/api/codex/binding',{headers:{'X-LayerScene-Token':token}})).json(),deadline=Date.now()+5000;let persisted;
  do{persisted=await(await fetch(origin+'/api/codex/requests/'+sent[0].requestId,{headers:{'X-LayerScene-Session':connection.sessionToken}})).json();if(persisted.status!=='submitting')break;await new Promise(r=>setTimeout(r,10));}while(Date.now()<deadline);
  assert.equal(persisted.status,'queued',persisted.error);assert.equal(persisted.requestId,sent[0].requestId);assert.equal(sent.length,1);
@@ -93,6 +94,15 @@ test('实际消息采用冻结manifest解析协议，规则不依赖接收聊天
  const peer=join(f.root,'接收消息.mjs'),log=join(f.root,'received.txt');await writeFile(peer,`import {writeFile} from 'node:fs/promises';await writeFile(process.argv[2],process.argv[process.argv.indexOf('--message')+1]);`);
  await createQueueTransport({executable:process.execPath,prefixArgs:[peer,log]}).submit({requestId:'scoped-message',targetThreadId:'00000000-0000-0000-0000-000000000032',text:'修改文字',context:{kind:'editing',artifactManifest:manifest},callback:{url:'http://127.0.0.1:1/result',token:'controlled-secret'}});
  const message=await readFile(log,'utf8');assert.match(message,/artifactManifest.*绝对/);assert.match(message,/当前工作目录/);assert.match(message,/摘要.*停止/);
+});
+
+test('公开预检在宿主核验期间规则改变时阻止提交并提示恢复动作',async t=>{
+ const f=await setup(t),sent=[];await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});
+ for(const role of ['planning','editing'])await f.service.bindConversation(f.id,{actor:'user',role,pageId:f.project.pages[0].id,operationId:'bind-'+role,evidence:'受控宿主身份',binding:{host:'host-1',projectId:'other-project',threadId:role==='planning'?'00000000-0000-0000-0000-000000000031':'00000000-0000-0000-0000-000000000032',title:role}});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.data,service:f.service,artifactOptions:{installationRoot:f.install},codex:{verifyAvailability:async({binding,connectionGeneration})=>({host:binding.host,projectId:binding.projectId,threadId:binding.threadId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport:{async submit(e){sent.push(e);return {}; }},checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async value=>{await writeFile(join(f.install,'docs/codex-editing.md'),'宿主核验期间改变的协议');return allowed(value);}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],response=await fetch(origin+`/api/projects/${f.id}/conversations/preflight`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({role:'editing',pageId:f.project.pages[0].id})}),preflight=await response.json();
+ assert.equal(preflight.ready,false);const blocked=preflight.checks.find(c=>c.id==='artifacts');assert.equal(blocked.status,'blocked');assert.match(blocked.files[0].message,/核验期间.*摘要/);assert.match(blocked.action,/重新检查/);assert.equal(sent.length,0);
 });
 test('发送前宿主核验期间协议发生变化时保全原请求并阻止外部投递',async t=>{
  const f=await setup(t),sent=[];await f.service.addText(f.id,{content:'领取'});await f.service.selectCodexProject(f.id,{actor:'user',host:'host-1',projectId:'other-project',name:'其他项目'});

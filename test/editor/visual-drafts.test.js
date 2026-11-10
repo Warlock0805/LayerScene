@@ -104,6 +104,8 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  const reference=p.referencePlanning.references[0],detail={kind:'region',description:'按钮边框加厚，保留领取文字',region:{x:20,y:30,width:70,height:40}};
  const saved=await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:detail});assert.equal(saved.status,200);p=saved.value;
  assert.equal(p.visualDrafts.input.detailTarget.source.id,reference.id);assert.deepEqual(p.visualDrafts.input.detailTarget.region,detail.region);assert.deepEqual(p.visualDrafts.input.detailTarget.preserveOutside,{content:true,layout:true,style:true});
+ const {openVisualPanel}=await import('../../test-support/visual-page.js'),panel=await openVisualPanel({...f,project:p}),summary=panel.elements.get('visual-detail-review').textContent;
+ assert.ok(summary.includes(reference.name));assert.ok(summary.includes(reference.id));assert.ok(summary.includes(reference.sha256));
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const r=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'region-detail');assert.equal(r.result.status,202);
  const e=r.envelope;assert.match(e.context.parameters.prompt,/按钮边框加厚/);assert.match(e.context.parameters.prompt,/区域外.*内容.*布局.*风格/);assert.match(e.context.parameters.prompt,/20.*30.*70.*40/);assert.equal(e.context.input.detailTarget.source.sha256,reference.sha256);
@@ -118,6 +120,9 @@ test('文字细节以本页候选为源版本，等待期间新目标得到保�
  let p=(await f.call(f.base)).value;const original=p.visualDrafts.candidates[0];
  const local={...input,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'description',description:'只把领取按钮改成蓝色，文字保持',sourceCandidateId:original.id}};
  p=(await f.call(f.base+'/visual-input',local)).value;assert.equal(p.visualDrafts.input.sourceCandidateId,original.id);assert.equal(p.visualDrafts.input.detailTarget.source.id,original.id);
+ const {openVisualPanel}=await import('../../test-support/visual-page.js'),panel=await openVisualPanel({...f,project:p});
+ const summary=panel.elements.get('visual-detail-review').textContent;
+ assert.match(summary,/原图来源：视觉稿版本 1/);assert.ok(summary.includes(original.id));assert.ok(summary.includes(original.sha256),'提交前可审阅具体源图片摘要');
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const second=await submit(f,{...context,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'detail-description');assert.equal(second.result.status,202);const e=second.envelope;
  assert.deepEqual(e.context.parameters.referenced_image_paths,[original.path]);assert.equal(e.context.parentVersionId,original.id);await claim(f,e);

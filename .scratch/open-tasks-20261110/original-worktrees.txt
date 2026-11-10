@@ -1,0 +1,64 @@
+worktree E:/LayerScene
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/open-tasks-integration-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/current-session-delivery
+HEAD 3790f84c4bf501c983432dd711a947b2d42f3b04
+branch refs/heads/codex/当前会话交付
+
+worktree E:/LayerScene/.scratch/worktrees/current-session-identity
+HEAD 1ea4068b6660a057b047a4ecf0e6971849578e0e
+branch refs/heads/codex/当前会话身份
+
+worktree E:/LayerScene/.scratch/worktrees/current-session-integration
+HEAD f94054323d6f7f462a942920f50f12ee4fe85a72
+branch refs/heads/codex/当前会话接入
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p02-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p02-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p04-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p04-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p05-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p05-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p06-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p06-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p07-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p07-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-p09-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-p09-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/ot-w08-20261110
+HEAD 1c15370e727f01ad49293ada5c40b8175c164d61
+branch refs/heads/codex/ot-w08-20261110
+
+worktree E:/LayerScene/.scratch/worktrees/unstarted-batch-retirement
+HEAD 01702a10b936dc74330307a50820a1df98c60a87
+branch refs/heads/codex/unstarted-batch-retirement
+
+worktree E:/LayerScene/.scratch/worktrees/upc-01
+HEAD a42b41eaa730aa068e4ce1071e1240709e6dde26
+branch refs/heads/codex/upc-01
+
+worktree E:/LayerScene/.scratch/worktrees/upc-reopen-resume-fix
+HEAD 3aade951ce8d0a1e04d0333a9ec85618c736e010
+branch refs/heads/codex/upc-reopen-resume-fix
+
+worktree E:/LayerScene/.scratch/worktrees/workflow-integration
+HEAD 9d49529c700d821633808b8393fe42bbe7e4e715
+branch refs/heads/codex/workflow-alignment
+
+worktree E:/LayerScene/.scratch/worktrees/wr-resume-06
+HEAD 6b104fbc19ccd545b5f748ac2180f817fcf278e7
+branch refs/heads/codex/wr-resume-06
+

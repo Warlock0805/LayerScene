@@ -1,0 +1,78 @@
+{
+  "checkedAt": "2026-11-10T16:05:52+08:00",
+  "observer": "U02 implementer current tool session",
+  "repositoryCandidateVersion": "0.1.2",
+  "installedCacheMetadata": {
+    "path": "C:/Users/Administrator/.codex/plugins/cache/layerscene-local/layerscene/0.1.1/plugin.json",
+    "version": "0.1.1",
+    "loadedProcessVersion": "not independently established"
+  },
+  "loadedToolNames": [
+    "mcp__layerscene__layerscene_read_target",
+    "mcp__layerscene__layerscene_request_state",
+    "mcp__layerscene__layerscene_submit_text_edit"
+  ],
+  "actualReadonlyCall": {
+    "name": "mcp__layerscene__layerscene_read_target",
+    "arguments": {},
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "工程已删除，请先从已删除工程恢复"
+        }
+      ],
+      "isError": true
+    }
+  },
+  "installedScope": {
+    "origin": "http://127.0.0.1:4325/",
+    "projectId": "80b241b8-8aa7-442b-ad55-7d6efc693da4",
+    "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "instanceId": "3f270a40-b2cf-47da-88d2-2661841943f3",
+    "targetThreadId": "01a1af6f-c5f7-73b2-938b-63f8967e3b8b",
+    "role": "interface-design",
+    "allowSubmit": false,
+    "currentRevision": "unavailable because the project is deleted"
+  },
+  "cuaReadonlyInventory": {
+    "codexSessionId": "01a1c476-a301-7b63-887e-a1326a08449e",
+    "apps": [],
+    "browsers": [
+      {
+        "id": "1",
+        "name": "Codex MCP Apps",
+        "type": "mcpapps",
+        "tabs": []
+      },
+      {
+        "id": "2",
+        "name": "ChatGPT in-app browser",
+        "type": "iab",
+        "tabs": []
+      }
+    ]
+  },
+  "actualPluginPanel": "not exposed in current observable session",
+  "actualSubmitCalls": 0,
+  "imageToolCalls": 0,
+  "repositoryFiles": [
+    {
+      "path": "plugins/layerscene/server.mjs",
+      "sha256": "a19f132690380528533b09145ecf5711c264e628612bf09b116e4ac2b447e93f"
+    },
+    {
+      "path": "plugins/layerscene/entry.html",
+      "sha256": "f731d3ce045315c00a0406cb3c0963f2827940cd88cf6b5d6602bbd8221844ed"
+    },
+    {
+      "path": "plugins/layerscene/plugin.json",
+      "sha256": "4fb7041896d6a185a29aa0ffcf24425098f734ef9e46a1720cd00fba910b7e9c"
+    },
+    {
+      "path": "plugins/layerscene/scope.json",
+      "sha256": "45df6165a72dca59f9400b74cba6b8111855bafd43b234e04ef7fd909a1dd4f7"
+    }
+  ],
+  "interpretation": "范围及缓存元数据不证明当前调用聊天身份；真实插件面板与同目标零图片业务尚未验证。"
+}

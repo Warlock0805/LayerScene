@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-10T16:36:40.877Z",
+  "at": "2026-11-10T16:44:30.565Z",
   "goalComplete": false,
   "integrationBranch": "codex/open-tasks-integration-20261110",
   "productSource": "26265ae2309fafebe00d98de0c72fbffa714856d",
@@ -67,7 +67,8 @@
     "progress": "插件状态补修及P12原说明补修经独立双轴复验整合；清洁配置/source真实核验、原草稿及项目更换失败/拒绝/到期已保全，原环境恢复"
   },
   "pendingUserQuestions": [
-    "重载审查后同版本0.1.2既有插件并打开实际叠境面板；不提交业务"
+    "重载审查后同版本0.1.2既有插件并打开实际叠境面板；不提交业务",
+    "P12原草稿接续方案：待批准新后继单最多1、同既有候选主聊天身份最多2（总上限3→4）；新聊天0、图片0，原诊断/文字上限保持"
   ],
   "used": {
     "newMainChats": 2,
@@ -92,7 +93,7 @@
     "imageCallsApproved": 0
   },
   "pluginSource": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
-  "integrationHead": "7587df69016a17713b806fa6fed2990d5b0ca5c3",
+  "integrationHead": "e8356bf82b3dd2c785af447e58e1dfa8b2860e2f",
   "productPid": 27764,
   "productProfile": "原LOCALAPPDATA及.runtime/editor-projects已恢复，浏览器回到原QA119",
   "usedScope": "U02原独立账本，保持历史，不转给P12",
@@ -106,12 +107,13 @@
     "imageCalls": 0
   },
   "p12Continuation": {
-    "status": "stopped-identity-rejected-and-expired",
+    "status": "awaiting-specific-successor-scope",
     "newMainChatsNeeded": 0,
     "additionalDeliveriesAuthorized": false,
     "originalManualPromptExpired": true,
     "diagnosticsSent": 0,
     "textRequestsSent": 0,
-    "imageCalls": 0
+    "imageCalls": 0,
+    "proposal": "p12-continuation-proposal.md"
   }
 }

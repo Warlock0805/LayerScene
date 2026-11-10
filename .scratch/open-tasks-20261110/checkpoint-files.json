@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-10T16:41:18.987Z",
+  "at": "2026-11-10T16:45:28.476Z",
   "files": [
     ".scratch/open-tasks-20261110/acceptance-status.md",
     ".scratch/open-tasks-20261110/audit-document-links.mjs",
@@ -72,6 +72,7 @@
     ".scratch/open-tasks-20261110/p12-change-order-handoff-03.json",
     ".scratch/open-tasks-20261110/p12-change-order-original-result-04.json",
     ".scratch/open-tasks-20261110/p12-client-saved.response.json",
+    ".scratch/open-tasks-20261110/p12-continuation-proposal.md",
     ".scratch/open-tasks-20261110/p12-draft-save.request.json",
     ".scratch/open-tasks-20261110/p12-draft-save.response.json",
     ".scratch/open-tasks-20261110/p12-fixture-prepared.json",

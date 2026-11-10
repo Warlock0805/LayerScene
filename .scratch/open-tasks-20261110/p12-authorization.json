@@ -106,5 +106,13 @@
     "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
     "expiredAt": "2026-11-10T16:33:04.316Z",
     "instruction": "原人工说明仅保留证据，不再发送；后续新操作需要新的具体范围"
+  },
+  "pendingContinuationProposal": {
+    "path": "p12-continuation-proposal.md",
+    "status": "pending",
+    "additionalDeliveriesAuthorized": false,
+    "newOperationCreated": false,
+    "newMainChats": 0,
+    "imageCalls": 0
   }
 }

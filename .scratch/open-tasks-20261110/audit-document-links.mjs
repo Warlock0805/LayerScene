@@ -1,7 +1,7 @@
 import{readFile,writeFile,access}from'node:fs/promises';import{resolve,dirname,isAbsolute}from'node:path';
 const b='.scratch/open-tasks-20261110/',s=JSON.parse(await readFile(b+'task-state.json','utf8'));
 const docs=new Set(s.tickets.map(t=>t.path));
-for(const file of ['acceptance-status.md','browser-acceptance.md','review.md','verification.md','plugin-review.md','merge-validation.md','ttl-review.md','current-run.md','zero-image-continuation-proposal.md','zero-text-01.real-chain.md','p12-live-scope-proposal.md','p12-live-chain.md','p12-handoff-review.md','candidate-state-review.md'])docs.add(b+file);
+for(const file of ['acceptance-status.md','browser-acceptance.md','review.md','verification.md','plugin-review.md','merge-validation.md','ttl-review.md','current-run.md','zero-image-continuation-proposal.md','zero-text-01.real-chain.md','p12-live-scope-proposal.md','p12-live-chain.md','p12-handoff-review.md','candidate-state-review.md','p12-continuation-proposal.md'])docs.add(b+file);
 for(const d of ['portable-codex-connection','usability-and-integration','workflow-reliability'])for(const f of ['requirements-map.md','ticket-plan.md'])docs.add('.scratch/'+d+'/'+f);
 const pub=JSON.parse(await readFile('.scratch/spec-ticket-revision/publication-validation.json','utf8'));
 for(const d of ['portable-codex-connection','usability-and-integration'])for(const id of s.tickets.filter(t=>t.path.includes('/'+d+'/')&&t.merged).map(t=>t.id)){const files=(await import('node:fs/promises')).readdir;for(const name of await files('.scratch/'+d+'/evidence'))if(name.toLowerCase()==='20261110-'+id.toLowerCase()+'-acceptance.md')docs.add('.scratch/'+d+'/evidence/'+name);}

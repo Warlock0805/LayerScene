@@ -1,6 +1,6 @@
 # 集成执行状态
 
-集成分支 codex/open-tasks-integration-20261110；发布基线1c15370e727f01ad49293ada5c40b8175c164d61。当前集成7587df69016a17713b806fa6fed2990d5b0ca5c3，产品核心补修26265ae2309fafebe00d98de0c72fbffa714856d、插件补修57da6bcc89ed5f54bb0e12f50870582f6ddd210a。统一产品地址 http://127.0.0.1:4325/；已保存P12隔离现场并恢复原产品环境，PID27764，启动回执product-restart-12.json；浏览器已回到原QA119。
+集成分支 codex/open-tasks-integration-20261110；发布基线1c15370e727f01ad49293ada5c40b8175c164d61。本轮源码整合节点7587df69016a17713b806fa6fed2990d5b0ca5c3，产品核心补修26265ae2309fafebe00d98de0c72fbffa714856d、插件补修57da6bcc89ed5f54bb0e12f50870582f6ddd210a。统一产品地址 http://127.0.0.1:4325/；已保存P12隔离现场并恢复原产品环境，PID27764，启动回执product-restart-12.json；浏览器已回到原QA119。
 
 ## 任务与审查
 
@@ -43,3 +43,5 @@
 0.1.2插件缓存已按审核源码同步server和entry并备份，scope摘要保持；真实宿主加载和实际MCP Apps面板仍未验，不在P12隔离数据根下调用原QA插件范围。
 
 已核对[原单到期](p12-change-order-expiry-05.json)、[原环境恢复](product-restart-12.json)及[保护摘要](p12-protection-audit.json)。当前真实宿主查询原U02仍返回旧版形态，见[原查询](plugin-native-candidate-query-01.json)，最新缓存加载和真实面板仍待验。本轮另4个干净已合入工作树已安全移除，8个原历史HEAD保持，见[追加清理](worktree-cleanup-handoff.json)。
+
+[P12后继接续方案](p12-continuation-proposal.md)已准备并提问，待用户批准；旧到期问题不再适用，没有执行追加。真实插件最新缓存已请求宿主重载并展开实际面板，仅查原请求。

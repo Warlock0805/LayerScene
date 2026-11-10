@@ -1,0 +1,57 @@
+# 集成合并与定向验证
+
+日期：2026-11-10。集成分支：`codex/open-tasks-integration-20261110`。原始发布基线：`1c15370e727f01ad49293ada5c40b8175c164d61`；任务协调基线：`62c9aa2b755d715d1389f92c63b7250bc48ffc4a`。
+
+## 合并记录
+
+以下合并均使用中文说明与 `--no-ff`，提交钩子正常执行，无合并冲突。每次核对交付分支、实际文件范围及暂存区；既有用户修改和 root 协调状态未纳入合并提交。
+
+| 任务 | 交付分支 tip | 集成合并 SHA | 合并后适用验证 |
+| --- | --- | --- | --- |
+| P05 | `b6d275a0c17ec01f2b063a89efa3b6ef1a4d5ec4` | `8268304f49126573323bae5d66559523c726e53b` | `project-change`、`manual-binding`、`local-codex-identity` 三文件 89/89 通过 |
+| W08 | `d1d320f36b42f1e770708d3965069b85bb48912f` | `b13c0dafcc27b1bb482206e3b9c9068cbf1a9d08` | 七份变更文档的 174 个本地链接全部可解析 |
+| P04 | `3b603dc07e1c2f7dbae5533eca0f32520caa3454` | `661989589874248a0d380ea111d1d4ee602e87bd` | 纳入下述 163 项联合检查；新增管理恢复链通过 |
+| P06 | `73df9d754eab2e7ecda3b1b4d234ddda1aad5f7e` | `89e5278814d6f35bcdc287418dd1b3b7c813235f` | 纳入下述 163 项联合检查；原生移动、冷重开与缺项检查通过 |
+| P02 | `50e6d1e3f831e1264c32e5e4fb40c1d17ea72448` | `9d17ce33b399c5c63316da8fe66346ca405e77ab` | `client-settings.test.js` 14/14 通过，含 Windows 系统只读程序核验 |
+| U07 | `8384ba3f955528187dd14a672826fb0e13c6e0c9` | `0998e93133ecc37a63dd3f82a206662a91a09b8a` | 任务与验收记录的 22 个本地链接全部可解析；本票产物 14/14 复核沿交付证据复用 |
+| U02 | `ffaca232a55352022636139bf0fb25f4b0a27f54` | `848c13603d14ecb9323776c9bdb95600381acdd2` | 两个插件测试文件共 9/9 通过；未安装插件 |
+| P13 | `13876fbdf925e78fe438570ebb04188ca4d9538e` | `843daf10115ee416ac187e752cd97bba2022a037` | `project-onboarding.test.js` 17/17 通过，与上述两个插件文件串行合计 26/26 |
+| P07 | `ba3020a1eecbdd88ddf07bab57600b60c1148785` | `72588411d9ef1abca005f86de0bf4a7c5427f6c2` | `pending-drafts.test.js` 31/31 通过 |
+| U09 | `747de57df90c19d915dc5e0271ae200daf2f6b74` | `4c7224c1996b36b77d214a01a37dbf52dc1ce1e8` | 两份文档的 17 个本地链接全部可解析 |
+| P09 | `b2e9ba4545b473325d93e099f9a2cd9c4f89832e` | `379cd04d4c1e839fb0853671254af12bcac1d77e` | `scoped-artifacts.test.js` 11/11 通过，含公开预检、发送前资料变更拒绝及界面返回 |
+| U05 | `82b11d305d5fbb53977a952da9e564b92e4fc20f` | `272bb7f81218038eb9e7d0e0de71965eb542b402` | `screenshot-restyle-workflow.test.js` 3/3 通过，含冻结六规则、未知不重投与迟到候选保护 |
+| U15 | `fa85bc96278442564ca5f5b5376a0c7178900f65` | `619b3212c2229e5538f1ffd9833a3d4b3409bca2` | 两份文档的 8 个本地链接全部可解析 |
+
+每次合并差异及相应批次均执行 `git diff --check`，通过。W08、U07 保持各自已成立的完成条件；其他任务的真实宿主、产品浏览器、质量或并发未验项仍按各票保留，不由定向测试数量替代。
+
+## 联合检查及通知等待边界
+
+在集成 `89e5278814d6f35bcdc287418dd1b3b7c813235f` 上执行：
+
+```text
+node --test test/editor/current-session.test.js test/editor/management-recovery.test.js test/editor/conversation-availability.test.js test/editor/local-codex-identity.test.js test/editor/project-change.test.js
+```
+
+首次结果为 **163 项中 160 通过、3 失败，退出 1**。三项均在 `current-session.test.js` 的 `waitNotice` 报告“未收到原请求通知”，尚未进入业务终态后的只读与领取断言：
+
+- `业务completed后的已排队通知仅GET且不能首次领取，原结果保持`
+- `业务failed后的已排队通知仅GET且不能首次领取，原结果保持`
+- `业务unknown后的已排队通知仅GET且不能首次领取，原结果保持`
+
+同一代码随后精确复跑：
+
+```text
+node --test --test-name-pattern='业务(completed|failed|unknown)后的已排队通知' test/editor/current-session.test.js
+```
+
+结果 **3/3 通过，退出 0**。再完整单跑 `node --test test/editor/current-session.test.js`，结果 **61/61 通过，退出 0**。期间没有修改业务或测试。其余四个文件在首次联合运行中均通过。
+
+这些结果证明同一集成代码在上述精确与完整单文件复跑中通过；首次联合检查的三项等待失败记录仍有效。多代理并行测试负载是候选解释，根因未确认；不得将后续通过改写为首次联合 163/163 通过，也不据此宣称并发时序问题已修复。
+
+## 环境与验收范围
+
+合并后检查使用 Windows 普通 Node 测试进程、独立临时工程和测试端口。测试临时目录限定在 `.scratch/open-tasks-20261110/merger-*-test-tmp`；未启动独立 Codex 环境或初始化沙箱账户。
+
+P05 首次在普通受限环境运行三文件时，34 项因创建临时工程写盘 `EPERM` 失败，55 项通过；该次没有取得对应业务通过结论。使用独立工作树内临时目录并经平台批准运行同一普通测试后，89/89 通过。后续需要回环 HTTP 或系统只读核验的相关专项沿同一允许边界执行。
+
+本记录的合并后验证没有启动、重启产品服务，没有创建真实聊天、发送真实业务、调用图片或安装插件。当前产品源码的 U05 稳定节点为 `272bb7f81218038eb9e7d0e0de71965eb542b402`，其后的 U15 合并仅含文档；产品统一地址仍由 root 维护为 `http://127.0.0.1:4325/`。各票旧固定版本、真实样本、交付前回归与本记录的合并后专项分别保留适用范围，不累计为一次完整全仓回归。

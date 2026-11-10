@@ -124,7 +124,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    for(const event of events){
     const item=JSON.parse(event.item_json);
     const args=item.arguments;
-    if(item.server!=='codex_app'||item.tool!=='open_in_codex'||args?.target?.path!==artifact.path)continue;
+    if(item.server!=='codex_app'||item.tool!=='open_in_codex'||!isAbsolute(args?.target?.path??'')||pathKey(args.target.path)!==pathKey(artifact.path))continue;
     if(verified||item.type!=='mcpToolCall'||item.status!=='completed'||item.error!==null||typeof item.id!=='string'||!item.id||typeof event.item_id!=='string'||!event.item_id||typeof event.turn_id!=='string'||!event.turn_id)return null;
     if(!Number.isSafeInteger(event.created_at_ms)||!Number.isFinite(item.durationMs)||item.durationMs<0||event.created_at_ms+item.durationMs>Math.min(now(),challenge.expiresAt))return null;
     if(Object.keys(args).length!==1||args.target?.type!=='file'||Object.keys(args.target).length!==2)return null;

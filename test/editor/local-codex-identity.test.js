@@ -75,6 +75,14 @@ test('当前聊天凭精确文件的原生当前面板回执核验，queued 只�
  assert.equal(await f.adapter.verifyIdentity({proof:f.proof,challenge:f.challenge}),null);
 });
 
+test('当前聊天原生文件请求使用等价 Windows 分隔符时仍核验同一挑战文件',async t=>{
+ for(const [name,path]of [['重复反斜杠',value=>value.replaceAll('\\','\\\\')],['正斜杠',value=>value.replaceAll('\\','/')]])await t.test(name,async t=>{
+  const f=await currentSessionFixture(t);f.item.arguments.target.path=path(f.challenge.artifact.path);f.insert();
+  const verified=await f.adapter.verifyCurrentSession({proof:f.proof,challenge:f.challenge});
+  assert.equal(verified?.threadId,'current-thread');assert.equal(verified?.nativeEvidence.itemId,'native-call');
+ });
+});
+
 test('同一挑战存在重复或冲突原生回执时拒绝认定当前聊天',async t=>{
  for(const conflict of [false,true])await t.test(conflict?'冲突线程回执':'重复原生回执',async t=>{
   const f=await currentSessionFixture(t);f.insert();
@@ -104,6 +112,8 @@ test('客户端结果、错线程、显式目标及原生结构漂移不能证�
   ['显式同线程',f=>{f.item.arguments.threadId='current-thread';}],
   ['显式其他线程',f=>{f.item.arguments.threadId='foreign-thread';}],
   ['错误目标文件',f=>{f.item.arguments.target.path+='-other';}],
+  ['不同文件重复分隔符',f=>{f.item.arguments.target.path=(f.challenge.artifact.path+'-other').replaceAll('\\','\\\\');}],
+  ['非绝对文件路径',f=>{f.item.arguments.target.path='challenge.txt';}],
   ['非文件目标',f=>{f.item.arguments.target.type='page';}],
   ['缺少原生turn',()=>{},{turnId:''}],
   ['缺少原生call',f=>{delete f.item.id;}],

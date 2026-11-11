@@ -22,8 +22,8 @@
   "used": {
     "newMainChats": 2,
     "initializationMessages": 2,
-    "identityDeliveries": 4,
-    "diagnosticDeliveries": 1,
+    "identityDeliveries": 5,
+    "diagnosticDeliveries": 2,
     "textCandidateRequests": 0,
     "imageCalls": 0
   },
@@ -166,6 +166,34 @@
       "status": "expired-no-further-dispatch",
       "evidence": "p12-successor-current-session-expiry.json",
       "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T04:37:27.9731052Z",
+      "action": "预留同一P12候选主聊天唯一续期通知",
+      "operationId": "p12-candidate-current-20261111-28bf0b54-01",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T04:39:19.6464557Z",
+      "action": "续期保存通过后预留唯一六文件只读后继诊断",
+      "operationId": "p12-editing-recovery-20261111-28bf0b54-02",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T04:42:12.0873981Z",
+      "action": "后继诊断通过后预留原草稿唯一开始操作",
+      "operationId": "p12-text-20261110-28bf0b54-01",
+      "status": "reserved",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T04:44:46.7199633Z",
+      "action": "唯一浏览器开始已登记原意图；同原桥接查询404、无交付登记，保全待核对",
+      "operationId": "p12-text-20261110-28bf0b54-01",
+      "status": "unknown",
+      "imageCalls": 0
     }
   ],
   "stopOn": [
@@ -215,5 +243,16 @@
     "currentSessionOperationId": "p12-candidate-current-20261111-28bf0b54-01",
     "currentSessionDelivery": "verified-planning-and-editing-later-expired",
     "currentSessionExpiresAt": "2026-11-11T03:37:11.347Z"
+  },
+  "existingBindingRecovery": {
+    "approvedAt": "2026-11-11T04:36:02.4868822Z",
+    "proposal": "p12-existing-binding-recovery-proposal.md",
+    "maxAdditionalRenewalDeliveries": 1,
+    "maxAdditionalDiagnostics": 1,
+    "maxOriginalTextRequests": 1,
+    "imageCalls": 0,
+    "stage": "original-text-unknown-preserved",
+    "originalTextStartClicks": 1,
+    "originalTextDelivery": "unconfirmed"
   }
 }

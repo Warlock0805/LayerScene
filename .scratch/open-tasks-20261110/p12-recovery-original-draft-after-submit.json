@@ -1,0 +1,102 @@
+{
+  "at": "2026-11-11T04:42:50.020Z",
+  "method": "GET",
+  "path": "/api/projects/28bf0b54-8730-45cf-ba04-34c97690a9ca/pending-drafts/p12-project-change-text-20261110",
+  "status": 200,
+  "value": {
+    "draft": {
+      "schemaVersion": 1,
+      "id": "p12-project-change-text-20261110",
+      "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "operation": {
+        "path": "/api/codex/requests",
+        "input": {
+          "requestId": "p12-text-20261110-28bf0b54-01",
+          "text": "仅将“插件零图片验收文字”的“已回流文字”改为“P12接续确认”；保留其他文字、位置、尺寸、样式和素材。图片调用上限0。",
+          "context": {
+            "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+            "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+            "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+            "targetSnapshot": {
+              "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+              "type": "text",
+              "name": "插件零图片验收文字",
+              "content": "已回流文字",
+              "role": "ordinary",
+              "x": 24,
+              "y": 24,
+              "width": 240,
+              "height": 80,
+              "rotation": 0,
+              "style": {
+                "fontFamily": "sans-serif",
+                "fontSize": 32,
+                "color": "#ffffff",
+                "textAlign": "left",
+                "fontWeight": 400,
+                "lineHeight": 1.2,
+                "gradient": null,
+                "stroke": null,
+                "shadow": null
+              }
+            },
+            "imageCalls": 0
+          }
+        }
+      },
+      "scope": {
+        "pageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "selectedPageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "readyPageIds": [
+          "1b9e81e7-0a99-4001-adee-c2859942057a"
+        ],
+        "members": []
+      },
+      "role": "editing",
+      "approvalRefs": [],
+      "sourceBasis": {
+        "pages": [
+          {
+            "id": "1b9e81e7-0a99-4001-adee-c2859942057a",
+            "exists": true,
+            "source": "6bf973357215094340fbcf709383bbd04116764e6e4bb832683c9e852b651448"
+          }
+        ],
+        "expiredVisualInputs": [],
+        "references": "f7034f864944af16b57f74769ac01d8057f5cf6f172efd7242d9278271540e8e",
+        "approvals": "581376182ca0d91ab07a8d7085b57dd5f54c95bc1d5976b4451ac8940d1a0c37",
+        "binding": {
+          "project": {
+            "host": "local",
+            "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+            "name": "叠境测试"
+          },
+          "generation": 1,
+          "planning": "a8e50e04-5eda-4859-bd38-3703673a67ee",
+          "editing": "95ae971c-d705-46c2-94d1-fefc7b2ef53d"
+        }
+      },
+      "stage": "unknown",
+      "revision": 3,
+      "createdAt": "2026-11-10T16:01:19.428Z",
+      "updatedAt": "2026-11-11T04:42:19.771Z",
+      "requestId": "p12-text-20261110-28bf0b54-01",
+      "intent": {
+        "registeredAt": "2026-11-11T04:42:19.771Z",
+        "requestId": "p12-text-20261110-28bf0b54-01"
+      },
+      "message": "原请求提交结果待核对，请核对原请求，不会再次派发",
+      "requestRefs": []
+    },
+    "request": {
+      "requestId": "p12-text-20261110-28bf0b54-01",
+      "requests": [],
+      "status": "unknown",
+      "message": "提交意图已登记；没有可确认的原请求结果，不会重投"
+    }
+  }
+}

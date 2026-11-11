@@ -22,8 +22,8 @@
   "used": {
     "newMainChats": 2,
     "initializationMessages": 2,
-    "identityDeliveries": 2,
-    "diagnosticDeliveries": 0,
+    "identityDeliveries": 4,
+    "diagnosticDeliveries": 1,
     "textCandidateRequests": 0,
     "imageCalls": 0
   },
@@ -89,6 +89,75 @@
       "action": "P12副本保存后恢复原产品环境",
       "pid": 27764,
       "address": "http://127.0.0.1:4325/"
+    },
+    {
+      "at": "2026-11-11T02:59:54.895Z",
+      "action": "用户批准同草稿唯一后继范围；核对旧单到期后未再次回写",
+      "identityDeliveriesUsed": 2,
+      "identityDeliveriesTotalLimit": 4,
+      "newMainChats": 0,
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T03:01:47.77Z",
+      "action": "公开入口停止旧单并保留1条原返回；预留唯一后继单",
+      "oldOperationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
+      "oldState": "cancelled",
+      "oldReturnCount": 1,
+      "images": 0
+    },
+    {
+      "at": "2026-11-11T03:02:48.401Z",
+      "action": "实际浏览器创建唯一后继单并显示无凭据原说明",
+      "operationId": "3da47868-ccc7-4b9b-906e-832dc431e357",
+      "digest": "9b6a0e0d26e6ce8f7a20138974d433919d7a2392ac3db3b795f3b484ff1d055f",
+      "state": "open-failed",
+      "expiresAt": "2026-11-11T03:31:52.828Z",
+      "newMainChats": 0,
+      "identityDeliveries": 0,
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T03:03:19Z",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "turnId": "01a1c88f-56fa-73e1-9bb6-047f715a6041",
+      "itemId": "01a1c88f-6a7a-7802-8ccc-57baad1212a9",
+      "type": "userMessage",
+      "operationId": "3da47868-ccc7-4b9b-906e-832dc431e357",
+      "operationAndDigestMatched": true,
+      "withinWindow": true,
+      "identityAccepted": false,
+      "imageCalls": 0,
+      "action": "收到用户在既有候选主聊天亲自发送的新单精确说明，核对标识和摘要"
+    },
+    {
+      "at": "2026-11-11T03:06:58.131Z",
+      "action": "原生回写HTTP200；实际浏览器核对影响并确认项目更换保存",
+      "operationId": "3da47868-ccc7-4b9b-906e-832dc431e357",
+      "state": "bound",
+      "projectRevision": 124,
+      "previousProjectPreserved": true
+    },
+    {
+      "at": "2026-11-11T03:07:24.816Z",
+      "action": "预留唯一候选当前接入通知，只打开精确挑战；不追加消息",
+      "operationId": "p12-candidate-current-20261111-28bf0b54-01",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "images": 0
+    },
+    {
+      "at": "2026-11-11T03:08:56.755Z",
+      "action": "候选主聊天唯一原生精确文件打开已返回queued；准备原操作保存核验",
+      "operationId": "p12-candidate-current-20261111-28bf0b54-01",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T03:14:20.0438274Z",
+      "action": "预留唯一 editing 零图片资料诊断",
+      "operationId": "p12-editing-zero-20261111-28bf0b54-01",
+      "status": "reserved",
+      "imageCalls": 0
     }
   ],
   "stopOn": [
@@ -101,18 +170,42 @@
   "sourceMainThreadId": "01a1c62a-a533-76f3-954c-43a4d8c388e1",
   "candidateMainThreadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
   "pendingAdditionalIdentityQuestion": {
-    "status": "window-expired-no-answer",
+    "status": "late-answer-no-original-callback",
     "additionalUsed": 0,
     "operationId": "ff746704-ec2d-4773-b569-54b2f4988f0d",
     "expiredAt": "2026-11-10T16:33:04.316Z",
-    "instruction": "原人工说明仅保留证据，不再发送；后续新操作需要新的具体范围"
+    "instruction": "原人工说明仅保留证据，不再发送；后续新操作需要新的具体范围",
+    "evidence": "p12-late-original-receipt.json"
   },
   "pendingContinuationProposal": {
     "path": "p12-continuation-proposal.md",
-    "status": "pending",
-    "additionalDeliveriesAuthorized": false,
-    "newOperationCreated": false,
+    "status": "approved-successor-created",
+    "additionalDeliveriesAuthorized": true,
+    "newOperationCreated": true,
     "newMainChats": 0,
     "imageCalls": 0
+  },
+  "continuationApproval": {
+    "at": "2026-11-11T02:59:54.895Z",
+    "status": "approved",
+    "proposal": "p12-continuation-proposal.md",
+    "previousIdentityLimit": 3,
+    "totalIdentityLimit": 4,
+    "successorOrderLimit": 1,
+    "successorOrdersCreated": 1,
+    "manualIdentityDeliveries": 1,
+    "currentSessionIdentityDeliveries": 1,
+    "newMainChats": 0,
+    "imageCalls": 0,
+    "successorCreationReservedAt": "2026-11-11T03:01:47.77Z",
+    "successorOrderId": "3da47868-ccc7-4b9b-906e-832dc431e357",
+    "manualHandoffFile": "p12-successor-identity-handoff.txt",
+    "manualHandoffState": "identity-verified-project-change-saved",
+    "expiresAt": "2026-11-11T03:31:52.828Z",
+    "projectChangeConfirmed": true,
+    "projectChangeRevision": 124,
+    "currentSessionOperationId": "p12-candidate-current-20261111-28bf0b54-01",
+    "currentSessionDelivery": "verified-planning-and-editing",
+    "currentSessionExpiresAt": "2026-11-11T03:37:11.347Z"
   }
 }

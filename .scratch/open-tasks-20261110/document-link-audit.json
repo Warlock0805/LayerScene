@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-10T17:23:35.997Z",
+  "at": "2026-11-11T03:22:24.383Z",
   "files": 68,
-  "localLinks": 689,
+  "localLinks": 705,
   "missing": [],
   "results": [
     {
@@ -30,7 +30,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
-      "links": 18
+      "links": 19
     },
     {
       "file": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
@@ -38,7 +38,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
-      "links": 11
+      "links": 13
     },
     {
       "file": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
@@ -86,7 +86,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/acceptance-status.md",
-      "links": 30
+      "links": 31
     },
     {
       "file": ".scratch/open-tasks-20261110/browser-acceptance.md",
@@ -130,7 +130,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/p12-live-chain.md",
-      "links": 26
+      "links": 38
     },
     {
       "file": ".scratch/open-tasks-20261110/p12-handoff-review.md",

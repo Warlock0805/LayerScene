@@ -1,0 +1,35 @@
+{
+  "at": "2026-11-11T02:55:10.659Z",
+  "requestId": "u02-zero-text-20261110-4097515c-01",
+  "error": false,
+  "status": "completed",
+  "hasCurrentCandidate": true,
+  "currentCandidate": {
+    "candidateId": "6ee86362-49f7-479b-a07b-74562fd5e856",
+    "status": "adopted",
+    "adoptedAt": "2026-11-10T15:16:35.601Z",
+    "revision": 119
+  },
+  "newBusinessSent": false,
+  "imageCalls": 0,
+  "targetRead": {
+    "at": "2026-11-11T02:56:24.811Z",
+    "error": false,
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "revision": 119,
+    "role": "component-production",
+    "hostIdentity": "unverified",
+    "targetThreadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+    "content": "已回流文字",
+    "contentTypes": [
+      "text"
+    ],
+    "metaKeys": []
+  },
+  "actualInlinePanelObserved": true,
+  "panelQueryVerified": false,
+  "panelContrastIssue": "深色宿主内，说明和标签与透明深色背景对比不足",
+  "localEditorTextVerified": true
+}

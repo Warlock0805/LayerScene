@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-11T03:02:48.401Z",
+  "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "operationId": "3da47868-ccc7-4b9b-906e-832dc431e357",
+  "digest": "9b6a0e0d26e6ce8f7a20138974d433919d7a2392ac3db3b795f3b484ff1d055f",
+  "state": "open-failed",
+  "createdAt": "2026-11-11T03:01:52.828Z",
+  "expiresAt": "2026-11-11T03:31:52.828Z",
+  "expiresAtBeijing": "2026年11月11日 11:31:52",
+  "oldOperationState": "cancelled",
+  "oldReturnsPreserved": 1,
+  "officialClientOpenSucceeded": false,
+  "manualHandoff": "p12-successor-identity-handoff.txt",
+  "manualMessageSentByAgent": false,
+  "imageCalls": 0
+}

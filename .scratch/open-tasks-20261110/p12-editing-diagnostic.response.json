@@ -1,0 +1,45 @@
+{
+  "at": "2026-11-11T03:14:20.217Z",
+  "method": "POST",
+  "path": "/api/projects/28bf0b54-8730-45cf-ba04-34c97690a9ca/conversations/diagnostics",
+  "status": 200,
+  "value": {
+    "operation": {
+      "operationId": "probe-632c4db1cf1be8fa9b8412f2901e52ffeff8c515dd0d02b85200d251df8fa064",
+      "kind": "host-diagnostic",
+      "workspaceId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+      "role": "editing",
+      "bindingId": "95ae971c-d705-46c2-94d1-fefc7b2ef53d",
+      "state": "waiting",
+      "createdAt": 1794366860192,
+      "message": "只读诊断已投递，等待实际执行记录",
+      "requiredFiles": [
+        {
+          "path": "E:\\LayerScene\\AGENTS.md",
+          "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+        },
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "sha256": "fb7c5ae66c9923dcb376a3b1b414c47183221bea9ed5a6173751e3cb908d4d1e"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "sha256": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "sha256": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0008-current-chat-coordination.md",
+          "sha256": "8aa74a95d8047d8f1efdeca9e585c2c7b542d37f667a7e151efa511390f6291d"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\codex-editing.md",
+          "sha256": "699e7c08f424d22fee041d2766e41dde2333fa44582d30461ab1b0cba8d3f2ed"
+        }
+      ],
+      "capabilities": {}
+    }
+  }
+}

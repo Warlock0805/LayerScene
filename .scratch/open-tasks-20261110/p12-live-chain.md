@@ -29,3 +29,15 @@
 P12副本rev122保存后恢复原LOCALAPPDATA和原数据根，同4325普通产品服务PID27764；浏览器实际打开原QA119并选择目标，内容“已回流文字”、24/24、240×80和原样式保持。见[保存摘要](p12-save-receipts.json)、[原环境启动回执](product-restart-12.json)、[恢复界面](p12-live/original-qa-restored.png)及[独立保护核对](p12-protection-audit.json)。原QA119、奖励105、两份原用户修改和原本机配置摘要均保持；P12私有原单、原返回、草稿、归档和素材保留于独立目录。两份约20MB的原工程保存响应留本地，分支只提交其摘要，未提交素材包和私有配置。
 
 P12继续开放。受控测试、浏览器入口与真实宿主证据分别解释；当前记录不覆盖项目更换成功确认、同草稿重审唯一提交、采用保存及P12最终冷重开。后续需要新的具体接续范围，不把失败、到期或未用预算写成验收通过。
+
+## 已批准后继接续
+
+用户批准[后继范围](p12-continuation-proposal.md)。晚到的旧人工答复没有形成原说明的原生投递，见[同原单核对](p12-late-original-receipt.json)。在浏览器停止已过期原单 `ff746704`，保留原返回；沿同草稿创建唯一后继单 `3da47868-ccc7-4b9b-906e-832dc431e357`。保存的启动路径在官方客户端升级后已不存在，产品明确提示启动检查失败；实际使用已运行且签名核验有效的官方宿主手动接续，未修改系统关联或原配置。见[后继单摘要](p12-successor-order.json)。
+
+用户在既有候选聊天亲自发送唯一准确说明，[原生投递](p12-successor-native-receipt.json)的内容摘要及身份与原单匹配。原单收取一次回写并通过身份检查。在固定地址核对来源、候选、原职责和在途影响并明确确认；副本修订124保存“叠境测试”，来源进入历史。见[影响核对](p12-live/successor-impact-verified.png)及[保存回执](p12-successor-bound-receipt.json)。
+
+候选同一主聊天打开唯一当前接入文件，[原生打开回执](p12-current-session-native-open.json)与[原接入查询](p12-current-session-complete.response.json)匹配；planning 保存后，[同一证明复用](p12-current-session-reuse.response.json)为 editing，未增投身份。浏览器继续同草稿，明确显示工程、聊天归属或绑定代次变化，[重审界面](p12-live/successor-draft-review.png)确认后[返回原文字功能](p12-live/successor-draft-restored.png)。
+
+唯一 editing [资料诊断](p12-editing-diagnostic.response.json)按原范围投递，只涉及六份随附规则文件，未包含图片或附加参考素材。真实执行及原文字提交以各自原请求证据为准。
+
+候选聊天收到并领取原诊断，产品持久记录为 `claimed`。外层通知与领取后的交接文件范围说明冲突，聊天停在原结果，未执行固定命令或回写。见[领取回执](p12-editing-diagnostic-claim.json)；没有重新领取或重复投递。

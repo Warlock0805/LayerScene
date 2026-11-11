@@ -44,7 +44,9 @@
 
 已核对[原单到期](p12-change-order-expiry-05.json)、[原环境恢复](product-restart-12.json)及[保护摘要](p12-protection-audit.json)。当前真实宿主查询原U02仍返回旧版形态，见[原查询](plugin-native-candidate-query-01.json)，最新缓存加载和真实面板仍待验。本轮另4个干净已合入工作树已安全移除，8个原历史HEAD保持，见[追加清理](worktree-cleanup-handoff.json)。
 
-[P12后继接续方案](p12-continuation-proposal.md)已准备并提问，待用户批准；旧到期问题不再适用，没有执行追加。真实插件最新缓存已请求宿主重载并展开实际面板，仅查原请求。
+[P12后继接续方案](p12-continuation-proposal.md)已获批准并用于同一独立副本。旧单到期后停止，唯一后继单经真实原生回写及浏览器确认保存，当前主聊天身份核验后复用双职责，原草稿已在浏览器重审并返回。唯一资料诊断已领取，原执行和回写尚待核对；文字0/1、图片0。见[现场链](p12-live-chain.md)及[领取回执](p12-editing-diagnostic-claim.json)。
+
+重载后插件真实宿主原请求返回当前候选已采用，实际内嵌面板与本地编辑器读取同一文字。深色对比补修 `4b8f63ef` 合于 `dae42a97`，26项相关回归通过，[已安装0.1.2仅同步样式](plugin-012-panel-style-install.json)，真实交互按后续现场单列。见[重载回执](u02-reloaded-host.json)及[隔离深浅色验证](../usability-and-integration/evidence/20261111-U02-panel-contrast.md)。
 
 ## 画布路线固定地址点验
 

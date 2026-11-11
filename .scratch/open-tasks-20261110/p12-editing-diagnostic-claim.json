@@ -1,0 +1,15 @@
+{
+  "operationId": "probe-632c4db1cf1be8fa9b8412f2901e52ffeff8c515dd0d02b85200d251df8fa064",
+  "workspaceId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "targetThreadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+  "turnId": "01a1c899-70ef-7830-a8a9-8e7658368fc7",
+  "wakeAcceptedAt": 1794366860680,
+  "hostReportedClaimHttpStatus": 200,
+  "claimedOnDisk": true,
+  "handoffSha256": "130ce7c1d0a1d5aaffb9bd4c9d11d383b2b07d81338b5b809dda6313f6e93a22",
+  "executionProtocol": "local-runner-v1",
+  "hostExecuted": false,
+  "callbackReceived": false,
+  "reason": "外层通知限制只读起始文件，候选聊天在已领取后暂停交接。",
+  "imageCalls": 0
+}

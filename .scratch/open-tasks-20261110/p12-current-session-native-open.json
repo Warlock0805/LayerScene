@@ -1,0 +1,20 @@
+{
+  "id": "01a1c893-6268-7ba3-a5af-1cb41d9c5beb",
+  "status": "completed",
+  "startedAt": "2026-11-11T03:07:44.000Z",
+  "openCalls": [
+    {
+      "id": "exec-7b305fae-32fa-4db0-bf25-992714f439e0",
+      "server": "codex_app",
+      "tool": "open_in_codex",
+      "status": "completed",
+      "pathMatched": true,
+      "argumentKeys": [
+        "target"
+      ]
+    }
+  ],
+  "final": [
+    "`queued`：文件打开请求已排入本聊天，尚未打开。"
+  ]
+}

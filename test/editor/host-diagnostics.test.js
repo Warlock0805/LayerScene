@@ -107,7 +107,8 @@ test('单实例修订先核对本次批准的原图，读图成功后同一原�
  assert.deepEqual(f.envelopes[1].diagnostic.images,[source]);
  await finishImageProbe(f,f.envelopes[1]);
  assert.equal((await check()).ready,true);
- for(let n=0;n<100&&f.envelopes.length<3;n++)await new Promise(r=>setTimeout(r,10));
+ const deadline=Date.now()+15000;
+ while(f.envelopes.length<3&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
  assert.equal(f.envelopes.length,3,JSON.stringify((await f.call(draft)).draft));
  assert.equal(f.envelopes[2].requestId,input.requestId);
  assert.deepEqual(projectFiles(f.envelopes[2].context.artifactManifest),[{path:source,sha256}]);

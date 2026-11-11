@@ -1,0 +1,31 @@
+{
+  "integration": "ee4acd28040d9f38d44b76f9d76e409406ab3c30",
+  "historyMerge": "399e8ba9c1527cad600aef0a54b63c9d7704c88f",
+  "historySource": "3b3ebf311001875b8ebb72eeafc67ed2cea7226b",
+  "pollSource": "ccb4bc0fc0a664a695052f4b7fd6775ec96c3144",
+  "historyCandidate": {
+    "tests": 142,
+    "pass": 142,
+    "fail": 0,
+    "logSha256": "f6b7e7ffe80647eb1805cd991d220cfca86fc659b02ab0cd496fe10b8fdf5147"
+  },
+  "pollCandidate": {
+    "pendingDraftTests": 34,
+    "passed": 34,
+    "focused": 3,
+    "focusedPassed": 3
+  },
+  "mergedTargeted": {
+    "files": [
+      "batch-image-import",
+      "instance-candidates",
+      "suite-plan",
+      "visual-drafts",
+      "pending-drafts"
+    ],
+    "tests": 99,
+    "pass": 99,
+    "fail": 0
+  },
+  "productReceipt": "integrated-history-recovery-product-receipt.json"
+}

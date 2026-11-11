@@ -1,0 +1,18 @@
+{
+  "originalU16IntentSha256": "B9A8EDA86D8EC70543E6E518EA018B66A1073233DB63649428922AEB218E9793",
+  "originalU16DraftSha256": "733A662B967F9958FCD55FE1AF9F2BCD42F6ACEDFD954986C9A50403F58EC394",
+  "at": "2026-11-11T12:50:43.1659353Z",
+  "sourceCommit": "ee4acd28040d9f38d44b76f9d76e409406ab3c30",
+  "address": "http://127.0.0.1:4325/",
+  "previousPid": 23236,
+  "pid": 40364,
+  "opened": [
+    "4097515c-3aca-4862-b3d5-45cd7a7c2ddf"
+  ],
+  "savedDirty": [],
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "qaRevision": 174,
+  "qaSha256": "E1C0D6542BE126157734313A0AA43FECE5A58119A9D1BE864E1E95EDDECD9B51",
+  "rewardSha256": "F18F976330CBCDC92744B6D72A2C3BCC5038548A42BEFBE5EE41D9E256AC8712",
+  "independentCodexEnvironment": false
+}

@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "2e24819789611b29dac439b306be4c5721c8f00b",
+  "observedAt": "2026-11-11T12:25:22.781749+00:00",
+  "status": "interrupted-after-confirmed-failure",
+  "highestNumberedTest": 328,
+  "numberedResultsSeen": 328,
+  "failureRows": [
+    {
+      "index": 101,
+      "name": "解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层"
+    }
+  ],
+  "logSha256": "cf247391dd9707e88c73faca38d7d3363a5ec5b41ddaabfc49fbfa9df3494633",
+  "sessionExitCode": 1,
+  "reason": "已在公开入口复现新增撤销互斥阻塞导入解码。发现同一候选锁还阻塞候选原图及套图准备的既有撤销用例后，主动终止该固定源码运行，保留现有日志。"
+}

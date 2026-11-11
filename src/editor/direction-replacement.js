@@ -2,14 +2,12 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {withHostImageAdmission} from './host-image-capacity.js';
+import {directionReplacementFor} from './page-state.js';
+export {directionReplacementFor};
 
 const copy=v=>structuredClone(v),fail=message=>{throw new ProjectError(message,409);};
 const records=p=>p.directionReplacements?.records??[];
-const approvalId=t=>t.approval?.id??t.approvalId;
 const scopeKey=a=>a.requestId??`${a.stage}:${a.approvalId}:${a.pageId}:${a.componentId}`;
-export function directionReplacementFor(p,t){
- return records(p).find(r=>r.affected.some(a=>a.requestId&&a.requestId===t.requestId||a.stage==='component'&&a.approvalId===approvalId(t)&&a.pageId===t.pageId&&a.componentId===t.componentId||a.stage==='visual'&&a.approvalId===approvalId(t)&&a.pageId===t.pageId));
-}
 export function assertDirectionDispatch(p,t){if(directionReplacementFor(p,t))fail('原方向已替换，停止该范围的新生成与重试；已发出的返回继续归原版本保存和审核');}
 export function createDirectionReplacement(service,{onReplaced=async()=>{}}={}){
  function candidates(p){return [...(p.componentGeneration?.tasks??[]).map(t=>({stage:'component',requestId:t.requestId,taskId:t.id,pageId:t.pageId,interfaceVersionId:t.interfaceVersionId??null,imageCoordinationId:t.imageCoordinationId??null,batchId:t.assemblyScope?.batchId??null,listDigest:t.listDigest,componentId:t.componentId,approvalId:t.approval.id,maxCalls:t.maxCalls,attemptId:t.attempt?.attempt_id??null,inFlight:!!t.inFlight})),...(p.visualDrafts?.attempts??[]).map(a=>({stage:'visual',requestId:a.requestId,taskId:a.id,pageId:a.context?.pageId,interfaceVersionId:a.context?.interfaceVersionId??null,approvalId:a.approvalId,maxCalls:p.visualDrafts.approvals.find(v=>v.id===a.approvalId)?.maxCalls??null,attemptId:a.id,inFlight:!!a.dispatchedAt&&!a.completedAt}))];}

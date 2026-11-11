@@ -3,7 +3,7 @@ import {resolve,relative,isAbsolute,dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {requestArtifact} from './portable-project.js';
-import {visualPageState} from './page-state.js';
+import {matchesVisualDetailSource,visualDetailCandidate,visualPageState} from './page-state.js';
 import {visualDetailSourceConflict} from '../../public/editor/detail-target.js';
 import {visualArtifact,visualCandidateSourceConflict} from './visual-preservation.js';
 import {frozenVisualStyleReferences} from './visual-drafts.js';
@@ -64,11 +64,16 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
    revision=scope.proposalId&&!scope.approvalId?proposedComponentRevision(service,project,scope):approvedComponentRevision(service,project,scope);
   }catch(error){revisionIssue=error.message;}
   const visual=kind==='visual-draft'&&context.pageId?visualPageState(project,context.pageId):null;
+  const visualPage=visual&&project.pages.find(page=>page.id===context.pageId);
   const saved=visual?.input?.digest===context.inputDigest?visual?.input:null,source=saved?.detailTarget?.source;
   let detailIssue=visualDetailSourceConflict(saved);
   if(source?.kind==='candidate'&&!detailIssue){
    if(context.projectId&&context.projectId!==id)detailIssue='细节修改的来源工程与当前任务不符，请返回本工程核对原范围';
-   else detailIssue=visualCandidateSourceConflict(saved,visualArtifact(visual.candidates.find(c=>c.id===saved.sourceCandidateId)));
+   else{
+    const candidate=visualDetailCandidate(project,visualPage,saved.sourceCandidateId);
+    detailIssue=visualCandidateSourceConflict(saved,visualArtifact(candidate));
+    if(visualPage?.visualDetailBranch?.source.id===source.id&&!matchesVisualDetailSource(candidate,source))detailIssue='独立局部修改的原图或具体版本已变化，请核对工程中的原记录';
+   }
    if(!detailIssue){
     materials.push({...source,path:resolve(projectRoot,source.file)});
     collect(saved);

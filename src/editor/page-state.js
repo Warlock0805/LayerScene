@@ -16,6 +16,39 @@ export function visualPageState(project,pageId) {
  return {...s,input,selection,restoredRevision:s.pageRestoredRevisions?.[pageId]??(s.restoredRevision?.pageId===pageId?s.restoredRevision:null),candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
 }
 
+export function directionReplacementFor(project,target){
+ const approvalId=target.approval?.id??target.approvalId;
+ return (project.directionReplacements?.records??[]).find(record=>record.affected.some(a=>
+  a.requestId&&a.requestId===target.requestId||
+  a.stage==='component'&&a.approvalId===approvalId&&a.pageId===target.pageId&&a.componentId===target.componentId||
+  a.stage==='visual'&&a.approvalId===approvalId&&a.pageId===target.pageId));
+}
+export function visualUnresolvedAttempt(project,pageId){
+ return visualPageState(project,pageId).attempts.some(a=>
+  !['completed','failed','result-rejected'].includes(a.status)&&!directionReplacementFor(project,{...a.context,requestId:a.requestId}));
+}
+export function visualDetailForkFor(project,pageId,inputDigest){
+ return (project.pageOperations??[]).find(record=>record.kind==='fork-visual-detail'&&record.input.pageId===pageId&&record.input.inputDigest===inputDigest);
+}
+export function visualDetailSourceFor(candidate){
+ if(!candidate)return null;
+ const artifact=candidate.effective?{...candidate,...candidate.effective}:candidate;
+ return {kind:'candidate',id:candidate.id,interfaceVersionId:candidate.interfaceVersionId??candidate.id,file:artifact.file,sha256:artifact.sha256,width:artifact.width,height:artifact.height};
+}
+export function matchesVisualDetailSource(candidate,source){
+ const expected=visualDetailSourceFor(candidate);
+ return !!expected&&!!source&&Object.keys(expected).every(key=>expected[key]===source[key]);
+}
+export function visualDetailCandidate(project,page,candidateId){
+ if(!page)return null;
+ const local=visualPageState(project,page.id).candidates.find(c=>c.id===candidateId);
+ if(local)return local;
+ const branch=page.visualDetailBranch;
+ if(branch?.source.id!==candidateId)return null;
+ const original=visualPageState(project,branch.sourcePageId).candidates.find(c=>c.id===candidateId);
+ return matchesVisualDetailSource(original,branch.source)?original:null;
+}
+
 export const COMPONENT_PAGE_SCOPE='current-pages';
 export function componentPageItems(project){return project.pages.map(page=>({id:page.id,pageId:page.id,name:page.name,relativePath:page.name,status:'imported',pageScope:true}));}
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。

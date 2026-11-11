@@ -13,7 +13,7 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 const input={width:512,height:512,functions:'奖励展示；一个完整背景、一块带圆孔木牌；普通文字奖励展示、领取、100',visualRequirements:'暖色、木质、休闲游戏'};
 const permission={scope:'当前奖励展示页面的一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回后停止；失败或未知停止核对',actor:'user',purpose:'validation',authorizationEvidence:'受控测试用户授权；非真实生图证据'};
 async function fixture(t,options={}) {
- const root=await mkdtemp(join(tmpdir(),'layerscene-visual-')),envelopes=[],service=new ProjectService(root);
+ const root=await mkdtemp(join(tmpdir(),'layerscene-visual-')),envelopes=[],service=new ProjectService(root,{projectFileIO:options.projectFileIO});
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,componentOptions:options.componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:options.timeoutMs??120000,transport:options.transport??{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}},...options.codex}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
@@ -133,6 +133,241 @@ test('文字细节以本页候选为源版本，等待期间新目标得到保�
  const restore=await f.call(f.base+'/restore-visual-input',{candidateId:p.visualDrafts.candidates[1].id,pageId:p.pages[0].id});assert.equal(restore.status,200);assert.equal(restore.value.visualDrafts.input.detailTarget.source.id,original.id);assert.equal(f.envelopes.length,2);
 });
 
+test('旧视觉请求待核实时，从同一具体源版本建立独立局部修改并单独批准',async t=>{
+ let signalWriting,allowFailure;
+ const writing=new Promise(resolve=>{signalWriting=resolve;}),finishWrite=new Promise(resolve=>{allowFailure=resolve;});
+ const f=await fixture(t,{projectFileIO:{async writeFile(path,data){
+  if(JSON.parse(data).pageOperations?.some(record=>record.operationId==='fork-write-failure')){
+   signalWriting();
+   await finishWrite;
+   throw new Error('受控独立页保存失败');
+  }
+  return writeFile(path,data);
+ }}}),context=await authorized(f),first=await submit(f,context,'detail-fork-source');
+ await claim(f,first.envelope);
+ const originalImage=await returned(f,first.envelope);
+ await callback(f,first.envelope,'completed',originalImage.result);
+ let p=(await f.call(f.base)).value;
+ const source=p.visualDrafts.candidates[0],region={x:20,y:30,width:70,height:40};
+ const manualEdit=await f.call(f.base+'/text',{pageId:context.pageId,content:'100',role:'value'});
+ assert.equal(manualEdit.status,200);
+ const detail={...input,pageId:context.pageId,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'仅加厚框选按钮边框',sourceCandidateId:source.id,region}};
+ p=(await f.call(f.base+'/visual-input',detail)).value;
+ const {openVisualPanel}=await import('../../test-support/visual-page.js');
+ const body={operationId:'detail-fork',pageId:context.pageId,inputDigest:p.visualDrafts.input.digest};
+ const beforePending=await openVisualPanel({...f,project:p});
+ await beforePending.click('visual-step-approval');
+ assert.equal(beforePending.elements.get('visual-fork-detail').hidden,true);
+ assert.equal((await f.call(f.base+'/fork-visual-detail',body)).status,409);
+ p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
+ const originalContext={...context,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id};
+ const pending=await submit(f,originalContext,'detail-fork-original');
+ assert.equal(pending.result.status,202);
+ const blocked=await submit(f,originalContext,'detail-fork-same-page');
+ assert.match(blocked.result.value.error,/原视觉稿请求仍待核实/);
+ const otherPage=(await f.call(f.base+'/pages',{operationId:'unrelated-detail-page',name:'其他页面',width:512,height:512})).value.pages.at(-1);
+ assert.equal((await f.call(f.base+'/visual-input',{...detail,pageId:otherPage.id})).status,409);
+ const failedSave=f.call(f.base+'/fork-visual-detail',{...body,operationId:'fork-write-failure'});
+ await Promise.race([writing,failedSave.then(result=>{throw new Error('独立页保存测试未达到写入：'+result.status);})]);
+ let duringSave;
+ try{
+  assert.equal((await f.call(f.base)).value.pages.length,2);
+  duringSave=await f.call(f.base+'/text',{pageId:otherPage.id,content:'并发保留的文字',role:'value'});
+ }finally{allowFailure();}
+ assert.equal(duringSave.status,200);
+ assert.equal((await failedSave).status,500);
+ const failedProject=(await f.call(f.base)).value;
+ assert.equal(failedProject.pages.length,2);
+ assert.equal(failedProject.pages.find(page=>page.id===otherPage.id).instances[0].content,'并发保留的文字');
+ const undoAfterFailedSave=await f.call(f.base+'/undo',{});
+ assert.equal(undoAfterFailedSave.status,200);
+ assert.deepEqual(undoAfterFailedSave.value.pages.map(page=>page.id),[context.pageId,otherPage.id],'撤销并发文字时，保存失败的独立页不会复现');
+ const before=(await f.call(f.base)).value;
+ await writeFile(source.path,Buffer.concat([originalImage.png,Buffer.from('异动')]));
+ const damaged=await f.call(f.base+'/fork-visual-detail',body);
+ assert.equal(damaged.status,409);assert.match(damaged.value.error,/PNG 摘要不符/);
+ await writeFile(source.path,originalImage.png);
+ assert.equal((await f.call(f.base)).value.pages.length,before.pages.length);
+ const originalPanel=await openVisualPanel({...f,project:before,uuid:()=>body.operationId,dropResponse:path=>path.endsWith('/fork-visual-detail')});
+ await originalPanel.click('visual-step-approval');
+ const action=originalPanel.elements.get('visual-fork-detail');
+ assert.ok(action&&!action.hidden&&!action.disabled,'原请求仍待核实时可从已保存的具体原图继续独立局部修改');
+ const [,simultaneous]=await Promise.all([originalPanel.click('visual-fork-detail'),f.call(f.base+'/fork-visual-detail',body)]);
+ assert.equal(originalPanel.pageId,context.pageId);
+ assert.match(originalPanel.elements.get('visual-status').textContent,/未收到已保存的结果/);
+ const afterLostResponse=(await f.call(f.base)).value;
+ assert.equal(afterLostResponse.pages.length,before.pages.length+1);
+ assert.equal((await f.call(f.base+'/fork-visual-detail',{...body,operationId:'fresh-client-after-lost-reply'})).value.pageId,simultaneous.value.pageId);
+ const panel=await openVisualPanel({...f,project:afterLostResponse,uuid:()=>'different-operation-after-reload'});
+ await panel.click('visual-step-approval');
+ assert.equal(panel.elements.get('visual-fork-detail').textContent,'继续此原图的独立局部修改');
+ await panel.click('visual-fork-detail');
+ const branched=panel.project,pageId=panel.pageId;
+ assert.notEqual(pageId,context.pageId);
+ assert.equal(simultaneous.value.pageId,pageId);assert.equal(branched.pages.length,before.pages.length+1);
+ assert.match(panel.elements.get('visual-detail-review').textContent,new RegExp(source.interfaceVersionId));
+ assert.equal(panel.elements.get('visual-detail-source').value,'candidate:'+source.id);
+ assert.equal(panel.elements.get('visual-submit').disabled,true);
+ assert.equal(panel.elements.get('visual-back').textContent,'返回原画布');
+ await panel.click('visual-back');assert.equal(panel.pageId,context.pageId);
+ const saved=branched.visualDrafts.pageInputs[pageId];
+ assert.deepEqual(saved.detailTarget,before.visualDrafts.input.detailTarget);
+ assert.equal(saved.preservation.source.sha256,source.sha256);
+ assert.equal(saved.preservation.sourcePage.id,pageId);
+ assert.equal(saved.pageId,pageId);
+ assert.deepEqual(branched.visualDrafts.input,before.visualDrafts.input);
+ for(const key of ['attempts','requests','candidates','approvals','selection'])assert.deepEqual(branched.visualDrafts[key],before.visualDrafts[key]);
+ assert.equal(f.envelopes.length,2);
+ const undone=await f.call(f.base+'/undo',{});
+ assert.equal(undone.status,200,JSON.stringify(undone.value));
+ assert.deepEqual(undone.value.pages,before.pages,'撤销独立页创建不撤销较早的页面或人工编辑');
+ assert.equal((await f.call(f.base+'/fork-visual-detail',body)).status,409);
+ const redone=await f.call(f.base+'/redo',{});
+ assert.equal(redone.status,200,JSON.stringify(redone.value));
+ assert.deepEqual(redone.value.pages,branched.pages);
+ assert.equal((await f.call(f.base+'/fork-visual-detail',body)).value.pageId,pageId);
+ assert.equal((await f.call(f.base+'/fork-visual-detail',{...body,operationId:'stale-detail-fork',inputDigest:'stale'})).status,409);
+ const unauthorized=await submit(f,{...originalContext,pageId,inputDigest:saved.digest},'detail-fork-with-old-approval');
+ assert.match(unauthorized.result.value.error,/先确认有效的用户视觉稿范围与预算/);
+ p=(await f.call(f.base)).value;
+ assert.deepEqual(p.visualDrafts.pageInputs[pageId].detailTarget.source,saved.detailTarget.source);
+ p=(await f.call(f.base+'/approve-visual',{...permission,pageId,inputDigest:saved.digest})).value;
+ const next=await submit(f,{projectId:p.id,pageId,inputDigest:saved.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'detail-fork-independent');
+ assert.equal(next.result.status,202,JSON.stringify(next.result.value));
+ const e=next.envelope;
+ const pendingUndo=await f.call(f.base+'/undo',{});
+ assert.equal(pendingUndo.status,409);assert.match(pendingUndo.value.error,/待核对.*任务/);
+ const pendingDelete=await f.call(f.base+'/delete-page',{operationId:'delete-pending-detail-branch',pageId,revision:p.revision});
+ assert.equal(pendingDelete.status,409);assert.match(pendingDelete.value.error,/待核对.*任务/);
+ assert.equal(e.context.parentVersionId,source.interfaceVersionId);
+ assert.equal(e.context.interfaceId,pending.envelope.context.interfaceId);
+ assert.equal(e.targetThreadId,pending.envelope.targetThreadId);
+ assert.deepEqual(e.context.parameters.referenced_image_paths,[source.path]);
+ await writeFile(source.path,Buffer.concat([originalImage.png,Buffer.from('领取前异动')]));
+ const rejected=await claim(f,e);
+ assert.equal(rejected.status,409);assert.match(rejected.value.error,/保留源图摘要已变化/);
+ await writeFile(source.path,originalImage.png);
+ assert.equal((await claim(f,e)).value.application.dispatchGranted,true);
+ assert.equal((await claim(f,e)).value.application.dispatchGranted,false);
+ assert.equal((await f.call(f.base+'/text',{pageId:context.pageId,content:'101',role:'value'})).status,200);
+ await callback(f,e,'completed',(await returned(f,e)).result);
+ p=(await f.call(f.base+'/open',{})).value;
+ assert.deepEqual(p.visualDrafts.attempts.find(a=>a.id===pending.envelope.context.attemptId),before.visualDrafts.attempts.at(-1));
+ assert.deepEqual(p.visualDrafts.candidates[0],source);
+ const child=p.visualDrafts.candidates.at(-1);
+ assert.equal(child.parentVersionId,source.interfaceVersionId);
+ const comparison=await f.call(f.base+'/prepare-visual-composition',{candidateId:child.id});
+ assert.equal(comparison.status,200);assert.deepEqual(comparison.value.region,region);
+ assert.equal(comparison.value.sourceSha256,source.sha256);
+ assert.deepEqual(Buffer.from(comparison.value.assets[0].png,'base64'),originalImage.png);
+ const composed=await f.call(f.base+'/finish-visual-composition',{candidateId:child.id,inputDigest:child.inputDigest,snapshotDigest:comparison.value.snapshotDigest,png:originalImage.png.toString('base64')});
+ assert.equal(composed.status,200,JSON.stringify(composed.value));
+ const adopted=await f.call(f.base+'/select-visual',{pageId,candidateId:child.id,inputDigest:child.inputDigest,actor:'user',confirmationEvidence:'对照后明确采用确定性夹具',review:comparisonReview(composed.value.visualDrafts.candidates.at(-1))});
+ assert.equal(adopted.status,200,JSON.stringify(adopted.value));p=adopted.value;
+ assert.equal(p.visualDrafts.pageSelections[pageId].candidateId,child.id);
+ assert.deepEqual(p.pages.find(page=>page.id===context.pageId).instances.map(n=>n.content),['100','101']);
+ assert.deepEqual(p.visualDrafts.candidates[0],source);
+ assert.deepEqual(await readFile(source.path),originalImage.png);
+ assert.equal(f.envelopes.length,3);
+ const {server:restored,origin}=await startTestServer(()=>createEditorServer({root:f.root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){f.envelopes.push(e);}}}}));
+ t.after(async()=>{restored.closeAllConnections();await new Promise(r=>restored.close(r));});
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const response=await fetch(origin+f.base+'/open',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:'{}'});
+ assert.equal(response.status,200);
+ const reopened=await response.json(),reopenedPanel=await openVisualPanel({origin,token,project:reopened,initialPageId:pageId});
+ assert.equal(reopenedPanel.elements.get('visual-detail-source').value,'candidate:'+source.id);
+ assert.match(reopenedPanel.elements.get('visual-detail-review').textContent,new RegExp(source.sha256));
+ assert.equal(reopenedPanel.elements.get('visual-back').textContent,'返回原画布');
+ await reopenedPanel.click('visual-back');
+ assert.equal(reopenedPanel.pageId,context.pageId);
+ assert.deepEqual(reopened.visualDrafts.attempts,p.visualDrafts.attempts);
+ assert.equal(f.envelopes.length,3);
+});
+
+test('撤销独立页后，待核对原草稿和视觉请求仍保护曾另建局部修改的原页面',async t=>{
+ const f=await fixture(t),created=await f.call(f.base+'/pages',{operationId:'create-undo-source-page',name:'原视觉界面',width:512,height:512});
+ assert.equal(created.status,200);
+ const sourcePage=created.value.pages.at(-1),pageId=sourcePage.id;
+ async function saveAndApprove(value){
+  const saved=await f.call(f.base+'/visual-input',{...value,pageId});
+  assert.equal(saved.status,200,JSON.stringify(saved.value));
+  const inputDigest=saved.value.visualDrafts.input.digest,approved=await f.call(f.base+'/approve-visual',{...permission,pageId,inputDigest});
+  assert.equal(approved.status,200,JSON.stringify(approved.value));
+  return {projectId:f.project.id,pageId,inputDigest,approvalId:approved.value.visualDrafts.approvals.at(-1).id};
+ }
+ const first=await submit(f,await saveAndApprove(input),'visual-undo-source-version');
+ assert.equal(first.result.status,202);
+ assert.equal((await claim(f,first.envelope)).value.application.dispatchGranted,true);
+ const originalImage=await returned(f,first.envelope);
+ await callback(f,first.envelope,'completed',originalImage.result);
+ const source=(await f.call(f.base)).value.visualDrafts.candidates[0];
+ const context=await saveAndApprove({...input,detailTarget:{kind:'description',sourceCandidateId:source.id,description:'仅调整按钮外框'}});
+ const pendingBase=f.base+'/pending-drafts',draftId='original-detail-to-protect',draftPath=pendingBase+'/'+draftId;
+ const operation={path:'/api/visual-codex/requests',input:{requestId:'original-detail-unknown',targetThreadId:first.envelope.targetThreadId,text:'已明确原局部修改',context}};
+ assert.equal((await f.call(pendingBase,{id:draftId,operation})).status,200);
+ const review=await f.call(draftPath+'/review',{confirmed:true});
+ assert.equal(review.value.canStart,true);
+ const sent=await f.call(draftPath+'/submit',{confirmed:true,revision:review.value.draft.revision});
+ assert.equal(sent.value.draft.requestId,operation.input.requestId,JSON.stringify(sent.value));
+ const original=f.envelopes.find(e=>e.requestId===operation.input.requestId);
+ assert.ok(original);
+ assert.equal((await callback(f,original,'unknown',undefined,{error:'受控宿主结果待核对'})).status,200);
+ const record=await f.call(draftPath);
+ assert.equal(record.value.request.requests[0].status,'unknown');
+ assert.equal(record.value.draft.intent.requestId,original.requestId);
+ const body={operationId:'branch-for-undo-source',pageId,inputDigest:context.inputDigest};
+ const fork=await f.call(f.base+'/fork-visual-detail',body);
+ assert.equal(fork.status,200,JSON.stringify(fork.value));
+ const firstUndo=await f.call(f.base+'/undo',{});
+ assert.equal(firstUndo.status,200);
+ assert.equal(firstUndo.value.pages.some(page=>page.id===fork.value.pageId),false);
+ assert.deepEqual(firstUndo.value.pages.find(page=>page.id===pageId),sourcePage);
+ const sourceUndo=await f.call(f.base+'/undo',{});
+ assert.equal(sourceUndo.status,409,sourceUndo.value.error);
+ assert.match(sourceUndo.value.error,/待核对.*任务/);
+ const current=await f.call(f.base);
+ assert.deepEqual(current.value.pages,firstUndo.value.pages);
+ assert.deepEqual(current.value.visualDrafts.attempts,firstUndo.value.visualDrafts.attempts);
+ assert.deepEqual((await f.call(draftPath)).value,record.value);
+ assert.equal(f.envelopes.length,2);
+ const redone=await f.call(f.base+'/redo',{});
+ assert.equal(redone.status,200);
+ const branchPageId=fork.value.pageId,branchInput=redone.value.visualDrafts.pageInputs[branchPageId];
+ const branchApproved=await f.call(f.base+'/approve-visual',{...permission,pageId:branchPageId,inputDigest:branchInput.digest});
+ assert.equal(branchApproved.status,200);
+ const branch=await submit(f,{projectId:f.project.id,pageId:branchPageId,inputDigest:branchInput.digest,approvalId:branchApproved.value.visualDrafts.approvals.at(-1).id},'completed-independent-detail');
+ assert.equal(branch.result.status,202);
+ assert.equal((await claim(f,branch.envelope)).value.application.dispatchGranted,true);
+ await callback(f,branch.envelope,'completed',(await returned(f,branch.envelope)).result);
+ const child=(await f.call(f.base)).value.visualDrafts.candidates.at(-1);
+ const selected=await f.call(f.base+'/select-visual',{pageId:branchPageId,candidateId:child.id,inputDigest:branchInput.digest,actor:'user',confirmationEvidence:'明确选用受控候选',review:comparisonReview(child)});
+ assert.equal(selected.status,200,selected.value.error);
+ const completedUndo=await f.call(f.base+'/undo',{});
+ assert.equal(completedUndo.status,409,completedUndo.value.error);
+ assert.match(completedUndo.value.error,/页面删除/);
+ assert.equal((await f.call(f.base)).value.visualDrafts.pageSelections[branchPageId].candidateId,child.id);
+ assert.equal((await callback(f,original,'failed',undefined,{error:'受控原请求已结束'})).status,200);
+ const deletion=await f.call(f.base+'/delete-page',{operationId:'delete-settled-original-detail',pageId,revision:selected.value.revision});
+ assert.equal(deletion.status,200,deletion.value.error);
+ assert.equal((await f.call(f.base+'/undo',{})).status,200);
+ const later=await submit(f,context,'another-pending-detail-before-redo');
+ assert.equal(later.result.status,202);
+ const redoDeletion=await f.call(f.base+'/redo',{});
+ assert.equal(redoDeletion.status,409,redoDeletion.value.error);
+ assert.match(redoDeletion.value.error,/待核对.*任务/);
+ const newScope=await f.call(f.base+'/visual-input',{...input,pageId,detailTarget:{kind:'description',sourceCandidateId:source.id,description:'仅调整标题边框'}});
+ assert.equal(newScope.status,200);
+ const distinct=await f.call(f.base+'/fork-visual-detail',{...body,operationId:'branch-for-distinct-input',inputDigest:newScope.value.visualDrafts.input.digest});
+ assert.equal(distinct.status,200,distinct.value.error);
+ assert.notEqual(distinct.value.pageId,branchPageId);
+ const trash=await f.call(f.base+'/delete-page',{operationId:'trash-selected-independent-detail',pageId:branchPageId,revision:distinct.value.project.revision});
+ assert.equal(trash.status,200,trash.value.error);
+ assert.equal(trash.value.deletedPages.some(record=>record.page.id===branchPageId),true);
+ const restored=await f.call(f.base+'/restore-page',{operationId:'restore-selected-independent-detail',pageId:branchPageId,revision:trash.value.revision});
+ assert.equal(restored.status,200,restored.value.error);
+ assert.equal(restored.value.visualDrafts.pageSelections[branchPageId].candidateId,child.id);
+});
+
 test('截图创作切换到具体视觉稿圈选时，保存与审阅只使用该版本',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  let p=(await f.call(f.base+'/references',{name:'先前绑定的截图.png',role:'structure',png:png.toString('base64')})).value;
@@ -169,7 +404,7 @@ test('截图创作切换到具体视觉稿圈选时，保存与审阅只使用�
  assert.deepEqual(execution.value.application.parameters.referenced_image_paths,[candidate.path]);
 });
 
-async function verifyRestoredDetailSubmission(t,{withParent=false}={}){
+async function verifyRestoredDetailSubmission(t,{withParent=false,independent=false}={}){
  const f=await fixture(t,{codex:{routing:true,
   verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),
   checkCapabilities:async({requirements})=>Object.fromEntries(requirements.map(name=>[name,{status:'verified'}])),
@@ -221,22 +456,53 @@ async function verifyRestoredDetailSubmission(t,{withParent=false}={}){
  assert.equal(detailSource.file,source.file);
  const inputDigest=saved.value.visualDrafts.input.digest,approved=await f.call(base+'/approve-visual',{...permission,pageId,inputDigest});
  assert.equal(approved.status,200,JSON.stringify(approved.value));
- const context={projectId:copy.id,pageId,inputDigest,approvalId:approved.value.visualDrafts.approvals.at(-1).id,
+ let context={projectId:copy.id,pageId,inputDigest,approvalId:approved.value.visualDrafts.approvals.at(-1).id,
   ...(withParent?{parentCandidateId:source.id,revisionMessage:'加厚圈选内的按钮底板',revisionScope:'within-approved-scope'}:{})};
+ let pending;
+ if(independent){
+  const old=await submit(f,context,'pending-original-detail');
+  assert.equal(old.result.status,202,JSON.stringify(old.result.value));
+  pending=await waitForEnvelope('pending-original-detail');
+  const fork=await f.call(base+'/fork-visual-detail',{operationId:'fork-restored-detail',pageId,inputDigest});
+  assert.equal(fork.status,200,JSON.stringify(fork.value));
+  const newPageId=fork.value.pageId,newInput=fork.value.project.visualDrafts.pageInputs[newPageId];
+  assert.deepEqual(newInput.detailTarget.source,detailSource);
+  const separateApproval=await f.call(base+'/approve-visual',{...permission,pageId:newPageId,inputDigest:newInput.digest});
+  assert.equal(separateApproval.status,200,JSON.stringify(separateApproval.value));
+  context={projectId:copy.id,pageId:newPageId,inputDigest:newInput.digest,approvalId:separateApproval.value.visualDrafts.approvals.at(-1).id};
+ }
  const expectedPath=join(f.root,copy.id,source.file),expectedFiles=[{path:expectedPath,sha256:source.sha256}];
  const projectFiles=manifest=>manifest.files.filter(file=>file.source==='project').map(({path,sha256})=>({path,sha256}));
- const preflight=await f.call(base+'/conversations/preflight',{...context,role:'planning',kind:'visual-draft'});
+ const preflightInput={...context,role:'planning',kind:'visual-draft'};
+ if(independent){
+  const bytes=await readFile(expectedPath);
+  await writeFile(expectedPath,Buffer.concat([bytes,Buffer.from('预检前源图异动')]));
+  const stale=await f.call(base+'/conversations/preflight',preflightInput);
+  assert.equal(stale.value.ready,false);
+  const issue=stale.value.checks.find(c=>c.id==='artifacts').files[0];
+  assert.equal(issue.path,expectedPath);
+  assert.match(issue.message,/摘要.*不符/);
+  await writeFile(expectedPath,bytes);
+ }
+ const preflight=await f.call(base+'/conversations/preflight',preflightInput);
  assert.equal(preflight.value.ready,true,JSON.stringify(preflight.value));
  assert.deepEqual(projectFiles(preflight.value.artifacts),expectedFiles);
- const wrongParent=await submit(f,{...context,parentCandidateId:other.id,revisionMessage:'加厚圈选内的按钮底板',revisionScope:'within-approved-scope'},'wrong-parent-same-digest');
- assert.equal(wrongParent.result.status,409);
- assert.match(wrongParent.result.value.error,/与已保存的细节原图不同/);
+ if(!independent){
+  const wrongParent=await submit(f,{...context,parentCandidateId:other.id,revisionMessage:'加厚圈选内的按钮底板',revisionScope:'within-approved-scope'},'wrong-parent-same-digest');
+  assert.equal(wrongParent.result.status,409);
+  assert.match(wrongParent.result.value.error,/与已保存的细节原图不同/);
+ }
  const revised=await submit(f,context,'restored-detail');
  assert.equal(revised.result.status,202,JSON.stringify(revised.result.value));
  const revision=await waitForEnvelope('restored-detail');
  assert.equal(revision.conversation.workspaceId,copy.id);
  assert.deepEqual(projectFiles(revision.context.artifactManifest),expectedFiles);
  assert.deepEqual(revision.context.parameters.referenced_image_paths,[expectedPath]);
+ if(independent){
+  assert.notEqual(revision.context.pageId,pending.context.pageId);
+  assert.equal(revision.targetThreadId,pending.targetThreadId);
+  assert.equal(revision.context.parentVersionId,source.interfaceVersionId);
+ }
  assert.equal(hash(await readFile(expectedPath)),source.sha256);
  await claimImage(revision);
  const reopened=(await f.call(base+'/open',{})).value;
@@ -245,6 +511,7 @@ async function verifyRestoredDetailSubmission(t,{withParent=false}={}){
 
 test('恢复副本从具体视觉稿圈选后，公开预检和正式提交均使用副本内的已选原图',t=>verifyRestoredDetailSubmission(t));
 test('恢复副本显式指定相同父视觉稿修订，正式提交仍只引用一张已选原图',t=>verifyRestoredDetailSubmission(t,{withParent:true}));
+test('独立局部修改的正式预检和同一主聊天派发都使用准确的副本原视觉版本',t=>verifyRestoredDetailSubmission(t,{independent:true}));
 
 test('旧双源输入保留原批准，须保存圈选并重新审阅才可提交',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));

@@ -7,7 +7,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { visualPageState } from './page-state.js';
+import { matchesVisualDetailSource,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualPageState,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -33,6 +33,13 @@ export function createVisualDrafts(service,planning) {
  const inputFor=(s,pageId)=>visualPageState({visualDrafts:s},pageId).input;
  const inputByDigest=(s,value)=>{const match=value.pageId?inputFor(s,value.pageId):[s.input,...Object.values(s.pageInputs??{})].find(i=>i?.digest===value.inputDigest);return match&&inputFor(s,match.pageId)?.digest===match.digest?match:null;};
  const changed=async id=>{service.current(id).revision++;await service.save(id);return clone(service.current(id));};
+ function assertDetailBranchSource(project,page,input){
+  const source=input?.detailTarget?.source;
+  if(!page?.visualDetailBranch||source?.kind!=='candidate'||page.visualDetailBranch.source.id!==source.id)return null;
+  const candidate=visualDetailCandidate(project,page,source.id);
+  if(!matchesVisualDetailSource(candidate,source))fail('独立局部修改的原图或具体版本已变化，请核对工程中的原记录',409);
+  return candidate;
+ }
  const imageFile=(id,file)=>{if(typeof file!=='string'||isAbsolute(file))fail('视觉图片文件须属于当前工程',409);const root=resolve(service.directory(id)),path=resolve(root,file),within=relative(root,path);if(!within||within.startsWith('..')||isAbsolute(within))fail('视觉图片文件须属于当前工程',409);return path;};
  async function checkedStructureReference(id, frozen) {
   const project=service.current(id),fields=['id','role','sha256','width','height','file'],local=await requestArtifact(service,id,frozen);
@@ -75,8 +82,8 @@ export function createVisualDrafts(service,planning) {
   if(service.current(id)!==p)fail('保存期间工程已变化，请重新核对参考与输入',409);
   if(value.savedStyleId){const {style}=await savedStyleArtifacts(service,id,value.savedStyleId);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);body.savedStyleId=style.id;body.savedStyle=style;}
   if(value.detailTarget?.sourceCandidateId){
-   const candidate=visualPageState(p,page.id).candidates.find(c=>c.id===value.detailTarget.sourceCandidateId);
-   if(!candidate)fail('局部修改的原版本必须属于当前界面',409);
+   const candidate=visualDetailCandidate(p,page,value.detailTarget.sourceCandidateId);
+   if(!candidate)fail('请选择当前界面的视觉稿版本或本页已冻结的局部修改原图',409);
    await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择局部原版本',409);body.sourceCandidateId=candidate.id;
   }
   if(controls&&(controls.layout==='preserve'||controls.style==='preserve'&&!body.savedStyle)&&!body.structureReference){
@@ -84,8 +91,8 @@ export function createVisualDrafts(service,planning) {
    if(candidate&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
   }
   if(value.detailTarget){
-   const candidate=visualArtifact(s.candidates.find(c=>c.id===body.sourceCandidateId)),ref=body.structureReference;
-   const source=candidate?{kind:'candidate',id:candidate.id,interfaceVersionId:candidate.interfaceVersionId??candidate.id,file:candidate.file,sha256:candidate.sha256,width:candidate.width,height:candidate.height}:ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
+   const candidate=s.candidates.find(c=>c.id===body.sourceCandidateId),ref=body.structureReference;
+   const source=candidate?visualDetailSourceFor(candidate):ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
    body.detailTarget=freezeDetailTarget(value.detailTarget,source);
   }
   body.preservation=freezeVisualPreservation(service,id,{...page,width:value.width,height:value.height},body,value.preservation);
@@ -103,6 +110,39 @@ export function createVisualDrafts(service,planning) {
    throw error;
   }
  }
+ async function forkDetail(id,value){return service.candidateOperation(id,async()=>{
+  if(typeof value.operationId!=='string'||!/^[-\w]{1,100}$/.test(value.operationId)||typeof value.pageId!=='string')fail('请选择原界面并提供稳定的操作标识');
+  const p=service.current(id),s=state(id),kind='fork-visual-detail';
+  const operation={operationId:value.operationId,pageId:value.pageId,inputDigest:value.inputDigest};
+  const sameOperation=p.pageOperations?.find(record=>record.operationId===operation.operationId);
+  if(sameOperation&&(sameOperation.kind!==kind||!isDeepStrictEqual(sameOperation.input,operation)))fail('此操作已有其他范围，请核对原记录',409);
+  const prior=sameOperation??visualDetailForkFor(p,operation.pageId,operation.inputDigest);
+  if(prior){
+   if(!p.pages.some(page=>page.id===prior.pageId))fail('原独立局部修改页面已移出当前画布，请通过重做或恢复页面找回',409);
+   return {project:clone(p),pageId:prior.pageId};
+  }
+  const sourcePage=service.pageFor(p,value.pageId),input=inputFor(s,sourcePage.id),source=input?.detailTarget?.source;
+  if(input?.digest!==value.inputDigest||source?.kind!=='candidate'||!input.preservation||!visualUnresolvedAttempt(p,sourcePage.id))fail('请核对仍待处理的原视觉请求，并先保存基于具体视觉版本的局部修改需求',409);
+  const conflict=visualDetailSourceConflict(input);
+  if(conflict)fail(conflict,409);
+  const ownCandidate=()=>visualPageState(p,sourcePage.id).candidates.find(c=>c.id===source.id);
+  const candidate=ownCandidate();
+  if(!matchesVisualDetailSource(candidate,source))fail('所选视觉稿图片或版本已变化，请重新核对原图',409);
+  await image(id,candidate.id);
+  const validate=()=>{
+   if(service.current(id)!==p||p.revision!==revision||!p.pages.includes(sourcePage)||inputFor(s,sourcePage.id)?.digest!==input.digest||!visualUnresolvedAttempt(p,sourcePage.id)||!matchesVisualDetailSource(ownCandidate(),source))fail('原页面的需求、视觉稿或请求状态已变化，请重新核对',409);
+  };
+  const {digest:previousDigest,preservation,...original}=input,revision=p.revision;
+  validate();
+  const binding=p.conversationBindings.interfaces.find(v=>v.pageIds.includes(sourcePage.id));
+  const page=service.appendPage({...p,pages:[...p.pages]},{name:sourcePage.name.slice(0,110)+' · 局部修改',width:input.width,height:input.height});
+  page.visualDetailBranch={sourcePageId:sourcePage.id,inputDigest:previousDigest,source:clone(source)};
+  const record={operationId:operation.operationId,kind,input:operation,pageId:page.id};
+  const body={...clone(original),pageId:page.id};
+  body.preservation=freezeVisualPreservation(service,id,page,body,{rules:preservation.rules});
+  const visualDetailFork={page,input:{...body,digest:digest(body)},record,interfaceId:binding.id};
+  return {project:await service.save(id,{visualDetailFork,validate}),pageId:page.id};
+ });}
  async function approve(id,value) {
   const s=state(id),input=inputByDigest(s,value);
   if(!input||value.inputDigest!==input.digest)fail('文字输入已变化，请保存并审阅当前输入后确认',409);
@@ -116,8 +156,14 @@ export function createVisualDrafts(service,planning) {
   if(!['user','agent-validation'].includes(value.actor)||!['production','validation'].includes(value.purpose)||!text(value.authorizationEvidence,2000))fail('请记录实际确认者、用途及授权依据');
   if(value.actor==='agent-validation'&&value.purpose!=='validation')fail('代理验收确认须使用验收用途');
   if(value.authorizationSource!==undefined&&!['prior-chat-approval','local-editor-explicit-confirmation'].includes(value.authorizationSource))fail('授权来源须为既有聊天批准或编辑器明确确认');
+  const project=service.current(id),page=project.pages.find(p=>p.id===input.pageId),branchSource=assertDetailBranchSource(project,page,input);
+  if(branchSource){
+   await image(id,branchSource.id);
+   if(service.current(id)!==project||!project.pages.includes(page)||inputFor(s,page.id)?.digest!==input.digest)fail('核对原图期间页面需求已变化，请重新审阅范围与预算',409);
+   assertDetailBranchSource(project,page,input);
+  }
   const approval={id:randomUUID(),inputDigest:input.digest,input:clone(input),scope:value.scope,maxCalls:value.maxCalls,stopCondition:value.stopCondition,actor:value.actor,purpose:value.purpose,authorizationSource:value.authorizationSource??'local-editor-explicit-confirmation',authorizationEvidence:value.authorizationEvidence,callAuthorized:value.actor==='user',toolContract:clone(visualToolContract),createdAt:new Date().toISOString()};
-  const project=service.current(id),revision=project.revision;
+  const revision=project.revision;
   s.approvals.push(approval);
   try{return await changed(id);}catch(error){
    if(service.current(id)===project){s.approvals=s.approvals.filter(a=>a.id!==approval.id);if(project.revision===revision+1)project.revision=revision;}
@@ -138,7 +184,11 @@ export function createVisualDrafts(service,planning) {
   return changed(id);
  });}
  async function checkPreservationAssets(id,input){
-  const source=input.preservation?.source;if(source&&digest(await readFile(imageFile(id,source.file)))!==source.sha256)fail('保留源图摘要已变化，请恢复冻结原图后重新核对',409);
+  const source=input.preservation?.source;
+  if(source){
+   let bytes;try{bytes=await readFile(imageFile(id,source.file));}catch(error){if(error.code==='ENOENT')fail('保留源图缺失，请恢复冻结原图后重新核对',409);throw error;}
+   if(digest(bytes)!==source.sha256)fail('保留源图摘要已变化，请恢复冻结原图后重新核对',409);
+  }
   for(const layer of input.preservation?.layers??[])if(layer.assetSha256&&digest(await service.asset(id,layer.instance.versionId))!==layer.assetSha256)fail('保留图层素材摘要已变化，请恢复对应原素材',409);
  }
  async function composition(id,value){return service.candidateOperation(id,async()=>{
@@ -229,6 +279,8 @@ export function createVisualDrafts(service,planning) {
    }
    guardRedesignRequest(service,c.projectId,c.pageId);
    assertVisualSource(service,c.projectId,c.input);
+   const project=service.current(c.projectId),page=service.pageFor(project,c.pageId);
+   assertDetailBranchSource(project,page,c.input);
    await checkPreservationAssets(c.projectId,c.input);
    if(r.operation!=='claim-dispatch'||r.attemptId!==c.attemptId||r.inputDigest!==c.inputDigest||!isDeepStrictEqual(r.parameters,c.parameters))fail('执行握手与冻结 attempt、输入或实际参数不符',409);
    for(const binding of c.referenceBindings??[])await checkScopedReference(service,planning,c.projectId,binding.reference);
@@ -300,7 +352,7 @@ export function createVisualDrafts(service,planning) {
   await checkPreservationAssets(p.id,i);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
-  if(s.attempts.some(a=>a.context?.pageId===page.id&&!directionReplacementFor(p,{...a.context,requestId:a.requestId})&&!['completed','failed','result-rejected'].includes(a.status)))fail('原视觉稿请求仍待核实，停止新的调用');
+  if(visualUnresolvedAttempt(p,page.id))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');
   if(c.revisionMessage!==undefined&&!text(c.revisionMessage,4000))fail('请填写具体视觉稿修订意见');
   const parent=c.parentCandidateId?visualArtifact(s.candidates.find(a=>a.id===c.parentCandidateId)):null;
@@ -324,8 +376,7 @@ export function createVisualDrafts(service,planning) {
   }
   if(structureReference)structureReference=await requestArtifact(service,p.id,structureReference);
   const referenceBindings=[];for(const binding of i.referenceBindings??[])referenceBindings.push({...clone(binding),reference:await checkScopedReference(service,planning,p.id,binding.reference)});
-  const sourceCandidates=i.detailTarget?.source?.kind==='candidate'?visualPageState(p,c.pageId).candidates:s.candidates;
-  const creationSource=i.sourceCandidateId?visualArtifact(sourceCandidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
+  const creationSource=i.sourceCandidateId?visualArtifact(i.detailTarget?.source?.kind==='candidate'?visualDetailCandidate(p,page,i.sourceCandidateId):s.candidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
   const sourceConflict=visualCandidateSourceConflict(i,creationSource);
   if(sourceConflict)fail(sourceConflict,409);
   if(i.sourceCandidateId&&!creationSource)fail('创作依据版本缺失，请恢复原候选',409);
@@ -340,12 +391,14 @@ export function createVisualDrafts(service,planning) {
   const attemptId=randomUUID(),directory=resolve(service.directory(p.id),'visual-drafts',attemptId),parameters={prompt,...((parent||creationSource||structureReference||styleReferences.length||referenceBindings.length)?{referenced_image_paths:[...new Set([...(parent?[parentPath]:[]),...(creationSource?[creationSourcePath]:[]),...(structureReference?[structureReference.path]:[]),...styleReferences.map(r=>r.path),...referenceBindings.map(b=>b.reference.path)])]}:{}),transparent_background:false};
   const frozen={kind:'visual-draft',...(referenceBindings.length?{referenceBindings}:{}),...(i.savedStyle?{savedStyle:clone(i.savedStyle),styleReferences}:{}),...(creationSource?{creationSourceCandidate:{id:creationSource.id,file:creationSource.file,path:creationSourcePath,sha256:creationSource.sha256}}:{}),...(stylePage?{styleVersionId:stylePage.styleVersionId,styleDigest:stylePage.style.digest,styleReferences}:{}),...(structureReference?{...(stylePage?{styleCreationId:stylePage.id,styleCreationDigest:stylePage.digest}:{}),structureReference}:{}),projectId:p.id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(v=>v.pageIds.includes(page.id))?.id,interfaceVersionId:attemptId,parentVersionId:i.detailTarget?.source.interfaceVersionId??parent?.id??creationSource?.id??visualPageState(p,page.id).selection?.candidateId??null,inputDigest:i.digest,input:clone(i),approvalId:approval.id,approval:clone(approval),attemptId,parameters,toolContract:clone(visualToolContract),parentCandidateId:parent?.id??null,parentCandidate:parent?{id:parent.id,file:parent.file,path:parentPath,sha256:parent.sha256}:null,revisionMessage:c.revisionMessage??null,revisionScope:c.revisionScope??null,storage:{directory,rawResultPath:join(directory,'raw-result.json'),candidatePngPath:join(directory,'original.png')}};
   frozen.requestDigest=digest(frozen);
+  if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest)fail('准备期间页面或视觉稿需求已变化，请重新审阅范围',409);
+  assertDetailBranchSource(p,page,i);
   // 在第一个异步写入前占用本次探索，防止不同请求标识同时越过预算检查。
   const attempt={id:attemptId,requestId:value.requestId,approvalId:approval.id,inputDigest:i.digest,requestDigest:frozen.requestDigest,status:'submitting',context:clone(frozen),createdAt:new Date().toISOString()};s.attempts.push(attempt);
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}
   return {context:frozen};
  }
- return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),approve,image,review,composition,finishComposition,select,restoreInput,hooks};
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,hooks};
 }
 function pointer(object,path) {
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/')))fail('请指定实际返回 PNG 的 JSON Pointer');

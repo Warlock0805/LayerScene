@@ -171,9 +171,12 @@ test('截图创作切换到具体视觉稿圈选时，保存与审阅只使用�
 test('旧双源输入保留原批准，须保存圈选并重新审阅才可提交',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  let p=(await f.call(f.base+'/references',{name:'旧截图.png',role:'structure',png:png.toString('base64')})).value;
- const ref=p.referencePlanning.references[0],context=await authorized(f),first=await submit(f,context,'candidate-for-legacy-detail');
+ const ref=p.referencePlanning.references[0],context=await authorized(f,{maxCalls:2}),first=await submit(f,context,'earlier-candidate');
  await claim(f,first.envelope);await callback(f,first.envelope,'completed',(await returned(f,first.envelope)).result);
- const candidate=(await f.call(f.base)).value.visualDrafts.candidates[0];
+ const source=await submit(f,context,'candidate-for-legacy-detail');
+ assert.equal(source.result.status,202,source.result.value.error);
+ await claim(f,source.envelope);await callback(f,source.envelope,'completed',(await returned(f,source.envelope)).result);
+ const candidate=(await f.call(f.base)).value.visualDrafts.candidates[1];
  p=(await f.call(f.base+'/visual-input',{...input,detailTarget:{kind:'region',sourceCandidateId:candidate.id,description:'只修改中心底板',region:{x:20,y:30,width:70,height:40}}})).value;
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const second=await submit(f,{...context,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'historical-batch-detail-result');
@@ -184,8 +187,14 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  const verifyBatchSelection=async(project,result)=>{
   const selected=[];let returnedToBatch=false;
   const resultPanel=await openVisualPanel({...f,project,openOptions:{results:true,candidateId:result.id,range:{kind:'batch',approvalId:result.approvalId,batchId:'batch-detail-result'},onCandidateDraft:value=>selected.push(value.candidateId),onReturn:()=>{returnedToBatch=true;}}});
-  assert.equal(resultPanel.elements.get('visual-detail-source').value,'candidate:'+candidate.id);
-  assert.equal(resultPanel.elements.get('visual-select').disabled,false,resultPanel.elements.get('visual-execution-availability').textContent);
+  const node=id=>resultPanel.elements.get(id),sourceOption=node('visual-detail-source').children.find(option=>option.value==='candidate:'+candidate.id);
+  assert.equal(node('visual-detail-source').value,sourceOption.value);
+  assert.equal(sourceOption.textContent,'视觉稿版本 2');
+  assert.match(node('visual-detail-execution').textContent,/原图来源：视觉稿版本 2 · /);
+  assert.deepEqual(node('visual-choice').children.map(option=>option.textContent),['请选择视觉稿版本','版本 3']);
+  assert.deepEqual(node('visual-revision-source').children.map(option=>option.textContent),['版本 3']);
+  assert.equal(node('visual-candidates').children[0].children[0].alt,'视觉稿版本 3');
+  assert.equal(node('visual-select').disabled,false,node('visual-execution-availability').textContent);
   await resultPanel.click('visual-select');
   assert.deepEqual(selected,[result.id]);
   assert.equal(returnedToBatch,true);
@@ -209,7 +218,7 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  assert.match(blocked.result.value.error,/页面需求.*重新审阅/);
  const review=await f.call(f.base+'/approve-visual',{...permission,inputDigest:oldInput.digest});
  assert.equal(review.status,409);
- assert.equal(f.envelopes.length,2);
+ assert.equal(f.envelopes.length,3);
  await panel.click('visual-step-input');await panel.click('visual-save-input');
  const corrected=panel.project.visualDrafts.input;
  assert.notEqual(corrected.digest,oldInput.digest);
@@ -220,8 +229,8 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  await panel.click('visual-approve');
  assert.notEqual(panel.project.visualDrafts.approvals.at(-1).id,oldApproval.id);
  assert.equal(n('visual-submit').disabled,false);
- assert.equal(panel.project.visualDrafts.attempts.length,2);
- assert.equal(f.envelopes.length,2);
+ assert.equal(panel.project.visualDrafts.attempts.length,3);
+ assert.equal(f.envelopes.length,3);
 });
 
 test('细节入口在缩放原图上框选后保存准确目标，切换返回保留圈选且失败保留修改意见',async t=>{

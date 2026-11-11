@@ -227,7 +227,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           message = [
             ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:['这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+
-            (wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，仅可读取该响应指定的精确 handoff.path 并核对原字节的 handoff.sha256。诊断领取响应含 instructions.code 时，将原诊断的固定公开代码原样调用一次 functions.exec。':'只读该指定文件，')+
+            (wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec；其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+
             `不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`]),
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
             'LAYERSCENE_REQUEST_FILE_JSON',

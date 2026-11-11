@@ -7,7 +7,7 @@ import {visualPageState} from './page-state.js';
 import {visualDetailSourceConflict} from '../../public/editor/detail-target.js';
 import {visualArtifact,visualCandidateSourceConflict} from './visual-preservation.js';
 import {frozenVisualStyleReferences} from './visual-drafts.js';
-import {approvedComponentRevision,proposedComponentRevision} from './component-generation.js';
+import {approvedComponentRevision,proposedComponentRevision,resolveRevisionMaterial} from './component-generation.js';
 
 const installation=fileURLToPath(new URL('../../',import.meta.url));
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -79,18 +79,18 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
     }
    }
   }
-  if(revision)materials.push(...revision.references);
-  else if(!detailIssue&&!revisionIssue){
+  if(!revision&&!detailIssue&&!revisionIssue){
    collect(context);
    for(const refId of context.referenceIds??input.referenceIds??[]){const ref=project.referencePlanning?.references?.find(r=>r.id===refId&&!r.deletedAt);if(ref)materials.push(ref);else errors.push({path:refId,source:'project',message:'选定参考已缺失',action:'重新选择当前工程参考后重新检查'});}
   }
-  for(const material of materials){
+  for(const material of revision?.materials??materials.map(reference=>({reference}))){
+   const {reference}=material;
    try{
     // 素材只能通过已验证迁移索引或当前工程位置解析，不读取正文任意绝对路径。
-    const local=await requestArtifact(service,id,material,material===revision?.source?revision.sourceFile:undefined),path=resolve(local.path??'');
+    const local=revision?await resolveRevisionMaterial(service,id,material):await requestArtifact(service,id,reference),path=resolve(local.path??'');
     if(!isAbsolute(local.path??'')||!contained(projectRoot,path))throw new Error('资料不属于当前工程的受验证位置');
-    await add(path,'project',relative(projectRoot,path).replaceAll('\\','/'),material.sha256);
-   }catch(error){errors.push({path:material.path,source:'project',message:error.message,action:'恢复原素材或重新选择当前工程资料后重新检查'});}
+    await add(path,'project',relative(projectRoot,path).replaceAll('\\','/'),reference.sha256);
+   }catch(error){errors.push({path:reference.path,source:'project',message:error.message,action:'恢复原素材或重新选择当前工程资料后重新检查'});}
   }
   const manifest={schema:'layerscene-scoped-artifacts-v1',kind,locations:{installation:root,data:resolve(service.root),project:projectRoot,codexWorkspace:{host:binding?.host??null,projectId:binding?.projectId??null,directory:binding?.cwd??binding?.workingDirectory??null}},project:{id,file:join(projectRoot,'project.json'),revision:project.revision,mutable:true},...(workflow?{workflow}:{}),files};
   manifest.digest=hash(JSON.stringify(manifest));

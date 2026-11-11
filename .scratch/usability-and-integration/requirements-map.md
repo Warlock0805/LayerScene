@@ -8,7 +8,7 @@
 
 ## 当前证据与状态
 
-截至`86c5c90b`，画布07完成原清单与完整小界面复核，依据[本票](issues/07-component-production-assembly.md)及[奖励最终交付](../workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md)。本目录8张completed、8张开放。画布06仍等待05整票完成；画布13的07前置已完成，其余06、09、10、14、15、16仍阻塞，既有失败代表稿与各独立创作起点未验保持。
+截至`86c5c90b`，画布07完成原清单与完整小界面复核，依据[本票](issues/07-component-production-assembly.md)及[奖励最终交付](../workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md)。当前本目录9张completed、7张开放。画布06仍等待05整票完成；画布13的07和10前置已完成，其余06、09、14、15、16仍阻塞，既有失败代表稿与各独立创作起点未验保持。
 
 插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 五个独立图片样本已批准，U05、U15原请求已领取并进入待核对，实际图片调用0/5，见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)。工作流07等待完整插件能力。
 
@@ -115,4 +115,6 @@
 后续重载已取得[真实内嵌面板及原候选当前采用回执](../open-tasks-20261110/u02-reloaded-host.json)。US64/US65、A02的宿主可见和同工程读取有现场证据；原业务由工具调用，面板提交、查询与返回按各自条件保留。真实深色对比缺口的[受控验证](evidence/20261111-U02-panel-contrast.md)与[样式同步](../open-tasks-20261110/plugin-012-panel-style-install.json)不替代修复后真实宿主呈现。
 
 [真实侧栏操作](../open-tasks-20261110/u02-real-side-panel.md)补足U02首项：在独立宿主面板刷新、核对限定工程目标、版本119及职责，与原编辑器已保存内容一致。既有卡片的配色和完整编辑器导航按实测记录，面板业务闭环继续开放。
-当前跨规格125 completed、3 wontfix、10 open，本轮10票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。
+当前跨规格126 completed、3 wontfix、9 open，本轮11票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。
+
+U10 的用户故事25、35、51–53、70及 A10 局部版本条件通过真实单次图片回流、原位比较和恢复、明确跨页同步及产品进程冷重开复核。目标失效与在途人工编辑保护沿用适用的公开边界回归。见[U10 票内证据](issues/10-component-version-reuse.md#2026-11-11-单实例修订与跨页同步验收)。

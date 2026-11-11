@@ -1,12 +1,12 @@
 {
-  "at": "2026-11-11T07:55:44.407Z",
+  "at": "2026-11-11T09:50:22.752Z",
   "baseline": "1c15370e727f01ad49293ada5c40b8175c164d61",
-  "head": "9a5e9a33e439c94b62210ed15c655cce051e0085",
+  "head": "442242a53f4c296a8c156c8f8fa818729ef6627a",
   "totals": {
     "tickets": 138,
-    "completed": 125,
+    "completed": 126,
     "wontfix": 3,
-    "open": 10
+    "open": 9
   },
   "previousCompleted115AndWontfix3Preserved": true,
   "changes": [
@@ -52,6 +52,11 @@
     },
     {
       "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
       "before": "open",
       "after": "completed"
     },
@@ -460,7 +465,7 @@
     {
       "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
       "before": "open",
-      "after": "open"
+      "after": "completed"
     },
     {
       "path": ".scratch/usability-and-integration/issues/11-contextual-style-assets.md",

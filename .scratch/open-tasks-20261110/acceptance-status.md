@@ -2,7 +2,7 @@
 
 集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `635d06de`，实际已加载的单文字叠境侧栏源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
 
-本范围10项完成、10项开放；全库138票为125 completed、3 wontfix、10开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
+本范围11项完成、9项开放；全库138票为126 completed、3 wontfix、9开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
 | 任务 | 验收结论 | 当前证据与剩余条件 |
 | --- | --- | --- |
@@ -19,8 +19,8 @@
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验，U05与U15原请求同时等待。原生图片工具同时调用待验。 |
-| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 唯一图片原返回已通过深浅底审核和独立像素核对，同一候选已在 A 原位置比较并采用。历史当前版本标记补修中，恢复、明确同步及最终重开待验。 |
-| [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 完成 | 唯一图片回流并通过视觉核对，原位比较、采用、恢复及明确跨页同步完成；进程冷重开后范围、布局与素材历史保持。见[图片现场](image-validation-live.md#u10-单实例修订现场)。 |
+| [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | U07、U10已完成，仍等待U06/U09/U14/U15/U16整票完成。 |
 | [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原截图和右移50px输入已核对，正式唯一请求已领取，宿主对授权范围产生分歧并在出图前停止，原请求超时待核对。 |
 | [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
 | [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原图诊断已通过，唯一提交意图已保存。恢复副本正式二次预检拦截，原结果待核对；实际图片、质量及采用待验。 |

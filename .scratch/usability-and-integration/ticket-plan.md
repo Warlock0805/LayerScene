@@ -9,7 +9,7 @@ Status: ready-for-agent
 | 编号 | 任务 | 当前工作 | 前置与承接 |
 | --- | --- | --- | --- |
 | 01 | [建立新工程运行基线](issues/01-fresh-project-baseline.md) | completed | 原完成 |
-| 02 | [插件最小零图片回流](issues/02-codex-entry-probe.md) | 独立插件调查 | 无，可独立开始 |
+| 02 | [插件最小零图片回流](issues/02-codex-entry-probe.md) | completed | 真实侧栏零图片提交、查询与返回通过 |
 | 03 | [首次准备界面设计聊天并开始任务](issues/03-design-conversation-start.md) | completed | 01（已完成） |
 | 04 | [组件聊天接收图片并形成可修订清单](issues/04-component-analysis-workflow.md) | completed | 03（已完成） |
 | 05 | [截图换风格与保留项](issues/05-canvas-natural-language-creation.md) | 验收复核 | 无，可独立开始 |
@@ -17,10 +17,10 @@ Status: ready-for-agent
 | 07 | [单界面制作与可编辑装配](issues/07-component-production-assembly.md) | completed | 原清单与完整小界面交付证据已复核 |
 | 08 | [用整批总额预分配并执行组件制作](issues/08-batch-budget-allocation.md) | completed | 原完成 |
 | 09 | [多图调度与局部中断恢复](issues/09-multi-page-scheduling-recovery.md) | 验收复核 | 无，可独立开始 |
-| 10 | [单实例修订与明确同步](issues/10-component-version-reuse.md) | 验收复核 | 无，可独立开始 |
+| 10 | [单实例修订与明确同步](issues/10-component-version-reuse.md) | completed | 真实局部修订、跨页同步与冷重开通过 |
 | 11 | [在工作区保存风格并使用素材与经验](issues/11-contextual-style-assets.md) | completed | 原完成 |
 | 12 | [保存、恢复并交付可编辑工程](issues/12-editable-project-delivery.md) | completed | 原完成 |
-| 13 | [核心创作与交付的综合体验](issues/13-integrated-experience-acceptance.md) | 整票阻塞 | 07已完成；等待06、09、10、14、15、16整票完成 |
+| 13 | [核心创作与交付的综合体验](issues/13-integrated-experience-acceptance.md) | 整票阻塞 | 07、10已完成；等待06、09、14、15、16整票完成 |
 | 14 | [保留内容的布局调整](issues/14-layout-adjustment.md) | 验收复核 | 无，可独立开始 |
 | 15 | [文字创作整体视觉稿](issues/15-text-visual-creation.md) | 验收复核 | 无，可独立开始 |
 | 16 | [整图局部细节修改](issues/16-full-image-detail-edit.md) | 验收复核 | 无，可独立开始 |
@@ -32,10 +32,10 @@ Status: ready-for-agent
 
 - [当前采用视图补修](../open-tasks-20261110/candidate-state-review.md)已整合，最终21/21及双轴0/0。重载后真实宿主查询原候选已采用且实际内嵌面板已呈现；[深浅色补修](evidence/20261111-U02-panel-contrast.md)已整合。随后真实侧栏通过单次提交、查询和返回，见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。
 
-- 当前共16票：8项completed、8项开放。02、07本轮复核完成；05、09、10、14、15、16可按各票范围推进。06、13仍受整票前置阻塞。
+- 当前共16票：9项completed、7项开放。02、07、10本轮复核完成；05、09、14、15、16可按各票范围推进。06、13仍受整票前置阻塞。
 - 05仅覆盖截图换风格；原05中的布局调整、文字创作、整图细节分别由14、15、16承接，四条路线分别验收。
-- 06只等待05整票完成。13的07前置已完成，仍等待06、09、10、14、15、16整票完成；11/12复用既有完成，05通过06传递依赖，综合票只补验衔接。
+- 06只等待05整票完成。13的07、10前置已完成，仍等待06、09、14、15、16整票完成；11/12复用既有完成，05通过06传递依赖，综合票只补验衔接。
 - 02只交付插件最小零图片链，完整同任务比较与插件采用收益全部由[工作流07](../workflow-reliability/issues/07-plugin-entry-comparison.md)验收；13核心综合体验不等待插件。
 - 代表稿此前未通过、未采用及未扩展结果保持；首次生成或补缺不能替代单实例修订。不同样本、真实并发和受控结果分别取证。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照。当前验收依[逐票验收](../open-tasks-20261110/acceptance-status.md)、[需求映射](requirements-map.md)及各票。[图片现场与授权](../open-tasks-20261110/image-validation-live.md)记录五个已批准样本、实际图片调用和原请求。
-当前跨规格125 completed、3 wontfix、10 open，本轮10票完成。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。
+当前跨规格126 completed、3 wontfix、9 open，本轮11票完成。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。

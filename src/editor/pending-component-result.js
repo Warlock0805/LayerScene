@@ -18,7 +18,7 @@ function exactProductionBatches(all,batchIds,pageId,input){
 function frozenStyleProductionBatches(all,creation,versions,draft){
  const {input}=draft.operation,frozen=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
  if(typeof frozen!=='string')return [];
- const keys=new Map(),archivedBatchIds=new Set();
+ const candidates=new Set(),historicalOperationId='style-page-'+creation.id;
  for(const revision of [creation,...(creation.planRevisions??[])]){
   const {plan,planReview,batchId}=revision;
   if(plan?.digest!==frozen||planReview?.planDigest!==frozen||typeof planReview.listDigest!=='string'||!Array.isArray(plan.rows))continue;
@@ -28,15 +28,13 @@ function frozenStyleProductionBatches(all,creation,versions,draft){
   if(!Array.isArray(selected)||!selected.length)continue;
   const ids=plan.rows.filter(row=>selected.includes(row.id)).map(row=>row.id);
   if(ids.length!==selected.length)continue;
-  keys.set(styleProductionBatchKey(creation.id,planReview.listDigest,ids),planReview.listDigest);
-  if(revision!==creation&&typeof batchId==='string')archivedBatchIds.add(batchId);
+  const operationId=styleProductionBatchKey(creation.id,list.digest,ids);
+  for(const batch of all){
+   if(batch.listDigest!==list.digest||typeof batch.createdAt!=='string'||batch.createdAt<list.createdAt||batch.createdAt>draft.updatedAt)continue;
+   if(batch.operationId===operationId||revision!==creation&&batch.id===batchId&&batch.operationId===historicalOperationId)candidates.add(batch.id);
+  }
  }
- if(keys.size!==1)return [];
- const [[operationId,listDigest]]=keys;
- const historicalOperationId='style-page-'+creation.id;
- const candidates=all.filter(batch=>batch.listDigest===listDigest&&batch.createdAt<=draft.updatedAt&&
-  (batch.operationId===operationId||batch.operationId===historicalOperationId&&archivedBatchIds.has(batch.id)));
- return exactProductionBatches(candidates,candidates.map(batch=>batch.id),creation.pageId,input);
+ return exactProductionBatches(all,[...candidates],creation.pageId,input);
 }
 
 // 关联已成功应用的原批次；提交意图未知时不据工程现状补造成功。

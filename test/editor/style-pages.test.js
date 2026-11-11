@@ -159,6 +159,12 @@ test('旧正式制作草稿缺少回执时只按原清单依据核对，清单�
  const recoveredOriginal=await api(base+'/'+proven.id);
  assert.equal(recoveredOriginal.request.status,'submitted');
  assert.deepEqual(recoveredOriginal.request.submissionReceipt.batchIds,[proven.batchId]);
+ repeatedList.createdAt=proven.record.updatedAt;
+ await f.service.save(f.id);await f.service.open(f.id);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const sameTimeReview=await api(base+'/'+proven.id);
+ assert.equal(sameTimeReview.request.status,'submitted');
+ assert.deepEqual(sameTimeReview.request.submissionReceipt.batchIds,[proven.batchId]);
  assert.equal(sent.length,0);
 });
 

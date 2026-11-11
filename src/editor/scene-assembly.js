@@ -215,14 +215,30 @@ export async function reviewAssembly(service,id,input){
  b.review={pageDigest:current.pageDigest,planDigest:b.appliedPlanDigest,status:input.status,reviewer:input.reviewer,evidence:input.evidence,at:new Date().toISOString()};p.revision++;await service.save(id);return assemblyState(service,id,b.id);
 }
 
+// 显式暂停立即生效，也使此前排队的继续请求失效。
+const assemblyPauseVersions=new WeakMap();
 export async function advanceAssemblyBatch(service,id,input,submit){
  const b=batchOf(service,id,input.batchId);if(input.onlyIfUnstarted&&(b.enabled===false||b.closeout?.requests?.length))return assemblyState(service,id,b.id);
- if(input.automatic||input.enabled!==false){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}if(!input.automatic)b.enabled=input.enabled!==false;
+ const resume=!input.automatic&&input.enabled!==false,pauseVersion=assemblyPauseVersions.get(b);
+ if(input.automatic||resume){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}
+ else{assemblyPauseVersions.set(b,{});b.enabled=false;}
  service.assemblyAdvances??=new Map();const prior=service.assemblyAdvances.get(id)??Promise.resolve();
  const operation=prior.catch(()=>{}).then(async()=>{
   const p=service.current(id),b=batchOf(service,id,input.batchId);
-  if(b.enabled){assertBatchExecution(service,id,b);assertBatchAuthorization(service,p,b);}
-  await service.save(id);
+  if(resume&&assemblyPauseVersions.get(b)!==pauseVersion)return assemblyState(service,id,b.id);
+  if(b.enabled||resume){assertBatchExecution(service,id,b);assertBatchAuthorization(service,p,b);}
+  const wasPaused=b.enabled===false;
+  if(resume){assertPriorProductionPreservation(service,id,b);b.enabled=true;}
+  try{
+   await service.save(id);
+   if(resume&&b.enabled)assertPriorProductionPreservation(service,id,b);
+  }catch(error){
+   if(resume&&wasPaused&&b.enabled&&assemblyPauseVersions.get(b)===pauseVersion&&service.current(id).sceneAssembly?.batches.find(item=>item.id===b.id)===b){
+    b.enabled=false;
+    await service.save(id);
+   }
+   throw error;
+  }
   if(!b.enabled)return assemblyState(service,id,b.id);
   for(const member of b.members){
    if(member.kind==='qualified-version')continue;

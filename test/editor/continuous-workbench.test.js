@@ -304,7 +304,7 @@ test('恢复部分制作保留选中的待观察成员，只按冻结额度制�
  assert.equal(f.envelopes.length,count);
 });
 
-test('完整范围须核对文字底板，返回纠正后冻结原图层；保留层改变独立显示失败且原额度保持',async t=>{
+for(const window of ['排队时','保存时'])test(`完整范围须核对文字底板；继续原批次${window}保留层变化仍保持暂停`,async t=>{
  const f=await fixture(t),base=`/api/projects/${f.project.id}`;t.after(()=>f.page.dispose());
  await f.call(base+'/text',{name:'原数值',content:'100',role:'value'});await f.page.dispose();f.page=await openEditorPage({origin:f.origin,projectId:f.project.id});
  const {$}=f.page;await analyzeFixture(f,{allObserved:true});await f.page.key('Escape');await f.page.click('#generation-button');
@@ -316,18 +316,38 @@ test('完整范围须核对文字底板，返回纠正后冻结原图层；保�
  const prior=state.batch.confirmation.productionReview.preservedLayers[0].instance;
  const batchPath=base+'/advance-assembly',batchId=state.batch.id;
  assert.equal((await f.call(batchPath,{batchId,enabled:false})).status,200);
- await f.call(base+'/text/'+prior.id,{content:'101'});await f.page.poll();
+ const originalRequest=f.envelopes.find(envelope=>envelope.requestId===state.batch.members[0].requestId);
+ const callback=await f.call(new URL(originalRequest.callback.url).pathname,{requestId:originalRequest.requestId,targetThreadId:originalRequest.targetThreadId,status:'failed',error:'受控原制作请求结束'},{Authorization:`Bearer ${originalRequest.callback.token}`});
+ assert.equal(callback.status,200);
+ assert.equal((await f.call(base+'/assembly-state/'+batchId)).value.members[0].requestStatus,'failed');
+ const beforeAdvance=f.envelopes.length,gate=Promise.withResolvers(),entered=Promise.withResolvers();
+ const advances=f.service.assemblyAdvances,set=advances.set,save=f.service.save;
+ if(window==='排队时'){
+  advances.set(f.project.id,gate.promise);
+  advances.set=function(id,value){const result=set.call(this,id,value);if(id===f.project.id)entered.resolve();return result;};
+ }else{
+  f.service.save=async function(...args){
+   const active=this.current(f.project.id).sceneAssembly.batches.find(batch=>batch.id===batchId);
+   if(active.enabled){entered.resolve();await gate.promise;}
+   return save.apply(this,args);
+  };
+ }
+ const pending=f.call(batchPath,{batchId,enabled:true});
+ try{await entered.promise;await f.call(base+'/text/'+prior.id,{content:'101'});}
+ finally{advances.set=set;f.service.save=save;gate.resolve();}
+ const late=await pending;
+ assert.equal(late.status,409);
+ assert.match(late.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
+ assert.equal((await f.call(base+'/continuous-state/'+state.pageId)).value.batch.enabled,false);
+ const stored=JSON.parse(await readFile(join(f.service.directory(f.project.id),'project.json'),'utf8'));
+ assert.equal(stored.sceneAssembly.batches.find(batch=>batch.id===batchId).enabled,false);
+ await f.page.poll();
  state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.productionReview.status,'failed');
  assert.match($('#continuous-preservation-status').textContent,/保留检查未通过.*原数值/);
  assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,2);
  const continued=await f.call(base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01','C02'],maxCalls:0});
  assert.equal(continued.status,409);
  assert.match(continued.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
- const originalRequest=f.envelopes.find(envelope=>envelope.requestId===state.batch.members[0].requestId);
- const callback=await f.call(new URL(originalRequest.callback.url).pathname,{requestId:originalRequest.requestId,targetThreadId:originalRequest.targetThreadId,status:'failed',error:'受控原制作请求结束'},{Authorization:`Bearer ${originalRequest.callback.token}`});
- assert.equal(callback.status,200);
- assert.equal((await f.call(base+'/assembly-state/'+batchId)).value.members[0].requestStatus,'failed');
- const beforeAdvance=f.envelopes.length;
  const advanced=await f.call(batchPath,{batchId,enabled:true});
  assert.equal(advanced.status,409);
  assert.match(advanced.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);

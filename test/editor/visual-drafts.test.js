@@ -196,19 +196,29 @@ async function verifyRestoredDetailSubmission(t,{withParent=false}={}){
   assert.equal((await claim(f,envelope)).value.application.dispatchGranted,true);
  }
  await bind(f.project,'00000000-0000-0000-0000-000000000171');
- const first=await submit(f,await authorized(f),'original-for-restored-detail');
- assert.equal(first.result.status,202,JSON.stringify(first.result.value));
- const initial=await waitForEnvelope('original-for-restored-detail');await claimImage(initial);
- const returnedImage=await returned(f,initial);
- const completed=await callback(f,initial,'completed',returnedImage.result,{source:{host:'local',interface:'test image boundary',responseId:initial.requestId}});
- assert.equal(completed.value.application?.status,'applied',JSON.stringify(completed.value));
- const original=(await f.call(f.base)).value,source=original.visualDrafts.candidates[0];
+ const originalContext=await authorized(f,{maxCalls:2});
+ for(const requestId of ['other-original-for-restored-detail','selected-original-for-restored-detail']){
+  const submitted=await submit(f,originalContext,requestId);
+  assert.equal(submitted.result.status,202,JSON.stringify(submitted.result.value));
+  const envelope=await waitForEnvelope(requestId);await claimImage(envelope);
+  const returnedImage=await returned(f,envelope);
+  const completed=await callback(f,envelope,'completed',returnedImage.result,{source:{host:'local',interface:'test image boundary',responseId:requestId}});
+  assert.equal(completed.value.application?.status,'applied',JSON.stringify(completed.value));
+ }
+ const original=(await f.call(f.base)).value,[other,source]=original.visualDrafts.candidates;
+ assert.equal(source.pageId,other.pageId);
+ assert.equal(source.sha256,other.sha256);
+ assert.notEqual(source.id,other.id);
+ assert.notEqual(source.file,other.file);
  const backup=await f.call(f.base+'/backup',{});assert.equal(backup.status,200);
  const imported=await f.call('/api/project-import',{archive:backup.value});assert.equal(imported.status,201);
  const copy=imported.value.project,base=`/api/projects/${copy.id}`,pageId=copy.pages[0].id;
  await bind(copy,'00000000-0000-0000-0000-000000000172');
- const saved=await f.call(base+'/visual-input',{...input,pageId,detailTarget:{kind:'region',sourceCandidateId:source.id,description:'只调整圈选内的按钮底板',region:{x:20,y:30,width:70,height:40},source:{path:source.path,file:'references/other.png',sha256:source.sha256}}});
+ const saved=await f.call(base+'/visual-input',{...input,pageId,detailTarget:{kind:'region',sourceCandidateId:source.id,description:'只调整圈选内的按钮底板',region:{x:20,y:30,width:70,height:40},source:{id:other.id,path:other.path,file:other.file,sha256:other.sha256}}});
  assert.equal(saved.status,200,JSON.stringify(saved.value));
+ const detailSource=saved.value.visualDrafts.input.detailTarget.source;
+ assert.equal(detailSource.id,source.id);
+ assert.equal(detailSource.file,source.file);
  const inputDigest=saved.value.visualDrafts.input.digest,approved=await f.call(base+'/approve-visual',{...permission,pageId,inputDigest});
  assert.equal(approved.status,200,JSON.stringify(approved.value));
  const context={projectId:copy.id,pageId,inputDigest,approvalId:approved.value.visualDrafts.approvals.at(-1).id,
@@ -218,16 +228,19 @@ async function verifyRestoredDetailSubmission(t,{withParent=false}={}){
  const preflight=await f.call(base+'/conversations/preflight',{...context,role:'planning',kind:'visual-draft'});
  assert.equal(preflight.value.ready,true,JSON.stringify(preflight.value));
  assert.deepEqual(projectFiles(preflight.value.artifacts),expectedFiles);
+ const wrongParent=await submit(f,{...context,parentCandidateId:other.id,revisionMessage:'加厚圈选内的按钮底板',revisionScope:'within-approved-scope'},'wrong-parent-same-digest');
+ assert.equal(wrongParent.result.status,409);
+ assert.match(wrongParent.result.value.error,/与已保存的细节原图不同/);
  const revised=await submit(f,context,'restored-detail');
  assert.equal(revised.result.status,202,JSON.stringify(revised.result.value));
  const revision=await waitForEnvelope('restored-detail');
  assert.equal(revision.conversation.workspaceId,copy.id);
  assert.deepEqual(projectFiles(revision.context.artifactManifest),expectedFiles);
  assert.deepEqual(revision.context.parameters.referenced_image_paths,[expectedPath]);
- assert.deepEqual(await readFile(expectedPath),returnedImage.png);
+ assert.equal(hash(await readFile(expectedPath)),source.sha256);
  await claimImage(revision);
  const reopened=(await f.call(base+'/open',{})).value;
- assert.deepEqual(reopened.visualDrafts.attempts[0],original.visualDrafts.attempts[0]);
+ assert.deepEqual(reopened.visualDrafts.attempts.slice(0,2),original.visualDrafts.attempts);
 }
 
 test('恢复副本从具体视觉稿圈选后，公开预检和正式提交均使用副本内的已选原图',t=>verifyRestoredDetailSubmission(t));

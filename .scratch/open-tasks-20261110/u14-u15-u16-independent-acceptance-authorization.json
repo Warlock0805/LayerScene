@@ -71,10 +71,22 @@
           "width": 130,
           "height": 81
         },
-        "gate": "旧尝试仍占用同一具体版本所在页面的执行入口，独立链待核对正式路径",
+        "gate": "待同一业务主聊天具备实际接入及资料核验；独立业务尚未提交",
         "submissions": 0,
         "diagnosticsUsed": 0,
-        "imageCalls": 0
+        "imageCalls": 0,
+        "pageId": "02c8a13a-8364-4493-b5e1-3a940766bd5f",
+        "inputDigest": "0297c9685e8282e730724a1cce48f2b8d61ac9218c14118261e3b804cc4c30e1",
+        "approvalId": "63c5c3fc-df25-4980-bc30-bf51278caa14",
+        "revision": 174,
+        "scopeSavedAt": "2026-11-11T11:05:26.537286+00:00",
+        "browser": {
+          "branchCreated": true,
+          "reopened": true,
+          "returnedToOriginalCanvas": true,
+          "sourceVersionShown": true,
+          "originalIntentUnchanged": true
+        }
       }
     }
   }

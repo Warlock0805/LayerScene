@@ -23,7 +23,7 @@
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | U07、U10已完成，仍等待U06/U09/U14/U15/U16整票完成。 |
 | [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原截图和右移50px输入已核对，正式唯一请求已领取，宿主对授权范围产生分歧并在出图前停止，原请求超时待核对。 |
 | [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
-| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原图诊断已通过，唯一提交意图已保存。恢复副本正式二次预检拦截，原结果待核对；实际图片、质量及采用待验。 |
+| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原请求和意图仍保留。独立局部修改已合入并通过固定地址新页、重开、返回及原图摘要核对；一次预算已保存，实际宿主、图片、质量及采用待验。 |
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。0.1.3 已安装，本地页两件原版复用选择已保存，装配预算为零。插件页原等待已按授权结束；续期通知仅排队，挑战到期未生效，后继分析未开始。正式交付与收益仍待比较。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 

@@ -1,0 +1,22 @@
+{
+  "sourceCommit": "9b9a4f4e3cf6129210b8333171061bb52f728f58",
+  "integrationCommit": "e919fcb2daff7f76bd1630d137cbb769d91af5c1",
+  "files": [
+    "visual-drafts",
+    "portable-project",
+    "pending-drafts",
+    "conversation-bindings",
+    "scoped-artifacts",
+    "project-service",
+    "batch-resource-deletion"
+  ],
+  "tests": 158,
+  "pass": 158,
+  "fail": 0,
+  "cancelled": 0,
+  "skipped": 0,
+  "logSha256": "c1915fc369b99d481ab50a1528643613032a597e20b6843e3eab6254176dfe2e",
+  "environment": "隔离临时工程及动态回环端口，使用受控宿主",
+  "standardsFindingsOpen": 0,
+  "specFindingsOpen": 0
+}

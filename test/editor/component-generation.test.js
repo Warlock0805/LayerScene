@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, stat, cp, appendFile, rename } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, readFile, stat, cp, appendFile, rename } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectService } from '../../src/editor/project-service.js';
@@ -593,7 +593,7 @@ test('局部修订冻结当前PNG与要求，新增批准独立于旧额度且�
  assert.equal(f.service.current(p.id).referencePlanning.approvals.length,1);
 });
 test('稳定数据目录迁移后可确认原提案和首次提交原批准，冻结新任务时使用迁入的选中版本',async t=>{
- const root=await mkdtemp(join(tmpdir(),'ls-revision-migration-'));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:50}));
+ const root=await realpath(await mkdtemp(join(tmpdir(),'ls-revision-migration-')));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:50}));
  const options={env:{LOCALAPPDATA:root},platform:'win32',userHome:root,installationRoot:join(root,'installation')};
  const before=await openDataLocation(options),service=new ProjectService(before.root),p=await service.create({name:'原工程局部修订',width:128,height:128});
  const png=fixturePng(true),pageId=p.pages[0].id;

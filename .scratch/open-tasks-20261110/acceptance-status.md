@@ -34,3 +34,5 @@
 独立反向验收的授权、输入和原连接单见[P12 反向更换现场](p12-reverse-chain-live.md)。W07 的同任务质量对照见[冻结源](w07-frozen-comparison-source.json)与[比较口径](../workflow-reliability/evidence/07-same-task-comparison.md)。
 
 [固定地址五路线点验](canvas-local-browser.md)记录本地入口、审阅、返回和浏览器重开。原主聊天续期已保存，真实资料核验、原请求及平台审批情况见[图片验收记录](image-validation-live.md)。
+
+最终集成源码 ee4acd28 的122文件全量回归1554/1554通过，源码摘要一致。[全量回执](confirmed-integrated-regression-20261111/result.json) 真实宿主待验票仍按上表维护。

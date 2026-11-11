@@ -1,0 +1,27 @@
+{
+  "sourceCommit": "ee4acd28040d9f38d44b76f9d76e409406ab3c30",
+  "finalCommit": "bd1e366e4fcb4eea3e9b41ae51754acdd668c8a4",
+  "startedAt": "2026-11-11T12:50:18.1090366Z",
+  "endedAt": "2026-11-11T13:24:47.5884912Z",
+  "fileCount": 122,
+  "sourceFileCount": 518,
+  "sourceSha256": "4c787f2a8940231701530191132ab00dd029074414315f690f090521e88a2b03",
+  "finalSourceSha256": "4c787f2a8940231701530191132ab00dd029074414315f690f090521e88a2b03",
+  "sourceUnchanged": true,
+  "exitCode": 0,
+  "logSha256": "23B471D7ED1ABFBF637024F5BFBB0B770F4ADE628E72586D2F2FDC0F52E95E00",
+  "summary": [
+    "  duration_ms: 595.7212",
+    "  type: 'test'",
+    "  ...",
+    "1..1489",
+    "# tests 1554",
+    "# suites 0",
+    "# pass 1554",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# todo 0",
+    "# duration_ms 2067627.319"
+  ]
+}

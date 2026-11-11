@@ -175,3 +175,5 @@ node --test test/editor/role-routing.test.js
 制作草稿和原批次恢复由专用合并者合入 2e248197，父提交为 ca3379e9 和 17117298。合并差异检查通过，暂存区为空，两份用户工作文件按原摘要保留。候选验证、合后首轮及单项复验分别见[集成验证](style-recovery-integration-verification.json)。固定地址重启前后核对验收工程修订174、原奖励工程及 U16 原草稿和提交意图摘要。[进程回执](integrated-style-recovery-product-receipt.json)
 
 普通撤销与原稿保护由专用合并者合入 399e8ba9，原分支和候选为 e3ac799e、3b3ebf31。零图片建议测试等待修正再合入 ee4acd28，源 ccb4bc0f。两份用户工作文件的摘要保持，五文件合并后99/99通过。[合并复验](history-recovery-integration-verification.json)
+
+最终合并源码 ee4acd28 从122个测试文件获得1554/1554通过，开始及结束的518份文件摘要一致。[全量回执](confirmed-integrated-regression-20261111/result.json)

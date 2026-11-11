@@ -1,12 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,readFile,writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 
 async function fixture(t,{delivery}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-host-diagnostic-')),service=new ProjectService(root),envelopes=[],proofs=new Map(),p=await service.create({name:'宿主准备工程',width:256,height:256});
@@ -58,6 +60,46 @@ test('视觉准备从原任务嵌套context冻结真实原图，包含图片指�
  const proof={status:'verified',files:e.diagnostic.files.map(file=>({...file,readable:true})),catalog:{operationId:e.diagnostic.operationId,digest:e.diagnostic.digest,tools:[{name:'image_gen__imagegen',description:'实际工具目录契约'},{name:'view_image',description:'实际图片读取契约'}]},viewedImages:[],nativeEvidence:{itemId:'controlled-native-image-probe'}};f.proofs.set(e.diagnostic.operationId,proof);
  assert.equal((await confirmProbe(f,e)).operation.state,'pending-native','只有文件与目录证据时，仍须等待实际原图读取');assert.equal((await f.call(f.base+'/conversations/preflight',{role:'planning',pageId,kind:'visual-draft'})).ready,false);
  f.proofs.set(e.diagnostic.operationId,{...proof,viewedImages:[ref.path]});assert.equal((await confirmProbe(f,e)).operation.state,'verified');const checked=await f.call(f.base+'/conversations/preflight',{role:'planning',pageId,kind:'visual-draft'});assert.equal(checked.ready,true);assert.equal(checked.checks.find(check=>check.capability==='imageRead').status,'verified');
+});
+
+test('候选圈选的保存、宿主预检、只读准备和原业务提交使用相同的明确图片',async t=>{
+ const f=await fixture(t),pageId=f.p.pages[0].id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ let p=await f.call(f.base+'/references',{pageId,name:'当前界面旧截图.png',role:'structure',png:solidPng().toString('base64')});
+ const old=p.referencePlanning.references[0];
+ p=await f.call(f.base+'/references',{name:'局部组件参考.png',role:'style',png:png.toString('base64')});
+ const explicit=p.referencePlanning.references[1],id=randomUUID(),file=`visual-drafts/${id}/original.png`,path=join(f.root,p.id,file);
+ await mkdir(join(f.root,p.id,'visual-drafts',id),{recursive:true});await writeFile(path,png);
+ const candidate={id,pageId,interfaceVersionId:id,file,path,sha256:createHash('sha256').update(png).digest('hex'),width:160,height:96,status:'pending-user-review'};
+ const project=f.service.current(p.id);
+ await writeFile(join(f.root,p.id,'project.json'),JSON.stringify({...project,visualDrafts:{input:null,approvals:[],attempts:[],requests:[],candidates:[candidate],selection:null}}));
+ await f.call(f.base+'/open',{});
+ p=await f.call(f.base+'/visual-input',{pageId,width:256,height:256,functions:'保留当前按钮与文字',structureReferenceId:old.id,detailTarget:{kind:'region',sourceCandidateId:id,description:'只改变中心按钮底板',region:{x:20,y:30,width:70,height:40}},referenceBindings:[{referenceId:explicit.id,purpose:'component',scope:'矩形内的按钮底板'}]});
+ assert.equal(p.status,200,p.error);
+ assert.equal(p.visualDrafts.input.structureReference,undefined);
+ assert.equal(p.visualDrafts.input.detailTarget.source.sha256,candidate.sha256);
+ assert.notEqual(candidate.sha256,old.sha256);
+ const inputDigest=p.visualDrafts.input.digest;
+ p=await f.call(f.base+'/approve-visual',{scope:'仅中心按钮底板',maxCalls:1,stopCondition:'取得一稿即停',actor:'user',purpose:'validation',authorizationEvidence:'受控边界',inputDigest});
+ assert.equal(p.status,200,p.error);
+ const context={projectId:p.id,pageId,inputDigest,approvalId:p.visualDrafts.approvals[0].id};
+ const check=async input=>f.call(f.base+'/conversations/preflight',{role:'planning',kind:'visual-draft',...input});
+ const projectFiles=manifest=>manifest.files.filter(f=>f.source==='project').map(f=>f.path).sort();
+ const expected=[candidate.path,explicit.path].sort();
+ assert.deepEqual(projectFiles((await check(context)).artifacts),expected);
+ assert.deepEqual(projectFiles((await check({...context,inputDigest:'另一个输入摘要'})).artifacts),[]);
+ const base=f.base+'/pending-drafts/candidate-detail';
+ await f.call(f.base+'/pending-drafts',{id:'candidate-detail',role:'planning',operation:{path:'/api/visual-codex/requests',input:{text:'已审阅的按钮底板圈选',context}}});
+ const review=await f.call(base+'/review',{confirmed:true});await f.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});
+ const diagnostic=f.envelopes[0];assert.equal(diagnostic.context.kind,'host-diagnostic');
+ assert.deepEqual([...diagnostic.diagnostic.images].sort(),expected);
+ f.proofs.set(diagnostic.diagnostic.operationId,{status:'verified',files:diagnostic.diagnostic.files.map(f=>({...f,readable:true})),viewedImages:expected,catalog:{tools:[{name:'image_gen__imagegen'},{name:'view_image'}]}});
+ assert.equal((await confirmProbe(f,diagnostic)).operation.state,'verified');
+ for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));
+ const envelope=f.envelopes[1];assert.ok(envelope,JSON.stringify((await f.call(base)).draft));
+ assert.equal(envelope.context.parentVersionId,candidate.id);
+ assert.deepEqual(projectFiles(envelope.context.artifactManifest),expected);
+ assert.deepEqual([...envelope.context.parameters.referenced_image_paths].sort(),expected);
+ assert.doesNotMatch(envelope.context.parameters.prompt,/创作入口：文字生成|当前界面旧截图/);
 });
 
  test('宿主诊断到期明确保留expired状态且拒绝迟到回写，不重复投递',async t=>{

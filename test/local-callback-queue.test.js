@@ -25,6 +25,10 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  const transport=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(root,'private')}),envelope={requestId:'wake-original',targetThreadId:'00000000-0000-0000-0000-000000000152',text:'处理原请求',context:{kind:'current-session-wake',projectId:'project-1'},currentSessionClaim:{url:'http://127.0.0.1:4325/api/projects/project-1/current-session/claim',operationId:'original-connection',role:'editing',sessionToken:'c'.repeat(64),requestId:'original'}};
  const accepted=await transport.wake(envelope);assert.equal(accepted.accepted,true);assert.equal(accepted.delivery,'queued');assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
  const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.envelope,envelope);assert.equal(received.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.match(received.instructions,/claimGranted=true.*原冻结业务信封/);assert.match(received.instructions,/claimGranted=false.*立即结束/);assert.match(received.instructions,/队列接收不能作为执行证明/);
+ assert.match(received.commandMessage,/同一原请求.*claimGranted=true.*仅可读取.*handoff\.path.*核对.*handoff\.sha256/);
+ assert.match(received.commandMessage,/诊断.*instructions\.code.*原样调用一次\s*functions\.exec/);
+ assert.match(received.commandMessage,/不扫描共享目录/);
+ assert.doesNotMatch(received.commandMessage,/只读该指定文件/);
  assert.doesNotMatch(received.instructions,/currentSessionStatus/,'旧消息形状继续支持原领取协议');
  const statusEnvelope={...envelope,requestId:'wake-new-status',currentSessionStatus:{url:'http://127.0.0.1:4325/api/projects/project-1/current-session/request-status?operationId=original-connection&role=editing&requestId=original'}};
  await transport.wake(statusEnvelope);const current=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(current.envelope,statusEnvelope);
@@ -40,5 +44,7 @@ test('首次选择现有主聊天通过私有队列发送精确零图片核验�
  const accepted=await createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(root,'private')}).submit(envelope);
  assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionPreparation.completion.token),false);
  const received=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(received.envelope,envelope);assert.equal(received.commandMessage.includes(envelope.currentSessionPreparation.completion.token),false);
+ assert.match(received.commandMessage,/只读该指定文件，不扫描共享目录/);
+ assert.doesNotMatch(received.commandMessage,/claimGranted|handoff\.path/);
  assert.match(received.instructions,/open_in_codex.*challenge\.artifact\.path/);assert.match(received.instructions,/completion\.url.*completion\.token/);assert.match(received.instructions,/业务.*尚未.*批准/);assert.match(received.instructions,/不创建.*聊天/);
 });

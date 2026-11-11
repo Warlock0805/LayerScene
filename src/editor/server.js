@@ -277,7 +277,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(!project.pages.some(page=>page.id===pageId)||componentIds!==undefined&&!Array.isArray(componentIds))stale();
       const formal=project.stylePages?.creations.some(creation=>creation.pageId===pageId);
       const state=formal?stylePages.listState(id,pageId):continuous.inspect(id,pageId,componentIds);
-      if(state.draft?.digest!==listDigest||!state.analysis?.isCurrentDraft||expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
+      const frozenListDigest=listDigest===undefined&&formal?draft.sourceBasis.formalProductionListDigest:listDigest;
+      if(!state.draft||!state.analysis?.isCurrentDraft||(!formal||frozenListDigest!==undefined)&&state.draft.digest!==frozenListDigest||expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
       const ids=componentIds??state.draft.rows.map(row=>row.id);
       const scope=selectedProductionScope(state.scope,ids);
       if(!scope.members.length||scope.members.length+scope.blockedComponentIds.length!==ids.length)stale();

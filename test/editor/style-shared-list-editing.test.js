@@ -200,6 +200,10 @@ test('制作恢复浮层打开后另一标签修订清单，开始前保护原�
  const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='late-list-production';
  const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'仅原领取底板合格即停止',actor:'user',purpose:'production'};
  const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'}),draftPath=f.base+'/pending-drafts/'+id;
+ const legacyId='late-list-legacy-production',legacyPath=f.base+'/pending-drafts/'+legacyId;
+ const {listDigest:ignoredDigest,...legacyInput}=frozen;
+ await f.call(f.base+'/pending-drafts',{id:legacyId,role:'editing',operation:{path:f.base+'/continuous-create',input:legacyInput}});
+ const {draft:legacyReviewed}=await f.call(legacyPath+'/review',{confirmed:true});
  const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
  t.after(()=>page.dispose());
  await page.click('#conversation-button');
@@ -227,6 +231,14 @@ test('制作恢复浮层打开后另一标签修订清单，开始前保护原�
  assert.equal($('#pending-draft-restored').hidden,true);
  assert.equal($('#pending-draft-start-'+id),null);
  assert.equal(page.document.activeElement,$('#continuous-create'));
+ const legacyStart=await f.call(legacyPath+'/submit',{confirmed:true,revision:legacyReviewed.revision},{},409);
+ assert.match(legacyStart.error,/制作清单已变化.*重新审阅/);
+ const legacy=await f.call(legacyPath);
+ assert.equal(legacy.draft.stage,'ready');
+ assert.deepEqual(legacy.draft.operation.input,legacyInput);
+ assert.equal(legacy.draft.requestId,undefined);
+ assert.equal(legacy.draft.intent,undefined);
+ assert.equal(f.envelopes.length,count);
 });
 
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}

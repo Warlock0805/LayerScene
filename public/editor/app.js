@@ -515,7 +515,10 @@ async function restorePendingDraft(draft,isCurrent){
  if(path==='/api/codex/requests')return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'edit',requirements:input.text});
  if(path==='/api/component-codex/requests'&&input.context?.instanceId){const approval=project.componentGeneration?.revisionApprovals?.find(a=>a.id===input.context.approvalId);return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'image',requirements:input.text,maxCalls:input.context.maxCalls,stopCondition:approval?.stopCondition});}
  if(componentAnalysisOperation(path))return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.text});
- if(continuousProductionOperation(path))return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,restoreProduction:input});
+ if(continuousProductionOperation(path)){
+  const listDigest=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
+  return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,restoreProduction:{...input,listDigest}});
+ }
  if(draft.role==='editing')return openPanel('component-generation',generationPanel,$('#generation-button'),{creationId:input.creationId,batchId:input.batchId});
  if(/visual/.test(path))return $('#visual-button').onclick();
  return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.instruction});

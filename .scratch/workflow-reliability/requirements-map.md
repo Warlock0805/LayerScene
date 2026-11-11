@@ -10,7 +10,7 @@
 
 截至`86c5c90b`，工作流08已按[任务完成记录](issues/08-implementation-acceptance-docs.md)完成当前核心流程及分类证据文档，本目录7张completed、1张开放。工作流07等待画布02整票及完整同任务比较，用户明确保留开放；W08完成不代表W07通过。
 
-插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。依据：[浏览器记录](../open-tasks-20261110/browser-acceptance.md)、[零图片授权计数](../open-tasks-20261110/zero-image-authorization.json)。a5dd39ba完整回归1468/1468已结束，当前源码3c19afad的后续修复另列专项，此前84节点1461项、历史奖励514b708节点1471项和各修复窄回归分别适用，见[验证汇总](../open-tasks-20261110/verification.md)。
+插件0.1.2已通过真实面板读取单文字目标。唯一原请求已回流，候选经完整编辑器采用、保存、冷重开，真实插件工具可查询已完成和已采用。更新版真实面板的导航与面板提交仍待核验，U02保持开放。见[单文字回流](../open-tasks-20261110/zero-text-01.real-chain.md)、[真实面板](../open-tasks-20261110/u02-real-side-panel.md)及[返回入口](../open-tasks-20261110/u02-editor-return-review.md)。 W07继续等待完整同任务承载和收益比较。图片样本的独立范围见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)，受控结果见[验证汇总](../open-tasks-20261110/verification.md)。
 
 ## 用户故事
 

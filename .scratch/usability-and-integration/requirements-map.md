@@ -10,7 +10,7 @@
 
 截至`86c5c90b`，画布07完成原清单与完整小界面复核，依据[本票](issues/07-component-production-assembly.md)及[奖励最终交付](../workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md)。本目录7张completed、9张开放。画布06仍等待05整票完成；画布13的07前置已完成，其余06、09、10、14、15、16仍阻塞，既有失败代表稿与各独立创作起点未验保持。
 
-画布02真实插件0.1.2已安装，此前宿主工具返回Transport closed；10:14最新只读调用返回“连接凭据已失效，请刷新编辑器”，实际面板与单文字回流未确认；唯一文字业务已用0，图片0且未授权。[现场记录](../open-tasks-20261110/browser-acceptance.md)与[零图片许可](../open-tasks-20261110/zero-image-authorization.json)分别记录实际动作及预算。工作流07按用户要求保留开放等待完整能力。图像工具catalog、完整IAB编辑器和CLI安装不替代插件链或真实生图质量。
+插件0.1.2已通过真实面板读取单文字目标。唯一原请求已回流，候选经完整编辑器采用、保存、冷重开，真实插件工具可查询已完成和已采用。更新版真实面板的导航与面板提交仍待核验，U02保持开放。见[单文字回流](../open-tasks-20261110/zero-text-01.real-chain.md)、[真实面板](../open-tasks-20261110/u02-real-side-panel.md)及[返回入口](../open-tasks-20261110/u02-editor-return-review.md)。 五个独立图片样本已批准，U05、U15原请求已领取并进入待核对，实际图片调用0/5，见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)。工作流07等待完整插件能力。
 
 ## 用户故事
 

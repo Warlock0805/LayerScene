@@ -37,5 +37,5 @@ Status: ready-for-agent
 - 06只等待05整票完成。13的07前置已完成，仍等待06、09、10、14、15、16整票完成；11/12复用既有完成，05通过06传递依赖，综合票只补验衔接。
 - 02只交付插件最小零图片链，完整同任务比较与插件采用收益全部由[工作流07](../workflow-reliability/issues/07-plugin-entry-comparison.md)验收；13核心综合体验不等待插件。
 - 代表稿此前未通过、未采用及未扩展结果保持；首次生成或补缺不能替代单实例修订。不同样本、真实并发和受控结果分别取证。
-- [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前完成范围以各票及[需求映射](requirements-map.md)为准。插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。
-当前跨规格124 completed、3 wontfix、11 open，本轮9票完成。P12和U02的实际验收进展见[跨规格状态](../spec-ticket-applicability.md)及[逐票状态](../open-tasks-20261110/acceptance-status.md)。文字1/1、图片0且图片未授权；历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。
+- [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照。当前验收依[逐票验收](../open-tasks-20261110/acceptance-status.md)、[需求映射](requirements-map.md)及各票。[图片现场与授权](../open-tasks-20261110/image-validation-live.md)记录五个已批准样本、实际图片调用和原请求。
+当前跨规格124 completed、3 wontfix、11 open，本轮9票完成。插件0.1.2已通过真实面板读取单文字目标。唯一原请求已回流，候选经完整编辑器采用、保存、冷重开，真实插件工具可查询已完成和已采用。更新版真实面板的导航与面板提交仍待核验，U02保持开放。见[单文字回流](../open-tasks-20261110/zero-text-01.real-chain.md)、[真实面板](../open-tasks-20261110/u02-real-side-panel.md)及[返回入口](../open-tasks-20261110/u02-editor-return-review.md)。 历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。

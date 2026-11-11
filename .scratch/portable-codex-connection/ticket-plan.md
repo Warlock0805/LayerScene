@@ -25,9 +25,9 @@ Status: ready-for-agent
 
 ## 执行与验收
 
-- 当前14票为10张completed、3张wontfix、1张开放。02、04、05、06、07、09、13本轮完成；P06时效补修合入3c19afad后按票内口径恢复完成。12七张整票前置重新成立，独立复核21a59e45的1/4/5已核对、2/3/6开放结论保留，不重新启动。
-- [P12复核交付](evidence/20261110-P12-acceptance.md)仍保留同一清洁配置成功设置、项目更换后原草稿重审唯一提交及完整链条件；分段现场、预检ready和子票完成不替代这些未验项。
-- [P12独立副本现场](../open-tasks-20261110/p12-live-chain.md)记录已批准的清洁设置、源主聊天原生核验、原草稿和同一项目更换单。候选回写HTTP403、identity-rejected，诊断/文字均未投递；不以接收排队或受控测试替代身份通过。原说明补修及两项审查问题已修复，双轴0未闭合发现；真实后续条件继续开放。
+- 当前14票为10张completed、3张wontfix、1张开放。02、04、05、06、07、09、13本轮完成。P12七张前置已完成。清洁配置、真实项目更换、同绑定续期与后继诊断已验。原草稿重审后开始一次，唯一原请求仍待核对，第三及第六项保持开放。见[现场链](../open-tasks-20261110/p12-existing-binding-recovery-live.md)和[提交反馈复验](../open-tasks-20261110/p12-draft-dispatch-review.md)。
+- [P12复核交付](evidence/20261110-P12-acceptance.md)保留58条故事与C01–C21的适用边界；真实联动条件沿[逐票验收](../open-tasks-20261110/acceptance-status.md)及本票核对。
+- [P12独立副本现场](../open-tasks-20261110/p12-live-chain.md)保留原项目更换单的拒绝与后继记录。后继同绑定的诊断已通过，原文字请求沿原标识查询。
 - 08、10、11复用原完成范围，01、03、14保留被替代的`wontfix`，不计为验收通过；已完成依据不是新增阻塞边。
 - 已有实现先核对适用证据，真实项目更换、客户端设置和跨项目访问各自取证，不用聊天接续或同目录可读代替。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前证据以[需求映射](requirements-map.md)、各独立票及[本轮验证](../open-tasks-20261110/verification.md)为准。本次索引同步不执行产品操作或扩展调用许可。

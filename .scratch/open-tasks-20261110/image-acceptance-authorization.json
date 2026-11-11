@@ -1,0 +1,82 @@
+{
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "operationId": "candidate-main-zero-20261110-01a1c4c5",
+  "imageSamples": [
+    "U05",
+    "U14",
+    "U15",
+    "U16",
+    "U10"
+  ],
+  "imageCallsPerSample": 1,
+  "imageCallsLimit": 5,
+  "imageCallsUsed": 0,
+  "connectionPreparationApprovedAt": "2026-11-11T06:07:27.7952108Z",
+  "approvalSource": "本聊天用户答复：批准这次连接准备",
+  "renewalLimit": 1,
+  "identityNoticeLimit": 1,
+  "identityNoticeStatus": "verified",
+  "challengeFile": "617efdf0-0116-4c00-bfcb-8c6a414f2f71.json",
+  "challengeExpiresAt": 1794379032786,
+  "diagnosticLimit": 5,
+  "diagnosticUsed": 2,
+  "diagnosticScope": "只读核验当前规则文件和获批样本源图，复用仍适用的已核验证据",
+  "stopCondition": "首次返回、失败、未知或保存受阻后仅核对原请求或补存原结果",
+  "identityNoticeUsed": 1,
+  "renewalVerifiedAt": "2026-11-11T06:09:03.225006Z",
+  "diagnostics": [
+    {
+      "sample": "U05",
+      "intent": "u05-visual-scope-20261111-4097515c",
+      "state": "verified",
+      "inputDigest": "7a7bf00be79610dceb4e5bb171bb7c7835dc4f9de7531f48a63fe64c57b728e6",
+      "httpStatus": 200,
+      "operationId": "probe-de9a309bb969794fabf164a15b1bca45aca673c686123b3590f9f085be4622ec",
+      "fileCount": 2
+    },
+    {
+      "sample": "U14",
+      "intent": "u14-visual-scope-20261111-4097515c",
+      "state": "verified",
+      "inputDigest": "eaf89f6bfb64aefa3db43d9122d4047c61d12ea2036d78f948bb083e9b525b30",
+      "httpStatus": 200,
+      "operationId": "probe-803aea2ae947249ec4d8bd47d0abb402d72000aa6323337f466f5007df9da58b",
+      "fileCount": 1
+    }
+  ],
+  "samples": [
+    {
+      "sample": "U05",
+      "pageId": "6c5cafde-b201-4877-8650-7298e6fc4a24",
+      "approvalId": "303e4fe5-5203-4aa7-a901-eb449f7599f5",
+      "inputDigest": "7a7bf00be79610dceb4e5bb171bb7c7835dc4f9de7531f48a63fe64c57b728e6",
+      "submissionState": "unknown",
+      "actualImageCalls": 0,
+      "requestId": "0b24c2e0-0a0b-45e9-9191-bdffe7a19b0b",
+      "attemptId": "9d2a9c2e-3955-4183-ad9d-29a93f4c52ec",
+      "requestedAt": "2026-11-11T06:14:02.03Z",
+      "nativeStartRecordedAt": null,
+      "hostClaimed": true,
+      "registration": "rejected-before-image",
+      "reviewerReason": "自动审批要求在业务主聊天明确授权将指定参考图发送至内置生图服务",
+      "continuation": "query-original-or-save-original-only"
+    },
+    {
+      "sample": "U15",
+      "pageId": "58b561b8-35f6-4bbe-ad4a-0075b9aff35c",
+      "approvalId": "baee5d1f-16d8-46c4-8fb0-9ec97052676c",
+      "inputDigest": "8d7ad643cef8cdb4e810116672b7134172af720b5d5bfbb95fd003cc7e3f6485",
+      "submissionState": "unknown",
+      "actualImageCalls": 0,
+      "requestId": "8bba569a-5594-490b-9134-4fb7da9a642e",
+      "attemptId": "eddab284-7039-4e41-94a2-dafd99261aa5",
+      "requestedAt": "2026-11-11T06:15:36.782Z",
+      "nativeStartRecordedAt": null,
+      "hostClaimed": true,
+      "registration": "rejected-before-image",
+      "reviewerReason": "自动审批要求在业务主聊天明确授权将冻结文字提示发送至内置生图服务",
+      "continuation": "query-original-or-save-original-only"
+    }
+  ]
+}

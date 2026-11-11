@@ -54,6 +54,21 @@ test('两个标签同时开始同一草稿只派发一次，重启核对原请�
  const reopened=await f.start(new ProjectService(f.root)),again=await reopened.call(f.base+'/draft-once/submit',body);assert.equal(again.reused,true);assert.equal(envelopes.length,1);assert.equal(again.draft.requestId,'original-request-77');assert.equal(again.request.requests[0].requestId,'original-request-77');
 });
 
+test('编辑桥拒绝过期目标后，原草稿显示具体原因并保留唯一提交意图',async t=>{
+ const envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
+ await f.service.addText(p.id,{content:'当前文字'});const current=f.service.current(p.id),page=current.pages[0],instance=page.instances[0];
+ const original=f.base+'/stale-edit-target',operation={path:'/api/codex/requests',input:{requestId:'stale-edit-target-request',targetThreadId:threadId,text:'修改原目标',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:current.revision,targetSnapshot:{...instance,content:'已变化的文字'}}}};
+ await s.call(f.base,{id:'stale-edit-target',role:'editing',operation});
+ const review=await s.call(original+'/review',{confirmed:true}),body={confirmed:true,revision:review.draft.revision};
+ const result=await s.call(original+'/submit',body);
+ assert.equal(result.draft.stage,'rejected',result.error);assert.equal(result.notDispatched,true);
+ assert.match(result.error,/业务尚未派发.*选中目标已经变化/);
+ const again=await s.call(original+'/submit',body);assert.equal(again.reused,true);
+ assert.equal(again.request.status,'rejected');assert.equal(again.draft.requestId,operation.input.requestId);
+ assert.deepEqual(again.draft.requestRefs,[]);assert.deepEqual(again.draft.operation,operation);
+ assert.equal(envelopes.length,0);
+});
+
 test('提交意图登记后进程中断，重开立即显示原请求未知且绝不重投',async t=>{
  const {writeFile}=await import('node:fs/promises'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
  await s.call(f.base,{id:'interrupted',operation:{path:`/api/projects/${p.id}/continuous-analysis`,input:{pageId:p.pages[0].id}}});

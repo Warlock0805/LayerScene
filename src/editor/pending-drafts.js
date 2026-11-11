@@ -16,7 +16,7 @@ export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|vis
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
+export function createPendingDrafts({service,validate,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
  async function exclusive(id,action){const prior=locks.get(id)??Promise.resolve(),next=prior.catch(()=>{}).then(action);locks.set(id,next);try{return await next;}finally{if(locks.get(id)===next)locks.delete(id);}}
@@ -73,6 +73,7 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
  async function submitRecord(id,draftId,input={}){const value=await read(id,draftId);if(value.stage==='cancelled')throw new ProjectError('草稿已取消',409);if(value.requestId)return {...await inspectRecord(id,draftId),reused:true};if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请先继续草稿并审阅，再单独点击开始',409);
   const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
+  validate?.(value);
   const prepared=await preflight(value);if(!prepared.ready){const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);error.conversationWait=prepared.conversationWait;throw error;}
   const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));if(afterChecks.length)throw new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);
   value.requestId=value.operation.input.requestId??randomUUID();value.stage='unknown';value.updatedAt=new Date().toISOString();value.intent={registeredAt:value.updatedAt,requestId:value.requestId};
@@ -93,11 +94,18 @@ export function createPendingDrafts({service,preflight=async()=>({ready:true}),d
   if(value.preparation&&!(value.stage==='ready'&&value.preparation.status==='reviewed'))return resumeRecord(id,draftId);
   if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请核对任务摘要后明确准备聊天并开始',409);
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope,value.operation));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
+  validate?.(value);
   value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
   return resumeRecord(id,draftId);
  });}
  async function resumeRecord(id,draftId){
-  let value=await read(id,draftId);if(value.preparation?.status==='prepared'&&value.stage==='ready'&&!value.requestId)return submitRecord(id,draftId,{confirmed:true,revision:value.revision});if(!value.preparation||value.requestId||value.stage!=='preparing')return inspectRecord(id,draftId);
+  const value=await read(id,draftId),prepared=value.preparation?.status==='prepared'&&value.stage==='ready';
+  if(!value.preparation||value.requestId||(!prepared&&value.stage!=='preparing'))return inspectRecord(id,draftId);
+  try{validate?.(value);}catch(error){
+   if(!(error instanceof ProjectError))throw error;
+   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);return inspectRecord(id,draftId);
+  }
+  if(prepared)return submitRecord(id,draftId,{confirmed:true,revision:value.revision});
   const current=basis(await project(id),value.scope,value.operation),selected=value.preparation.summary.codexProject,changed=preparationChanges(value.preparation.basis,current,selected);
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);

@@ -14,6 +14,10 @@ function canonical(value) {
 const fingerprint = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 
+export function validateEditingInput({context}) {
+  if (!object(context) || !Number.isInteger(context.inputRevision) || !object(context.targetSnapshot)) throw new ProjectError('提交须包含工程、页面、目标快照与输入版本。请返回原功能重新选择对象后新建请求。');
+}
+
 // 仅通过工程公共编辑入口应用，手动操作与 Codex 共用相同校验与历史。
 export function createCodexEditing(service) {
   function target(context) {
@@ -37,8 +41,8 @@ export function createCodexEditing(service) {
       return {...clone(record),persisted:true,status:'unknown',lastConfirmedStatus:record.lastConfirmedStatus??record.status,reasonCode:'service-restarted',error:'服务已重新启动，原请求执行结果待核实。请核对原聊天与请求记录，不重新派发。'};
     },
     async prepareRequest(input) {
+      validateEditingInput(input);
       const context = input.context;
-      if (!object(context) || !Number.isInteger(context.inputRevision) || !object(context.targetSnapshot)) throw new ProjectError('提交须包含工程、页面、目标快照与输入版本');
       const { project, page, instance } = target(context);
       if(project.instanceEditing?.requests.some(r=>r.requestId===input.requestId))throw new ProjectError('原请求已持久化，请查看候选与历史，不重新派发',409);
       if (context.inputRevision > project.revision || fingerprint(context.targetSnapshot) !== fingerprint(instance)) throw new ProjectError('选中目标已经变化，请刷新目标后重新提交', 409);

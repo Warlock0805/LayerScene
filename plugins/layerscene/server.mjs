@@ -1,16 +1,66 @@
 import {readFile} from 'node:fs/promises';
 import {createInterface} from 'node:readline';
+import {isDeepStrictEqual} from 'node:util';
+import {createHash} from 'node:crypto';
 
 const scopeIndex=process.argv.indexOf('--scope');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
 if(!scopePath)throw new Error('请使用 --scope 或 LAYERSCENE_PLUGIN_SCOPE 指定已批准的单工程范围文件');
 const scope=JSON.parse(await readFile(scopePath,'utf8')),origin=new URL(scope.origin??'http://127.0.0.1:4325/');
 if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw new Error('入口必须为本机 127.0.0.1 HTTP 服务');
-for(const key of ['projectId','pageId','instanceId','targetThreadId'])if(typeof scope[key]!=='string'||!scope[key]||scope[key].length>128||!/^[-\w]+$/.test(scope[key]))throw new Error(`范围缺少有效 ${key}`);
-if(!['interface-design','component-production'].includes(scope.role))throw new Error('范围需要明确界面设计或组件制作职责');
-const panelUri='ui://layerscene/canvas-v1.html';
+const validId=value=>typeof value==='string'&&/^[-\w]{1,128}$/.test(value);
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const validDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+const existingAssets=scope.mode==='existing-assets';
+if(scope.mode!==undefined&&!existingAssets)throw new Error('不支持此工程范围模式');
+for(const key of ['projectId','pageId','targetThreadId',...existingAssets?[]:['instanceId']])if(!validId(scope[key]))throw new Error(`范围缺少有效 ${key}`);
+if(!existingAssets&&!['interface-design','component-production'].includes(scope.role))throw new Error('范围需要明确界面设计或组件制作职责');
+const workflow=scope.workflow;
+const workflowRoles=['planning','editing'];
+const coordinates=['x','y','width','height','rotation'];
+const unobstructed=layer=>layer?.visible!==false&&!layer?.groupId&&!layer?.clip;
+const samePlacement=(layer,placement)=>!!layer&&coordinates.every(key=>(key==='rotation'?layer[key]??0:layer[key])===placement[key]);
+const validPlacement=value=>value&&Object.keys(value).length===coordinates.length&&coordinates.every(key=>Number.isFinite(value[key]))&&value.width>0&&value.height>0;
+function validWorkflowLayout(layout,members,review){
+ const {width,height,images,texts,retained}=layout??{};
+ if(width!==640||height!==480||!Array.isArray(images)||images.length!==2||!Array.isArray(texts)||texts.length!==3||!Array.isArray(retained)||retained.length!==2)return false;
+ const layers=[...retained,...images,...texts];
+ return layers.every(l=>l&&Number.isInteger(l.z)&&l.z>=0&&l.z<layers.length&&validPlacement(l.placement))&&new Set(layers.map(l=>l.z)).size===layers.length&&
+  members.every(m=>images.some(l=>l.componentId===m.componentId))&&retained.every((l,index)=>validId(l.instanceId)&&validId(l.versionId)&&validDigest(l.sha256)&&l.z===index&&review.preservedLayerIds.includes(l.instanceId))&&new Set(retained.map(l=>l.instanceId)).size===retained.length&&review.preservedLayerIds.length===retained.length&&
+  texts.every((l,index)=>l.textIndex===index&&['ordinary','value'].includes(l.role)&&l.style&&typeof l.style.fontFamily==='string'&&Number.isFinite(l.style.fontSize));
+}
+if(existingAssets){
+ const {operationId,bindings,listDigest,reference,members,designInstructions,productionReview}=workflow??{};
+ if(!validId(operationId)||!workflowRoles.every(role=>validId(bindings?.[role]))||bindings.planning===bindings.editing||
+  !validDigest(listDigest)||!validId(reference?.id)||!validDigest(reference.sha256)||
+  typeof designInstructions!=='string'||!designInstructions.trim()||designInstructions.length>4000||
+  !Array.isArray(members)||members.length!==2||new Set(members.map(m=>m?.componentId)).size!==2||
+  members.some(m=>!m||!['componentId','sourceComponentId','versionId'].every(key=>validId(m[key]))||!validDigest(m.sha256)||typeof m.assessment!=='string'||!m.assessment.trim())||
+  productionReview?.coverage!=='full'||!Array.isArray(productionReview.preservedLayerIds)||!productionReview.preservedLayerIds.every(validId)||
+  !Array.isArray(productionReview.textDependencies)||productionReview.textDependencies.length!==3||
+  productionReview.textDependencies.some((item,index)=>item?.textIndex!==index||typeof item.content!=='string'||!item.content.trim())||
+  !validWorkflowLayout(workflow.layout,members,productionReview))throw new Error('已有素材范围须冻结双职责、原清单、两件具体原版、三条普通文字及七层原布局');
+}
+const panelUri=existingAssets?'ui://layerscene/existing-assets-v1.html':'ui://layerscene/canvas-v1.html';
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
+const base=`/api/projects/${scope.projectId}`;
+const expectedBinding=existingAssets?{targetThreadId:scope.targetThreadId,...Object.fromEntries(workflowRoles.map(role=>[role,workflow.bindings[role]]))}:undefined;
+const designDraftId=existingAssets?`${workflow.operationId}-design`:undefined;
+const designDraftPath=`${base}/pending-drafts/${designDraftId}`;
+const frozenScope=existingAssets?{
+ operationId:workflow.operationId,listDigest:workflow.listDigest,reference:workflow.reference,
+ members:workflow.members.map(({componentId,sourceComponentId,versionId,sha256})=>({componentId,sourceComponentId,versionId,sha256})),
+ layout:workflow.layout,texts:workflow.productionReview.textDependencies.map(({textIndex,content})=>({content,classification:workflow.layout.texts[textIndex].role==='value'?'variable':'fixed'}))
+}:undefined;
+const designOperation={path:`${base}/suite-request`,input:{phase:'design-advice',pageId:scope.pageId,instructions:workflow?.designInstructions,expectedBinding,existingAssets:frozenScope}};
+const assemblyInput=existingAssets?{
+ operationId:workflow.operationId,
+ pageId:scope.pageId,
+ listDigest:workflow.listDigest,
+ members:workflow.members.map(({componentId,sourceComponentId,versionId,assessment})=>({kind:'qualified-version',componentId,sourceComponentId,versionId,assessment})),
+ confirmation:{productionReview:workflow.productionReview,expectedBinding,maxNewCalls:0,frozenLayout:workflow.layout,existingAssets:frozenScope}
+}:undefined;
 let token;
 async function entryToken(signal=AbortSignal.timeout(5000)){
  const response=await fetch(origin,{redirect:'error',signal});if(!response.ok)throw new Error('本地入口不可用');
@@ -32,10 +82,263 @@ async function readTarget(){
  if(!target||target.type!=='text')throw new Error('范围内普通文字目标不存在；请核对原工程，不自动换目标');
  return {...identity,textSubmissionAllowed:scope.allowSubmit===true&&scope.role==='component-production',projectName:p.name,revision:p.revision,pageName:page.name,page:{id:page.id,width:page.width,height:page.height},target};
 }
+async function workflowSnapshot(){
+ const project=await api(base);
+ const page=project.pages?.find(item=>item.id===scope.pageId);
+ const current=await api(`${base}/existing-assets-draft/${scope.pageId}`);
+ const draft=current.draft;
+ if(current.revision!==project.revision||draft?.digest!==workflow.listDigest||draft.basis?.pageId!==scope.pageId)throw new Error('当前选中的组件清单已变化，请核对本次范围');
+ const reference=project.referencePlanning?.references?.find(item=>item.id===workflow.reference.id&&!item.deletedAt);
+ if(project.id!==scope.projectId||!page||!draft||reference?.sha256!==workflow.reference.sha256||draft.basis.visualBasis?.referenceId!==reference.id)throw new Error('原工程、页面、清单或参考图已变化，请核对本次范围');
+ const members=workflow.members.map(member=>{
+  const row=draft.rows?.find(item=>item.id===member.componentId);
+  const version=project.versions?.find(item=>item.id===member.versionId&&item.componentId===member.sourceComponentId);
+  if(!row||version?.sha256!==member.sha256)throw new Error('原清单成员或具体素材版本待核对');
+  return {componentId:member.componentId,name:row.name,versionId:version.id,sha256:version.sha256,width:version.width,height:version.height};
+ });
+ const expectedTexts=frozenScope.texts;
+ if(draft.rows.length!==members.length||draft.ordinaryTexts?.length!==expectedTexts.length||draft.ordinaryTexts.some((item,index)=>item.content!==expectedTexts[index].content||item.classification!==expectedTexts[index].classification))throw new Error('原清单成员或三条普通文字已变化');
+ if(page.width!==workflow.layout.width||page.height!==workflow.layout.height||page.groups?.length||!workflow.layout.retained.every(layer=>{
+  const original=page.instances[layer.z],version=project.versions?.find(v=>v.id===layer.versionId);
+  return original?.id===layer.instanceId&&original.type==='image'&&original.versionId===layer.versionId&&unobstructed(original)&&version?.sha256===layer.sha256&&samePlacement(original,layer.placement);
+ }))throw new Error('原画布尺寸、底图、蒙层或保留位置已变化');
+ return {project,page,members,texts:draft.ordinaryTexts.map(({content,classification})=>({content,classification}))};
+}
+async function workflowBinding(){
+ const state=await api(`${base}/conversations?pageId=${scope.pageId}`);
+ return state.codexProject?.host==='local'&&workflowRoles.every(role=>{
+  const binding=state[role]?.current;
+  return binding?.id===workflow.bindings[role]&&binding.role===role&&binding.threadId===scope.targetThreadId&&binding.host===state.codexProject.host&&binding.projectId===state.codexProject.projectId;
+ });
+}
+async function originalDesignDraft(){
+ try{
+  const value=await api(designDraftPath);
+  if(value.draft?.id!==designDraftId||value.draft.projectId!==scope.projectId||value.draft.role!=='planning'||!isDeepStrictEqual(value.draft.operation,designOperation))throw new Error('原设计草稿超出限定工程或冻结输入');
+  return value;
+ }catch(error){if(error.status!==404)throw error;return null;}
+}
+function designState(value){
+ const state={draftId:designDraftId,status:value?.draft?.stage??'not_started'};
+ const refs=value?.draft?.requestRefs?.filter(ref=>ref.namespace==='suite')??[];
+ if(refs.length>1)throw new Error('原设计草稿关联多个执行标识，请核对原请求');
+ if(!refs.length)return state;
+ const requestId=refs[0].requestId;
+ const record=value.request?.requests?.find(item=>item.requestId===requestId);
+ if(!record?.context)return {...state,requestId,status:'unknown'};
+ if(record.targetThreadId!==scope.targetThreadId||record.conversation?.bindingGeneration!==workflow.bindings.planning||record.conversation?.role!=='planning'||
+  record.context.projectId!==scope.projectId||record.context.pageId!==scope.pageId||record.context.phase!=='design-advice'||record.context.maxCalls!==0||record.context.productionAuthorized!==false||!isDeepStrictEqual(record.context.existingAssets,frozenScope)||!isDeepStrictEqual(record.context.expectedBinding,expectedBinding))throw new Error('原设计回执超出限定主聊天、页面或零图片范围');
+ const application=record.application,status=record.status==='completed'&&application?.status==='conflict'?'needs_adjustment':record.status==='completed'&&application?.status==='rejected'?'rejected':record.status;
+ const error=record.error??(status==='needs_adjustment'||status==='rejected'?application?.message:undefined);
+ return {...state,requestId,status,...(application?.status==='applied'&&typeof application.advice==='string'?{advice:application.advice}:{}),...(error?{error}:{})};
+}
+function scopedBatch(project){
+ const batch=project.sceneAssembly?.batches?.find(item=>item.operationId===workflow.operationId);
+ if(!batch)return null;
+ if(!validId(batch.id)||batch.pageId!==scope.pageId||batch.listDigest!==workflow.listDigest||batch.source?.id!==workflow.reference.id||batch.source.sha256!==workflow.reference.sha256||!isDeepStrictEqual(batch.input,assemblyInput)||
+  batch.members?.length!==workflow.members.length||!workflow.members.every(m=>batch.members.some(item=>item.kind==='qualified-version'&&item.componentId===m.componentId&&item.versionId===m.versionId&&item.source?.sha256===m.sha256)))throw new Error('原装配批次超出限定清单、素材版本或零图片范围');
+ return batch;
+}
+async function productionState(project){
+ const batch=scopedBatch(project);
+ if(!batch)return {status:'not_started'};
+ const state=await api(`${base}/assembly-state/${batch.id}`);
+ if(state.batchId!==batch.id||state.pageId!==scope.pageId||state.closeout?.batchId!==batch.id)throw new Error('装配状态不属于原页面及原协调者');
+ const {requestId,status,gaps}=state.closeout;
+ const closeout={requestId,status,gaps};
+ if(requestId){
+  const currentBatch=batch.closeout?.requests.some(r=>r.requestId===requestId)?batch:scopedBatch(await api(base));
+  if(!validId(requestId)||!currentBatch?.closeout?.requests.some(r=>r.requestId===requestId&&r.batchId===batch.id))throw new Error('收尾状态不属于原协调请求');
+  const prefix='/api/component-codex';
+  try{
+   const {sessionToken}=await api(prefix+'/binding');
+   const record=await api(prefix+'/requests/'+requestId,undefined,{'x-layerscene-session':sessionToken});
+   if(record.requestId!==requestId||record.targetThreadId!==scope.targetThreadId||record.conversation?.bindingGeneration!==workflow.bindings.editing||record.conversation?.role!=='editing'||
+    record.context?.projectId!==scope.projectId||record.context.pageId!==scope.pageId||record.context.batchId!==batch.id||record.context.kind!=='page-closeout')throw new Error('原制作回执超出限定主聊天或批次');
+   closeout.requestStatus=record.status;
+   if(record.error)closeout.error=record.error;
+  }catch(error){
+   if(error.message==='原制作回执超出限定主聊天或批次')throw error;
+   closeout.requestStatus='unverified';
+  }
+ }
+ return {batchId:batch.id,status:canStartAssembly(batch)&&state.closeout.status==='not_started'?'ready_to_start':state.status,layoutStatus:state.layout?.status,reviewReady:state.closeout.reviewReady===true,
+  members:state.members.map(({componentId,versionId,instanceId,production,status})=>({componentId,versionId,instanceId,production,status})),
+  texts:state.texts.map(({content,instanceId,status})=>({content,instanceId,status})),closeout};
+}
+function matchesFinishedLayout(page,production){
+ const {retained,images,texts}=workflow.layout;
+ return page.instances.length===retained.length+images.length+texts.length&&
+  images.every(l=>{
+   const layer=page.instances[l.z],member=production.members?.find(m=>m.componentId===l.componentId),expected=workflow.members.find(m=>m.componentId===l.componentId);
+   return layer?.type==='image'&&layer.id===member?.instanceId&&layer.versionId===expected.versionId&&unobstructed(layer)&&samePlacement(layer,l.placement);
+  })&&texts.every(l=>{
+   const layer=page.instances[l.z],text=production.texts?.[l.textIndex];
+   return layer?.type==='text'&&layer.id===text?.instanceId&&layer.content===workflow.productionReview.textDependencies[l.textIndex].content&&layer.role===l.role&&unobstructed(layer)&&samePlacement(layer,l.placement)&&isDeepStrictEqual(layer.style,l.style);
+  });
+}
+async function readWorkflow(){
+ const {project,page,members,texts}=await workflowSnapshot();
+ const [bindingVerified,designDraft,production]=await Promise.all([workflowBinding(),originalDesignDraft(),productionState(project)]);
+ const layoutVerified=production.status==='complete'&&matchesFinishedLayout(page,production);
+ return {...identity,mode:scope.mode,projectName:project.name,revision:project.revision,page:{id:page.id,name:page.name,width:page.width,height:page.height},members,texts,bindings:{planning:workflow.bindings.planning,editing:workflow.bindings.editing},bindingVerified,operationId:workflow.operationId,reference:{id:workflow.reference.id,sha256:workflow.reference.sha256},designInstructions:workflow.designInstructions,maxCalls:0,workflowSubmissionAllowed:scope.allowSubmit===true&&bindingVerified,design:designState(designDraft),production,layout:workflow.layout,layoutVerified};
+}
+async function checkWorkflowSubmission(){
+ if(scope.allowSubmit!==true)throw new Error('此范围只允许读取');
+ if(!await workflowBinding())throw new Error('原工程主聊天的两项职责绑定待核对');
+ return workflowSnapshot();
+}
+async function startDesign(){
+ const {page}=await checkWorkflowSubmission();
+ const original=await originalDesignDraft();
+ if(original?.draft.requestId||['cancelled','preparing'].includes(original?.draft.stage))return readWorkflow();
+ if(page.instances.length!==workflow.layout.retained.length)throw new Error('本页已有其他画布对象，请保留现状并核对原起点');
+ if(!original)await api(`${base}/pending-drafts`,{id:designDraftId,role:'planning',operation:designOperation});
+ const review=await api(`${designDraftPath}/review`,{confirmed:true});
+ if(!review.canStart||review.draft?.id!==designDraftId||review.draft.stage!=='ready')return readWorkflow();
+ await api(`${designDraftPath}/submit`,{confirmed:true,revision:review.draft.revision});
+ return readWorkflow();
+}
+const canStartAssembly=batch=>batch.enabled!==false&&!batch.closeout?.requests?.length;
+async function startAssembly(){
+ const {project,page}=await checkWorkflowSubmission();
+ const design=designState(await originalDesignDraft());
+ if(design.status!=='completed'||!design.advice)throw new Error('请先核对原设计建议已完整回流');
+ const prior=scopedBatch(project);
+ if(prior&&!canStartAssembly(prior)){
+  const state=await productionState(project);
+  if(state.reviewReady&&state.closeout.requestStatus==='completed'&&matchesFinishedLayout(page,state)){
+   await api(`${base}/advance-assembly`,{batchId:prior.id,onlyIfReviewUnstarted:true});
+  }
+  return readWorkflow();
+ }
+ if(!prior&&page.instances.length!==workflow.layout.retained.length)throw new Error('本页已有其他画布对象，请保留现状并核对原起点');
+ if(!prior)await api(`${base}/assembly-batches`,assemblyInput);
+ const current=scopedBatch((await workflowSnapshot()).project);
+ if(!current)throw new Error('原装配批次待核对');
+ if(canStartAssembly(current))await api(`${base}/advance-assembly`,{batchId:current.id,onlyIfUnstarted:true});
+ return readWorkflow();
+}
+async function completedWorkflow(){
+ const {project,page}=await checkWorkflowSubmission();
+ const production=await productionState(project);
+ if(production.status!=='complete'||production.layoutStatus!=='pass'||production.closeout?.requestStatus!=='completed'||!matchesFinishedLayout(page,production))throw new Error('请核对两件原版、三条普通文字、原层级及整屏审核完成后继续');
+ return {project,page,batchId:production.batchId};
+}
+async function openWorkflow(){
+ try{await api(base);}
+ catch(error){
+  if(error.status!==404||error.message!=='请先打开工程'||scope.allowSubmit!==true)throw error;
+  await api(`${base}/open`,{onlyIfClosed:true});
+ }
+ return readWorkflow();
+}
+async function saveWorkflow(){
+ const {project,page}=await completedWorkflow();
+ const saved=await api(`${base}/save`,{expectedRevision:project.revision});
+ if(saved.id!==scope.projectId||saved.revision!==project.revision||!isDeepStrictEqual(saved.pages.find(p=>p.id===scope.pageId),page))throw new Error('保存结果与已核对页面不一致');
+ return {...await readWorkflow(),savedRevision:saved.revision};
+}
+const chunkSize=128*1024;
+const exportFiles=/^(?:preview\.png|layout\.json|manifest\.json|components\.md|project\.layerscene\.json|assets\/[-\w]+\.png)$/;
+let deliverySnapshot;
+const allAssets=()=>[...workflow.layout.retained,...workflow.members];
+const deliveryScope=()=>({operationId:workflow.operationId,scopeDigest:digest(assemblyInput)});
+function checkedDelivery(value,exportId=value.id){
+ if(value.status==='expired'||value.status==='not_started')return value;
+ if(!validId(exportId)||value.id!==exportId||value.pageId!==scope.pageId||!Number.isInteger(value.revision))throw new Error('原交付范围待核对');
+ if(value.status==='prepared')return value;
+ if(value.status!=='finished'||value.listDigest!==workflow.listDigest||!validId(value.existingAssets?.batchId)||!validDigest(value.pageDigest)||
+  !Object.entries(deliveryScope()).every(([key,expected])=>value.existingAssets[key]===expected))throw new Error('交付回执超出限定工程、原批次或清单');
+ return {status:'finished',receipt:projectDelivery(value)};
+}
+async function originalDelivery(exportId){
+ if(scope.allowProjectBackup!==true||exportId!==undefined&&!validId(exportId))throw new Error('需要已批准的完整工程交付标识');
+ const path=exportId===undefined?'':'/'+exportId;
+ const value=await api(`${base}/existing-assets-exports${path}?${new URLSearchParams(deliveryScope())}`);
+ return checkedDelivery(value,exportId);
+}
+async function prepareDelivery(){
+ if(scope.allowProjectBackup!==true)throw new Error('本次正式交付需要明确批准完整可编辑工程备份');
+ const prior=await originalDelivery();
+ if(prior.status==='finished')return {delivery:prior.receipt};
+ const {project,page,batchId}=await completedWorkflow();
+ const existingAssets={...deliveryScope(),batchId};
+ const snapshot=await api(`${base}/prepare-export`,{pageId:scope.pageId,revision:project.revision,existingAssets});
+ if(snapshot.delivery)return {delivery:checkedDelivery(snapshot.delivery).receipt};
+ const expected=allAssets();
+ if(!validId(snapshot.id)||snapshot.projectId!==scope.projectId||snapshot.pageId!==scope.pageId||snapshot.revision!==project.revision||snapshot.listDigest!==workflow.listDigest||!isDeepStrictEqual(snapshot.existingAssets,existingAssets)||snapshot.layout?.pageDigest!==digest(page)||snapshot.quality?.issues?.length!==0||
+  !Array.isArray(snapshot.assets)||snapshot.assets.length!==expected.length||!expected.every(m=>snapshot.assets.some(a=>a.versionId===m.versionId&&a.sha256===m.sha256&&typeof a.png==='string'&&a.png.length)))throw new Error('正式导出快照或四件原素材与已核对页面不一致');
+ if(deliverySnapshot?.id!==snapshot.id)deliverySnapshot={...snapshot,preview:''};
+ return deliveryDescriptor(deliverySnapshot);
+}
+function deliveryDescriptor(snapshot){
+ const layout={width:snapshot.layout.width,height:snapshot.layout.height,layers:snapshot.layout.layers.map(layer=>{
+  const {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip}=layer;
+  return {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip};
+ })};
+ return {exportId:snapshot.id,revision:snapshot.revision,layout,assets:snapshot.assets.map(({versionId,png})=>({versionId,length:png.length})),chunkSize};
+}
+function frozenDelivery(exportId){
+ if(deliverySnapshot?.id!==exportId)throw new Error('正式导出快照待核对，请查询原交付标识');
+ return deliverySnapshot;
+}
+function readDeliveryAsset({exportId,versionId,offset}){
+ const snapshot=frozenDelivery(exportId),asset=snapshot.assets.find(a=>a.versionId===versionId);
+ if(!asset||!Number.isInteger(offset)||offset<0||offset>=asset.png.length)throw new Error('原素材版本或读取位置超出导出快照');
+ return {exportId,versionId,offset,part:asset.png.slice(offset,offset+chunkSize)};
+}
+function storeDeliveryPreview({exportId,offset,part}){
+ const snapshot=frozenDelivery(exportId);
+ if(!Number.isInteger(offset)||offset<0||typeof part!=='string'||!part.length||part.length>chunkSize||!/^[a-zA-Z0-9+/]+={0,2}$/.test(part)||offset+part.length>2_500_000)throw new Error('预览分段超出原导出范围');
+ if(offset===snapshot.preview.length)snapshot.preview+=part;
+ else if(offset>snapshot.preview.length||snapshot.preview.slice(offset,offset+part.length)!==part)throw new Error('本次预览内容已变化，请核对原交付');
+ return {exportId,received:snapshot.preview.length};
+}
+function projectDelivery({id:exportId,revision,quality,files,directory}){
+ const expected=['preview.png','layout.json','manifest.json','components.md','project.layerscene.json',...allAssets().map(m=>'assets/'+m.versionId+'.png')];
+ if(typeof directory!=='string'||!Array.isArray(files)||files.length!==expected.length||!files.every(path=>typeof path==='string'&&exportFiles.test(path))||!expected.every(path=>files.includes(path)))throw new Error('正式交付文件待核对');
+ return {exportId,projectId:scope.projectId,localEntry:origin.href,revision,quality,directory,files:files.map(name=>({name,url:new URL(`/deliveries/${scope.projectId}/${exportId}/${name}`,origin).href}))};
+}
+async function deliveryState(exportId){
+ const state=await originalDelivery(exportId);
+ if(state.status==='finished')return state.receipt;
+ return {exportId,status:state.status};
+}
+async function finishDelivery({exportId,fonts,confirmed}){
+ if(confirmed!==true)throw new Error('请明确确认整屏预览与完整工程备份');
+ const original=await originalDelivery(exportId);
+ if(original.status==='finished')return original.receipt;
+ if(original.status==='expired')throw new Error('原快照已失效且未生成交付，请重新核对整屏预览');
+ const snapshot=frozenDelivery(exportId);
+ const {project}=await completedWorkflow();
+ if(scope.allowProjectBackup!==true||project.revision!==snapshot.revision||!snapshot.preview)throw new Error('当前页面或预览未核对，请保留原交付快照');
+ const textLayers=snapshot.layout.layers.filter(l=>l.type==='text');
+ if(!Array.isArray(fonts)||fonts.length!==textLayers.length||textLayers.some(l=>!fonts.some(f=>f.instanceId===l.id&&f.fontFamily===l.style.fontFamily&&f.available===true)))throw new Error('原三条文字字体未全部核对，交付快照保留');
+ const value=await api(`${base}/finish-export`,{exportId,png:snapshot.preview,fonts,includeProjectBackup:true},{},AbortSignal.timeout(120000));
+ if(value.id!==exportId||value.pageId!==scope.pageId||value.revision!==snapshot.revision)throw new Error('正式导出回执待核对');
+ const finished=await originalDelivery(exportId);
+ if(finished.status!=='finished')throw new Error('正式导出回执待核对，请查询原交付标识');
+ return finished.receipt;
+}
 const requestSchema={type:'object',properties:{requestId:{type:'string',minLength:1,maxLength:128}},required:['requestId'],additionalProperties:false};
 const definitions=[{name:'layerscene_read_target',description:'读取已批准单工程的普通文字目标。职责与聊天来自范围文件，宿主身份仍需独立核验。',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true},_meta:metadata},
  {name:'layerscene_submit_text_edit',description:'明确提交范围内文字候选请求。保留现有生产聊天核验；不调用图片工具、不自动采用。重复 requestId 只核对原请求。',inputSchema:{...requestSchema,properties:{...requestSchema.properties,text:{type:'string',minLength:1,maxLength:4000}},required:['requestId','text']},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
  {name:'layerscene_request_state',description:'查询原请求的真实状态与候选；未知或断连不重发。',inputSchema:requestSchema,annotations:{readOnlyHint:true}}];
+const confirmationSchema={type:'object',properties:{confirmed:{const:true}},required:['confirmed'],additionalProperties:false};
+const workflowDefinitions=[{name:'layerscene_read_workflow',description:'读取已批准的已有素材任务、同一工程主聊天的内部职责及原请求。',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true},_meta:metadata},
+ {name:'layerscene_start_design',description:'明确确认后，向已核验的工程主聊天提交本页冻结的零图片设计建议请求。重复操作只核对原请求。',inputSchema:confirmationSchema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
+ {name:'layerscene_start_assembly',description:'明确确认两件合格原 PNG、三条普通文字和零图片范围后，在原工程启动装配与整屏审核。',inputSchema:confirmationSchema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}];
+const deliveryTools=[
+ ['layerscene_open_workflow','重新打开已保存的原工程并查询原记录',confirmationSchema.properties,false,openWorkflow],
+ ['layerscene_save_workflow','保存同一工程并复核磁盘版本',confirmationSchema.properties,false,saveWorkflow],
+ ['layerscene_prepare_delivery','核对正式画布与原素材，冻结本次交付快照',{},false,prepareDelivery],
+ ['layerscene_delivery_asset','读取冻结交付快照的单个原 PNG 分段',{exportId:{type:'string'},versionId:{type:'string'},offset:{type:'integer',minimum:0}},true,readDeliveryAsset],
+ ['layerscene_delivery_preview','提交同一交付快照整屏预览的分段',{exportId:{type:'string'},offset:{type:'integer',minimum:0},part:{type:'string',maxLength:chunkSize}},false,storeDeliveryPreview],
+ ['layerscene_finish_delivery','确认正式预览后导出原 PNG、布局与完整备份',{exportId:{type:'string'},fonts:{type:'array'},confirmed:{const:true}},false,finishDelivery],
+ ['layerscene_delivery_state','按原标识查询已生成的正式交付',{exportId:{type:'string'}},true,({exportId})=>deliveryState(exportId)]
+];
+for(const [name,description,properties,readOnlyHint] of deliveryTools)workflowDefinitions.push({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint},_meta:{ui:{resourceUri:panelUri,visibility:['app']}}});
 const cleanRequest=value=>{
  if(value.targetThreadId!==scope.targetThreadId||value.context?.projectId!==scope.projectId||value.context?.pageId!==scope.pageId||value.context?.instanceId!==scope.instanceId)throw new Error('原请求超出限定工程、文字目标或聊天范围');
  const {requestId,status,lastConfirmedStatus,reasonCode,response,error,application,source,text}=value;
@@ -57,6 +360,23 @@ async function requestState(requestId){
 }
 async function call(name,args={}){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须为对象');
+ if(existingAssets){
+  if(name==='layerscene_read_workflow'){
+   if(Object.keys(args).length)throw new Error('已有素材入口不接受范围覆盖');
+   return readWorkflow();
+  }
+  if(name==='layerscene_start_design'||name==='layerscene_start_assembly'){
+   if(Object.keys(args).length!==1||args.confirmed!==true)throw new Error('请明确确认原任务；不接受范围覆盖');
+   return name==='layerscene_start_design'?startDesign():startAssembly();
+  }
+  const delivery=deliveryTools.find(item=>item[0]===name);
+  if(delivery){
+   const keys=Object.keys(delivery[2]);
+   if(Object.keys(args).length!==keys.length||!keys.every(key=>Object.hasOwn(args,key))||keys.includes('confirmed')&&args.confirmed!==true)throw new Error('交付参数或确认无效');
+   return delivery[4](args);
+  }
+  throw new Error('此工程范围仅提供已有素材任务');
+ }
  if(name==='layerscene_read_target'){if(Object.keys(args).length)throw new Error('读取入口不接受范围覆盖');return readTarget();}
  if(!['layerscene_submit_text_edit','layerscene_request_state'].includes(name))throw new Error('未知工具');
  const allowed=name==='layerscene_submit_text_edit'?['requestId','text']:['requestId'];
@@ -71,14 +391,33 @@ async function call(name,args={}){
  return cleanRequest(value);
 }
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
+async function panelResource(){
+ if(!existingAssets)return panel;
+ const view=panel.replace('const workflowMode=false;','const workflowMode=true;').replace("'http://127.0.0.1:4325/'",JSON.stringify(origin.href));
+ const source=async name=>{
+  const response=await fetch(new URL(name,origin),{redirect:'error',signal:AbortSignal.timeout(2000)});
+  if(!response.ok)throw new Error('正式渲染资源不可用');
+  return (await response.text()).replace(/\r\n/g,'\n');
+ };
+ try{
+  const [textRenderer,exportPanel]=await Promise.all([source('/text-renderer.js'),source('/export-panel.js')]);
+  const previewRenderer=exportPanel.slice(exportPanel.indexOf('// SVG'),exportPanel.indexOf('export function initExportPanel'));
+  // 仅执行此插件版本核对过的正式渲染代码，其他页面与版本只保留业务面板。
+  const digest=value=>createHash('sha256').update(value).digest('hex');
+  if(digest(textRenderer)!=='9e5382822ea366c6058429c5c1667f35f53153948a06d7f9ae50842669de2268'||
+   digest(previewRenderer)!=='fa493f692f3be68f528b03e20ecc52074b4131b30b005e715feef649c9607771')return view;
+  const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export function /gm,'function ');
+  return view.replace('/* 正式整屏渲染资源 */',()=>rendering);
+ }catch{return view;}
+}
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.2'}};
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.3'}};
   case 'ping':return {};
-  case 'tools/list':return {tools:definitions};
-  case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
-  case 'resources/list':return {resources:[{uri:panelUri,name:'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
-  case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:panel}]};
+  case 'tools/list':return {tools:existingAssets?workflowDefinitions:definitions};
+  case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
+  case 'resources/list':return {resources:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
+  case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');
  }
 }

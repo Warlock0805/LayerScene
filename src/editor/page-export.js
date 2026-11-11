@@ -1,14 +1,42 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile, readFile, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pngSize } from './png.js';
 import { pageDraft } from './page-state.js';
+import { assertExistingAssetsScope, matchesExistingAssetsLayout } from './existing-assets-scope.js';
 import { checkedQualifiedVersion } from './version-reuse.js';
 import { backupProject } from './portable-project.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
 
 const hash=value=>createHash('sha256').update(Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
+const exportIdPattern=/^[0-9a-f-]{36}$/;
+const exportPathPattern=/^(layout|manifest)\.json$|^project\.layerscene\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/;
+const exportDirectory=(service,id,exportId)=>join(service.directory(id),'exports',exportId);
+const matchesDeliveryScope=(stored,expected)=>stored?.operationId===expected.operationId&&stored?.scopeDigest===expected.scopeDigest;
+function assertDeliveryScope(service,{operationId,scopeDigest}){
+ if(typeof operationId!=='string'||!/^[-\w]{1,100}$/.test(operationId)||typeof scopeDigest!=='string'||!/^[0-9a-f]{64}$/.test(scopeDigest))throw service.editError('需要原交付的冻结操作和摘要');
+}
+const deliveryIndex=(service,id,operationId)=>join(service.directory(id),'exports','.existing-assets-'+hash(operationId)+'.json');
+async function readDeliveryIndex(service,id,expected){
+ let bytes;
+ try{bytes=await readFile(deliveryIndex(service,id,expected.operationId),'utf8');}
+ catch(error){if(error.code==='ENOENT')return null;throw error;}
+ let entry;
+ try{entry=JSON.parse(bytes);}catch{throw service.editError('原交付标识待核对',409);}
+ if(!matchesDeliveryScope(entry,expected)||!exportIdPattern.test(entry?.exportId))throw service.editError('原交付标识与冻结范围不符',409);
+ return entry;
+}
+async function writeDeliveryIndex(service,id,existingAssets,exportId,finished=false){
+ const root=join(service.directory(id),'exports');
+ await mkdir(root,{recursive:true});
+ const temp=await mkdtemp(join(root,'.delivery-index-'));
+ try{
+  const pending=join(temp,'index.json');
+  await writeFile(pending,JSON.stringify({...existingAssets,exportId,finished}),{flag:'wx'});
+  await rename(pending,deliveryIndex(service,id,existingAssets.operationId));
+ }finally{await rm(temp,{recursive:true,force:true}).catch(()=>{});}
+}
 function fingerprint(project,pageId){
  const page=project.pages.find(p=>p.id===pageId),ids=new Set(page?.instances.filter(l=>l.type==='image').map(l=>l.versionId));
  return hash({revision:project.revision,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)),
@@ -22,6 +50,9 @@ function assertCurrent(service,id,record){
  const current=service.current(id);
  if(current.revision!==record.revision||fingerprint(current,record.pageId)!==record.projectDigest)throw service.editError('工程已变化，请重新导出当前页面；当前编辑已保留。',409);
 }
+function assertBackupCurrent(service,id,record){
+ if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+}
 function coversReviewedPage(project,state,page){
  if(state.status!=='complete'||state.layout.status!=='pass'||state.pageDigest!==hash(page))return false;
  const batch=project.sceneAssembly.batches.find(b=>b.id===state.batchId),plan=batch.plans.find(p=>p.digest===batch.appliedPlanDigest);
@@ -32,8 +63,26 @@ function coversReviewedPage(project,state,page){
  }):layer.type==='text'&&plan.texts.some(item=>state.texts.some(text=>text.textRef===item.textRef&&text.status==='placed'&&text.instanceId===layer.id)&&(item.instanceId??batch.textBindings?.[item.textRef])===layer.id));
 }
 export async function preparePageExport(service,id,input){
+ let prior;
+ if(input.existingAssets!==undefined){
+  prior=await existingAssetsExportState(service,id,undefined,{...input.existingAssets,includeSnapshot:'true'});
+  const scope=prior.existingAssets??prior.snapshot?.existingAssets;
+  if(scope&&(prior.pageId!==input.pageId||scope.batchId!==input.existingAssets.batchId))throw service.editError('原交付与本页冻结批次不符',409);
+  if(prior.status==='finished')return {delivery:prior};
+  if(prior.status==='prepared')return prior.snapshot;
+ }
  const project=clone(service.current(id)),page=service.pageFor(project,input.pageId);
  if(input.revision!==project.revision)throw service.editError('工程版本已变化，请刷新当前页面后重新导出。',409);
+ let existingAssets;
+ if(input.existingAssets!==undefined){
+  const {operationId,batchId,scopeDigest}=input.existingAssets??{};
+  const batch=project.sceneAssembly?.batches?.find(b=>b.id===batchId&&b.operationId===operationId&&b.pageId===page.id);
+  if(!batch?.confirmation?.existingAssets||hash(batch.input)!==scopeDigest)throw service.editError('导出须沿用已有素材的原冻结批次',409);
+  assertExistingAssetsScope(service,project,page,batch.confirmation.existingAssets);
+  const assembly=service.assemblyState(id,batch.id);
+  if(assembly.status!=='complete'||assembly.layout.status!=='pass'||assembly.closeout.status!=='complete'||!matchesExistingAssetsLayout(page,batch,assembly))throw service.editError('原批次的七层装配或整屏审核待核对',409);
+  existingAssets={operationId,batchId,scopeDigest};
+ }
  const projectDigest=fingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
  const plan=project.referencePlanning,listing=pageDraft(project,page.id);
  const layout={schemaVersion:1,projectId:id,projectName:project.name,revision:project.revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
@@ -78,9 +127,14 @@ export async function preparePageExport(service,id,input){
  const unreviewed=layout.layers.filter(l=>l.type==='image'&&l.quality==='unreviewed').map(l=>({kind:'review',instanceId:l.id,versionId:l.versionId,message:`组件待审核：${l.name}`}));
  const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
- const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null};
+ const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
  const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,projectBackupDigest:hash(service.current(id)),files};assertCurrent(service,id,record);
- const pending=records(service);while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
+ const pending=records(service);
+ if(existingAssets){
+  await writeDeliveryIndex(service,id,existingAssets,exportId);
+  if(prior.id)pending.delete(prior.id);
+ }
+ while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
  return result;
 }
 export async function finishPageExport(service,id,input){
@@ -96,6 +150,12 @@ export async function finishPageExport(service,id,input){
  if(size.width!==record.layout.width||size.height!==record.layout.height)throw service.editError('预览尺寸与冻结页面不一致');
  const textLayers=record.layout.layers.filter(l=>l.type==='text');
  if(!Array.isArray(input.fonts)||input.fonts.length!==textLayers.length||textLayers.some(l=>!input.fonts.some(f=>f.instanceId===l.id&&f.fontFamily===l.style.fontFamily&&typeof f.available==='boolean')))throw service.editError('字体依赖核对不完整，请重新导出');
+ if(record.existingAssets){
+  if(input.includeProjectBackup!==true)throw service.editError('已有素材交付需要本次确认的完整工程备份',409);
+  const attempt=hash({png:hash(png),fonts:input.fonts});
+  if(record.finishInput&&record.finishInput!==attempt)throw service.editError('原交付已核对其他预览或字体，请继续原确认',409);
+  record.finishInput=attempt;
+ }
  const quality=clone(record.quality);quality.fonts=clone(input.fonts);
  for(const font of input.fonts)if(!font.available)quality.issues.push({kind:'font',instanceId:font.instanceId,fontFamily:font.fontFamily,message:`缺失字体：${font.fontFamily}；预览使用浏览器替代字体`});
  if(quality.issues.length)quality.status='partial';
@@ -103,33 +163,110 @@ export async function finishPageExport(service,id,input){
  files.set('layout.json',Buffer.from(JSON.stringify({...record.layout,quality,listDigest:record.listDigest},null,2)));
  let projectBackup;
  if(input.includeProjectBackup===true){
-  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  assertBackupCurrent(service,id,record);
   // finishPageExport 已持有工程操作锁，直接复用打包边界，避免再次取得同一把锁。
   const archive=await backupProject(service,id);
   assertCurrent(service,id,record);
-  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  assertBackupCurrent(service,id,record);
   files.set('project.layerscene.json',Buffer.from(JSON.stringify(archive)));
   projectBackup={path:'project.layerscene.json',archiveId:archive.id,digest:archive.digest,revision:record.revision,scope:'whole-project'};
  }
  const manifest={schemaVersion:1,exportId:record.id,projectId:id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,listDigest:record.listDigest,quality,
-  ...(projectBackup?{projectBackup}:{}),
+  ...(projectBackup?{projectBackup}:{}),...(record.existingAssets?{existingAssets:record.existingAssets}:{}),
   preview:{path:'preview.png',kind:'browser-composite',background:'transparent',missingAssets:'omitted-and-reported'},assets:record.assets.map(({png,...asset})=>asset),files:[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}))};
  files.set('manifest.json',Buffer.from(JSON.stringify(manifest,null,2)));
- const root=join(service.directory(id),'exports'),temp=join(root,`.pending-${record.id}`),destination=join(root,record.id);
+ const root=join(service.directory(id),'exports'),destination=join(root,record.id);
+ let temp;
  try{
+  if(record.existingAssets){
+   await mkdir(root,{recursive:true});
+   temp=await mkdtemp(join(root,`.pending-${record.id}-`));
+  }else temp=join(root,`.pending-${record.id}`);
   await mkdir(join(temp,'assets'),{recursive:true});
   for(const [path,bytes] of files)await writeFile(join(temp,path),bytes,{flag:'wx'});
   assertCurrent(service,id,record);
   await rename(temp,destination);
- }catch(error){if(error.status)throw error;throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请重新导出。`,500);}
+ }catch(error){
+  if(record.existingAssets&&temp)await rm(temp,{recursive:true,force:true}).catch(()=>{});
+  if(error.status)throw error;
+  throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请核对后重试原导出。`,500);
+ }
  record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,files:[...files.keys()]};
  record.files.clear();
+ if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
  return clone(record.result);
 }
+async function deliveryManifest(service,id,exportId){
+ if(!exportIdPattern.test(exportId))throw service.editError('导出标识无效',404);
+ const directory=exportDirectory(service,id,exportId);
+ let text;
+ try{text=await readFile(join(directory,'manifest.json'),'utf8');}
+ catch(error){
+  if(error.code!=='ENOENT')throw error;
+  try{await stat(directory);}
+  catch(missing){if(missing.code==='ENOENT')return null;throw missing;}
+  throw service.editError('原交付目录存在，清单待核对',409);
+ }
+ let manifest;
+ try{manifest=JSON.parse(text);}catch{throw service.editError('原交付清单无法读取，请核对原目录',409);}
+ if(manifest.exportId!==exportId||manifest.projectId!==id||!Array.isArray(manifest.files)||!manifest.files.every(f=>f&&exportPathPattern.test(f.path)&&Number.isSafeInteger(f.bytes)&&f.bytes>0))throw service.editError('原交付清单待核对',409);
+ return {directory,manifest};
+}
+
+async function previousDeliveryId(service,id,expected){
+ const root=join(service.directory(id),'exports');
+ const entries=await readdir(root,{withFileTypes:true}).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+ const matching=[];
+ for(const entry of entries){
+  if(!entry.isDirectory()||!exportIdPattern.test(entry.name))continue;
+  let manifest;
+  try{manifest=JSON.parse(await readFile(join(root,entry.name,'manifest.json'),'utf8'));}
+  catch(error){if(error.code==='ENOENT'||error instanceof SyntaxError)continue;throw error;}
+  if(manifest?.existingAssets?.operationId!==expected.operationId)continue;
+  if(!matchesDeliveryScope(manifest.existingAssets,expected))throw service.editError('原交付回执与冻结范围不符',409);
+  matching.push(entry.name);
+ }
+ if(matching.length>1)throw service.editError('存在多个原交付回执，请核对原目录',409);
+ return matching[0];
+}
+export async function existingAssetsExportState(service,id,exportId,expected){
+ assertDeliveryScope(service,expected);
+ const index=await readDeliveryIndex(service,id,expected);
+ exportId??=index?.exportId??await previousDeliveryId(service,id,expected);
+ if(!exportId)return {status:'not_started'};
+ const saved=await deliveryManifest(service,id,exportId);
+ if(saved){
+  const {directory,manifest}=saved;
+  if(!matchesDeliveryScope(manifest.existingAssets,expected)||!manifest.projectBackup)throw service.editError('交付回执与原已有素材批次不符',409);
+  await Promise.all(manifest.files.map(async file=>{
+   const entry=await stat(join(directory,file.path)).catch(()=>null);
+   if(!entry?.isFile()||entry.size!==file.bytes)throw service.editError('原交付文件待恢复：'+file.path,409);
+  }));
+  const {pageId,revision,pageDigest,listDigest,quality,existingAssets}=manifest;
+  return {status:'finished',id:exportId,pageId,revision,pageDigest,listDigest,quality:quality.status,existingAssets,directory,files:[...manifest.files.map(f=>f.path),'manifest.json']};
+ }
+ if(index?.exportId===exportId&&index.finished)throw service.editError('已完成的原交付目录待恢复',409);
+ const record=records(service).get(exportId);
+ if(!record)return {status:'expired',id:exportId};
+ if(record.projectId!==id||!matchesDeliveryScope(record.existingAssets,expected)||record.result)throw service.editError('原快照的交付或冻结归属待核对',409);
+ try{assertCurrent(service,id,record);assertBackupCurrent(service,id,record);}
+ catch(error){if(error.status!==409)throw error;return {status:'expired',id:exportId};}
+  const snapshot=expected.includeSnapshot==='true'?{
+  id:record.id,projectId:record.projectId,pageId:record.pageId,revision:record.revision,layout:record.layout,quality:record.quality,listDigest:record.listDigest,existingAssets:record.existingAssets,
+  assets:record.assets.map(asset=>({...asset,png:record.files.get(asset.path)?.toString('base64')}))
+ }:undefined;
+ return {status:'prepared',id:record.id,pageId:record.pageId,revision:record.revision,...(snapshot?{snapshot}:{})};
+}
+
+export async function verifyExistingAssetsExportFile(service,id,exportId,path){
+ if(!exportPathPattern.test(path))throw service.editError('导出文件标识无效',404);
+ const result=await deliveryManifest(service,id,exportId),manifest=result?.manifest;
+ if(!manifest?.existingAssets||!manifest.projectBackup||path!=='manifest.json'&&!manifest.files.some(f=>f.path===path))throw service.editError('本次交付文件不可用',404);
+}
+
 export async function exportFile(service,id,exportId,path){
- service.directory(id);
- if(!/^[0-9a-f-]{36}$/.test(exportId)||!(/^(layout|manifest)\.json$|^project\.layerscene\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/.test(path)))throw service.editError('导出文件标识无效',404);
- const root=join(service.directory(id),'exports',exportId);
+ if(!exportIdPattern.test(exportId)||!exportPathPattern.test(path))throw service.editError('导出文件标识无效',404);
+ const root=exportDirectory(service,id,exportId);
  try{
   await readFile(join(root,'manifest.json'));
   return {bytes:await readFile(join(root,path)),type:path.endsWith('.png')?'image/png':path.endsWith('.json')?'application/json':'text/markdown; charset=utf-8'};

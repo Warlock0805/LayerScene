@@ -1,9 +1,27 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>叠境工程入口</title>
 <style>:root{color-scheme:light dark;background:Canvas;color:CanvasText}[hidden]{display:none!important}body{font:16px system-ui;margin:20px;line-height:1.6}h1{font-size:22px;margin:0 0 8px}button{padding:10px 14px;cursor:pointer}button:disabled{cursor:wait}button:disabled,textarea:disabled{background:Canvas;color:GrayText}:focus-visible{outline:2px solid LinkText;outline-offset:2px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#viewport{overflow:hidden;width:100%;position:relative;background:#29303c;color:#20252d;border-radius:8px}#canvas{position:absolute;left:0;top:0;transform-origin:top left;overflow:hidden}#target{position:absolute;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;outline:1px dashed #a0bfff}#canvas-label{font-size:14px}</style>
-<h1>叠境工程画布</h1><p>查看当前工程中的文字目标；完整编辑操作在共用编辑器继续。</p><button id="read">刷新画布</button><button id="editor-link">打开完整编辑器</button><div id="editor-navigation" role="status"></div><p id="editor-fallback" hidden>如需手动打开，请在本机浏览器地址栏输入 <code id="editor-address"></code>。</p><p id="status" role="status">等待连接宿主</p><p id="canvas-label"></p><div id="viewport" hidden><div id="canvas"><div id="target"></div></div></div>
-<section aria-label="单文字候选"><p id="submission-scope">读取目标后核对文字提交范围。</p><label for="text-request">文字修改要求</label><textarea id="text-request" rows="3" maxlength="4000" disabled></textarea><button id="submit-text" disabled>提交文字候选</button><button id="check-request" disabled>查询原请求</button><pre id="request-state" role="status"></pre><p>可在完整编辑器查看候选与继续本地编辑。</p></section>
+<h1>叠境工程画布</h1><p id="intro">查看当前工程中的文字目标；完整编辑操作在共用编辑器继续。</p><button id="read">刷新画布</button><button id="editor-link">打开完整编辑器</button><div id="editor-navigation" role="status"></div><p id="editor-fallback" hidden>如需手动打开，请在本机浏览器地址栏输入 <code id="editor-address"></code>。</p><p id="status" role="status">等待连接宿主</p><p id="canvas-label"></p><div id="viewport" hidden><div id="canvas"><div id="target"></div></div></div>
+<section id="text-panel" aria-label="单文字候选"><p id="submission-scope">读取目标后核对文字提交范围。</p><label for="text-request">文字修改要求</label><textarea id="text-request" rows="3" maxlength="4000" disabled></textarea><button id="submit-text" disabled>提交文字候选</button><button id="check-request" disabled>查询原请求</button><pre id="request-state" role="status"></pre><p>可在完整编辑器查看候选与继续本地编辑。</p></section>
+<section id="workflow-panel" aria-label="已有素材交付" hidden>
+<button id="workflow-open">打开已保存工程</button>
+<details open><summary>冻结任务</summary><pre id="workflow-inputs"></pre></details>
+<button id="workflow-design" disabled>确认提交设计建议</button>
+<button id="workflow-assembly" disabled>确认开始装配与整屏审核</button>
+<pre id="workflow-progress" role="status"></pre>
+<button id="workflow-save" disabled>保存并复核磁盘版本</button>
+<button id="workflow-preview-button" disabled>查看正式整屏预览</button>
+<img id="workflow-preview" alt="使用已冻结原素材和普通文字绘制的整屏预览" style="display:block;max-width:100%;height:auto;margin:12px 0" hidden>
+<button id="workflow-finish" disabled>确认导出原 PNG、布局和完整备份</button>
+<pre id="workflow-delivery" role="status"></pre>
+<label for="workflow-export-id">原交付标识</label> <input id="workflow-export-id" maxlength="128">
+<button id="workflow-check-export">查询原交付</button>
+<label id="workflow-file-label" for="workflow-file" hidden>正式交付文件</label>
+<select id="workflow-file" hidden></select><button id="workflow-open-file" hidden>打开文件</button>
+</section>
 <details><summary>工程与连接信息</summary><pre id="result"></pre></details>
 <script>
+const workflowMode=false;
+/* 正式整屏渲染资源 */
 let nextId=0;const pending=new Map();
 let snapshot,activeRequest,requestPending=false;
 const localEditorUrl='http://127.0.0.1:4325/';
@@ -37,6 +55,7 @@ if(receipt&&['completed','failed','closed'].includes(receipt.status)){
 }else document.getElementById('request-state').textContent='原请求 '+activeRequest.requestId+'\n结果待核对：'+error.message;
 }
 function render(value){
+if(workflowMode){if(value?.mode==='existing-assets')renderWorkflow(value);return;}
 if(!value?.target||!value?.page)return;snapshot=value;
 const page=value.page,target=value.target,canvas=document.getElementById('canvas'),viewport=document.getElementById('viewport'),node=document.getElementById('target');
 if(!Number.isFinite(page.width)||!Number.isFinite(page.height)||page.width<=0||page.height<=0)return;
@@ -48,7 +67,7 @@ document.getElementById('canvas-label').textContent=value.projectName+' · '+val
 document.getElementById('result').textContent=JSON.stringify(value,null,2);
 submissionControls();
 }
-function rpc(method,params){return new Promise((resolve,reject)=>{const id=++nextId,timer=setTimeout(()=>{pending.delete(id);reject(new Error('宿主连接结果待核对，请继续使用本地工程入口。'));},10000);pending.set(id,{resolve,reject,timer});window.parent.postMessage({jsonrpc:'2.0',id,method,params},'*');});}
+function rpc(method,params,timeout=10000){return new Promise((resolve,reject)=>{const id=++nextId,timer=setTimeout(()=>{pending.delete(id);reject(new Error('宿主连接结果待核对，请查询原记录。'));},timeout);pending.set(id,{resolve,reject,timer});window.parent.postMessage({jsonrpc:'2.0',id,method,params},'*');});}
 window.addEventListener('message',event=>{if(event.source!==window.parent)return;const message=event.data;if(message?.method==='ui/notifications/tool-result'){render(message.params?.structuredContent??message.params?.result?.structuredContent);return;}const entry=pending.get(message?.id);if(!entry)return;pending.delete(message.id);clearTimeout(entry.timer);message.error?entry.reject(new Error(message.error.message,{cause:message.error})):entry.resolve(message.result);});
 window.addEventListener('resize',()=>snapshot&&render(snapshot));
 const editorButton=document.getElementById('editor-link');
@@ -85,7 +104,159 @@ try{
  editorButton.disabled=false;
 }
 };
-document.getElementById('read').onclick=async()=>{const button=document.getElementById('read');button.disabled=true;try{const result=await rpc('tools/call',{name:'layerscene_read_target',arguments:{}});if(result.isError)throw new Error(result.content?.map(c=>c.text??'').join('\n')||'读取失败');render(result.structuredContent);document.getElementById('status').textContent='工程已读取；宿主身份待核验';}catch(error){document.getElementById('status').textContent=error.message;}finally{button.disabled=false;}};
+const panelNode=id=>document.getElementById(id);
+let workflowView,workflowBusy=false,workflowFresh=false,deliveryPreview,deliveryReceipt;
+const workflowStatusLabels={not_started:'待开始',waiting:'草稿已保存',ready:'待提交',ready_to_start:'批次已冻结，待开始',queued:'排队等候',submitting:'正在提交',running:'处理中',completed:'已回流',complete:'整屏审核完成',failed:'执行失败',unknown:'结果待核对',unverified:'原执行回执待核对',closed:'已结束',cancelled:'已取消',rejected:'已拒绝',partial:'装配进行中',awaiting_layout_review:'待整屏审核',needs_input:'有待处理项',needs_adjustment:'需要调整',paused:'已暂停'};
+const workflowLabel=value=>workflowStatusLabels[value]??'待核对';
+if(workflowMode){
+ panelNode('workflow-panel').hidden=false;
+ panelNode('text-panel').hidden=true;
+ panelNode('intro').textContent='在同一工程主聊天核对设计建议、已有素材装配和正式交付。';
+ panelNode('read').textContent='刷新并查询原请求';
+}
+function workflowControls(){
+ const view=workflowView,allowed=workflowFresh&&!workflowBusy&&view?.workflowSubmissionAllowed;
+ const designReady=['not_started','waiting','ready'].includes(view?.design?.status);
+ const reviewReady=view?.production?.reviewReady&&view.production.closeout?.requestStatus==='completed';
+ const assemblyReady=['not_started','ready_to_start'].includes(view?.production?.status)||reviewReady;
+ const completed=view?.layoutVerified&&view.production?.closeout?.requestStatus==='completed';
+ panelNode('read').disabled=workflowBusy;
+ panelNode('workflow-open').disabled=workflowBusy;
+ panelNode('workflow-design').disabled=!allowed||!designReady;
+ panelNode('workflow-assembly').textContent=reviewReady?'继续整屏审核':'确认开始装配与整屏审核';
+ panelNode('workflow-assembly').disabled=!allowed||!view?.design?.advice||!assemblyReady;
+ panelNode('workflow-save').disabled=!allowed||!completed;
+ panelNode('workflow-preview-button').disabled=!allowed||!completed||typeof renderPagePreview!=='function'||!!deliveryReceipt;
+ panelNode('workflow-finish').disabled=!allowed||!completed||!deliveryPreview||deliveryPreview.revision!==view.revision||!!deliveryReceipt;
+ panelNode('workflow-check-export').disabled=workflowBusy;
+ if(completed&&typeof renderPagePreview!=='function'&&!panelNode('workflow-delivery').textContent)panelNode('workflow-delivery').textContent='正式渲染资源待核对，请重新打开插件面板。';
+}
+function renderWorkflow(view){
+ if(!view?.page||!view.design||!view.production||view.maxCalls!==0)throw new Error('已有素材任务的原范围待核对');
+ if(workflowView&&['projectId','pageId','targetThreadId','operationId'].some(key=>workflowView[key]!==view[key]))throw new Error('原工程、页面或主聊天的返回不一致');
+ workflowView=view;workflowFresh=true;
+ panelNode('canvas-label').textContent=view.projectName+' · '+view.page.name+' · '+view.page.width+' × '+view.page.height+' · 版本 '+view.revision;
+ panelNode('workflow-inputs').textContent=[
+  (view.bindingVerified?'已匹配工程主聊天的界面设计与组件制作职责':'原双职责绑定待核对')+'\n主聊天 '+view.targetThreadId,
+  '新增图片调用 0 次',
+  ...view.members.map(m=>m.name+' · 原版 '+m.versionId),
+  '独立普通文字 '+view.texts.map(t=>t.content).join(' / '),
+  view.designInstructions
+ ].filter(Boolean).join('\n');
+ const {design,production}=view,closeout=production.closeout;
+ panelNode('workflow-progress').textContent=[
+  '界面设计 · '+workflowLabel(design.status)+(design.requestId?' · 原请求 '+design.requestId:''),
+  design.advice,design.error,
+  '组件制作 · '+workflowLabel(production.status)+(production.batchId?' · 批次 '+production.batchId:''),
+  closeout?.requestId?'原收尾请求 '+closeout.requestId+' · '+workflowLabel(closeout.requestStatus??closeout.status):null,
+  ...(closeout?.gaps??[]).map(g=>g.message),closeout?.error,
+  view.layoutVerified?'已核对七层原布局':production.status==='complete'?'当前画布与冻结布局待核对':null,
+  view.savedRevision!==undefined?'已保存并复核磁盘版本 '+view.savedRevision:null
+ ].filter(Boolean).join('\n');
+ panelNode('result').textContent=JSON.stringify(view,null,2);
+ workflowControls();
+}
+async function appTool(name,args={},timeout){
+ const result=await rpc('tools/call',{name,arguments:args},timeout);
+ if(result?.isError||!result?.structuredContent)throw new Error(result?.content?.map(c=>c.text??'').join('\n')||'原操作结果待核对');
+ return result.structuredContent;
+}
+async function workflowAction(action,{delivery=false}={}){
+ if(workflowBusy)return;
+ workflowBusy=true;workflowControls();
+ const notice=panelNode(delivery?'workflow-delivery':'status');
+ try{await action(notice);}
+ catch(error){
+  if(!delivery)workflowFresh=false;
+  notice.textContent='原结果待核对 · '+error.message;
+ }
+ finally{workflowBusy=false;workflowControls();}
+}
+document.getElementById('read').onclick=async()=>{
+ if(workflowMode)return workflowAction(async notice=>{renderWorkflow(await appTool('layerscene_read_workflow'));notice.textContent='已读取当前页面与原请求';});
+ const button=document.getElementById('read');button.disabled=true;
+ try{render(await appTool('layerscene_read_target'));document.getElementById('status').textContent='工程已读取；宿主身份待核验';}
+ catch(error){document.getElementById('status').textContent=error.message;}
+ finally{button.disabled=false;}
+};
+for(const [id,name] of [['workflow-open','layerscene_open_workflow'],['workflow-design','layerscene_start_design'],['workflow-assembly','layerscene_start_assembly'],['workflow-save','layerscene_save_workflow']]){
+ panelNode(id).onclick=()=>workflowAction(async notice=>{
+  notice.textContent='正在核对原范围并执行';
+  renderWorkflow(await appTool(name,{confirmed:true},30000));
+  notice.textContent='已核对原操作状态';
+ });
+}
+function availableFont(name){
+ if(textGenericFonts.has(name))return true;
+ const canvas=document.createElement('canvas').getContext('2d'),sample='mmmmmmmmlliWW0123456789 游戏界面';
+ return !!canvas&&['monospace','serif','sans-serif'].some(fallback=>{
+  canvas.font='72px '+fallback;const baseline=canvas.measureText(sample).width;
+  canvas.font='72px '+textFont(name)+','+fallback;
+  return canvas.measureText(sample).width!==baseline;
+ });
+}
+panelNode('workflow-preview-button').onclick=()=>workflowAction(async notice=>{
+ notice.textContent='正在核对冻结原 PNG 和三条文字';
+ if(typeof renderPagePreview!=='function')throw new Error('正式渲染资源待核对，请重新打开插件面板');
+ const value=await appTool('layerscene_prepare_delivery',{},30000);
+ if(value.delivery){showDelivery(value.delivery);return;}
+ panelNode('workflow-export-id').value=value.exportId;
+ const assets=[];
+ for(const asset of value.assets){
+  let png='';
+  while(png.length<asset.length){
+   const part=await appTool('layerscene_delivery_asset',{exportId:value.exportId,versionId:asset.versionId,offset:png.length});
+   if(part.exportId!==value.exportId||part.versionId!==asset.versionId||part.offset!==png.length||!part.part||png.length+part.part.length>asset.length)throw new Error('原素材分段待核对');
+   png+=part.part;
+  }
+  assets.push({versionId:asset.versionId,png});
+ }
+ const png=await renderPagePreview({layout:value.layout,assets});
+ const fonts=value.layout.layers.filter(layer=>layer.type==='text').map(layer=>({instanceId:layer.id,fontFamily:layer.style.fontFamily,available:availableFont(layer.style.fontFamily)}));
+ const image=panelNode('workflow-preview');image.src='data:image/png;base64,'+png;image.hidden=false;
+ deliveryPreview={exportId:value.exportId,revision:value.revision,png,fonts,chunkSize:value.chunkSize};
+ if(fonts.some(font=>!font.available)){deliveryPreview=null;notice.textContent='文字字体待核对 · '+fonts.filter(font=>!font.available).map(font=>font.fontFamily).join(' / ');return;}
+ notice.textContent='预览已就绪 · 原交付 '+value.exportId+' · 请对照整屏后确认导出';
+},{delivery:true});
+function showDelivery(result){
+ const select=panelNode('workflow-file');
+ select.replaceChildren();
+ for(const file of result.files){
+  const item=document.createElement('option');item.value=file.name;item.textContent=file.name;select.append(item);
+ }
+ select.hidden=false;panelNode('workflow-file-label').hidden=false;panelNode('workflow-open-file').hidden=false;
+ panelNode('workflow-export-id').value=result.exportId;
+ panelNode('workflow-delivery').textContent='正式交付已保存 · 版本 '+result.revision+'\n'+result.exportId+(result.directory?'\n'+result.directory:'');
+ deliveryReceipt=result;
+}
+panelNode('workflow-finish').onclick=()=>workflowAction(async notice=>{
+ const {exportId,png,fonts,chunkSize}=deliveryPreview;
+ notice.textContent='正在导出原交付 '+exportId;
+ for(let offset=0;offset<png.length;offset+=chunkSize){
+  const part=png.slice(offset,offset+chunkSize);
+  const reply=await appTool('layerscene_delivery_preview',{exportId,offset,part});
+  if(reply.exportId!==exportId||reply.received<offset+part.length)throw new Error('原预览分段待核对');
+ }
+ showDelivery(await appTool('layerscene_finish_delivery',{exportId,fonts,confirmed:true},120000));
+},{delivery:true});
+panelNode('workflow-check-export').onclick=()=>workflowAction(async notice=>{
+ const result=await appTool('layerscene_delivery_state',{exportId:panelNode('workflow-export-id').value.trim()});
+ if(result.status==='prepared'){notice.textContent='原快照仍待导出 · '+result.exportId;return;}
+ if(result.status==='expired'){notice.textContent='原快照已失效且未生成交付 · '+result.exportId;return;}
+ showDelivery(result);
+},{delivery:true});
+panelNode('workflow-open-file').onclick=()=>workflowAction(async notice=>{
+ const file=deliveryReceipt.files.find(item=>item.name===panelNode('workflow-file').value);
+ if(!file)throw new Error('请选择本次正式交付文件');
+ const url=new URL(file.url);
+ const {projectId,exportId,localEntry}=deliveryReceipt;
+ const expected='/deliveries/'+projectId+'/'+exportId+'/'+file.name;
+ if(url.origin!==new URL(localEditorUrl).origin||url.origin!==new URL(localEntry).origin||url.pathname!==expected||url.search||url.hash)throw new Error('原交付地址待核对');
+ if(editorLinkState!=='ready'){notice.textContent='请在本机浏览器中打开 '+url.href;return;}
+ const result=await rpc('ui/open-link',{url:url.href});
+ if(result?.isError)throw new Error('宿主未打开本机文件，请在本机浏览器中打开 '+url.href);
+ notice.textContent='已请求打开 '+file.name;
+},{delivery:true});
 document.getElementById('submit-text').onclick=async()=>{
 if(snapshot?.textSubmissionAllowed!==true||activeRequest)return;
 const text=document.getElementById('text-request').value;
@@ -103,7 +274,7 @@ try{const result=await rpc('tools/call',{name:'layerscene_request_state',argumen
 catch(error){renderRequestError(error);}
 finally{requestPending=false;submissionControls();}
 };
-rpc('ui/initialize',{appInfo:{name:'layerscene',version:'0.1.2'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+rpc('ui/initialize',{appInfo:{name:'layerscene',version:'0.1.3'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
 const openLinks=result?.hostCapabilities?.openLinks;
 const canOpenEditor=!!openLinks&&typeof openLinks==='object'&&!Array.isArray(openLinks);
 resolveEditorLinkState(canOpenEditor?'ready':'unsupported');

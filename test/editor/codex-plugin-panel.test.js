@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const html=await readFile(new URL('../../plugins/layerscene/entry.html',import.meta.url),'utf8');
 const target={projectId:'project-1',pageId:'page-1',instanceId:'text-1',targetThreadId:'thread-1',hostIdentity:'unverified',role:'component-production',textSubmissionAllowed:true,projectName:'隔离工程',pageName:'确认页',revision:7,localEntry:'http://127.0.0.1:4325/',page:{width:720,height:1280},target:{content:'原文字',x:24,y:24,width:240,height:80,style:{fontSize:32}}};
 
-function panel(){
+function panel({workflow=false}={}){
  const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>{
   const attributes=html.slice(m.index,html.indexOf('>',m.index));
   return [m[1],{id:m[1],style:{},value:'',textContent:'',clientWidth:480,hidden:/\bhidden\b/.test(attributes),disabled:/\bdisabled\b/.test(attributes)}];
@@ -14,7 +14,8 @@ function panel(){
  const messages=[],timers=new Map(),listeners=new Map();let timerId=0;
  const parent={postMessage(message){messages.push(message);}},window={parent,addEventListener(name,fn){listeners.set(name,fn);}};
  const context=vm.createContext({window,document:{getElementById:id=>nodes.get(id)},crypto:{randomUUID:()=> 'request-1'},setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)});
- vm.runInContext(html.match(/<script>([\s\S]*)<\/script>/)[1],context);
+ const script=html.match(/<script>([\s\S]*)<\/script>/)[1];
+ vm.runInContext(workflow?script.replace('const workflowMode=false;','const workflowMode=true;'):script,context);
  const receive=message=>listeners.get('message')({source:parent,data:message});
  const notify=value=>receive({method:'ui/notifications/tool-result',params:{structuredContent:value}});
  const reply=(message,value)=>receive({jsonrpc:'2.0',id:message.id,result:value});
@@ -22,6 +23,43 @@ function panel(){
  const click=id=>{assert.ok(nodes.has(id),`面板应包含 ${id}`);assert.equal(nodes.get(id).disabled,false,`${id} 应可操作`);return nodes.get(id).onclick();};
  return {nodes,messages,timers,notify,reply,deny,click};
 }
+
+test('已有素材面板承载冻结任务并保留原设计请求，查询后方可明确开始组件装配',async()=>{
+ const p=panel({workflow:true});
+ p.reply(p.messages[0],{hostCapabilities:{openLinks:{}}});await Promise.resolve();
+ const frozen={mode:'existing-assets',projectId:'project-1',pageId:'page-1',targetThreadId:'main-thread',operationId:'reward-test',projectName:'受控工程',page:{name:'奖励确认弹窗',width:640,height:480},revision:12,maxCalls:0,workflowSubmissionAllowed:true,bindingVerified:true,members:[{name:'弹窗底板',versionId:'png-1'},{name:'按钮底板',versionId:'png-2'}],texts:[{content:'领取奖励'},{content:'金币 +100'},{content:'确认'}],design:{status:'not_started'},production:{status:'not_started'}};
+ const read=p.click('read');
+ assert.equal(p.messages.at(-1).params.name,'layerscene_read_workflow');
+ p.reply(p.messages.at(-1),{structuredContent:frozen});await read;
+ assert.equal(p.nodes.get('workflow-panel').hidden,false);
+ assert.equal(p.nodes.get('text-panel').hidden,true);
+ assert.match(p.nodes.get('workflow-inputs').textContent,/弹窗底板[\s\S]*金币 \+100/);
+ assert.equal(p.nodes.get('workflow-assembly').disabled,true);
+ const start=p.click('workflow-design'),request=p.messages.at(-1);
+ assert.equal(request.params.name,'layerscene_start_design');
+ assert.deepEqual(JSON.parse(JSON.stringify(request.params.arguments)),{confirmed:true});
+ p.reply(request,{structuredContent:{...frozen,design:{status:'queued',requestId:'original-design'}}});await start;
+ assert.match(p.nodes.get('workflow-progress').textContent,/original-design/);
+ assert.equal(p.nodes.get('workflow-design').disabled,true);
+ const refresh=p.click('read');
+ assert.equal(p.messages.at(-1).params.name,'layerscene_read_workflow');
+ p.reply(p.messages.at(-1),{structuredContent:{...frozen,design:{status:'completed',requestId:'original-design',advice:'原布局建议已回流'}}});await refresh;
+ assert.match(p.nodes.get('workflow-progress').textContent,/原布局建议已回流/);
+ const assembly=p.click('workflow-assembly');
+ assert.equal(p.messages.at(-1).params.name,'layerscene_start_assembly');
+ p.reply(p.messages.at(-1),{structuredContent:{...frozen,design:{status:'completed',requestId:'original-design',advice:'原布局建议已回流'},production:{status:'partial',closeout:{status:'queued',requestId:'original-closeout'}}}});await assembly;
+ assert.match(p.nodes.get('workflow-progress').textContent,/original-closeout/);
+ assert.equal(p.nodes.get('workflow-assembly').disabled,true);
+ const assembled={...frozen,design:{status:'completed',requestId:'original-design',advice:'原布局建议已回流'},production:{status:'awaiting_layout_review',reviewReady:true,closeout:{requestId:'original-closeout',requestStatus:'completed'}}};
+ const afterRestart=p.click('read');
+ p.reply(p.messages.at(-1),{structuredContent:assembled});await afterRestart;
+ assert.equal(p.nodes.get('workflow-assembly').textContent,'继续整屏审核');
+ const resume=p.click('workflow-assembly');
+ assert.equal(p.messages.at(-1).params.name,'layerscene_start_assembly');
+ p.reply(p.messages.at(-1),{structuredContent:{...assembled,production:{status:'awaiting_layout_review',reviewReady:false,closeout:{requestId:'original-review',requestStatus:'queued'}}}});await resume;
+ assert.match(p.nodes.get('workflow-progress').textContent,/original-review/);
+ assert.equal(p.nodes.get('workflow-assembly').disabled,true);
+});
 
 test('完整编辑器入口经宿主请求打开固定本机地址',async()=>{
  const p=panel();

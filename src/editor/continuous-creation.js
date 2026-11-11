@@ -102,11 +102,11 @@ export function createContinuousCreation(service,planning) {
    if(!Array.isArray(input.componentIds)||!input.componentIds.length||new Set(input.componentIds).size!==input.componentIds.length||input.componentIds.some(v=>!d.rows.some(r=>r.id===v)))throw new ProjectError('请选择当前清单中的制作范围');
    const ids=d.rows.filter(r=>input.componentIds.includes(r.id)).map(r=>r.id),{operationId,prior}=productionBatch(id,d,ids);
    const scope=scopeFor(p,d,ids),frozenPage=digest(page);
+   if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
+   if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
    const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
    if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
    if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview;const next=freezeProductionReview(service,p,page,d,scope,input.productionReview);const {preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))throw new ProjectError('制作范围与保留要求已变化，请重新审阅新范围；原任务保留',409);}
-   if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
-   if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
    for(const member of scope.members.filter(m=>m.kind==='qualified-version')){
     const selected=reuseFor(p,d,member.componentId);if(!prior&&selected&&selected.pageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新选择具体合格素材');
     const {version}=await checkedQualifiedVersion(service,id,member.sourceComponentId,member.versionId);if(selected&&version.sha256!==selected.sha256)throw productionDraftChange(service,'所选合格版本摘要已变化，请重新选择');

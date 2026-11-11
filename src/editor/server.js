@@ -309,7 +309,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
       const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched'){error.notDispatched=true;if(value.draftChanges?.length)error.draftChanges=value.draftChanges;}throw error;}
-      const original=await pendingComponentResult(service,{...draft,stage:'submitted'});
+      const original=await pendingComponentResult(service,{...draft,stage:'submitted'},{resultBatchId:value.batch?.id});
       if(original){for(const ref of original.references)await pendingDrafts.registerRequest(draft.projectId,draft.id,ref.namespace,ref.requestId);value.submissionReceipt=original.receipt;}return value;
     },
     lookup:async draft=>{

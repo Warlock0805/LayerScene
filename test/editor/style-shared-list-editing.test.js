@@ -304,18 +304,44 @@ test('旧格式制作草稿登记后切换清单，正式制作仍按登记的�
   if(req.method==='POST'&&req.url===operation.path){reachDispatch();return released.then(()=>handler(req,res));}
   return handler(req,res);
  });
- const count=f.envelopes.length,starting=page.click('#pending-draft-start-'+id);
- let budgetBefore,updated;
+ const count=f.envelopes.length,response=page.delayNextResponse({path:path+'/submit'}),starting=page.click('#pending-draft-start-'+id);
+ let budgetBefore,editing,releaseEdit,originalCandidateOperation;
  try{
   await Promise.race([reached,starting.then(()=>assert.fail('等待正式制作请求时提交已返回'))]);
   budgetBefore=$('#continuous-member-budget-C02');
   budgetBefore.focus();
+  let markEditHeld,markProductionQueued;
+  const editHeld=new Promise(resolve=>{markEditHeld=resolve;}),editRelease=new Promise(resolve=>{releaseEdit=resolve;});
+  const productionQueued=new Promise(resolve=>{markProductionQueued=resolve;});
+  originalCandidateOperation=f.service.candidateOperation;
+  let first=true;
+  f.service.candidateOperation=function(projectId,action){
+   if(first){
+    first=false;
+    return originalCandidateOperation.call(this,projectId,async()=>{markEditHeld();await editRelease;return action();});
+   }
+   const queued=originalCandidateOperation.call(this,projectId,action);
+   markProductionQueued();
+   return queued;
+  };
   f.page.$('#component-name-C01').value='登记后修订背景';
   f.page.$('#component-name-C01').oninput();
-  await f.page.click('#continuous-save');
-  updated=await confirm(f);
-  assert.notEqual(updated.plan.digest,confirmed.plan.digest);
- }finally{releaseDispatch();}
+  editing=f.page.click('#continuous-save');
+  await Promise.race([editHeld,editing.then(()=>assert.fail('等待清单保存持锁时编辑已返回'))]);
+  releaseDispatch();
+  await Promise.race([productionQueued,starting.then(()=>assert.fail('等待制作排队时提交已返回'))]);
+ }finally{
+  if(originalCandidateOperation)f.service.candidateOperation=originalCandidateOperation;
+  releaseDispatch();releaseEdit?.();
+ }
+ await editing;
+ let budgetAfterPoll,focusAfterPoll;
+ try{
+  await response.arrived;
+  await page.advanceTimers(1500);
+  budgetAfterPoll=$('#continuous-member-budget-C02');
+  focusAfterPoll=page.document.activeElement;
+ }finally{response.release();}
  await starting;
  const {draft:rejected}=await f.call(path);
  assert.equal(rejected.stage,'rejected');
@@ -329,8 +355,13 @@ test('旧格式制作草稿登记后切换清单，正式制作仍按登记的�
  assert.equal(f.envelopes.length,count);
  assert.match($('#notice').textContent,/尚未派发.*正式风格清单已修订/);
  assert.equal(budgetBefore.isConnected,false);
+ assert.notEqual(budgetAfterPoll,budgetBefore);
+ assert.equal(focusAfterPoll,budgetAfterPoll);
  assert.equal(page.document.activeElement,$('#continuous-member-budget-C02'));
  assert.equal($('#pending-draft-restored').hidden,true);
+ const updated=await confirm(f);
+ assert.notEqual(updated.plan.digest,confirmed.plan.digest);
+ await page.poll();
  $('#production-member-C01').checked=false;$('#production-member-C01').onchange();
  await page.click('#continuous-create');
  const {drafts}=await f.call(f.base+'/pending-drafts'),next=drafts.find(d=>d.id!==id);

@@ -259,6 +259,8 @@ test('恢复部分制作保留选中的待观察成员，只按冻结额度制�
  const {value:project}=await f.call(base);
  assert.deepEqual(project.sceneAssembly.batches[0].members.map(member=>[member.componentId,member.maxCalls]),[['C01',2]]);
  assert.deepEqual(project.sceneAssembly.batches[0].confirmation.productionReview.omittedComponentIds,['C02']);
+ assert.deepEqual(result.draft.submissionReceipt?.batchIds,[project.sceneAssembly.batches[0].id]);
+ assert.equal(result.request.status,'submitted');
  const replayId=id+'-replay',replayPath=base+'/pending-drafts/'+replayId,count=f.envelopes.length;
  assert.equal((await f.call(base+'/pending-drafts',{id:replayId,role:'editing',operation:{path:base+'/continuous-create',input}})).status,200);
  await page.click('#conversation-button');

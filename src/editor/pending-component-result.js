@@ -5,12 +5,27 @@ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex
 const sameMembers=(a,b)=>Array.isArray(a)&&a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
 
 // 关联已成功应用的原批次；提交意图未知时不据工程现状补造成功。
-export async function pendingComponentResult(service,draft){
+export async function pendingComponentResult(service,draft,{resultBatchId}={}){
  if(draft.stage!=='submitted')return null;
  const p=service.current(draft.projectId),{path,input}=draft.operation,all=p.sceneAssembly?.batches??[];
  if(!path.startsWith(`/api/projects/${p.id}/`))return null;
+ const prior=draft.submissionReceipt;
+ if(prior&&(prior.schema!=='pending-component-result-v1'||prior.projectId!==p.id||prior.draftId!==draft.id||prior.intentRequestId!==draft.requestId||prior.operationSha256!==hash(draft.operation)||!Array.isArray(prior.batchIds)||!prior.batchIds.length))return null;
  let batches;
- if(/\/continuous-create$/.test(path))batches=all.filter(b=>b.pageId===input.pageId&&b.listDigest===input.listDigest&&sameMembers(input.componentIds,b.members.map(m=>m.componentId)));
+ if(/\/continuous-create$/.test(path)){
+  const exactIds=prior?.batchIds??(resultBatchId?[resultBatchId]:null);
+  if(exactIds){
+   const selected=input.componentIds,expected=input.expectedScope?.members;
+   if(input.expectedScope!==undefined&&!Array.isArray(expected))return null;
+   const ready=expected?.map(member=>member?.componentId);
+   batches=all.filter(batch=>{
+    if(!exactIds.includes(batch.id)||batch.pageId!==input.pageId)return false;
+    const members=batch.members.map(member=>member.componentId);
+    if(ready&&!sameMembers(ready,members))return false;
+    return selected===undefined||Array.isArray(selected)&&members.every(id=>selected.includes(id));
+   });
+  }else batches=all.filter(b=>b.pageId===input.pageId&&b.listDigest===input.listDigest&&sameMembers(input.componentIds,b.members.map(m=>m.componentId)));
+ }
  else if(/\/(?:style|restyle)-page-create$/.test(path)){
   const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);batches=all.filter(b=>b.id===creation?.batchId&&b.pageId===creation.pageId&&sameMembers(input.componentIds??creation.planReview?.componentIds,b.members.map(m=>m.componentId)));
  }else if(/\/advance-assembly$/.test(path))batches=all.filter(b=>b.id===input.batchId);
@@ -21,11 +36,7 @@ export async function pendingComponentResult(service,draft){
   if(!members.length||members.some(m=>!m.assemblyBatchId))return null;
   batches=members.map(m=>all.find(b=>b.id===m.assemblyBatchId&&b.pageId===m.source.pageId&&b.listDigest===m.frozen?.listDigest));
  }else return null;
- const prior=draft.submissionReceipt;
- if(prior){
-  if(prior.schema!=='pending-component-result-v1'||prior.projectId!==p.id||prior.draftId!==draft.id||prior.intentRequestId!==draft.requestId||prior.operationSha256!==hash(draft.operation)||!Array.isArray(prior.batchIds)||!prior.batchIds.length)return null;
-  batches=batches.filter(b=>prior.batchIds.includes(b?.id));
- }
+ if(prior)batches=batches.filter(b=>prior.batchIds.includes(b?.id));
  if(!batches.length||batches.some(b=>!b)||!/\/batch-components\/advance$/.test(path)&&batches.length!==1)return null;
  if(prior&&!sameMembers(prior.batchIds,batches.map(b=>b.id)))return null;
  if(batches.some(b=>!draft.scope.readyPageIds.includes(b.pageId)||!b.members.length))return null;

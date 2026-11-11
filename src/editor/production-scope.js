@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 const keys=['layout','text','values','overlay','artwork','changeArea'];
 export function productionDraftChange(service,message){
- return Object.assign(service.editError(message,409),{draftChanges:[message]});
+ // 冻结依据的校验发生在制作写入之前，其他已完成的工程改动不会影响此请求的派发判定。
+ return Object.assign(service.editError(message,409),{draftChanges:[message],notDispatched:true});
 }
 export function matchesProductionContract(batch,input){
  const original=batch.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(key=>[key,batch.confirmation[key]]));

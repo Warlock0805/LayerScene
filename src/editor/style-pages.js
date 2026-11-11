@@ -331,8 +331,9 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
   async function create(id, input) {
     return service.candidateOperation(id, async () => {
       const p=service.current(id);let createdApprovalId,createdBatchId,ownRevision=0,changedCreation,previousCreation;try{
-      const c = creation(id, input.creationId), plan = requiredPlan(c);
-      if(input.listDigest!==undefined&&input.listDigest!==plan.digest)throw productionDraftChange(service,'正式风格清单已修订，请重新审阅实际成员与预算');
+      const c=creation(id,input.creationId);
+      if(input.listDigest!==undefined&&input.listDigest!==c.plan?.digest)throw productionDraftChange(service,'正式风格清单已修订，请重新审阅实际成员与预算');
+      const plan=requiredPlan(c);
       guardStylePageContent(service, id, c, 'create');
       if (!c.planReview || c.planReview.planDigest !== plan.digest || c.visualReview?.planDigest !== plan.digest) fail('请先分别确认完整预览和当前组件清单');
       currentPlanPage(id, c); await resolveStyle(id, c.styleVersionId, c.sourcePageId);

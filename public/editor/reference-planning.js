@@ -266,7 +266,16 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   }
   const stateLabels={candidate:'合格候选待比较采用',conflict:'合格候选与当前编辑冲突',adopted:'合格候选已采用',permission_consumed:'实际调用已领取，等待原返回',stage_done:'中间图已审核，等待透明化',delivered:'单件已审核交付，等待入库',infrastructure_timeout:'工具等待超时，保留原调用待核对',paused:'已暂停新增调用',blocked_undispatched:'原请求已核实未派发，当前阻塞',queued:'排队中',running:'制作中',dispatched:'制作中',prepared:'已观察，等待制作',saved_pending_review:'原返回已保存，待实际审核',needs_targeted_review:'待针对性实际审核',awaiting_review:'待实际审核',awaiting_delivery:'待入库',awaiting_observation:'观察边界待补充',missing_observation:'观察边界待补充',awaiting_clarification:'内容边界待澄清',applied:'已入库',complete:'已完成',completed:'已完成',unknown:'原请求结果待核实',reconcile:'正在核对原请求',failed:'制作失败',budget_exhausted:'批准额度已用完',approved_limit_reached:'批准额度已用完',ended_with_missing:'已停止，仍有缺件',rejected_content:'内容审核未通过',missing:'缺件',pending:'待制作',ready:'待制作',not_started:'待制作'};
   const boundary=value=>Array.isArray(value)?value.join('、'):value||'未记录';
-  function renderContinuous(value){return preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContinuousContent(value));}
+  function renderContinuous(value){
+    const focused=document.activeElement;
+    const focusedBudget=activeRoot===productionRoot&&[...memberBudgets.values()].includes(focused);
+    const result=preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContinuousContent(value));
+    if(focusedBudget&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
+      const matching=[...memberBudgets.values()].find(node=>node.id===focused.id);
+      if(matching&&!matching.disabled)matching.focus({preventScroll:true});
+    }
+    return result;
+  }
   function renderContinuousContent(value){
     if(value.pageId!==pageId||!draft||value.draft?.digest!==draft.digest)return;
     continuousState=value;

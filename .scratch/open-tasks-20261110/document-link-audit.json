@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-11T03:41:05.227Z",
+  "at": "2026-11-11T03:55:36.766Z",
   "files": 68,
-  "localLinks": 737,
+  "localLinks": 743,
   "missing": [],
   "results": [
     {
@@ -38,7 +38,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
-      "links": 16
+      "links": 17
     },
     {
       "file": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
@@ -114,7 +114,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/current-run.md",
-      "links": 28
+      "links": 30
     },
     {
       "file": ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
@@ -130,7 +130,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/p12-live-chain.md",
-      "links": 50
+      "links": 52
     },
     {
       "file": ".scratch/open-tasks-20261110/p12-handoff-review.md",
@@ -162,7 +162,7 @@
     },
     {
       "file": ".scratch/usability-and-integration/requirements-map.md",
-      "links": 32
+      "links": 33
     },
     {
       "file": ".scratch/usability-and-integration/ticket-plan.md",

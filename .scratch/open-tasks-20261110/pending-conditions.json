@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-11T03:39:45.5234952Z",
+  "at": "2026-11-11T03:55:36.4276087Z",
   "goalComplete": false,
   "integrationBranch": "codex/open-tasks-integration-20261110",
   "productSource": "108886f15c6fcb9ad6e2a171869010a48901b039",
@@ -17,11 +17,11 @@
   "open": [
     {
       "id": "P12",
-      "condition": "真实项目更换、候选双职责及同草稿重审已验；唯一诊断已领取未回写，当前接入到期，文字未提交。须有有效且明确的后续接续范围。"
+      "condition": "原诊断已领取无回写，11:44:20到期；同一绑定续期、一次只读后继诊断及原草稿接续范围待批准。"
     },
     {
       "id": "U02",
-      "condition": "原候选已采用及真实内嵌面板已见；深色修复合入并同步0.1.2，更新后的真实面板、提交和原请求交互证据待补。"
+      "condition": "真实侧栏刷新和范围核对已验；旧卡片配色与点击无可观察导航已记录，返回补修及面板唯一提交仍待验。"
     },
     {
       "id": "U05",
@@ -64,9 +64,15 @@
     "consecutiveFullyBlockedGoalTurns": 0,
     "classification": "progress",
     "completionClaimed": false,
-    "progress": "P12真实项目更换、候选双职责、原草稿重审和冷开保护；P12唤醒及U02深色修复已合入并复验。"
+    "progress": "真实U02面板刷新及工程/目标/职责首项通过；P12原诊断到期与接续范围已核实。"
   },
-  "pendingUserQuestions": [],
+  "pendingUserQuestions": [
+    {
+      "scope": "P12-existing-binding",
+      "state": "pending",
+      "proposal": "p12-existing-binding-recovery-proposal.md"
+    }
+  ],
   "used": {
     "newMainChats": 2,
     "identityDeliveries": 4,
@@ -90,7 +96,7 @@
     "imageCallsApproved": 0
   },
   "pluginSource": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
-  "integrationHead": "108886f15c6fcb9ad6e2a171869010a48901b039",
+  "integrationHead": "9aefe50a85f679f0ab97515ed5f6cd78691aacb6",
   "productPid": 30444,
   "productProfile": "已恢复原配置与原工程根；同4325实际打开原QA119",
   "usedScope": "U02原独立账本，保持历史，不转给P12",

@@ -47,3 +47,5 @@ P12继续开放。受控测试、浏览器入口与真实宿主证据分别解�
 [重开保护核对](p12-successor-protection-reopen.json)按独立恢复索引逐件比对433份恢复文件的字节摘要；目标、全部页面、原归属历史、执行停止记录和图片预算未变。原 QA、奖励工程、两份既有用户修改及原本机配置分别核对摘要。
 
 当前接入于北京时间11:37:11到期。[公开查询](p12-successor-current-session-expiry.json)确认过期；[唯一原诊断](p12-editing-diagnostic-before-restore.json)仍等待实际执行，追加说明未发送。同一草稿为 `ready`、修订2，未登记提交意图或生成业务请求。保存副本修订126后[恢复原环境](product-restart-16.json)，实际浏览器[重开原 QA](p12-live/successor-original-restored.png)确认已保存文字。参见[停止回执](p12-successor-stopped-receipt.json)和[恢复后保护核对](p12-successor-protection-restored.json)。本次身份4/4、诊断1/1、文字0/1、图片0；无续期、重派或新增聊天。P12第3、6项保持开放，后续应保留同原请求及草稿。
+
+之后只读核对同一持久诊断与领取登记，确认诊断于北京时间11:44:20到期，持久记录已领取、未收到回写。接续沿[同一绑定与原草稿方案](p12-existing-binding-recovery-proposal.md)及[到期核对](p12-original-diagnostic-expiry-audit.json)。

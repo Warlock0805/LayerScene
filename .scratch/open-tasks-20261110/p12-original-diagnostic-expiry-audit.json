@@ -1,0 +1,12 @@
+{
+  "checkedAt": "2026-11-11T03:52:26.1631533Z",
+  "operationId": "probe-632c4db1cf1be8fa9b8412f2901e52ffeff8c515dd0d02b85200d251df8fa064",
+  "persistedState": "waiting",
+  "expiresAt": "2026-11-11T03:44:20.192Z",
+  "expiredAtRead": true,
+  "claimed": true,
+  "callbackReceived": false,
+  "protocolFiles": 6,
+  "images": 0,
+  "source": "同一隔离配置的持久诊断与直接交付登记只读核对"
+}

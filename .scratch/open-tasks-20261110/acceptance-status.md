@@ -1,6 +1,6 @@
 # 20项任务验收状态
 
-集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `635d06de`，实际已加载的单文字叠境侧栏源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
+集成分支 `codex/open-tasks-integration-20261110`。固定地址编辑器运行 `ee4acd28`，已安装叠境插件 `0.1.3`。单文字侧栏的真实验收见 U02 条目。见[运行回执](integrated-history-recovery-product-receipt.json)及[插件安装回执](w07-plugin-install-receipt.json)。
 
 本范围11项完成、9项开放；全库138票为126 completed、3 wontfix、9开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
@@ -21,9 +21,9 @@
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验，U05与U15原请求同时等待。原生图片工具同时调用待验。 |
 | [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 完成 | 唯一图片回流并通过视觉核对，原位比较、采用、恢复及明确跨页同步完成；进程冷重开后范围、布局与素材历史保持。见[图片现场](image-validation-live.md#u10-单实例修订现场)。 |
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | U07、U10已完成，仍等待U06/U09/U14/U15/U16整票完成。 |
-| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原截图和右移50px输入已核对，正式唯一请求已领取，宿主对授权范围产生分歧并在出图前停止，原请求超时待核对。 |
-| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
-| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原请求和意图仍保留。独立局部修改已合入并通过固定地址新页、重开、返回及原图摘要核对；一次预算已保存，实际宿主、图片、质量及采用待验。 |
+| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原请求为 `unknown`。独立验收页已冻结原截图及确认按钮与文字整体右移50px的输入。独立一次预算未用，等待业务主聊天直接确认。 |
+| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 原请求为 `unknown`。独立512×512文字创作页已保存，无参考图片。独立一次预算未用，等待业务主聊天直接确认。 |
+| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原请求和意图仍保留。独立局部修改已合入并通过固定地址新页、重开、返回及原图摘要核对。独立一次预算未用，等待业务主聊天直接确认，图片、质量及采用待验。 |
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。0.1.3 已安装，本地页两件原版复用选择已保存，装配预算为零。插件页原等待已按授权结束；续期通知仅排队，挑战到期未生效，后继分析未开始。正式交付与收益仍待比较。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 
@@ -33,6 +33,6 @@
 
 独立反向验收的授权、输入和原连接单见[P12 反向更换现场](p12-reverse-chain-live.md)。W07 的同任务质量对照见[冻结源](w07-frozen-comparison-source.json)与[比较口径](../workflow-reliability/evidence/07-same-task-comparison.md)。
 
-[固定地址五路线点验](canvas-local-browser.md)记录本地入口、审阅、返回和浏览器重开。原主聊天续期已保存，真实资料核验、原请求及平台审批情况见[图片验收记录](image-validation-live.md)。
+[固定地址五路线点验](canvas-local-browser.md)记录本地入口、审阅、返回和浏览器重开。[图片验收记录](image-validation-live.md)记录原主聊天的续期、真实资料核验、原请求、平台审批及独立验收准备。
 
 最终集成源码 ee4acd28 的122文件全量回归1554/1554通过，源码摘要一致。[全量回执](confirmed-integrated-regression-20261111/result.json) 真实宿主待验票仍按上表维护。

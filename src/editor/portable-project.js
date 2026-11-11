@@ -92,6 +92,14 @@ export async function archivedBytes(s,id,path,expected) {
  const index=await archiveIndex(s,id);if(!index) return null;
  return entryBytes(s,id,index,path,expected);
 }
+export async function readRequestImage(s,id,file,expected) {
+ safePath(s,file);
+ if(!/^(assets|references|visual-drafts)\//.test(file))fail(s,`新请求素材不属于工程图片目录：${file}`);
+ const path=resolve(s.directory(id),file);await noLinks(s,path);
+ let bytes;try{bytes=await readFile(path);}catch{fail(s,`新请求素材文件待恢复：${file}`);}
+ if(!expected||digest(bytes)!==expected)fail(s,`新请求素材摘要不符：${file}`);
+ return {path,bytes};
+}
 // 仅用于新请求的可读输入；正式快照、旧 creation 与原执行契约保持原字节。
 export async function requestArtifact(s,id,artifact,file=artifact.file) {
  const result=clone(artifact);if(!portable(s,id))return s.resolveDataArtifact?s.resolveDataArtifact(id,result,file):result;
@@ -101,11 +109,7 @@ export async function requestArtifact(s,id,artifact,file=artifact.file) {
   if(matches.length!==1)fail(s,`新请求素材位置未保全或归属不唯一：${artifact.id??artifact.versionId??artifact.path}`);
   file=matches[0].path;
  }
- safePath(s,file);
- if(!/^(assets|references|visual-drafts)\//.test(file))fail(s,`新请求素材不属于工程图片目录：${file}`);
- const path=resolve(s.directory(id),file);await noLinks(s,path);
- let bytes;try{bytes=await readFile(path);}catch{fail(s,`新请求素材文件待恢复：${file}`);}
- if(!artifact.sha256||digest(bytes)!==artifact.sha256)fail(s,`新请求素材摘要不符：${file}`);
+ const {path}=await readRequestImage(s,id,file,artifact.sha256);
  return {...result,path};
 }
 export async function archivedQualification(s,id,version) {

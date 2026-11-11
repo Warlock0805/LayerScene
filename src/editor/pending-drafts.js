@@ -57,12 +57,27 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(derived.some(id=>!scope.selectedPageIds.includes(id)))throw new ProjectError('草稿范围须保留业务原选成员',409);
   const approvals=[...(input.approvalRefs??[]),body.approvalId,body.context?.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
   const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
- async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
-  const blocked=current.pages.some(page=>!page.exists)||changed.some(text=>text.startsWith('批准依据')||text.startsWith('制作清单已变化'));
-  if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(service.current(id),value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
-  let productionReplay=false;
-  if(input.confirmed===true&&!blocked)try{productionReplay=validateProduction(value)===true;}catch(error){if(!(error instanceof ProjectError))throw error;}
-  return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true),...(productionReplay?{productionReplay}:{})};});}
+ async function review(id,draftId,input={}){return exclusive(id,async()=>{
+  const value=await read(id,draftId);
+  if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};
+  const production=continuousProductionOperation(value.operation.path);
+  const check=async()=>{
+   const p=await project(id),current=basis(p,value.scope,value.operation),changed=changes(value.sourceBasis,current);
+   const missingPage=current.pages.some(page=>!page.exists),productionListChanged=changed.some(text=>text.startsWith('制作清单已变化'));
+   const blocked=missingPage||productionListChanged||changed.some(text=>text.startsWith('批准依据'));
+   let productionStale=productionListChanged&&!missingPage,productionReplay=false;
+   if(production&&!missingPage&&!productionListChanged)try{productionReplay=validateProduction(value)===true;}catch(error){
+    if(!(error instanceof ProjectError))throw error;
+    productionStale=true;changed.push(...(error.draftChanges??[error.message]));
+   }
+   if(productionStale)return {draft:clone(value),summary:preparationSummary(p,value),changes:changed,canStart:false,productionStale:true};
+   if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}
+   if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
+   if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(p,value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
+   return {draft:clone(value),summary:preparationSummary(p,value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true),...(productionReplay?{productionReplay}:{})};
+  };
+  return production&&input.confirmed===true?service.candidateOperation(id,check):check();
+ });}
  async function cancel(id,draftId){return exclusive(id,async()=>{const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);value.stage='cancelled';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value)};});}
  async function requestRefs(id,draftId){let names;const dir=join(directory(id),checked(draftId)+'.requests');try{names=await readdir(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}return Promise.all(names.filter(n=>n.endsWith('.json')).map(async name=>JSON.parse(await readFile(join(dir,name),'utf8'))));}
  async function registerRequest(id,draftId,namespace,requestId){
@@ -82,7 +97,14 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const reserve=()=>reserveIntent(id,value),production=continuousProductionOperation(value.operation.path);
   const original=production?await service.candidateOperation(id,reserve):await reserve();
   if(original)return original;
-  try{const result=await dispatch(clone(value));value.stage='submitted';if(result?.submissionReceipt){assertNoCredentials(result.submissionReceipt);value.submissionReceipt=clone(result.submissionReceipt);}value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};}value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};}
+  try{const result=await dispatch(clone(value));value.stage='submitted';if(result?.submissionReceipt){assertNoCredentials(result.submissionReceipt);value.submissionReceipt=clone(result.submissionReceipt);}value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){
+   if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){
+    value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;
+    if(error.draftChanges?.length)value.draftChanges=clone(error.draftChanges);
+    value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};
+   }
+   value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};
+  }
  }
  async function reserveIntent(id,value){
   await mkdir(directory(id),{recursive:true});

@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 
 const keys=['layout','text','values','overlay','artwork','changeArea'];
+export function productionDraftChange(service,message){
+ return Object.assign(service.editError(message,409),{draftChanges:[message]});
+}
 export function matchesProductionContract(batch,input){
  const original=batch.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(key=>[key,batch.confirmation[key]]));
  return !original||!(input.stopCondition!==undefined&&input.stopCondition!==original.stopCondition||

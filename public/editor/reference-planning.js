@@ -451,6 +451,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     if(current(openingTarget)&&saveAnalysis){const signature=JSON.stringify(analysisSettings),settingsKey=inputKey()+'-settings';if(localStorage.getItem(settingsKey)!==signature){instructions.value=analysisSettings.instructions??'';analysisIntent.value=analysisSettings.intent??'current';batchSource.value=analysisSettings.mode??'original';instructionsTouched=true;localStorage.setItem(settingsKey,signature);cache();}reviewProduction();renderBatchSource();message('当前为批次图项分析设置；保存后从批次唯一开始分析动作提交。清单修订仍保存到当前图项。');}
     if(options.restoreProduction){
       if(!current(openingTarget))return false;
+      if(options.productionChange){message(options.productionChange);return false;}
       const settings=options.restoreProduction,replay=options.productionReplay===true;
       if(!canRestoreProduction(settings,replay)){message(productionChanged);return false;}
       restoredProduction=replay?null:settings;

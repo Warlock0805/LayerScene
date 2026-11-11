@@ -495,7 +495,7 @@ async function prepareBatchDraft(draft,isCurrent=()=>true){
   return document.querySelector('#pending-draft-review-'+draft.id);
  }});
 }
-async function restorePendingDraft(draft,isCurrent,productionReplay=false){
+async function restorePendingDraft(draft,isCurrent,{productionReplay=false,productionChange}={}){
  if(project?.id!==draft.projectId||$('#editor').hidden)return;
  const {path,input}=draft.operation,pageId=input.context?.pageId??input.pageId??draft.scope.pageIds[0];
  if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}
@@ -517,7 +517,7 @@ async function restorePendingDraft(draft,isCurrent,productionReplay=false){
  if(componentAnalysisOperation(path))return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.text});
  if(continuousProductionOperation(path)){
   const listDigest=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
-  return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,restoreProduction:{...input,listDigest},productionReplay});
+  return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,restoreProduction:{...input,listDigest},productionReplay,productionChange});
  }
  if(draft.role==='editing')return openPanel('component-generation',generationPanel,$('#generation-button'),{creationId:input.creationId,batchId:input.batchId});
  if(/visual/.test(path))return $('#visual-button').onclick();
@@ -528,9 +528,15 @@ pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),
  onReturn:restorePendingDraft,
  onProductionReturn:async(message,returnFocus,stale)=>{
   const focused=document.activeElement,projectId=project?.id,pageId=currentPage()?.id;
+  const focusable=node=>node?.isConnected&&!node.disabled&&shown(node);
+  const externalId=!returnFocus&&focusable(focused)?focused.id:null;
   notice(message,'error');
   if(stale)await regularPlanningPanel.releaseRestoredProduction(true);
-  if(returnFocus&&projectId===project?.id&&pageId===currentPage()?.id&&(document.activeElement===focused||document.activeElement===document.body))[$('#continuous-create'),$('#generation-back')].find(node=>node?.isConnected&&!node.disabled&&shown(node))?.focus();
+  if(projectId!==project?.id||pageId!==currentPage()?.id||document.activeElement!==focused&&document.activeElement!==document.body)return;
+  if(returnFocus||externalId&&!focused.isConnected){
+   const matching=externalId?$('#component-generation').querySelector('#'+externalId):null;
+   [matching,$('#continuous-create'),$('#generation-back')].find(focusable)?.focus();
+  }
  },
  onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(continuousProductionOperation(draft.operation.path)&&draft.operation.input.pageId===currentPage()?.id)regularPlanningPanel.releaseRestoredProduction();if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
@@ -559,7 +565,7 @@ productionReviewRoot.before(revisionRoot);
 const syncRoot=$('#version-sync');syncRoot.remove();productionReviewRoot.before(syncRoot);
 const assemblyPanel=initSceneAssembly({root:$('#component-generation'),api,getProject:()=>project,getPage:currentPage,acceptProject,onState:state=>{singleGenerationPanel.observe();redesignPanel.observeAssembly(state);}});
 const generationPanel={async open(options={}){
- const {restoreProduction,productionReplay,...reopenOptions}=options;
+ const {restoreProduction,productionReplay,productionChange,...reopenOptions}=options;
  experienceProductionContext={projectId:project.id,pageId:currentPage().id,options:reopenOptions};
  if(restoreProduction&&activePanelContext?.options===options)activePanelContext.options=reopenOptions;
  if(options.pageId&&options.pageId!==currentPage().id)throw new Error('请先切换到目标页面');
@@ -569,7 +575,7 @@ const generationPanel={async open(options={}){
  let restored;
  if(!options.taskId&&!options.requestId){
   const c=currentStyleCreation();
-  restored=await planningPanel.openProduction({...reopenOptions,restoreProduction,productionReplay});
+  restored=await planningPanel.openProduction({...reopenOptions,restoreProduction,productionReplay,productionChange});
   if(c&&!options.onSaveProduction&&!options.productionSettings)await (c.mode==='restyle'?restylePanel:stylePagePanel).open({...options,creationId:c.id,stage:'production'});
  }
  redesignPanel.openStage('production',!!(options.taskId||options.requestId));await assemblyPanel.open({...options,readOnly:!!(options.taskId||options.requestId)});

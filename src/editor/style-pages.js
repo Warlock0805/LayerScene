@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { freezeProductionReview, matchesProductionContract, matchesProductionReplayScope } from './production-scope.js';
+import { freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange } from './production-scope.js';
 import { allocateProductionBudgets, selectedProductionScope } from '../../public/editor/business-operation.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -332,20 +332,20 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     return service.candidateOperation(id, async () => {
       const p=service.current(id);let createdApprovalId,createdBatchId,ownRevision=0,changedCreation,previousCreation;try{
       const c = creation(id, input.creationId), plan = requiredPlan(c);
+      if(input.listDigest!==undefined&&input.listDigest!==plan.digest)throw productionDraftChange(service,'正式风格清单已修订，请重新审阅实际成员与预算');
       guardStylePageContent(service, id, c, 'create');
       if (!c.planReview || c.planReview.planDigest !== plan.digest || c.visualReview?.planDigest !== plan.digest) fail('请先分别确认完整预览和当前组件清单');
       currentPlanPage(id, c); await resolveStyle(id, c.styleVersionId, c.sourcePageId);
-      if(input.listDigest!==undefined&&input.listDigest!==plan.digest)fail('正式风格清单已修订，请重新审阅实际成员与预算');
       const ids=input.componentIds??plan.rows.map(r=>r.id);if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!plan.rows.some(r=>r.id===id)))fail('请选择当前实际清单中的制作成员');
       const {key,batches,prior}=productionBatch(id,c,ids);
-      if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==digest(currentPlanPage(id,c)))fail('目标页面已变化，请重新审阅本图范围');
-      if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,selectedProductionScope(listState(id,c.pageId).scope,ids)))fail('组件成员、复用版本或执行范围已变化，请重新审阅本图');
+      if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==digest(currentPlanPage(id,c)))throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
+      if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,selectedProductionScope(listState(id,c.pageId).scope,ids)))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
       const draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
       const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview);
       if(!prior&&!productionReview)fail('新制作批次须先完成覆盖与保留要求审阅');
       if(prior){
         if(prior.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview,next=freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview),{preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))fail('制作范围与保留要求已变化，请重新审阅新范围；原任务保留');}
-        if(!matchesProductionContract(prior,input)||!matchesProductionReplayScope(prior,input.expectedScope))fail('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};
+        if(!matchesProductionContract(prior,input)||!matchesProductionReplayScope(prior,input.expectedScope))throw productionDraftChange(service,'制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};
       }
       const earlier=batches.filter(b=>b.pageId===c.pageId&&b.listDigest===c.planReview.listDigest).flatMap(b=>b.members);
       if(!earlier.length)assertPlanTarget(id,c);

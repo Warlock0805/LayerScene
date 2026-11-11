@@ -267,6 +267,34 @@ test('永久删除终态保存失败可冷启动恢复同一范围，禁止扩�
  assert.deepEqual((await cold.deleteResourceBatch(p.id,value.input)).versions.map(v=>v.id),[ids[2]]);
 });
 
+test('永久删除终态保存期间撤销不会复活已清理的组件',async t=>{
+ for(const batch of [false,true]){
+  const f=await fixture(t),p=await f.service.importPng(f.p.id,{name:'待永久删除',bytes:f.png}),version=p.versions[0];
+  await f.service.layers(p.id,{action:'delete',pageId:p.pages[0].id,ids:[p.pages[0].instances[0].id]});
+  await f.service.library(p.id,{versionId:version.id,deleted:true});
+  let path='/delete-resource-batch',input;
+  if(batch)({input}=await plan(f,'version','purge',[version.id]));
+  else{
+   const target={kind:'version',resourceId:version.id},preview=await f.call(f.base+'/preview-resource-purge',target);
+   assert.equal(preview.status,200);
+   path='/purge-resource';
+   input={...target,operationId:'purge-version',revision:preview.value.revision,previewDigest:preview.value.digest,confirmed:true};
+  }
+  let release,arrive,saves=0;
+  const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),write=f.service.projectFileIO.writeFile;
+  f.service.projectFileIO.writeFile=async(...args)=>{if(++saves===2){arrive();await gate;}return write(...args);};
+  const deleting=f.call(f.base+path,input);
+  await Promise.race([arrived,deleting.then(result=>assert.fail(JSON.stringify(result)))]);
+  const undoing=f.service.undo(p.id);
+  release();
+  const [deleted,undone]=await Promise.all([deleting,undoing]);
+  assert.equal(deleted.status,200);
+  assert.deepEqual(undone.versions,[]);
+  assert.deepEqual(f.service.current(p.id).versions,[]);
+  assert.deepEqual((await new ProjectService(f.root).open(p.id)).versions,[]);
+ }
+});
+
 test('批量永久删除重试界面锁定原成员，成功后撤销不能复活素材',async t=>{
  const f=await fixture(t),ids=await versions(f),p=f.service.current(f.p.id);await f.service.layers(p.id,{action:'delete',ids:p.pages[0].instances.map(i=>i.id),pageId:p.pages[0].id});await apply(f,'version','delete',ids);
  const value=await plan(f,'version','purge',ids.slice(0,2)),save=f.service.save.bind(f.service);let saves=0;

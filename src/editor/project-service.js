@@ -59,6 +59,8 @@ export function checkedId(id) {
   return id;
 }
 export class ProjectService {
+  resourceRemovals = new Map();
+
   startImageImport(id,input) { return this.candidateOperation(id,()=>startImageImport(this,id,input)); }
   uploadImageImportItem(id,input) { return this.candidateOperation(id,()=>uploadImageImportItem(this,id,input)); }
   imageImportState(id) { return imageImportState(this,id); }
@@ -167,8 +169,18 @@ export class ProjectService {
   }
   previewResourcePurge(id,input) { return this.candidateOperation(id,()=>previewResourcePurge(this,id,input)); }
   previewResourceBatch(id,input) { return this.candidateOperation(id,()=>previewResourceBatch(this,id,input)); }
-  deleteResourceBatch(id,input) { return this.candidateOperation(id,()=>deleteResourceBatch(this,id,input)); }
-  purgeResource(id,input) { return this.candidateOperation(id,()=>purgeResource(this,id,input)); }
+  deleteResourceBatch(id,input) {
+    const remove=()=>deleteResourceBatch(this,id,input);
+    return input?.mode==='purge'?this.protectResourceRemoval(id,remove):this.candidateOperation(id,remove);
+  }
+  purgeResource(id,input) { return this.protectResourceRemoval(id,()=>purgeResource(this,id,input)); }
+  protectResourceRemoval(id,remove) {
+    return this.candidateOperation(id,async()=>{
+      const removal=remove();
+      this.resourceRemovals.set(id,removal);
+      try{return await removal;}finally{this.resourceRemovals.delete(id);}
+    });
+  }
   purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
   // 仅供停止产品服务后的独立维护实例使用，不通过 HTTP 暴露。
   retireProject(id,input) { return retireProject(this,id,input); }
@@ -293,9 +305,11 @@ export class ProjectService {
     p.libraryTrash=deleted?[...trash,versionId]:trash.filter(value=>value!==versionId);
     p.revision++;return copy(p);
   }
-  async undo(id) { return this.candidateOperation(id,()=>this.restoreEdit(id,'undo')); }
-  async redo(id) { return this.candidateOperation(id,()=>this.restoreEdit(id,'redo')); }
-  restoreEdit(id,direction) {
+  async undo(id) { return this.restoreEdit(id,'undo'); }
+  async redo(id) { return this.restoreEdit(id,'redo'); }
+  async restoreEdit(id,direction) {
+    // 文件清理与历史快照修剪全部结束后，再读取当前工程和历史。
+    while(this.resourceRemovals.has(id))await this.resourceRemovals.get(id).catch(()=>{});
     const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
     if(next){
       const visualDetailSources=new Set((before.pageOperations??[]).filter(record=>record.kind==='fork-visual-detail').map(record=>record.input.pageId));

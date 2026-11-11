@@ -156,6 +156,41 @@ test('恢复请求在途时轮询重画仍禁用恢复入口，只提交一次',
  assert.equal(f.service.current(f.project.id).instanceEditing.operations.length,1);
 });
 
+test('采用请求在途时切换并选回同一对象，重画后仍只提交一次',async t=>{
+ const f=await fixture(t),{page}=f,{$}=page;
+ await select(f);await page.click('#generation-button');
+ const path=`/api/projects/${f.project.id}/adopt-candidate`,buttonId=`#adopt-${f.candidate.id}`;
+ let arrive,release,duplicate;
+ const arrived=new Promise(resolve=>{arrive=resolve;}),paused=new Promise(resolve=>{release=resolve;});
+ const asset=f.service.asset;
+ f.service.asset=async function(...args){
+  const bytes=await asset.apply(this,args);
+  if(args[1]===f.versionId){arrive();await paused;}
+  return bytes;
+ };
+ const adopting=page.click(buttonId);
+ try{
+  await arrived;
+  await page.poll();
+  await select(f,f.project.pages[0].instances[1].id);
+  await select(f);
+  await page.poll();
+  const adopt=$(buttonId);
+  if(!adopt.disabled){
+   duplicate=page.click(buttonId);
+   await page.waitFor(()=>f.requests.filter(request=>request.method==='POST'&&request.path===path).length>1);
+  }
+  assert.equal(f.requests.filter(request=>request.method==='POST'&&request.path===path).length,1);
+  assert.equal(adopt.disabled,true);
+  assert.doesNotMatch(adopt.textContent,/重试/);
+ }finally{
+  release();
+  await Promise.all([adopting,duplicate]);
+  f.service.asset=asset;
+ }
+ assert.match($(`#adopt-${f.candidate.id}`).parentElement.children[0].textContent,/已采用/);
+});
+
 for(const restoringVersion of [false,true]){
  test(`同页切换对象后，迟到的${restoringVersion?'恢复':'采用'}回执保留当前对象的比较、反馈与焦点`,async t=>{
   const f=await fixture(t),{page}=f,{$}=page;
@@ -180,6 +215,29 @@ for(const restoringVersion of [false,true]){
   assert.equal(page.document.activeElement,$(`#version-preview-${f.versionId}`));
   await page.click('#candidate-current');
   assert.equal(layer(other.id).querySelector('img').src,`${path}/assets/${other.versionId}`);
+ });
+
+ test(`同一对象后选的版本比较在${restoringVersion?'恢复':'采用'}回执后保持`,async t=>{
+  const f=await fixture(t),{page}=f,{$}=page;
+  const path=`/api/projects/${f.project.id}`,prior=f.instance.versionId,alternate=f.versionId;
+  const latestComparison=restoringVersion?alternate:prior,confirmed=restoringVersion?prior:alternate;
+  await select(f);await page.click('#generation-button');
+  if(restoringVersion)await page.click(`#adopt-${f.candidate.id}`);
+  await page.click(restoringVersion?`#version-preview-${prior}`:`#preview-${f.candidate.id}`);
+  const gate=page.delayNextResponse({path:path+(restoringVersion?'/restore-version':'/adopt-candidate')});
+  const saving=page.click(restoringVersion?`#version-restore-${prior}`:`#adopt-${f.candidate.id}`);
+  const previewId=`#version-preview-${latestComparison}`;
+  try{
+   await gate.arrived;
+   await page.click(previewId);
+  }finally{gate.release();await saving;}
+  const currentImage=()=>$(`.instance[data-id="${f.instance.id}"]`).querySelector('img').src;
+  assert.equal(currentImage(),`${path}/assets/${latestComparison}`);
+  assert.match($('#revision-source').textContent,restoringVersion?/素材版本 1/:/素材版本 2/);
+  assert.match($('#codex-status').textContent,restoringVersion?/已恢复并保存/:/已采用并保存/);
+  assert.equal(page.document.activeElement,$(previewId));
+  await page.click('#candidate-current');
+  assert.equal(currentImage(),`${path}/assets/${confirmed}`);
  });
 }
 

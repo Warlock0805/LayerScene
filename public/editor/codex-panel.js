@@ -38,7 +38,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     captureFields();
     if(!scopes.has(key)){
       const draft=drafts[key],record=draft?saved.find(r=>r.requestId===draft.currentRequestId&&recordScope(r)===key):saved.findLast(r=>key&&recordScope(r)===key);
-      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',pendingAdoptions:draft?.pendingAdoptions??[],pendingRestores:draft?.pendingRestores??{},restoring:new Set(),submitting:false,proposal:null,actionMessage:'',reviewText:''});
+      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',pendingAdoptions:draft?.pendingAdoptions??[],pendingRestores:draft?.pendingRestores??{},adopting:new Set(),restoring:new Set(),submitting:false,proposal:null,actionMessage:'',reviewText:''});
     }
     view=scopes.get(key);input.value=view.text;mode.value=view.mode;budget.value=view.budget;stop.value=view.stop;
     generationFields.hidden=mode.value!=='image';review.textContent=view.reviewText;approve.hidden=!view.proposal;approve.disabled=view.submitting;
@@ -84,7 +84,8 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     for(let node=root;node;node=node.parentElement)if(node.hidden)return;
     const buttons=[...candidates.querySelectorAll('button')],next=buttons.find(button=>button.id===savedFocus.previewId&&!button.disabled)??buttons.find(button=>button.id==='candidate-current'&&!button.disabled);next?.focus();
   }
-  function showPreview(candidate){previewCandidate(candidate);}
+  let previewEpoch=0;
+  function showPreview(candidate){previewEpoch++;previewCandidate(candidate);}
   async function loadCandidates(){
     const selection=getSelection(),key=keyOf(selection);if(!selection)return;
     const epoch=candidateSelectionEpoch,target=candidateTargetOf(selection);
@@ -109,12 +110,12 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       }
       if(preparation&&owner.pendingPreparation===preparation&&!owner.current&&owner.actionMessage===preparation.message&&input.value===preparation.text&&selection.instance.id===preparation.instanceId){const original=saved.find(r=>r.requestId===preparation.requestId&&recordScope(r)===owner.key);if(original){owner.current=original;owner.actionMessage='';owner.pendingPreparation=null;persist();render();}}
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
-      const pendingAdoptions=value.candidates.filter(candidate=>owner.pendingAdoptions.includes(candidate.id)).map(candidate=>candidate.id);
+      const adoptionStates=value.candidates.map(candidate=>[owner.pendingAdoptions.includes(candidate.id),owner.adopting.has(candidate.id)]);
       const restoreStates=value.versions.map(version=>{
         const key=restoreKeyOf(selection,version);
         return [owner.pendingRestores[key],owner.restoring.has(key)];
       });
-      const renderKey=JSON.stringify([target,value,pendingAdoptions,restoreStates]);
+      const renderKey=JSON.stringify([target,value,adoptionStates,restoreStates]);
       if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(getSelection(),value);}
     }catch(error){
       if(isCurrent()){candidateRenderKey='';candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}
@@ -131,16 +132,25 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     const owner=view,epoch=candidateSelectionEpoch,key=keyOf(selection);
     const isCurrent=()=>owner===view&&epoch===candidateSelectionEpoch&&key===keyOf(getSelection());
     const actionFeedback=text=>{if(isCurrent())feedback(text,owner,epoch);};
+    const clearSubmittedPreview=submittedPreview=>{if(isCurrent()&&previewEpoch===submittedPreview)showPreview(null);};
     candidates.replaceChildren();
     const heading=el('h3','当前对象的候选与历史');candidates.append(heading);
     if(!value.candidates.length)candidates.append(el('p','当前对象还没有修改候选。'));
     const original=el('button','返回当前显示');original.id='candidate-current';original.type='button';original.onclick=()=>showPreview(null);candidates.append(original);
     for(const candidate of value.candidates.slice().reverse()){
       const row=el('div'),label=el('p',`${candidate.requirements??'对象修改'} · ${candidate.adoptedAt?'已采用':candidate.conflict?'目标已变化，保留候选':'待采用'}`),preview=el('button','在原位置预览'),adopt=el('button','采用此候选');preview.type=adopt.type='button';preview.id=`preview-${candidate.id}`;adopt.id=`adopt-${candidate.id}`;
-      preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});const pending=owner.pendingAdoptions.includes(candidate.id);if(pending)adopt.textContent='重试保存此候选';adopt.disabled=(candidate.conflict||!!candidate.adoptedAt)&&!(pending&&candidate.adoptedAt);
+      preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});
+      const updateAdoptButton=()=>{
+        const adopting=owner.adopting.has(candidate.id),pending=owner.pendingAdoptions.includes(candidate.id);
+        adopt.disabled=adopting||((candidate.conflict||!!candidate.adoptedAt)&&!(pending&&candidate.adoptedAt));
+        adopt.textContent=adopting?'正在保存候选采用…':pending?'重试保存此候选':'采用此候选';
+      };
+      updateAdoptButton();
       adopt.onclick=async()=>{
-        if(adopt.disabled||!isCurrent())return;
-        adopt.disabled=true;
+        if(adopt.disabled||owner.adopting.has(candidate.id)||!isCurrent())return;
+        const submittedPreview=previewEpoch;
+        owner.adopting.add(candidate.id);
+        updateAdoptButton();
         let savedProject;
         try{
           savedProject=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});
@@ -148,14 +158,15 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
         }catch(error){
           if(!owner.pendingAdoptions.includes(candidate.id))owner.pendingAdoptions.push(candidate.id);
           actionFeedback(`采用失败：${error.message}。候选与原目标记录保留，可重试保存同一候选。`);
-          adopt.disabled=false;
+        }finally{
+          owner.adopting.delete(candidate.id);
+          persistDrafts();
         }
-        persistDrafts();
         if(savedProject){
-          if(isCurrent())showPreview(null);
+          clearSubmittedPreview(submittedPreview);
           acceptProject(savedProject);
           actionFeedback('候选已采用并保存，可撤销或恢复。');
-        }
+        }else updateAdoptButton();
         await loadCandidates();
       };
       const info=el('details'),summary=el('summary','来源与审核详情'),body=el('pre');info.dataset.disclosureKey='candidate:'+candidate.id;body.textContent=JSON.stringify({source:candidate.source,original:candidate.targetSnapshot,candidate:candidate.preview,message:candidate.message},null,2);info.append(summary,body);row.append(label,preview,adopt,info);candidates.append(row);
@@ -172,6 +183,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       updateRestoreButton();
       restore.onclick=async()=>{
         if(restore.disabled||owner.restoring.has(restoreKey)||!isCurrent())return;
+        const submittedPreview=previewEpoch;
         const savedFocus=captureRestoreFocus(restore,preview.id);
         const operation=owner.pendingRestores[restoreKey]??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};
         owner.restoring.add(restoreKey);
@@ -192,7 +204,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
         }
         try{
           if(savedProject){
-            if(isCurrent())showPreview(null);
+            clearSubmittedPreview(submittedPreview);
             acceptProject(savedProject);
             actionFeedback('素材版本已恢复并保存，可撤销。');
           }else updateRestoreButton();
@@ -279,7 +291,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();
-  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){focusSession++;candidateSelectionEpoch++;lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
+  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){focusSession++;candidateSelectionEpoch++;lastSelection=key;candidateRenderKey='';showPreview(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
   return {
     selectionChanged,
     async open(options={}){

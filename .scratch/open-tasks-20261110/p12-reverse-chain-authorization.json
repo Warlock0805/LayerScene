@@ -20,8 +20,9 @@
     "id": "924c9540-1a1c-4bac-a9cf-f708ef624291",
     "digest": "1b78acc13e53d974d08a41fee0cd087c8135a173924750679acfc5844c2debb4",
     "expiresAt": 1794386258324,
-    "state": "awaiting-native-user-message",
+    "state": "expired-without-native-result",
     "editorClientCheck": "failed",
-    "manualNoticeReserved": 1
+    "manualNoticeReserved": 1,
+    "manualNoticeObserved": 0
   }
 }

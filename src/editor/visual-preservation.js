@@ -3,6 +3,11 @@ import { digest } from './reference-planning.js';
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
+export function visualCandidateSourceConflict(input,candidate){
+ const source=input?.detailTarget?.source;
+ return source?.kind==='candidate'&&(!source.file||!candidate||candidate.id!==source.id||candidate.file!==source.file||candidate.sha256!==source.sha256)?
+  '所选视觉稿图片已变化，请回到「页面需求」核对源图并重新保存和审阅':null;
+}
 export function freezeVisualPreservation(service,id,page,input,value={}){
  const fail=message=>{throw service.editError(message,409);};
  if(!value||typeof value!=='object')fail('保留要求须分别列出六项内容');

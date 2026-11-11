@@ -1,3 +1,8 @@
+export function visualDetailSourceConflict(input){
+ return input?.detailTarget?.source?.kind==='candidate'&&(input.structureReference||input.structureReferenceId)?
+  '这份细节需求同时冻结了视觉稿版本与旧截图，请回到「页面需求」核对所选视觉稿及圈选，保存后重新审阅并确认范围与预算':null;
+}
+
 export function createDetailTarget({root,onChange=()=>{},onLayer}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(text,node)=>{const label=el('label',text);label.append(node);return label;};

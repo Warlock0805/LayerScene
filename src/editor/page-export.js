@@ -50,6 +50,9 @@ function assertCurrent(service,id,record){
  const current=service.current(id);
  if(current.revision!==record.revision||fingerprint(current,record.pageId)!==record.projectDigest)throw service.editError('工程已变化，请重新导出当前页面；当前编辑已保留。',409);
 }
+function assertBackupCurrent(service,id,record){
+ if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+}
 function coversReviewedPage(project,state,page){
  if(state.status!=='complete'||state.layout.status!=='pass'||state.pageDigest!==hash(page))return false;
  const batch=project.sceneAssembly.batches.find(b=>b.id===state.batchId),plan=batch.plans.find(p=>p.digest===batch.appliedPlanDigest);
@@ -160,11 +163,11 @@ export async function finishPageExport(service,id,input){
  files.set('layout.json',Buffer.from(JSON.stringify({...record.layout,quality,listDigest:record.listDigest},null,2)));
  let projectBackup;
  if(input.includeProjectBackup===true){
-  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  assertBackupCurrent(service,id,record);
   // finishPageExport 已持有工程操作锁，直接复用打包边界，避免再次取得同一把锁。
   const archive=await backupProject(service,id);
   assertCurrent(service,id,record);
-  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
+  assertBackupCurrent(service,id,record);
   files.set('project.layerscene.json',Buffer.from(JSON.stringify(archive)));
   projectBackup={path:'project.layerscene.json',archiveId:archive.id,digest:archive.digest,revision:record.revision,scope:'whole-project'};
  }
@@ -246,7 +249,7 @@ export async function existingAssetsExportState(service,id,exportId,expected){
  const record=records(service).get(exportId);
  if(!record)return {status:'expired',id:exportId};
  if(record.projectId!==id||!matchesDeliveryScope(record.existingAssets,expected)||record.result)throw service.editError('原快照的交付或冻结归属待核对',409);
- try{assertCurrent(service,id,record);}
+ try{assertCurrent(service,id,record);assertBackupCurrent(service,id,record);}
  catch(error){if(error.status!==409)throw error;return {status:'expired',id:exportId};}
   const snapshot=expected.includeSnapshot==='true'?{
   id:record.id,projectId:record.projectId,pageId:record.pageId,revision:record.revision,layout:record.layout,quality:record.quality,listDigest:record.listDigest,existingAssets:record.existingAssets,

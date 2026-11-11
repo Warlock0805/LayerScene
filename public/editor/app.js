@@ -12,7 +12,7 @@ import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
 import { initProjectOnboarding } from './project-onboarding.js';
-import {componentAnalysisOperation} from './business-operation.js';
+import {componentAnalysisOperation,continuousProductionOperation} from './business-operation.js';
 import {createPendingDraftWorkbench} from './pending-drafts.js';
 import { initPortableProject } from './portable-project.js';
 import { initSuitePlan } from './suite-plan.js';
@@ -53,7 +53,7 @@ function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)dele
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks});return data;}
+async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks,draftChanges:data.draftChanges});return data;}
 async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path))return pendingDraftWorkbench.submit(path,body,{role:componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning'});
  return conversations?conversations.request(path,body):rawApi(path,body);
@@ -495,7 +495,7 @@ async function prepareBatchDraft(draft,isCurrent=()=>true){
   return document.querySelector('#pending-draft-review-'+draft.id);
  }});
 }
-async function restorePendingDraft(draft,isCurrent){
+async function restorePendingDraft(draft,isCurrent,{productionReplay=false,productionChange}={}){
  if(project?.id!==draft.projectId||$('#editor').hidden)return;
  const {path,input}=draft.operation,pageId=input.context?.pageId??input.pageId??draft.scope.pageIds[0];
  if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}
@@ -515,6 +515,10 @@ async function restorePendingDraft(draft,isCurrent){
  if(path==='/api/codex/requests')return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'edit',requirements:input.text});
  if(path==='/api/component-codex/requests'&&input.context?.instanceId){const approval=project.componentGeneration?.revisionApprovals?.find(a=>a.id===input.context.approvalId);return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,instanceId:input.context.instanceId,mode:'image',requirements:input.text,maxCalls:input.context.maxCalls,stopCondition:approval?.stopCondition});}
  if(componentAnalysisOperation(path))return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.text});
+ if(continuousProductionOperation(path)){
+  const listDigest=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
+  return openPanel('component-generation',generationPanel,$('#generation-button'),{pageId,restoreProduction:{...input,listDigest},productionReplay,productionChange});
+ }
  if(draft.role==='editing')return openPanel('component-generation',generationPanel,$('#generation-button'),{creationId:input.creationId,batchId:input.batchId});
  if(/visual/.test(path))return $('#visual-button').onclick();
  return openPanel('reference-planning',planningPanel,$('#reference-button'),{creationId:input.creationId,instructions:input.instructions??input.instruction});
@@ -522,7 +526,20 @@ async function restorePendingDraft(draft,isCurrent){
 pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onPrepareBatch:prepareBatchDraft,
  onPending:(draft,error)=>{if(error?.conversationWait)return projectOnboarding.requireBinding({...error.conversationWait,draft});notice('草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。');const opening=openPanel('conversation-workbench',conversations,$('#conversation-button'),{role:draft?.role,pendingDraftId:draft?.id});$('#conversation-more').open=true;return opening;},
  onReturn:restorePendingDraft,
- onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
+ onProductionReturn:async(message,returnFocus,stale)=>{
+  const focused=document.activeElement,projectId=project?.id,pageId=currentPage()?.id;
+  const focusable=node=>node?.isConnected&&!node.disabled&&shown(node);
+  const externalId=!returnFocus&&focusable(focused)?focused.id:null;
+  const previous=externalId?regularPlanningPanel.captureProductionFocus(focused):null;
+  notice(message,'error');
+  if(stale)await regularPlanningPanel.releaseRestoredProduction(true);
+  if(projectId!==project?.id||pageId!==currentPage()?.id||document.activeElement!==focused&&document.activeElement!==document.body)return;
+  if(returnFocus||externalId&&!focused.isConnected){
+   const sameControl=regularPlanningPanel.matchProductionFocus(previous);
+   [sameControl,previous?$('#continuous-coverage'):null,$('#continuous-create'),$('#generation-back')].find(focusable)?.focus();
+  }
+ },
+ onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(continuousProductionOperation(draft.operation.path)&&draft.operation.input.pageId===currentPage()?.id)regularPlanningPanel.releaseRestoredProduction();if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
 conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await Promise.all([originalConversationOpen(...args),pendingDraftWorkbench.refresh()]);};
@@ -553,7 +570,24 @@ $('#component-generation').querySelector('.planning-heading').after(productionRe
 productionReviewRoot.before(revisionRoot);
 const syncRoot=$('#version-sync');syncRoot.remove();productionReviewRoot.before(syncRoot);
 const assemblyPanel=initSceneAssembly({root:$('#component-generation'),api,getProject:()=>project,getPage:currentPage,acceptProject,onState:state=>{singleGenerationPanel.observe();redesignPanel.observeAssembly(state);}});
-const generationPanel={async open(options={}){experienceProductionContext={projectId:project.id,pageId:currentPage().id,options};if(options.pageId&&options.pageId!==currentPage().id)throw new Error('请先切换到目标页面');if(options.instanceId){if(!currentPage().instances.some(i=>i.id===options.instanceId))throw new Error('原对象已移除，请重新选择');select(options.instanceId);}versionSyncPanel.open();await codexPanel.open(options);await singleGenerationPanel.open(options);const back=$('#generation-back');back.textContent=options.onReturn?'返回批量总览':'返回画布';back.onclick=()=>{if(options.onReturn)return options.onReturn();closePanel();};if(!options.taskId&&!options.requestId){const c=currentStyleCreation();await planningPanel.openProduction(options);if(c&&!options.onSaveProduction&&!options.productionSettings)await (c.mode==='restyle'?restylePanel:stylePagePanel).open({...options,creationId:c.id,stage:'production'});}redesignPanel.openStage('production',!!(options.taskId||options.requestId));await assemblyPanel.open({...options,readOnly:!!(options.taskId||options.requestId)});$('#scene-assembly').hidden=!!currentStyleCreation()&&!options.taskId&&!options.requestId&&!options.onSaveProduction&&!options.productionSettings;},close(){versionSyncPanel.close();codexPanel.close();planningPanel.closeProduction();singleGenerationPanel.close();assemblyPanel.close();}};
+const generationPanel={async open(options={}){
+ const {restoreProduction,productionReplay,productionChange,...reopenOptions}=options;
+ experienceProductionContext={projectId:project.id,pageId:currentPage().id,options:reopenOptions};
+ if(restoreProduction&&activePanelContext?.options===options)activePanelContext.options=reopenOptions;
+ if(options.pageId&&options.pageId!==currentPage().id)throw new Error('请先切换到目标页面');
+ if(options.instanceId){if(!currentPage().instances.some(i=>i.id===options.instanceId))throw new Error('原对象已移除，请重新选择');select(options.instanceId);}
+ versionSyncPanel.open();await codexPanel.open(options);await singleGenerationPanel.open(options);
+ const back=$('#generation-back');back.textContent=options.onReturn?'返回批量总览':'返回画布';back.onclick=()=>{if(options.onReturn)return options.onReturn();closePanel();};
+ let restored;
+ if(!options.taskId&&!options.requestId){
+  const c=currentStyleCreation();
+  restored=await planningPanel.openProduction({...reopenOptions,restoreProduction,productionReplay,productionChange});
+  if(c&&!options.onSaveProduction&&!options.productionSettings)await (c.mode==='restyle'?restylePanel:stylePagePanel).open({...options,creationId:c.id,stage:'production'});
+ }
+ redesignPanel.openStage('production',!!(options.taskId||options.requestId));await assemblyPanel.open({...options,readOnly:!!(options.taskId||options.requestId)});
+ $('#scene-assembly').hidden=!!currentStyleCreation()&&!options.taskId&&!options.requestId&&!options.onSaveProduction&&!options.productionSettings;
+ return restored;
+},close(){versionSyncPanel.close();codexPanel.close();planningPanel.closeProduction();singleGenerationPanel.close();assemblyPanel.close();}};
 const sceneVisualsPanel=initSceneVisuals({onCandidate:options=>openPanel('component-generation',generationPanel,$('#generation-button'),options),root:$('#scene-visuals'),onSettingsChange:()=>visualPanel.refreshModeFeedback(),api,getProject:()=>project,getPage:currentPage,acceptProject,previewCandidate:showCandidate,onBack:closePanel,readSettings:()=>visualPanel.readSettings(),loadSettings:settings=>visualPanel.loadSettings(settings)});
 
 const portablePanel=initPortableProject({root:$('#portable-project'),api,getProject:()=>project,onBack:closePanel,fontAvailable,save:async id=>{const saved=await api(`/api/projects/${id}/save`,{});if(project?.id===id&&project.revision===saved.revision)markDirty(false);},openOriginal:id=>run(async()=>{if(!id||!leave())return;await open(id);})});
@@ -584,7 +618,7 @@ const stylePageOptions={unified:true,api,getProject:()=>project,getPage:currentP
 const stylePagePanel=initStylePages({...stylePageOptions,root:styleAnalysisRoot,productionRoot:styleProductionRoot});
 const restylePanel=initRestylePages({...stylePageOptions,root:restyleAnalysisRoot,productionRoot:restyleProductionRoot});
 const currentStyleCreation=()=>project.stylePages?.creations.find(c=>c.pageId===currentPage().id);
-const planningPanel={...regularPlanningPanel,async open(options={}){stylePagePanel.close();restylePanel.close();await regularPlanningPanel.open(options);redesignPanel.openStage('analysis',!!(options.requestId||options.production));const c=currentStyleCreation();if(c&&!options.requestId&&!options.production&&!options.analysisSettings&&!options.onSaveAnalysis){await (c.mode==='restyle'?restylePanel:stylePagePanel).open({...options,creationId:c.id,stage:'analysis'});}},close(){stylePagePanel.close();restylePanel.close();regularPlanningPanel.close();}};
+const planningPanel={...regularPlanningPanel,async open(options={}){stylePagePanel.close();restylePanel.close();const opened=await regularPlanningPanel.open(options);redesignPanel.openStage('analysis',!!(options.requestId||options.production));const c=currentStyleCreation();if(c&&!options.requestId&&!options.production&&!options.analysisSettings&&!options.onSaveAnalysis){await (c.mode==='restyle'?restylePanel:stylePagePanel).open({...options,creationId:c.id,stage:'analysis'});}return opened;},close(){stylePagePanel.close();restylePanel.close();regularPlanningPanel.close();}};
 const batchComponentPanel=initBatchComponentProduction({root:$('#batch-component-production'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,onReview:(pageId,scope)=>{showStylePage(pageId);return openPanel('reference-planning',planningPanel,$('#reference-button'),{...scope,onReturn:()=>openComponentScope('analysis',scope.batchId)});},onProduction:(pageId,options)=>{showStylePage(pageId);return openPanel('component-generation',generationPanel,$('#generation-button'),options);}});
 
 const batchVisualPanel=initBatchVisualCreation({onEditSettings:options=>{

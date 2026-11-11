@@ -39,7 +39,8 @@ import { createConversationAvailability } from './conversation-availability.js';
 import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
-import {businessOperationKind,componentAnalysisOperation} from '../../public/editor/business-operation.js';
+import {businessOperationKind,componentAnalysisOperation,continuousProductionOperation,selectedProductionScope} from '../../public/editor/business-operation.js';
+import {assertPriorProductionPreservation,matchesProductionContract,matchesProductionReplayScope,productionDraftChange} from './production-scope.js';
 import {createPendingDrafts} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
@@ -146,6 +147,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   };
   const prepareBatch=async(id,batch,input={})=>{
     if(!batch||input.enabled===false)return;
+    assertPriorProductionPreservation(service,id,batch);
     checkExpectedBinding(id,batch.pageId,batch.confirmation?.expectedBinding);
     assertBatchExecution(service,id,batch);
     assertBatchAuthorization(service,service.current(id),batch);
@@ -267,6 +269,29 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         assertExistingAssetsScope(service,project,service.pageFor(project,input.pageId),input.existingAssets,{start:true});
       }
     },
+    validateProductionReservation:draft=>{
+      const {pageId,listDigest,expectedPageDigest,expectedScope,componentIds,memberBudgets}=draft.operation.input,id=draft.projectId;
+      const stale=()=>{throw productionDraftChange(service,'原制作草稿的界面、清单或制作范围已变化，请重新审阅当前设置。');};
+      const project=service.current(id);
+      if(!project.pages.some(page=>page.id===pageId)||componentIds!==undefined&&!Array.isArray(componentIds))stale();
+      const formal=project.stylePages?.creations.find(creation=>creation.pageId===pageId);
+      const state=formal?stylePages.listState(id,pageId):continuous.inspect(id,pageId,componentIds);
+      const frozenListDigest=listDigest===undefined&&formal?draft.sourceBasis.formalProductionListDigest:listDigest;
+      if(formal&&frozenListDigest===undefined)throw productionDraftChange(service,'旧制作草稿缺少可核对的原清单依据，请返回当前制作重新审阅并明确开始。');
+      if(!state.draft||!state.analysis?.isCurrentDraft||state.draft.digest!==frozenListDigest)stale();
+      const ids=componentIds??state.draft.rows.map(row=>row.id);
+      const scope=selectedProductionScope(state.scope,ids);
+      if(!scope.members.length||scope.members.length+scope.blockedComponentIds.length!==ids.length)stale();
+      const ordered=state.draft.rows.filter(row=>ids.includes(row.id)).map(row=>row.id);
+      const {prior}=formal?stylePages.productionBatch(id,formal,ordered):continuous.productionBatch(id,state.draft,ordered);
+      if(prior){
+        if(!matchesProductionContract(prior,draft.operation.input)||!matchesProductionReplayScope(prior,expectedScope))stale();
+        return true;
+      }
+      if(expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
+      if(expectedScope!==undefined&&!isDeepStrictEqual(expectedScope,scope))stale();
+      if(Array.isArray(memberBudgets)&&(memberBudgets.length!==scope.newComponentIds.length||scope.newComponentIds.some(componentId=>!memberBudgets.some(member=>member?.componentId===componentId))))stale();
+    },
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
@@ -280,11 +305,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
       const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id,...(draft.batchReadinessId?{submissionMetadata:{batchReadinessId:draft.batchReadinessId}}:{})};
+      if(continuousProductionOperation(path)&&input.listDigest===undefined&&draft.sourceBasis.formalProductionListDigest!==undefined)input.listDigest=draft.sourceBasis.formalProductionListDigest;
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
       if(Array.isArray(input.itemIds)&&draft.scope.members?.length)input.itemIds=input.itemIds.filter(itemId=>draft.scope.members.some(m=>m.itemId===itemId&&draft.scope.readyPageIds.includes(m.pageId)));
       if(/\/(?:batch-components|batch-visual)\/advance$/.test(path))input.readyPageIds=[...draft.scope.readyPageIds];
-      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched')error.notDispatched=true;throw error;}
-      const original=await pendingComponentResult(service,{...draft,stage:'submitted'});
+      const response=await fetch(origin+path,{method:'POST',headers,body:JSON.stringify(input)}),value=await response.json();if(!response.ok){const error=new ProjectError(value.error,response.status);if(value.dispatchStatus==='not-dispatched'){error.notDispatched=true;if(value.draftChanges?.length)error.draftChanges=value.draftChanges;}throw error;}
+      const original=await pendingComponentResult(service,{...draft,stage:'submitted'},{resultBatchId:value.batch?.id});
       if(original){for(const ref of original.references)await pendingDrafts.registerRequest(draft.projectId,draft.id,ref.namespace,ref.requestId);value.submissionReceipt=original.receipt;}return value;
     },
     lookup:async draft=>{
@@ -792,7 +818,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});

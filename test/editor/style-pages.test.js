@@ -2,6 +2,8 @@ import {fixtureProductionReview} from '../../test-support/production-review.js';
 import { comparisonReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import { formalStyleFixture } from '../../test-support/formal-style-fixture.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 import { createVisualDrafts } from '../../src/editor/visual-drafts.js';
@@ -64,10 +66,106 @@ test('正式路由下同风格全复用草稿无需编辑聊天，原合格版�
  await f.pages.confirmVisual(f.id,{creationId:f.c.id,previewSha256:c.preview.sha256,...confirmation});await f.pages.confirmPlan(f.id,{creationId:f.c.id,planDigest:c.plan.digest,actor:'user',evidence:confirmation.evidence});
  const sent=[],before=structuredClone(f.service.current(f.id)),{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1],post=async(path,body)=>{const r=await fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(body)});return {status:r.status,...await r.json()};},base=`/api/projects/${f.id}/pending-drafts`;
+ let originalBatch;
  for(const [index,path,input]of [[1,'style-page-create',{creationId:f.c.id,productionReview:fixtureProductionReview(c.plan),maxCalls:0}],[2,'continuous-create',{pageId:f.c.pageId,productionReview:fixtureProductionReview(c.plan),componentIds:['C01'],maxCalls:0}]]){
   const id='style-local-'+index;await post(base,{id,role:'editing',operation:{path:`/api/projects/${f.id}/${path}`,input}});const checked=await post(base+'/'+id+'/review',{confirmed:true}),submitted=await post(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(submitted.status,200,JSON.stringify(submitted));assert.equal(submitted.error,undefined);assert.equal(submitted.draft.stage,'submitted');assert.equal(submitted.result.batch.members[0].versionId,f.binding.versionId);
+  assert.deepEqual(submitted.draft.submissionReceipt?.batchIds,[submitted.result.batch.id]);
+  if(path==='continuous-create'){
+   originalBatch=submitted.result.batch.id;
+   assert.equal(submitted.draft.operation.input.listDigest,undefined);
+  }
  }
+ await f.service.open(f.id);
+ for(const id of ['style-local-1','style-local-2']){
+  const reopened=await(await fetch(origin+base+'/'+id,{headers:{'X-LayerScene-Token':token}})).json();
+  assert.equal(reopened.request.status,'submitted');
+  assert.deepEqual(reopened.request.submissionReceipt.batchIds,[originalBatch]);
+ }
+ const replayed=await post(base+'/style-local-2/submit',{confirmed:true});
+ assert.equal(replayed.reused,true);
+ assert.deepEqual(replayed.request.submissionReceipt.batchIds,[originalBatch]);
  const assembled=await f.pages.assemble(f.id,{creationId:f.c.id});assert.equal(assembled.project.pages.find(p=>p.id===f.c.pageId).instances.length,4);assert.deepEqual(f.service.current(f.id).referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(f.service.current(f.id).componentGeneration,before.componentGeneration);assert.equal(sent.length,0);
+});
+
+test('旧正式制作草稿缺少回执时只按原清单依据核对，清单修订后不关联同成员的新批次',async t=>{
+ const f=await started(t);await previewed(f);
+ const original=f.pages.inspect(f.id,f.c.id).creation;
+ await f.pages.confirmVisual(f.id,{creationId:f.c.id,previewSha256:original.preview.sha256,...confirmation});
+ await f.pages.confirmPlan(f.id,{creationId:f.c.id,planDigest:original.plan.digest,actor:'user',evidence:confirmation.evidence});
+ const sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const api=async(path,input)=>{
+  const response=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:input===undefined?undefined:JSON.stringify(input)});
+  const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;
+ };
+ const projectPath=`/api/projects/${f.id}`,base=projectPath+'/pending-drafts',records=[];
+ for(const [id,freeze]of [['old-formal-unproven',false],['old-formal-proven',true]]){
+  const input={creationId:f.c.id,componentIds:['C01'],maxCalls:0,productionReview:fixtureProductionReview(original.plan),...(freeze?{listDigest:original.plan.digest}:{})};
+  await api(base,{id,role:'editing',operation:{path:projectPath+'/style-page-create',input}});
+  const {draft:reviewed}=await api(base+'/'+id+'/review',{confirmed:true});
+  const submitted=await api(base+'/'+id+'/submit',{confirmed:true,revision:reviewed.revision});
+  assert.equal(submitted.draft.stage,'submitted');
+  const recordPath=join(f.service.directory(f.id),'.pending-drafts',id+'.json'),record=JSON.parse(await readFile(recordPath,'utf8'));
+  delete record.submissionReceipt;
+  await writeFile(recordPath,JSON.stringify(record));
+  records.push({id,record,recordPath,batchId:submitted.result.batch.id});
+ }
+ const oldState=f.pages.listState(f.id,f.c.pageId);
+ await api(projectPath+'/plan',{...oldState.draft,pageId:f.c.pageId,baseDigest:oldState.draft.digest,rows:oldState.draft.rows.map(row=>({...row,description:row.description+'，按当前背景边界修订'})),observations:[]});
+ const revised=f.pages.listState(f.id,f.c.pageId);
+ await api(projectPath+'/continuous-reuse',{pageId:f.c.pageId,listDigest:revised.draft.digest,pageDigest:revised.pageDigest,componentId:'C01',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,sha256:f.reference.sha256,assessment:'造型：圆角；功能：完整背景；固定内容：无文字；颜色：青绿暖金；材质：木纹；状态：普通；适用依据：已重新核对当前正式风格预览'});
+ const snapshot=await f.pages.preview(f.id,{creationId:f.c.id});
+ await f.pages.storePreview(f.id,{creationId:f.c.id,planDigest:snapshot.planDigest,snapshotDigest:snapshot.snapshotDigest,png:previewPng().toString('base64')});
+ const current=f.pages.inspect(f.id,f.c.id).creation;
+ await f.pages.confirmVisual(f.id,{creationId:f.c.id,previewSha256:current.preview.sha256,...confirmation});
+ await f.pages.confirmPlan(f.id,{creationId:f.c.id,planDigest:current.plan.digest,actor:'user',evidence:confirmation.evidence});
+ const later=await api(projectPath+'/style-page-create',{creationId:f.c.id,componentIds:['C01'],maxCalls:0,productionReview:fixtureProductionReview(current.plan)});
+ assert.notEqual(later.batch.id,records[0].batchId);
+ assert.deepEqual(later.batch.members.map(member=>member.componentId),['C01']);
+ await f.service.open(f.id);
+ const [unproven,proven]=records;
+ const unresolved=await api(base+'/'+unproven.id);
+ assert.equal(unresolved.request.status,'unknown');
+ assert.equal(unresolved.request.submissionReceipt,undefined);
+ assert.deepEqual(unresolved.draft,{...unproven.record,requestRefs:[]});
+ const recovered=await api(base+'/'+proven.id);
+ assert.equal(recovered.request.status,'submitted');
+ assert.deepEqual(recovered.request.submissionReceipt.batchIds,[proven.batchId]);
+ assert.deepEqual(recovered.draft.intent,proven.record.intent);
+ assert.deepEqual((await api(base+'/'+proven.id+'/submit',{confirmed:true})).request.submissionReceipt.batchIds,[proven.batchId]);
+ const project=f.service.current(f.id),creation=project.stylePages.creations.find(item=>item.id===f.c.id);
+ const archived=creation.planRevisions.find(item=>item.plan.digest===original.plan.digest);
+ assert.equal(archived.batchId,proven.batchId);
+ const originalBatch=project.sceneAssembly.batches.find(batch=>batch.id===proven.batchId);
+ originalBatch.operationId=originalBatch.input.operationId='style-page-'+creation.id;
+ await f.service.save(f.id);await f.service.open(f.id);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const oldKey=await api(base+'/'+proven.id);
+ assert.equal(oldKey.request.status,'submitted');
+ assert.deepEqual(oldKey.request.submissionReceipt.batchIds,[proven.batchId]);
+
+ const reopenedProject=f.service.current(f.id),repeated=reopenedProject.stylePages.creations.find(item=>item.id===f.c.id);
+ repeated.planRevisions.push({plan:repeated.plan,visualReview:repeated.visualReview,planReview:repeated.planReview,batchId:repeated.batchId});
+ Object.assign(repeated,{plan:original.plan,preview:original.preview,visualReview:archived.visualReview});
+ delete repeated.planReview;delete repeated.batchId;
+ await api(projectPath+'/style-page-confirm-plan',{creationId:f.c.id,planDigest:original.plan.digest,actor:'user',evidence:confirmation.evidence});
+ const repeatedReview=f.pages.inspect(f.id,f.c.id).creation.planReview;
+ assert.equal(repeatedReview.planDigest,original.plan.digest);
+ assert.notEqual(repeatedReview.listDigest,archived.planReview.listDigest);
+ const repeatedList=f.service.current(f.id).referencePlanning.versions.find(list=>list.digest===repeatedReview.listDigest);
+ assert.ok(repeatedList.createdAt>proven.record.updatedAt);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const recoveredOriginal=await api(base+'/'+proven.id);
+ assert.equal(recoveredOriginal.request.status,'submitted');
+ assert.deepEqual(recoveredOriginal.request.submissionReceipt.batchIds,[proven.batchId]);
+ repeatedList.createdAt=proven.record.updatedAt;
+ await f.service.save(f.id);await f.service.open(f.id);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const sameTimeReview=await api(base+'/'+proven.id);
+ assert.equal(sameTimeReview.request.status,'submitted');
+ assert.deepEqual(sameTimeReview.request.submissionReceipt.batchIds,[proven.batchId]);
+ assert.equal(sent.length,0);
 });
 
 test('新增与待明确不能用缺件合成预览确认，探索预算独立且实际参数带正式参考原图',async t=>{
@@ -106,7 +204,6 @@ test('实际工作台从定稿页到同风格入口，明确缺项，创建新�
  await page.click('#style-page-source');assert.equal($('#workflow-panel').hidden,true);assert.equal($('#selected-name').textContent,selected);
 });
 
-import { writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');

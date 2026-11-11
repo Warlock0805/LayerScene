@@ -10,7 +10,7 @@ import { checkedQualifiedVersion, checkReuseAssessment, componentDelivery } from
 import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact, assertBatchExecution } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
-import { freezeProductionReview, productionPreservationState } from './production-scope.js';
+import { assertPriorProductionPreservation, freezeProductionReview, productionPreservationState } from './production-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -215,14 +215,30 @@ export async function reviewAssembly(service,id,input){
  b.review={pageDigest:current.pageDigest,planDigest:b.appliedPlanDigest,status:input.status,reviewer:input.reviewer,evidence:input.evidence,at:new Date().toISOString()};p.revision++;await service.save(id);return assemblyState(service,id,b.id);
 }
 
+// 显式暂停立即生效，也使此前排队的继续请求失效。
+const assemblyPauseVersions=new WeakMap();
 export async function advanceAssemblyBatch(service,id,input,submit){
  const b=batchOf(service,id,input.batchId);if(input.onlyIfUnstarted&&(b.enabled===false||b.closeout?.requests?.length))return assemblyState(service,id,b.id);
- if(input.automatic||input.enabled!==false){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}if(!input.automatic)b.enabled=input.enabled!==false;
+ const resume=!input.automatic&&input.enabled!==false,pauseVersion=assemblyPauseVersions.get(b);
+ if(input.automatic||resume){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}
+ else{assemblyPauseVersions.set(b,{});b.enabled=false;}
  service.assemblyAdvances??=new Map();const prior=service.assemblyAdvances.get(id)??Promise.resolve();
  const operation=prior.catch(()=>{}).then(async()=>{
   const p=service.current(id),b=batchOf(service,id,input.batchId);
-  if(b.enabled){assertBatchExecution(service,id,b);assertBatchAuthorization(service,p,b);}
-  await service.save(id);
+  if(resume&&assemblyPauseVersions.get(b)!==pauseVersion)return assemblyState(service,id,b.id);
+  if(b.enabled||resume){assertBatchExecution(service,id,b);assertBatchAuthorization(service,p,b);}
+  const wasPaused=b.enabled===false;
+  if(resume){assertPriorProductionPreservation(service,id,b);b.enabled=true;}
+  try{
+   await service.save(id);
+   if(resume&&b.enabled)assertPriorProductionPreservation(service,id,b);
+  }catch(error){
+   if(resume&&wasPaused&&b.enabled&&assemblyPauseVersions.get(b)===pauseVersion&&service.current(id).sceneAssembly?.batches.find(item=>item.id===b.id)===b){
+    b.enabled=false;
+    await service.save(id);
+   }
+   throw error;
+  }
   if(!b.enabled)return assemblyState(service,id,b.id);
   for(const member of b.members){
    if(member.kind==='qualified-version')continue;
@@ -235,6 +251,7 @@ export async function advanceAssemblyBatch(service,id,input,submit){
    }
    if(member.dispatchError)continue;
    if(tasks.some(t=>t.series===b.source.sha256&&t.inFlight))return assemblyState(service,id,b.id);
+   assertPriorProductionPreservation(service,id,b);
    try{await submit({requestId:member.requestId,text:'按已批准清单制作本件；实际观察、冻结契约、生成、审核并在原预算内修正，合格即停止。普通文字保持独立。',context:{projectId:id,pageId:b.pageId,approvalId:member.approvalId,componentId:member.componentId,maxCalls:member.maxCalls,batchId:b.id}});}
    catch(error){member.dispatchError=error.message;await service.save(id);continue;}
    await service.save(id);return assemblyState(service,id,b.id);

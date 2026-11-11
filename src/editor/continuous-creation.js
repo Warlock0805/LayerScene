@@ -8,7 +8,8 @@ import { observationFor } from './component-observations.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createAssemblyBatch, planAssembly } from './scene-assembly.js';
 import { qualifiedVersion, checkedQualifiedVersion, checkReuseAssessment, componentDelivery } from './version-reuse.js';
-import { freezeProductionReview, productionPreservationState } from './production-scope.js';
+import { assertPriorProductionPreservation, assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, productionPreservationState } from './production-scope.js';
+import { allocateProductionBudgets } from '../../public/editor/business-operation.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
 import {preDispatchRejection} from '../bridge/server.js';
 const copy=value=>structuredClone(value);
@@ -75,9 +76,16 @@ export function createContinuousCreation(service,planning) {
   const existingComponentIds=members.filter(m=>m.approvalId||m.kind==='qualified-version').map(m=>m.componentId),newComponentIds=members.filter(m=>!m.approvalId&&m.kind!=='qualified-version').map(m=>m.componentId);
   return {members,existingComponentIds,newComponentIds,blockedComponentIds,maxNewCalls:newComponentIds.length};
  }
- function inspect(id,pageId){const p=service.current(id),page=service.pageFor(p,pageId),d=draftFor(p,page.id);
+ function productionBatch(id,d,ids){
+  const p=service.current(id),pageId=d.basis.pageId;
+  const stops=(p.executionStops??[]).filter(stop=>stop.pageId===pageId&&stop.listDigest===d.digest).map(stop=>stop.id);
+  const operationId=`continuous-${digest({pageId,listDigest:d.digest,componentIds:ids,...(stops.length?{executionStopIds:stops}:{})}).slice(0,64)}`;
+  const prior=p.sceneAssembly?.batches.find(b=>b.listDigest===d.digest&&matchesReuses(p,d,b)&&b.operationId===operationId);
+  return {operationId,prior};
+ }
+ function inspect(id,pageId,selected){const p=service.current(id),page=service.pageFor(p,pageId),d=draftFor(p,page.id);
   if(!d)return {pageId:page.id,draft:null,analysis:analysisFor(p,page.id,d),source:null,cards:[],ordinaryTexts:[],batch:null,assembly:null,scope:{members:[],newComponentIds:[],existingComponentIds:[],blockedComponentIds:[],maxNewCalls:0},details:{analyses:copy(state(id).analyses)}};
-  const source=p.referencePlanning.references.find(r=>r.id===d.basis.visualBasis.referenceId),scope=scopeFor(p,d);
+  const source=p.referencePlanning.references.find(r=>r.id===d.basis.visualBasis.referenceId),scope=scopeFor(p,d,selected);
   const candidates=(p.sceneAssembly?.batches??[]).filter(b=>!executionStopped(p,'batch',b.id)&&b.listDigest===d.digest&&b.pageId===page.id&&matchesReuses(p,d,b)&&b.source.id===source?.id&&b.source.sha256===source?.sha256&&b.members.every(m=>{const original=p.referencePlanning.versions.find(v=>v.digest===b.listDigest);return isDeepStrictEqual(original?.rows.find(r=>r.id===m.componentId),d.rows.find(r=>r.id===m.componentId));}));
   const batch=candidates.find(b=>b.listDigest===d.digest)??candidates.at(-1)??null,assembly=batch?service.assemblyState(id,batch.id):null;
   const cards=d.rows.map(row=>{const observation=observationFor(p,d,row),member=scope.members.find(m=>m.componentId===row.id),m=assembly?.members.find(m=>m.componentId===row.id),task=p.componentGeneration?.tasks.find(t=>t.requestId===(m?.requestId??member?.requestId));
@@ -89,26 +97,36 @@ export function createContinuousCreation(service,planning) {
  async function create(id,input){
   // 同页范围作为持久操作身份，重开及网络重传复用原批次与原批准。
   return service.candidateOperation(id,async()=>{
-   const p=service.current(id),page=service.pageFor(p,input.pageId),d=draftFor(p,page.id);if(!d||d.digest!==input.listDigest)throw new ProjectError('当前清单已变化，请重新审阅范围',409);
-   if(!analysisFor(p,page.id,d).isCurrentDraft)throw new ProjectError('新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑与导出',409);
+   const p=service.current(id),pageId=input.pageId;
+   if(pageId!==undefined&&!p.pages.some(page=>page.id===pageId)&&(
+    typeof input.listDigest==='string'&&p.referencePlanning?.versions?.some(list=>list.basis?.pageId===pageId&&list.digest===input.listDigest)||
+    p.deletedPages?.some(record=>record.page.id===pageId&&input.expectedPageDigest===digest(record.page))
+   ))throw productionDraftChange(service,'目标页面已删除，请重新审阅制作范围');
+   const page=service.pageFor(p,pageId),d=draftFor(p,page.id);if(!d||d.digest!==input.listDigest)throw productionDraftChange(service,'当前清单已变化，请重新审阅范围');
+   if(!analysisFor(p,page.id,d).isCurrentDraft)throw productionDraftChange(service,'新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑与导出');
    if(!Array.isArray(input.componentIds)||!input.componentIds.length||new Set(input.componentIds).size!==input.componentIds.length||input.componentIds.some(v=>!d.rows.some(r=>r.id===v)))throw new ProjectError('请选择当前清单中的制作范围');
-   const ids=d.rows.filter(r=>input.componentIds.includes(r.id)).map(r=>r.id),stops=(p.executionStops??[]).filter(stop=>stop.pageId===page.id&&stop.listDigest===d.digest).map(stop=>stop.id),operationId=`continuous-${digest({pageId:page.id,listDigest:d.digest,componentIds:ids,...(stops.length?{executionStopIds:stops}:{})}).slice(0,64)}`;
+   const ids=d.rows.filter(r=>input.componentIds.includes(r.id)).map(r=>r.id),{operationId,prior}=productionBatch(id,d,ids);
    const scope=scopeFor(p,d,ids),frozenPage=digest(page);
-   const prior=p.sceneAssembly?.batches.find(b=>b.listDigest===d.digest&&matchesReuses(p,d,b)&&b.operationId===operationId);
-   const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
+   if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
+   if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
+   const priorReview=prior?.confirmation?.productionReview;
+   if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+   assertPriorProductionPreservation(service,id,prior);
+   const productionReview=prior?priorReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
    if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
-   if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview;const next=freezeProductionReview(service,p,page,d,scope,input.productionReview);const {preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))throw new ProjectError('制作范围与保留要求已变化，请重新审阅新范围；原任务保留',409);}
-   if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw new ProjectError('目标页面已变化，请重新审阅本图范围',409);
-   if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw new ProjectError('组件成员、复用版本或执行范围已变化，请重新审阅本图',409);
-   for(const member of scope.members.filter(m=>m.kind==='qualified-version')){
-    const selected=reuseFor(p,d,member.componentId);if(!prior&&selected&&selected.pageDigest!==frozenPage)throw new ProjectError('目标页面已变化，请重新选择具体合格素材',409);
-    const {version}=await checkedQualifiedVersion(service,id,member.sourceComponentId,member.versionId);if(selected&&version.sha256!==selected.sha256)throw new ProjectError('所选合格版本摘要已变化，请重新选择',409);
+   if(priorReview&&input.productionReview!==undefined){
+    const {preservedLayers,...original}=priorReview;
+    const {preservedLayers:ignored,...current}=freezeProductionReview(service,p,page,d,scope,input.productionReview);
+    if(!isDeepStrictEqual(original,current))throw productionDraftChange(service,'制作范围与保留要求已变化，请重新审阅新范围；原任务保留');
    }
-   if(service.current(id)!==p||digest(service.pageFor(p,page.id))!==frozenPage||draftFor(p,page.id)?.digest!==d.digest)throw new ProjectError('核对素材期间页面或清单已变化，请重新审阅',409);
+   for(const member of scope.members.filter(m=>m.kind==='qualified-version')){
+    const selected=reuseFor(p,d,member.componentId);if(!prior&&selected&&selected.pageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新选择具体合格素材');
+    const {version}=await checkedQualifiedVersion(service,id,member.sourceComponentId,member.versionId);if(selected&&version.sha256!==selected.sha256)throw productionDraftChange(service,'所选合格版本摘要已变化，请重新选择');
+   }
+   if(service.current(id)!==p||digest(service.pageFor(p,page.id))!==frozenPage||draftFor(p,page.id)?.digest!==d.digest)throw productionDraftChange(service,'核对素材期间页面或清单已变化，请重新审阅');
    if(prior){
     assertBatchAuthorization(service,p,prior);
-    const originalContract=prior.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(k=>[k,prior.confirmation[k]]));
-    if(originalContract&&((input.stopCondition!==undefined&&input.stopCondition!==originalContract.stopCondition)||(input.route!==undefined&&input.route!==originalContract.route)||(input.maxCalls!==0&&!isDeepStrictEqual(originalContract,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))throw new ProjectError('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留',409);
+    if(!matchesProductionContract(prior,input)||!matchesProductionReplayScope(prior,input.expectedScope))throw productionDraftChange(service,'制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');
     await service.save(id);return {batch:copy(prior),project:copy(p),state:service.assemblyState(id,prior.id)};
    }
    if(!scope.members.length)throw new ProjectError('所选组件均待实际观察或澄清，请补充对应项');
@@ -124,7 +142,8 @@ export function createContinuousCreation(service,planning) {
     // 原批准不重复计费，只有本次新增成员进入新批准。
     const approved=await planning.approve(id,{digest:d.digest,componentIds:scope.newComponentIds,route:'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,actor:input.actor,purpose:input.purpose,...(input.memberBudgets?{memberBudgets:input.memberBudgets}:{})},{persist:false});
     const a=approved.referencePlanning.approvals.at(-1);createdApprovalId=a.id;let remaining=input.maxCalls;
-    for(const [i,m]of fresh.entries()){const row=d.rows.find(r=>r.id===m.componentId),cap=row.outputType==='单图'?4:6,calls=input.memberBudgets?.find(b=>b.componentId===m.componentId)?.maxCalls??Math.min(cap,remaining-(fresh.length-i-1));m.approvalId=a.id;m.maxCalls=calls;remaining-=calls;}if(remaining)throw new ProjectError('新增调用上限超过所选组件路线的允许次数');
+    const budgets=input.memberBudgets??allocateProductionBudgets(d.rows,scope.newComponentIds,input.maxCalls);
+    for(const m of fresh){const calls=budgets.find(b=>b.componentId===m.componentId).maxCalls;m.approvalId=a.id;m.maxCalls=calls;remaining-=calls;}if(remaining)throw new ProjectError('新增调用上限超过所选组件路线的允许次数');
    }else if(input.maxCalls!==undefined&&input.maxCalls!==0)throw new ProjectError('当前范围沿用原批准，新增调用上限应为0');
    // 已持有candidateOperation锁，直接调用公共应用的同一实现，避免嵌套锁。
    const batch=await createAssemblyBatch(service,id,{operationId,pageId:page.id,listDigest:d.digest,confirmation:{authorization:freezeBatchAuthorization(service,p,page,d,scope,input),route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null,...(productionReview?{productionReview}:{})},members:scope.members.map(m=>m.kind==='qualified-version'?{kind:m.kind,componentId:m.componentId,sourceComponentId:m.sourceComponentId,versionId:m.versionId,assessment:m.assessment}:{componentId:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})});
@@ -220,5 +239,5 @@ export function createContinuousCreation(service,planning) {
   await dispatch(record,{requestId:record.requestId,text:instructions,context:{projectId:id,pageId:page.id,...scopedReferenceIdentity(usage),referenceIds:input.referenceIds,visualBasis:input.visualBasis,observationProtocol:'actual-image-review-v1'}});
   await service.save(id);return {...copy(record),reused:false,draft:null};
  });}
- return {analyze,inspect,create,assemble,observeDelivery,selectReuse};
+ return {analyze,inspect,productionBatch,create,assemble,observeDelivery,selectReuse};
 }

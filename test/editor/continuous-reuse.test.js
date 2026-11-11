@@ -71,6 +71,33 @@ test('跨页明确选择具体合格版本后可零调用建立原装配批次�
 
 async function pick(f,extra={}){const s=(await f.call(`${f.base}/continuous-state/${f.target}`)).value;return f.call(`${f.base}/continuous-reuse`,{pageId:f.target,listDigest:f.draft.digest,pageDigest:s.pageDigest,componentId:'C01',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,sha256:f.reference.sha256,assessment,...extra});}
 
+test('从正常制作表单冻结合格复用依据，同清单改选复用依据后保留草稿提交资格',async t=>{
+ const f=await fixture(t);
+ assert.equal((await pick(f)).status,200);
+ const page=await openEditorPage({origin:f.origin,projectId:f.id});
+ t.after(()=>page.dispose());
+ await page.$('#page-list').children[1].onclick();
+ await page.click('#generation-button');
+ const base=f.base+'/pending-drafts',response=page.delayNextResponse({path:base}),starting=page.click('#continuous-create');
+ await response.arrived;
+ let saved;
+ try{
+  [saved]=(await f.call(base)).value.drafts;
+  const next='造型沿用完整背景；功能为弹窗背景；固定内容无文字；颜色青绿暖金；材质木纹；状态普通；适用依据：重新明确核对具体原图。';
+  assert.equal((await pick(f,{assessment:next})).status,200);
+ }finally{response.release();await starting;}
+ const frozen=saved.operation.input.expectedScope;
+ assert.equal(frozen?.members[0].versionId,f.binding.versionId);
+ assert.equal(frozen.members[0].sha256,f.reference.sha256);
+ assert.equal(frozen.members[0].assessment,assessment);
+ const {draft,request}=(await f.call(base+'/'+saved.id)).value;
+ assert.equal(draft.requestId,undefined);
+ assert.equal(draft.intent,undefined);
+ assert.equal(request,null);
+ assert.equal(f.sent.length,0);
+ assert.equal(f.service.current(f.id).sceneAssembly.batches.some(batch=>batch.pageId===f.target),false);
+});
+
 test('正式路由未绑定时零预算草稿复用具体合格素材可本地建立装配，不新增聊天或任务',async t=>{
  const f=await fixture(t,{routing:true});await pick(f);const before=structuredClone(f.service.current(f.id)),input={pageId:f.target,listDigest:f.draft.digest,productionReview:fixtureProductionReview(f.draft),componentIds:['C01'],maxCalls:0};
  const base=f.base+'/pending-drafts';assert.equal((await f.call(base,{id:'local-qualified',role:'editing',operation:{path:f.base+'/continuous-create',input}})).status,200);

@@ -1,4 +1,5 @@
 import { fillVisualReview } from '../../test-support/visual-review.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -228,7 +229,82 @@ test('制作审阅区分部分范围与完整界面，展示遗漏成员及文�
  assert.equal(response.status,409);assert.match(response.value.error,/范围.*变化|重新审阅|修订范围/);
 });
 
-test('完整范围须核对文字底板，返回纠正后冻结原图层；保留层改变独立显示失败且原额度保持',async t=>{
+test('制作文字重排后焦点跟随唯一的原文字，旧范围或当前范围有同文时回到范围审阅',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.project.id}`,pageId=f.project.pages[0].id;
+ t.after(()=>f.page.dispose());
+ await analyzeFixture(f);
+ const a={content:'领取',classification:'fixed',owner:'独立文字层'},b={...a,content:'取消'},c={...a,content:'详情'};
+ async function revise(ordinaryTexts){
+  const {value:state}=await f.call(base+'/continuous-state/'+pageId);
+  const rows=state.draft.rows.map(row=>({...row,description:row.description.includes('取消')?row.description:row.description+'，排除普通文字“取消”和“详情”'}));
+  const saved=await f.call(base+'/plan',{...state.draft,baseDigest:state.draft.digest,rows,ordinaryTexts,observations:[]});
+  assert.equal(saved.status,200,JSON.stringify(saved.value.error));
+ }
+ await revise([a,b,c]);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id,nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ $('#continuous-text-dependency-1').focus();
+ await revise([b,c]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-text-dependency-0');
+ assert.match($('#continuous-text-dependency-0').parentElement.textContent,/取消/);
+ await revise([b,b]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+ $('#continuous-text-dependency-0').focus();
+ await revise([b]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
+
+test('恢复部分制作保留选中的待观察成员，只按冻结额度制作就绪成员',async t=>{
+ const f=await fixture(t);t.after(()=>f.page.dispose());await analyzeFixture(f);
+ const pageId=f.project.pages[0].id,base=`/api/projects/${f.project.id}`,id='partial-production-restore';
+ const {value:state}=await f.call(base+'/continuous-state/'+pageId);
+ const {members,blockedComponentIds,newComponentIds}=state.scope;
+ assert.deepEqual(blockedComponentIds,['C02']);
+ const input={pageId,listDigest:state.draft.digest,expectedPageDigest:state.pageDigest,
+  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01','C02'],
+  maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:2}],stopCondition:'已观察的奖励底板合格即停止',
+  productionReview:fixtureProductionReview(state.draft,{coverage:'partial'}),route:'transparent-first-v3',actor:'user',purpose:'production'};
+ const saved=await f.call(base+'/pending-drafts',{id,role:'editing',operation:{path:base+'/continuous-create',input}});
+ assert.equal(saved.status,200);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ assert.equal($('#production-member-C01').checked,true);
+ assert.equal($('#production-member-C02').checked,true);
+ assert.equal($('#continuous-member-budget-C01').value,'2');
+ assert.equal($('#continuous-member-budget-C02'),null);
+ assert.equal($('#continuous-stop').value,input.stopCondition);
+ await page.click('#pending-draft-start-'+id);
+ const {value:result}=await f.call(base+'/pending-drafts/'+id);
+ assert.equal(result.draft.stage,'submitted');
+ assert.deepEqual(result.draft.operation.input,input);
+ const {value:project}=await f.call(base);
+ assert.deepEqual(project.sceneAssembly.batches[0].members.map(member=>[member.componentId,member.maxCalls]),[['C01',2]]);
+ assert.deepEqual(project.sceneAssembly.batches[0].confirmation.productionReview.omittedComponentIds,['C02']);
+ assert.deepEqual(result.draft.submissionReceipt?.batchIds,[project.sceneAssembly.batches[0].id]);
+ assert.equal(result.request.status,'submitted');
+ const replayId=id+'-replay',replayPath=base+'/pending-drafts/'+replayId,count=f.envelopes.length;
+ assert.equal((await f.call(base+'/pending-drafts',{id:replayId,role:'editing',operation:{path:base+'/continuous-create',input}})).status,200);
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+replayId);
+ await page.click('#pending-draft-review-'+replayId);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ assert.match($('#continuous-scope').textContent,/原范围已分配上限 2 次/);
+ await page.click('#pending-draft-start-'+replayId);
+ const {value:replayed}=await f.call(replayPath);
+ assert.equal(replayed.draft.stage,'submitted');
+ assert.deepEqual(replayed.draft.operation.input,input);
+ const {value:again}=await f.call(replayPath+'/submit',{confirmed:true,revision:replayed.draft.revision});
+ assert.equal(again.reused,true);
+ assert.deepEqual((await f.call(base)).value.sceneAssembly.batches.map(batch=>batch.id),[project.sceneAssembly.batches[0].id]);
+ assert.equal(f.envelopes.length,count);
+});
+
+for(const window of ['排队时','保存时'])test(`完整范围须核对文字底板；继续原批次${window}保留层变化仍保持暂停`,async t=>{
  const f=await fixture(t),base=`/api/projects/${f.project.id}`;t.after(()=>f.page.dispose());
  await f.call(base+'/text',{name:'原数值',content:'100',role:'value'});await f.page.dispose();f.page=await openEditorPage({origin:f.origin,projectId:f.project.id});
  const {$}=f.page;await analyzeFixture(f,{allObserved:true});await f.page.key('Escape');await f.page.click('#generation-button');
@@ -238,10 +314,55 @@ test('完整范围须核对文字底板，返回纠正后冻结原图层；保�
  await f.page.click('#continuous-create');let state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;
  assert.equal(state.batch.confirmation.productionReview.coverage,'full');assert.deepEqual(state.batch.confirmation.productionReview.unresolved,[]);assert.equal(state.productionReview.status,'pending-visual-review');
  const prior=state.batch.confirmation.productionReview.preservedLayers[0].instance;
- await f.call(base+'/text/'+prior.id,{content:'101'});await f.page.poll();
+ const batchPath=base+'/advance-assembly',batchId=state.batch.id;
+ assert.equal((await f.call(batchPath,{batchId,enabled:false})).status,200);
+ const originalRequest=f.envelopes.find(envelope=>envelope.requestId===state.batch.members[0].requestId);
+ const callback=await f.call(new URL(originalRequest.callback.url).pathname,{requestId:originalRequest.requestId,targetThreadId:originalRequest.targetThreadId,status:'failed',error:'受控原制作请求结束'},{Authorization:`Bearer ${originalRequest.callback.token}`});
+ assert.equal(callback.status,200);
+ assert.equal((await f.call(base+'/assembly-state/'+batchId)).value.members[0].requestStatus,'failed');
+ const beforeAdvance=f.envelopes.length,gate=Promise.withResolvers(),entered=Promise.withResolvers();
+ const advances=f.service.assemblyAdvances,set=advances.set,save=f.service.save;
+ if(window==='排队时'){
+  advances.set(f.project.id,gate.promise);
+  advances.set=function(id,value){const result=set.call(this,id,value);if(id===f.project.id)entered.resolve();return result;};
+ }else{
+  f.service.save=async function(...args){
+   const active=this.current(f.project.id).sceneAssembly.batches.find(batch=>batch.id===batchId);
+   if(active.enabled){entered.resolve();await gate.promise;}
+   return save.apply(this,args);
+  };
+ }
+ const pending=f.call(batchPath,{batchId,enabled:true});
+ try{await entered.promise;await f.call(base+'/text/'+prior.id,{content:'101'});}
+ finally{advances.set=set;f.service.save=save;gate.resolve();}
+ const late=await pending;
+ assert.equal(late.status,409);
+ assert.match(late.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
+ assert.equal((await f.call(base+'/continuous-state/'+state.pageId)).value.batch.enabled,false);
+ const stored=JSON.parse(await readFile(join(f.service.directory(f.project.id),'project.json'),'utf8'));
+ assert.equal(stored.sceneAssembly.batches.find(batch=>batch.id===batchId).enabled,false);
+ await f.page.poll();
  state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.productionReview.status,'failed');
  assert.match($('#continuous-preservation-status').textContent,/保留检查未通过.*原数值/);
  assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,2);
+ const continued=await f.call(base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01','C02'],maxCalls:0});
+ assert.equal(continued.status,409);
+ assert.match(continued.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
+ const advanced=await f.call(batchPath,{batchId,enabled:true});
+ assert.equal(advanced.status,409);
+ assert.match(advanced.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
+ const unchanged=(await f.call(base+'/assembly-state/'+batchId)).value;
+ assert.equal(unchanged.batchId,batchId);
+ assert.equal((await f.call(base+'/continuous-state/'+state.pageId)).value.batch.enabled,false);
+ assert.equal(f.envelopes.length,beforeAdvance);
+ assert.equal((await f.call(batchPath,{batchId,enabled:false})).status,200);
+ const added=await f.call(base+'/text',{content:'后续审阅要求保留的说明'});
+ const missing=added.value.pages[0].instances.at(-1).id;
+ assert.notEqual(missing,prior.id);
+ assert.equal((await f.call(base+'/layers',{action:'delete',ids:[missing]})).status,200);
+ const replay=await f.call(base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01','C02'],maxCalls:0,productionReview:fixtureProductionReview(state.draft,{preservedLayerIds:[missing]})});
+ assert.equal(replay.status,409);
+ assert.match(replay.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
 });
 
 test('分析与制作切换保留清单、要求及预算草稿，打开和轮询不发起制作',async t=>{

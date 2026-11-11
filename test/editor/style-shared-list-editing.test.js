@@ -1,11 +1,12 @@
 import { comparisonReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
@@ -29,8 +30,27 @@ async function fixture(t,mode='new-page',generated=false){
  const result={projectId:f.id,pageId:c.pageId,creationId:c.id,styleVersionId:formal.id,inputDigest:ctx.inputDigest,rows:[{id:'C01',name:'背景',description:'完整背景，排除100普通文字',outputType:'单图',englishName:'background'},{id:'C02',name:'领取底板',description:'领取操作底板，排除100普通文字',outputType:'单图',englishName:'claim-panel'}],ordinaryTexts:[{content:'100',classification:'variable',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],mappings:['C01','C02'].map(componentId=>({componentId,...(generated?{usage:'new'}:{usage:'reuse',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId}),assessment:'造型圆角；功能背景；固定内容无文字；颜色青绿暖金；材质木纹；状态普通；适用依据受控实际对照'})),layout:{evidence:'受控规划布局',images:[{componentId:'C01',sourceBBox:[0,0,500,250],placement:{x:0,y:0,width:500,height:250},z:0,evidence:'完整背景'},{componentId:'C02',sourceBBox:[100,100,400,230],placement:{x:100,y:100,width:300,height:130},z:1,evidence:'领取底板'}],texts:[{textIndex:0,placement:{x:150,y:140,width:100,height:30},style:{fontFamily:'sans-serif',fontSize:20,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},z:2,evidence:'独立数值'}]}};
  const response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status:'completed',response:'受控完整正式风格规划',source:{host:'controlled',interface:'test',responseId:envelope.requestId},result})});assert.equal(response.status,200);assert.equal((await response.json()).application.status,'applied');
  const storage=new Map(),page=await openEditorPage({origin,projectId:f.id,previewPng:png(),storage});t.after(()=>page.dispose());await [...page.$('#page-list').children].find(n=>n.dataset.pageId===c.pageId).onclick();await page.idle();await page.click('#reference-button');
- return {...f,formal,c,page,origin,call,base,envelopes,storage,result};
+ return {...f,formal,c,page,origin,server,call,base,envelopes,storage,result};
 }
+
+test('正式制作刷新后相同文字换了布局位置时，焦点回到当前范围审阅',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.id,nativeFocus:true});
+ t.after(()=>page.dispose());
+ await [...page.$('#page-list').children].find(n=>n.dataset.pageId===f.c.pageId).onclick();
+ await page.idle();await page.click('#generation-button');
+ const field=page.$('#continuous-text-dependency-0');
+ field.focus();
+ const creation=f.service.current(f.id).stylePages.creations.find(item=>item.id===f.c.id);
+ const {digest,targetVersion,analysisInputDigest,requestId,listVersion=1,status,...value}=creation.plan;
+ value.layout.texts[0].placement.x+=30;
+ const revisedDigest=createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ assert.notEqual(revisedDigest,digest);
+ creation.plan={...value,digest:revisedDigest,targetVersion,analysisInputDigest,requestId,listVersion:listVersion+1,status};
+ await f.service.save(f.id);
+ await page.poll();
+ assert.notEqual(page.$('#continuous-text-dependency-0'),field);
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
 
 test('正式风格目标使用完整清单编辑器新增、修订、合并和普通文字，保存重开读取同一实际清单',async t=>{
  const f=await fixture(t),{page}=f,{$}=page;
@@ -89,22 +109,358 @@ test('已确认本地制作回滚保留失败原记录，用户再次明确开�
  assert.equal((await f.call(f.base+'/pending-drafts/'+failed.id+'/submit',{confirmed:true})).reused,true);assert.equal(f.envelopes.length,sent);
 });
 
+async function saveProductionRecoveryDraft(f,id,input,reviewOptions){
+ const state=await f.call(f.base+'/continuous-state/'+f.c.pageId);
+ const expectedScope={members:state.scope.members.filter(member=>input.componentIds.includes(member.componentId)),
+  blockedComponentIds:state.scope.blockedComponentIds.filter(id=>input.componentIds.includes(id)),
+  newComponentIds:state.scope.newComponentIds.filter(id=>input.componentIds.includes(id))};
+ const frozenInput={...input,expectedPageDigest:state.pageDigest,expectedScope,productionReview:fixtureProductionReview(state.draft,reviewOptions)};
+ await f.call(f.base+'/pending-drafts',{id,role:'editing',operation:{path:f.base+'/continuous-create',input:frozenInput}});
+ return frozenInput;
+}
+
 test('恢复浮层本地回滚后回到原制作表单，旧开始入口失效且再次明确开始形成新草稿',async t=>{
- const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);await page.click('#generation-button');
- for(const [id,value]of [['continuous-member-budget-C01','2'],['continuous-member-budget-C02','3'],['continuous-stop','恢复原预算后两件合格即停止']]){$('#'+id).value=value;$('#'+id).oninput();}
- const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:5,memberBudgets:[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'恢复原预算后两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts';await f.call(base,{id:'restored-local-rejection',role:'editing',operation:{path:f.base+'/continuous-create',input}});
- await page.click('#conversation-button');await page.click('#pending-draft-continue-restored-local-rejection');await page.click('#pending-draft-review-restored-local-rejection');const start=$('#pending-draft-start-restored-local-rejection'),count=f.envelopes.length,save=f.service.save.bind(f.service);f.service.save=async()=>{throw Error('受控恢复浮层本地保存失败');};try{await page.click('#pending-draft-start-restored-local-rejection');}finally{f.service.save=save;}
- const failed=(await f.call(base+'/restored-local-rejection')).draft;assert.equal(failed.stage,'rejected');assert.equal($('#pending-draft-restored').hidden,true);assert.equal($('#component-generation').hidden,false);assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.equal(f.envelopes.length,count);await start.onclick();await page.idle();assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.equal(f.envelopes.length,count);
- await page.click('#continuous-create');const records=(await f.call(base)).drafts,retry=records.find(d=>d.id!==failed.id),p=await f.call(f.base),batch=p.sceneAssembly.batches.find(b=>b.id===p.stylePages.creations.find(c=>c.id===f.c.id).batchId);assert.equal(records.length,2);assert.equal(retry.stage,'submitted');const {productionReview,expectedPageDigest,...retriedInput}=retry.operation.input;assert.deepEqual(retriedInput,input);assert.match(expectedPageDigest,/^[a-f0-9]{64}$/);assert.equal(productionReview.coverage,'partial');assert.deepEqual(productionReview.textDependencies,[{textIndex:0,content:'100',kind:'unknown'}]);assert.deepEqual(batch.members.map(m=>[m.componentId,m.maxCalls]),[['C01',2],['C02',3]]);assert.deepEqual((await f.call(base+'/'+failed.id)).draft.intent,failed.intent);
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f);
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'原领取底板合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts';
+ const frozenInput=await saveProductionRecoveryDraft(f,'restored-local-rejection',input,{coverage:'partial',componentId:'C02'});
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');await page.click('#pending-draft-continue-restored-local-rejection');await page.click('#pending-draft-review-restored-local-rejection');
+ const start=$('#pending-draft-start-restored-local-rejection'),count=f.envelopes.length,save=f.service.save.bind(f.service);
+ let saveAttempted=false;
+ f.service.save=async()=>{saveAttempted=true;throw Error('受控恢复浮层本地保存失败');};
+ try{await page.click('#pending-draft-start-restored-local-rejection');}finally{f.service.save=save;}
+ const failed=(await f.call(base+'/restored-local-rejection')).draft;
+ assert.equal(failed.stage,'rejected');
+ assert.deepEqual(failed.operation.input,frozenInput);
+ assert.equal(saveAttempted,true);
+ assert.ok(visible($('#notice')));
+ assert.match($('#notice').textContent,/本地准备失败.*尚未派发.*工程操作失败/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.equal($('#pending-draft-start-restored-local-rejection'),null);
+ assert.ok(visible($('#component-generation')));
+ assert.equal($('#production-member-C01').checked,false);
+ assert.equal($('#production-member-C02').checked,true);
+ assert.equal($('#continuous-member-budget-C02').value,'3');
+ assert.equal($('#continuous-budget').value,'3');
+ assert.equal($('#continuous-stop').value,frozenInput.stopCondition);
+ assert.equal($('#continuous-coverage').value,'partial');
+ assert.equal($('#continuous-text-dependency-0').value,'C02');
+ assert.equal($('#continuous-preserve-layout').value,frozenInput.productionReview.preservation.layout);
+ assert.equal(page.document.activeElement,$('#continuous-create'));
+ assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.equal(f.envelopes.length,count);
+ await start.onclick();await page.idle();
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.equal(f.envelopes.length,count);
+ await page.click('#continuous-create');
+ const records=(await f.call(base)).drafts,retry=records.find(d=>d.id!==failed.id),p=await f.call(f.base),batch=p.sceneAssembly.batches.find(b=>b.id===p.stylePages.creations.find(c=>c.id===f.c.id).batchId);
+ assert.equal(records.length,2);
+ assert.equal(retry.stage,'submitted');
+ assert.deepEqual(retry.operation.input,frozenInput);
+ assert.deepEqual(batch.members.map(m=>[m.componentId,m.maxCalls]),[['C02',3]]);
+ assert.deepEqual((await f.call(base+'/'+failed.id)).draft.intent,failed.intent);
+ await page.click('#experience-button');
+ assert.ok(visible($('#production-experience')));
+ await page.click('#experience-back');
+ assert.ok(visible($('#component-generation')));
+ assert.doesNotMatch($('#planning-status').textContent,/原制作草稿.*已变化/);
+ assert.match($('#continuous-scope').textContent,/C02.*沿用原批准/);
 });
 
 test('恢复浮层遇到已持久拒绝的原记录只核对未派发结果，重开也不显示提交成功',async t=>{
- const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';await f.call(base,{id,role:'editing',operation:{path:f.base+'/continuous-create',input}});await page.click('#conversation-button');await page.click('#pending-draft-continue-'+id);await page.click('#pending-draft-review-'+id);
- const checked=await f.call(base+'/'+id),count=f.envelopes.length,save=f.service.save.bind(f.service);f.service.save=async()=>{throw Error('另一标签的受控本地回滚');};let rejected;try{rejected=await f.call(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});}finally{f.service.save=save;}assert.equal(rejected.draft.stage,'rejected');await page.click('#pending-draft-start-'+id);assert.equal($('#pending-draft-restored').hidden,true);assert.equal($('#component-generation').hidden,false);assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);assert.equal(f.envelopes.length,count);
+ const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:4,route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';
+ await saveProductionRecoveryDraft(f,id,input);
+ await page.click('#conversation-button');await page.click('#pending-draft-continue-'+id);await page.click('#pending-draft-review-'+id);
+ assert.equal($('#continuous-coverage').value,'full');
+ assert.equal($('#continuous-member-budget-C01').value,'3');
+ assert.equal($('#continuous-member-budget-C02').value,'1');
+ const checked=await f.call(base+'/'+id),count=f.envelopes.length,save=f.service.save.bind(f.service);
+ let rejected,saveAttempted=false;
+ f.service.save=async()=>{saveAttempted=true;throw Error('另一标签的受控本地回滚');};
+ try{rejected=await f.call(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});}finally{f.service.save=save;}
+ assert.equal(saveAttempted,true);
+ assert.equal(rejected.draft.stage,'rejected');
+ const response=page.delayNextResponse({path:base+'/'+id+'/submit'}),starting=page.click('#pending-draft-start-'+id);
+ await response.arrived;
+ try{$('#continuous-stop').focus();}finally{response.release();}
+ await starting;
+ assert.ok(visible($('#notice')));
+ assert.match($('#notice').textContent,/本地准备失败.*尚未派发.*工程操作失败/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.ok(visible($('#component-generation')));
+ assert.equal(page.document.activeElement,$('#continuous-stop'));
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);
+ assert.equal(f.envelopes.length,count);
  const reopened=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),storage:f.storage});t.after(()=>reopened.dispose());await reopened.click('#conversation-button');await reopened.click('#pending-draft-check-'+id);assert.equal(reopened.$('#pending-draft-restored').hidden,true);assert.equal(reopened.$('#pending-draft-continue-'+id),null);assert.match(reopened.$('#pending-drafts-status').textContent,/本地准备失败.*业务尚未派发/);assert.doesNotMatch(reopened.$('#notice').textContent,/原操作已提交/);const persisted=await f.call(base+'/'+id);assert.equal(persisted.draft.stage,'rejected');assert.equal(persisted.request.status,'rejected');assert.equal((await f.call(base+'/'+id+'/submit',{confirmed:true})).reused,true);assert.equal(f.envelopes.length,count);
 });
 
+test('恢复制作草稿时当前清单已修订，当前表单要求重新审阅且旧入口不能开始',async t=>{
+ const f=await fixture(t,'new-page',true),{page}=f,{$}=page,confirmed=await confirm(f),id='old-list-production';
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'仅原清单领取底板合格即停止',actor:'user',purpose:'production'};
+ const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'});
+ const draftPath=f.base+'/pending-drafts/'+id,{draft:original}=await f.call(draftPath);
+ const historicalId='pre-upgrade-formal-production',historicalPath=f.base+'/pending-drafts/'+historicalId;
+ const {listDigest,expectedPageDigest,expectedScope,...historicalInput}=frozen;
+ await f.call(f.base+'/pending-drafts',{id:historicalId,role:'editing',operation:{path:f.base+'/continuous-create',input:historicalInput}});
+ const historicalFile=join(f.service.directory(f.id),'.pending-drafts',historicalId+'.json');
+ const oldRecord=JSON.parse(await readFile(historicalFile,'utf8'));
+ delete oldRecord.sourceBasis.formalProductionListDigest;
+ await writeFile(historicalFile,JSON.stringify(oldRecord));
+ const {draft:historical}=await f.call(historicalPath);
+ assert.equal(historical.operation.input.listDigest,undefined);
+ assert.equal(historical.sourceBasis.formalProductionListDigest,undefined);
+ $('#component-name-C02').value='新清单领取底板';$('#component-name-C02').oninput();
+ await page.click('#continuous-save');
+ const updated=(await f.call(f.base)).stylePages.creations.find(c=>c.id===f.c.id).plan;
+ assert.notEqual(updated.digest,input.listDigest);
+ const count=f.envelopes.length;
+ for(const confirm of [false,true]){
+  const reviewed=await f.call(draftPath+'/review',{confirmed:confirm});
+  assert.equal(reviewed.canStart,false);
+  assert.match(reviewed.changes.join(' '),/原制作草稿.*已变化.*重新审阅/);
+  assert.deepEqual({...reviewed.draft,requestRefs:[]},original);
+  const old=await f.call(historicalPath+'/review',{confirmed:confirm});
+  assert.equal(old.canStart,false);
+  assert.match(old.changes.join(' '),/旧制作草稿.*清单依据.*重新审阅/);
+  assert.deepEqual({...old.draft,requestRefs:[]},historical);
+ }
+ assert.deepEqual((await f.call(historicalPath)).draft,historical);
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ assert.ok(visible($('#component-generation')));
+ assert.match($('#planning-status').textContent,/原制作草稿.*已变化.*重新审阅/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.equal($('#pending-draft-start-'+id),null);
+ assert.notEqual($('#continuous-stop').value,input.stopCondition);
+ const {draft}=await f.call(draftPath);
+ assert.deepEqual(draft,original);
+ assert.deepEqual(draft.operation.input,frozen);
+ assert.equal(draft.requestId,undefined);
+ assert.equal(f.envelopes.length,count);
+});
+
+test('制作恢复浮层打开后另一标签修订清单，开始前保护原草稿和提交资格',async t=>{
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='late-list-production';
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'仅原领取底板合格即停止',actor:'user',purpose:'production'};
+ const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'}),draftPath=f.base+'/pending-drafts/'+id;
+ const legacyId='late-list-legacy-production',legacyPath=f.base+'/pending-drafts/'+legacyId;
+ const {listDigest:ignoredDigest,...legacyInput}=frozen;
+ await f.call(f.base+'/pending-drafts',{id:legacyId,role:'editing',operation:{path:f.base+'/continuous-create',input:legacyInput}});
+ const {draft:legacyReviewed}=await f.call(legacyPath+'/review',{confirmed:true});
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ const {draft:reviewed}=await f.call(draftPath),count=f.envelopes.length;
+ f.page.$('#component-name-C01').value='另一标签已修订背景';
+ f.page.$('#component-name-C01').oninput();
+ await f.page.click('#continuous-save');
+ const updated=(await f.call(f.base)).stylePages.creations.find(c=>c.id===f.c.id).plan;
+ assert.notEqual(updated.digest,input.listDigest);
+ const response=page.delayNextResponse({path:draftPath+'/submit'}),starting=page.click('#pending-draft-start-'+id);
+ await response.arrived;
+ try{$('#pending-draft-return').focus();}finally{response.release();}
+ await starting;
+ const {draft,request}=await f.call(draftPath);
+ assert.equal(reviewed.stage,'ready');
+ assert.deepEqual(draft,reviewed);
+ assert.equal(draft.intent,undefined);
+ assert.equal(request,null);
+ assert.deepEqual(draft.operation.input,frozen);
+ assert.equal(f.envelopes.length,count);
+ assert.match($('#notice').textContent,/原制作草稿.*已变化.*重新审阅/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.equal($('#pending-draft-start-'+id),null);
+ assert.equal(page.document.activeElement,$('#continuous-create'));
+ const legacyStart=await f.call(legacyPath+'/submit',{confirmed:true,revision:legacyReviewed.revision},{},409);
+ assert.match(legacyStart.error,/制作清单已变化.*重新审阅/);
+ const legacy=await f.call(legacyPath);
+ assert.equal(legacy.draft.stage,'ready');
+ assert.deepEqual(legacy.draft.operation.input,legacyInput);
+ assert.equal(legacy.draft.requestId,undefined);
+ assert.equal(legacy.draft.intent,undefined);
+ assert.equal(f.envelopes.length,count);
+ const prepare=await f.call(draftPath+'/prepare-start',{confirmed:true,revision:reviewed.revision},{},409);
+ assert.match(prepare.error,/原制作草稿.*已变化.*重新审阅/);
+ assert.deepEqual((await f.call(draftPath)).draft,reviewed);
+ assert.equal(f.envelopes.length,count);
+ await confirm(f);
+ await page.poll();
+ $('#production-member-C01').checked=false;$('#production-member-C01').onchange();
+ await page.click('#continuous-create');
+ const {drafts}=await f.call(f.base+'/pending-drafts'),newDraft=drafts.find(d=>d.id!==id&&d.id!==legacyId);
+ assert.equal(newDraft?.stage,'submitted',$('#planning-status').textContent);
+ assert.equal(newDraft.operation.input.listDigest,updated.digest);
+ assert.deepEqual(newDraft.operation.input.componentIds,['C02']);
+ assert.deepEqual((await f.call(draftPath)).draft,reviewed);
+});
+
+test('旧格式制作草稿登记后切换清单，正式制作仍按登记的原清单核对',async t=>{
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='legacy-frozen-dispatch';
+ const state=await f.call(f.base+'/continuous-state/'+f.c.pageId);
+ const input={pageId:f.c.pageId,componentIds:['C02'],maxCalls:2,memberBudgets:[{componentId:'C02',maxCalls:2}],route:'transparent-first-v3',stopCondition:'原领取底板合格即停止',actor:'user',purpose:'production',productionReview:fixtureProductionReview(state.draft,{coverage:'partial',componentId:'C02'})};
+ const path=f.base+'/pending-drafts/'+id,operation={path:f.base+'/continuous-create',input};
+ await f.call(f.base+'/pending-drafts',{id,role:'editing',operation});
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ const {draft:reviewed}=await f.call(path);
+ assert.equal(reviewed.sourceBasis.formalProductionListDigest,confirmed.plan.digest);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ let reachDispatch,releaseDispatch;
+ const reached=new Promise(resolve=>{reachDispatch=resolve;}),released=new Promise(resolve=>{releaseDispatch=resolve;});
+ const handler=f.server.listeners('request')[0];
+ f.server.off('request',handler);
+ f.server.on('request',(req,res)=>{
+  if(req.method==='POST'&&req.url===operation.path){reachDispatch();return released.then(()=>handler(req,res));}
+  return handler(req,res);
+ });
+ const count=f.envelopes.length,response=page.delayNextResponse({path:path+'/submit'}),starting=page.click('#pending-draft-start-'+id);
+ let budgetBefore,editing,releaseEdit,originalCandidateOperation;
+ try{
+  await Promise.race([reached,starting.then(()=>assert.fail('等待正式制作请求时提交已返回'))]);
+  budgetBefore=$('#continuous-member-budget-C02');
+  budgetBefore.focus();
+  let markEditHeld,markProductionQueued;
+  const editHeld=new Promise(resolve=>{markEditHeld=resolve;}),editRelease=new Promise(resolve=>{releaseEdit=resolve;});
+  const productionQueued=new Promise(resolve=>{markProductionQueued=resolve;});
+  originalCandidateOperation=f.service.candidateOperation;
+  let first=true;
+  f.service.candidateOperation=function(projectId,action){
+   if(first){
+    first=false;
+    return originalCandidateOperation.call(this,projectId,async()=>{markEditHeld();await editRelease;return action();});
+   }
+   const queued=originalCandidateOperation.call(this,projectId,action);
+   markProductionQueued();
+   return queued;
+  };
+  f.page.$('#component-name-C01').value='登记后修订背景';
+  f.page.$('#component-name-C01').oninput();
+  editing=f.page.click('#continuous-save');
+  await Promise.race([editHeld,editing.then(()=>assert.fail('等待清单保存持锁时编辑已返回'))]);
+  releaseDispatch();
+  await Promise.race([productionQueued,starting.then(()=>assert.fail('等待制作排队时提交已返回'))]);
+ }finally{
+  if(originalCandidateOperation)f.service.candidateOperation=originalCandidateOperation;
+  releaseDispatch();releaseEdit?.();
+ }
+ await editing;
+ let budgetAfterPoll,focusAfterPoll;
+ try{
+  await response.arrived;
+  await page.advanceTimers(1500);
+  budgetAfterPoll=$('#continuous-member-budget-C02');
+  focusAfterPoll=page.document.activeElement;
+ }finally{response.release();}
+ await starting;
+ const {draft:rejected}=await f.call(path);
+ assert.equal(rejected.stage,'rejected');
+ assert.match(rejected.message,/正式风格清单已修订.*重新审阅/);
+ assert.match(rejected.draftChanges?.join(' ')??'',/正式风格清单已修订.*重新审阅/);
+ assert.deepEqual(rejected.operation,operation);
+ assert.deepEqual(rejected.sourceBasis,reviewed.sourceBasis);
+ assert.ok(rejected.intent);
+ const current=(await f.call(f.base)).stylePages.creations.find(c=>c.id===f.c.id);
+ assert.equal(current.batchId,undefined);
+ assert.equal(f.envelopes.length,count);
+ assert.match($('#notice').textContent,/尚未派发.*正式风格清单已修订/);
+ assert.equal(budgetBefore.isConnected,false);
+ assert.notEqual(budgetAfterPoll,budgetBefore);
+ assert.equal(focusAfterPoll,budgetAfterPoll);
+ assert.equal(page.document.activeElement,$('#continuous-member-budget-C02'));
+ assert.equal($('#pending-draft-restored').hidden,true);
+ const updated=await confirm(f);
+ assert.notEqual(updated.plan.digest,confirmed.plan.digest);
+ await page.poll();
+ $('#production-member-C01').checked=false;$('#production-member-C01').onchange();
+ await page.click('#continuous-create');
+ const {drafts}=await f.call(f.base+'/pending-drafts'),next=drafts.find(d=>d.id!==id);
+ assert.equal(next?.stage,'submitted',$('#planning-status').textContent);
+ assert.equal(next.operation.input.listDigest,updated.plan.digest);
+ assert.deepEqual((await f.call(path)).draft.intent,rejected.intent);
+});
+
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}
+
+test('制作轮询遇到同编号的组件已修订，焦点回到当前范围审阅',async t=>{
+ const f=await fixture(t,'new-page',true);await confirm(f);
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await [...$('#page-list').children].find(node=>node.dataset.pageId===f.c.pageId).onclick();
+ await page.click('#generation-button');
+ const original=$('#production-member-C02');
+ original.focus();
+ f.page.$('#component-name-C02').value='重新修订的领取底板';
+ f.page.$('#component-name-C02').oninput();
+ await f.page.click('#continuous-save');
+ await page.poll();
+ assert.equal(original.isConnected,false);
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
+
+test('制作已登记且排队时删除冻结目标页，原请求明确未派发',async t=>{
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='deleted-while-production-queued';
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:2,memberBudgets:[{componentId:'C02',maxCalls:2}],route:'transparent-first-v3',stopCondition:'原领取底板合格即停止',actor:'user',purpose:'production'};
+ const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'}),draftPath=f.base+'/pending-drafts/'+id,productionPath=f.base+'/continuous-create';
+ const {draft:reviewed}=await f.call(draftPath+'/review',{confirmed:true});
+ let reachedDispatch,releaseDispatch,reachedDeletion,releaseDeletion,reachedQueue;
+ const dispatchArrived=new Promise(resolve=>{reachedDispatch=resolve;}),dispatchGate=new Promise(resolve=>{releaseDispatch=resolve;});
+ const deletionHeld=new Promise(resolve=>{reachedDeletion=resolve;}),deletionGate=new Promise(resolve=>{releaseDeletion=resolve;});
+ const queued=new Promise(resolve=>{reachedQueue=resolve;});
+ const handler=f.server.listeners('request')[0];
+ f.server.off('request',handler);
+ f.server.on('request',(req,res)=>{
+  if(req.method==='POST'&&req.url===productionPath){reachedDispatch();return dispatchGate.then(()=>handler(req,res));}
+  return handler(req,res);
+ });
+ const before=await f.call(f.base),count=f.envelopes.length,starting=f.call(draftPath+'/submit',{confirmed:true,revision:reviewed.revision});
+ const candidateOperation=f.service.candidateOperation;
+ let deletion;
+ try{
+  await Promise.race([dispatchArrived,starting.then(()=>assert.fail('制作请求尚未排队就返回'))]);
+  let first=true;
+  f.service.candidateOperation=function(projectId,action){
+   if(first){
+    first=false;
+    return candidateOperation.call(this,projectId,async()=>{reachedDeletion();await deletionGate;return action();});
+   }
+   const result=candidateOperation.call(this,projectId,action);
+   reachedQueue();return result;
+  };
+  deletion=f.call(f.base+'/delete-page',{operationId:'delete-before-production',pageId:f.c.pageId,revision:before.revision});
+  await Promise.race([deletionHeld,deletion.then(()=>assert.fail('删除页面尚未持锁就返回'))]);
+  releaseDispatch();
+  await Promise.race([queued,starting.then(()=>assert.fail('制作请求尚未进入工程锁就返回'))]);
+ }finally{
+  f.service.candidateOperation=candidateOperation;
+  releaseDispatch();releaseDeletion();
+ }
+ const removed=await deletion;
+ assert.ok(removed.deletedPages.some(record=>record.page.id===f.c.pageId));
+ const result=await starting;
+ assert.equal(result.draft.stage,'rejected');
+ assert.equal(result.notDispatched,true);
+ assert.match(result.draft.draftChanges?.join(' ')??'',/目标页面已删除.*重新审阅/);
+ assert.deepEqual(result.draft.operation.input,frozen);
+ assert.deepEqual(result.draft.sourceBasis,reviewed.sourceBasis);
+ const again=await f.call(draftPath+'/submit',{confirmed:true,revision:reviewed.revision});
+ assert.equal(again.reused,true);
+ assert.deepEqual(again.draft.intent,result.draft.intent);
+ assert.deepEqual(again.draft.requestRefs,[]);
+ const current=await f.call(f.base);
+ assert.deepEqual(current.referencePlanning.approvals,before.referencePlanning.approvals);
+ assert.deepEqual(current.sceneAssembly.batches,before.sceneAssembly.batches);
+ assert.equal(f.envelopes.length,count);
+});
 
 async function exportControlledProject(t,f){
  const refs=await f.call(f.base+'/references',{name:'换风格原图.png',role:'structure',png:f.png.toString('base64'),pageId:f.pageId}),structure=refs.referencePlanning.references.at(-1),start=await f.call(f.base+'/restyle-page-start',{operationId:'backup-restyle',sourcePageId:f.pageId,name:'上传换风格完整清单',width:500,height:250,styleVersionId:f.formal.id,instructions:'保持上传图功能组织并沿用正式配色造型材质',structureReferenceId:structure.id,restyleContent:{functions:['完整背景及领取功能'],ordinaryTexts:['100'],artworkTexts:[]}}),c=start.creation;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { freezeProductionReview } from './production-scope.js';
+import { assertPriorProductionPreservation, assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, styleProductionBatchKey } from './production-scope.js';
+import { allocateProductionBudgets, selectedProductionScope } from '../../public/editor/business-operation.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, validatePlan } from './reference-planning.js';
@@ -191,7 +192,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     const source=p.referencePlanning.references.find(r=>r.id===draft?.basis.visualBasis.referenceId),batch=p.sceneAssembly?.batches.find(b=>b.id===c.batchId),assembly=batch?service.assemblyState(id,batch.id):null,scope={members:[],newComponentIds:[],existingComponentIds:[],blockedComponentIds:[],maxNewCalls:0};
     const cards=(draft?.rows??[]).map(row=>{const mapping=c.plan.mappings.find(m=>m.componentId===row.id),member=(p.sceneAssembly?.batches??[]).filter(b=>b.pageId===pageId&&b.listDigest===c.planReview?.listDigest).flatMap(b=>b.members).find(m=>m.componentId===row.id),observation=draft.observations.find(o=>o.componentId===row.id),reuseCandidates=c.reuseCandidates.filter(v=>v.sourceSpecification.outputType===row.outputType).map(v=>({...copy(v),sourceComponentId:v.componentId,sourcePageName:c.style.page.name,compatibility:'冻结正式风格中的具体合格版本，仍须核对当前内容与边界。'}));
       const task=member&&p.componentGeneration?.tasks.find(t=>t.requestId===member.requestId),execution=assembly?.members.find(m=>m.componentId===row.id),instance=service.pageFor(p,pageId).instances.find(n=>n.id===(execution?.instanceId??task?.binding?.instanceId)),versionId=execution?.versionId??task?.binding?.versionId;
-      if(mapping?.usage==='reuse'){scope.members.push(member??{...copy(mapping),kind:'qualified-version',maxCalls:0});scope.existingComponentIds.push(row.id);}else if(mapping?.usage==='new'){scope.members.push(member?{...copy(member),qualified:!!versionId,remainingCalls:task?.recovery?.remainingCalls??null}:{componentId:row.id});if(member){scope.existingComponentIds.push(row.id);}else scope.newComponentIds.push(row.id);}else scope.blockedComponentIds.push(row.id);
+      if(mapping?.usage==='reuse'){const sha256=member?.source?.sha256??p.versions.find(version=>version.id===mapping.versionId)?.sha256;scope.members.push({...copy(member??{...mapping,kind:'qualified-version',maxCalls:0}),sha256});scope.existingComponentIds.push(row.id);}else if(mapping?.usage==='new'){scope.members.push(member?{...copy(member),qualified:!!versionId,remainingCalls:task?.recovery?.remainingCalls??null}:{componentId:row.id});if(member){scope.existingComponentIds.push(row.id);}else scope.newComponentIds.push(row.id);}else scope.blockedComponentIds.push(row.id);
       return {componentId:row.id,row:copy(row),status:mapping?.usage==='unresolved'?'awaiting_clarification':task?.requestStatus==='unknown'?'unknown':task?.requestStatus==='failed'?'failed':task?.status??'ready',observation,reuseCandidates,...(mapping?.usage==='reuse'?{reuse:copy(mapping),versionId:mapping.versionId}:{}),...(versionId?{versionId}:{}),...(instance?{instanceId:instance.id}:{})};
     });scope.maxNewCalls=scope.newComponentIds.length;
     return {pageId,pageDigest:digest(service.pageFor(p,pageId)),draft,listDigest:c.planReview?.listDigest??null,source:copy(source),cards,ordinaryTexts:copy(draft?.ordinaryTexts??[]),analysis:{status:draft?'completed':'not_started',isCurrentDraft:!!draft},scope,batch:copy(batch),assembly};
@@ -225,7 +226,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     if(input.versionId!==null){const candidate=c.reuseCandidates.find(v=>v.versionId===input.versionId&&v.componentId===input.sourceComponentId);if(!candidate||candidate.sourceSpecification.outputType!==row.outputType)fail('请选择适配当前输出类型的冻结合格版本');const {version}=await checkedQualifiedVersion(service,id,input.sourceComponentId,input.versionId);if(version.sha256!==input.sha256)fail('合格素材摘要已变化');const assessment=input.assessment??'用户对照原图确认造型、功能、固定内容、颜色、材质和状态适用，普通文字独立';checkReuseAssessment(service,assessment);mapping={...mapping,usage:'reuse',versionId:version.id,sourceComponentId:version.componentId,assessment};}
     return replacePlan(id,c,{...Object.fromEntries(['rows','ordinaryTexts','artworkTexts','completions','ambiguities','visualNotes','observations','annotations','layout'].filter(k=>plan[k]!==undefined).map(k=>[k,copy(plan[k])])),mappings:plan.mappings.map(m=>m.componentId===row.id?mapping:copy(m))});
   });}
-  const assertPlanTarget = (id,c) => { if (digest(currentPlanPage(id,c)) !== c.plan.targetVersion) fail('规划后目标页面已有编辑，请返回需求修订或明确关联当前对象；当前编辑保留'); };
+  const assertPlanTarget = (id,c,onChange=fail) => { if (digest(currentPlanPage(id,c)) !== c.plan.targetVersion) onChange('规划后目标页面已有编辑，请返回需求修订或明确关联当前对象；当前编辑保留'); };
   async function preview(id, input) {
     return service.candidateOperation(id, async () => {
       const c = creation(id, input.creationId), plan = requiredPlan(c), p = service.current(id), page = currentPlanPage(id, c), targetDigest = digest(page);
@@ -320,27 +321,43 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       c.planReview = { planDigest: plan.digest, listDigest: d.digest, actor: input.actor, evidence: input.evidence }; c.status = 'awaiting_creation'; await save(id); return inspect(id, c.id);
     });
   }
+  function productionBatch(id,c,ids){
+    const batches=service.current(id).sceneAssembly?.batches??[];
+    if(!c.planReview)return {batches};
+    const key=styleProductionBatchKey(c.id,c.planReview.listDigest,c.plan.rows.filter(row=>ids.includes(row.id)).map(row=>row.id));
+    const prior=batches.find(batch=>batch.operationId===key)||(c.batchId?batches.find(batch=>batch.id===c.batchId&&batch.listDigest===c.planReview.listDigest&&batch.members.length===ids.length&&batch.members.every(member=>ids.includes(member.componentId))):null);
+    return {key,batches,prior};
+  }
   async function create(id, input) {
     return service.candidateOperation(id, async () => {
       const p=service.current(id);let createdApprovalId,createdBatchId,ownRevision=0,changedCreation,previousCreation;try{
-      const c = creation(id, input.creationId), plan = requiredPlan(c);
+      const c=creation(id,input.creationId);
+      if(!p.pages.some(page=>page.id===c.pageId))throw productionDraftChange(service,'目标页面已删除，请重新审阅制作范围');
+      if(input.listDigest!==undefined&&input.listDigest!==c.plan?.digest)throw productionDraftChange(service,'正式风格清单已修订，请重新审阅实际成员与预算');
+      const plan=requiredPlan(c);
       guardStylePageContent(service, id, c, 'create');
       if (!c.planReview || c.planReview.planDigest !== plan.digest || c.visualReview?.planDigest !== plan.digest) fail('请先分别确认完整预览和当前组件清单');
       currentPlanPage(id, c); await resolveStyle(id, c.styleVersionId, c.sourcePageId);
-      if(input.listDigest!==undefined&&input.listDigest!==plan.digest)fail('正式风格清单已修订，请重新审阅实际成员与预算');
       const ids=input.componentIds??plan.rows.map(r=>r.id);if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!plan.rows.some(r=>r.id===id)))fail('请选择当前实际清单中的制作成员');
-      const key='style-page-'+c.id+'-'+digest({listDigest:c.planReview.listDigest,ids:plan.rows.filter(r=>ids.includes(r.id)).map(r=>r.id)}).slice(0,32),batches=service.current(id).sceneAssembly?.batches??[];
-      const prior=batches.find(b=>b.operationId===key)||(c.batchId?batches.find(b=>b.id===c.batchId&&b.listDigest===c.planReview.listDigest&&b.members.length===ids.length&&b.members.every(m=>ids.includes(m.componentId))):null);
-      const draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
-      const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview);
+      const {key,batches,prior}=productionBatch(id,c,ids);
+      if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==digest(currentPlanPage(id,c)))throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
+      if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,selectedProductionScope(listState(id,c.pageId).scope,ids)))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
+      const page=currentPlanPage(id,c),draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
+      const priorReview=prior?.confirmation?.productionReview;
+      if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+      assertPriorProductionPreservation(service,id,prior);
+      const productionReview=prior?priorReview:freezeProductionReview(service,p,page,draft,scope,input.productionReview);
       if(!prior&&!productionReview)fail('新制作批次须先完成覆盖与保留要求审阅');
       if(prior){
-        if(prior.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview,next=freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview),{preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))fail('制作范围与保留要求已变化，请重新审阅新范围；原任务保留');}
-        const originalContract=prior.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(k=>[k,prior.confirmation[k]]));
-        if(originalContract&&((input.stopCondition!==undefined&&input.stopCondition!==originalContract.stopCondition)||(input.route!==undefined&&input.route!==originalContract.route)||(input.maxCalls!==0&&!isDeepStrictEqual(originalContract,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}))))fail('制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};
+        if(priorReview&&input.productionReview!==undefined){
+          const {preservedLayers,...original}=priorReview;
+          const {preservedLayers:ignored,...current}=freezeProductionReview(service,p,page,draft,scope,input.productionReview);
+          if(!isDeepStrictEqual(original,current))throw productionDraftChange(service,'制作范围与保留要求已变化，请重新审阅新范围；原任务保留');
+        }
+        if(!matchesProductionContract(prior,input)||!matchesProductionReplayScope(prior,input.expectedScope))throw productionDraftChange(service,'制作契约已变化，请修订清单并重新审阅确认；原批准与任务保留');c.batchId=prior.id;return {...inspect(id,c.id),batch:copy(prior)};
       }
       const earlier=batches.filter(b=>b.pageId===c.pageId&&b.listDigest===c.planReview.listDigest).flatMap(b=>b.members);
-      if(!earlier.length)assertPlanTarget(id,c);
+      if(!earlier.length)assertPlanTarget(id,c,message=>{throw productionDraftChange(service,message);});
       const unresolved=plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage==='unresolved').map(m=>m.componentId),selected=plan.mappings.filter(m=>ids.includes(m.componentId)&&!unresolved.includes(m.componentId)),fresh=selected.filter(m=>m.usage==='new'&&!earlier.some(v=>v.componentId===m.componentId)),members=[];
       if (!selected.length) fail('全部组件待明确；请返回需求修订，已有素材保留');
       if (fresh.length) {
@@ -349,7 +366,8 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
         await planning.approve(id, { digest: c.planReview.listDigest, componentIds: fresh.map(m => m.componentId), route: input.route, maxCalls: input.maxCalls, stopCondition: input.stopCondition, actor: input.actor, purpose: input.purpose, ...(input.memberBudgets?{memberBudgets:input.memberBudgets}:{}) },{persist:false});
         const approval = planning.state(id).approvals.at(-1);createdApprovalId=approval.id;ownRevision++;let remaining = input.maxCalls;
 
-        for (const [i,m] of fresh.entries()) { const row = plan.rows.find(r => r.id === m.componentId), maxCalls = input.memberBudgets?.find(v=>v.componentId===m.componentId)?.maxCalls??Math.min(row.outputType === '单图' ? 4 : 6, remaining - (fresh.length-i-1)); members.push({ componentId: m.componentId, approvalId: approval.id, maxCalls }); remaining -= maxCalls; }
+        const budgets=input.memberBudgets??allocateProductionBudgets(plan.rows,fresh.map(member=>member.componentId),input.maxCalls);
+        for (const m of fresh) { const maxCalls=budgets.find(budget=>budget.componentId===m.componentId).maxCalls;members.push({ componentId: m.componentId, approvalId: approval.id, maxCalls }); remaining -= maxCalls; }
         if (remaining) fail('新增调用上限超过所选组件路线允许次数');
       } else if (input.maxCalls !== 0) fail('全部复用时新增调用上限须为0');
       for (const m of selected.filter(m => m.usage === 'reuse')) members.push({ kind: 'qualified-version', componentId: m.componentId, sourceComponentId: m.sourceComponentId, versionId: m.versionId, assessment: m.assessment });
@@ -451,5 +469,5 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       });
     }
   };
-  return { state, inspect, start, resolveStyle, analyze, hooks, preview, storePreview, confirmVisual, confirmPlan, explore, useGeneratedVisual, create, assemble, review, listState, revisePlan, selectReuse };
+  return { state, inspect, start, resolveStyle, analyze, hooks, preview, storePreview, confirmVisual, confirmPlan, explore, useGeneratedVisual, productionBatch, create, assemble, review, listState, revisePlan, selectReuse };
 }

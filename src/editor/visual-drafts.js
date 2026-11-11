@@ -1,6 +1,7 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
-import { join, resolve, relative, isAbsolute } from 'node:path';
+import { constants, copyFileSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
+import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -222,12 +223,26 @@ export function createVisualDrafts(service,planning) {
   checkSnapshot();
   if(digest(original)!==request.candidateSha256||digest(source)!==request.sourceSha256)fail('原图或原始返回已变化，组合停止',409);
   const png=Buffer.from(value.png??'','base64'),size=pngSize(png);if(size.width!==candidate.width||size.height!==candidate.height)fail('组合结果尺寸与冻结源图不符',409);
-  const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`;try{await writeFile(resolve(service.directory(id),file),png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(resolve(service.directory(id),file)))!==digest(png))throw error;}
-  assertCurrentCandidate(id,project,candidate);
-  checkSnapshot();
-  const effective={file,path:resolve(service.directory(id),file),sha256:digest(png),...size,snapshotDigest:request.digest,sourceSha256:request.sourceSha256,originalSha256:candidate.sha256,region:clone(input.preservation.region)};
-  if(candidate.effective?.sha256!==effective.sha256)delete candidate.preservationReview;candidate.effective=effective;
-  return changed(id);
+  const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`,path=resolve(service.directory(id),file),sha256=digest(png);
+  const temporary=join(dirname(path),`composite-${randomUUID()}.tmp`);
+  const validate=()=>{assertCurrentCandidate(id,project,candidate);checkSnapshot();};
+  await writeFile(temporary,png,{flag:'wx'}).catch(async error=>{
+   if(error.code!=='EEXIST')await rm(temporary,{force:true}).catch(()=>{});
+   throw error;
+  });
+  try{
+   validate();
+   // 最后一次快照校验和正式文件、候选记录发布处于同一同步窗口。
+   try{copyFileSync(temporary,path,constants.COPYFILE_EXCL);}catch(error){
+    if(error.code!=='EEXIST')throw error;
+    if(digest(await readFile(path))!==sha256)fail('此组合快照已保存其他图片，请核对已保存结果',409);
+    validate();
+   }
+   const effective={file,path,sha256,...size,snapshotDigest:request.digest,sourceSha256:request.sourceSha256,originalSha256:candidate.sha256,region:clone(input.preservation.region)};
+   if(candidate.effective?.sha256!==effective.sha256)delete candidate.preservationReview;
+   candidate.effective=effective;
+   return await changed(id);
+  }finally{await rm(temporary,{force:true}).catch(()=>{});}
  });}
  async function select(id,value) {
   const operation=(selecting.get(id)??Promise.resolve()).catch(()=>{}).then(()=>selectCandidate(id,value));selecting.set(id,operation);

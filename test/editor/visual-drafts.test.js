@@ -1,9 +1,10 @@
 import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
@@ -149,6 +150,54 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  p=(await f.call(f.base+'/open',{})).value;const candidate=p.visualDrafts.candidates[0];assert.equal(candidate.parentVersionId,reference.id);
  await f.call(f.base+'/visual-input',input);p=(await f.call(f.base+'/restore-visual-input',{candidateId:candidate.id,pageId:p.pages[0].id})).value;assert.deepEqual(p.visualDrafts.input.detailTarget.region,detail.region);assert.equal(f.envelopes.length,1);
  const invalid=await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,detailTarget:{...detail,region:{x:150,y:30,width:70,height:40}}});assert.equal(invalid.status,400);assert.match(invalid.value.error,/区域.*原图/);
+});
+
+test('组合文件写入期间撤销后，可用同一快照重试并保留已发布文件',async t=>{
+ const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const reference=(await f.call(f.base+'/references',{name:'组合原图.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0];
+ const saved=(await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'只调整边框',region:{x:20,y:30,width:70,height:40}}})).value;
+ const inputDigest=saved.visualDrafts.input.digest;
+ const approved=(await f.call(f.base+'/approve-visual',{...permission,inputDigest})).value;
+ const context={projectId:f.project.id,pageId:saved.pages[0].id,inputDigest,approvalId:approved.visualDrafts.approvals[0].id};
+ const request=await submit(f,context,'composition-during-undo');
+ await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
+ const candidate=(await f.call(f.base)).value.visualDrafts.candidates[0],candidateId=candidate.id;
+ const otherPage=(await f.call(f.base+'/pages',{operationId:'another-page',name:'另一个界面',width:512,height:512})).value.pages[1].id;
+ await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'});
+ const prepared=await f.call(f.base+'/prepare-visual-composition',{candidateId});
+ assert.equal(prepared.status,200,JSON.stringify(prepared.value));
+ const finish=bytes=>f.call(f.base+'/finish-visual-composition',{candidateId,inputDigest,snapshotDigest:prepared.value.snapshotDigest,png:bytes.toString('base64')});
+ let release,arrive,undo,conflict;
+ const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),originalWrite=fs.writeFile;
+ fs.writeFile=async(path,...args)=>{
+  await originalWrite(path,...args);
+  if(basename(path).startsWith('composite-')){arrive();await gate;}
+ };
+ syncBuiltinESMExports();
+ try{
+  const composing=finish(png);
+  try{
+   await Promise.race([arrived,composing.then(result=>assert.fail(JSON.stringify(result)))]);
+   undo=await f.call(f.base+'/undo',{},{},AbortSignal.timeout(5000));
+  }finally{release();conflict=await composing;}
+ }finally{fs.writeFile=originalWrite;syncBuiltinESMExports();}
+ assert.equal(undo.status,200);
+ assert.deepEqual(undo.value.pages[1].instances,[]);
+ assert.equal(conflict.status,409,JSON.stringify(conflict.value));
+ assert.equal((await f.call(f.base)).value.visualDrafts.candidates[0].effective,undefined);
+ assert.deepEqual((await fs.readdir(dirname(candidate.path))).filter(name=>name.startsWith('composite-')),[]);
+ // 只在 IEND 前插入合法 tEXt 块，保留原像素与尺寸。
+ const textChunk=Buffer.from('0000001174455874436f6d6d656e7400616c7465726e617465bb7a5800','hex');
+ const alternate=Buffer.concat([png.subarray(0,-12),textChunk,png.subarray(-12)]);
+ const retried=await finish(alternate);
+ assert.equal(retried.status,200,JSON.stringify(retried.value));
+ const effective=retried.value.visualDrafts.candidates[0].effective;
+ assert.equal(effective.sha256,hash(alternate));
+ assert.deepEqual(await readFile(effective.path),alternate);
+ assert.equal((await finish(alternate)).status,200);
+ assert.equal((await finish(png)).status,409);
+ assert.deepEqual(await readFile(effective.path),alternate);
+ assert.equal((await f.call(f.base+'/open',{})).value.visualDrafts.candidates[0].effective.sha256,hash(alternate));
 });
 
 test('文字细节以本页候选为源版本，等待期间新目标得到保护且历史原输入完整恢复',async t=>{

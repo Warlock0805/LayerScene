@@ -232,6 +232,14 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     cache();
   }
   function review(){reviewProduction();}
+  const memberControlKey=row=>JSON.stringify(canonical(['component',row,
+    draft.componentOrigins?.find(origin=>origin.componentId===row.id)?.from??[row.id],
+    draft.layout?.images?.find(item=>item.componentId===row.id)?.sourceBBox??draft.observations?.find(item=>item.componentId===row.id)?.referenceBBox??null]));
+  const textControlKey=(text,index)=>JSON.stringify(canonical(['text',text,draft.layout?.texts?.find(item=>item.textIndex===index)?.placement??null]));
+  function productionControlKey(node){
+    for(let current=node;current;current=current.parentElement)if(current.dataset?.productionControlKey)return current.dataset.productionControlKey;
+    return null;
+  }
   const historicalMember=member=>!!member&&(getProject().portableRecovery?.approvalIds?.includes(member.approvalId)||getProject().portableRecovery?.requestIds?.includes(member.requestId));
   function reviewProduction(){
     showStep();save.disabled=!draft||loading||readingScope;adopt.disabled=loading||readingScope||!(getProject().stylePages?.creations.some(c=>c.pageId===pageId)||pageSourceImage(getProject(),pageId));
@@ -243,7 +251,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     const selected=selectedIds(),scope=continuousState.scope??{},newIds=(scope.newComponentIds??[]).filter(id=>selected.includes(id)),members=(scope.members??[]).filter(m=>selected.includes(m.componentId)),blocked=new Set(scope.blockedComponentIds??[]);
     const nextKey=JSON.stringify({digest:draft.digest,newIds,members:members.map(m=>({id:m.componentId,approvalId:m.approvalId,maxCalls:m.maxCalls})),selected});
     if(nextKey!==scopeKey){scopeKey=nextKey;let saved;try{saved=JSON.parse(localStorage.getItem(inputKey())||'null')?.productionDraft;}catch{}productionBudget.value=saved?.scopeKey===scopeKey?saved.budget:String(newIds.length?Math.max(newIds.length,selected.length===draft.rows.length?scope.maxNewCalls??newIds.length:newIds.length):0);if(saved?.scopeKey===scopeKey)productionStop.value=saved.stop;
-      memberBudgetFields.replaceChildren();memberBudgets.clear();for(const id of newIds){const row=draft.rows.find(r=>r.id===id),observed=continuousState.cards.find(c=>c.componentId===id)?.observation,cap=input(saved?.scopeKey===scopeKey?saved.members?.[id]??'1':'1','number');cap.id='continuous-member-budget-'+id;cap.min=1;cap.max=row.outputType==='单图'?4:6;cap.oninput=()=>{productionBudget.value=String([...memberBudgets.values()].reduce((n,v)=>n+Number(v.value),0));cache();reviewProduction();};memberBudgets.set(id,cap);memberBudgetFields.append(field(`${id} ${row.name} · ${row.outputType} · 本件最多调用次数`,cap),el('p',`${row.description}；源图范围 [${observed?.referenceBBox?.join(', ')??'待核验'}]；包含：${boundary(observed?.includes)}；排除：${boundary(observed?.excludes)}。`));}if(draft.ordinaryTexts.length)memberBudgetFields.append(el('p',`独立可编辑文字：${draft.ordinaryTexts.map(t=>t.content).join('、')}。`));
+      memberBudgetFields.replaceChildren();memberBudgets.clear();for(const id of newIds){const row=draft.rows.find(r=>r.id===id),observed=continuousState.cards.find(c=>c.componentId===id)?.observation,cap=input(saved?.scopeKey===scopeKey?saved.members?.[id]??'1':'1','number');cap.id='continuous-member-budget-'+id;cap.dataset.productionControlKey=memberControlKey(row);cap.min=1;cap.max=row.outputType==='单图'?4:6;cap.oninput=()=>{productionBudget.value=String([...memberBudgets.values()].reduce((n,v)=>n+Number(v.value),0));cache();reviewProduction();};memberBudgets.set(id,cap);memberBudgetFields.append(field(`${id} ${row.name} · ${row.outputType} · 本件最多调用次数`,cap),el('p',`${row.description}；源图范围 [${observed?.referenceBBox?.join(', ')??'待核验'}]；包含：${boundary(observed?.includes)}；排除：${boundary(observed?.excludes)}。`));}if(draft.ordinaryTexts.length)memberBudgetFields.append(el('p',`独立可编辑文字：${draft.ordinaryTexts.map(t=>t.content).join('、')}。`));
     }
     productionBudget.disabled=!newIds.length;
     const omitted=draft.rows.filter(r=>!members.some(m=>m.componentId===r.id)),missingDependencies=[...dependencyFields].filter(([,n])=>!n.value||n.value!=='none'&&!members.some(m=>m.componentId===n.value));
@@ -269,10 +277,12 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   function renderContinuous(value){
     const focused=document.activeElement;
     const focusedControl=activeRoot===productionRoot&&focused?.id&&productionRoot.querySelector('#'+focused.id)===focused;
+    const identity=focusedControl?productionControlKey(focused):null;
     const result=preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContinuousContent(value));
     if(focusedControl&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
       const matching=productionRoot.querySelector('#'+focused.id);
-      if(matching&&!matching.disabled)matching.focus({preventScroll:true});
+      const target=identity&&matching&&!matching.disabled&&productionControlKey(matching)===identity?matching:coverage;
+      target.focus({preventScroll:true});
     }
     return result;
   }
@@ -280,7 +290,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     if(value.pageId!==pageId||!draft||value.draft?.digest!==draft.digest)return;
     continuousState=value;
     const dependencyKey=projectId+':'+pageId+':'+draft.digest;
-    if(dependencies.dataset.key!==dependencyKey){dependencies.dataset.key=dependencyKey;dependencies.replaceChildren();dependencyFields.clear();let saved;try{const stored=JSON.parse(localStorage.getItem(inputKey())||'null');if(stored?.workflowDigest===draft.digest)saved=stored.productionReview;}catch{}const frozen=value.batch?.confirmation?.productionReview??saved;coverage.value=frozen?.coverage??'partial';for(const [k,n]of Object.entries(preservationFields))n.value=frozen?.preservation?.[k]??n.defaultValue;for(const [i,t]of draft.ordinaryTexts.entries()){const n=select([['','底板待核对'],['none','明确无需底板'],...draft.rows.map(r=>[r.id,r.id+' '+r.name])]);n.id='continuous-text-dependency-'+i;const dep=frozen?.textDependencies?.[i];n.value=dep?.kind==='none'?'none':dep?.componentId??'';n.onchange=()=>{cache();reviewProduction();};dependencyFields.set(i,n);dependencies.append(field(`文字“${t.content}”的底板依赖`,n));}}
+    if(dependencies.dataset.key!==dependencyKey){dependencies.dataset.key=dependencyKey;dependencies.replaceChildren();dependencyFields.clear();let saved;try{const stored=JSON.parse(localStorage.getItem(inputKey())||'null');if(stored?.workflowDigest===draft.digest)saved=stored.productionReview;}catch{}const frozen=value.batch?.confirmation?.productionReview??saved;coverage.value=frozen?.coverage??'partial';for(const [k,n]of Object.entries(preservationFields))n.value=frozen?.preservation?.[k]??n.defaultValue;for(const [i,t]of draft.ordinaryTexts.entries()){const n=select([['','底板待核对'],['none','明确无需底板'],...draft.rows.map(r=>[r.id,r.id+' '+r.name])]);n.id='continuous-text-dependency-'+i;n.dataset.productionControlKey=textControlKey(t,i);const dep=frozen?.textDependencies?.[i];n.value=dep?.kind==='none'?'none':dep?.componentId??'';n.onchange=()=>{cache();reviewProduction();};dependencyFields.set(i,n);dependencies.append(field(`文字“${t.content}”的底板依赖`,n));}}
     const qualified=(value.cards??[]).filter(c=>c.versionId||c.instanceId||c.qualified).length;
     const assemblyIssues=value.assembly?.status==='complete'?[]:[...(value.batch?.deliveryObservationConflicts??[]),...(value.batch?.automaticAssemblyError?[value.batch.automaticAssemblyError]:[])];
     progress.textContent=`当前页面：${qualified} / ${draft.rows.length} 件图片已有合格成果${value.assembly?.status==='complete'?' · 布局已确认，可返回画布继续编辑':qualified&&!value.batch?.plans?.length?' · 待实际观察交付主体并登记布局':' · 保留已完成图层，继续处理其余组件'}。${assemblyIssues.length?'部分布局待核对，已保留当前成果。':''}`;
@@ -312,6 +322,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       editBoundary(node,row,item);
       const actions=el('div');actions.append(button('删除本件','component-remove-'+row.id,()=>changeMembers('remove',row.id)),button('拆成两件','component-split-'+row.id,()=>changeMembers('split',row.id)));node.append(actions);
       const productionCard=el('article'),memberChoice=input('','checkbox');memberChoice.checked=original?.checked??true;
+      productionCard.dataset.productionControlKey=memberControlKey(row);
       memberChoice.id='production-member-'+row.id;
       memberChoice.onchange=()=>{if(original)original.checked=memberChoice.checked;choose.checked=memberChoice.checked;cache();review();};
       if(fields)fields.productionChoice=memberChoice;
@@ -438,6 +449,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   instructions.oninput=()=>{instructionsTouched=true;cache();};
   productionBudget.oninput=()=>{cache();reviewProduction();};productionStop.oninput=cache;
   return {
+    productionControlKey,
     listState(){return {projectId,pageId,listDigest:draft?.digest??null,componentIds:selectedIds(),draft:structuredClone(values()),dirty:!!draft&&JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))),analysis:structuredClone(continuousState?.analysis??null)};},
     releaseRestoredProduction(refresh=false){
       restoredProduction=null;

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {checkedQualifiedVersion} from './version-reuse.js';
+import {styleProductionBatchKey} from './production-scope.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sameMembers=(a,b)=>Array.isArray(a)&&a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
@@ -13,6 +14,23 @@ function exactProductionBatches(all,batchIds,pageId,input){
   if(ready&&!sameMembers(ready,members))return false;
   return selected===undefined||Array.isArray(selected)&&members.every(id=>selected.includes(id));
  });
+}
+function frozenStyleProductionBatches(all,creation,draft){
+ const {input}=draft.operation,frozen=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
+ if(typeof frozen!=='string')return [];
+ const keys=new Map();
+ for(const {plan,planReview} of [creation,...(creation.planRevisions??[])]){
+  if(plan?.digest!==frozen||planReview?.planDigest!==frozen||typeof planReview.listDigest!=='string'||!Array.isArray(plan.rows))continue;
+  const selected=input.componentIds??plan.rows.map(row=>row.id);
+  if(!Array.isArray(selected)||!selected.length)continue;
+  const ids=plan.rows.filter(row=>selected.includes(row.id)).map(row=>row.id);
+  if(ids.length!==selected.length)continue;
+  keys.set(styleProductionBatchKey(creation.id,planReview.listDigest,ids),planReview.listDigest);
+ }
+ if(keys.size!==1)return [];
+ const [[operationId,listDigest]]=keys;
+ const candidates=all.filter(batch=>batch.operationId===operationId&&batch.listDigest===listDigest&&batch.createdAt<=draft.updatedAt);
+ return exactProductionBatches(candidates,candidates.map(batch=>batch.id),creation.pageId,input);
 }
 
 // 关联已成功应用的原批次；提交意图未知时不据工程现状补造成功。
@@ -32,7 +50,7 @@ export async function pendingComponentResult(service,draft,{resultBatchId}={}){
   const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);
   if(!creation)return null;
   if(exactIds)batches=exactProductionBatches(all,exactIds,creation.pageId,input);
-  else batches=all.filter(b=>b.id===creation.batchId&&b.pageId===creation.pageId&&sameMembers(input.componentIds??creation.planReview?.componentIds,b.members.map(m=>m.componentId)));
+  else batches=frozenStyleProductionBatches(all,creation,draft);
  }else if(/\/advance-assembly$/.test(path))batches=all.filter(b=>b.id===input.batchId);
  else if(/\/batch-components\/advance$/.test(path)){
   const review=p.batchComponentProduction?.batches.find(b=>b.batchId===input.batchId)?.reviews.find(r=>r.id===input.reviewId);

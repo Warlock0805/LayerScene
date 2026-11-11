@@ -8,7 +8,7 @@ import { observationFor } from './component-observations.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createAssemblyBatch, planAssembly } from './scene-assembly.js';
 import { qualifiedVersion, checkedQualifiedVersion, checkReuseAssessment, componentDelivery } from './version-reuse.js';
-import { freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, productionPreservationState } from './production-scope.js';
+import { assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, productionPreservationState } from './production-scope.js';
 import { allocateProductionBudgets } from '../../public/editor/business-operation.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
 import {preDispatchRejection} from '../bridge/server.js';
@@ -109,11 +109,12 @@ export function createContinuousCreation(service,planning) {
    const scope=scopeFor(p,d,ids),frozenPage=digest(page);
    if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
    if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
-   const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
+   const priorReview=prior?.confirmation?.productionReview;
+   if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+   const productionReview=prior?priorReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
    if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
-   if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){
-    const {preservedLayers,...original}=prior.confirmation.productionReview;
-    if(original.preservedLayerIds?.some(id=>!page.instances.some(layer=>layer.id===id)))throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
+   if(priorReview&&input.productionReview!==undefined){
+    const {preservedLayers,...original}=priorReview;
     const {preservedLayers:ignored,...current}=freezeProductionReview(service,p,page,d,scope,input.productionReview);
     if(!isDeepStrictEqual(original,current))throw productionDraftChange(service,'制作范围与保留要求已变化，请重新审阅新范围；原任务保留');
    }

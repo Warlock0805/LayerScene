@@ -292,6 +292,13 @@ test('完整范围须核对文字底板，返回纠正后冻结原图层；保�
  state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.productionReview.status,'failed');
  assert.match($('#continuous-preservation-status').textContent,/保留检查未通过.*原数值/);
  assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,2);
+ const added=await f.call(base+'/text',{content:'后续审阅要求保留的说明'});
+ const missing=added.value.pages[0].instances.at(-1).id;
+ assert.notEqual(missing,prior.id);
+ assert.equal((await f.call(base+'/layers',{action:'delete',ids:[missing]})).status,200);
+ const replay=await f.call(base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01','C02'],maxCalls:0,productionReview:fixtureProductionReview(state.draft,{preservedLayerIds:[missing]})});
+ assert.equal(replay.status,409);
+ assert.match(replay.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
 });
 
 test('分析与制作切换保留清单、要求及预算草稿，打开和轮询不发起制作',async t=>{

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange } from './production-scope.js';
+import { assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, styleProductionBatchKey } from './production-scope.js';
 import { allocateProductionBudgets, selectedProductionScope } from '../../public/editor/business-operation.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -324,7 +324,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
   function productionBatch(id,c,ids){
     const batches=service.current(id).sceneAssembly?.batches??[];
     if(!c.planReview)return {batches};
-    const key='style-page-'+c.id+'-'+digest({listDigest:c.planReview.listDigest,ids:c.plan.rows.filter(row=>ids.includes(row.id)).map(row=>row.id)}).slice(0,32);
+    const key=styleProductionBatchKey(c.id,c.planReview.listDigest,c.plan.rows.filter(row=>ids.includes(row.id)).map(row=>row.id));
     const prior=batches.find(batch=>batch.operationId===key)||(c.batchId?batches.find(batch=>batch.id===c.batchId&&batch.listDigest===c.planReview.listDigest&&batch.members.length===ids.length&&batch.members.every(member=>ids.includes(member.componentId))):null);
     return {key,batches,prior};
   }
@@ -342,13 +342,14 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       const {key,batches,prior}=productionBatch(id,c,ids);
       if(!prior&&input.expectedPageDigest!==undefined&&input.expectedPageDigest!==digest(currentPlanPage(id,c)))throw productionDraftChange(service,'目标页面已变化，请重新审阅本图范围');
       if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,selectedProductionScope(listState(id,c.pageId).scope,ids)))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
-      const draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
-      const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,currentPlanPage(id,c),draft,scope,input.productionReview);
+      const page=currentPlanPage(id,c),draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
+      const priorReview=prior?.confirmation?.productionReview;
+      if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+      const productionReview=prior?priorReview:freezeProductionReview(service,p,page,draft,scope,input.productionReview);
       if(!prior&&!productionReview)fail('新制作批次须先完成覆盖与保留要求审阅');
       if(prior){
-        if(prior.confirmation?.productionReview&&input.productionReview!==undefined){
-          const page=currentPlanPage(id,c),{preservedLayers,...original}=prior.confirmation.productionReview;
-          if(original.preservedLayerIds?.some(id=>!page.instances.some(layer=>layer.id===id)))throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
+        if(priorReview&&input.productionReview!==undefined){
+          const {preservedLayers,...original}=priorReview;
           const {preservedLayers:ignored,...current}=freezeProductionReview(service,p,page,draft,scope,input.productionReview);
           if(!isDeepStrictEqual(original,current))throw productionDraftChange(service,'制作范围与保留要求已变化，请重新审阅新范围；原任务保留');
         }

@@ -1,9 +1,20 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 const keys=['layout','text','values','overlay','artwork','changeArea'];
 export function productionDraftChange(service,message){
  // 冻结依据的校验发生在制作写入之前，其他已完成的工程改动不会影响此请求的派发判定。
  return Object.assign(service.editError(message,409),{draftChanges:[message],notDispatched:true});
+}
+export function styleProductionBatchKey(creationId,listDigest,ids){
+ const digest=createHash('sha256').update(JSON.stringify({listDigest,ids})).digest('hex');
+ return 'style-page-'+creationId+'-'+digest.slice(0,32);
+}
+export function assertProductionPreservedLayers(service,page,...reviews){
+ for(const review of reviews){
+  const ids=review?.preservedLayerIds;
+  if(Array.isArray(ids)&&ids.some(id=>typeof id==='string'&&!page.instances.some(layer=>layer.id===id)))throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
+ }
 }
 export function matchesProductionContract(batch,input){
  const original=batch.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(key=>[key,batch.confirmation[key]]));

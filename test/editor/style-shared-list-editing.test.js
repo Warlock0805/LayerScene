@@ -372,6 +372,22 @@ test('旧格式制作草稿登记后切换清单，正式制作仍按登记的�
 
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}
 
+test('制作轮询遇到同编号的组件已修订，焦点回到当前范围审阅',async t=>{
+ const f=await fixture(t,'new-page',true);await confirm(f);
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await [...$('#page-list').children].find(node=>node.dataset.pageId===f.c.pageId).onclick();
+ await page.click('#generation-button');
+ const original=$('#production-member-C02');
+ original.focus();
+ f.page.$('#component-name-C02').value='重新修订的领取底板';
+ f.page.$('#component-name-C02').oninput();
+ await f.page.click('#continuous-save');
+ await page.poll();
+ assert.equal(original.isConnected,false);
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
+
 test('制作已登记且排队时删除冻结目标页，原请求明确未派发',async t=>{
  const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='deleted-while-production-queued';
  const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:2,memberBudgets:[{componentId:'C02',maxCalls:2}],route:'transparent-first-v3',stopCondition:'原领取底板合格即停止',actor:'user',purpose:'production'};

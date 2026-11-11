@@ -1,15 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "layerscene",
-  "version": "0.1.2",
-  "description": "在已批准的单工程范围内读取叠境文字目标、提交候选请求并查询实际成果。",
+  "version": "0.1.3",
+  "description": "在已批准的单工程范围内查看文字候选，或沿工程主聊天完成已有素材交付。",
   "author": { "name": "LayerScene" },
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "叠境",
-        "shortDescription": "连接本机工程与文字候选",
-        "longDescription": "复用本机叠境工程服务，按限定工程与目标访问内容和候选。",
+        "shortDescription": "连接本机工程与交付流程",
+        "longDescription": "复用本机叠境工程服务，核对文字候选、已有素材装配和正式交付。",
         "developerName": "LayerScene",
         "category": "Productivity",
         "capabilities": ["Read", "Write"]

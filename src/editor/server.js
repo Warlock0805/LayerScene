@@ -67,7 +67,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
-  const pageCloseout=createPageCloseout(service);
+  const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
@@ -109,7 +109,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return saved;
    };
    return ({...codex,...(hostOperations?{transport:businessTransport,...store,resolveTarget:input=>hostOperations.resolveTarget({...input,context:{...input.context,...(input.context?.kind==='page-closeout'?{kind:'page-closeout',imageRead:true}:({planning:{kind:'reference-analysis'},visual:{kind:'visual-draft'},component:{kind:'component-generation'}}[namespace]??{}))}},role),async verifyPreparedRequest({input,prepared,target}){
-    const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context},role),manifest=checked.conversation.handoff.artifacts;
+    const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context,expectedBinding:input.expectedBinding},role),manifest=checked.conversation.handoff.artifacts;
     if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
     return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
   }}:{}),...hooks,async saveRequest(record,authentication){
@@ -124,9 +124,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const suiteBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks))});
   const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks)))});
   const componentThreadId=hostOperations?null:codex.threadId;
-  const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation')=>{if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,kind,...(pageId?{pageId}:{})}},role);};
+  const checkExpectedBinding=(id,pageId,expected)=>{
+    if(expected===undefined)return;
+    if(!hostOperations)throw new ProjectError('工程主聊天的双职责绑定不可用，请保留原请求',409);
+    hostOperations.assertExpectedBinding(id,pageId,expected);
+  };
+  const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation',expectedBinding)=>{
+    checkExpectedBinding(id,pageId,expectedBinding);
+    if(hostOperations)await hostOperations.resolveTarget({context:{projectId:id,kind,...(pageId?{pageId}:{})},expectedBinding},role);
+  };
   const prepareBatch=async(id,batch,input={})=>{
     if(!batch||input.enabled===false)return;
+    checkExpectedBinding(id,batch.pageId,batch.confirmation?.expectedBinding);
     assertBatchExecution(service,id,batch);
     assertBatchAuthorization(service,service.current(id),batch);
     const tasks=service.current(id).componentGeneration?.tasks??[];
@@ -141,7 +150,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   };
   const advance=async(id,input)=>{
-    const submit=v=>componentBridge.submit({...v,targetThreadId:componentThreadId});await advanceAssemblyBatch(service,id,input,submit);
+    const submit=v=>componentBridge.submit({...v,targetThreadId:v.expectedBinding?.targetThreadId??componentThreadId});await advanceAssemblyBatch(service,id,input,submit);
     const resumed=await generation.resumePreservedDelivery(id,input.batchId);
     for(const saved of resumed)if(saved.observation)await continuous.observeDelivery(id,saved.taskId,saved.observation);
     if(resumed.length)await advanceAssemblyBatch(service,id,{...input,automatic:true},submit);
@@ -522,7 +531,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-scope')return send(200,await service.saveSuiteScope(id,body));
         if(req.method==='POST'&&action==='suite-revise')return send(200,await service.reviseSuitePlan(id,body));
         if(req.method==='POST'&&action==='suite-confirm-scope')return send(200,await service.confirmSuiteScope(id,body));
-        if(req.method==='POST'&&action==='suite-request'){await prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,body.phase==='design-advice'?'suite-plan':'reference-analysis');suiteBridge.setOrigin(`http://${host}`);return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,targetThreadId:componentThreadId})));}
+        if(req.method==='POST'&&action==='suite-request'){
+          const expectedBinding=body.expectedBinding;
+          if(expectedBinding!==undefined&&body.phase!=='design-advice')throw new ProjectError('冻结双职责仅适用于本页设计建议',409);
+          await prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,body.phase==='design-advice'?'suite-plan':'reference-analysis',expectedBinding);
+          suiteBridge.setOrigin(`http://${host}`);
+          return send(200,await service.suiteRequest(id,body,v=>suiteBridge.submit({...v,expectedBinding,targetThreadId:expectedBinding?.targetThreadId??componentThreadId})));
+        }
       }
       const directionRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/direction-replacements$/);
       if(directionRoute&&req.method==='GET')return send(200,directions.list(directionRoute[1]));
@@ -676,7 +691,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='style-versions')return send(200,await service.styleVersions(id,{pageId:url.searchParams.get('pageId')??undefined,batchId:url.searchParams.get('batchId')??undefined}));
         if(req.method==='POST'&&action==='finalize-style')return send(200,await service.finalizeStyle(id,body));
         if(req.method==='POST'&&action==='select-style')return send(200,await service.selectStyleVersion(id,body));
-        if(req.method==='POST'&&action==='assembly-batches')return send(200,await service.createAssemblyBatch(id,body));
+        if(req.method==='POST'&&action==='assembly-batches'){
+          const expected=body.confirmation?.expectedBinding;
+          if(expected===undefined)return send(200,await service.createAssemblyBatch(id,body));
+          checkExpectedBinding(id,body.pageId,expected);
+          if(body.confirmation.maxNewCalls!==0||!Array.isArray(body.members)||!body.members.length||body.members.some(m=>m?.kind!=='qualified-version'))throw new ProjectError('冻结双职责的装配批次仅能复用合格版本，新增图片调用为零',409);
+          const frozen=body.confirmation.frozenLayout;
+          if(!frozen||!Array.isArray(frozen.images)||!Array.isArray(frozen.texts)||[...frozen.images,...frozen.texts].some(item=>!item?.placement))throw new ProjectError('已有素材批次须保存原布局和文字样式',409);
+          return send(200,await service.createAssemblyBatch(id,body));
+        }
         if(req.method==='GET'&&action==='assembly-state')return send(200,service.assemblyState(id,assetId));
         if(req.method==='POST'&&action==='assembly-plan'){const plan=await service.planAssembly(id,body);if(body.autoApply===true)await continuous.assemble(id,body.batchId);return send(200,plan);}
         if(req.method==='POST'&&action==='apply-assembly')return send(200,await service.applyAssembly(id,body));

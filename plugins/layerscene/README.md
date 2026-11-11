@@ -1,10 +1,10 @@
 # 叠境本机接入候选
 
-本目录提供无依赖的 STDIO MCP 服务、MCP Apps 资源和同一工具入口的命令行方式，访问已经运行的叠境编辑器。产品服务仍使用 `http://127.0.0.1:4325/`。
+本目录提供无依赖的 STDIO MCP 服务、MCP Apps 资源和同一工具入口的命令行方式，访问已经运行的叠境编辑器。产品服务使用 `http://127.0.0.1:4325/`。本机范围选择单文字候选或已有素材交付入口。
 
 ## 工程范围
 
-启动前由本机服务管理者准备范围文件，包含 `origin`、`projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `allowSubmit`。职责值为 `interface-design` 或 `component-production`。文字候选提交仅在组件制作职责且 `allowSubmit: true` 时可用；所有工具都不能覆盖启动范围。
+单文字范围包含 `origin`、`projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `allowSubmit`。职责值为 `interface-design` 或 `component-production`。文字候选提交仅在组件制作职责且 `allowSubmit: true` 时可用。范围由本机服务管理者在启动前明确核对。
 
 历史独立验收范围在 `.scratch/usability-and-integration/evidence/02-design-scope.json` 与 `02-component-scope.json`。在 `E:\LayerScene` 中可通过显式范围文件调用公开工具：
 
@@ -32,7 +32,7 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 
 ## 单文字最小契约
 
-仓库候选版本为 `0.1.2`。工具读取结果中的 `projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `revision` 确定当前目标及内部职责；这些范围字段不证明当前调用聊天身份。生产入口继续独立核验已有绑定。
+工具读取结果中的 `projectId`、`pageId`、`instanceId`、`targetThreadId`、`role` 和 `revision` 确定当前目标及内部职责。生产入口独立核验已有绑定。
 
 1. 读取同一范围内的普通文字，核对当前内容与版本。只有 `textSubmissionAllowed:true` 时面板开放输入；该值由启动范围的 `allowSubmit:true` 和 `role:component-production` 共同决定，工具端仍逐次校验，面板不接收范围覆盖。
 2. 用户填写 1 至 4000 字的明确要求并点击“提交文字候选”。面板生成一个稳定 `requestId`，同一面板中的该次要求与标识保持，提交开始后锁定输入及重复提交。
@@ -41,6 +41,29 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 5. 点击“打开完整编辑器”后，面板可请求支持链接能力的宿主打开 `http://127.0.0.1:4325/`。宿主无法确认时，按面板提示复制同一地址到本机浏览器。在共用工程查看、明确采用、保存或继续本地编辑。状态查询只读，点击“刷新画布”读取当前文字。当前面板只管理一次要求，重开前请保留所显示的原 `requestId`，重开后可用查询工具核对原请求。
 
 公开协议及隔离工程回归验证该软件契约。面板脚本测试使用受控宿主桥。真实侧栏面板已核对目标和职责，原单文字请求已有真实回流、采用、保存和冷重开证据。更新后的导航入口和真实面板提交闭环仍待现场核对。完整插件采用及同任务收益由工作流07核对。见 [U02验收记录](../../.scratch/usability-and-integration/evidence/20261110-U02-acceptance.md)和[侧栏面板记录](../../.scratch/open-tasks-20261110/u02-real-side-panel.md)。
+
+## 已有素材交付
+
+候选版本 `0.1.3` 提供 `ui://layerscene/existing-assets-v1.html`。已有素材范围使用 `mode: "existing-assets"`，以 W06 的两件合格 PNG、三条独立普通文字、原底图和蒙层以及七层布局为输入。准备时使用独立验收工程内的等同起点页，先经正式入口逐页分析、审阅清单，再记录本页实际清单、参考、图层和绑定。两路各自保存原请求、装配和审核记录。
+
+| 范围字段 | 冻结值 |
+| --- | --- |
+| `origin`、`projectId`、`pageId`、`targetThreadId` | 本机服务、已批准的工程、独立验收页和原工程主聊天。 |
+| `allowSubmit`、`allowProjectBackup` | 明确批准业务提交和附上整个独立验收工程的可编辑备份时分别设为 `true`。 |
+| `workflow.operationId`、`workflow.bindings` | 稳定的本次操作标识，及同一主聊天的当前 `planning`、`editing` 绑定 ID。 |
+| `workflow.listDigest`、`workflow.reference` | 当前页的已审阅组件清单摘要，以及冻结结构参考的 `id`、`sha256`。 |
+| `workflow.members` | 两条 `{componentId, sourceComponentId, versionId, sha256, assessment}`。`componentId` 对应本页清单编号，`sourceComponentId` 属于合格原版本，`assessment` 记录对照适用依据。 |
+| `workflow.designInstructions` | 冻结的文字设计建议要求。服务固定图片上限 0。 |
+| `workflow.productionReview` | `coverage: "full"`、底图和蒙层的 `preservedLayerIds`、六项 `preservation`（`layout`、`text`、`values`、`overlay`、`artwork`、`changeArea`），以及三条 `textDependencies`（`textIndex`、`content`、`kind`、依赖底板时的 `componentId`）。 |
+| `workflow.layout` | `width: 640`、`height: 480`，`retained: [{instanceId, versionId, sha256, placement, z}]`、`images: [{componentId, placement, z}]` 和 `texts: [{textIndex, placement, z, style}]`。`placement` 使用 `x`、`y`、`width`、`height`、`rotation`，`z` 为正式七层从底至顶的顺序，`style` 使用原交付的完整文字样式。 |
+
+1. 打开已有素材面板，点击“刷新并查询原请求”。服务冷启动后，可点击“打开已保存工程”。核对同一主聊天的两种职责、本页、两件原版及三条文字。界面显示本次新增图片调用 0 次。
+2. 点击“确认提交设计建议”。服务以原草稿登记持久提交意图并将零图片文字建议送往规划职责。等待或断开后点击“刷新并查询原请求”，以原请求回执为准。收到已保存的建议后才开始下一步。
+3. 点击“确认开始装配与整屏审核”。正式装配服务核验两件合格原版本，组件制作职责沿同一主聊天执行页级收尾。原回调按冻结布局放置两件 PNG、创建三条独立文字，再处理装配后的实际整屏审核。回写范围、尺寸、位置或样式冲突时保留原画布和原请求。
+4. 确认面板显示整屏审核完成及七层原布局已核对。点击“保存并重新打开”，核对同一页面和版本。点击“查看正式整屏预览”，对照真实布局、可读性与独立图层后，再点击“确认导出原 PNG、布局和完整备份”。
+5. 在本机交付目录或“正式交付文件”查看四份原 PNG、整屏预览、布局、组件清单、文件清单及完整备份。连接中断后沿屏上原交付标识点击“查询原交付”。恢复测试使用正式编辑器的工程备份导入，在独立恢复工程修改数值、保存重开并核对原工程保全。
+
+本模式复用现有设计、装配、保存及导出 HTTP 接口。面板分段读取冻结的四份 PNG，使用编辑器当前正式整屏渲染函数，并按已核对的渲染源码摘要加载。源码版本不匹配时面板继续显示原任务，预览待重新加载匹配版本。完整备份由正式工程服务直接写入本机交付目录。准备、装配、保存和交付在真实宿主的实际结果及两入口比较指标见 [W07 比较口径](../../.scratch/workflow-reliability/evidence/07-same-task-comparison.md)。
 
 ## 身份与宿主加载
 

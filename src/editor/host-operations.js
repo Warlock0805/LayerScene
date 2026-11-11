@@ -307,15 +307,26 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const ready=stable&&capabilitiesReady&&verified.ready&&currentSession?.verified!==false;
   return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(currentSession?{currentSession}:{}),...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':currentSession?.verified===false?'current-session-required':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':currentSession?.verified===false?currentSession.message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
  }
+ function assertExpectedBinding(id,pageId,expected){
+  if(expected===undefined)return;
+  const state=service.conversationState(id,{pageId});
+  const roles=['planning','editing'];
+  if(!expected||!uuid(expected.targetThreadId)||state.codexProject?.host!=='local'||!roles.every(role=>{
+   const binding=state[role]?.current;
+   return uuid(expected[role])&&binding?.id===expected[role]&&binding.role===role&&binding.threadId===expected.targetThreadId&&binding.host===state.codexProject.host&&binding.projectId===state.codexProject.projectId;
+  }))fail('工程主聊天的双职责绑定已变化或尚未核对，请保留原请求',409);
+ }
  async function resolveTarget(input,role){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);
+  assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
   const readiness=await preflight(id,{...input.context,role});
   if(!readiness.ready){const blocked=readiness.checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):readiness.message;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight=readiness;throw error;}
   const s=selection(id,{role,pageId:input.context?.pageId}),binding=s.slot.current;
+  assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
   if(!binding||binding.id!==readiness.binding.id||binding.host!==readiness.binding.host||binding.projectId!==readiness.binding.projectId||(s.current.generation??0)!==readiness.bindingGeneration){const error=new ProjectError('工程或角色绑定已变化，请重新核对后单独开始',409);error.conversationWait={projectId:id,role,pageId:input.context?.pageId??null,reason:'binding-changed',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}
   const project=service.current(id),pageId=input.context?.pageId??null;
   const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.current.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
   return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.current.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
  }
- return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,history,receive,resolveTarget,preflight,candidates,refreshCandidates};
+ return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,reconcile,inspect,history,receive,resolveTarget,preflight,assertExpectedBinding,candidates,refreshCandidates};
 }

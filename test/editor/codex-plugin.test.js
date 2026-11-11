@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import {crc32,deflateSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -8,6 +10,10 @@ import {createInterface} from 'node:readline';
 import {createServer} from 'node:http';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
+import {createReferencePlanning} from '../../src/editor/reference-planning.js';
+import {createComponentGeneration} from '../../src/editor/component-generation.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 
 async function fixture(t,{routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'}}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-plugin-')),envelopes=[],threadId='00000000-0000-0000-0000-000000000092';
@@ -47,6 +53,183 @@ test('文字面板只在明确许可的组件制作范围开放提交',async t=>
  }
 });
 
+test('已有素材入口只展示指定页面、同一主聊天的双职责及两件冻结版本和三条普通文字',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-plugin-existing-assets-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const projectId='scoped-project',pageId='reward-page',targetThreadId='main-thread',listDigest='d'.repeat(64);
+ const bindings={planning:'planning-binding',editing:'editing-binding'};
+ const member=(componentId,sha256)=>({componentId,sourceComponentId:'source-'+componentId,versionId:'version-'+componentId,sha256:sha256.repeat(64),assessment:'用户核对原版造型、用途、内容、色彩、材质及状态'});
+ const members=[member('C01','1'),member('C02','2')],texts=['领取奖励','金币 +100','确认'];
+ const reference={id:'reward-reference',sha256:'a'.repeat(64)};
+ const placement=(x,y,width,height)=>({x,y,width,height,rotation:0});
+ const layout={width:640,height:480,
+  retained:[{instanceId:'base',versionId:'version-base',sha256:'3'.repeat(64),placement:placement(0,0,640,480),z:0},{instanceId:'overlay',versionId:'version-overlay',sha256:'4'.repeat(64),placement:placement(0,0,640,480),z:1}],
+  images:[{componentId:'C01',placement:placement(120,80,400,300),z:2},{componentId:'C02',placement:placement(220,276,200,56),z:3}],
+  texts:texts.map((content,textIndex)=>({textIndex,placement:placement(160,110+80*textIndex,320,40),z:4+textIndex,style:{fontFamily:'Microsoft YaHei',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2}}))};
+ const productionReview={coverage:'full',preservedLayerIds:['base','overlay'],preservation:{layout:'保留原布局',text:'独立普通文字',values:'保持数值',overlay:'保留独立蒙层',artwork:'只复用两件 PNG',changeArea:'仅在弹窗内装配'},textDependencies:texts.map((content,textIndex)=>({textIndex,content,kind:'component',componentId:textIndex===2?'C02':'C01'}))};
+ const scope={mode:'existing-assets',projectId,pageId,targetThreadId,allowSubmit:true,allowProjectBackup:true,workflow:{operationId:'reward-reuse-01',bindings,listDigest,reference,members,layout,designInstructions:'核对奖励弹窗的原布局、层次和可读性。',productionReview}};
+ const page={id:pageId,name:'奖励确认弹窗',width:640,height:480,instances:layout.retained.map(({instanceId,versionId,placement},i)=>({id:instanceId,versionId,name:i===0?'独立底图':'独立蒙层',type:'image',...placement}))};
+ const draft={digest:listDigest,basis:{pageId,visualBasis:{referenceId:reference.id}},rows:[{id:'C01',name:'弹窗底板'},{id:'C02',name:'按钮底板'}],ordinaryTexts:texts.map(content=>({content}))};
+ const codexProject={host:'local',projectId:'codex-project'};
+ const conversation={codexProject,...Object.fromEntries(Object.entries(bindings).map(([role,id])=>[role,{current:{id,role,host:codexProject.host,projectId:codexProject.projectId,threadId:targetThreadId}}]))};
+ const project={id:projectId,name:'奖励页验收',revision:11,pages:[page,{id:'other-page',name:'范围外页面'}],versions:[...members.map(m=>({id:m.versionId,sha256:m.sha256,componentId:m.sourceComponentId})),...layout.retained.map(m=>({id:m.versionId,sha256:m.sha256}))],referencePlanning:{versions:[draft],references:[reference]},sceneAssembly:{batches:[]}};
+ const base='/api/projects/'+projectId,requests=[],draftId='reward-reuse-01-design';
+ let savedDesign,dispatches=0,dropResponse=false,assembly,assemblyStarts=0,productionRequestStatus='queued',saved=0,reopened=0,manifest;
+ const exportId='00000000-0000-0000-0000-000000000053';
+ const originalDesign={requestId:'suite-original',status:'queued',targetThreadId,context:{projectId,pageId,phase:'design-advice',maxCalls:0,productionAuthorized:false},conversation:{role:'planning',bindingGeneration:bindings.planning}};
+ const running=await startTestServer(()=>createServer(async(req,res)=>{
+  requests.push([req.method,req.url]);
+  if(req.url==='/'){res.setHeader('content-type','text/html');return res.end('<meta name="editor-token" content="controlled-token">');}
+  res.setHeader('content-type','application/json');
+  if(req.url===base)return res.end(JSON.stringify(project));
+  if(req.url===base+'/conversations?pageId='+pageId)return res.end(JSON.stringify(conversation));
+  const post=async()=>{let json='';for await(const chunk of req)json+=chunk;return JSON.parse(json);};
+  const pending=base+'/pending-drafts';
+  if(req.method==='GET'&&req.url===pending+'/'+draftId&&savedDesign)return res.end(JSON.stringify({draft:savedDesign,request:savedDesign.requestId?{requests:[originalDesign]}:null}));
+  if(req.method==='POST'&&req.url===pending){
+   const input=await post();
+   savedDesign={...input,projectId,stage:'waiting',revision:1};
+   return res.end(JSON.stringify({draft:savedDesign}));
+  }
+  if(req.method==='POST'&&req.url===pending+'/'+draftId+'/review'){
+   assert.deepEqual(await post(),{confirmed:true});
+   savedDesign={...savedDesign,stage:'ready',revision:2};
+   return res.end(JSON.stringify({draft:savedDesign,canStart:true}));
+  }
+  if(req.method==='POST'&&req.url===pending+'/'+draftId+'/submit'){
+   assert.deepEqual(await post(),{confirmed:true,revision:2});
+   dispatches++;
+   savedDesign={...savedDesign,stage:'submitted',requestId:'submission-intent',requestRefs:[{namespace:'suite',requestId:originalDesign.requestId}]};
+   if(dropResponse)return res.destroy();
+   return res.end(JSON.stringify({draft:savedDesign,result:{request:originalDesign}}));
+  }
+  if(req.method==='POST'&&req.url===base+'/assembly-batches'){
+   const input=await post();
+   assert.equal(input.pageId,pageId);assert.equal(input.listDigest,listDigest);
+   assert.deepEqual(input.confirmation,{productionReview,expectedBinding:{targetThreadId,...bindings},maxNewCalls:0,frozenLayout:layout});
+   assert.deepEqual(input.members,members.map(({sha256,...item})=>({kind:'qualified-version',...item})));
+   const batch={id:'original-batch',operationId:input.operationId,pageId,listDigest,source:reference,input,members:input.members.map((m,i)=>({...m,source:{sha256:members[i].sha256}})),confirmation:input.confirmation};
+   project.sceneAssembly.batches.push(batch);
+   assembly={batchId:batch.id,pageId,status:'partial',members:batch.members.map(m=>({...m,production:'qualified',status:'pending_placement'})),texts:texts.map(content=>({content,status:'pending'})),layout:{status:'pending'},closeout:{batchId:batch.id,requestId:null,status:'not_started'}};
+   return res.end(JSON.stringify(batch));
+  }
+  if(req.method==='POST'&&req.url===base+'/advance-assembly'){
+   assert.deepEqual(await post(),{batchId:assembly.batchId});
+   assemblyStarts++;
+   project.sceneAssembly.batches[0].enabled=true;
+   project.sceneAssembly.batches[0].closeout={requests:[{requestId:'original-closeout',status:'queued',batchId:assembly.batchId,targetThreadId}]};
+   assembly.closeout={...assembly.closeout,requestId:'original-closeout',status:'queued'};
+   return res.end(JSON.stringify(assembly));
+  }
+  if(req.method==='GET'&&req.url===base+'/assembly-state/original-batch'&&assembly)return res.end(JSON.stringify(assembly));
+  if(req.url==='/api/component-codex/binding')return res.end(JSON.stringify({sessionToken:'controlled-component-session'}));
+  if(req.url==='/api/component-codex/requests/original-closeout'){
+   assert.equal(req.headers['x-layerscene-session'],'controlled-component-session');
+   return res.end(JSON.stringify({requestId:'original-closeout',status:productionRequestStatus,targetThreadId,context:{kind:'page-closeout',projectId,pageId,batchId:assembly.batchId},conversation:{role:'editing',bindingGeneration:bindings.editing}}));
+  }
+  if(req.method==='POST'&&req.url===base+'/save'){saved++;return res.end(JSON.stringify(project));}
+  if(req.method==='POST'&&req.url===base+'/open'){reopened++;return res.end(JSON.stringify(project));}
+  if(req.method==='POST'&&req.url===base+'/prepare-export'){
+   assert.deepEqual(await post(),{pageId,revision:project.revision});
+   const layers=page.instances.map((l,z)=>({...l,z,effectiveVisible:true}));
+   const assets=[...layout.retained,...members].map(m=>({versionId:m.versionId,sha256:m.sha256,png:'AAAA'}));
+   return res.end(JSON.stringify({id:exportId,projectId,pageId,revision:project.revision,listDigest,layout:{width:640,height:480,layers},assets,quality:{status:'unreviewed',issues:[]}}));
+  }
+  if(req.method==='POST'&&req.url===base+'/finish-export'){
+   const input=await post();
+   assert.equal(input.exportId,exportId);assert.equal(input.includeProjectBackup,true);assert.equal(input.png,'AAAA');
+   const files=['preview.png','layout.json','project.layerscene.json','manifest.json','components.md',...project.versions.map(v=>'assets/'+v.id+'.png')];
+   manifest={exportId,projectId,pageId,listDigest,revision:project.revision,quality:{status:'unreviewed',issues:[]},projectBackup:{archiveId:'archive-frozen'},files:files.filter(p=>p!=='manifest.json').map(path=>({path}))};
+   return res.end(JSON.stringify({id:exportId,pageId,revision:project.revision,files,quality:manifest.quality,directory:'受控交付目录'}));
+  }
+  if(req.method==='GET'&&req.url===base+'/exports/'+exportId+'/manifest.json'&&manifest)return res.end(JSON.stringify(manifest));
+  res.statusCode=404;res.end('{}');
+ }));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify({...scope,origin:running.origin}));const f=plugin(t,scopePath);
+ const list=await f.rpc('tools/list');
+ assert.equal(list.result.tools[0].name,'layerscene_read_workflow');
+ const result=await f.tool('layerscene_read_workflow');
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ assert.equal(result.structuredContent.page.name,page.name);
+ assert.equal(result.structuredContent.hostIdentity,'unverified');
+ assert.equal(result.structuredContent.workflowSubmissionAllowed,true);
+ assert.deepEqual(result.structuredContent.bindings,bindings);
+ assert.deepEqual(result.structuredContent.members.map(m=>[m.componentId,m.versionId,m.sha256]),members.map(m=>[m.componentId,m.versionId,m.sha256]));
+ assert.deepEqual(result.structuredContent.texts.map(t=>t.content),texts);
+ assert.deepEqual(result.structuredContent.layout,layout);
+ assert.equal(result.structuredContent.maxCalls,0);
+ assert.doesNotMatch(JSON.stringify(result),/范围外页面|controlled-token/);
+ assert.ok(requests.every(([method])=>method==='GET'));
+ const crossScope=await f.tool('layerscene_read_workflow',{pageId:'other-page'});
+ assert.equal(crossScope.isError,true);
+ conversation.editing.current.threadId='other-thread';
+ const changed=await f.tool('layerscene_read_workflow');
+ assert.equal(changed.structuredContent.workflowSubmissionAllowed,false);
+ assert.doesNotMatch(JSON.stringify(changed),/other-thread/);
+ assert.equal((await f.tool('layerscene_start_design',{confirmed:true})).isError,true);
+ assert.equal(dispatches,0);
+ conversation.editing.current.threadId=targetThreadId;
+ assert.equal((await f.tool('layerscene_start_design',{})).isError,true);
+ assert.equal((await f.tool('layerscene_start_design',{confirmed:true,maxCalls:1})).isError,true);
+ dropResponse=true;
+ assert.equal((await f.tool('layerscene_start_design',{confirmed:true})).isError,true);
+ assert.equal(dispatches,1);
+ assert.equal(savedDesign.role,'planning');
+ assert.deepEqual(savedDesign.operation,{path:base+'/suite-request',input:{phase:'design-advice',pageId,instructions:scope.workflow.designInstructions,expectedBinding:{targetThreadId,...bindings}}});
+ const read=await f.tool('layerscene_read_workflow');
+ assert.deepEqual(read.structuredContent.design,{draftId,status:'queued',requestId:originalDesign.requestId});
+ const repeated=await f.tool('layerscene_start_design',{confirmed:true});
+ assert.deepEqual(repeated.structuredContent.design,read.structuredContent.design);
+ assert.equal(dispatches,1,'查询及重复启动均保留原派发');
+ assert.equal((await f.tool('layerscene_start_assembly',{confirmed:true})).isError,true);
+ assert.equal(assemblyStarts,0);
+ originalDesign.status='completed';originalDesign.application={status:'applied',advice:'冻结设计建议',outside:{secret:'无关内容'}};
+ const completed=await f.tool('layerscene_read_workflow');
+ assert.equal(completed.structuredContent.design.advice,'冻结设计建议');
+ assert.doesNotMatch(JSON.stringify(completed),/无关内容/);
+ const assembling=await f.tool('layerscene_start_assembly',{confirmed:true});
+ assert.equal(assembling.isError,undefined,JSON.stringify(assembling));
+ assert.equal(assembling.structuredContent.production.closeout.requestId,'original-closeout');
+ assert.equal(assembling.structuredContent.production.closeout.status,'queued');
+ assert.equal(assembling.structuredContent.production.members.length,2);
+ assert.equal((await f.tool('layerscene_start_assembly',{confirmed:true})).structuredContent.production.batchId,'original-batch');
+ assert.equal(assemblyStarts,1);
+ assert.equal(project.sceneAssembly.batches.length,1);
+ assert.equal((await f.tool('layerscene_prepare_delivery')).isError,true,'原任务等待时不能导出完整交付');
+ productionRequestStatus='completed';assembly.status='complete';assembly.layout.status='pass';assembly.closeout.status='complete';
+ for(const [i,item] of layout.images.entries()){
+  const id='assembled-'+item.componentId;
+  page.instances.push({id,type:'image',versionId:members[i].versionId,...item.placement});
+  Object.assign(assembly.members[i],{status:'placed',instanceId:id});
+ }
+ for(const [i,item] of layout.texts.entries()){
+  const id='assembled-text-'+i;
+  page.instances.push({id,type:'text',content:texts[i],style:item.style,...item.placement});
+  Object.assign(assembly.texts[i],{status:'placed',instanceId:id});
+ }
+ const save=await f.tool('layerscene_save_workflow',{confirmed:true});
+ assert.equal(save.isError,undefined,JSON.stringify(save));
+ assert.equal(save.structuredContent.layoutVerified,true);
+ assert.equal(saved,1);assert.equal(reopened,1);
+ const prepared=await f.tool('layerscene_prepare_delivery');
+ assert.equal(prepared.isError,undefined,JSON.stringify(prepared));
+ assert.equal(prepared.structuredContent.exportId,exportId);
+ assert.doesNotMatch(JSON.stringify(prepared),/AAAA/);
+ const forbidden=await f.tool('layerscene_delivery_asset',{exportId,versionId:'outside-scope',offset:0});assert.equal(forbidden.isError,true);
+ const asset=await f.tool('layerscene_delivery_asset',{exportId,versionId:members[0].versionId,offset:0});
+ assert.equal(asset.structuredContent.part,'AAAA');
+ assert.doesNotMatch(JSON.stringify(asset.content),/AAAA/);
+ assert.equal((await f.tool('layerscene_delivery_preview',{exportId,offset:0,part:'AAAA'})).isError,undefined);
+ const fonts=page.instances.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:true}));
+ const delivery=await f.tool('layerscene_finish_delivery',{exportId,fonts,confirmed:true});
+ assert.equal(delivery.isError,undefined,JSON.stringify(delivery));
+ assert.equal(delivery.structuredContent.files.some(f=>f.name==='project.layerscene.json'),true);
+ const recovered=await f.tool('layerscene_delivery_state',{exportId});
+ assert.equal(recovered.structuredContent.exportId,exportId);
+ assert.equal(recovered.structuredContent.files.length,delivery.structuredContent.files.length);
+});
+
 test('MCP 提交原文字请求，重复操作与未知查询不重发，认证迟到回传可在本地采用并保存重开',async t=>{
  const f=await fixture(t),input={requestId:'plugin-edit-1',text:'把原始文字改为接入成功'};
  const queued=await f.tool('layerscene_submit_text_edit',input);assert.equal(queued.structuredContent.requestId,input.requestId);assert.equal(queued.structuredContent.targetThreadId,f.scope.targetThreadId);
@@ -64,6 +247,124 @@ test('MCP 提交原文字请求，重复操作与未知查询不重发，认证�
  for(const key of ['status','response','source','application'])assert.deepEqual(adopted.structuredContent[key],completed.structuredContent[key]);
  assert.deepEqual(reopened.instanceEditing.requests,requestBefore);assert.equal(reopened.instanceEditing.requests.length,1);
  assert.equal(f.envelopes.length,1);
+});
+
+test('正式设计请求在原双职责绑定不可用时拒绝派发且不登记业务请求',async t=>{
+ const f=await fixture(t);
+ const path=`/api/projects/${f.p.id}/suite-request`;
+ const result=await f.call(path,{phase:'design-advice',pageId:f.scope.pageId,instructions:'只核对既有布局',expectedBinding:{targetThreadId:f.scope.targetThreadId,planning:'frozen-planning',editing:'frozen-editing'}});
+ assert.match(result.error??'',/主聊天.*绑定/);
+ assert.equal((await f.call(`/api/projects/${f.p.id}`)).suitePlanning?.requests?.length??0,0);
+ assert.deepEqual(f.envelopes,[]);
+});
+
+test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责回流、装配、审核并正式交付',async t=>{
+ const f=await formalStyleFixture(t),{service,id,root,reference}=f,planning=createReferencePlanning(service);
+ const rows=[{id:'C01',name:'弹窗底板',description:'完整底板，排除普通文字“领取奖励”“金币 +100”与“确认”',outputType:'透明PNG',englishName:'panel'},{id:'C02',name:'按钮底板',description:'完整按钮底板，排除普通文字“确认”',outputType:'透明PNG',englishName:'button'}];
+ const texts=['领取奖励','金币 +100','确认'],ordinaryTexts=texts.map((content,i)=>({content,classification:i===1?'variable':'fixed',owner:'独立文字层'}));
+ async function makePage(name){
+  const result=await service.createPage(id,{operationId:randomUUID(),name,width:640,height:480});
+  return result.pages.at(-1).id;
+ }
+ async function recordAnalysis(pageId,selected,ordinary){
+  const {context}=await planning.hooks.prepareRequest({requestId:randomUUID(),text:'查看受控源图',context:{projectId:id,pageId,referenceIds:[reference.id],visualBasis:{mode:'uploaded',referenceId:reference.id}}});
+  const response=await planning.hooks.completeRequest({context},{result:{projectId:id,pageId,inputDigest:context.inputDigest,rows:selected,ordinaryTexts:ordinary,artworkTexts:[],completions:[],ambiguities:[]}});
+  assert.equal(response.status,'applied',JSON.stringify(response));
+  return response.project.referencePlanning.versions.at(-1);
+ }
+ const originalSource=await makePage('既有第二件的来源页'),originalDraft=await recordAnalysis(originalSource,[{...rows[1],id:'C01'}],[]);
+ await planning.approve(id,{digest:originalDraft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,stopCondition:'合格即停',actor:'user',purpose:'production'});
+ const generation=createComponentGeneration(service,{adapter:f.adapter}),approval=planning.state(id).approvals.at(-1);
+ const initial={requestId:'second-original-fixture',text:'受控既有素材',context:{projectId:id,pageId:originalSource,approvalId:approval.id,componentId:'C01',maxCalls:1}};
+ const initialRecord={...initial,...await generation.hooks.prepareRequest(initial)};
+ const second=await generation.hooks.completeRequest(initialRecord,{result:{taskId:initialRecord.context.id}});
+ assert.ok(second.binding?.versionId,JSON.stringify(second));
+ const pageId=await makePage('奖励确认弹窗'),draft=await recordAnalysis(pageId,rows,ordinaryTexts);
+ const box=(x,y,width,height)=>({x,y,width,height,rotation:0});
+ const retained=[];
+ for(const [z,name] of ['独立底图','独立蒙层'].entries()){
+  const result=await service.importPng(id,{name,bytes:f.png,pageId}),layer=result.pages.find(p=>p.id===pageId).instances.at(-1),version=result.versions.find(v=>v.id===layer.versionId),placement=box(0,0,640,480);
+  await service.transform(id,layer.id,placement,pageId);
+  retained.push({instanceId:layer.id,versionId:version.id,sha256:version.sha256,placement,z});
+ }
+ const codexProjectId='controlled-existing-project',targetThreadId=randomUUID();
+ await service.selectCodexProject(id,{host:'local',projectId:codexProjectId,name:'受控插件宿主',actor:'user'});
+ const bindings={};
+ for(const role of ['planning','editing']){
+  const operationId='bind-fixture-'+role,binding={host:'local',projectId:codexProjectId,threadId:targetThreadId,title:'同一工程主聊天'};
+  const proof={protocol:'current-session-open-v1',workspaceId:id,role,operationId,host:binding.host,projectId:binding.projectId,threadId:binding.threadId,digest:'a'.repeat(64)};
+  const state=await service.bindConversation(id,{role,operationId,actor:'user',evidence:'受控原主聊天绑定',binding},{currentSession:proof,reverifyCurrentSession:async()=>proof});
+  bindings[role]=state[role].current.id;
+ }
+ const envelopes=[],hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const running=await startTestServer(()=>createEditorServer({root,service,codex:{
+  async verifyHostAccess({binding,manifest}){return {status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:hash(await readFile(file.path)),readable:true})))};},
+  async verifyAvailability({binding,connectionGeneration}){return {...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()};},
+  async checkCapabilities({requirements}){assert.equal(requirements.includes('imageGeneration'),false);return Object.fromEntries(requirements.map(k=>[k,{status:'verified'}]));},
+  transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'受控主聊天收件'};}}
+ }}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+ const members=[f.binding,second.binding].map((binding,index)=>({componentId:rows[index].id,sourceComponentId:binding.componentId,versionId:binding.versionId,sha256:reference.sha256,assessment:'原合格版本适用已冻结造型、用途、边界、色彩、材质和状态'}));
+ const layout={width:640,height:480,retained,images:[{componentId:'C01',placement:box(120,80,400,300),z:2},{componentId:'C02',placement:box(220,276,200,56),z:3}],texts:texts.map((content,textIndex)=>({textIndex,z:4+textIndex,placement:box(160,110+80*textIndex,320,40),style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2}}))};
+ const review=fixtureProductionReview(draft,{preservedLayerIds:retained.map(m=>m.instanceId)});
+ review.textDependencies[2].componentId='C02';
+ const scope={origin:running.origin,mode:'existing-assets',projectId:id,pageId,targetThreadId,allowSubmit:true,allowProjectBackup:true,workflow:{operationId:'real-service-existing-assets',bindings,listDigest:draft.digest,reference:{id:reference.id,sha256:reference.sha256},members,layout,designInstructions:'只核对受控奖励弹窗文字与图层布局。',productionReview:review}};
+ const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));const p=plugin(t,scopePath,{timeoutMs:12000});
+ const run=async(name,args={})=>{const value=await p.tool(name,args);assert.equal(value.isError,undefined,JSON.stringify(value));return value.structuredContent;};
+ async function envelopeAt(index){
+  for(let n=0;n<100&&!envelopes[index];n++)await new Promise(r=>setTimeout(r,20));
+  assert.ok(envelopes[index],JSON.stringify(await run('layerscene_read_workflow')));
+  return envelopes[index];
+ }
+ async function callback(envelope,result){
+  const {requestId,callback}=envelope;
+  const response=await fetch(callback.url,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+callback.token},body:JSON.stringify({requestId,targetThreadId,status:'completed',response:'实际验证受控回流',source:{host:'local',interface:'受控工程主聊天',responseId:requestId},result})});
+  return {status:response.status,value:await response.json()};
+ }
+ const before=service.current(id).componentGeneration.tasks.length;
+ const resource=await p.rpc('resources/read',{uri:'ui://layerscene/existing-assets-v1.html'});
+ assert.match(resource.result.contents[0].text,/const workflowMode=true;[\s\S]*function renderPagePreview/);
+ assert.equal((await run('layerscene_read_workflow')).workflowSubmissionAllowed,true);
+ await run('layerscene_start_design',{confirmed:true});
+ const design=await envelopeAt(0);
+ assert.equal(design.targetThreadId,targetThreadId);assert.equal(design.conversation.bindingGeneration,bindings.planning);assert.equal(design.context.maxCalls,0);assert.equal(design.context.productionAuthorized,false);
+ const advice={projectId:id,pageId,inputDigest:design.context.inputDigest,advice:'保留两件原版、文字和原层级。'};
+ const designReturn=await callback(design,advice);assert.equal(designReturn.status,200,JSON.stringify(designReturn));
+ assert.equal((await run('layerscene_read_workflow')).design.advice,advice.advice);
+ await run('layerscene_start_assembly',{confirmed:true});
+ const assemble=await envelopeAt(1);
+ assert.equal(assemble.targetThreadId,targetThreadId);assert.equal(assemble.conversation.bindingGeneration,bindings.editing);assert.equal(assemble.context.kind,'page-closeout');assert.deepEqual(assemble.context.frozenLayout,layout);
+ assert.equal(assemble.context.members.every(m=>m.kind==='qualified-version'&&m.approvalId===undefined&&m.maxCalls===undefined),true);
+ const plan={images:layout.images.map((l,i)=>({...l,versionId:members[i].versionId,referenceBBox:[0,0,reference.width,reference.height],restoreMissing:true,evidence:'既有原素材匹配冻结位置'})),texts:layout.texts.map(({textIndex,...l})=>({...l,textRef:assemble.context.texts[textIndex].textRef,createNew:true,evidence:'独立普通文字'}))};
+ const observed=e=>({observationMethod:'actual-image-review',sourceReferenceId:reference.id,sourceSha256:reference.sha256,pageDigest:e.context.pageDigest,evidence:'受控实际素材与独立布局对照'});
+ const wrong=structuredClone(plan);wrong.images[0].placement.x++;
+ const rejected=await callback(assemble,{pageCloseout:{...observed(assemble),plan:wrong}});
+ assert.equal(rejected.status,409,JSON.stringify(rejected));
+ assert.equal(service.current(id).pages.find(p=>p.id===pageId).instances.length,2);
+ const assembled=await callback(assemble,{pageCloseout:{...observed(assemble),plan}});
+ assert.equal(assembled.status,200,JSON.stringify(assembled));
+ const verify=await envelopeAt(2);
+ assert.equal(verify.targetThreadId,targetThreadId);assert.equal(verify.conversation.bindingGeneration,bindings.editing);
+ const result=await callback(verify,{pageCloseout:{...observed(verify),review:{status:'pass',reviewer:'受控独立整屏观察'}}});
+ assert.equal(result.status,200,JSON.stringify(result));
+ const state=await run('layerscene_read_workflow');
+ assert.equal(state.layoutVerified,true,JSON.stringify(state));
+ assert.equal(state.production.closeout.requestStatus,'completed');
+ assert.equal(service.current(id).componentGeneration.tasks.length,before);
+ const saved=await run('layerscene_save_workflow',{confirmed:true});
+ assert.equal(saved.savedRevision,saved.revision);
+ const delivery=await run('layerscene_prepare_delivery');
+ assert.equal(delivery.assets.length,4);
+ const pngHeader=Buffer.alloc(13);
+ pngHeader.writeUInt32BE(640,0);pngHeader.writeUInt32BE(480,4);pngHeader[8]=8;pngHeader[9]=6;
+ const chunk=(name,bytes)=>{const value=Buffer.alloc(12+bytes.length);value.writeUInt32BE(bytes.length);value.write(name,4);bytes.copy(value,8);value.writeUInt32BE(crc32(value.subarray(4,-4)),value.length-4);return value;};
+ const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',pngHeader),chunk('IDAT',deflateSync(Buffer.alloc(480*(1+640*4)))),chunk('IEND',Buffer.alloc(0))]);
+ await run('layerscene_delivery_preview',{exportId:delivery.exportId,offset:0,part:png.toString('base64')});
+ const fonts=delivery.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:true}));
+ const exported=await run('layerscene_finish_delivery',{exportId:delivery.exportId,fonts,confirmed:true});
+ assert.equal(exported.files.length,9);
+ assert.equal((await run('layerscene_delivery_state',{exportId:delivery.exportId})).files.length,9);
+ assert.equal(envelopes.length,3,'只派发原设计、装配和整屏审核，无图片制作请求');
 });
 
 test('公开状态查询在当前工程读取失败、候选缺失或关联不符时保留原终态与限定范围',async t=>{

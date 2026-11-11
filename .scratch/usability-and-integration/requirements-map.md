@@ -8,9 +8,9 @@
 
 ## 当前证据与状态
 
-截至`86c5c90b`，画布07完成原清单与完整小界面复核，依据[本票](issues/07-component-production-assembly.md)及[奖励最终交付](../workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md)。本目录7张completed、9张开放。画布06仍等待05整票完成；画布13的07前置已完成，其余06、09、10、14、15、16仍阻塞，既有失败代表稿与各独立创作起点未验保持。
+截至`86c5c90b`，画布07完成原清单与完整小界面复核，依据[本票](issues/07-component-production-assembly.md)及[奖励最终交付](../workflow-reliability/execution/reward-takeover-20261109/25-final-acceptance.md)。本目录8张completed、8张开放。画布06仍等待05整票完成；画布13的07前置已完成，其余06、09、10、14、15、16仍阻塞，既有失败代表稿与各独立创作起点未验保持。
 
-插件0.1.2已通过真实面板读取单文字目标。唯一原请求已回流，候选经完整编辑器采用、保存、冷重开，真实插件工具可查询已完成和已采用。更新版真实面板的导航与面板提交仍待核验，U02保持开放。见[单文字回流](../open-tasks-20261110/zero-text-01.real-chain.md)、[真实面板](../open-tasks-20261110/u02-real-side-panel.md)及[返回入口](../open-tasks-20261110/u02-editor-return-review.md)。 五个独立图片样本已批准，U05、U15原请求已领取并进入待核对，实际图片调用0/5，见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)。工作流07等待完整插件能力。
+插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 五个独立图片样本已批准，U05、U15原请求已领取并进入待核对，实际图片调用0/5，见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)。工作流07等待完整插件能力。
 
 ## 用户故事
 
@@ -115,4 +115,4 @@
 后续重载已取得[真实内嵌面板及原候选当前采用回执](../open-tasks-20261110/u02-reloaded-host.json)。US64/US65、A02的宿主可见和同工程读取有现场证据；原业务由工具调用，面板提交、查询与返回按各自条件保留。真实深色对比缺口的[受控验证](evidence/20261111-U02-panel-contrast.md)与[样式同步](../open-tasks-20261110/plugin-012-panel-style-install.json)不替代修复后真实宿主呈现。
 
 [真实侧栏操作](../open-tasks-20261110/u02-real-side-panel.md)补足U02首项：在独立宿主面板刷新、核对限定工程目标、版本119及职责，与原编辑器已保存内容一致。既有卡片的配色和完整编辑器导航按实测记录，面板业务闭环继续开放。
-当前跨规格124 completed、3 wontfix、11 open，本轮9票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。
+当前跨规格125 completed、3 wontfix、10 open，本轮10票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。

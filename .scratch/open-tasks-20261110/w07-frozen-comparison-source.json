@@ -1,0 +1,165 @@
+{
+  "source": {
+    "projectId": "82304035-e1f4-4d1d-9503-f25d275c85c3",
+    "projectRevision": 105,
+    "projectSha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+    "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+    "exportId": "841b6c65-1cc7-4f09-89b9-4f882a0431a1"
+  },
+  "page": {
+    "width": 640,
+    "height": 480,
+    "layers": [
+      {
+        "z": 0,
+        "id": "a684faf4-f652-4465-bbe3-5607e40d0f20",
+        "name": "游戏底图 · 保留",
+        "type": "image",
+        "placement": {
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "height": 480,
+          "rotation": 0
+        },
+        "componentId": "69f0ffb2-fb62-43de-8c48-77325b679524",
+        "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+        "sha256": "58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913",
+        "file": "assets/e01235aa-8e00-4fa1-8005-3eed19c20035.png"
+      },
+      {
+        "z": 1,
+        "id": "1d44c1ff-7c73-4144-9f35-87a9a41aa48d",
+        "name": "独立压暗蒙层 · 保留",
+        "type": "image",
+        "placement": {
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "height": 480,
+          "rotation": 0
+        },
+        "componentId": "42a3f51a-cd12-4fae-8ccb-befea8eda10d",
+        "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+        "sha256": "ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff",
+        "file": "assets/98d40a5d-fc4a-4124-a890-a4c2201b256d.png"
+      },
+      {
+        "z": 2,
+        "id": "7895a322-7328-446d-9ed1-a4348a871df8",
+        "name": "弹窗底板",
+        "type": "image",
+        "placement": {
+          "x": 120,
+          "y": 80,
+          "width": 400,
+          "height": 300,
+          "rotation": 0
+        },
+        "componentId": "1afc6499-4de8-4551-afd6-3124ca687516",
+        "versionId": "9803413c-51cc-4e92-9f78-66675931629e",
+        "sha256": "a0fb721a79c880eb3787c624b01faf3501b3a0ed3ab1d5c9cf4fdb01f09b18b8",
+        "file": "assets/9803413c-51cc-4e92-9f78-66675931629e.png"
+      },
+      {
+        "z": 3,
+        "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+        "name": "确认按钮底板",
+        "type": "image",
+        "placement": {
+          "x": 218.78447872837774,
+          "y": 270.02666666666664,
+          "width": 202.8985507246377,
+          "height": 67.66666666666667,
+          "rotation": 0
+        },
+        "componentId": "6729de8f-b6d4-46aa-bd92-09e54926bcd0",
+        "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+        "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+        "file": "assets/a78e25e2-03d7-438c-9a22-8cc4bb9e117b.png"
+      },
+      {
+        "z": 4,
+        "id": "63c650ae-34f3-417a-a5f2-af0d37978220",
+        "name": "普通文字 T001",
+        "type": "text",
+        "placement": {
+          "x": 160,
+          "y": 110,
+          "width": 320,
+          "height": 40,
+          "rotation": 0
+        },
+        "content": "领取奖励",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "Microsoft YaHei",
+          "fontSize": 24,
+          "color": "#ffffff",
+          "textAlign": "center",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        }
+      },
+      {
+        "z": 5,
+        "id": "f981aea6-7150-4761-980f-f1dcb5142fb4",
+        "name": "普通文字 T002",
+        "type": "text",
+        "placement": {
+          "x": 180,
+          "y": 190,
+          "width": 280,
+          "height": 40,
+          "rotation": 0
+        },
+        "content": "金币 +100",
+        "role": "value",
+        "style": {
+          "fontFamily": "Microsoft YaHei",
+          "fontSize": 24,
+          "color": "#ffffff",
+          "textAlign": "center",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        }
+      },
+      {
+        "z": 6,
+        "id": "1f4bd798-423c-415b-9b7f-0a67e01ecb2e",
+        "name": "普通文字 T003",
+        "type": "text",
+        "placement": {
+          "x": 250,
+          "y": 286,
+          "width": 140,
+          "height": 36,
+          "rotation": 0
+        },
+        "content": "确认",
+        "role": "ordinary",
+        "style": {
+          "fontFamily": "Microsoft YaHei",
+          "fontSize": 24,
+          "color": "#ffffff",
+          "textAlign": "center",
+          "fontWeight": 400,
+          "lineHeight": 1.2
+        }
+      }
+    ]
+  },
+  "list": {
+    "digest": "031453806e8b74e7a21ef8210d6f3979b455a74962648d5d0c14a738e951863d",
+    "reference": {
+      "id": "3b4188ce-2170-48d6-b507-aa63ebde444a",
+      "sha256": "841e400d741defc5896ccf2b4aecefa0b8a3e6cd5e593fce14c1200d855ac3a3"
+    },
+    "componentIds": [
+      "C01",
+      "C02"
+    ]
+  },
+  "exportLayoutSha256": "4d3358e2626339ea21dcb03330e6c317b543ae39f8e271629dabf2621bf737f4",
+  "expectedImageCalls": 0
+}

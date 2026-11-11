@@ -2,7 +2,7 @@
 
 核对日期：2026-11-10。需求依据为已确认的[工程主聊天规格](unified-project-coordination/spec.md)、[方案确认](unified-project-coordination/design-review.md)及[ADR-0008](../docs/adr/0008-current-chat-coordination.md)。本索引只组织跨规格关系，不另行定义产品行为。
 
-上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。当前记录节点`258e468a`：共138张票，124张completed、3张wontfix、11张开放；发布时115/3/20保留为历史快照。
+上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。当前共138张票，125张completed、3张wontfix、10张开放；发布时115/3/20保留为历史快照。
 
 ## 当前使用规则
 
@@ -29,7 +29,7 @@
 | 同上 | [12](portable-codex-connection/issues/12-independent-use-validation-docs.md) | 复核交付，保持开放 | 沿现有映射串联设置、主聊天、草稿及项目更换的一条完整链，只补验联动差项。 |
 | 同上 | [13](portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 复用现有引导、稍后本地编辑、主聊天准备与独立副本保护。 |
 | 同上 | [14](portable-codex-connection/issues/14-batch-chat-readiness.md) | 被替代 | 逐界面聊天创建/关联总览不再开发；业务成员、预算、部分失败和明确范围由主聊天08承接。 |
-| [画布工作流](usability-and-integration/ticket-plan.md) | [02](usability-and-integration/issues/02-codex-entry-probe.md) | 独立插件调查 | 单文字目标的真实面板、身份、提交、状态及零图片回流；完整插件比较归工作流07。 |
+| [画布工作流](usability-and-integration/ticket-plan.md) | [02](usability-and-integration/issues/02-codex-entry-probe.md) | completed | 单文字目标的真实面板、身份、提交、状态及零图片回流；完整插件比较归工作流07。 |
 | 同上 | [05](usability-and-integration/issues/05-canvas-natural-language-creation.md) | 验收复核 | 截图换风格及保留项单独验收；布局、文字创作和整图细节分别移交14–16。 |
 | 同上 | [06](usability-and-integration/issues/06-representative-page-batch.md) | 整票阻塞 | 等待画布05整票完成；代表界面采用后扩展其余界面，此前未采用的代表稿不重判合格。 |
 | 同上 | [07](usability-and-integration/issues/07-component-production-assembly.md) | completed | 复用主聊天03/04/07及奖励交付06，逐项核对原清单和整屏要求，不重开发制作装配。 |
@@ -39,7 +39,7 @@
 | 同上 | [14](usability-and-integration/issues/14-layout-adjustment.md) | 验收复核 | 保留内容的布局调整，承接原05对应起点，独立核对真实流程和质量。 |
 | 同上 | [15](usability-and-integration/issues/15-text-visual-creation.md) | 验收复核 | 文字创作整体视觉稿，承接原05对应起点，独立核对真实流程和质量。 |
 | 同上 | [16](usability-and-integration/issues/16-full-image-detail-edit.md) | 验收复核 | 整图局部细节修改，承接原05对应起点，独立核对真实流程和质量。 |
-| [批次与界面收尾](workflow-reliability/ticket-plan.md) | [07](workflow-reliability/issues/07-plugin-entry-comparison.md) | 独立插件比较 | 等待画布02，承接完整同任务比较、插件采用收益及对应最终文档；能力不足仍保留未验。 |
+| [批次与界面收尾](workflow-reliability/ticket-plan.md) | [07](workflow-reliability/issues/07-plugin-entry-comparison.md) | 独立插件比较 | 画布02已完成，承接完整同任务比较、插件采用收益及对应最终文档；能力不足仍保留未验。 |
 | 同上 | [08](workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 独立交付当前核心流程及分类证据文档；准确记录插件待比较，不等待07最终采用结论。 |
 
 ## 执行顺序与统计
@@ -49,11 +49,11 @@
 3. 当前流程的文档同步不等待插件能力调查；插件同任务比较有其独立前置和验收，未完成时保持开放。
 4. 只有确认的行为缺口才进入补开发，不把旧标签、缺少完成标记或已失败的历史样本直接当作待实现功能。
 
-8份规格共138张票：当前124张`completed`、3张`wontfix`（被替代）、11张开放。本轮完成9票为连接02、04、05、06、07、09、13，画布07及工作流08。P06到期预检及原操作续期补修已合入3c19afad，按票内受控元数据和外部返回口径结合固定地址反馈复验恢复完成；此前短暂回到复验为历史节点。发布115/3/20及16项可独立开始保留为发布快照。
+8份规格共138张票：当前125张`completed`、3张`wontfix`（被替代）、10张开放。本轮完成10票为连接02、04、05、06、07、09、13，画布02、07及工作流08。P06到期预检及原操作续期补修已合入3c19afad，按票内受控元数据和外部返回口径结合固定地址反馈复验恢复完成；此前短暂回到复验为历史节点。发布115/3/20及16项可独立开始保留为发布快照。
 
 连接12独立复核已合入21a59e45，第1/4/5项核对、第2/3/6项开放；当前七张整票前置重新成立，P12本身仍开放，不重新启动或改写其历史证据。当前开放11票为连接12；画布02、05、06、09、10、13、14、15、16；工作流07。画布06等待05，画布13等待06、09、10、14、15、16（07已完成），工作流07按用户要求开放等待完整插件能力。
 
-逐票状态以[验收索引](open-tasks-20261110/acceptance-status.md)为准。固定地址为 http://127.0.0.1:4325/。独立副本已通过原绑定续期。P12原文字提交仍待核对，U02原候选已回流、采用并保存，真实插件面板提交及更新后的导航继续验收。五个图片样本已批准，实际调用和平台审批状态见[图片现场](open-tasks-20261110/image-validation-live.md)。a5dd固定源码完整回归1468/1468通过，后续改动按[验证汇总](open-tasks-20261110/verification.md)分别记录。
+逐票状态以[验收索引](open-tasks-20261110/acceptance-status.md)为准。固定地址为 http://127.0.0.1:4325/。独立副本已通过原绑定续期。P12原文字提交仍待核对，U02原候选已回流、采用并保存，真实插件面板已完成单次提交、回流和返回。五个图片样本已批准，实际调用和平台审批状态见[图片现场](open-tasks-20261110/image-validation-live.md)。a5dd固定源码完整回归1468/1468通过，后续改动按[验证汇总](open-tasks-20261110/verification.md)分别记录。
 
 后续现场已补足P12清洁设置至主聊天接入与返回、实际项目更换、候选双职责和同草稿重审，仍待原诊断执行和同草稿唯一提交。U02真实宿主已显示内嵌面板且同原请求返回当前候选已采用；深浅色补修已合入，实际面板操作仍保留开放。见[最新逐票状态](open-tasks-20261110/acceptance-status.md)与[当前产品运行记录](open-tasks-20261110/current-run.md)。
 

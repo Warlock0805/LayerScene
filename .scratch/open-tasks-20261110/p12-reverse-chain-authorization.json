@@ -1,0 +1,27 @@
+{
+  "approvalSource": "本聊天用户答复：批准独立新验收链",
+  "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "from": {"projectName": "叠境测试", "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac"},
+  "to": {"projectName": "叠境 · LayerScene", "threadId": "01a1c62a-a533-76f3-954c-43a4d8c388e1"},
+  "scope": {"projectChange": 1, "identityNotices": 2, "ruleDiagnostics": 1, "textCandidates": 1, "imageCalls": 0},
+  "used": {"projectChange": 1, "identityNotices": 0, "ruleDiagnostics": 0, "textCandidates": 0, "imageCalls": 0},
+  "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+  "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+  "draftId": "p12-reverse-project-change-text-20261111",
+  "requestId": "p12-text-20261111-28bf0b54-reverse-01",
+  "before": "已回流文字",
+  "candidate": "P12接续确认",
+  "requiredFollowup": ["adopt", "save", "cold-reopen"],
+  "preservedDraftId": "p12-project-change-text-20261110",
+  "preservedRequestId": "p12-text-20261110-28bf0b54-01",
+  "preservedRequestState": "unknown",
+  "draftSaved": {"stage": "waiting", "revision": 1, "inputRevision": 126},
+  "connectionOrder": {
+    "id": "924c9540-1a1c-4bac-a9cf-f708ef624291",
+    "digest": "1b78acc13e53d974d08a41fee0cd087c8135a173924750679acfc5844c2debb4",
+    "expiresAt": 1794386258324,
+    "state": "awaiting-native-user-message",
+    "editorClientCheck": "failed",
+    "manualNoticeReserved": 1
+  }
+}

@@ -30,12 +30,12 @@ Status: ready-for-agent
 
 - [固定地址五路线点验](../open-tasks-20261110/canvas-local-browser.md)补足零图片入口、输入审阅、返回与浏览器重开；U05首项已核对，整体仍7 completed、9开放。独立副本没有继承主聊天或执行许可，所有真实图片、质量、采用及同步缺项继续单列。
 
-- [当前采用视图补修](../open-tasks-20261110/candidate-state-review.md)已整合，最终21/21及双轴0/0。重载后真实宿主查询原候选已采用且实际内嵌面板已呈现；[深浅色补修](evidence/20261111-U02-panel-contrast.md)已整合。真实面板提交、查询与返回继续按适用证据核对，原请求只查询，U02保持开放。
+- [当前采用视图补修](../open-tasks-20261110/candidate-state-review.md)已整合，最终21/21及双轴0/0。重载后真实宿主查询原候选已采用且实际内嵌面板已呈现；[深浅色补修](evidence/20261111-U02-panel-contrast.md)已整合。随后真实侧栏通过单次提交、查询和返回，见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。
 
-- 当前共16票：7项completed、9项开放。07本轮复核完成；02、05、09、10、14、15、16可按各票范围推进。06、13仍受整票前置阻塞。
+- 当前共16票：8项completed、8项开放。02、07本轮复核完成；05、09、10、14、15、16可按各票范围推进。06、13仍受整票前置阻塞。
 - 05仅覆盖截图换风格；原05中的布局调整、文字创作、整图细节分别由14、15、16承接，四条路线分别验收。
 - 06只等待05整票完成。13的07前置已完成，仍等待06、09、10、14、15、16整票完成；11/12复用既有完成，05通过06传递依赖，综合票只补验衔接。
 - 02只交付插件最小零图片链，完整同任务比较与插件采用收益全部由[工作流07](../workflow-reliability/issues/07-plugin-entry-comparison.md)验收；13核心综合体验不等待插件。
 - 代表稿此前未通过、未采用及未扩展结果保持；首次生成或补缺不能替代单实例修订。不同样本、真实并发和受控结果分别取证。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照。当前验收依[逐票验收](../open-tasks-20261110/acceptance-status.md)、[需求映射](requirements-map.md)及各票。[图片现场与授权](../open-tasks-20261110/image-validation-live.md)记录五个已批准样本、实际图片调用和原请求。
-当前跨规格124 completed、3 wontfix、11 open，本轮9票完成。插件0.1.2已通过真实面板读取单文字目标。唯一原请求已回流，候选经完整编辑器采用、保存、冷重开，真实插件工具可查询已完成和已采用。更新版真实面板的导航与面板提交仍待核验，U02保持开放。见[单文字回流](../open-tasks-20261110/zero-text-01.real-chain.md)、[真实面板](../open-tasks-20261110/u02-real-side-panel.md)及[返回入口](../open-tasks-20261110/u02-editor-return-review.md)。 历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。
+当前跨规格125 completed、3 wontfix、10 open，本轮10票完成。插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。

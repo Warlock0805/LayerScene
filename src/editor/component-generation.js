@@ -19,7 +19,7 @@ import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js
 import { correctionFor } from './component-review.js';
 import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
-import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes, readRequestImage } from './portable-project.js';
+import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes, readRequestImage, requestArtifact } from './portable-project.js';
 import {approvedPhaseLimits} from './component-phase-limits.js';
 import {assertAlphaReady,freezeAlphaAttempt,verifyAlphaStart,verifyAlphaReturn} from './component-alpha-isolation.js';
 import {createFallbackSuccessor} from './component-fallback-successor.js';
@@ -32,13 +32,32 @@ const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.
 const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
 const revisionReferenceScope='selected-and-explicit-v1';
 
-function revisionSourceFile(service,project,instance,source){
+function revisionVersion(service,project,instance){
  // 提案引用 ID 标识这次参考，素材位置取自实例绑定的具体版本。
  const file=`assets/${checkedId(instance.versionId)}.png`;
  const version=project.versions.find(v=>v.id===instance.versionId&&v.componentId===instance.componentId);
- if(version?.originalFile!==file||!version.sha256||source?.sha256!==version.sha256||
-    source.path!==join(service.directory(project.id),file))reject('选中版本的原素材路径、归属或摘要不符，请恢复原图并重新核对范围');
- return file;
+ if(version?.originalFile!==file||!version.sha256)reject('选中版本的原素材归属或摘要不符，请恢复原图并重新核对范围');
+ return {version,file,path:join(service.directory(project.id),file)};
+}
+
+function revisionMaterials(service,project,instance,references,sourceIndex){
+ const {version,file}=revisionVersion(service,project,instance),source=references[sourceIndex];
+ if(source?.sha256!==version.sha256||typeof source.path!=='string'||!isAbsolute(source.path))reject('选中版本的原素材路径或摘要不符，请恢复原图并重新核对范围');
+ return {sourceIndex,materials:references.map((reference,index)=>index===sourceIndex?{reference,file}:{reference})};
+}
+
+export async function resolveRevisionMaterial(service,id,{reference,file}){
+ const root=service.directory(id);
+ let local=reference;
+ if(!file)local=await requestArtifact(service,id,reference);
+ else if(reference.path!==join(root,file)){
+  // 只有本机核验过的同工程迁移可使用旧绝对路径。备份副本索引不授予此权利。
+  local=await service.resolveDataArtifact?.(id,reference,file);
+  if(local?.path!==join(root,file))reject('选中版本的原素材路径与当前工程不符，请恢复原图并重新核对范围');
+ }
+ if(typeof local.path!=='string'||!isAbsolute(local.path))reject('局部修订的参考图路径待核对');
+ const {path}=await readRequestImage(service,id,file??relative(root,local.path).replaceAll('\\','/'),reference.sha256);
+ return {...local,path};
 }
 
 export function proposedComponentRevision(service,project,context){
@@ -54,8 +73,7 @@ export function proposedComponentRevision(service,project,context){
  const {source,references}=proposal;
  if(proposal.referenceScope!==revisionReferenceScope&&!isDeepStrictEqual(references,[source]))reject('旧提案包含额外参考，请用原修订要求重新准备并审阅本次范围');
  if(proposal.assetVersion?.id!==instance.versionId||!isDeepStrictEqual(references?.[0],source))reject('提案的原素材与选中版本不符，请重新准备并审阅');
- const sourceFile=revisionSourceFile(service,project,instance,source);
- return {source:references[0],sourceFile,references};
+ return revisionMaterials(service,project,instance,references,0);
 }
 
 export function approvedComponentRevision(service,project,context){
@@ -73,9 +91,9 @@ export function approvedComponentRevision(service,project,context){
     approval.digest!==approval.draft?.digest||approval.version!==approval.draft?.version||
     (context.listDigest!==undefined&&context.listDigest!==approval.digest))reject('局部批准或冻结清单已变化，请重新审阅新增范围');
  if(context.componentId!==undefined&&!approval.componentIds.includes(context.componentId))reject('组件不在实际用户批准范围');
- const source=approval.references.find(ref=>ref.id===approval.draft.basis.visualBasis.referenceId);
- if(!source)reject('缺少已确认的整体视觉依据');
- return {approval,source,sourceFile:revisionSourceFile(service,project,instance,source),references:approval.references};
+ const sourceIndex=approval.references.findIndex(ref=>ref.id===approval.draft.basis.visualBasis.referenceId);
+ if(sourceIndex<0)reject('缺少已确认的整体视觉依据');
+ return {approval,...revisionMaterials(service,project,instance,approval.references,sourceIndex)};
 }
 
 // 普通 Python 进程协调随附工作流，沿用当前 Codex 内置图片能力。
@@ -192,11 +210,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  }
  async function exclusive(id,fn){const prior=locks.get(id)??Promise.resolve();const operation=prior.catch(()=>{}).then(fn);locks.set(id,operation);try{return await operation;}finally{if(locks.get(id)===operation)locks.delete(id);}}
  async function checkedFile(path,expected){const bytes=await readFile(path);if(hash(bytes)!==expected)reject('冻结参考或清单摘要不符，停止受影响任务');return bytes;}
- async function checkRevisionReferences(id,{source,sourceFile,references}){
-  for(const ref of references){
-   if(ref===source)await readRequestImage(service,id,sourceFile,ref.sha256);
-   else await checkedFile(ref.path,ref.sha256);
-  }
+ async function checkRevisionReferences(id,{materials}){
+  const references=[];
+  for(const material of materials)references.push(await resolveRevisionMaterial(service,id,material));
+  return references;
  }
  async function installText(path,text){try{await writeFile(path,text,{flag:'wx'});}catch(e){if(e.code!=='EEXIST')throw e;if(await readFile(path,'utf8')!==text)reject('既有冻结材料与当前内容不同，禁止覆盖');}}
  async function exactPath(t,path,allowed){
@@ -400,9 +417,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(typeof input.requirements!=='string'||!input.requirements.trim()||input.requirements.length>12000)reject('请填写本次局部修订要求');
   if(!Number.isInteger(input.maxCalls)||input.maxCalls<1||input.maxCalls>6||typeof input.stopCondition!=='string'||!input.stopCondition.trim())reject('请明确新增调用上限与停止条件');
   const frozenTargetVersion=service.targetVersion(id,instance);
-  const version=p.versions.find(v=>v.id===instance.versionId),oldTask=state(id).tasks.find(t=>t.id===version?.generation?.taskId),component=p.components.find(c=>c.id===instance.componentId),proposalId=randomUUID();
-  const source={id:randomUUID(),name:instance.name+' · 当前原图',role:'structure',path:join(service.directory(id),'assets',`${instance.versionId}.png`),sha256:version?.sha256};
-  const sourceFile=revisionSourceFile(service,p,instance,source),{bytes}=await readRequestImage(service,id,sourceFile,source.sha256);
+  const {version,file,path}=revisionVersion(service,p,instance);
+  const oldTask=state(id).tasks.find(t=>t.id===version.generation?.taskId),component=p.components.find(c=>c.id===instance.componentId),proposalId=randomUUID();
+  const source={id:randomUUID(),name:instance.name+' · 当前原图',role:'structure',path,sha256:version.sha256};
+  const {bytes}=await readRequestImage(service,id,file,source.sha256);
   Object.assign(source,pngSize(bytes));
   if(service.targetVersion(id,instance)!==frozenTargetVersion)reject('目标已变化，请重新准备局部修订');
   const row=copy(oldTask?.row??{id:'C01',name:instance.name,description:component?.textTreatment?.kind==='artwork'?`艺术字：${component.textTreatment.content}`:'完整选中图片组件',outputType:'透明PNG',englishName:'selected-component'});
@@ -455,9 +473,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const tasks=state(p.id).tasks;
   if(tasks.some(t=>t.approval.id===a.id&&t.componentId===row.id&&t.requestId!==input.requestId))reject('此批准下的组件已有任务，请恢复原请求');
   if(tasks.filter(t=>t.approval.id===a.id&&t.requestId!==input.requestId).reduce((n,t)=>n+t.maxCalls,0)+c.maxCalls>a.maxCalls)reject('组件预算已分配，剩余批准额度不足');
-  const source=revision?.source??a.references.find(ref=>ref.id===d.basis.visualBasis.referenceId);if(!source)reject('缺少已确认的整体视觉依据');
-  if(revision)await checkRevisionReferences(p.id,revision);
-  else for(const ref of a.references)await checkedFile(ref.path,ref.sha256);
+  const references=revision?await checkRevisionReferences(p.id,revision):a.references;
+  const source=revision?references[revision.sourceIndex]:references.find(ref=>ref.id===d.basis.visualBasis.referenceId);
+  if(!source)reject('缺少已确认的整体视觉依据');
+  if(!revision)for(const ref of references)await checkedFile(ref.path,ref.sha256);
   const listing=resolve(service.directory(p.id),d.historyFile),listingBytes=await readFile(listing);
   if(listingBytes.toString('utf8')!==table(d.rows))reject('权威五列清单与批准版本不符');
   const instance=c.instanceId?p.pages.find(page=>page.id===c.pageId).instances.find(i=>i.id===c.instanceId):null;
@@ -466,7 +485,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(instance)assertEditable(p.pages.find(page=>page.id===c.pageId),[instance],ProjectError);
   const {workflow:rules}=await runtime.requireReady(),workflow={version:rules.version,fingerprint:rules.fingerprint,root:rules.root,skillFile:rules.skillFile};
   if(service.current(p.id)!==p||!p.pages.some(page=>page.id===c.pageId)||local&&service.targetVersion(p.id,instance)!==local.targetVersion||!local&&(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest))reject('准备期间工程、界面版本、清单或目标已变化，请重新核对原批准');
-  const t={kind:'component-generation',...(local?.detailTarget?{detailTarget:copy(local.detailTarget)}:{}),id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(c.pageId))?.id,interfaceVersionId:local?(visualPageState(p,c.pageId).selection?.candidateId??p.referencePlanning?.pageVersionSelections?.[c.pageId]??c.pageId):basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(a.references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
+  const t={kind:'component-generation',...(local?.detailTarget?{detailTarget:copy(local.detailTarget)}:{}),id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(c.pageId))?.id,interfaceVersionId:local?(visualPageState(p,c.pageId).selection?.candidateId??p.referencePlanning?.pageVersionSelections?.[c.pageId]??c.pageId):basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
   const batch=c.batchId?p.sceneAssembly?.batches.find(b=>b.id===c.batchId&&b.pageId===c.pageId&&b.members.some(m=>m.componentId===row.id&&m.requestId===input.requestId&&m.approvalId===a.id)):null;
   t.productionExperience=freezeProductionExperience(p,{...t,route:a.route});
   if(c.batchId&&!batch)reject('组件装配归属与原批次成员不符');

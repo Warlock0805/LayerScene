@@ -1,12 +1,12 @@
 {
-  "at": "2026-11-11T05:07:29.409Z",
+  "at": "2026-11-11T07:55:44.407Z",
   "baseline": "1c15370e727f01ad49293ada5c40b8175c164d61",
-  "head": "f4bdd8acfd66d0528220e145026268b2a805d6ce",
+  "head": "9a5e9a33e439c94b62210ed15c655cce051e0085",
   "totals": {
     "tickets": 138,
-    "completed": 124,
+    "completed": 125,
     "wontfix": 3,
-    "open": 11
+    "open": 10
   },
   "previousCompleted115AndWontfix3Preserved": true,
   "changes": [
@@ -42,6 +42,11 @@
     },
     {
       "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "before": "open",
+      "after": "completed"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
       "before": "open",
       "after": "completed"
     },
@@ -415,7 +420,7 @@
     {
       "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
       "before": "open",
-      "after": "open"
+      "after": "completed"
     },
     {
       "path": ".scratch/usability-and-integration/issues/03-design-conversation-start.md",
@@ -747,5 +752,6 @@
       "before": "completed",
       "after": "completed"
     }
-  ]
+  ],
+  "auditBasis": "当前工作区任务正文与验收证据"
 }

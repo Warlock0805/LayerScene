@@ -158,6 +158,45 @@ test('当前聊天领取诊断并以原生执行证据建立能力，零图片�
  assert.equal((await f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:editingId})).claimGranted,false);
 });
 
+test('当前聊天预检就绪后，缺少输入版本的原文字草稿在登记前提示并保留冻结输入',async t=>{
+ const f=await nativeFixture(t,{codex:verifiedBusinessHost});
+ await f.service.addText(f.project.id,{name:'插件零图片验收文字',content:'已回流文字'});
+ const p=f.service.current(f.project.id),page=p.pages[0],instance=page.instances[0],base=`/api/projects/${p.id}`;
+ const operation={path:'/api/codex/requests',input:{requestId:'controlled-frozen-text',text:'仅将“已回流文字”改为“P12接续确认”，图片调用上限0。',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,targetSnapshot:instance,imageCalls:0}}};
+ const draftPath=base+'/pending-drafts',draftId='controlled-frozen-draft',originalPath=draftPath+'/'+draftId;
+ assert.equal((await f.call(draftPath,{id:draftId,role:'editing',operation,scope:{pageIds:[page.id],selectedPageIds:[page.id],readyPageIds:[page.id]}})).httpStatus,200);
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);assert.equal(connected.operation.state,'ready');
+ const reviewed=await f.call(originalPath+'/review',{confirmed:true});assert.equal(reviewed.draft.stage,'ready');
+ assert.equal((await f.call(base+'/conversations/preflight',{role:'editing',...operation.input.context})).ready,true);
+ const binding=await f.call('/api/codex/binding'),headers={'X-LayerScene-Session':binding.sessionToken};
+ const direct=await f.call('/api/codex/requests',{...operation.input,dispatchStatus:'not-dispatched'},{...headers,'X-LayerScene-Draft':draftId,'X-LayerScene-Draft-Project':p.id});
+ assert.equal(direct.httpStatus,400);assert.match(direct.error,/输入版本/);
+ assert.equal(direct.dispatchStatus,undefined);
+ const rejected=await f.call(originalPath+'/submit',{confirmed:true,revision:reviewed.draft.revision});
+ const original=await f.call(originalPath);
+ assert.equal((await f.call('/api/codex/requests/'+operation.input.requestId,undefined,headers)).httpStatus,404);
+ assert.equal((await f.call(f.base+'?operationId=current-open')).delivery.deliveries.length,0);
+ assert.equal(f.queue.length,0);
+ assert.equal(rejected.httpStatus,400,JSON.stringify({rejected,original}));
+ assert.match(rejected.error,/输入版本/);
+ assert.equal(original.draft.stage,'ready');assert.equal(original.draft.intent,undefined);
+ assert.equal(original.draft.requestId,undefined);assert.deepEqual(original.draft.requestRefs,[]);
+ assert.deepEqual(original.draft.operation,operation);
+ const prepareStart=await f.call(originalPath+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision});
+ assert.equal(prepareStart.httpStatus,400);assert.match(prepareStart.error,/输入版本/);
+ assert.deepEqual((await f.call(originalPath)).draft,original.draft);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),editor=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');await editor.click('#pending-draft-continue-'+draftId);await editor.click('#pending-draft-review-'+draftId);
+ assert.equal(editor.$('#codex-instruction').value,operation.input.text);
+ await editor.click('#pending-draft-start-'+draftId);
+ const restored=editor.$('#pending-draft-restored');
+ assert.equal(restored.hidden,false);assert.match(restored.querySelectorAll('p').map(line=>line.textContent).join('\n'),/输入版本.*返回原功能/);
+ await editor.click('#pending-draft-return');assert.equal(restored.hidden,true);
+ assert.ok(editor.$('#pending-draft-continue-'+draftId));
+ const returned=(await f.call(originalPath)).draft;
+ assert.deepEqual(returned.operation,operation);assert.equal(returned.intent,undefined);
+});
+
 test('接续前旧请求保持旧聊天和原callback凭据，当前会话不能领取旧请求',async t=>{
  const f=await nativeFixture(t,{codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})))})}});
  await f.service.addText(f.project.id,{content:'旧请求文字'});const p=f.service.current(f.project.id),instance=p.pages[0].instances[0],bridge=await f.call('/api/codex/binding');

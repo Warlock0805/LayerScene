@@ -54,6 +54,94 @@ test('两个标签同时开始同一草稿只派发一次，重启核对原请�
  const reopened=await f.start(new ProjectService(f.root)),again=await reopened.call(f.base+'/draft-once/submit',body);assert.equal(again.reused,true);assert.equal(envelopes.length,1);assert.equal(again.draft.requestId,'original-request-77');assert.equal(again.request.requests[0].requestId,'original-request-77');
 });
 
+test('开始恢复的文字草稿遇到过期目标时，显示原拒绝原因并可返回核对',async t=>{
+ const envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
+ await f.service.addText(p.id,{content:'当前文字'});const current=f.service.current(p.id),page=current.pages[0],instance=page.instances[0];
+ const original=f.base+'/stale-edit-target',operation={path:'/api/codex/requests',input:{requestId:'stale-edit-target-request',targetThreadId:threadId,text:'修改原目标',context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:current.revision,targetSnapshot:{...instance,content:'已变化的文字'}}}};
+ await s.call(f.base,{id:'stale-edit-target',role:'editing',operation});
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),editor=await openEditorPage({origin:s.origin,projectId:p.id});
+ t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');
+ await editor.click('#pending-draft-continue-stale-edit-target');
+ await editor.click('#pending-draft-review-stale-edit-target');
+ assert.equal(editor.$('#pending-draft-restored').hidden,false);
+ await editor.click('#pending-draft-start-stale-edit-target');
+ const result=await s.call(original);
+ assert.equal(result.draft.stage,'rejected');
+ assert.match(result.draft.message,/业务尚未派发.*选中目标已经变化/);
+ const overlay=editor.$('#pending-draft-restored');
+ assert.equal(overlay.hidden,false);
+ assert.match(overlay.querySelectorAll('p').map(node=>node.textContent).join(' '),/业务尚未派发.*选中目标已经变化/);
+ assert.equal(editor.$('#codex-instruction').value,operation.input.text);
+ assert.equal(editor.$('#pending-draft-start-stale-edit-target'),null);
+ await editor.click('#pending-draft-return');
+ assert.equal(overlay.hidden,true);
+ assert.equal(editor.$('#conversation-workbench').hidden,false);
+ await editor.click('#pending-draft-check-stale-edit-target');
+ assert.match(editor.$('#pending-drafts-status').textContent,/业务尚未派发.*选中目标已经变化/);
+ const again=await s.call(original+'/submit',{confirmed:true,revision:result.draft.revision});assert.equal(again.reused,true);
+ assert.equal(again.request.status,'rejected');assert.equal(again.draft.requestId,operation.input.requestId);
+ assert.deepEqual(again.draft.requestRefs,[]);assert.deepEqual(again.draft.operation,operation);
+ assert.equal(envelopes.length,0);
+});
+
+test('准备主聊天并开始遇到已登记的拒绝时，保留原输入和核对入口',async t=>{
+ const envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start();
+ const project=await f.service.addText(f.project.id,{content:'当前文字'}),page=project.pages[0],instance=page.instances[0];
+ const draftId='prepare-stale-edit',original=f.base+'/'+draftId,requestId='prepare-original-text';
+ const operation={path:'/api/codex/requests',input:{requestId,targetThreadId:threadId,text:'保留准备后的原文字要求',context:{projectId:project.id,pageId:page.id,instanceId:instance.id,inputRevision:project.revision,targetSnapshot:{...instance,content:'原快照文字'}}}};
+ assert.equal((await s.call(f.base,{id:draftId,role:'editing',operation})).status,200);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),editor=await openEditorPage({origin:s.origin,projectId:project.id});
+ t.after(()=>editor.dispose());
+ await editor.click('#conversation-button');
+ await editor.click('#pending-draft-continue-'+draftId);
+ await editor.click('#pending-draft-prepare-'+draftId);
+ const rejected=await s.call(original);
+ assert.equal(rejected.status,200);
+ assert.equal(rejected.draft.stage,'rejected');
+ assert.match(editor.$('#pending-drafts-status').textContent,/业务尚未派发.*选中目标已经变化/);
+ assert.doesNotMatch(editor.$('#notice').textContent,/原操作已提交/);
+ assert.equal(editor.$('#pending-draft-prepare-'+draftId),null);
+ assert.ok(editor.$('#pending-drafts-items').querySelectorAll('p').some(node=>node.textContent.includes(operation.input.text)));
+ await editor.click('#pending-draft-check-'+draftId);
+ assert.match(editor.$('#pending-drafts-status').textContent,/选中目标已经变化/);
+ await editor.click('#conversation-back');
+ assert.equal(editor.$('#conversation-workbench').hidden,true);
+ const again=await s.call(original+'/prepare-start',{confirmed:true,revision:rejected.draft.revision});
+ assert.equal(again.reused,true);
+ assert.equal(again.draft.requestId,requestId);
+ assert.deepEqual(again.draft.operation,operation);
+ assert.equal(envelopes.length,0);
+});
+
+test('直接提交文字修改遇到过期目标时，显示未派发原因并保留原修改意见',async t=>{
+ const envelopes=[],threadId='00000000-0000-0000-0000-000000000077',f=await setup(t,{routing:false,threadId,transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start();
+ const project=await f.service.addText(f.project.id,{content:'原画布文字'}),page=project.pages[0],instance=page.instances[0];
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),editor=await openEditorPage({origin:s.origin,projectId:project.id});
+ t.after(()=>editor.dispose());
+ await editor.click('.instance');
+ await editor.click('#generation-button');
+ const input=editor.$('#codex-instruction'),submit=editor.$('#codex-submit'),text='保留这次原修改意见';
+ input.value=text;input.oninput();
+ const updated=await s.call(`/api/projects/${project.id}/text/${instance.id}`,{pageId:page.id,content:'另一个标签修改的文字'});
+ assert.equal(updated.status,200);
+ await submit.parentElement.onsubmit({preventDefault(){}});
+ await editor.poll();
+ const {drafts}=await s.call(f.base);
+ assert.equal(drafts.length,1);
+ const [draft]=drafts;
+ assert.equal(draft.stage,'rejected');
+ assert.equal(draft.requestId,draft.operation.input.requestId);
+ assert.equal(draft.operation.input.text,text);
+ assert.deepEqual(draft.operation.input.context.targetSnapshot,instance);
+ assert.equal(editor.$('#component-generation').hidden,false);
+ assert.equal(input.value,text);
+ assert.match(editor.$('#codex-status').textContent,/请求失败.*业务尚未派发.*选中目标已经变化/);
+ assert.doesNotMatch(editor.$('#codex-status').textContent,/待核实|连接查询失败/);
+ assert.equal(submit.disabled,true);
+ assert.equal(envelopes.length,0);
+});
+
 test('提交意图登记后进程中断，重开立即显示原请求未知且绝不重投',async t=>{
  const {writeFile}=await import('node:fs/promises'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project;
  await s.call(f.base,{id:'interrupted',operation:{path:`/api/projects/${p.id}/continuous-analysis`,input:{pageId:p.pages[0].id}}});

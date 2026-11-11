@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import { ProjectService, ProjectError } from './project-service.js';
 import { createBridge } from '../bridge/server.js';
-import { createCodexEditing } from './codex-editing.js';
+import { createCodexEditing, validateEditingInput } from './codex-editing.js';
 import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
 import {componentExecutionHooks} from './component-execution.js';
@@ -54,7 +54,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   root=service.root;
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
-  const token=randomBytes(32).toString('hex');
+  const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
   const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
@@ -83,7 +83,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     for(const imageCoordinationId of new Set(replacement.affected.map(a=>a.imageCoordinationId).filter(Boolean)))await componentImages.changed({context:{projectId:id,imageCoordinationId}});
     setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
   }});
-  const same=(value)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(token)&&timingSafeEqual(Buffer.from(value),Buffer.from(token));
+  const same=(value,expected=token)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(value),Buffer.from(expected));
   const beginMutation=()=>dataLocation?.beginMutation();
   const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
@@ -236,6 +236,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return context;
   };
   const pendingDrafts=createPendingDrafts({service,
+    validate:draft=>{if(draft.operation.path==='/api/codex/requests')validateEditingInput(draft.operation.input);},
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
@@ -246,7 +247,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     },
     preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&!componentAnalysisOperation(draft.operation.path)&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const context=preparationContext(draft);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...context,pageId});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
-      const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
+      const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
       const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id,...(draft.batchReadinessId?{submissionMetadata:{batchReadinessId:draft.batchReadinessId}}:{})};
       if(Array.isArray(input.pageIds))input.pageIds=[...draft.scope.readyPageIds];
@@ -280,7 +281,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
-      if(req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-token']))draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
+      const internalDraft=!!req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-internal-draft'],draftDispatchToken)&&same(req.headers['x-layerscene-token']);
+      if(internalDraft)draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
       currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
       const nativeSessionComplete=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/complete$/);
       if(nativeSessionComplete&&req.method==='POST'&&req.headers.authorization){
@@ -341,7 +343,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname.startsWith('/api/codex/')) {
         bridge.setOrigin(`http://${host}`);
-        return bridge.handle(req,res);
+        return bridge.handle(req,res,{reportPreDispatchRejection:internalDraft});
       }
       if(req.method==='GET'&&url.pathname==='/') {
         const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token);

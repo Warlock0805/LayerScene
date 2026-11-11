@@ -275,8 +275,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     })().finally(()=>{delete record.retrying;});
     return record.retrying;
   }
-  const handle = async (req, res) => {
-    let releaseMutation;
+  const handle = async (req, res, { reportPreDispatchRejection = false } = {}) => {
+    let releaseMutation, dispatchStatus;
     const send = (status, value, type = 'application/json; charset=utf-8') => {
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'self'" });
       res.end(typeof value === 'string' ? value : JSON.stringify(value));
@@ -363,7 +363,14 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           const input = await body(req);
           releaseMutation=await beginMutation?.();
           const existed=!!await loadRequest(input.requestId);
-          return send(existed?200:202,await submit(input));
+          try { return send(existed ? 200 : 202, await submit(input)); }
+          catch (error) {
+            const proof = reportPreDispatchRejection ? preDispatchRejection(error) : null;
+            if (proof && proof.requestId === input.requestId && !existed && !await lookupRequest?.(input.requestId) && !requests.has(input.requestId)) {
+              dispatchStatus = 'not-dispatched';
+            }
+            throw error;
+          }
         }
         if (req.method === 'GET' && path.startsWith('/api/requests/')) {
           const requestId=path.slice('/api/requests/'.length);
@@ -379,7 +386,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (req.method !== 'GET' || !files[path]) throw bad(404, '页面不存在。');
       const [file, type] = files[path];
       send(200, await readFile(new URL(`../../public/bridge/${file}`, import.meta.url), 'utf8'), type);
-    } catch (error) { send(error.status ?? 500, { ...(error.conversationWait?{conversationWait:error.conversationWait}:{}),error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
+    } catch (error) { send(error.status ?? 500, { ...(dispatchStatus?{dispatchStatus}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
     finally { releaseMutation?.(); }
   };
   const server = http.createServer(handle);

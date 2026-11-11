@@ -331,7 +331,17 @@ test('零图片设计建议草稿恢复当前页的界面设计与原要求，�
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());if(!editor.$('#project-onboarding').hidden)await editor.click('#project-onboarding-later');await editor.click('#conversation-button');await editor.click('#pending-draft-continue-advice-return');await editor.click('#pending-draft-review-advice-return');
  assert.equal(editor.$('#visual-drafts').hidden,false);assert.equal(editor.$('#suite-plan').hidden,true);assert.equal(editor.$('#visual-requirements').value,input.instructions);assert.equal(editor.$('#visual-input-step').hidden,false);assert.match(editor.$('#visual-advice-status').textContent,/零图片设计建议草稿已恢复/);assert.equal(editor.$('#pending-draft-restored').hidden,false);
  const original=await s.call(f.base+'/advice-return');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);assert.equal(envelopes.length,0);
- await editor.click('#pending-draft-start-advice-return');await editor.poll();assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.phase,'design-advice');assert.equal(envelopes[0].context.instructions,input.instructions);assert.equal(envelopes[0].context.maxCalls,0);assert.equal(envelopes[0].context.productionAuthorized,false);assert.match(editor.$('#visual-advice-status').textContent,/已排队/);
+ await editor.click('#pending-draft-start-advice-return');
+ const adviceStatus=editor.$('#visual-advice-status');
+ for(let attempt=0;attempt<50&&!/已排队/.test(adviceStatus.textContent);attempt++){
+  await editor.poll();
+ }
+ assert.match(adviceStatus.textContent,/已排队/);
+ assert.equal(envelopes.length,1);
+ assert.equal(envelopes[0].context.phase,'design-advice');
+ assert.equal(envelopes[0].context.instructions,input.instructions);
+ assert.equal(envelopes[0].context.maxCalls,0);
+ assert.equal(envelopes[0].context.productionAuthorized,false);
 });
 
 test('设计草稿核对展示真实业务请求及简明摘要，提交意图保持为独立记录',async t=>{

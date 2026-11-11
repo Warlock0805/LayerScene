@@ -23,7 +23,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   const records = el('div'); records.id = 'codex-records';
   const candidates=el('div');candidates.id='instance-candidates';root.append(heading,targetLabel,selectionSource,form,status,candidates,details,records);
   const scopes=new Map(),draftKey='layerscene-codex-editor-drafts';let view=null;
-  const feedback=(text,owner=view)=>{owner.actionMessage=text;if(owner===view)status.textContent=text;};
+  const feedback=(text,owner=view,selectionEpoch=null)=>{owner.actionMessage=text;owner.actionSelectionEpoch=selectionEpoch;if(owner===view)status.textContent=text;};
   let binding, timer, busy = false,lastSelection='',candidateRenderKey='',loadingCandidates=null,candidateSelectionEpoch=0;
   const storageKey = 'layerscene-codex-editor-requests';
   let saved = [];
@@ -38,7 +38,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     captureFields();
     if(!scopes.has(key)){
       const draft=drafts[key],record=draft?saved.find(r=>r.requestId===draft.currentRequestId&&recordScope(r)===key):saved.findLast(r=>key&&recordScope(r)===key);
-      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',pendingAdoptions:draft?.pendingAdoptions??[],pendingRestores:draft?.pendingRestores??{},submitting:false,proposal:null,actionMessage:'',reviewText:''});
+      scopes.set(key,{key,current:record??null,text:draft?.text??record?.text??'',mode:draft?.mode??'edit',budget:draft?.budget??'1',stop:draft?.stop??'合格即停止，达到本次上限停止',pendingAdoptions:draft?.pendingAdoptions??[],pendingRestores:draft?.pendingRestores??{},restoring:new Set(),submitting:false,proposal:null,actionMessage:'',reviewText:''});
     }
     view=scopes.get(key);input.value=view.text;mode.value=view.mode;budget.value=view.budget;stop.value=view.stop;
     generationFields.hidden=mode.value!=='image';review.textContent=view.reviewText;approve.hidden=!view.proposal;approve.disabled=view.submitting;
@@ -68,10 +68,11 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       targetInfo.textContent = `请求 ${view.current.requestId}；原目标 ${view.current.context?.project?.name ?? view.current.inputContext?.projectId ?? ''} / ${view.current.context?.page?.name ?? ''} / ${view.current.context?.targetSnapshot?.name ?? ''}`;
       output.textContent = JSON.stringify({ context: view.current.context ?? view.current.inputContext, application: view.current.application, response: view.current.response }, null, 2);
     } else { status.textContent = '输入修改意见并明确提交后才会发送。'; targetInfo.textContent = ''; output.textContent = ''; }
-    if(view.actionMessage)status.textContent=view.actionMessage;
+    if(view.actionMessage&&(view.actionSelectionEpoch==null||view.actionSelectionEpoch===candidateSelectionEpoch))status.textContent=view.actionMessage;
     renderRecords();
   }
   const keyOf=s=>s?`${s.project.id}:${s.page.id}:${s.instance.id}`:'';
+  const restoreKeyOf=(selection,version)=>`${selection.instance.id}:${version.id}`;
   // 同一实例的绑定或编辑状态变化后，旧查询的恢复目标也会失效。
   const candidateTargetOf=s=>s?JSON.stringify([candidateSelectionEpoch,keyOf(s),s.project.targetVersions?.[s.instance.id]??0,s.instance]):'';
   let focusSession=0,focusEpoch=0;
@@ -108,7 +109,12 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       }
       if(preparation&&owner.pendingPreparation===preparation&&!owner.current&&owner.actionMessage===preparation.message&&input.value===preparation.text&&selection.instance.id===preparation.instanceId){const original=saved.find(r=>r.requestId===preparation.requestId&&recordScope(r)===owner.key);if(original){owner.current=original;owner.actionMessage='';owner.pendingPreparation=null;persist();render();}}
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
-      const renderKey=JSON.stringify([target,value,owner.pendingAdoptions,owner.pendingRestores]);
+      const pendingAdoptions=value.candidates.filter(candidate=>owner.pendingAdoptions.includes(candidate.id)).map(candidate=>candidate.id);
+      const restoreStates=value.versions.map(version=>{
+        const key=restoreKeyOf(selection,version);
+        return [owner.pendingRestores[key],owner.restoring.has(key)];
+      });
+      const renderKey=JSON.stringify([target,value,pendingAdoptions,restoreStates]);
       if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(getSelection(),value);}
     }catch(error){
       if(isCurrent()){candidateRenderKey='';candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}
@@ -122,7 +128,9 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     if(inside&&visible){const buttons=candidates.querySelectorAll('button'),next=[...buttons].find(button=>button.id===focused.id&&!button.disabled)??[...buttons].find(button=>button.id==='candidate-current');next?.focus();}
   }
   function renderCandidateContent(selection,value){
-    const owner=view;
+    const owner=view,epoch=candidateSelectionEpoch,key=keyOf(selection);
+    const isCurrent=()=>owner===view&&epoch===candidateSelectionEpoch&&key===keyOf(getSelection());
+    const actionFeedback=text=>{if(isCurrent())feedback(text,owner,epoch);};
     candidates.replaceChildren();
     const heading=el('h3','当前对象的候选与历史');candidates.append(heading);
     if(!value.candidates.length)candidates.append(el('p','当前对象还没有修改候选。'));
@@ -130,13 +138,68 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     for(const candidate of value.candidates.slice().reverse()){
       const row=el('div'),label=el('p',`${candidate.requirements??'对象修改'} · ${candidate.adoptedAt?'已采用':candidate.conflict?'目标已变化，保留候选':'待采用'}`),preview=el('button','在原位置预览'),adopt=el('button','采用此候选');preview.type=adopt.type='button';preview.id=`preview-${candidate.id}`;adopt.id=`adopt-${candidate.id}`;
       preview.onclick=()=>showPreview({...candidate,projectId:selection.project.id});const pending=owner.pendingAdoptions.includes(candidate.id);if(pending)adopt.textContent='重试保存此候选';adopt.disabled=(candidate.conflict||!!candidate.adoptedAt)&&!(pending&&candidate.adoptedAt);
-      adopt.onclick=async()=>{adopt.disabled=true;try{const p=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});if(owner===view)showPreview(null);owner.pendingAdoptions=owner.pendingAdoptions.filter(id=>id!==candidate.id);persistDrafts();acceptProject(p);feedback('候选已采用并保存，可撤销或恢复。',owner);await loadCandidates();}catch(error){if(!owner.pendingAdoptions.includes(candidate.id))owner.pendingAdoptions.push(candidate.id);persistDrafts();candidateRenderKey='';feedback(`采用失败：${error.message}。候选与原目标记录保留，可重试保存同一候选。`,owner);adopt.disabled=false;}};
+      adopt.onclick=async()=>{
+        if(adopt.disabled||!isCurrent())return;
+        adopt.disabled=true;
+        let savedProject;
+        try{
+          savedProject=await api(`/api/projects/${selection.project.id}/adopt-candidate`,{candidateId:candidate.id});
+          owner.pendingAdoptions=owner.pendingAdoptions.filter(id=>id!==candidate.id);
+        }catch(error){
+          if(!owner.pendingAdoptions.includes(candidate.id))owner.pendingAdoptions.push(candidate.id);
+          actionFeedback(`采用失败：${error.message}。候选与原目标记录保留，可重试保存同一候选。`);
+          adopt.disabled=false;
+        }
+        persistDrafts();
+        if(savedProject){
+          if(isCurrent())showPreview(null);
+          acceptProject(savedProject);
+          actionFeedback('候选已采用并保存，可撤销或恢复。');
+        }
+        await loadCandidates();
+      };
       const info=el('details'),summary=el('summary','来源与审核详情'),body=el('pre');info.dataset.disclosureKey='candidate:'+candidate.id;body.textContent=JSON.stringify({source:candidate.source,original:candidate.targetSnapshot,candidate:candidate.preview,message:candidate.message},null,2);info.append(summary,body);row.append(label,preview,adopt,info);candidates.append(row);
     }
     for(const [index,version] of value.versions.entries()){
       const row=el('div'),label=el('span',`素材版本 ${index+1} · ${version.generation?'已审核生成':'导入原图'}${version.id===selection.instance.versionId?' · 当前绑定':''}`),preview=el('button','比较此版本'),restore=el('button','恢复此版本');preview.type=restore.type='button';preview.id=`version-preview-${version.id}`;restore.id=`version-restore-${version.id}`;
-      preview.onclick=()=>showPreview({projectId:selection.project.id,pageId:selection.page.id,instanceId:selection.instance.id,preview:{...selection.instance,versionId:version.id}});const restoreKey=selection.instance.id+':'+version.id,pendingRestore=owner.pendingRestores[restoreKey];restore.disabled=version.id===selection.instance.versionId&&!pendingRestore;if(pendingRestore)restore.textContent='重试保存此版本恢复';
-      const operation=pendingRestore??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};restore.onclick=async()=>{const savedFocus=captureRestoreFocus(restore,preview.id);restore.disabled=true;owner.pendingRestores[restoreKey]=operation;persistDrafts();try{const p=await api(`/api/projects/${selection.project.id}/restore-version`,operation);delete owner.pendingRestores[restoreKey];persistDrafts();if(owner===view)showPreview(null);acceptProject(p);feedback('素材版本已恢复并保存，可撤销。',owner);await loadCandidates();}catch(error){const conflict=error.status===409&&/目标已变化/.test(error.message);if(conflict){delete owner.pendingRestores[restoreKey];persistDrafts();}candidateRenderKey='';feedback(`恢复失败：${error.message}。${conflict?'请重新比较当前对象后明确恢复。':'原恢复操作保留，可重试保存。'}`,owner);restore.disabled=false;}finally{finishRestoreFocus(savedFocus);}};row.append(label,preview,restore);candidates.append(row);
+      preview.onclick=()=>showPreview({projectId:selection.project.id,pageId:selection.page.id,instanceId:selection.instance.id,preview:{...selection.instance,versionId:version.id}});
+      const restoreKey=restoreKeyOf(selection,version);
+      const updateRestoreButton=()=>{
+        const restoring=owner.restoring.has(restoreKey),pending=owner.pendingRestores[restoreKey];
+        restore.disabled=restoring||version.id===selection.instance.versionId&&!pending;
+        restore.textContent=restoring?'正在保存版本恢复…':pending?'重试保存此版本恢复':'恢复此版本';
+      };
+      updateRestoreButton();
+      restore.onclick=async()=>{
+        if(restore.disabled||owner.restoring.has(restoreKey)||!isCurrent())return;
+        const savedFocus=captureRestoreFocus(restore,preview.id);
+        const operation=owner.pendingRestores[restoreKey]??{operationId:crypto.randomUUID(),pageId:selection.page.id,instanceId:selection.instance.id,versionId:version.id,targetVersion:value.targetVersion};
+        owner.restoring.add(restoreKey);
+        owner.pendingRestores[restoreKey]=operation;
+        persistDrafts();
+        updateRestoreButton();
+        let savedProject;
+        try{
+          savedProject=await api(`/api/projects/${selection.project.id}/restore-version`,operation);
+          delete owner.pendingRestores[restoreKey];
+        }catch(error){
+          const conflict=error.status===409&&/目标已变化/.test(error.message);
+          if(conflict)delete owner.pendingRestores[restoreKey];
+          actionFeedback(`恢复失败：${error.message}。${conflict?'请重新比较当前对象后明确恢复。':'原恢复操作保留，可重试保存。'}`);
+        }finally{
+          owner.restoring.delete(restoreKey);
+          persistDrafts();
+        }
+        try{
+          if(savedProject){
+            if(isCurrent())showPreview(null);
+            acceptProject(savedProject);
+            actionFeedback('素材版本已恢复并保存，可撤销。');
+          }else updateRestoreButton();
+          await loadCandidates();
+        }finally{finishRestoreFocus(savedFocus);}
+      };
+      row.append(label,preview,restore);candidates.append(row);
     }
     for(const request of value.requests??[]){if(request.status==='failed'||request.status==='unknown')candidates.append(el('p',`${statusLabels[request.status]}：${request.error??'请核对原请求'}`));}
     for(const task of value.tasks??[]){const line=el('p',`局部制作：${task.error??({queued:'等待处理',permission_consumed:'处理中或结果待核对',saved_pending_review:'待审核',rejected_content:'内容审核未通过',budget_exhausted:'额度已用尽',candidate:'候选已保存',conflict:'目标已变化，候选保留'}[task.status]??task.status)}；本次上限 ${task.maxCalls} 次`);candidates.append(line);}

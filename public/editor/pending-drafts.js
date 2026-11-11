@@ -1,6 +1,6 @@
 import {componentAnalysisOperation} from './business-operation.js';
 // 原任务、批准和首次准备意图共用持久草稿；返回画布不取消已确认操作。
-export function createPendingDraftWorkbench({root,api,getProject,getPage,isActive=()=>true,onReturn=()=>{},onResult=()=>{},onPending=()=>{},onPrepareBatch}){
+export function createPendingDraftWorkbench({root,api,getProject,getPage,isActive=()=>true,onReturn=()=>{},onResult=()=>{},onPending=()=>{},onLocalRollback=()=>{},onPrepareBatch}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
  const section=el('section',null,'pending-drafts'),status=el('p',null,'pending-drafts-status'),items=el('div',null,'pending-drafts-items');section.className='card';status.setAttribute('role','status');section.append(el('h3','待提交草稿'),status,items);root.append(section);
  const base=id=>`/api/projects/${encodeURIComponent(id)}/pending-drafts`;let drafts=[],scopeProject=null,generation=0,refreshSequence=0,preparationTimer=null;
@@ -23,7 +23,28 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
  function reviewCard(card,value,id){const draft=value.draft,owner=context();let restoredContext;card.replaceChildren(el('p',`原选页面 ${draft.scope.selectedPageIds.length} 项，就绪执行范围 ${draft.scope.readyPageIds.length} 项。输入、批准引用与预算保持原记录。`),el('p',`原要求：${inputSummary(draft.operation.input)}`),el('p',value.changes.length?value.changes.join('；'):'原来源与绑定依据保持适用。'));
   const restoredStatus=el('p','草稿已恢复。准备完成后，单独开始原操作。');restoredStatus.setAttribute('role','status');
   const confirm=button('确认审阅并返回原功能',`pending-draft-review-${draft.id}`,async()=>{if(!current(owner))return;const checked=await api(base(id)+'/'+draft.id+'/review',{confirmed:true});if(!current(owner))return;if(!checked.canStart){status.textContent=checked.changes.join('；');return;}draft.revision=checked.draft.revision;status.textContent='草稿已恢复。准备完成后，请单独点击开始。';const returning=onReturn(draft,()=>current(restoredContext));const own=restoredContext=context();await returning;if(!current(own)||getProject()?.id!==id)return;restored.replaceChildren(restoredStatus,start,button('返回草稿列表','pending-draft-return',async()=>{if(!current(own))return;leave();await onPending(draft);await refresh();}));restored.dataset.projectId=id;restored.hidden=false;});
-  const start=button('开始原操作',`pending-draft-start-${draft.id}`,async()=>{if(!current(restoredContext))return;const own=restoredContext;try{const result=await api(base(id)+'/'+draft.id+'/submit',{confirmed:true,revision:draft.revision});if(!current(own))return;const submitted=submissionResult(result);restored.hidden=true;onResult(submitted,draft);await refresh();}catch(error){if(current(own)){restoredStatus.textContent=error.message;if(error.notDispatched){restoredContext=null;start.remove();restored.querySelector('#pending-draft-return')?.focus();}}}});card.append(confirm);
+  const start=button('开始原操作',`pending-draft-start-${draft.id}`,async()=>{
+   if(!current(restoredContext))return;
+   const own=restoredContext;
+   try{
+    const result=await api(base(id)+'/'+draft.id+'/submit',{confirmed:true,revision:draft.revision});
+    if(!current(own))return;
+    const submitted=submissionResult(result);
+    restored.hidden=true;onResult(submitted,draft);await refresh();
+   }catch(error){
+    if(!current(own))return;
+    restoredStatus.textContent=error.message;
+    if(!error.notDispatched)return;
+    restoredContext=null;
+    if(draft.operation.path.endsWith('/continuous-create')){
+     restored.hidden=true;restored.replaceChildren();
+     status.textContent=error.message;
+     onLocalRollback(error.message);
+     return;
+    }
+    start.remove();restored.querySelector('#pending-draft-return')?.focus();
+   }
+  });card.append(confirm);
   const summary=value.summary??draft.preparation?.summary;
   const budgetText=budgetSummary(summary?.budget);
   const summaryText=summary?`工程：${summary.projectName}\n职责：${summary.role}\nCodex项目：${summary.codexProject?.name??'首次准备时在Codex中选择一次'}\n执行范围：${draft.scope.readyPageIds.length} 个界面\n调用上限与停止条件：${budgetText}\n原任务：${inputSummary(summary.input)}`:'原输入与批准范围保留';

@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
@@ -89,18 +90,59 @@ test('已确认本地制作回滚保留失败原记录，用户再次明确开�
  assert.equal((await f.call(f.base+'/pending-drafts/'+failed.id+'/submit',{confirmed:true})).reused,true);assert.equal(f.envelopes.length,sent);
 });
 
+async function saveProductionRecoveryDraft(f,id,input){
+ const state=await f.call(f.base+'/continuous-state/'+f.c.pageId);
+ const frozenInput={...input,expectedPageDigest:state.pageDigest,productionReview:fixtureProductionReview(state.draft,{coverage:'partial'})};
+ await f.call(f.base+'/pending-drafts',{id,role:'editing',operation:{path:f.base+'/continuous-create',input:frozenInput}});
+ return frozenInput;
+}
+
 test('恢复浮层本地回滚后回到原制作表单，旧开始入口失效且再次明确开始形成新草稿',async t=>{
  const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);await page.click('#generation-button');
  for(const [id,value]of [['continuous-member-budget-C01','2'],['continuous-member-budget-C02','3'],['continuous-stop','恢复原预算后两件合格即停止']]){$('#'+id).value=value;$('#'+id).oninput();}
- const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:5,memberBudgets:[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'恢复原预算后两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts';await f.call(base,{id:'restored-local-rejection',role:'editing',operation:{path:f.base+'/continuous-create',input}});
- await page.click('#conversation-button');await page.click('#pending-draft-continue-restored-local-rejection');await page.click('#pending-draft-review-restored-local-rejection');const start=$('#pending-draft-start-restored-local-rejection'),count=f.envelopes.length,save=f.service.save.bind(f.service);f.service.save=async()=>{throw Error('受控恢复浮层本地保存失败');};try{await page.click('#pending-draft-start-restored-local-rejection');}finally{f.service.save=save;}
- const failed=(await f.call(base+'/restored-local-rejection')).draft;assert.equal(failed.stage,'rejected');assert.equal($('#pending-draft-restored').hidden,true);assert.equal($('#component-generation').hidden,false);assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.equal(f.envelopes.length,count);await start.onclick();await page.idle();assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.equal(f.envelopes.length,count);
+ const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:5,memberBudgets:[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'恢复原预算后两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts';
+ const frozenInput=await saveProductionRecoveryDraft(f,'restored-local-rejection',input);
+ await page.click('#conversation-button');await page.click('#pending-draft-continue-restored-local-rejection');await page.click('#pending-draft-review-restored-local-rejection');
+ const start=$('#pending-draft-start-restored-local-rejection'),count=f.envelopes.length,save=f.service.save.bind(f.service);
+ let saveAttempted=false;
+ f.service.save=async()=>{saveAttempted=true;throw Error('受控恢复浮层本地保存失败');};
+ try{await page.click('#pending-draft-start-restored-local-rejection');}finally{f.service.save=save;}
+ const failed=(await f.call(base+'/restored-local-rejection')).draft;
+ assert.equal(failed.stage,'rejected');
+ assert.deepEqual(failed.operation.input,frozenInput);
+ assert.equal(saveAttempted,true);
+ assert.ok(visible($('#notice')));
+ assert.match($('#notice').textContent,/本地准备失败.*尚未派发.*工程操作失败/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.equal($('#pending-draft-start-restored-local-rejection'),null);
+ assert.ok(visible($('#component-generation')));
+ assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.equal(f.envelopes.length,count);
+ await start.onclick();await page.idle();
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.equal(f.envelopes.length,count);
  await page.click('#continuous-create');const records=(await f.call(base)).drafts,retry=records.find(d=>d.id!==failed.id),p=await f.call(f.base),batch=p.sceneAssembly.batches.find(b=>b.id===p.stylePages.creations.find(c=>c.id===f.c.id).batchId);assert.equal(records.length,2);assert.equal(retry.stage,'submitted');const {productionReview,expectedPageDigest,...retriedInput}=retry.operation.input;assert.deepEqual(retriedInput,input);assert.match(expectedPageDigest,/^[a-f0-9]{64}$/);assert.equal(productionReview.coverage,'partial');assert.deepEqual(productionReview.textDependencies,[{textIndex:0,content:'100',kind:'unknown'}]);assert.deepEqual(batch.members.map(m=>[m.componentId,m.maxCalls]),[['C01',2],['C02',3]]);assert.deepEqual((await f.call(base+'/'+failed.id)).draft.intent,failed.intent);
 });
 
 test('恢复浮层遇到已持久拒绝的原记录只核对未派发结果，重开也不显示提交成功',async t=>{
- const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';await f.call(base,{id,role:'editing',operation:{path:f.base+'/continuous-create',input}});await page.click('#conversation-button');await page.click('#pending-draft-continue-'+id);await page.click('#pending-draft-review-'+id);
- const checked=await f.call(base+'/'+id),count=f.envelopes.length,save=f.service.save.bind(f.service);f.service.save=async()=>{throw Error('另一标签的受控本地回滚');};let rejected;try{rejected=await f.call(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});}finally{f.service.save=save;}assert.equal(rejected.draft.stage,'rejected');await page.click('#pending-draft-start-'+id);assert.equal($('#pending-draft-restored').hidden,true);assert.equal($('#component-generation').hidden,false);assert.doesNotMatch($('#notice').textContent,/原操作已提交/);assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);assert.equal(f.envelopes.length,count);
+ const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';
+ await saveProductionRecoveryDraft(f,id,input);
+ await page.click('#conversation-button');await page.click('#pending-draft-continue-'+id);await page.click('#pending-draft-review-'+id);
+ const checked=await f.call(base+'/'+id),count=f.envelopes.length,save=f.service.save.bind(f.service);
+ let rejected,saveAttempted=false;
+ f.service.save=async()=>{saveAttempted=true;throw Error('另一标签的受控本地回滚');};
+ try{rejected=await f.call(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});}finally{f.service.save=save;}
+ assert.equal(saveAttempted,true);
+ assert.equal(rejected.draft.stage,'rejected');
+ await page.click('#pending-draft-start-'+id);
+ assert.ok(visible($('#notice')));
+ assert.match($('#notice').textContent,/本地准备失败.*尚未派发.*工程操作失败/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.ok(visible($('#component-generation')));
+ assert.doesNotMatch($('#notice').textContent,/原操作已提交/);
+ assert.match($('#pending-drafts-status').textContent,/本地准备失败.*尚未派发/);
+ assert.equal(f.envelopes.length,count);
  const reopened=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),storage:f.storage});t.after(()=>reopened.dispose());await reopened.click('#conversation-button');await reopened.click('#pending-draft-check-'+id);assert.equal(reopened.$('#pending-draft-restored').hidden,true);assert.equal(reopened.$('#pending-draft-continue-'+id),null);assert.match(reopened.$('#pending-drafts-status').textContent,/本地准备失败.*业务尚未派发/);assert.doesNotMatch(reopened.$('#notice').textContent,/原操作已提交/);const persisted=await f.call(base+'/'+id);assert.equal(persisted.draft.stage,'rejected');assert.equal(persisted.request.status,'rejected');assert.equal((await f.call(base+'/'+id+'/submit',{confirmed:true})).reused,true);assert.equal(f.envelopes.length,count);
 });
 

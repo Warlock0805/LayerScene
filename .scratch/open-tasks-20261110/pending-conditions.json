@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-11T03:55:36.4276087Z",
+  "at": "2026-11-11T04:07:58.1974318Z",
   "goalComplete": false,
   "integrationBranch": "codex/open-tasks-integration-20261110",
   "productSource": "108886f15c6fcb9ad6e2a171869010a48901b039",
@@ -21,7 +21,7 @@
     },
     {
       "id": "U02",
-      "condition": "真实侧栏刷新和范围核对已验；旧卡片配色与点击无可观察导航已记录，返回补修及面板唯一提交仍待验。"
+      "condition": "真实侧栏读取及范围核对已验，返回补修已合入并同步0.1.2。待更新后真实宿主导航与原文字闭环。"
     },
     {
       "id": "U05",
@@ -64,7 +64,7 @@
     "consecutiveFullyBlockedGoalTurns": 0,
     "classification": "progress",
     "completionClaimed": false,
-    "progress": "真实U02面板刷新及工程/目标/职责首项通过；P12原诊断到期与接续范围已核实。"
+    "progress": "U02返回补修合入、现有插件同步及真实侧栏首项证据已归档。"
   },
   "pendingUserQuestions": [
     {
@@ -95,8 +95,8 @@
     "textCandidateRequestsRemaining": 0,
     "imageCallsApproved": 0
   },
-  "pluginSource": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
-  "integrationHead": "9aefe50a85f679f0ab97515ed5f6cd78691aacb6",
+  "pluginSource": "f3474bcfca8c79b037846312a03b95d9ee412a1e",
+  "integrationHead": "04f802b7e6cb7996999685ec56df81a448e02246",
   "productPid": 30444,
   "productProfile": "已恢复原配置与原工程根；同4325实际打开原QA119",
   "usedScope": "U02原独立账本，保持历史，不转给P12",

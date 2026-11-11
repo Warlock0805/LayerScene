@@ -229,6 +229,32 @@ test('制作审阅区分部分范围与完整界面，展示遗漏成员及文�
  assert.equal(response.status,409);assert.match(response.value.error,/范围.*变化|重新审阅|修订范围/);
 });
 
+test('制作文字重排后焦点跟随唯一的原文字，旧范围或当前范围有同文时回到范围审阅',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.project.id}`,pageId=f.project.pages[0].id;
+ t.after(()=>f.page.dispose());
+ await analyzeFixture(f);
+ const a={content:'领取',classification:'fixed',owner:'独立文字层'},b={...a,content:'取消'},c={...a,content:'详情'};
+ async function revise(ordinaryTexts){
+  const {value:state}=await f.call(base+'/continuous-state/'+pageId);
+  const rows=state.draft.rows.map(row=>({...row,description:row.description.includes('取消')?row.description:row.description+'，排除普通文字“取消”和“详情”'}));
+  const saved=await f.call(base+'/plan',{...state.draft,baseDigest:state.draft.digest,rows,ordinaryTexts,observations:[]});
+  assert.equal(saved.status,200,JSON.stringify(saved.value.error));
+ }
+ await revise([a,b,c]);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id,nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ $('#continuous-text-dependency-1').focus();
+ await revise([b,c]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-text-dependency-0');
+ assert.match($('#continuous-text-dependency-0').parentElement.textContent,/取消/);
+ await revise([b,b]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+ $('#continuous-text-dependency-0').focus();
+ await revise([b]);await page.poll();
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
+
 test('恢复部分制作保留选中的待观察成员，只按冻结额度制作就绪成员',async t=>{
  const f=await fixture(t);t.after(()=>f.page.dispose());await analyzeFixture(f);
  const pageId=f.project.pages[0].id,base=`/api/projects/${f.project.id}`,id='partial-production-restore';
@@ -292,6 +318,10 @@ test('完整范围须核对文字底板，返回纠正后冻结原图层；保�
  state=(await f.call(base+'/continuous-state/'+f.project.pages[0].id)).value;assert.equal(state.productionReview.status,'failed');
  assert.match($('#continuous-preservation-status').textContent,/保留检查未通过.*原数值/);
  assert.equal(f.service.current(f.project.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,2);
+ const continued=await f.call(base+'/continuous-create',{pageId:f.project.pages[0].id,listDigest:state.draft.digest,componentIds:['C01','C02'],maxCalls:0});
+ assert.equal(continued.status,409);
+ assert.match(continued.value.draftChanges?.join(' ')??'',/保留图层已变化.*重新审阅/);
+ assert.equal((await f.call(base+'/assembly-state/'+state.batch.id)).value.batchId,state.batch.id);
  const added=await f.call(base+'/text',{content:'后续审阅要求保留的说明'});
  const missing=added.value.pages[0].instances.at(-1).id;
  assert.notEqual(missing,prior.id);

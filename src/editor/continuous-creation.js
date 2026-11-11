@@ -8,7 +8,7 @@ import { observationFor } from './component-observations.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createAssemblyBatch, planAssembly } from './scene-assembly.js';
 import { qualifiedVersion, checkedQualifiedVersion, checkReuseAssessment, componentDelivery } from './version-reuse.js';
-import { assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, productionPreservationState } from './production-scope.js';
+import { assertPriorProductionPreservation, assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, productionPreservationState } from './production-scope.js';
 import { allocateProductionBudgets } from '../../public/editor/business-operation.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
 import {preDispatchRejection} from '../bridge/server.js';
@@ -111,6 +111,7 @@ export function createContinuousCreation(service,planning) {
    if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
    const priorReview=prior?.confirmation?.productionReview;
    if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+   assertPriorProductionPreservation(service,id,prior);
    const productionReview=prior?priorReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
    if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
    if(priorReview&&input.productionReview!==undefined){

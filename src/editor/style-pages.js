@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, styleProductionBatchKey } from './production-scope.js';
+import { assertPriorProductionPreservation, assertProductionPreservedLayers, freezeProductionReview, matchesProductionContract, matchesProductionReplayScope, productionDraftChange, styleProductionBatchKey } from './production-scope.js';
 import { allocateProductionBudgets, selectedProductionScope } from '../../public/editor/business-operation.js';
 import { assertVisualCandidateReviewed } from './visual-preservation.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -345,6 +345,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       const page=currentPlanPage(id,c),draft=p.referencePlanning.versions.find(d=>d.digest===c.planReview.listDigest),scope={members:plan.mappings.filter(m=>ids.includes(m.componentId)&&m.usage!=='unresolved').map(m=>({componentId:m.componentId,kind:m.usage==='reuse'?'qualified-version':'production'}))};
       const priorReview=prior?.confirmation?.productionReview;
       if(input.productionReview!==undefined)assertProductionPreservedLayers(service,page,input.productionReview,priorReview);
+      assertPriorProductionPreservation(service,id,prior);
       const productionReview=prior?priorReview:freezeProductionReview(service,p,page,draft,scope,input.productionReview);
       if(!prior&&!productionReview)fail('新制作批次须先完成覆盖与保留要求审阅');
       if(prior){

@@ -109,7 +109,7 @@ test('旧正式制作草稿缺少回执时只按原清单依据核对，清单�
   const recordPath=join(f.service.directory(f.id),'.pending-drafts',id+'.json'),record=JSON.parse(await readFile(recordPath,'utf8'));
   delete record.submissionReceipt;
   await writeFile(recordPath,JSON.stringify(record));
-  records.push({id,record,batchId:submitted.result.batch.id});
+  records.push({id,record,recordPath,batchId:submitted.result.batch.id});
  }
  const oldState=f.pages.listState(f.id,f.c.pageId);
  await api(projectPath+'/plan',{...oldState.draft,pageId:f.c.pageId,baseDigest:oldState.draft.digest,rows:oldState.draft.rows.map(row=>({...row,description:row.description+'，按当前背景边界修订'})),observations:[]});
@@ -134,6 +134,16 @@ test('旧正式制作草稿缺少回执时只按原清单依据核对，清单�
  assert.deepEqual(recovered.request.submissionReceipt.batchIds,[proven.batchId]);
  assert.deepEqual(recovered.draft.intent,proven.record.intent);
  assert.deepEqual((await api(base+'/'+proven.id+'/submit',{confirmed:true})).request.submissionReceipt.batchIds,[proven.batchId]);
+ const project=f.service.current(f.id),creation=project.stylePages.creations.find(item=>item.id===f.c.id);
+ const archived=creation.planRevisions.find(item=>item.plan.digest===original.plan.digest);
+ assert.equal(archived.batchId,proven.batchId);
+ const originalBatch=project.sceneAssembly.batches.find(batch=>batch.id===proven.batchId);
+ originalBatch.operationId=originalBatch.input.operationId='style-page-'+creation.id;
+ await f.service.save(f.id);await f.service.open(f.id);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const oldKey=await api(base+'/'+proven.id);
+ assert.equal(oldKey.request.status,'submitted');
+ assert.deepEqual(oldKey.request.submissionReceipt.batchIds,[proven.batchId]);
  assert.equal(sent.length,0);
 });
 

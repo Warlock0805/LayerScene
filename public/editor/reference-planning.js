@@ -235,10 +235,25 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const memberControlKey=row=>JSON.stringify(canonical(['component',row,
     draft.componentOrigins?.find(origin=>origin.componentId===row.id)?.from??[row.id],
     draft.layout?.images?.find(item=>item.componentId===row.id)?.sourceBBox??draft.observations?.find(item=>item.componentId===row.id)?.referenceBBox??null]));
-  const textControlKey=(text,index)=>JSON.stringify(canonical(['text',text,draft.layout?.texts?.find(item=>item.textIndex===index)?.placement??null]));
+  const textControlKey=text=>JSON.stringify(canonical(['text',text]));
   function productionControlKey(node){
     for(let current=node;current;current=current.parentElement)if(current.dataset?.productionControlKey)return current.dataset.productionControlKey;
     return null;
+  }
+  const matchingTextControls=identity=>[...dependencyFields.values()].filter(node=>productionControlKey(node)===identity);
+  function captureProductionFocus(node){
+    if(activeRoot!==productionRoot||!node?.id||productionRoot.querySelector('#'+node.id)!==node)return null;
+    const identity=productionControlKey(node),text=[...dependencyFields.values()].includes(node);
+    return {id:node.id,text,identity:text&&matchingTextControls(identity).length!==1?null:identity};
+  }
+  function matchProductionFocus(previous){
+    if(!previous?.identity)return null;
+    if(previous.text){
+      const matches=matchingTextControls(previous.identity);
+      return matches.length===1?matches[0]:null;
+    }
+    const matching=productionRoot.querySelector('#'+previous.id);
+    return productionControlKey(matching)===previous.identity?matching:null;
   }
   const historicalMember=member=>!!member&&(getProject().portableRecovery?.approvalIds?.includes(member.approvalId)||getProject().portableRecovery?.requestIds?.includes(member.requestId));
   function reviewProduction(){
@@ -276,13 +291,11 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const boundary=value=>Array.isArray(value)?value.join('、'):value||'未记录';
   function renderContinuous(value){
     const focused=document.activeElement;
-    const focusedControl=activeRoot===productionRoot&&focused?.id&&productionRoot.querySelector('#'+focused.id)===focused;
-    const identity=focusedControl?productionControlKey(focused):null;
+    const previous=captureProductionFocus(focused);
     const result=preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContinuousContent(value));
-    if(focusedControl&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
-      const matching=productionRoot.querySelector('#'+focused.id);
-      const target=identity&&matching&&!matching.disabled&&productionControlKey(matching)===identity?matching:coverage;
-      target.focus({preventScroll:true});
+    if(previous&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
+      const target=matchProductionFocus(previous);
+      (target&&!target.disabled?target:coverage).focus({preventScroll:true});
     }
     return result;
   }
@@ -290,7 +303,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     if(value.pageId!==pageId||!draft||value.draft?.digest!==draft.digest)return;
     continuousState=value;
     const dependencyKey=projectId+':'+pageId+':'+draft.digest;
-    if(dependencies.dataset.key!==dependencyKey){dependencies.dataset.key=dependencyKey;dependencies.replaceChildren();dependencyFields.clear();let saved;try{const stored=JSON.parse(localStorage.getItem(inputKey())||'null');if(stored?.workflowDigest===draft.digest)saved=stored.productionReview;}catch{}const frozen=value.batch?.confirmation?.productionReview??saved;coverage.value=frozen?.coverage??'partial';for(const [k,n]of Object.entries(preservationFields))n.value=frozen?.preservation?.[k]??n.defaultValue;for(const [i,t]of draft.ordinaryTexts.entries()){const n=select([['','底板待核对'],['none','明确无需底板'],...draft.rows.map(r=>[r.id,r.id+' '+r.name])]);n.id='continuous-text-dependency-'+i;n.dataset.productionControlKey=textControlKey(t,i);const dep=frozen?.textDependencies?.[i];n.value=dep?.kind==='none'?'none':dep?.componentId??'';n.onchange=()=>{cache();reviewProduction();};dependencyFields.set(i,n);dependencies.append(field(`文字“${t.content}”的底板依赖`,n));}}
+    if(dependencies.dataset.key!==dependencyKey){dependencies.dataset.key=dependencyKey;dependencies.replaceChildren();dependencyFields.clear();let saved;try{const stored=JSON.parse(localStorage.getItem(inputKey())||'null');if(stored?.workflowDigest===draft.digest)saved=stored.productionReview;}catch{}const frozen=value.batch?.confirmation?.productionReview??saved;coverage.value=frozen?.coverage??'partial';for(const [k,n]of Object.entries(preservationFields))n.value=frozen?.preservation?.[k]??n.defaultValue;for(const [i,t]of draft.ordinaryTexts.entries()){const n=select([['','底板待核对'],['none','明确无需底板'],...draft.rows.map(r=>[r.id,r.id+' '+r.name])]);n.id='continuous-text-dependency-'+i;n.dataset.productionControlKey=textControlKey(t);const dep=frozen?.textDependencies?.[i];n.value=dep?.kind==='none'?'none':dep?.componentId??'';n.onchange=()=>{cache();reviewProduction();};dependencyFields.set(i,n);dependencies.append(field(`文字“${t.content}”的底板依赖`,n));}}
     const qualified=(value.cards??[]).filter(c=>c.versionId||c.instanceId||c.qualified).length;
     const assemblyIssues=value.assembly?.status==='complete'?[]:[...(value.batch?.deliveryObservationConflicts??[]),...(value.batch?.automaticAssemblyError?[value.batch.automaticAssemblyError]:[])];
     progress.textContent=`当前页面：${qualified} / ${draft.rows.length} 件图片已有合格成果${value.assembly?.status==='complete'?' · 布局已确认，可返回画布继续编辑':qualified&&!value.batch?.plans?.length?' · 待实际观察交付主体并登记布局':' · 保留已完成图层，继续处理其余组件'}。${assemblyIssues.length?'部分布局待核对，已保留当前成果。':''}`;
@@ -449,7 +462,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   instructions.oninput=()=>{instructionsTouched=true;cache();};
   productionBudget.oninput=()=>{cache();reviewProduction();};productionStop.oninput=cache;
   return {
-    productionControlKey,
+    captureProductionFocus,matchProductionFocus,
     listState(){return {projectId,pageId,listDigest:draft?.digest??null,componentIds:selectedIds(),draft:structuredClone(values()),dirty:!!draft&&JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))),analysis:structuredClone(continuousState?.analysis??null)};},
     releaseRestoredProduction(refresh=false){
       restoredProduction=null;

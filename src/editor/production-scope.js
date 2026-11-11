@@ -16,6 +16,9 @@ export function assertProductionPreservedLayers(service,page,...reviews){
   if(Array.isArray(ids)&&ids.some(id=>typeof id==='string'&&!page.instances.some(layer=>layer.id===id)))throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
  }
 }
+export function assertPriorProductionPreservation(service,id,batch){
+ if(batch&&productionPreservationState(service,id,batch).status==='failed')throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
+}
 export function matchesProductionContract(batch,input){
  const original=batch.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(key=>[key,batch.confirmation[key]]));
  return !original||!(input.stopCondition!==undefined&&input.stopCondition!==original.stopCondition||

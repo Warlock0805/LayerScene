@@ -530,14 +530,13 @@ pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),
   const focused=document.activeElement,projectId=project?.id,pageId=currentPage()?.id;
   const focusable=node=>node?.isConnected&&!node.disabled&&shown(node);
   const externalId=!returnFocus&&focusable(focused)?focused.id:null;
-  const identity=externalId?regularPlanningPanel.productionControlKey(focused):null;
+  const previous=externalId?regularPlanningPanel.captureProductionFocus(focused):null;
   notice(message,'error');
   if(stale)await regularPlanningPanel.releaseRestoredProduction(true);
   if(projectId!==project?.id||pageId!==currentPage()?.id||document.activeElement!==focused&&document.activeElement!==document.body)return;
   if(returnFocus||externalId&&!focused.isConnected){
-   const matching=externalId?$('#component-generation').querySelector('#'+externalId):null;
-   const sameControl=identity&&regularPlanningPanel.productionControlKey(matching)===identity?matching:null;
-   [sameControl,$('#continuous-create'),$('#generation-back')].find(focusable)?.focus();
+   const sameControl=regularPlanningPanel.matchProductionFocus(previous);
+   [sameControl,previous?$('#continuous-coverage'):null,$('#continuous-create'),$('#generation-back')].find(focusable)?.focus();
   }
  },
  onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(continuousProductionOperation(draft.operation.path)&&draft.operation.input.pageId===currentPage()?.id)regularPlanningPanel.releaseRestoredProduction();if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}

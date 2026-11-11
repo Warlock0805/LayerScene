@@ -18,18 +18,22 @@ function exactProductionBatches(all,batchIds,pageId,input){
 function frozenStyleProductionBatches(all,creation,draft){
  const {input}=draft.operation,frozen=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
  if(typeof frozen!=='string')return [];
- const keys=new Map();
- for(const {plan,planReview} of [creation,...(creation.planRevisions??[])]){
+ const keys=new Map(),archivedBatchIds=new Set();
+ for(const revision of [creation,...(creation.planRevisions??[])]){
+  const {plan,planReview,batchId}=revision;
   if(plan?.digest!==frozen||planReview?.planDigest!==frozen||typeof planReview.listDigest!=='string'||!Array.isArray(plan.rows))continue;
   const selected=input.componentIds??plan.rows.map(row=>row.id);
   if(!Array.isArray(selected)||!selected.length)continue;
   const ids=plan.rows.filter(row=>selected.includes(row.id)).map(row=>row.id);
   if(ids.length!==selected.length)continue;
   keys.set(styleProductionBatchKey(creation.id,planReview.listDigest,ids),planReview.listDigest);
+  if(revision!==creation&&typeof batchId==='string')archivedBatchIds.add(batchId);
  }
  if(keys.size!==1)return [];
  const [[operationId,listDigest]]=keys;
- const candidates=all.filter(batch=>batch.operationId===operationId&&batch.listDigest===listDigest&&batch.createdAt<=draft.updatedAt);
+ const historicalOperationId='style-page-'+creation.id;
+ const candidates=all.filter(batch=>batch.listDigest===listDigest&&batch.createdAt<=draft.updatedAt&&
+  (batch.operationId===operationId||batch.operationId===historicalOperationId&&archivedBatchIds.has(batch.id)));
  return exactProductionBatches(candidates,candidates.map(batch=>batch.id),creation.pageId,input);
 }
 

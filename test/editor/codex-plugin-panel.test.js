@@ -9,18 +9,74 @@ const target={projectId:'project-1',pageId:'page-1',instanceId:'text-1',targetTh
 function panel(){
  const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>{
   const attributes=html.slice(m.index,html.indexOf('>',m.index));
-  return [m[1],{id:m[1],style:{},value:'',textContent:'',clientWidth:480,href:attributes.match(/\bhref="([^"]*)"/)?.[1],hidden:/\bhidden\b/.test(attributes),disabled:/\bdisabled\b/.test(attributes)}];
+  return [m[1],{id:m[1],style:{},value:'',textContent:'',clientWidth:480,hidden:/\bhidden\b/.test(attributes),disabled:/\bdisabled\b/.test(attributes)}];
  }));
  const messages=[],timers=new Map(),listeners=new Map();let timerId=0;
  const parent={postMessage(message){messages.push(message);}},window={parent,addEventListener(name,fn){listeners.set(name,fn);}};
- const context=vm.createContext({window,document:{getElementById:id=>nodes.get(id)},URL,crypto:{randomUUID:()=> 'request-1'},setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)});
+ const context=vm.createContext({window,document:{getElementById:id=>nodes.get(id)},crypto:{randomUUID:()=> 'request-1'},setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)});
  vm.runInContext(html.match(/<script>([\s\S]*)<\/script>/)[1],context);
  const receive=message=>listeners.get('message')({source:parent,data:message});
  const notify=value=>receive({method:'ui/notifications/tool-result',params:{structuredContent:value}});
  const reply=(message,value)=>receive({jsonrpc:'2.0',id:message.id,result:value});
+ const deny=message=>receive({jsonrpc:'2.0',id:message.id,error:{code:-32000,message:'Policy violation'}});
  const click=id=>{assert.ok(nodes.has(id),`面板应包含 ${id}`);assert.equal(nodes.get(id).disabled,false,`${id} 应可操作`);return nodes.get(id).onclick();};
- return {nodes,messages,timers,notify,reply,click};
+ return {nodes,messages,timers,notify,reply,deny,click};
 }
+
+test('完整编辑器入口经宿主请求打开固定本机地址',async()=>{
+ const p=panel();
+ p.reply(p.messages[0],{hostCapabilities:{openLinks:{}}});await Promise.resolve();
+ p.notify({...target,localEntry:'http://127.0.0.1:4326/other'});
+ const opening=p.click('editor-link'),request=p.messages.at(-1);
+ assert.equal(request.method,'ui/open-link');
+ assert.deepEqual(JSON.parse(JSON.stringify(request.params)),{url:'http://127.0.0.1:4325/'});
+ assert.equal(p.nodes.get('editor-link').disabled,true);
+ p.reply(request,{});await opening;
+ assert.match(p.nodes.get('editor-navigation').textContent,/宿主已处理打开请求/);
+ assert.equal(p.nodes.get('editor-link').disabled,false);
+});
+
+test('宿主未提供链接能力时显示固定地址供手动打开',async()=>{
+ const p=panel();
+ p.reply(p.messages[0],{hostCapabilities:{}});await Promise.resolve();
+ p.notify({...target,localEntry:'https://other.example/'});
+ await p.click('editor-link');
+ assert.match(p.nodes.get('editor-navigation').textContent,/当前宿主未提供打开链接/);
+ assert.equal(p.nodes.get('editor-fallback').hidden,false);
+ assert.equal(p.nodes.get('editor-address').textContent,'http://127.0.0.1:4325/');
+ assert.equal(p.messages.filter(message=>message.method==='ui/open-link').length,0);
+});
+
+test('宿主拒绝打开完整编辑器后显示手动入口',async()=>{
+ const p=panel();
+ p.reply(p.messages[0],{hostCapabilities:{openLinks:{}}});await Promise.resolve();
+ for(const respond of [p.deny,request=>p.reply(request,{isError:true})]){
+  const before=p.messages.length;
+  const opening=p.click('editor-link');
+  respond(p.messages.at(-1));await opening;
+  assert.match(p.nodes.get('editor-navigation').textContent,/宿主未打开完整编辑器/);
+  assert.equal(p.nodes.get('editor-fallback').hidden,false);
+  assert.equal(p.nodes.get('editor-link').disabled,false);
+  assert.equal(p.messages.length,before+1);
+ }
+});
+
+test('宿主未确认打开结果时保留手动入口和待核对状态',async()=>{
+ const p=panel();
+ p.reply(p.messages[0],{hostCapabilities:{openLinks:{}}});await Promise.resolve();
+ for(const respond of [request=>p.reply(request,undefined),()=>[...p.timers.values()].at(-1)()]){
+  const before=p.messages.length;
+  const opening=p.click('editor-link'),request=p.messages.at(-1);
+  respond(request);await opening;
+  const status=p.nodes.get('editor-navigation').textContent;
+  assert.match(status,/打开结果待核对/);
+  assert.equal(p.nodes.get('editor-fallback').hidden,false);
+  assert.equal(p.nodes.get('editor-link').disabled,false);
+  p.reply(request,{});
+  assert.equal(p.nodes.get('editor-navigation').textContent,status);
+  assert.equal(p.messages.length,before+1);
+ }
+});
 
 test('插件面板按真实范围显示单文字提交，回流候选后保持原文字并提供本地返回入口',async()=>{
  const p=panel();p.notify(target);
@@ -35,7 +91,7 @@ test('插件面板按真实范围显示单文字提交，回流候选后保持�
  assert.match(p.nodes.get('request-state').textContent,/候选已返回/);
  assert.match(p.nodes.get('request-state').textContent,/candidate-1/);
  assert.equal(p.nodes.get('target').textContent,'原文字');
- assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');
+ assert.equal(p.nodes.get('editor-link').disabled,false);
  assert.equal(p.messages.filter(m=>m.method==='tools/call').length,1);
 });
 
@@ -129,12 +185,12 @@ test('面板保留原请求并拒绝把其他文字目标的返回展示为完�
 
 test('未读取目标、只读范围及旧版未声明许可时，面板均不提交文字',async()=>{
  const p=panel();assert.equal(p.nodes.get('submit-text').disabled,true);
- assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');assert.equal(p.nodes.get('editor-link').hidden,false);
+ assert.equal(p.nodes.get('editor-link').disabled,false);assert.equal(p.nodes.get('editor-link').hidden,false);
  for(const allowed of [false,undefined]){
   p.notify({...target,textSubmissionAllowed:allowed});
   assert.equal(p.nodes.get('text-request').disabled,true);assert.equal(p.nodes.get('submit-text').disabled,true);
   p.nodes.get('text-request').value='改成新文字';await p.nodes.get('submit-text').onclick();
   assert.equal(p.messages.filter(m=>m.method==='tools/call').length,0);
-  assert.equal(p.nodes.get('editor-link').href,'http://127.0.0.1:4325/');
+  assert.equal(p.nodes.get('editor-link').disabled,false);
  }
 });

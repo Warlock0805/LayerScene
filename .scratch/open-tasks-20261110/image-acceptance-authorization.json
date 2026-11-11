@@ -20,7 +20,7 @@
   "challengeFile": "617efdf0-0116-4c00-bfcb-8c6a414f2f71.json",
   "challengeExpiresAt": 1794379032786,
   "diagnosticLimit": 5,
-  "diagnosticUsed": 2,
+  "diagnosticUsed": 4,
   "diagnosticScope": "只读核验当前规则文件和获批样本源图，复用仍适用的已核验证据",
   "stopCondition": "首次返回、失败、未知或保存受阻后仅核对原请求或补存原结果",
   "identityNoticeUsed": 1,
@@ -43,6 +43,28 @@
       "httpStatus": 200,
       "operationId": "probe-803aea2ae947249ec4d8bd47d0abb402d72000aa6323337f466f5007df9da58b",
       "fileCount": 1
+    },
+    {
+      "fileCount": 1,
+      "sample": "U16",
+      "intent": "U16-scope-20261111-4097515c",
+      "operationId": "probe-aa223b3e816c3dd7f5769df934046df102a1b7764a3512887b020cf477a5ed37",
+      "state": "verified",
+      "httpStatus": 200
+    },
+    {
+      "httpStatus": 200,
+      "fileCount": 45,
+      "sample": "U10",
+      "state": "pending-native",
+      "operationId": "probe-2974c039cfd1a63d69b893bb64056d757047a1b84fb6e8d4e43f0e2c2375d539",
+      "intent": "u10-exact-component-source-20261111-4097515c",
+      "sourceSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "sourceImageCount": 1,
+      "manifestAdditionalFiles": {"markdown": 23, "python": 20, "json": 1},
+      "callbackReceived": true,
+      "hostTurnId": "01a1c99d-af78-75f0-bfdb-3c986dd5a54e",
+      "bindingStateAtFollowup": "expired"
     }
   ],
   "samples": [
@@ -77,12 +99,42 @@
       "registration": "rejected-before-image",
       "reviewerReason": "自动审批要求在业务主聊天明确授权将冻结文字提示发送至内置生图服务",
       "continuation": "query-original-or-save-original-only"
+    },
+    {
+      "approvalId": "1cf33f50-4b88-47b4-a6da-f60e6a24f24c",
+      "actualImageCalls": 0,
+      "submissionState": "unknown",
+      "pageId": "2c78a246-c917-4f86-bf88-b67a45fd9ff3",
+      "sample": "U14",
+      "inputDigest": "eaf89f6bfb64aefa3db43d9122d4047c61d12ea2036d78f948bb083e9b525b30",
+      "requestId": "18040ba4-82bc-453a-89b6-c199d9cfb699",
+      "attemptId": "3f172f27-0a53-4f4d-ac66-3536da5976f7",
+      "requestedAt": "2026-11-11T07:33:08.488Z",
+      "hostClaimed": true,
+      "continuation": "query-original-or-save-original-only",
+      "reasonCode": "response-timeout",
+      "registration": "host-requested-scope-confirmation-before-image"
+    },
+    {
+      "inputDigest": "bb7953ba56b168bf687bc65c4b6aeaa0dec2230fd9485766f10adb9fdec5f412",
+      "submissionState": "unknown",
+      "sample": "U16",
+      "approvalId": "a97985db-0799-4d4d-8e75-88d7a6cfa1da",
+      "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+      "actualImageCalls": 0,
+      "draftId": "1dcd4162-a89d-44b5-a420-b017dde8626d",
+      "requestId": "82239e84-8d27-4b83-92ac-70a4c3750c0f",
+      "attemptId": "3339e469-daa1-4c98-93e6-f0a2823e04f6",
+      "bridgeHttp": 404,
+      "preparedArtifactIssue": "restored-candidate-relative-file-missing",
+      "continuation": "query-original-or-save-original-only"
     }
   ],
   "connectionNow": {
-    "status": "expired",
-    "expiresAt": "2026-11-11T06:37:12.786Z",
-    "previousRenewalUsed": 1
+    "previousRenewalUsed": 1,
+    "status": "ready",
+    "additionalRenewalUsed": 1,
+    "expiresAt": "2026-11-11T08:00:40.308Z"
   },
   "preparedSamples": {
     "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
@@ -118,8 +170,12 @@
     "approvedAt": "2026-11-11T07:11:40.812Z",
     "approvalSource": "本聊天用户答复：批准确认后的单次续期",
     "identityNoticeLimit": 1,
-    "identityNoticeUsed": 0,
+    "identityNoticeUsed": 1,
     "condition": "用户在既有业务主聊天直接确认 U14、U16、U10 的指定样本可交给内置生图服务",
-    "state": "waiting-for-direct-host-confirmation"
+    "state": "verified",
+    "directHostTurn": "01a1c981-a09f-7050-bbe2-19df1f7364d3",
+    "challengeFile": "d02dd4e5-1e86-41b3-ac1a-5ce23401a0ab.json",
+    "challengeExpiresAt": 1794384040308,
+    "verifiedAt": "2026-11-11T07:32:37.9793977Z"
   }
 }

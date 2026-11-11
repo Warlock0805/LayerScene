@@ -1,4 +1,4 @@
-import {componentAnalysisOperation} from './business-operation.js';
+import {componentAnalysisOperation,continuousProductionOperation} from './business-operation.js';
 // 原任务、批准和首次准备意图共用持久草稿；返回画布不取消已确认操作。
 export function createPendingDraftWorkbench({root,api,getProject,getPage,isActive=()=>true,onReturn=()=>{},onResult=()=>{},onPending=()=>{},onLocalRollback=()=>{},onPrepareBatch}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
@@ -6,10 +6,10 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
  const base=id=>`/api/projects/${encodeURIComponent(id)}/pending-drafts`;let drafts=[],scopeProject=null,generation=0,refreshSequence=0,preparationTimer=null;
  const restored=el('section',null,'pending-draft-restored');restored.className='card';restored.hidden=true;restored.style.position='fixed';restored.style.bottom='20px';restored.style.right='20px';restored.style.zIndex='20';document.body.append(restored);
  const context=()=>({projectId:getProject()?.id,pageId:getPage()?.id,generation});
- const canPrepare=draft=>draft.role==='planning'||componentAnalysisOperation(draft.operation.path)||/\/continuous-create$/.test(draft.operation.path)||['/api/codex/requests','/api/component-codex/requests'].includes(draft.operation.path)&&!!draft.operation.input.context?.instanceId;
+ const canPrepare=draft=>draft.role==='planning'||componentAnalysisOperation(draft.operation.path)||continuousProductionOperation(draft.operation.path)||['/api/codex/requests','/api/component-codex/requests'].includes(draft.operation.path)&&!!draft.operation.input.context?.instanceId;
  const current=own=>!!own&&isActive()&&own.projectId===getProject()?.id&&own.pageId===getPage()?.id&&own.generation===generation;
  function leave(){clearTimeout(preparationTimer);generation++;refreshSequence++;restored.hidden=true;retry.hidden=true;items.replaceChildren();status.textContent='正在读取本工程草稿…';}
- const button=(text,id,action)=>{const node=el('button',text,id);node.type='button';node.onclick=async()=>{const own=context();node.disabled=true;try{await action();}catch(error){if(current(own))status.textContent=error.message;}finally{node.disabled=false;}};return node;};
+ const button=(text,id,action)=>{const node=el('button',text,id);node.type='button';node.onclick=async()=>{const own=context(),hadFocus=document.activeElement===node;node.disabled=true;try{await action(hadFocus);}catch(error){if(current(own))status.textContent=error.message;}finally{node.disabled=false;}};return node;};
  const retry=button('重试读取草稿','pending-drafts-retry',async()=>{status.textContent='正在读取本工程草稿…';await refresh();});retry.hidden=true;status.after(retry);
  async function refresh(id=getProject()?.id){if(!id||id!==getProject()?.id)return false;const own=context(),sequence=++refreshSequence;if(restored.dataset.projectId!==id)restored.hidden=true;retry.hidden=true;try{const value=await api(base(id));if(!current(own)||sequence!==refreshSequence)return false;scopeProject=id;drafts=value.drafts;paint();return true;}catch(error){if(current(own)&&sequence===refreshSequence){status.textContent='草稿读取失败：'+error.message+'。请重试读取草稿。';retry.hidden=false;}return false;}}
  function submissionResult(result){if(result.draft)drafts=drafts.map(value=>value.id===result.draft.id?result.draft:value);const rejected=result.draft?.stage==='rejected',unknown=result.draft?.stage==='unknown';if(result.error||rejected||unknown)throw Object.assign(new Error(result.error??result.draft?.message??result.request?.message??'原请求提交结果待核对，请核对原请求。'),{notDispatched:rejected});return result.result;}
@@ -22,8 +22,8 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
   }}
  function reviewCard(card,value,id){const draft=value.draft,owner=context();let restoredContext;card.replaceChildren(el('p',`原选页面 ${draft.scope.selectedPageIds.length} 项，就绪执行范围 ${draft.scope.readyPageIds.length} 项。输入、批准引用与预算保持原记录。`),el('p',`原要求：${inputSummary(draft.operation.input)}`),el('p',value.changes.length?value.changes.join('；'):'原来源与绑定依据保持适用。'));
   const restoredStatus=el('p','草稿已恢复。准备完成后，单独开始原操作。');restoredStatus.setAttribute('role','status');
-  const confirm=button('确认审阅并返回原功能',`pending-draft-review-${draft.id}`,async()=>{if(!current(owner))return;const checked=await api(base(id)+'/'+draft.id+'/review',{confirmed:true});if(!current(owner))return;if(!checked.canStart){status.textContent=checked.changes.join('；');return;}draft.revision=checked.draft.revision;status.textContent='草稿已恢复。准备完成后，请单独点击开始。';const returning=onReturn(draft,()=>current(restoredContext));const own=restoredContext=context();await returning;if(!current(own)||getProject()?.id!==id)return;restored.replaceChildren(restoredStatus,start,button('返回草稿列表','pending-draft-return',async()=>{if(!current(own))return;leave();await onPending(draft);await refresh();}));restored.dataset.projectId=id;restored.hidden=false;});
-  const start=button('开始原操作',`pending-draft-start-${draft.id}`,async()=>{
+  const confirm=button('确认审阅并返回原功能',`pending-draft-review-${draft.id}`,async()=>{if(!current(owner))return;const checked=await api(base(id)+'/'+draft.id+'/review',{confirmed:true});if(!current(owner))return;if(!checked.canStart){status.textContent=checked.changes.join('；');return;}draft.revision=checked.draft.revision;status.textContent='草稿已恢复。准备完成后，请单独点击开始。';const returning=onReturn(draft,()=>current(restoredContext));const own=restoredContext=context();if(await returning===false||!current(own)||getProject()?.id!==id)return;restored.replaceChildren(restoredStatus,start,button('返回草稿列表','pending-draft-return',async()=>{if(!current(own))return;leave();await onPending(draft);await refresh();}));restored.dataset.projectId=id;restored.hidden=false;});
+  const start=button('开始原操作',`pending-draft-start-${draft.id}`,async hadFocus=>{
    if(!current(restoredContext))return;
    const own=restoredContext;
    try{
@@ -36,10 +36,11 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
     restoredStatus.textContent=error.message;
     if(!error.notDispatched)return;
     restoredContext=null;
-    if(draft.operation.path.endsWith('/continuous-create')){
+    if(continuousProductionOperation(draft.operation.path)){
+     const focused=document.activeElement,returnFocus=focused===start||hadFocus&&focused===document.body;
      restored.hidden=true;restored.replaceChildren();
      status.textContent=error.message;
-     onLocalRollback(error.message);
+     onLocalRollback(error.message,returnFocus);
      return;
     }
     start.remove();restored.querySelector('#pending-draft-return')?.focus();

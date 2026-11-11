@@ -60,6 +60,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   function chooseStep(id){if(focusTask)return;if(id!=='source'&&(readingScope||!draft))return;visibleStep=id;showStep();stepButtons[id].focus?.();cache();}
   root.append(heading,currentAnalysis,status,progress,steps,source,result,history);productionRoot.append(production);
   let returnAction=null,saveProduction=null,saveAnalysis=null,analysisSettings=null,activeRoot=root;
+  let restoredProduction=null;
   let binding=null,projectId=null,pageId=null,draft=null,loading=false,readingScope=false,timer=null,active=null,formKey=null,session=0,continuousState=null,scopeKey=null,continuousViewKey=null,instructionsTouched=false,feedbackKey=null,focusTask=null,focusLocated=false;
   const legacyDefaultInstructions=new Set(['依据已确认的整体视觉稿，实际查看图片后生成逐页面五列组件清单；普通文字与数值归入独立文字层，底板排除对应文案。','实际观察整体视觉依据，生成逐页面五列组件清单与源图观察边界；普通文字和数值独立为可编辑文字层，图片底板排除对应文案。']);
   const checkboxes=new Map(),componentFields=[],recordGroups={};let workingOrigins=[],workingObservations=[],workingAnnotations=[],regionTarget=null,regionStart=null;
@@ -156,7 +157,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     }
   }
   function renderOrdinary(){ordinary.replaceChildren();for(const item of values().ordinaryTexts??[])ordinary.append(el('p',`${item.content} · ${item.classification==='variable'?'独立数值':item.classification==='uncertain'?'待澄清':'固定文案'} · 独立可编辑文字层`));}
-  function cache(){if(!projectId||focusTask)return;renderOrdinary();try{if(formKey)localStorage.setItem(formKey,JSON.stringify({...values(),selectedComponentIds:selectedIds()}));const previous=JSON.parse(localStorage.getItem(inputKey())||'null'),productionDraft=scopeKey?{scopeKey,budget:productionBudget.value,stop:productionStop.value,members:Object.fromEntries([...memberBudgets].map(([id,n])=>[id,n.value]))}:previous?.productionDraft;localStorage.setItem(inputKey(),JSON.stringify({productionDraft,...(draft?{productionReview:productionReview()}:{}),instructions:instructions.value,instructionsTouched,analysisIntent:analysisIntent.value,analysisMode:batchSource.value,workflowStep:visibleStep,workflowDigest:draft?.digest??null}));}catch{}}
+  function cache(){if(!projectId||focusTask||restoredProduction&&!canRestoreProduction(restoredProduction))return;renderOrdinary();try{if(formKey)localStorage.setItem(formKey,JSON.stringify({...values(),selectedComponentIds:selectedIds()}));const previous=JSON.parse(localStorage.getItem(inputKey())||'null'),productionDraft=scopeKey?{scopeKey,budget:productionBudget.value,stop:productionStop.value,members:Object.fromEntries([...memberBudgets].map(([id,n])=>[id,n.value]))}:previous?.productionDraft;localStorage.setItem(inputKey(),JSON.stringify({productionDraft,...(draft?{productionReview:productionReview()}:{}),instructions:instructions.value,instructionsTouched,analysisIntent:analysisIntent.value,analysisMode:batchSource.value,workflowStep:visibleStep,workflowDigest:draft?.digest??null}));}catch{}}
   function addComponent(row){
     const index=componentFields.length,id=`C${String(index+1).padStart(2,'0')}`,tr=el('tr'),fields={};
     const first=el('td'),choose=input('','checkbox');choose.checked=true;checkboxes.set(id,choose);choose.onchange=()=>{if(fields.cardChoice)fields.cardChoice.checked=choose.checked;if(fields.productionChoice)fields.productionChoice.checked=choose.checked;cache();review();};first.append(choose,el('span',id));
@@ -194,7 +195,35 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       return ['content','classification','owner'].every(key=>item[key]===saved[key])?{...structuredClone(saved),...item}:item;
     })};
   }
-  function productionReview(){return {coverage:coverage.value,preservation:Object.fromEntries(Object.entries(preservationFields).map(([k,n])=>[k,n.value])),preservedLayerIds:continuousState?.batch?.confirmation?.productionReview?.preservedLayerIds??(getPage()?.instances??[]).map(n=>n.id),textDependencies:[...dependencyFields].map(([textIndex,n])=>({textIndex,content:draft.ordinaryTexts[textIndex].content,kind:n.value===''?'unknown':n.value==='none'?'none':'component',...(n.value&&n.value!=='none'?{componentId:n.value}:{})}))};}
+  function productionReview(){return {coverage:coverage.value,preservation:Object.fromEntries(Object.entries(preservationFields).map(([k,n])=>[k,n.value])),preservedLayerIds:restoredProduction?.productionReview?.preservedLayerIds??continuousState?.batch?.confirmation?.productionReview?.preservedLayerIds??(getPage()?.instances??[]).map(n=>n.id),textDependencies:[...dependencyFields].map(([textIndex,n])=>({textIndex,content:draft.ordinaryTexts[textIndex].content,kind:n.value===''?'unknown':n.value==='none'?'none':'component',...(n.value&&n.value!=='none'?{componentId:n.value}:{})}))};}
+  const productionChanged='原制作草稿的界面、清单或制作范围已变化，请重新审阅当前设置。';
+  function canRestoreProduction(input){
+    const state=continuousState;
+    if(!draft||input.pageId!==pageId||input.listDigest!==draft.digest||state?.draft?.digest!==draft.digest||state.analysis?.isCurrentDraft===false)return false;
+    if(input.expectedPageDigest!==undefined&&input.expectedPageDigest!==state.pageDigest)return false;
+    const ids=input.componentIds??draft.rows.map(row=>row.id),scope=state.scope;
+    if(!scope||!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!scope.members.some(member=>member.componentId===id)))return false;
+    const newIds=scope.newComponentIds.filter(id=>ids.includes(id)),budgets=input.memberBudgets??[];
+    if(!Array.isArray(budgets)||budgets.length!==newIds.length||newIds.some(id=>!budgets.some(member=>member?.componentId===id&&Number.isInteger(member.maxCalls)&&member.maxCalls>0))||budgets.reduce((sum,member)=>sum+member.maxCalls,0)!==input.maxCalls)return false;
+    const review=input.productionReview;
+    return !review||!!review.preservation&&Array.isArray(review.textDependencies)&&Array.isArray(review.preservedLayerIds);
+  }
+  function applyProductionSettings(settings){
+    const review=settings.productionReview;
+    if(review){
+      coverage.value=review.coverage;
+      for(const [key,node] of Object.entries(preservationFields))node.value=review.preservation[key];
+      for(const [i,node] of dependencyFields){const dep=review.textDependencies[i];node.value=dep?.kind==='none'?'none':dep?.componentId??'';}
+    }
+    const ids=settings.componentIds??draft?.rows.map(row=>row.id)??[];
+    for(const [id,node] of checkboxes)node.checked=ids.includes(id);
+    scopeKey=null;reviewProduction();
+    for(const [id,node] of memberBudgets)node.value=String(settings.memberBudgets?.find(member=>member.componentId===id)?.maxCalls??settings.maxCallsPerComponent??1);
+    productionBudget.value=String([...memberBudgets.values()].reduce((sum,node)=>sum+Number(node.value),0));
+    productionStop.value=settings.stopCondition??productionStop.value;
+    continuousViewKey=null;if(continuousState)renderContinuous(continuousState);
+    cache();
+  }
   function review(){reviewProduction();}
   const historicalMember=member=>!!member&&(getProject().portableRecovery?.approvalIds?.includes(member.approvalId)||getProject().portableRecovery?.requestIds?.includes(member.requestId));
   function reviewProduction(){
@@ -375,12 +404,13 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   async function createLayers(){return guarded(async target=>{
     if(!draft||continuousState?.draft?.digest!==draft.digest)throw new Error('请先读取当前清单状态');
     if(continuousState.analysis?.isCurrentDraft===false)throw new Error('新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑');
+    if(restoredProduction&&!canRestoreProduction(restoredProduction))throw new Error(productionChanged);
     if(continuousState.scope?.members?.some(m=>selectedIds().includes(m.componentId)&&historicalMember(m)))throw new Error('历史范围只读；副本不继承原工程执行权，请回原工程核对原任务');
     if(saveProduction){if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');cache();await saveProduction({componentIds:selectedIds(),productionReview:productionReview(),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),stopCondition:productionStop.value},()=>current(target));return;}
     const selected=selectedIds();if(selected.length&&selected.every(id=>continuousState.cards.some(c=>c.componentId===id&&c.versionId&&c.instanceId))){cache();activeRoot.hidden=true;onBack();return;}
     if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');
     const result=await api(`${target.base}/continuous-create`,{pageId:target.pageId,listDigest:draft.digest,componentIds:selectedIds(),expectedPageDigest:continuousState.pageDigest,productionReview:productionReview(),maxCalls:Number(productionBudget.value),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),...(memberBudgets.size?{route:'transparent-first-v3',stopCondition:productionStop.value,actor:'user',purpose:'production'}:{})});
-    if(!current(target))return;if(result.project){acceptProject(result.project);render(result.project);}if(result.state?.draft)renderContinuous(result.state);else await loadContinuous(target);
+    if(!current(target))return;restoredProduction=null;if(result.project){acceptProject(result.project);render(result.project);}if(result.state?.draft)renderContinuous(result.state);else await loadContinuous(target);
     if(!current(target))return;
     message(result.batch?.members.every(m=>m.kind==='qualified-version')?'已冻结具体合格素材，0次新增调用；待实际观察交付主体并登记布局，可返回画布。':'当前范围与新增预算已保存，沿原批准和原请求继续制作；可返回画布编辑已完成图层。');
   });}
@@ -396,7 +426,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     openProduction(options={}){return this.open({...options,production:true});},
     closeProduction(){if(activeRoot===productionRoot)this.close();},
     async open(options={}){
-    const p=getProject();if(!p)return;cache();returnAction=options.onReturn??null;saveProduction=options.onSaveProduction??null;saveAnalysis=options.onSaveAnalysis??null;analysisSettings=options.analysisSettings??null;heading.querySelector('button').textContent=returnAction?'返回批量总览':'返回画布';focusTask=options.requestId?options:null;focusLocated=false;feedbackKey=null;steps.hidden=progress.hidden=false;clearTimeout(timer);session++;projectId=p.id;pageId=getPage().id;draft=null;formKey=null;active=null;loading=false;readingScope=true;continuousState=null;scopeKey=null;continuousViewKey=null;
+    const p=getProject();if(!p)return;cache();restoredProduction=null;returnAction=options.onReturn??null;saveProduction=options.onSaveProduction??null;saveAnalysis=options.onSaveAnalysis??null;analysisSettings=options.analysisSettings??null;heading.querySelector('button').textContent=returnAction?'返回批量总览':'返回画布';focusTask=options.requestId?options:null;focusLocated=false;feedbackKey=null;steps.hidden=progress.hidden=false;clearTimeout(timer);session++;projectId=p.id;pageId=getPage().id;draft=null;formKey=null;active=null;loading=false;readingScope=true;continuousState=null;scopeKey=null;continuousViewKey=null;
     cards.replaceChildren();ordinary.replaceChildren();sourceMap.replaceChildren();memberBudgetFields.replaceChildren();memberBudgets.clear();productionScope.textContent='';productionRoute.textContent='';routeEvidence.replaceChildren();productionBudget.value='0';productionStop.value='合格组件入库并按已观察布局装配后停止；失败、未知或额度耗尽时核对原请求';progress.textContent='正在读取当前界面的组件清单与制作范围…';
     activeRoot=options.production?productionRoot:root;root.hidden=!!options.production;productionRoot.hidden=!options.production;
     for(const node of [status,progress]){node.remove();if(options.production)production.before(node);else steps.before(node);}
@@ -404,6 +434,15 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     if(options.instructions!==undefined&&!focusTask){instructions.value=options.instructions;instructionsTouched=true;cache();}
     const openingTarget=freeze();await poll();
     if(current(openingTarget)&&saveAnalysis){const signature=JSON.stringify(analysisSettings),settingsKey=inputKey()+'-settings';if(localStorage.getItem(settingsKey)!==signature){instructions.value=analysisSettings.instructions??'';analysisIntent.value=analysisSettings.intent??'current';batchSource.value=analysisSettings.mode??'original';instructionsTouched=true;localStorage.setItem(settingsKey,signature);cache();}reviewProduction();renderBatchSource();message('当前为批次图项分析设置；保存后从批次唯一开始分析动作提交。清单修订仍保存到当前图项。');}
-    if(current(openingTarget)&&options.productionSettings&&saveProduction){const settings=options.productionSettings,settingsKey=inputKey()+'-batch-settings',signature=JSON.stringify({settings,listDigest:draft?.digest});if(localStorage.getItem(settingsKey)===signature)return;localStorage.setItem(settingsKey,signature);if(settings.productionReview){const review=settings.productionReview;coverage.value=review.coverage;for(const [k,n]of Object.entries(preservationFields))n.value=review.preservation[k];for(const [i,n]of dependencyFields){const dep=review.textDependencies[i];n.value=dep?.kind==='none'?'none':dep?.componentId??'';}}for(const [id,n]of checkboxes)n.checked=(settings.componentIds??draft?.rows.map(r=>r.id)??[]).includes(id);scopeKey=null;reviewProduction();for(const [id,n]of memberBudgets)n.value=String(settings.memberBudgets?.find(v=>v.componentId===id)?.maxCalls??settings.maxCallsPerComponent??1);productionBudget.value=String([...memberBudgets.values()].reduce((sum,n)=>sum+Number(n.value),0));productionStop.value=settings.stopCondition??productionStop.value;continuousViewKey=null;if(continuousState)renderContinuous(continuousState);cache();}
+    if(options.restoreProduction){
+      if(!current(openingTarget))return false;
+      if(!canRestoreProduction(options.restoreProduction)){message(productionChanged);return false;}
+      restoredProduction=options.restoreProduction;applyProductionSettings(restoredProduction);
+    }
+    if(current(openingTarget)&&options.productionSettings&&saveProduction){
+      const settings=options.productionSettings,settingsKey=inputKey()+'-batch-settings',signature=JSON.stringify({settings,listDigest:draft?.digest});
+      if(localStorage.getItem(settingsKey)===signature)return;
+      localStorage.setItem(settingsKey,signature);applyProductionSettings(settings);
+    }
   }};
 }

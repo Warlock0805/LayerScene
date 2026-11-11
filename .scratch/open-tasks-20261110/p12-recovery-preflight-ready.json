@@ -1,0 +1,165 @@
+{
+  "at": "2026-11-11T04:41:58.266Z",
+  "method": "POST",
+  "path": "/api/projects/28bf0b54-8730-45cf-ba04-34c97690a9ca/conversations/preflight",
+  "status": 200,
+  "value": {
+    "ready": true,
+    "checks": [
+      {
+        "capability": "identity",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "messageDelivery",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "fileAccess",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "capability": "callback",
+        "status": "verified",
+        "message": null
+      },
+      {
+        "id": "artifacts",
+        "name": "任务资料",
+        "ready": true,
+        "status": "ready",
+        "detail": "必要资料的位置、版本和摘要已核对",
+        "files": []
+      },
+      {
+        "id": "artifact-access",
+        "name": "宿主资料访问",
+        "ready": true,
+        "status": "ready",
+        "detail": "当前工作聊天宿主的必要资料访问已核验",
+        "files": []
+      },
+      {
+        "id": "current-session",
+        "name": "当前聊天连接时效",
+        "ready": true,
+        "status": "verified",
+        "detail": "当前直接交付连接已核验。",
+        "action": "在项目与聊天沿原接入操作续期当前聊天连接，再返回原功能单独开始。"
+      }
+    ],
+    "bindingGeneration": 1,
+    "availability": {
+      "status": "available",
+      "bindingId": "95ae971c-d705-46c2-94d1-fefc7b2ef53d",
+      "checkedAt": "2026-11-11T04:41:58.256Z",
+      "lastKnownStatus": "available",
+      "connectionGeneration": 1,
+      "needsVerification": false,
+      "message": "工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。",
+      "activity": {
+        "state": "idle",
+        "turnId": "01a1c8e7-57c3-74c3-9404-d58ca9ec47e5"
+      }
+    },
+    "currentSession": {
+      "verified": true,
+      "expiresAt": 1794373628729,
+      "operationId": "p12-candidate-current-20261111-28bf0b54-01"
+    },
+    "artifacts": {
+      "schema": "layerscene-scoped-artifacts-v1",
+      "kind": "editing",
+      "locations": {
+        "installation": "E:\\LayerScene",
+        "data": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\data",
+        "project": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\data\\28bf0b54-8730-45cf-ba04-34c97690a9ca",
+        "codexWorkspace": {
+          "host": "local",
+          "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+          "directory": null
+        }
+      },
+      "project": {
+        "id": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+        "file": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\data\\28bf0b54-8730-45cf-ba04-34c97690a9ca\\project.json",
+        "revision": 126,
+        "mutable": true
+      },
+      "files": [
+        {
+          "path": "E:\\LayerScene\\AGENTS.md",
+          "source": "installation",
+          "relativePath": "AGENTS.md",
+          "sha256": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a",
+          "bytes": 2023,
+          "version": "dcec71115f26ca3d4649e93b49cb14d8794b6f4144c557cfbd1df4c192ed359a"
+        },
+        {
+          "path": "E:\\LayerScene\\CONTEXT.md",
+          "source": "installation",
+          "relativePath": "CONTEXT.md",
+          "sha256": "fb7c5ae66c9923dcb376a3b1b414c47183221bea9ed5a6173751e3cb908d4d1e",
+          "bytes": 9306,
+          "version": "fb7c5ae66c9923dcb376a3b1b414c47183221bea9ed5a6173751e3cb908d4d1e"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0003-project-and-interface-conversations.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0003-project-and-interface-conversations.md",
+          "sha256": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484",
+          "bytes": 3771,
+          "version": "920ad3f4b946f54c7c9b60f598ce480a8599479a196049add37cff9424e77484"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0006-design-and-component-conversations.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0006-design-and-component-conversations.md",
+          "sha256": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc",
+          "bytes": 3622,
+          "version": "2422f1c6575a1690cd9779e6a44eea1db24dbeea37999da08168ecb4309acbdc"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\adr\\0008-current-chat-coordination.md",
+          "source": "installation",
+          "relativePath": "docs/adr/0008-current-chat-coordination.md",
+          "sha256": "8aa74a95d8047d8f1efdeca9e585c2c7b542d37f667a7e151efa511390f6291d",
+          "bytes": 12758,
+          "version": "8aa74a95d8047d8f1efdeca9e585c2c7b542d37f667a7e151efa511390f6291d"
+        },
+        {
+          "path": "E:\\LayerScene\\docs\\codex-editing.md",
+          "source": "installation",
+          "relativePath": "docs/codex-editing.md",
+          "sha256": "699e7c08f424d22fee041d2766e41dde2333fa44582d30461ab1b0cba8d3f2ed",
+          "bytes": 9640,
+          "version": "699e7c08f424d22fee041d2766e41dde2333fa44582d30461ab1b0cba8d3f2ed"
+        }
+      ],
+      "digest": "6960dbcf5d6aa69c36040cd47206cce16da0ee3c5a3ae1f37d9189d3247e674b"
+    },
+    "binding": {
+      "id": "95ae971c-d705-46c2-94d1-fefc7b2ef53d",
+      "host": "local",
+      "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+      "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+      "title": "P12独立接续 · 候选工程主聊天",
+      "role": "editing",
+      "interfaceId": null,
+      "boundAt": "2026-11-11T03:12:53.439Z",
+      "currentSession": {
+        "protocol": "current-session-open-v1",
+        "workspaceId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+        "role": "editing",
+        "operationId": "p12-candidate-current-20261111-28bf0b54-01",
+        "host": "local",
+        "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+        "threadId": "01a1c63d-c6a1-7850-b0cf-522ef7f6f8ac",
+        "digest": "519a29a78dd1e20e57e141555546856c302f8e2cc98a9ded8b96a9147bc710f8"
+      }
+    }
+  }
+}

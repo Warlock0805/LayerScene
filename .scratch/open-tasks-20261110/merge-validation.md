@@ -171,3 +171,5 @@ node --test test/editor/role-routing.test.js
 独立提交 `c5d1e0c5`、`278ab268` 分别合入 `f68e0314`、`45b74e00`。双轴补修 `eb3979c3` 合入 `a07c6b98`，版本编号修复 `d1566acd` 合入 `2e3e46a0`。默认差异检查通过，本次新建的两个实施工作树和一个审查补修工作树均已核对成果合入并移除。原用户文件哈希和暂存状态经专用合并者逐一核对。
 
 联合受控回归、最终视觉稿和批次回归分别见[验证](verification.md)，真实服务在原地址更新及工程保护见[启动回执](source-review-restart-20261111.json)。独立样本准备、平台审批结果和实际图片调用见[图片现场](image-validation-live.md)。
+
+制作草稿和原批次恢复由专用合并者合入 2e248197，父提交为 ca3379e9 和 17117298。合并差异检查通过，暂存区为空，两份用户工作文件按原摘要保留。候选验证、合后首轮及单项复验分别见[集成验证](style-recovery-integration-verification.json)。固定地址重启前后核对验收工程修订174、原奖励工程及 U16 原草稿和提交意图摘要。[进程回执](integrated-style-recovery-product-receipt.json)

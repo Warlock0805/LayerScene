@@ -1,0 +1,67 @@
+{
+  "source": "17117298feac7266107b2fdf2a1e904cb7ac4c25",
+  "integration": "2e24819789611b29dac439b306be4c5721c8f00b",
+  "candidate": {
+    "files": 16,
+    "tests": 324,
+    "pass": 324,
+    "fail": 0
+  },
+  "mergedFirst": {
+    "file": "joint-host.tap",
+    "sha256": "1e975f46d1d21517c7b32b0394c87db3f223729fc006ce6f3ca9da2c24c1b5ea",
+    "tests": 324,
+    "pass": 323,
+    "fail": 1
+  },
+  "mergedTargeted": [
+    {
+      "file": "pending-draft-retry.tap",
+      "sha256": "720ec1ef077128a32ef57920fc6d9439d70eb4c973786eeab20527712451449d",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "file": "pending-draft-repeat-01.tap",
+      "sha256": "c4340f897400cc585b16be34d45d2beea3fcd4b144e8302ab704f673cc433847",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "file": "pending-draft-repeat-02.tap",
+      "sha256": "bdc32082599ae21580775608017a4ea8deabd259087e10d5c71b0ea17f5106db",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "file": "pending-draft-repeat-03.tap",
+      "sha256": "95086c958723a2fb1cd8e91165bbb80418daae3904d03ae23c115ab8edb89cf4",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "file": "pending-draft-repeat-04.tap",
+      "sha256": "9a929b8a3c31f649c9832dd42d103e9f98c549e28e9d118db41c86f4464448a0",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "file": "pending-draft-repeat-05.tap",
+      "sha256": "3a220756ae0daf94ca3ee1f7e44a2e3548d4666e280090054d99b7e031c0c314",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0
+    }
+  ],
+  "remainingObservation": "合并后联合运行中，零图片设计建议用例在首次轮询时仍为正在提交消息；独立使用原测试复验6次全部通过。",
+  "review": {
+    "standardsOpen": 0,
+    "specOpen": 0
+  },
+  "productReceipt": "integrated-style-recovery-product-receipt.json"
+}

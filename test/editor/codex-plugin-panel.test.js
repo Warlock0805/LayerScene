@@ -50,6 +50,15 @@ test('已有素材面板承载冻结任务并保留原设计请求，查询后�
  p.reply(p.messages.at(-1),{structuredContent:{...frozen,design:{status:'completed',requestId:'original-design',advice:'原布局建议已回流'},production:{status:'partial',closeout:{status:'queued',requestId:'original-closeout'}}}});await assembly;
  assert.match(p.nodes.get('workflow-progress').textContent,/original-closeout/);
  assert.equal(p.nodes.get('workflow-assembly').disabled,true);
+ const assembled={...frozen,design:{status:'completed',requestId:'original-design',advice:'原布局建议已回流'},production:{status:'awaiting_layout_review',reviewReady:true,closeout:{requestId:'original-closeout',requestStatus:'completed'}}};
+ const afterRestart=p.click('read');
+ p.reply(p.messages.at(-1),{structuredContent:assembled});await afterRestart;
+ assert.equal(p.nodes.get('workflow-assembly').textContent,'继续整屏审核');
+ const resume=p.click('workflow-assembly');
+ assert.equal(p.messages.at(-1).params.name,'layerscene_start_assembly');
+ p.reply(p.messages.at(-1),{structuredContent:{...assembled,production:{status:'awaiting_layout_review',reviewReady:false,closeout:{requestId:'original-review',requestStatus:'queued'}}}});await resume;
+ assert.match(p.nodes.get('workflow-progress').textContent,/original-review/);
+ assert.equal(p.nodes.get('workflow-assembly').disabled,true);
 });
 
 test('完整编辑器入口经宿主请求打开固定本机地址',async()=>{

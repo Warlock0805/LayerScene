@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pngSize } from './png.js';
-import { pageDraft, assertExistingAssetsScope, matchesExistingAssetsLayout } from './page-state.js';
+import { pageDraft } from './page-state.js';
+import { assertExistingAssetsScope, matchesExistingAssetsLayout } from './existing-assets-scope.js';
 import { checkedQualifiedVersion } from './version-reuse.js';
 import { backupProject } from './portable-project.js';
 import { executionStopped } from './unstarted-batch-retirement.js';
@@ -13,6 +14,29 @@ const exportIdPattern=/^[0-9a-f-]{36}$/;
 const exportPathPattern=/^(layout|manifest)\.json$|^project\.layerscene\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/;
 const exportDirectory=(service,id,exportId)=>join(service.directory(id),'exports',exportId);
 const matchesDeliveryScope=(stored,expected)=>stored?.operationId===expected.operationId&&stored?.scopeDigest===expected.scopeDigest;
+function assertDeliveryScope(service,{operationId,scopeDigest}){
+ if(typeof operationId!=='string'||!/^[-\w]{1,100}$/.test(operationId)||typeof scopeDigest!=='string'||!/^[0-9a-f]{64}$/.test(scopeDigest))throw service.editError('需要原交付的冻结操作和摘要');
+}
+const deliveryIndex=(service,id,operationId)=>join(service.directory(id),'exports','.existing-assets-'+hash(operationId)+'.json');
+async function readDeliveryIndex(service,id,expected){
+ let bytes;
+ try{bytes=await readFile(deliveryIndex(service,id,expected.operationId),'utf8');}
+ catch(error){if(error.code==='ENOENT')return null;throw error;}
+ let entry;
+ try{entry=JSON.parse(bytes);}catch{throw service.editError('原交付标识待核对',409);}
+ if(!matchesDeliveryScope(entry,expected)||!exportIdPattern.test(entry?.exportId))throw service.editError('原交付标识与冻结范围不符',409);
+ return entry;
+}
+async function writeDeliveryIndex(service,id,existingAssets,exportId,finished=false){
+ const root=join(service.directory(id),'exports');
+ await mkdir(root,{recursive:true});
+ const temp=await mkdtemp(join(root,'.delivery-index-'));
+ try{
+  const pending=join(temp,'index.json');
+  await writeFile(pending,JSON.stringify({...existingAssets,exportId,finished}),{flag:'wx'});
+  await rename(pending,deliveryIndex(service,id,existingAssets.operationId));
+ }finally{await rm(temp,{recursive:true,force:true}).catch(()=>{});}
+}
 function fingerprint(project,pageId){
  const page=project.pages.find(p=>p.id===pageId),ids=new Set(page?.instances.filter(l=>l.type==='image').map(l=>l.versionId));
  return hash({revision:project.revision,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)),
@@ -36,6 +60,14 @@ function coversReviewedPage(project,state,page){
  }):layer.type==='text'&&plan.texts.some(item=>state.texts.some(text=>text.textRef===item.textRef&&text.status==='placed'&&text.instanceId===layer.id)&&(item.instanceId??batch.textBindings?.[item.textRef])===layer.id));
 }
 export async function preparePageExport(service,id,input){
+ let prior;
+ if(input.existingAssets!==undefined){
+  prior=await existingAssetsExportState(service,id,undefined,{...input.existingAssets,includeSnapshot:'true'});
+  const scope=prior.existingAssets??prior.snapshot?.existingAssets;
+  if(scope&&(prior.pageId!==input.pageId||scope.batchId!==input.existingAssets.batchId))throw service.editError('原交付与本页冻结批次不符',409);
+  if(prior.status==='finished')return {delivery:prior};
+  if(prior.status==='prepared')return prior.snapshot;
+ }
  const project=clone(service.current(id)),page=service.pageFor(project,input.pageId);
  if(input.revision!==project.revision)throw service.editError('工程版本已变化，请刷新当前页面后重新导出。',409);
  let existingAssets;
@@ -94,7 +126,12 @@ export async function preparePageExport(service,id,input){
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
  const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
  const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,projectBackupDigest:hash(service.current(id)),files};assertCurrent(service,id,record);
- const pending=records(service);while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
+ const pending=records(service);
+ if(existingAssets){
+  await writeDeliveryIndex(service,id,existingAssets,exportId);
+  if(prior.id)pending.delete(prior.id);
+ }
+ while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
  return result;
 }
 export async function finishPageExport(service,id,input){
@@ -153,6 +190,7 @@ export async function finishPageExport(service,id,input){
  }
  record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,files:[...files.keys()]};
  record.files.clear();
+ if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
  return clone(record.result);
 }
 async function deliveryManifest(service,id,exportId){
@@ -172,8 +210,27 @@ async function deliveryManifest(service,id,exportId){
  return {directory,manifest};
 }
 
+async function previousDeliveryId(service,id,expected){
+ const root=join(service.directory(id),'exports');
+ const entries=await readdir(root,{withFileTypes:true}).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+ const matching=[];
+ for(const entry of entries){
+  if(!entry.isDirectory()||!exportIdPattern.test(entry.name))continue;
+  let manifest;
+  try{manifest=JSON.parse(await readFile(join(root,entry.name,'manifest.json'),'utf8'));}
+  catch(error){if(error.code==='ENOENT'||error instanceof SyntaxError)continue;throw error;}
+  if(manifest?.existingAssets?.operationId!==expected.operationId)continue;
+  if(!matchesDeliveryScope(manifest.existingAssets,expected))throw service.editError('原交付回执与冻结范围不符',409);
+  matching.push(entry.name);
+ }
+ if(matching.length>1)throw service.editError('存在多个原交付回执，请核对原目录',409);
+ return matching[0];
+}
 export async function existingAssetsExportState(service,id,exportId,expected){
- if(!expected.operationId||!/^[-\w]{1,100}$/.test(expected.operationId)||!expected.scopeDigest||!/^[0-9a-f]{64}$/.test(expected.scopeDigest))throw service.editError('需要原交付的冻结操作和摘要');
+ assertDeliveryScope(service,expected);
+ const index=await readDeliveryIndex(service,id,expected);
+ exportId??=index?.exportId??await previousDeliveryId(service,id,expected);
+ if(!exportId)return {status:'not_started'};
  const saved=await deliveryManifest(service,id,exportId);
  if(saved){
   const {directory,manifest}=saved;
@@ -185,11 +242,12 @@ export async function existingAssetsExportState(service,id,exportId,expected){
   const {pageId,revision,pageDigest,listDigest,quality,existingAssets}=manifest;
   return {status:'finished',id:exportId,pageId,revision,pageDigest,listDigest,quality:quality.status,existingAssets,directory,files:[...manifest.files.map(f=>f.path),'manifest.json']};
  }
+ if(index?.exportId===exportId&&index.finished)throw service.editError('已完成的原交付目录待恢复',409);
  const record=records(service).get(exportId);
- if(!record)return {status:'expired'};
+ if(!record)return {status:'expired',id:exportId};
  if(record.projectId!==id||!matchesDeliveryScope(record.existingAssets,expected)||record.result)throw service.editError('原快照的交付或冻结归属待核对',409);
  try{assertCurrent(service,id,record);}
- catch(error){if(error.status!==409)throw error;return {status:'expired'};}
+ catch(error){if(error.status!==409)throw error;return {status:'expired',id:exportId};}
   const snapshot=expected.includeSnapshot==='true'?{
   id:record.id,projectId:record.projectId,pageId:record.pageId,revision:record.revision,layout:record.layout,quality:record.quality,listDigest:record.listDigest,existingAssets:record.existingAssets,
   assets:record.assets.map(asset=>({...asset,png:record.files.get(asset.path)?.toString('base64')}))

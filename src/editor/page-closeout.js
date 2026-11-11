@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {pageDraft,belongsToCurrentVersion,basisVersionId,assertExistingAssetsScope,matchesExistingAssetsLayout} from './page-state.js';
+import { pageDraft, belongsToCurrentVersion, basisVersionId } from './page-state.js';
+import { assertExistingAssetsScope, matchesExistingAssetsLayout } from './existing-assets-scope.js';
 import {assertRequestExecution} from './portable-project.js';
 import {planAssembly,applyAssembly,reviewAssembly} from './scene-assembly.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -12,6 +13,15 @@ const samePage=(a,b)=>a.pageId===b.pageId&&a.interfaceVersionId===b.interfaceVer
 const ownerBatch=(project,batch)=>batch.confirmation?.expectedBinding?batch:project.sceneAssembly?.batches.find(b=>samePage(b,batch)&&b.closeout&&!b.confirmation?.expectedBinding)??batch;
 const progressKey=assembly=>JSON.stringify({page:assembly.pageDigest,members:assembly.members.map(m=>[m.componentId,m.production,m.requestStatus,m.status,m.versionId,m.instanceId]),texts:assembly.texts.map(t=>[t.textRef,t.instanceId,t.status]),layout:assembly.layout.status});
 
+function existingAssetsReviewReady(project,batch,assembly){
+ const requests=batch.closeout?.requests,original=requests?.[0];
+ const page=project.pages.find(page=>page.id===batch.pageId);
+ return !!(batch.enabled&&batch.confirmation?.existingAssets&&requests?.length===1&&original.batchId===batch.id&&original.status==='completed'&&
+  original.result?.plan&&original.applicationStatus==='awaiting_layout_review'&&batch.appliedPlanDigest&&!batch.review&&
+  assembly.status==='awaiting_layout_review'&&assembly.layout.status==='pending'&&
+  page&&!page.groups?.length&&page.instances.every(layer=>!layer.groupId&&!layer.clip&&layer.visible!==false)&&matchesExistingAssetsLayout(page,batch,assembly));
+}
+
 // 进度只投影原成员、文字绑定与整屏审核；请求结束不建立第二份完成结论。
 export function pageCloseoutState(project,batch,assembly){
  const owner=ownerBatch(project,batch),record=owner.closeout,request=record?.requests.at(-1),gaps=[];
@@ -19,7 +29,7 @@ export function pageCloseoutState(project,batch,assembly){
  for(const t of assembly.texts)if(t.status!=='placed')gaps.push({kind:'text',textRef:t.textRef,message:`普通文字“${t.content}”待独立关联`});
  if(assembly.layout.status!=='pass')gaps.push({kind:'review',message:assembly.layout.status==='revise'?'整屏审核需要调整':'整屏待实际对照审核'});
  const status=assembly.status==='complete'?'complete':batch.enabled===false?'paused':['queued','running','unknown','failed','closed'].includes(request?.status)?request.status==='closed'?'paused':request.status:assembly.layout.status==='revise'?'needs_adjustment':request?'needs_input':'not_started';
- return {owner:'component-coordinator',ownerId:record?.id??null,batchId:owner.id,requestId:request?.requestId??null,status,nextAction:status==='complete'?'return_to_canvas':status==='unknown'||status==='failed'?'verify_original_request':assembly.status==='awaiting_layout_review'?'review_page':status==='needs_input'||status==='needs_adjustment'?'resolve_gaps':'continue_page_closeout',gaps,...(request?.error?{error:request.error}:{}),...(request?.message?{message:request.message}:{})};
+ return {owner:'component-coordinator',ownerId:record?.id??null,batchId:owner.id,requestId:request?.requestId??null,status,nextAction:status==='complete'?'return_to_canvas':status==='unknown'||status==='failed'?'verify_original_request':assembly.status==='awaiting_layout_review'?'review_page':status==='needs_input'||status==='needs_adjustment'?'resolve_gaps':'continue_page_closeout',gaps,...(existingAssetsReviewReady(project,batch,assembly)?{reviewReady:true}:{}),...(request?.error?{error:request.error}:{}),...(request?.message?{message:request.message}:{})};
 }
 
 export function createPageCloseout(service,{assertExpectedBinding}={}){
@@ -48,6 +58,8 @@ export function createPageCloseout(service,{assertExpectedBinding}={}){
    assertRequestExecution(service,id,input.requestId);assertCurrent(id,b);
    if(!r||c.closeoutId!==owner.closeout.id)fail('页级收尾须沿用协调者登记的原请求');
    const page=service.pageFor(p,b.pageId),assembly=service.assemblyState(id,b.id);
+   if(b.confirmation?.existingAssets&&r===owner.closeout.requests[1]&&
+    (r.signature!==progressKey(assembly)||!matchesExistingAssetsLayout(page,b,assembly)))fail('原装配画布已变化，请核对冻结范围后继续整屏审核');
    const assets=assembly.members.filter(m=>m.production==='qualified').map(m=>{const version=p.versions.find(v=>v.id===m.versionId);return {componentId:m.componentId,versionId:version.id,path:join(service.directory(id),'assets',`${version.id}.png`),file:`assets/${version.id}.png`,sha256:version.sha256,width:version.width,height:version.height};});
    return {context:{kind:'page-closeout',projectId:id,pageId:b.pageId,batchId:b.id,closeoutId:owner.closeout.id,owner:'component-coordinator',interfaceId:b.interfaceId,interfaceVersionId:b.interfaceVersionId,listDigest:b.listDigest,imageRead:true,source:copy(b.source),assets,texts:copy(b.texts),members:copy(assembly.members),productionReview:copy(b.confirmation?.productionReview??null),...(b.confirmation?.frozenLayout?{frozenLayout:copy(b.confirmation.frozenLayout)}:{}),preservation:productionPreservationState(service,id,b),page:copy(page),pageDigest:assembly.pageDigest,targets:page.instances.map(instance=>({instance:copy(instance),targetVersion:service.targetVersion(id,instance)})),assembly:copy(assembly),protocol:'docs/scene-assembly.md'}};
   });},
@@ -80,11 +92,12 @@ export function createPageCloseout(service,{assertExpectedBinding}={}){
    return {status:r.applicationStatus,state:service.assemblyState(id,b.id),project:copy(service.current(id))};
   });}
  };
- async function advance(id,batchId,submit,{automatic=false,onlyIfUnstarted=false}={}){
+ async function advance(id,batchId,submit,{automatic=false,onlyIfUnstarted=false,onlyIfReviewUnstarted=false}={}){
   service.pageCloseoutAdvances??=new Map();const prior=service.pageCloseoutAdvances.get(id)??Promise.resolve();
   const operation=prior.catch(()=>{}).then(async()=>{
    const b=batchOf(id,batchId),p=service.current(id),assembly=service.assemblyState(id,b.id);
    if(!b.enabled||assembly.status==='complete'||onlyIfUnstarted&&b.closeout?.requests?.length)return assembly;
+   if((onlyIfReviewUnstarted||b.confirmation?.existingAssets&&b.closeout?.requests?.length)&&!assembly.closeout.reviewReady)return assembly;
    assertCurrent(id,b);
    const expectedBinding=b.confirmation?.expectedBinding;
    if(expectedBinding!==undefined)assertExpectedBinding?.(id,b.pageId,expectedBinding);

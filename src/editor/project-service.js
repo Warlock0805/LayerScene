@@ -95,7 +95,7 @@ export class ProjectService {
   selectStyleVersion(id,input) { return this.candidateOperation(id,()=>selectStyleVersion(this,id,input)); }
   styleReference(id,input) { return styleReference(this,id,input); }
   validateText(changes) { validateText(changes); }
-  preparePageExport(id,input) { return preparePageExport(this,id,input); }
+  preparePageExport(id,input) { return input.existingAssets===undefined?preparePageExport(this,id,input):this.candidateOperation(id,()=>preparePageExport(this,id,input)); }
   finishPageExport(id,input) { return this.candidateOperation(id,()=>finishPageExport(this,id,input)); }
   existingAssetsExportState(id,exportId,expected) { return this.candidateOperation(id,()=>existingAssetsExportState(this,id,exportId,expected)); }
   verifyExistingAssetsExportFile(id,exportId,path) { return verifyExistingAssetsExportFile(this,id,exportId,path); }

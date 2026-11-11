@@ -162,7 +162,7 @@ async function productionState(project){
    closeout.requestStatus='unverified';
   }
  }
- return {batchId:batch.id,status:canStartAssembly(batch)&&state.closeout.status==='not_started'?'ready_to_start':state.status,layoutStatus:state.layout?.status,
+ return {batchId:batch.id,status:canStartAssembly(batch)&&state.closeout.status==='not_started'?'ready_to_start':state.status,layoutStatus:state.layout?.status,reviewReady:state.closeout.reviewReady===true,
   members:state.members.map(({componentId,versionId,instanceId,production,status})=>({componentId,versionId,instanceId,production,status})),
   texts:state.texts.map(({content,instanceId,status})=>({content,instanceId,status})),closeout};
 }
@@ -205,7 +205,13 @@ async function startAssembly(){
  const design=designState(await originalDesignDraft());
  if(design.status!=='completed'||!design.advice)throw new Error('请先核对原设计建议已完整回流');
  const prior=scopedBatch(project);
- if(prior&&!canStartAssembly(prior))return readWorkflow();
+ if(prior&&!canStartAssembly(prior)){
+  const state=await productionState(project);
+  if(state.reviewReady&&state.closeout.requestStatus==='completed'&&matchesFinishedLayout(page,state)){
+   await api(`${base}/advance-assembly`,{batchId:prior.id,onlyIfReviewUnstarted:true});
+  }
+  return readWorkflow();
+ }
  if(!prior&&page.instances.length!==workflow.layout.retained.length)throw new Error('本页已有其他画布对象，请保留现状并核对原起点');
  if(!prior)await api(`${base}/assembly-batches`,assemblyInput);
  const current=scopedBatch((await workflowSnapshot()).project);
@@ -235,41 +241,35 @@ async function saveWorkflow(){
 }
 const chunkSize=128*1024;
 const exportFiles=/^(?:preview\.png|layout\.json|manifest\.json|components\.md|project\.layerscene\.json|assets\/[-\w]+\.png)$/;
-let activeDeliveryId,deliverySnapshot;
+let deliverySnapshot;
 const allAssets=()=>[...workflow.layout.retained,...workflow.members];
 const deliveryScope=()=>({operationId:workflow.operationId,scopeDigest:digest(assemblyInput)});
-async function originalDelivery(exportId,{includeSnapshot=false}={}){
- if(scope.allowProjectBackup!==true||!validId(exportId))throw new Error('需要已批准的完整工程交付标识');
- const options={...deliveryScope(),...(includeSnapshot?{includeSnapshot:'true'}:{})};
- const value=await api(`${base}/existing-assets-exports/${exportId}?${new URLSearchParams(options)}`);
- if(value.status==='expired')return value;
- if(value.id!==exportId||value.pageId!==scope.pageId||!Number.isInteger(value.revision))throw new Error('原交付范围待核对');
+function checkedDelivery(value,exportId=value.id){
+ if(value.status==='expired'||value.status==='not_started')return value;
+ if(!validId(exportId)||value.id!==exportId||value.pageId!==scope.pageId||!Number.isInteger(value.revision))throw new Error('原交付范围待核对');
  if(value.status==='prepared')return value;
  if(value.status!=='finished'||value.listDigest!==workflow.listDigest||!validId(value.existingAssets?.batchId)||!validDigest(value.pageDigest)||
   !Object.entries(deliveryScope()).every(([key,expected])=>value.existingAssets[key]===expected))throw new Error('交付回执超出限定工程、原批次或清单');
  return {status:'finished',receipt:projectDelivery(value)};
 }
+async function originalDelivery(exportId){
+ if(scope.allowProjectBackup!==true||exportId!==undefined&&!validId(exportId))throw new Error('需要已批准的完整工程交付标识');
+ const path=exportId===undefined?'':'/'+exportId;
+ const value=await api(`${base}/existing-assets-exports${path}?${new URLSearchParams(deliveryScope())}`);
+ return checkedDelivery(value,exportId);
+}
 async function prepareDelivery(){
  if(scope.allowProjectBackup!==true)throw new Error('本次正式交付需要明确批准完整可编辑工程备份');
- let resumed;
- if(activeDeliveryId){
-  const cached=deliverySnapshot?.id===activeDeliveryId;
-  const prior=await originalDelivery(activeDeliveryId,{includeSnapshot:!cached});
-  if(prior.status==='finished')return {delivery:prior.receipt};
-  if(prior.status==='prepared'){
-   if(cached)return deliveryDescriptor(deliverySnapshot);
-   if(!prior.snapshot)throw new Error('原导出快照待恢复，请保留原交付标识');
-   resumed=prior.snapshot;
-  }
- }
+ const prior=await originalDelivery();
+ if(prior.status==='finished')return {delivery:prior.receipt};
  const {project,page,batchId}=await completedWorkflow();
  const existingAssets={...deliveryScope(),batchId};
- const snapshot=resumed??await api(`${base}/prepare-export`,{pageId:scope.pageId,revision:project.revision,existingAssets});
+ const snapshot=await api(`${base}/prepare-export`,{pageId:scope.pageId,revision:project.revision,existingAssets});
+ if(snapshot.delivery)return {delivery:checkedDelivery(snapshot.delivery).receipt};
  const expected=allAssets();
  if(!validId(snapshot.id)||snapshot.projectId!==scope.projectId||snapshot.pageId!==scope.pageId||snapshot.revision!==project.revision||snapshot.listDigest!==workflow.listDigest||!isDeepStrictEqual(snapshot.existingAssets,existingAssets)||snapshot.layout?.pageDigest!==digest(page)||snapshot.quality?.issues?.length!==0||
   !Array.isArray(snapshot.assets)||snapshot.assets.length!==expected.length||!expected.every(m=>snapshot.assets.some(a=>a.versionId===m.versionId&&a.sha256===m.sha256&&typeof a.png==='string'&&a.png.length)))throw new Error('正式导出快照或四件原素材与已核对页面不一致');
- activeDeliveryId=snapshot.id;
- deliverySnapshot={...snapshot,preview:''};
+ if(deliverySnapshot?.id!==snapshot.id)deliverySnapshot={...snapshot,preview:''};
  return deliveryDescriptor(deliverySnapshot);
 }
 function deliveryDescriptor(snapshot){
@@ -302,7 +302,6 @@ function projectDelivery({id:exportId,revision,quality,files,directory}){
 }
 async function deliveryState(exportId){
  const state=await originalDelivery(exportId);
- if(state.status!=='expired'||activeDeliveryId===undefined)activeDeliveryId=exportId;
  if(state.status==='finished')return state.receipt;
  return {exportId,status:state.status};
 }

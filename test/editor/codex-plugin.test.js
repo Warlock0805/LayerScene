@@ -9,6 +9,7 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {createServer,request as httpRequest} from 'node:http';
 import {createEditorServer} from '../../src/editor/server.js';
+import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
@@ -150,7 +151,8 @@ test('已有素材入口只展示指定页面、同一主聊天的双职责及�
    manifest={exportId,projectId,pageId,listDigest,revision:project.revision,quality:{status:'unreviewed',issues:[]},projectBackup:{archiveId:'archive-frozen'},files:files.filter(p=>p!=='manifest.json').map(path=>({path}))};
    return res.end(JSON.stringify({id:exportId,pageId,revision:project.revision,files,quality:manifest.quality,directory:'受控交付目录'}));
   }
-  if(req.method==='GET'&&req.url.startsWith(base+'/existing-assets-exports/'+exportId+'?')){
+  if(req.method==='GET'&&(req.url.startsWith(base+'/existing-assets-exports?')||req.url.startsWith(base+'/existing-assets-exports/'+exportId+'?'))){
+   if(!exportScope)return res.end(JSON.stringify({status:'not_started'}));
    if(!manifest)return res.end(JSON.stringify({status:'prepared',id:exportId,pageId,revision:project.revision}));
    return res.end(JSON.stringify({status:'finished',id:exportId,pageId,revision:project.revision,listDigest,pageDigest:'b'.repeat(64),existingAssets:exportScope,quality:manifest.quality.status,directory:'受控交付目录',files:[...manifest.files.map(f=>f.path),'manifest.json']}));
   }
@@ -286,7 +288,8 @@ test('正式设计请求在原双职责绑定不可用时拒绝派发且不登�
 });
 
 test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责回流、装配、审核并正式交付',async t=>{
- const f=await formalStyleFixture(t),{service,id,root,reference}=f,planning=createReferencePlanning(service);
+ const f=await formalStyleFixture(t),{id,root,reference}=f,planning=createReferencePlanning(f.service);
+ let service=f.service;
  const rows=[{id:'C01',name:'弹窗底板',description:'完整底板，排除普通文字“领取奖励”“金币 +100”与“确认”',outputType:'透明PNG',englishName:'panel'},{id:'C02',name:'按钮底板',description:'完整按钮底板，排除普通文字“确认”',outputType:'透明PNG',englishName:'button'}];
  const texts=['领取奖励','金币 +100','确认'],ordinaryTexts=texts.map((content,i)=>({content,classification:i===1?'variable':'fixed',owner:'独立文字层'}));
  async function makePage(name){
@@ -324,19 +327,23 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
   bindings[role]=state[role].current.id;
  }
  const envelopes=[],hash=bytes=>createHash('sha256').update(bytes).digest('hex');
- const running=await startTestServer(()=>createEditorServer({root,service,codex:{
+ async function startEditor(current){
+  const running=await startTestServer(()=>createEditorServer({root,service:current,codex:{
   async verifyHostAccess({binding,manifest}){return {status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:hash(await readFile(file.path)),readable:true})))};},
   async verifyAvailability({binding,connectionGeneration}){return {...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()};},
   async checkCapabilities({requirements}){assert.equal(requirements.includes('imageGeneration'),false);return Object.fromEntries(requirements.map(k=>[k,{status:'verified'}]));},
   transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'受控主聊天收件'};}}
  }}));
- t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));});
+  return running;
+ }
+ let running=await startEditor(service);
  const members=[f.binding,second.binding].map((binding,index)=>({componentId:rows[index].id,sourceComponentId:binding.componentId,versionId:binding.versionId,sha256:reference.sha256,assessment:'原合格版本适用已冻结造型、用途、边界、色彩、材质和状态'}));
  const layout={width:640,height:480,retained,images:[{componentId:'C01',placement:box(120,80,400,300),z:2},{componentId:'C02',placement:box(220,276,200,56),z:3}],texts:texts.map((content,textIndex)=>({textIndex,role:textIndex===1?'value':'ordinary',z:4+textIndex,placement:box(160,110+80*textIndex,320,40),style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2}}))};
  const review=fixtureProductionReview(draft,{preservedLayerIds:retained.map(m=>m.instanceId)});
  review.textDependencies[2].componentId='C02';
  const scope={origin:running.origin,mode:'existing-assets',projectId:id,pageId,targetThreadId,allowSubmit:true,allowProjectBackup:true,workflow:{operationId:'real-service-existing-assets',bindings,listDigest:draft.digest,reference:{id:reference.id,sha256:reference.sha256},members,layout,designInstructions:'只核对受控奖励弹窗文字与图层布局。',productionReview:review}};
- const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));const p=plugin(t,scopePath,{timeoutMs:12000});
+ const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));let p=plugin(t,scopePath,{timeoutMs:12000});
  const run=async(name,args={})=>{const value=await p.tool(name,args);assert.equal(value.isError,undefined,JSON.stringify(value));return value.structuredContent;};
  async function envelopeAt(index){
   for(let n=0;n<100&&!envelopes[index];n++)await new Promise(r=>setTimeout(r,20));
@@ -375,8 +382,30 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  const rejected=await callback(assemble,{pageCloseout:{...observed(assemble),plan:wrong}});
  assert.equal(rejected.status,409,JSON.stringify(rejected));
  assert.equal(service.current(id).pages.find(p=>p.id===pageId).instances.length,2);
+ // 保留已完成的装配回传，模拟进程在自动登记整屏审核之前退出。
+ service.pageCloseoutAdvances.set(id,new Promise(()=>{}));
  const assembled=await callback(assemble,{pageCloseout:{...observed(assemble),plan}});
  assert.equal(assembled.status,200,JSON.stringify(assembled));
+ const savedBatch=(JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8'))).sceneAssembly.batches.find(b=>b.operationId===scope.workflow.operationId);
+ assert.deepEqual(savedBatch.closeout.requests.map(r=>[r.requestId,r.status]),[[assemble.requestId,'completed']]);
+ service=new ProjectService(root,{styleAdapter:f.adapter,reuseAdapter:f.adapter});
+ await service.open(id);
+ running=await startEditor(service);
+ scope.origin=running.origin;
+ await writeFile(scopePath,JSON.stringify(scope));
+ p=plugin(t,scopePath,{timeoutMs:12000});
+ const coldAssembly=(await run('layerscene_read_workflow')).production;
+ assert.equal(coldAssembly.status,'awaiting_layout_review');
+ assert.equal(coldAssembly.closeout.requestId,assemble.requestId);
+ assert.equal(coldAssembly.reviewReady,true);
+ const moved=service.current(id).pages.find(page=>page.id===pageId).instances.find(layer=>layer.type==='text');
+ await service.transform(id,moved.id,{x:moved.x+1},pageId);
+ assert.equal((await run('layerscene_start_assembly',{confirmed:true})).production.reviewReady,false);
+ assert.equal(envelopes.length,2);
+ await service.undo(id);
+ assert.equal(envelopes.length,2);
+ const secondPanel=plugin(t,scopePath);
+ await Promise.all([run('layerscene_start_assembly',{confirmed:true}),secondPanel.tool('layerscene_start_assembly',{confirmed:true})]);
  const verify=await envelopeAt(2);
  assert.equal(verify.targetThreadId,targetThreadId);assert.equal(verify.conversation.bindingGeneration,bindings.editing);
  const result=await callback(verify,{pageCloseout:{...observed(verify),review:{status:'pass',reviewer:'受控独立整屏观察'}}});
@@ -403,6 +432,10 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  assert.notEqual(delivery.exportId,abandoned.exportId);
  assert.equal(delivery.assets.length,4);
  const resumedPlugin=plugin(t,scopePath);
+ const freshPanel=plugin(t,scopePath);
+ const [fromFreshPanel,fromOriginalPanel]=await Promise.all([freshPanel.tool('layerscene_prepare_delivery'),run('layerscene_prepare_delivery')]);
+ assert.deepEqual(fromFreshPanel.structuredContent,delivery);
+ assert.deepEqual(fromOriginalPanel,delivery);
  const pending=await resumedPlugin.tool('layerscene_delivery_state',{exportId:delivery.exportId});
  assert.deepEqual(pending.structuredContent,{exportId:delivery.exportId,status:'prepared'});
  assert.deepEqual((await resumedPlugin.tool('layerscene_prepare_delivery')).structuredContent,delivery);
@@ -445,6 +478,8 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  const coldWorkflow=plugin(t,coldScopePath);
  const coldDelivery=await coldWorkflow.tool('layerscene_delivery_state',{exportId:delivery.exportId});
  assert.equal(coldDelivery.structuredContent.directory,exported.directory);
+ const originalByOperation=await coldWorkflow.tool('layerscene_prepare_delivery');
+ assert.deepEqual(originalByOperation.structuredContent,{delivery:{...exported,localEntry:coldEditor.origin+'/',files:exported.files.map(file=>({...file,url:new URL(new URL(file.url).pathname,coldEditor.origin).href}))}});
  const coldToken=(await(await fetch(coldEditor.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const coldOpen=await fetch(coldEditor.origin+'/api/projects/'+id+'/open',{method:'POST',headers:{'content-type':'application/json','x-layerscene-token':coldToken},body:JSON.stringify({onlyIfClosed:true})});
  assert.equal(coldOpen.status,200);

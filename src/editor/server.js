@@ -4,7 +4,8 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { assertExistingAssetsScope, belongsToCurrentVersion, pageDraft } from './page-state.js';
+import { belongsToCurrentVersion, pageDraft } from './page-state.js';
+import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
 import { createSceneVisuals } from './scene-visuals.js';
@@ -160,7 +161,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   };
   const advance=async(id,input)=>{
-    const submit=v=>componentBridge.submit({...v,targetThreadId:v.expectedBinding?.targetThreadId??componentThreadId});await advanceAssemblyBatch(service,id,input,submit);
+    const submit=v=>componentBridge.submit({...v,targetThreadId:v.expectedBinding?.targetThreadId??componentThreadId});
+    if(input.onlyIfReviewUnstarted===true)return pageCloseout.advance(id,input.batchId,submit,{onlyIfReviewUnstarted:true});
+    await advanceAssemblyBatch(service,id,input,submit);
     const resumed=await generation.resumePreservedDelivery(id,input.batchId);
     for(const saved of resumed)if(saved.observation)await continuous.observeDelivery(id,saved.taskId,saved.observation);
     if(resumed.length)await advanceAssemblyBatch(service,id,{...input,automatic:true},submit);
@@ -654,7 +657,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(methods[action]){const result=action==='create'?await localCreation(id,()=>stylePages.create(id,body)):await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){await prepareBatch(id,result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
         }
       }
-      const deliveryState=url.pathname.match(/^\/api\/projects\/([^/]+)\/existing-assets-exports\/([^/]+)$/);
+      const deliveryState=url.pathname.match(/^\/api\/projects\/([^/]+)\/existing-assets-exports(?:\/([^/]+))?$/);
       if(deliveryState&&req.method==='GET'){
         const [,id,exportId]=deliveryState;
         return send(200,await service.existingAssetsExportState(id,exportId,Object.fromEntries(url.searchParams)));
@@ -746,9 +749,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='review-assembly')return send(200,await service.reviewAssembly(id,body));
         if(req.method==='POST'&&action==='advance-assembly'){
           const batch=service.current(id).sceneAssembly?.batches.find(b=>b.id===body.batchId);
-          if(body.onlyIfUnstarted===true){
-            if(!batch?.confirmation?.existingAssets||body.enabled!==undefined||body.automatic!==undefined)throw new ProjectError('只可继续同一未登记收尾请求的已有素材批次',409);
-            if(batch.enabled===false||batch.closeout?.requests?.length)return send(200,service.assemblyState(id,batch.id));
+          if(body.onlyIfUnstarted===true||body.onlyIfReviewUnstarted===true){
+            if(!batch?.confirmation?.existingAssets||body.enabled!==undefined||body.automatic!==undefined)throw new ProjectError('只可继续同一已有素材批次的原装配与整屏审核',409);
+            const state=service.assemblyState(id,batch.id);
+            if(batch.enabled===false||body.onlyIfUnstarted===true&&batch.closeout?.requests?.length||body.onlyIfReviewUnstarted===true&&!state.closeout.reviewReady)return send(200,state);
           }
           await prepareBatch(id,batch,body);componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));
         }

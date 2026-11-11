@@ -117,11 +117,13 @@ if(workflowMode){
 function workflowControls(){
  const view=workflowView,allowed=workflowFresh&&!workflowBusy&&view?.workflowSubmissionAllowed;
  const designReady=['not_started','waiting','ready'].includes(view?.design?.status);
- const assemblyReady=['not_started','ready_to_start'].includes(view?.production?.status);
+ const reviewReady=view?.production?.reviewReady&&view.production.closeout?.requestStatus==='completed';
+ const assemblyReady=['not_started','ready_to_start'].includes(view?.production?.status)||reviewReady;
  const completed=view?.layoutVerified&&view.production?.closeout?.requestStatus==='completed';
  panelNode('read').disabled=workflowBusy;
  panelNode('workflow-open').disabled=workflowBusy;
  panelNode('workflow-design').disabled=!allowed||!designReady;
+ panelNode('workflow-assembly').textContent=reviewReady?'继续整屏审核':'确认开始装配与整屏审核';
  panelNode('workflow-assembly').disabled=!allowed||!view?.design?.advice||!assemblyReady;
  panelNode('workflow-save').disabled=!allowed||!completed;
  panelNode('workflow-preview-button').disabled=!allowed||!completed||typeof renderPagePreview!=='function'||!!deliveryReceipt;

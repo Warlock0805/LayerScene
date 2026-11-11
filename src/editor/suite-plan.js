@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createSuiteRequestStore } from './suite-request-store.js';
 import { requestArtifact } from './portable-project.js';
-import { assertExistingAssetsScope } from './page-state.js';
+import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const copy = value => structuredClone(value);

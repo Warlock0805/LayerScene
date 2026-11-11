@@ -1,5 +1,6 @@
 import {directionReplacementFor} from './direction-replacement.js';
-import { pageDraft, basisVersionId, belongsToCurrentVersion, assertExistingAssetsScope } from './page-state.js';
+import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
+import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { changedLayerIds, assertEditable, validateLayerOrganization } from './layer-operations.js';

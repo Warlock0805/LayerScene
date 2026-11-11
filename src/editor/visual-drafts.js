@@ -7,7 +7,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { matchesVisualDetailSource,visualDetailCandidate,visualDetailSourceFor,visualPageState,visualUnresolvedAttempt } from './page-state.js';
+import { matchesVisualDetailSource,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualPageState,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -114,9 +114,11 @@ export function createVisualDrafts(service,planning) {
   if(typeof value.operationId!=='string'||!/^[-\w]{1,100}$/.test(value.operationId)||typeof value.pageId!=='string')fail('请选择原界面并提供稳定的操作标识');
   const p=service.current(id),s=state(id),kind='fork-visual-detail';
   const operation={operationId:value.operationId,pageId:value.pageId,inputDigest:value.inputDigest};
-  const prior=p.pageOperations?.find(record=>record.operationId===operation.operationId);
+  const sameOperation=p.pageOperations?.find(record=>record.operationId===operation.operationId);
+  if(sameOperation&&(sameOperation.kind!==kind||!isDeepStrictEqual(sameOperation.input,operation)))fail('此操作已有其他范围，请核对原记录',409);
+  const prior=sameOperation??visualDetailForkFor(p,operation.pageId,operation.inputDigest);
   if(prior){
-   if(prior.kind!==kind||!isDeepStrictEqual(prior.input,operation)||!p.pages.some(page=>page.id===prior.pageId))fail('此操作已有其他范围或对应页面已删除，请核对原记录',409);
+   if(!p.pages.some(page=>page.id===prior.pageId))fail('原独立局部修改页面已移出当前画布，请通过重做或恢复页面找回',409);
    return {project:clone(p),pageId:prior.pageId};
   }
   const sourcePage=service.pageFor(p,value.pageId),input=inputFor(s,sourcePage.id),source=input?.detailTarget?.source;
@@ -127,32 +129,19 @@ export function createVisualDrafts(service,planning) {
   const candidate=ownCandidate();
   if(!matchesVisualDetailSource(candidate,source))fail('所选视觉稿图片或版本已变化，请重新核对原图',409);
   await image(id,candidate.id);
-  if(service.current(id)!==p||!p.pages.includes(sourcePage)||inputFor(s,sourcePage.id)?.digest!==input.digest||!visualUnresolvedAttempt(p,sourcePage.id)||!matchesVisualDetailSource(ownCandidate(),source))fail('原页面的需求、视觉稿或请求状态已变化，请重新核对',409);
+  const validate=()=>{
+   if(service.current(id)!==p||p.revision!==revision||!p.pages.includes(sourcePage)||inputFor(s,sourcePage.id)?.digest!==input.digest||!visualUnresolvedAttempt(p,sourcePage.id)||!matchesVisualDetailSource(ownCandidate(),source))fail('原页面的需求、视觉稿或请求状态已变化，请重新核对',409);
+  };
   const {digest:previousDigest,preservation,...original}=input,revision=p.revision;
+  validate();
   const binding=p.conversationBindings.interfaces.find(v=>v.pageIds.includes(sourcePage.id));
-  const pagesBefore=[...p.pages];
-  const page=service.appendPage(p,{name:sourcePage.name.slice(0,110)+' · 局部修改',width:input.width,height:input.height});
-  const rollbackHistory=service.history.record({...p,pages:pagesBefore});
+  const page=service.appendPage({...p,pages:[...p.pages]},{name:sourcePage.name.slice(0,110)+' · 局部修改',width:input.width,height:input.height});
   page.visualDetailBranch={sourcePageId:sourcePage.id,inputDigest:previousDigest,source:clone(source)};
   const record={operationId:operation.operationId,kind,input:operation,pageId:page.id};
-  const operations=p.pageOperations??=[];
-  try{
-   binding.pageIds.push(page.id);
-   const body={...clone(original),pageId:page.id};
-   body.preservation=freezeVisualPreservation(service,id,page,body,{rules:preservation.rules});
-   (s.pageInputs??={})[page.id]={...body,digest:digest(body)};
-   operations.push(record);
-   return {project:await changed(id),pageId:page.id};
-  }
-  catch(error){
-   rollbackHistory();
-   if(service.current(id)===p){
-    p.pages=p.pages.filter(v=>v!==page);binding.pageIds=binding.pageIds.filter(v=>v!==page.id);if(s.pageInputs)delete s.pageInputs[page.id];
-    p.pageOperations=operations.filter(v=>v!==record);
-    if(p.revision===revision+1)p.revision=revision;
-   }
-   throw error;
-  }
+  const body={...clone(original),pageId:page.id};
+  body.preservation=freezeVisualPreservation(service,id,page,body,{rules:preservation.rules});
+  const visualDetailFork={page,input:{...body,digest:digest(body)},record,interfaceId:binding.id};
+  return {project:await service.save(id,{visualDetailFork,validate}),pageId:page.id};
  });}
  async function approve(id,value) {
   const s=state(id),input=inputByDigest(s,value);

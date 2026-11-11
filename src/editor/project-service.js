@@ -19,6 +19,7 @@ import { backupProject, importProject, recoveryStatus, archivedQualification, as
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
+import { visualPageState } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
@@ -297,10 +298,15 @@ export class ProjectService {
   restoreEdit(id,direction) {
     const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
     if(next){
+      const visualDetailSources=new Set((before.pageOperations??[]).filter(record=>record.kind==='fork-visual-detail').map(record=>record.input.pageId));
       for(const page of before.pages){
-        if(!page.visualDetailBranch||next.pages.some(p=>p.id===page.id))continue;
+        if((!page.visualDetailBranch&&!visualDetailSources.has(page.id))||next.pages.some(p=>p.id===page.id))continue;
         const blocker=pageDeletionBlocker(before,page.id);
         if(blocker)throw new ProjectError('此页面'+blocker,409);
+        if(page.visualDetailBranch&&!next.deletedPages?.some(record=>record.page.id===page.id)){
+          const visual=visualPageState(before,page.id);
+          if(visual.attempts.length||visual.requests.length||visual.candidates.length||visual.selection)throw new ProjectError('此独立局部修改页面已有任务或视觉稿，请通过页面删除入口保留可恢复记录',409);
+        }
       }
       const pending=[...(before.resourceBatchOperations??[]).filter(r=>r.state==='removing').flatMap(r=>r.input.resourceIds.map(resourceId=>({kind:r.input.kind,resourceId}))),...(before.resourcePurges??[]).filter(r=>r.state==='removing')];
       const state=(snapshot,{kind,resourceId})=>kind==='page'?{page:snapshot.pages.find(p=>p.id===resourceId),deleted:snapshot.deletedPages?.find(r=>r.page.id===resourceId)}:kind==='version'?{version:snapshot.versions.find(v=>v.id===resourceId),deleted:!!snapshot.libraryTrash?.includes(resourceId),instances:[...snapshot.pages,...(snapshot.deletedPages??[]).map(r=>r.page)].flatMap(page=>page.instances.filter(i=>i.versionId===resourceId).map(instance=>({pageId:page.id,instance})))}:null;
@@ -365,8 +371,20 @@ export class ProjectService {
   async writeProject(id,bindingChange,expectedRevision) {
     const current=this.current(id),revision=current.revision;
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
+    const visualDetailFork=bindingChange?.visualDetailFork;
+    const visualDetailBase=visualDetailFork&&JSON.stringify(current);
+    const applyVisualDetailFork=visualDetailFork&&(project=>{
+      const {page,input,record,interfaceId}=visualDetailFork;
+      project.pages.push(page);
+      (project.pageOperations??=[]).push(record);
+      (project.visualDrafts.pageInputs??={})[page.id]=input;
+      project.conversationBindings.interfaces.find(v=>v.id===interfaceId).pageIds.push(page.id);
+    });
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
-    const p=bindingChange?{...copy(current),...(stopping?{executionStops:copy(bindingChange.executionStops)}:{conversationBindings:copy(bindingChange.conversationBindings)}),revision:revision+1}:current;
+    const p=bindingChange?{...copy(current),revision:revision+1}:current;
+    if(visualDetailFork)applyVisualDetailFork(p);
+    else if(stopping)p.executionStops=copy(bindingChange.executionStops);
+    else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
     if(verify&&revision!==expectedRevision)throw changed();
@@ -382,9 +400,13 @@ export class ProjectService {
         try{
           if(bindingChange){
             bindingChange.validate?.();
-            if(this.current(id)!==current||current.revision!==revision)throw new ProjectError(stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
-            // 校验、原子替换与绑定发布在同一同步窗口，读取方不会看到待保存绑定。
-            renameSync(temp,destination);if(stopping)current.executionStops=p.executionStops;else current.conversationBindings=p.conversationBindings;current.revision=p.revision;
+            if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
+            // 原子替换与内存发布在同一同步窗口。
+            renameSync(temp,destination);
+            if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
+            else if(stopping)current.executionStops=p.executionStops;
+            else current.conversationBindings=p.conversationBindings;
+            current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}
           else await rename(temp,destination);
           break;
@@ -403,7 +425,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

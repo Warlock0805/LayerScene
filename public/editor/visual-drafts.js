@@ -1,6 +1,6 @@
 import { initScopedReferences } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { matchesVisualDetailSource,visualDetailCandidate,visualPageState,visualUnresolvedAttempt,pageSourceImage } from './page-state.js';
+import { matchesVisualDetailSource,visualDetailCandidate,visualDetailForkFor,visualPageState,visualUnresolvedAttempt,pageSourceImage } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource}) {
@@ -35,16 +35,17 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  for(const [k,label,value]of [['layout','布局','按已确认布局控制执行'],['text','普通文字','保留未明确要求修改的全部普通文字'],['values','数值','保留未明确要求修改的全部数值'],['overlay','蒙层','保留原蒙层与模态层次，须实际对照'],['artwork','美术','按已确认风格控制执行，保留未明确指定修改的原美术'],['changeArea','变化区域','按已确认范围执行；圈选时仅合入矩形内候选']]){const n=area('visual-preserve-'+k,value);preservationControls[k]=n;preservationPanel.append(field(label,n));}source.append(preservationPanel,preservationSummary);
  const approval=el('section',null,'visual-approval-step');approval.className='card';const approvalHeading=el('h2','2 · 确认整体视觉稿探索');approval.append(approvalHeading);
  const inputReview=el('p',null,'visual-input-review'),detailReview=el('p',null,'visual-detail-review'),detailExecution=el('p',null,'visual-detail-execution');approval.append(inputReview,detailReview);
- const detailBranch=el('div'),forkDetail=button('visual-fork-detail','基于此原图另建独立局部修改',()=>guarded(async target=>{
+ const detailBranch=el('div'),detailBranchNote=el('p'),forkDetail=button('visual-fork-detail','基于此原图另建独立局部修改',()=>guarded(async target=>{
   const input=ensureSaved(),key=target.projectId+':'+input.digest;
-  if(!detailBranchOperations.has(key))detailBranchOperations.set(key,crypto.randomUUID());
-  const result=await api(target.base+'/fork-visual-detail',{operationId:detailBranchOperations.get(key),pageId:target.pageId,inputDigest:input.digest});
+  const prior=visualDetailForkFor(getProject(),target.pageId,input.digest);
+  if(!prior&&!detailBranchOperations.has(key))detailBranchOperations.set(key,crypto.randomUUID());
+  const result=await api(target.base+'/fork-visual-detail',{operationId:prior?.operationId??detailBranchOperations.get(key),pageId:target.pageId,inputDigest:input.digest});
   if(!current(target))return;
   acceptProject(result.project);
   await onDetailBranch(result.pageId);
  }));
  const detailBranchOperations=new Map();
- detailBranch.append(el('p','原请求仍待核对。可保留原请求和原图，另建局部修改页面并单独审阅新预算。'),forkDetail);approval.append(detailBranch);
+ detailBranch.append(detailBranchNote,forkDetail);approval.append(detailBranch);
  const scope=area('visual-scope','当前页面的一份整体视觉稿'),budget=input('visual-budget','1','number');budget.min=1;budget.max=20;
  const stop=area('visual-stop','取得一份返回后停止；失败或未知停止核对');
  const approve=button('visual-approve','确认视觉稿范围与预算',approveInput),summary=el('p',null,'visual-budget-summary');approve.className='primary';
@@ -125,10 +126,13 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   renderAdvice(getProject());
   const s=candidateState(getProject(),pageId),a=approvalFor(s),candidate=s.candidates.find(c=>c.id===choice.value),used=a?s.attempts.filter(t=>t.approvalId===a.id&&t.dispatchedAt).length:0,readOnly=focusTask?'原请求仅供查看，请返回正常创作界面。':settingsSession?'请先应用批次设置并返回总览。':'';
   let inputReason='';try{ensureSaved({historical:true});}catch(error){inputReason=error.message;}
-  const savedSource=s.input?.detailTarget?.source,pendingAttempt=visualUnresolvedAttempt(getProject(),pageId);
-  detailBranch.hidden=forkDetail.hidden=!onDetailBranch||!!readOnly||!!resultContext||creationMode.value!=='visual-draft'||!pendingAttempt||
+  const project=getProject(),savedSource=s.input?.detailTarget?.source,pendingAttempt=visualUnresolvedAttempt(project,pageId);
+  const priorFork=visualDetailForkFor(project,pageId,s.input?.digest),existingFork=project.pages.some(page=>page.id===priorFork?.pageId);
+  detailBranch.hidden=forkDetail.hidden=!onDetailBranch||!!readOnly||!!resultContext||creationMode.value!=='visual-draft'||(!existingFork&&(!pendingAttempt||!!priorFork))||
    savedSource?.kind!=='candidate'||!matchesVisualDetailSource(s.candidates.find(c=>c.id===savedSource.id),savedSource);
   forkDetail.disabled=busy||!!inputReason||!!visualDetailSourceConflict(s.input);
+  forkDetail.textContent=existingFork?'继续此原图的独立局部修改':'基于此原图另建独立局部修改';
+  detailBranchNote.textContent=existingFork?'此原图和修改范围已有独立页面，可打开继续。':'原请求仍待核对。可保留原请求和原图，另建局部修改页面并单独审阅新预算。';
   const v=approvalValue(),budgetChanged=a&&['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]);
   const submitReason=readOnly||(active?'原请求仍在途或结果待核实，请在任务中心核对。':visualDetailSourceConflict(s.input)||(!s.input?'请先保存创作需求。':!a?.callAuthorized?'请先确认当前输入的视觉稿范围与预算。':used>=a.maxCalls?(resultContext?'当前候选原批准的视觉稿预算已用尽，请返回正常创作入口另行审阅范围与预算。':'当前批准的视觉稿预算已用尽，请重新审阅范围与预算。'):inputReason||budgetChanged?'需求或批准范围已有修改，请保存并重新审阅确认。':!binding?'聊天连接尚未就绪，请等待状态读取。':''));
   const candidateReason=!s.candidates.length?'当前没有已保存候选，请先明确提交并等待结果。':!candidate?'请选择本界面的已保存候选。':'';

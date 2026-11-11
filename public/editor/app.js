@@ -535,11 +535,11 @@ const revisionRoot=document.createElement('section');revisionRoot.id='codex-pane
 const codexPanel=initCodexPanel({root:revisionRoot,api,conversations,getContext:()=>project&&!$('#editor').hidden?{project,page:currentPage()}:null,previewCandidate:showCandidate,getSelection:()=>{if(!project||$('#editor').hidden)return null;const page=currentPage(),instance=page.instances.find(value=>value.id===selectedId);return instance?{project,page,instance}:null;},acceptProject});
 const productionReviewRoot=document.createElement('section');productionReviewRoot.id='continuous-production-review';
 const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
-const visualPanel=initVisualDrafts({onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:(pageId,sourcePageId)=>{
+const visualPanel=initVisualDrafts({onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
- return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft',backLabel:'返回原画布',onReturn:()=>{
-  closePanel();if(project.pages.some(page=>page.id===sourcePageId))showStylePage(sourcePageId);
- }});
+ return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
+},onDetailSource:sourcePageId=>{
+ closePanel();if(project.pages.some(page=>page.id===sourcePageId))showStylePage(sourcePageId);
 }});
 
 let experienceProductionContext=null;

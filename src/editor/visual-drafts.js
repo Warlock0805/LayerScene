@@ -7,7 +7,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { visualPageState } from './page-state.js';
+import { matchesVisualDetailSource,visualDetailCandidate,visualDetailSourceFor,visualPageState,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -20,8 +20,6 @@ import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 const fail=(message,status=400)=>{throw new ProjectError(message,status);};
-const unresolvedAttempt=(project,attempts,pageId)=>attempts.some(a=>a.context?.pageId===pageId&&!directionReplacementFor(project,{...a.context,requestId:a.requestId})&&!['completed','failed','result-rejected'].includes(a.status));
-const detailSource=c=>c&&{kind:'candidate',id:c.id,interfaceVersionId:c.interfaceVersionId??c.id,file:c.file,sha256:c.sha256,width:c.width,height:c.height};
 export async function frozenVisualStyleReferences(service,id,input){
  const saved=await savedStyleArtifacts(service,id,input.savedStyleId);
  if(saved.style.digest!==input.savedStyle?.digest)fail('已保存风格版本与需求不符，请重新选择',409);
@@ -35,19 +33,11 @@ export function createVisualDrafts(service,planning) {
  const inputFor=(s,pageId)=>visualPageState({visualDrafts:s},pageId).input;
  const inputByDigest=(s,value)=>{const match=value.pageId?inputFor(s,value.pageId):[s.input,...Object.values(s.pageInputs??{})].find(i=>i?.digest===value.inputDigest);return match&&inputFor(s,match.pageId)?.digest===match.digest?match:null;};
  const changed=async id=>{service.current(id).revision++;await service.save(id);return clone(service.current(id));};
- function detailCandidate(project,page,candidateId){
-  const local=visualPageState(project,page.id).candidates.find(c=>c.id===candidateId);
-  if(local)return local;
-  const branch=page.visualDetailBranch;
-  if(branch?.source.id!==candidateId)return null;
-  const original=visualPageState(project,branch.sourcePageId).candidates.find(c=>c.id===candidateId);
-  return isDeepStrictEqual(detailSource(visualArtifact(original)),branch.source)?original:null;
- }
  function assertDetailBranchSource(project,page,input){
   const source=input?.detailTarget?.source;
   if(!page?.visualDetailBranch||source?.kind!=='candidate'||page.visualDetailBranch.source.id!==source.id)return null;
-  const candidate=detailCandidate(project,page,source.id);
-  if(!isDeepStrictEqual(detailSource(visualArtifact(candidate)),source))fail('独立局部修改的原图或具体版本已变化，请核对工程中的原记录',409);
+  const candidate=visualDetailCandidate(project,page,source.id);
+  if(!matchesVisualDetailSource(candidate,source))fail('独立局部修改的原图或具体版本已变化，请核对工程中的原记录',409);
   return candidate;
  }
  const imageFile=(id,file)=>{if(typeof file!=='string'||isAbsolute(file))fail('视觉图片文件须属于当前工程',409);const root=resolve(service.directory(id)),path=resolve(root,file),within=relative(root,path);if(!within||within.startsWith('..')||isAbsolute(within))fail('视觉图片文件须属于当前工程',409);return path;};
@@ -92,7 +82,7 @@ export function createVisualDrafts(service,planning) {
   if(service.current(id)!==p)fail('保存期间工程已变化，请重新核对参考与输入',409);
   if(value.savedStyleId){const {style}=await savedStyleArtifacts(service,id,value.savedStyleId);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);body.savedStyleId=style.id;body.savedStyle=style;}
   if(value.detailTarget?.sourceCandidateId){
-   const candidate=detailCandidate(p,page,value.detailTarget.sourceCandidateId);
+   const candidate=visualDetailCandidate(p,page,value.detailTarget.sourceCandidateId);
    if(!candidate)fail('请选择当前界面的视觉稿版本或本页已冻结的局部修改原图',409);
    await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择局部原版本',409);body.sourceCandidateId=candidate.id;
   }
@@ -101,8 +91,8 @@ export function createVisualDrafts(service,planning) {
    if(candidate&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
   }
   if(value.detailTarget){
-   const candidate=visualArtifact(s.candidates.find(c=>c.id===body.sourceCandidateId)),ref=body.structureReference;
-   const source=candidate?detailSource(candidate):ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
+   const candidate=s.candidates.find(c=>c.id===body.sourceCandidateId),ref=body.structureReference;
+   const source=candidate?visualDetailSourceFor(candidate):ref?{kind:'reference',id:ref.id,interfaceVersionId:ref.source?.candidateId??ref.id,file:ref.file,sha256:ref.sha256,width:ref.width,height:ref.height}:null;
    body.detailTarget=freezeDetailTarget(value.detailTarget,source);
   }
   body.preservation=freezeVisualPreservation(service,id,{...page,width:value.width,height:value.height},body,value.preservation);
@@ -130,17 +120,19 @@ export function createVisualDrafts(service,planning) {
    return {project:clone(p),pageId:prior.pageId};
   }
   const sourcePage=service.pageFor(p,value.pageId),input=inputFor(s,sourcePage.id),source=input?.detailTarget?.source;
-  if(input?.digest!==value.inputDigest||source?.kind!=='candidate'||!input.preservation||!unresolvedAttempt(p,s.attempts,sourcePage.id))fail('请核对仍待处理的原视觉请求，并先保存基于具体视觉版本的局部修改需求',409);
+  if(input?.digest!==value.inputDigest||source?.kind!=='candidate'||!input.preservation||!visualUnresolvedAttempt(p,sourcePage.id))fail('请核对仍待处理的原视觉请求，并先保存基于具体视觉版本的局部修改需求',409);
   const conflict=visualDetailSourceConflict(input);
   if(conflict)fail(conflict,409);
   const ownCandidate=()=>visualPageState(p,sourcePage.id).candidates.find(c=>c.id===source.id);
   const candidate=ownCandidate();
-  if(!isDeepStrictEqual(detailSource(visualArtifact(candidate)),source))fail('所选视觉稿图片或版本已变化，请重新核对原图',409);
+  if(!matchesVisualDetailSource(candidate,source))fail('所选视觉稿图片或版本已变化，请重新核对原图',409);
   await image(id,candidate.id);
-  if(service.current(id)!==p||!p.pages.includes(sourcePage)||inputFor(s,sourcePage.id)?.digest!==input.digest||!unresolvedAttempt(p,s.attempts,sourcePage.id)||!isDeepStrictEqual(detailSource(visualArtifact(ownCandidate())),source))fail('原页面的需求、视觉稿或请求状态已变化，请重新核对',409);
+  if(service.current(id)!==p||!p.pages.includes(sourcePage)||inputFor(s,sourcePage.id)?.digest!==input.digest||!visualUnresolvedAttempt(p,sourcePage.id)||!matchesVisualDetailSource(ownCandidate(),source))fail('原页面的需求、视觉稿或请求状态已变化，请重新核对',409);
   const {digest:previousDigest,preservation,...original}=input,revision=p.revision;
   const binding=p.conversationBindings.interfaces.find(v=>v.pageIds.includes(sourcePage.id));
+  const pagesBefore=[...p.pages];
   const page=service.appendPage(p,{name:sourcePage.name.slice(0,110)+' · 局部修改',width:input.width,height:input.height});
+  const rollbackHistory=service.history.record({...p,pages:pagesBefore});
   page.visualDetailBranch={sourcePageId:sourcePage.id,inputDigest:previousDigest,source:clone(source)};
   const record={operationId:operation.operationId,kind,input:operation,pageId:page.id};
   const operations=p.pageOperations??=[];
@@ -153,6 +145,7 @@ export function createVisualDrafts(service,planning) {
    return {project:await changed(id),pageId:page.id};
   }
   catch(error){
+   rollbackHistory();
    if(service.current(id)===p){
     p.pages=p.pages.filter(v=>v!==page);binding.pageIds=binding.pageIds.filter(v=>v!==page.id);if(s.pageInputs)delete s.pageInputs[page.id];
     p.pageOperations=operations.filter(v=>v!==record);
@@ -370,7 +363,7 @@ export function createVisualDrafts(service,planning) {
   await checkPreservationAssets(p.id,i);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
-  if(unresolvedAttempt(p,s.attempts,page.id))fail('原视觉稿请求仍待核实，停止新的调用');
+  if(visualUnresolvedAttempt(p,page.id))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');
   if(c.revisionMessage!==undefined&&!text(c.revisionMessage,4000))fail('请填写具体视觉稿修订意见');
   const parent=c.parentCandidateId?visualArtifact(s.candidates.find(a=>a.id===c.parentCandidateId)):null;
@@ -394,7 +387,7 @@ export function createVisualDrafts(service,planning) {
   }
   if(structureReference)structureReference=await requestArtifact(service,p.id,structureReference);
   const referenceBindings=[];for(const binding of i.referenceBindings??[])referenceBindings.push({...clone(binding),reference:await checkScopedReference(service,planning,p.id,binding.reference)});
-  const creationSource=i.sourceCandidateId?visualArtifact(i.detailTarget?.source?.kind==='candidate'?detailCandidate(p,page,i.sourceCandidateId):s.candidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
+  const creationSource=i.sourceCandidateId?visualArtifact(i.detailTarget?.source?.kind==='candidate'?visualDetailCandidate(p,page,i.sourceCandidateId):s.candidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
   const sourceConflict=visualCandidateSourceConflict(i,creationSource);
   if(sourceConflict)fail(sourceConflict,409);
   if(i.sourceCandidateId&&!creationSource)fail('创作依据版本缺失，请恢复原候选',409);
@@ -409,6 +402,8 @@ export function createVisualDrafts(service,planning) {
   const attemptId=randomUUID(),directory=resolve(service.directory(p.id),'visual-drafts',attemptId),parameters={prompt,...((parent||creationSource||structureReference||styleReferences.length||referenceBindings.length)?{referenced_image_paths:[...new Set([...(parent?[parentPath]:[]),...(creationSource?[creationSourcePath]:[]),...(structureReference?[structureReference.path]:[]),...styleReferences.map(r=>r.path),...referenceBindings.map(b=>b.reference.path)])]}:{}),transparent_background:false};
   const frozen={kind:'visual-draft',...(referenceBindings.length?{referenceBindings}:{}),...(i.savedStyle?{savedStyle:clone(i.savedStyle),styleReferences}:{}),...(creationSource?{creationSourceCandidate:{id:creationSource.id,file:creationSource.file,path:creationSourcePath,sha256:creationSource.sha256}}:{}),...(stylePage?{styleVersionId:stylePage.styleVersionId,styleDigest:stylePage.style.digest,styleReferences}:{}),...(structureReference?{...(stylePage?{styleCreationId:stylePage.id,styleCreationDigest:stylePage.digest}:{}),structureReference}:{}),projectId:p.id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(v=>v.pageIds.includes(page.id))?.id,interfaceVersionId:attemptId,parentVersionId:i.detailTarget?.source.interfaceVersionId??parent?.id??creationSource?.id??visualPageState(p,page.id).selection?.candidateId??null,inputDigest:i.digest,input:clone(i),approvalId:approval.id,approval:clone(approval),attemptId,parameters,toolContract:clone(visualToolContract),parentCandidateId:parent?.id??null,parentCandidate:parent?{id:parent.id,file:parent.file,path:parentPath,sha256:parent.sha256}:null,revisionMessage:c.revisionMessage??null,revisionScope:c.revisionScope??null,storage:{directory,rawResultPath:join(directory,'raw-result.json'),candidatePngPath:join(directory,'original.png')}};
   frozen.requestDigest=digest(frozen);
+  if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest)fail('准备期间页面或视觉稿需求已变化，请重新审阅范围',409);
+  assertDetailBranchSource(p,page,i);
   // 在第一个异步写入前占用本次探索，防止不同请求标识同时越过预算检查。
   const attempt={id:attemptId,requestId:value.requestId,approvalId:approval.id,inputDigest:i.digest,requestDigest:frozen.requestDigest,status:'submitting',context:clone(frozen),createdAt:new Date().toISOString()};s.attempts.push(attempt);
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}

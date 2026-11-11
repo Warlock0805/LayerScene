@@ -1,9 +1,9 @@
 import { initScopedReferences } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { visualPageState, pageSourceImage } from './page-state.js';
+import { matchesVisualDetailSource,visualDetailCandidate,visualPageState,visualUnresolvedAttempt,pageSourceImage } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
-export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch}) {
+export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(label,n)=>{const l=el('label',label);l.append(n);return l;};
  const input=(id,value='',type='text')=>{const n=el('input',null,id);n.value=value;n.type=type;return n;};
@@ -41,7 +41,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   const result=await api(target.base+'/fork-visual-detail',{operationId:detailBranchOperations.get(key),pageId:target.pageId,inputDigest:input.digest});
   if(!current(target))return;
   acceptProject(result.project);
-  await onDetailBranch(result.pageId,target.pageId);
+  await onDetailBranch(result.pageId);
  }));
  const detailBranchOperations=new Map();
  detailBranch.append(el('p','原请求仍待核对。可保留原请求和原图，另建局部修改页面并单独审阅新预算。'),forkDetail);approval.append(detailBranch);
@@ -125,11 +125,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   renderAdvice(getProject());
   const s=candidateState(getProject(),pageId),a=approvalFor(s),candidate=s.candidates.find(c=>c.id===choice.value),used=a?s.attempts.filter(t=>t.approvalId===a.id&&t.dispatchedAt).length:0,readOnly=focusTask?'原请求仅供查看，请返回正常创作界面。':settingsSession?'请先应用批次设置并返回总览。':'';
   let inputReason='';try{ensureSaved({historical:true});}catch(error){inputReason=error.message;}
-  const savedSource=s.input?.detailTarget?.source,project=getProject(),pendingAttempt=s.attempts.some(a=>
-   !['completed','failed','result-rejected'].includes(a.status)&&!(project.directionReplacements?.records??[]).some(r=>r.affected.some(v=>
-    v.requestId&&v.requestId===a.requestId||v.stage==='visual'&&v.approvalId===a.approvalId&&v.pageId===pageId)));
+  const savedSource=s.input?.detailTarget?.source,pendingAttempt=visualUnresolvedAttempt(getProject(),pageId);
   detailBranch.hidden=forkDetail.hidden=!onDetailBranch||!!readOnly||!!resultContext||creationMode.value!=='visual-draft'||!pendingAttempt||
-   savedSource?.kind!=='candidate'||!s.candidates.some(c=>c.id===savedSource.id);
+   savedSource?.kind!=='candidate'||!matchesVisualDetailSource(s.candidates.find(c=>c.id===savedSource.id),savedSource);
   forkDetail.disabled=busy||!!inputReason||!!visualDetailSourceConflict(s.input);
   const v=approvalValue(),budgetChanged=a&&['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]);
   const submitReason=readOnly||(active?'原请求仍在途或结果待核实，请在任务中心核对。':visualDetailSourceConflict(s.input)||(!s.input?'请先保存创作需求。':!a?.callAuthorized?'请先确认当前输入的视觉稿范围与预算。':used>=a.maxCalls?(resultContext?'当前候选原批准的视觉稿预算已用尽，请返回正常创作入口另行审阅范围与预算。':'当前批准的视觉稿预算已用尽，请重新审阅范围与预算。'):inputReason||budgetChanged?'需求或批准范围已有修改，请保存并重新审阅确认。':!binding?'聊天连接尚未就绪，请等待状态读取。':''));
@@ -192,8 +190,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   const state=visualPageState(p,pageId),ref=p.referencePlanning?.references.find(r=>r.id===sourceReference.value&&!r.deletedAt);
   const source=state.input?.detailTarget?.source;
   const candidates=batchResult()?state.candidates.filter(c=>c.approvalId===resultContext.range.approvalId||(source?.kind==='candidate'&&c.id===source.id)):state.candidates;
-  const branch=getPage().visualDetailBranch,original=branch&&visualPageState(p,branch.sourcePageId).candidates.find(c=>c.id===branch.source.id);
-  const artifact=original?.effective??original,branchSource=original&&artifact.sha256===branch.source.sha256&&artifact.file===branch.source.file?branch.source:null;
+  const page=getPage(),branch=page.visualDetailBranch;
+  const branchSource=branch&&visualDetailCandidate(p,page,branch.source.id)?branch.source:null;
   const detailOption=(c,label)=>({kind:'candidate',id:c.id,key:'candidate:'+c.id,label,url:base()+'/visual-images/'+c.id,width:c.width,height:c.height});
   detail.render([
    ...(ref?[{kind:'reference',id:ref.id,key:'reference:'+ref.id,label:'原界面：'+ref.name,url:base()+'/references/'+ref.id,width:ref.width,height:ref.height}]:[]),
@@ -244,8 +242,11 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   visibleStep='input';render(getProject());cache();message('单项设置已载入，请保存需求并审阅本次范围与预算。');
  }
  return {readSettings,loadSettings,registerCreationMode,refreshModeFeedback:showModeFeedback,close(){cache();clearTimeout(timer);session++;busy=false;root.hidden=true;if(previewRoot)previewRoot.hidden=true;},async open(options={}){
-  cache();clearTimeout(timer);adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;returnTo=options.onReturn??null;
-  heading.querySelector('button').textContent=returnTo?options.backLabel??'返回批量总览':'返回画布';
+  cache();clearTimeout(timer);adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;
+  const sourcePageId=getPage().visualDetailBranch?.sourcePageId,sourceExists=()=>getProject()?.pages.some(page=>page.id===sourcePageId);
+  const returnToSource=!options.onReturn&&onDetailSource&&sourceExists();
+  returnTo=options.onReturn??(returnToSource?()=>sourceExists()?onDetailSource(sourcePageId):onBack():null);
+  heading.querySelector('button').textContent=options.onReturn?'返回批量总览':returnToSource?'返回原画布':'返回画布';
 
   focusTask=options.requestId?options:null;focusLocated=false;for(const n of [save,approve,submit,revise,restore,select,...Object.values(stepButtons)])n.disabled=false;choice.disabled=revisionSource.disabled=false;
   settingsApply.disabled=false;session++;entryMode=options.entry??(options.settings?.source?.kind==='current-image'?'screenshot':visualPageState(getProject(),getPage().id).input?.structureReferenceId?'screenshot':'text');busy=false;projectId=getProject().id;pageId=getPage().id;root.hidden=false;active=null;candidateKey=null;sourceKey=null;

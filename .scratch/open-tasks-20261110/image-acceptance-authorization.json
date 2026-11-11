@@ -64,6 +64,7 @@
       "manifestAdditionalFiles": {"markdown": 23, "python": 20, "json": 1},
       "callbackReceived": true,
       "hostTurnId": "01a1c99d-af78-75f0-bfdb-3c986dd5a54e",
+      "historicalNativeReplay": {"state": "verified", "files": 45, "viewedImages": 1, "at": 1794384030000},
       "bindingStateAtFollowup": "expired"
     }
   ],

@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-11T08:07:19.5090456Z",
+  "draftId": "p12-reverse-project-change-text-20261111",
+  "stage": "waiting",
+  "draftRevision": 1,
+  "inputRevision": 126,
+  "sourceCodexProjectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+  "sourceBindingId": "95ae971c-d705-46c2-94d1-fefc7b2ef53d",
+  "before": "已回流文字",
+  "intended": "P12接续确认",
+  "oldStage": "unknown",
+  "oldRequestId": "p12-text-20261110-28bf0b54-01",
+  "oldRequestRefs": 0,
+  "imageCalls": 0
+}

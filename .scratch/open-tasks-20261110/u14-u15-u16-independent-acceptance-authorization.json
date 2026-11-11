@@ -1,0 +1,75 @@
+{
+  "approvedBy": "本开发聊天用户答复：批准三条独立验收链",
+  "at": "2026-11-11T10:12:41.863847+00:00",
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "limits": {
+    "necessaryRenewal": 1,
+    "identityNotice": 1,
+    "diagnosticsPerSample": 1,
+    "imagesPerSample": 1
+  },
+  "renewalsUsed": 0,
+  "identityNoticesUsed": 0,
+  "samples": {
+    "U14": {
+      "original": {
+        "requestId": "18040ba4-82bc-453a-89b6-c199d9cfb699",
+        "pageId": "2c78a246-c917-4f86-bf88-b67a45fd9ff3",
+        "state": "unknown",
+        "actualImageCalls": 0
+      },
+      "independent": {
+        "pageId": "4fdaf51d-4e0a-44d5-8ca0-fce2374d1491",
+        "inputDigest": "8d64d686298a485e3db63ec059fffe642cb0356d2282ece028db7f6e5323dca8",
+        "referenceId": "69da77ec-9bd2-42f2-a5a9-317834aa0510",
+        "referenceSha256": "e7dc6515637c6ae1173b21add9f06816339fd8bb12904d1166eaa27a050574c9",
+        "revision": 167,
+        "imageCalls": 0,
+        "submissions": 0,
+        "diagnosticsUsed": 0
+      }
+    },
+    "U15": {
+      "original": {
+        "requestId": "8bba569a-5594-490b-9134-4fb7da9a642e",
+        "pageId": "58b561b8-35f6-4bbe-ad4a-0075b9aff35c",
+        "state": "unknown",
+        "actualImageCalls": 0
+      },
+      "independent": {
+        "pageId": "d55d9ca2-4909-4471-917c-feb24abc83b4",
+        "inputDigest": "a03559a7f8c886bf55048df464f090bcb218a6b1c25c906308abb0bc2870212f",
+        "referenceId": null,
+        "referenceSha256": null,
+        "revision": 169,
+        "imageCalls": 0,
+        "submissions": 0,
+        "diagnosticsUsed": 0
+      }
+    },
+    "U16": {
+      "original": {
+        "requestId": "82239e84-8d27-4b83-92ac-70a4c3750c0f",
+        "attemptId": "3339e469-daa1-4c98-93e6-f0a2823e04f6",
+        "pageId": "f61d7d5f-4e3c-434d-8df2-99c2fb716ab6",
+        "state": "unknown",
+        "actualImageCalls": 0
+      },
+      "independent": {
+        "sourceVersionId": "69db99f9-132f-4306-ae1f-ba30354fcfd2",
+        "sourceSha256": "be469ee2e97bda0cdbe442cf0a859d4d9dec4476ea1305654b7c17fa31bbd6cd",
+        "region": {
+          "x": 131,
+          "y": 850,
+          "width": 130,
+          "height": 81
+        },
+        "gate": "旧尝试仍占用同一具体版本所在页面的执行入口，独立链待核对正式路径",
+        "submissions": 0,
+        "diagnosticsUsed": 0,
+        "imageCalls": 0
+      }
+    }
+  }
+}

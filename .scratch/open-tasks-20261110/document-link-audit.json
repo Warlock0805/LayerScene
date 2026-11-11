@@ -1,7 +1,7 @@
 {
-  "at": "2026-11-11T04:47:28.067Z",
+  "at": "2026-11-11T05:08:01.344Z",
   "files": 68,
-  "localLinks": 754,
+  "localLinks": 761,
   "missing": [],
   "results": [
     {
@@ -30,7 +30,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
-      "links": 21
+      "links": 22
     },
     {
       "file": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
@@ -86,7 +86,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/acceptance-status.md",
-      "links": 31
+      "links": 32
     },
     {
       "file": ".scratch/open-tasks-20261110/browser-acceptance.md",
@@ -114,7 +114,7 @@
     },
     {
       "file": ".scratch/open-tasks-20261110/current-run.md",
-      "links": 31
+      "links": 34
     },
     {
       "file": ".scratch/open-tasks-20261110/zero-image-continuation-proposal.md",
@@ -154,7 +154,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/requirements-map.md",
-      "links": 20
+      "links": 21
     },
     {
       "file": ".scratch/portable-codex-connection/ticket-plan.md",
@@ -202,7 +202,7 @@
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P12-acceptance.md",
-      "links": 26
+      "links": 27
     },
     {
       "file": ".scratch/portable-codex-connection/evidence/20261110-P13-acceptance.md",

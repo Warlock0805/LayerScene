@@ -1,6 +1,6 @@
 # 20项任务验收状态
 
-集成分支：`codex/open-tasks-integration-20261110`。当前产品核心补修：`26265ae2309fafebe00d98de0c72fbffa714856d`，插件补修`57da6bcc89ed5f54bb0e12f50870582f6ddd210a`。更新时间：2026-11-10T17:23:35.843Z。
+集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `f4bdd8ac`，已同步的叠境面板源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
 
 本范围9项完成、11项开放；全库138票为124 completed、3 wontfix、11开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
@@ -12,7 +12,7 @@
 | [P06](../portable-codex-connection/issues/06-work-chat-availability-continuation.md) | completed | 时效补修受控成功/失败与固定地址过期阻塞、原操作准备及返回通过；额外批准的同原操作真实续期已核验保存，见单文字现场记录。 |
 | [P07](../portable-codex-connection/issues/07-persistent-pending-drafts.md) | completed | 已验真实双标签草稿继续、取消、刷新及不自动提交。 |
 | [P09](../portable-codex-connection/issues/09-scoped-artifacts-access.md) | completed | 两职责真实跨目录限定访问、预检及返回输入保持通过；图片生成仅工具目录证据。 |
-| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、同绑定续期及后继只读诊断已验。同草稿重审并点击一次开始后已登记原意图，原结果待核对；文字闭环未验。 |
+| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、同绑定续期及后继只读诊断已验。同草稿开始一次后已登记原意图，原结果待核对。提交反馈已修复并复审，真实文字闭环未验。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
 | [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 真实侧栏面板刷新、目标和职责核对通过，原单文字回流已采用保存。返回入口补修通过39项相关回归并已同步现有0.1.2，更新后宿主导航、面板提交和原请求闭环待验。 |
 | [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证，首项结合适用窄窗用例核对；真实图片和视觉质量仍待批准、待验。 |

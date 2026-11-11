@@ -15,14 +15,14 @@
 | [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、同绑定续期及后继只读诊断已验。同草稿开始一次后已登记原意图，原结果待核对。提交反馈已修复并复审，真实文字闭环未验。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
 | [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 真实侧栏面板刷新、目标和职责核对通过，原单文字回流已采用保存。返回入口补修通过39项相关回归并已同步现有0.1.2，更新后宿主导航、面板提交和原请求闭环待验。 |
-| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证，首项结合适用窄窗用例核对；真实图片和视觉质量仍待批准、待验。 |
+| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证，首项结合适用窄窗用例核对；已批准一张奖励截图样本，真实图片和视觉质量待验。 |
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验；原生图片工具同时调用未验，保持开放。 |
-| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 固定地址精确单实例及未批准局部提案已核对；指定新候选、质量及跨实例同步仍待图片批准。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 固定地址精确单实例及局部提案已核对；已批准一张 C02 样本，新候选、质量及跨实例同步待验。 |
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
 | [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 固定地址保留风格、按钮整体右移50px输入及审阅/返回/重开已补证；真实图片及质量待验。 |
-| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 固定地址无原图文字起点及512×512原需求已复核；真实创作及质量待验。 |
+| [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 固定地址无原图文字起点及512×512原需求已复核；已在获批副本保存一次调用预算，真实创作及质量待验。 |
 | [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 固定地址具体版本、实际矩形圈选及保存重开已补证；真实局部细节图及质量仍待验。 |
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | 等待U02；用户明确保留开放，后续需插件完整同任务承载与收益比较能力。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
@@ -31,4 +31,4 @@
 
 插件验收见[当前状态审查](candidate-state-review.md)和[面板对比验证](../usability-and-integration/evidence/20261111-U02-panel-contrast.md)。P12后继项目更换已保存，同绑定续期与只读诊断通过。原文字草稿已点击开始一次并登记原请求，结果仍为 `unknown`，后续只核对同一原请求。见[真实宿主与浏览器记录](p12-existing-binding-recovery-live.md)及[提交反馈复验](p12-draft-dispatch-review.md)。
 
-[固定地址五路线点验](canvas-local-browser.md)补足本地入口、未批准审阅、返回和浏览器重开，源文件及原工程保持；U05首项核对，整票9/20结论保持。真实宿主和图片质量继续按各票核对。
+[固定地址五路线点验](canvas-local-browser.md)记录本地入口、审阅、返回和浏览器重开。用户后续批准五个具体样本。当前主聊天连接续期、资料核验及各样本实际执行见[图片验收记录](image-validation-live.md)。

@@ -25,6 +25,18 @@
   "stopCondition": "首次返回、失败、未知或保存受阻后仅核对原请求或补存原结果",
   "identityNoticeUsed": 1,
   "renewalVerifiedAt": "2026-11-11T06:09:03.225006Z",
+  "u10FollowupAuthorization": {
+    "source": "本聊天用户答复：批准续期和必要诊断",
+    "sameProjectAndThreadOnly": true,
+    "renewalLimit": 1,
+    "identityNoticeLimit": 1,
+    "renewalUsed": 0,
+    "identityNoticeUsed": 0,
+    "additionalDiagnosticLimit": 1,
+    "additionalDiagnosticUsed": 0,
+    "diagnosticCondition": "先核对原诊断，仅当产品因到期无法收存已核对的原结果时再用剩余只读额度核验同一原图和产品必需规则文件",
+    "existingImageCallLimit": 1
+  },
   "diagnostics": [
     {
       "sample": "U05",

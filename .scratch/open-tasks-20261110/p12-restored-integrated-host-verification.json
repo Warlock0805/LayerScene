@@ -1,0 +1,26 @@
+{
+  "sourceCommit": "7f94d25d294413c9a587fad6dc8a784408dd4ec4",
+  "start": "2026-11-11T08:12:03.7315818Z",
+  "end": "2026-11-11T08:23:28.1107737Z",
+  "exitCode": 0,
+  "files": [
+    "test/editor/codex-editing.test.js",
+    "test/editor/visual-drafts.test.js",
+    "test/editor/portable-project.test.js",
+    "test/editor/pending-drafts.test.js",
+    "test/editor/host-diagnostics.test.js",
+    "test/editor/component-generation.test.js"
+  ],
+  "logSha256": "843F9DFE88C2AD2AFF7FEBE8EEB3099F62385681C1016936B299749514DBD4B9",
+  "tap": [
+    "1..179",
+    "# tests 180",
+    "# suites 0",
+    "# pass 180",
+    "# fail 0",
+    "# cancelled 0",
+    "# skipped 0",
+    "# todo 0",
+    "# duration_ms 684271.3791"
+  ]
+}

@@ -1,6 +1,6 @@
 import {componentAnalysisOperation,continuousProductionOperation} from './business-operation.js';
 // 原任务、批准和首次准备意图共用持久草稿；返回画布不取消已确认操作。
-export function createPendingDraftWorkbench({root,api,getProject,getPage,isActive=()=>true,onReturn=()=>{},onResult=()=>{},onPending=()=>{},onLocalRollback=()=>{},onPrepareBatch}){
+export function createPendingDraftWorkbench({root,api,getProject,getPage,isActive=()=>true,onReturn=()=>{},onResult=()=>{},onPending=()=>{},onProductionReturn=()=>{},onPrepareBatch}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
  const section=el('section',null,'pending-drafts'),status=el('p',null,'pending-drafts-status'),items=el('div',null,'pending-drafts-items');section.className='card';status.setAttribute('role','status');section.append(el('h3','待提交草稿'),status,items);root.append(section);
  const base=id=>`/api/projects/${encodeURIComponent(id)}/pending-drafts`;let drafts=[],scopeProject=null,generation=0,refreshSequence=0,preparationTimer=null;
@@ -34,13 +34,16 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
    }catch(error){
     if(!current(own))return;
     restoredStatus.textContent=error.message;
-    if(!error.notDispatched)return;
+    const production=continuousProductionOperation(draft.operation.path);
+    if(!error.notDispatched&&!(production&&error.draftChanges?.length))return;
     restoredContext=null;
-    if(continuousProductionOperation(draft.operation.path)){
-     const focused=document.activeElement,returnFocus=focused===start||hadFocus&&focused===document.body;
+    if(production){
+     let focused=document.activeElement;
+     while(focused&&focused!==restored)focused=focused.parentElement;
+     const returnFocus=!!focused||hadFocus&&document.activeElement===document.body;
      restored.hidden=true;restored.replaceChildren();
      status.textContent=error.message;
-     onLocalRollback(error.message,returnFocus);
+     onProductionReturn(error.message,returnFocus);
      return;
     }
     start.remove();restored.querySelector('#pending-draft-return')?.focus();

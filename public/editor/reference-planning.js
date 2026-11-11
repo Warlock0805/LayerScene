@@ -1,6 +1,7 @@
 import { pageDraft, pageSourceImage, belongsToCurrentVersion, analysisRecheckInstructions, stylePageDraft } from '/page-state.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { preserveDetails } from './disclosure-state.js';
+import { selectedProductionScope } from './business-operation.js';
 export function initReferencePlanning({root,productionRoot,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onState}) {
   const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
   const field=(label,node)=>{const n=el('label',label);n.append(node);return n;};
@@ -201,9 +202,12 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     const state=continuousState;
     if(!draft||input.pageId!==pageId||input.listDigest!==draft.digest||state?.draft?.digest!==draft.digest||state.analysis?.isCurrentDraft===false)return false;
     if(input.expectedPageDigest!==undefined&&input.expectedPageDigest!==state.pageDigest)return false;
-    const ids=input.componentIds??draft.rows.map(row=>row.id),scope=state.scope;
-    if(!scope||!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!scope.members.some(member=>member.componentId===id)))return false;
-    const newIds=scope.newComponentIds.filter(id=>ids.includes(id)),budgets=input.memberBudgets??[];
+    const ids=input.componentIds??draft.rows.map(row=>row.id);
+    if(!state.scope||!Array.isArray(ids)||new Set(ids).size!==ids.length)return false;
+    const scope=selectedProductionScope(state.scope,ids);
+    if(!scope.members.length||scope.members.length+scope.blockedComponentIds.length!==ids.length)return false;
+    if(input.expectedScope!==undefined&&JSON.stringify(canonical(input.expectedScope))!==JSON.stringify(canonical(scope)))return false;
+    const newIds=scope.newComponentIds,budgets=input.memberBudgets??[];
     if(!Array.isArray(budgets)||budgets.length!==newIds.length||newIds.some(id=>!budgets.some(member=>member?.componentId===id&&Number.isInteger(member.maxCalls)&&member.maxCalls>0))||budgets.reduce((sum,member)=>sum+member.maxCalls,0)!==input.maxCalls)return false;
     const review=input.productionReview;
     return !review||!!review.preservation&&Array.isArray(review.textDependencies)&&Array.isArray(review.preservedLayerIds);
@@ -409,7 +413,8 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
     if(saveProduction){if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');cache();await saveProduction({componentIds:selectedIds(),productionReview:productionReview(),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),stopCondition:productionStop.value},()=>current(target));return;}
     const selected=selectedIds();if(selected.length&&selected.every(id=>continuousState.cards.some(c=>c.componentId===id&&c.versionId&&c.instanceId))){cache();activeRoot.hidden=true;onBack();return;}
     if(JSON.stringify(canonical(values()))!==JSON.stringify(canonical(savedValues(draft))))throw new Error('存在尚未保存的组件修订，请先保存清单');
-    const result=await api(`${target.base}/continuous-create`,{pageId:target.pageId,listDigest:draft.digest,componentIds:selectedIds(),expectedPageDigest:continuousState.pageDigest,productionReview:productionReview(),maxCalls:Number(productionBudget.value),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),...(memberBudgets.size?{route:'transparent-first-v3',stopCondition:productionStop.value,actor:'user',purpose:'production'}:{})});
+    const expectedScope=restoredProduction?.expectedScope!==undefined?selectedProductionScope(continuousState.scope,selected):undefined;
+    const result=await api(`${target.base}/continuous-create`,{pageId:target.pageId,listDigest:draft.digest,componentIds:selected,expectedPageDigest:continuousState.pageDigest,expectedScope,productionReview:productionReview(),maxCalls:Number(productionBudget.value),memberBudgets:[...memberBudgets].map(([componentId,n])=>({componentId,maxCalls:Number(n.value)})),...(memberBudgets.size?{route:'transparent-first-v3',stopCondition:productionStop.value,actor:'user',purpose:'production'}:{})});
     if(!current(target))return;restoredProduction=null;if(result.project){acceptProject(result.project);render(result.project);}if(result.state?.draft)renderContinuous(result.state);else await loadContinuous(target);
     if(!current(target))return;
     message(result.batch?.members.every(m=>m.kind==='qualified-version')?'已冻结具体合格素材，0次新增调用；待实际观察交付主体并登记布局，可返回画布。':'当前范围与新增预算已保存，沿原批准和原请求继续制作；可返回画布编辑已完成图层。');

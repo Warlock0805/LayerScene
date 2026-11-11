@@ -5,7 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
 import {componentPageItems,visualPageState} from './page-state.js';
-import {componentAnalysisOperation} from '../../public/editor/business-operation.js';
+import {componentAnalysisOperation,continuousProductionOperation} from '../../public/editor/business-operation.js';
 
 const clone=value=>structuredClone(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -16,7 +16,7 @@ export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|vis
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateProductionReservation,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
  async function exclusive(id,action){const prior=locks.get(id)??Promise.resolve(),next=prior.catch(()=>{}).then(action);locks.set(id,next);try{return await next;}finally{if(locks.get(id)===next)locks.delete(id);}}
@@ -75,12 +75,21 @@ export function createPendingDrafts({service,validate,preflight=async()=>({ready
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
   validate?.(value);
   const prepared=await preflight(value);if(!prepared.ready){const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);error.conversationWait=prepared.conversationWait;throw error;}
-  const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));if(afterChecks.length)throw new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);
+  const reserve=()=>reserveIntent(id,value),production=continuousProductionOperation(value.operation.path);
+  const original=production?await service.candidateOperation(id,reserve):await reserve();
+  if(original)return original;
+  try{const result=await dispatch(clone(value));value.stage='submitted';if(result?.submissionReceipt){assertNoCredentials(result.submissionReceipt);value.submissionReceipt=clone(result.submissionReceipt);}value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};}value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};}
+ }
+ async function reserveIntent(id,value){
+  await mkdir(directory(id),{recursive:true});
+  const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));
+  if(afterChecks.length){const error=new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);error.draftChanges=afterChecks;throw error;}
+  if(continuousProductionOperation(value.operation.path))validateProductionReservation?.(value);
   value.requestId=value.operation.input.requestId??randomUUID();value.stage='unknown';value.updatedAt=new Date().toISOString();value.intent={registeredAt:value.updatedAt,requestId:value.requestId};
   // 排他文件是跨标签和服务重启后的派发资格；即使登记后中断，也不重投。
-  await mkdir(directory(id),{recursive:true});let claim;try{claim=await open(join(directory(id),checked(draftId)+'.intent'),'wx',0o600);await claim.writeFile(JSON.stringify(value.intent));await claim.sync();}catch(error){if(error.code==='EEXIST'){const original=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));value.requestId=original.requestId;value.intent=original;await write(id,value);return {draft:value,reused:true};}throw new ProjectError('草稿提交意图保存失败；业务尚未发送',500);}finally{await claim?.close();}
+  const intentFile=join(directory(id),checked(value.id)+'.intent');
+  let claim;try{claim=await open(intentFile,'wx',0o600);await claim.writeFile(JSON.stringify(value.intent));await claim.sync();}catch(error){if(error.code==='EEXIST'){const original=JSON.parse(await readFile(intentFile,'utf8'));value.requestId=original.requestId;value.intent=original;await write(id,value);return {draft:value,reused:true};}throw new ProjectError('草稿提交意图保存失败；业务尚未发送',500);}finally{await claim?.close();}
   await write(id,value);
-  try{const result=await dispatch(clone(value));value.stage='submitted';if(result?.submissionReceipt){assertNoCredentials(result.submissionReceipt);value.submissionReceipt=clone(result.submissionReceipt);}value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};}value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};}
  }
  function preparationSummary(p,value){
   const body=value.operation.input,approval=[...(p.visualDrafts?.approvals??[]),...(p.componentGeneration?.revisionApprovals??[])].find(a=>a.id===body.context?.approvalId),proposal=p.componentGeneration?.revisionProposals?.find(r=>r.id===approval?.proposalId);

@@ -75,9 +75,9 @@ export function createContinuousCreation(service,planning) {
   const existingComponentIds=members.filter(m=>m.approvalId||m.kind==='qualified-version').map(m=>m.componentId),newComponentIds=members.filter(m=>!m.approvalId&&m.kind!=='qualified-version').map(m=>m.componentId);
   return {members,existingComponentIds,newComponentIds,blockedComponentIds,maxNewCalls:newComponentIds.length};
  }
- function inspect(id,pageId){const p=service.current(id),page=service.pageFor(p,pageId),d=draftFor(p,page.id);
+ function inspect(id,pageId,selected){const p=service.current(id),page=service.pageFor(p,pageId),d=draftFor(p,page.id);
   if(!d)return {pageId:page.id,draft:null,analysis:analysisFor(p,page.id,d),source:null,cards:[],ordinaryTexts:[],batch:null,assembly:null,scope:{members:[],newComponentIds:[],existingComponentIds:[],blockedComponentIds:[],maxNewCalls:0},details:{analyses:copy(state(id).analyses)}};
-  const source=p.referencePlanning.references.find(r=>r.id===d.basis.visualBasis.referenceId),scope=scopeFor(p,d);
+  const source=p.referencePlanning.references.find(r=>r.id===d.basis.visualBasis.referenceId),scope=scopeFor(p,d,selected);
   const candidates=(p.sceneAssembly?.batches??[]).filter(b=>!executionStopped(p,'batch',b.id)&&b.listDigest===d.digest&&b.pageId===page.id&&matchesReuses(p,d,b)&&b.source.id===source?.id&&b.source.sha256===source?.sha256&&b.members.every(m=>{const original=p.referencePlanning.versions.find(v=>v.digest===b.listDigest);return isDeepStrictEqual(original?.rows.find(r=>r.id===m.componentId),d.rows.find(r=>r.id===m.componentId));}));
   const batch=candidates.find(b=>b.listDigest===d.digest)??candidates.at(-1)??null,assembly=batch?service.assemblyState(id,batch.id):null;
   const cards=d.rows.map(row=>{const observation=observationFor(p,d,row),member=scope.members.find(m=>m.componentId===row.id),m=assembly?.members.find(m=>m.componentId===row.id),task=p.componentGeneration?.tasks.find(t=>t.requestId===(m?.requestId??member?.requestId));

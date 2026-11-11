@@ -53,7 +53,7 @@ function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)dele
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks});return data;}
+async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks,draftChanges:data.draftChanges});return data;}
 async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path))return pendingDraftWorkbench.submit(path,body,{role:componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning'});
  return conversations?conversations.request(path,body):rawApi(path,body);
@@ -523,7 +523,7 @@ async function restorePendingDraft(draft,isCurrent){
 pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onPrepareBatch:prepareBatchDraft,
  onPending:(draft,error)=>{if(error?.conversationWait)return projectOnboarding.requireBinding({...error.conversationWait,draft});notice('草稿已保存。可从“项目与聊天”的待提交草稿继续或取消。');const opening=openPanel('conversation-workbench',conversations,$('#conversation-button'),{role:draft?.role,pendingDraftId:draft?.id});$('#conversation-more').open=true;return opening;},
  onReturn:restorePendingDraft,
- onLocalRollback:(message,returnFocus)=>{
+ onProductionReturn:(message,returnFocus)=>{
   notice(message,'error');
   if(returnFocus)[$('#continuous-create'),$('#generation-back')].find(node=>node?.isConnected&&!node.disabled&&shown(node))?.focus();
  },
@@ -554,7 +554,9 @@ productionReviewRoot.before(revisionRoot);
 const syncRoot=$('#version-sync');syncRoot.remove();productionReviewRoot.before(syncRoot);
 const assemblyPanel=initSceneAssembly({root:$('#component-generation'),api,getProject:()=>project,getPage:currentPage,acceptProject,onState:state=>{singleGenerationPanel.observe();redesignPanel.observeAssembly(state);}});
 const generationPanel={async open(options={}){
- experienceProductionContext={projectId:project.id,pageId:currentPage().id,options};
+ const {restoreProduction,...reopenOptions}=options;
+ experienceProductionContext={projectId:project.id,pageId:currentPage().id,options:reopenOptions};
+ if(restoreProduction&&activePanelContext?.options===options)activePanelContext.options=reopenOptions;
  if(options.pageId&&options.pageId!==currentPage().id)throw new Error('请先切换到目标页面');
  if(options.instanceId){if(!currentPage().instances.some(i=>i.id===options.instanceId))throw new Error('原对象已移除，请重新选择');select(options.instanceId);}
  versionSyncPanel.open();await codexPanel.open(options);await singleGenerationPanel.open(options);

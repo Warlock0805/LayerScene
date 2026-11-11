@@ -139,6 +139,12 @@ test('恢复浮层本地回滚后回到原制作表单，旧开始入口失效�
  assert.deepEqual(retry.operation.input,frozenInput);
  assert.deepEqual(batch.members.map(m=>[m.componentId,m.maxCalls]),[['C02',3]]);
  assert.deepEqual((await f.call(base+'/'+failed.id)).draft.intent,failed.intent);
+ await page.click('#experience-button');
+ assert.ok(visible($('#production-experience')));
+ await page.click('#experience-back');
+ assert.ok(visible($('#component-generation')));
+ assert.doesNotMatch($('#planning-status').textContent,/原制作草稿.*已变化/);
+ assert.match($('#continuous-scope').textContent,/C02.*沿用原批准/);
 });
 
 test('恢复浮层遇到已持久拒绝的原记录只核对未派发结果，重开也不显示提交成功',async t=>{
@@ -188,6 +194,39 @@ test('恢复制作草稿时当前清单已修订，当前表单要求重新审�
  assert.deepEqual(draft.operation.input,frozen);
  assert.equal(draft.requestId,undefined);
  assert.equal(f.envelopes.length,count);
+});
+
+test('制作恢复浮层打开后另一标签修订清单，开始前保护原草稿和提交资格',async t=>{
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='late-list-production';
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:3,memberBudgets:[{componentId:'C02',maxCalls:3}],route:'transparent-first-v3',stopCondition:'仅原领取底板合格即停止',actor:'user',purpose:'production'};
+ const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'}),draftPath=f.base+'/pending-drafts/'+id;
+ const page=await openEditorPage({origin:f.origin,projectId:f.id,previewPng:png(),nativeFocus:true}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ const {draft:reviewed}=await f.call(draftPath),count=f.envelopes.length;
+ f.page.$('#component-name-C02').value='另一标签已修订领取底板';
+ f.page.$('#component-name-C02').oninput();
+ await f.page.click('#continuous-save');
+ const updated=(await f.call(f.base)).stylePages.creations.find(c=>c.id===f.c.id).plan;
+ assert.notEqual(updated.digest,input.listDigest);
+ const response=page.delayNextResponse({path:draftPath+'/submit'}),starting=page.click('#pending-draft-start-'+id);
+ await response.arrived;
+ try{$('#pending-draft-return').focus();}finally{response.release();}
+ await starting;
+ const {draft,request}=await f.call(draftPath);
+ assert.equal(reviewed.stage,'ready');
+ assert.deepEqual(draft,reviewed);
+ assert.equal(draft.intent,undefined);
+ assert.equal(request,null);
+ assert.deepEqual(draft.operation.input,frozen);
+ assert.equal(f.envelopes.length,count);
+ assert.match($('#notice').textContent,/原制作草稿.*已变化.*重新审阅/);
+ assert.equal($('#pending-draft-restored').hidden,true);
+ assert.equal($('#pending-draft-start-'+id),null);
+ assert.equal(page.document.activeElement,$('#continuous-create'));
 });
 
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}

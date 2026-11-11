@@ -1,4 +1,5 @@
 import { fillVisualReview } from '../../test-support/visual-review.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -226,6 +227,38 @@ test('制作审阅区分部分范围与完整界面，展示遗漏成员及文�
  assert.equal(f.service.current(f.project.id).referencePlanning.approvals[0].maxCalls,1);
  const response=await f.call(`/api/projects/${f.project.id}/continuous-create`,{pageId:batch.pageId,listDigest:batch.listDigest,componentIds:['C01'],maxCalls:0,productionReview:{...batch.confirmation.productionReview,coverage:'full'}});
  assert.equal(response.status,409);assert.match(response.value.error,/范围.*变化|重新审阅|修订范围/);
+});
+
+test('恢复部分制作保留选中的待观察成员，只按冻结额度制作就绪成员',async t=>{
+ const f=await fixture(t);t.after(()=>f.page.dispose());await analyzeFixture(f);
+ const pageId=f.project.pages[0].id,base=`/api/projects/${f.project.id}`,id='partial-production-restore';
+ const {value:state}=await f.call(base+'/continuous-state/'+pageId);
+ const {members,blockedComponentIds,newComponentIds}=state.scope;
+ assert.deepEqual(blockedComponentIds,['C02']);
+ const input={pageId,listDigest:state.draft.digest,expectedPageDigest:state.pageDigest,
+  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01','C02'],
+  maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:2}],stopCondition:'已观察的奖励底板合格即停止',
+  productionReview:fixtureProductionReview(state.draft,{coverage:'partial'}),route:'transparent-first-v3',actor:'user',purpose:'production'};
+ const saved=await f.call(base+'/pending-drafts',{id,role:'editing',operation:{path:base+'/continuous-create',input}});
+ assert.equal(saved.status,200);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+id);
+ await page.click('#pending-draft-review-'+id);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ assert.equal($('#production-member-C01').checked,true);
+ assert.equal($('#production-member-C02').checked,true);
+ assert.equal($('#continuous-member-budget-C01').value,'2');
+ assert.equal($('#continuous-member-budget-C02'),null);
+ assert.equal($('#continuous-stop').value,input.stopCondition);
+ await page.click('#pending-draft-start-'+id);
+ const {value:result}=await f.call(base+'/pending-drafts/'+id);
+ assert.equal(result.draft.stage,'submitted');
+ assert.deepEqual(result.draft.operation.input,input);
+ const {value:project}=await f.call(base);
+ assert.deepEqual(project.sceneAssembly.batches[0].members.map(member=>[member.componentId,member.maxCalls]),[['C01',2]]);
+ assert.deepEqual(project.sceneAssembly.batches[0].confirmation.productionReview.omittedComponentIds,['C02']);
 });
 
 test('完整范围须核对文字底板，返回纠正后冻结原图层；保留层改变独立显示失败且原额度保持',async t=>{

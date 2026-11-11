@@ -39,7 +39,7 @@ import { createConversationAvailability } from './conversation-availability.js';
 import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
-import {businessOperationKind,componentAnalysisOperation} from '../../public/editor/business-operation.js';
+import {businessOperationKind,componentAnalysisOperation,selectedProductionScope} from '../../public/editor/business-operation.js';
 import {createPendingDrafts} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
@@ -266,6 +266,23 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         checkExpectedBinding(project.id,input.pageId,input.expectedBinding);
         assertExistingAssetsScope(service,project,service.pageFor(project,input.pageId),input.existingAssets,{start:true});
       }
+    },
+    validateProductionReservation:draft=>{
+      const {pageId,listDigest,expectedPageDigest,expectedScope,componentIds,memberBudgets}=draft.operation.input,id=draft.projectId;
+      const stale=()=>{
+        const message='原制作草稿的界面、清单或制作范围已变化，请重新审阅当前设置。',error=new ProjectError(message,409);
+        error.draftChanges=[message];throw error;
+      };
+      const project=service.current(id);
+      if(!project.pages.some(page=>page.id===pageId)||componentIds!==undefined&&!Array.isArray(componentIds))stale();
+      const formal=project.stylePages?.creations.some(creation=>creation.pageId===pageId);
+      const state=formal?stylePages.listState(id,pageId):continuous.inspect(id,pageId,componentIds);
+      if(state.draft?.digest!==listDigest||!state.analysis?.isCurrentDraft||expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
+      const ids=componentIds??state.draft.rows.map(row=>row.id);
+      const scope=selectedProductionScope(state.scope,ids);
+      if(!scope.members.length||scope.members.length+scope.blockedComponentIds.length!==ids.length)stale();
+      if(expectedScope!==undefined&&!isDeepStrictEqual(expectedScope,scope))stale();
+      if(Array.isArray(memberBudgets)&&(memberBudgets.length!==scope.newComponentIds.length||scope.newComponentIds.some(componentId=>!memberBudgets.some(member=>member?.componentId===componentId))))stale();
     },
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
@@ -791,7 +808,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});

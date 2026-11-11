@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-11T07:04:36.3646839Z",
+  "sourceCommit": "2e3e46a0d94f227878a2f84c0989d40e6afa0148",
+  "previousPid": 7144,
+  "pid": 10440,
+  "address": "http://127.0.0.1:4325/",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "opened": 1,
+  "savedDirty": 0,
+  "qaRevision": 135,
+  "qaSha256": "56e17d100096b04451d220c5101fd1369766eb46917436df079db79e6f023cc8",
+  "rewardSha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+  "httpStatus": 200,
+  "independentCodexEnvironment": false
+}

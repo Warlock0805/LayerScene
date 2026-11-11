@@ -1,6 +1,6 @@
 # 20项任务验收状态
 
-集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `f4bdd8ac`，已同步的叠境面板源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
+集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `2e3e46a0`，已同步的叠境面板源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
 
 本范围9项完成、11项开放；全库138票为124 completed、3 wontfix、11开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
@@ -19,11 +19,11 @@
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验，U05与U15原请求同时等待。原生图片工具同时调用待验。 |
-| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 固定地址精确单实例和获批C02样本已核对，补修提案继承旧结构参考的行为。新候选、质量及跨实例同步待验。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 单实例源图与宿主预检补修已合入并复验，固定地址已准备只含C02的同范围提案。新候选、质量及跨实例同步待验。 |
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
-| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 固定地址保留风格、按钮整体右移50px输入及审阅/返回/重开已补证；真实图片及质量待验。 |
+| [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 按钮整体右移50px的输入、审阅与返回已核对，宿主已读取获批源图，实际提交等待业务主聊天确认及有效连接。 |
 | [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
-| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 固定地址具体版本、实际矩形圈选及保存重开已补证，补修所选视觉版本和旧截图同时冻结的行为。真实局部细节图及质量待验。 |
+| [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 源图和风格资料范围已补修并复验，固定地址已重新保存原版本与原圈选的一次预算，预检只列一张获批图。实际局部结果、质量及采用待验。 |
 | [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | 等待U02；用户明确保留开放，后续需插件完整同任务承载与收益比较能力。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 

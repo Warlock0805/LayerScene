@@ -78,5 +78,48 @@
       "reviewerReason": "自动审批要求在业务主聊天明确授权将冻结文字提示发送至内置生图服务",
       "continuation": "query-original-or-save-original-only"
     }
-  ]
+  ],
+  "connectionNow": {
+    "status": "expired",
+    "expiresAt": "2026-11-11T06:37:12.786Z",
+    "previousRenewalUsed": 1
+  },
+  "preparedSamples": {
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "revision": 138,
+    "U10": {
+      "proposalId": "f50a5cd1-b0f9-4f0c-99cd-d583a2c41503",
+      "oldProposalId": "e3b75fb7-dabc-423f-b9f3-e0490683be3a",
+      "proposalDigest": "8bbf3d6bb9d740e90a49408307e1ac3317f197d50108a329c85839e83e7688cc",
+      "instanceId": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+      "sourceSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "sourceCount": 1,
+      "maxCalls": 1,
+      "approved": false
+    },
+    "U16": {
+      "inputDigest": "bb7953ba56b168bf687bc65c4b6aeaa0dec2230fd9485766f10adb9fdec5f412",
+      "approvalId": "a97985db-0799-4d4d-8e75-88d7a6cfa1da",
+      "oldApprovalId": "762f561e-3687-4087-8e49-9a94e9494c8a",
+      "sourceId": "69db99f9-132f-4306-ae1f-ba30354fcfd2",
+      "sourceSha256": "be469ee2e97bda0cdbe442cf0a859d4d9dec4476ea1305654b7c17fa31bbd6cd",
+      "region": {
+        "x": 131,
+        "y": 850,
+        "width": 130,
+        "height": 81
+      },
+      "scope": "仅将 941×1671 指定视觉稿的 x131/y850/w130/h81 选区内第一张问号卡底板改为青蓝水墨，保留问号、白边、几何及区域外原图",
+      "maxCalls": 1,
+      "newAttempts": 0
+    }
+  },
+  "nextRenewal": {
+    "approvedAt": "2026-11-11T07:11:40.812Z",
+    "approvalSource": "本聊天用户答复：批准确认后的单次续期",
+    "identityNoticeLimit": 1,
+    "identityNoticeUsed": 0,
+    "condition": "用户在既有业务主聊天直接确认 U14、U16、U10 的指定样本可交给内置生图服务",
+    "state": "waiting-for-direct-host-confirmation"
+  }
 }

@@ -10,7 +10,7 @@ import { checkedQualifiedVersion, checkReuseAssessment, componentDelivery } from
 import { guardStylePageMembers } from './style-pages.js';
 import { requestArtifact, assertBatchExecution } from './portable-project.js';
 import { pageCloseoutState } from './page-closeout.js';
-import { freezeProductionReview, productionPreservationState } from './production-scope.js';
+import { assertPriorProductionPreservation, freezeProductionReview, productionPreservationState } from './production-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 const copy=value=>structuredClone(value);
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -235,6 +235,7 @@ export async function advanceAssemblyBatch(service,id,input,submit){
    }
    if(member.dispatchError)continue;
    if(tasks.some(t=>t.series===b.source.sha256&&t.inFlight))return assemblyState(service,id,b.id);
+   assertPriorProductionPreservation(service,id,b);
    try{await submit({requestId:member.requestId,text:'按已批准清单制作本件；实际观察、冻结契约、生成、审核并在原预算内修正，合格即停止。普通文字保持独立。',context:{projectId:id,pageId:b.pageId,approvalId:member.approvalId,componentId:member.componentId,maxCalls:member.maxCalls,batchId:b.id}});}
    catch(error){member.dispatchError=error.message;await service.save(id);continue;}
    await service.save(id);return assemblyState(service,id,b.id);

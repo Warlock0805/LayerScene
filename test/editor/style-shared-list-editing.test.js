@@ -33,6 +33,25 @@ async function fixture(t,mode='new-page',generated=false){
  return {...f,formal,c,page,origin,server,call,base,envelopes,storage,result};
 }
 
+test('正式制作刷新后相同文字换了布局位置时，焦点回到当前范围审阅',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.id,nativeFocus:true});
+ t.after(()=>page.dispose());
+ await [...page.$('#page-list').children].find(n=>n.dataset.pageId===f.c.pageId).onclick();
+ await page.idle();await page.click('#generation-button');
+ const field=page.$('#continuous-text-dependency-0');
+ field.focus();
+ const creation=f.service.current(f.id).stylePages.creations.find(item=>item.id===f.c.id);
+ const {digest,targetVersion,analysisInputDigest,requestId,listVersion=1,status,...value}=creation.plan;
+ value.layout.texts[0].placement.x+=30;
+ const revisedDigest=createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ assert.notEqual(revisedDigest,digest);
+ creation.plan={...value,digest:revisedDigest,targetVersion,analysisInputDigest,requestId,listVersion:listVersion+1,status};
+ await f.service.save(f.id);
+ await page.poll();
+ assert.notEqual(page.$('#continuous-text-dependency-0'),field);
+ assert.equal(page.document.activeElement?.id,'continuous-coverage');
+});
+
 test('正式风格目标使用完整清单编辑器新增、修订、合并和普通文字，保存重开读取同一实际清单',async t=>{
  const f=await fixture(t),{page}=f,{$}=page;
  for(const id of ['component-add','component-merge-selected','continuous-save','component-plan-table'])assert.ok(visible($('#'+id)),id+'在完整清单中可达');

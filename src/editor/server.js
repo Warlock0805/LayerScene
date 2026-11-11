@@ -40,7 +40,7 @@ import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
 import {businessOperationKind,componentAnalysisOperation,continuousProductionOperation,selectedProductionScope} from '../../public/editor/business-operation.js';
-import {matchesProductionContract,matchesProductionReplayScope,productionDraftChange} from './production-scope.js';
+import {assertPriorProductionPreservation,matchesProductionContract,matchesProductionReplayScope,productionDraftChange} from './production-scope.js';
 import {createPendingDrafts} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
@@ -147,6 +147,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   };
   const prepareBatch=async(id,batch,input={})=>{
     if(!batch||input.enabled===false)return;
+    assertPriorProductionPreservation(service,id,batch);
     checkExpectedBinding(id,batch.pageId,batch.confirmation?.expectedBinding);
     assertBatchExecution(service,id,batch);
     assertBatchAuthorization(service,service.current(id),batch);

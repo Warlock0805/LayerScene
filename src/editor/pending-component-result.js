@@ -15,13 +15,15 @@ function exactProductionBatches(all,batchIds,pageId,input){
   return selected===undefined||Array.isArray(selected)&&members.every(id=>selected.includes(id));
  });
 }
-function frozenStyleProductionBatches(all,creation,draft){
+function frozenStyleProductionBatches(all,creation,versions,draft){
  const {input}=draft.operation,frozen=input.listDigest===undefined?draft.sourceBasis?.formalProductionListDigest:input.listDigest;
  if(typeof frozen!=='string')return [];
  const keys=new Map(),archivedBatchIds=new Set();
  for(const revision of [creation,...(creation.planRevisions??[])]){
   const {plan,planReview,batchId}=revision;
   if(plan?.digest!==frozen||planReview?.planDigest!==frozen||typeof planReview.listDigest!=='string'||!Array.isArray(plan.rows))continue;
+  const list=versions.find(version=>version.digest===planReview.listDigest&&version.basis?.creationId===creation.id&&version.basis?.pageId===creation.pageId);
+  if(typeof list?.createdAt!=='string'||list.createdAt>draft.updatedAt)continue;
   const selected=input.componentIds??plan.rows.map(row=>row.id);
   if(!Array.isArray(selected)||!selected.length)continue;
   const ids=plan.rows.filter(row=>selected.includes(row.id)).map(row=>row.id);
@@ -54,7 +56,7 @@ export async function pendingComponentResult(service,draft,{resultBatchId}={}){
   const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);
   if(!creation)return null;
   if(exactIds)batches=exactProductionBatches(all,exactIds,creation.pageId,input);
-  else batches=frozenStyleProductionBatches(all,creation,draft);
+  else batches=frozenStyleProductionBatches(all,creation,p.referencePlanning?.versions??[],draft);
  }else if(/\/advance-assembly$/.test(path))batches=all.filter(b=>b.id===input.batchId);
  else if(/\/batch-components\/advance$/.test(path)){
   const review=p.batchComponentProduction?.batches.find(b=>b.batchId===input.batchId)?.reviews.find(r=>r.id===input.reviewId);

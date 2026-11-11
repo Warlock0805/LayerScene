@@ -144,6 +144,21 @@ test('旧正式制作草稿缺少回执时只按原清单依据核对，清单�
  const oldKey=await api(base+'/'+proven.id);
  assert.equal(oldKey.request.status,'submitted');
  assert.deepEqual(oldKey.request.submissionReceipt.batchIds,[proven.batchId]);
+
+ const reopenedProject=f.service.current(f.id),repeated=reopenedProject.stylePages.creations.find(item=>item.id===f.c.id);
+ repeated.planRevisions.push({plan:repeated.plan,visualReview:repeated.visualReview,planReview:repeated.planReview,batchId:repeated.batchId});
+ Object.assign(repeated,{plan:original.plan,preview:original.preview,visualReview:archived.visualReview});
+ delete repeated.planReview;delete repeated.batchId;
+ await api(projectPath+'/style-page-confirm-plan',{creationId:f.c.id,planDigest:original.plan.digest,actor:'user',evidence:confirmation.evidence});
+ const repeatedReview=f.pages.inspect(f.id,f.c.id).creation.planReview;
+ assert.equal(repeatedReview.planDigest,original.plan.digest);
+ assert.notEqual(repeatedReview.listDigest,archived.planReview.listDigest);
+ const repeatedList=f.service.current(f.id).referencePlanning.versions.find(list=>list.digest===repeatedReview.listDigest);
+ assert.ok(repeatedList.createdAt>proven.record.updatedAt);
+ await writeFile(proven.recordPath,JSON.stringify(proven.record));
+ const recoveredOriginal=await api(base+'/'+proven.id);
+ assert.equal(recoveredOriginal.request.status,'submitted');
+ assert.deepEqual(recoveredOriginal.request.submissionReceipt.batchIds,[proven.batchId]);
  assert.equal(sent.length,0);
 });
 

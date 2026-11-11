@@ -24,7 +24,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   const candidates=el('div');candidates.id='instance-candidates';root.append(heading,targetLabel,selectionSource,form,status,candidates,details,records);
   const scopes=new Map(),draftKey='layerscene-codex-editor-drafts';let view=null;
   const feedback=(text,owner=view)=>{owner.actionMessage=text;if(owner===view)status.textContent=text;};
-  let binding, timer, busy = false,lastSelection='',candidateRenderKey='',loadingCandidates=null,loadingKey='';
+  let binding, timer, busy = false,lastSelection='',candidateRenderKey='',loadingCandidates=null,candidateSelectionEpoch=0;
   const storageKey = 'layerscene-codex-editor-requests';
   let saved = [];
   try { saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]'); if (!Array.isArray(saved)) saved = []; } catch {}
@@ -72,6 +72,8 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     renderRecords();
   }
   const keyOf=s=>s?`${s.project.id}:${s.page.id}:${s.instance.id}`:'';
+  // 同一实例的绑定或编辑状态变化后，旧查询的恢复目标也会失效。
+  const candidateTargetOf=s=>s?JSON.stringify([candidateSelectionEpoch,keyOf(s),s.project.targetVersions?.[s.instance.id]??0,s.instance]):'';
   let focusSession=0,focusEpoch=0;
   document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
   function captureRestoreFocus(button,previewId){return document.activeElement===button?{session:focusSession,epoch:focusEpoch,key:keyOf(getSelection()),button,previewId}:null;}
@@ -84,15 +86,33 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   function showPreview(candidate){previewCandidate(candidate);}
   async function loadCandidates(){
     const selection=getSelection(),key=keyOf(selection);if(!selection)return;
-    if(loadingCandidates){const pending=loadingCandidates,same=loadingKey===key;await pending;if(key!==keyOf(getSelection()))return;if(same)return;return loadCandidates();}
-    let release;loadingKey=key;loadingCandidates=new Promise(resolve=>{release=resolve;});
-    try{const value=await api(`/api/projects/${selection.project.id}/instance-candidates?pageId=${selection.page.id}&instanceId=${selection.instance.id}`);if(key!==keyOf(getSelection()))return;
+    const epoch=candidateSelectionEpoch,target=candidateTargetOf(selection);
+    if(loadingCandidates){
+      const pending=loadingCandidates;
+      await pending.finished;
+      const current=getSelection();
+      if(epoch===candidateSelectionEpoch&&key===keyOf(current)&&pending.target!==candidateTargetOf(current))return loadCandidates();
+      return;
+    }
+    let release;
+    loadingCandidates={target,finished:new Promise(resolve=>{release=resolve;})};
+    const isCurrent=()=>target===candidateTargetOf(getSelection());
+    try{const value=await api(`/api/projects/${selection.project.id}/instance-candidates?pageId=${selection.page.id}&instanceId=${selection.instance.id}`);if(!isCurrent())return;
       const owner=view,preparation=owner.pendingPreparation,restoreCurrent=!view.current&&!saved.some(r=>recordScope(r)===view.key)&&!input.value.trim();
-      for(const record of value.requests??[]){if(['completed','failed'].includes(record.status)||!binding)remember(record);else try{remember(await read(`/requests/${encodeURIComponent(record.requestId)}`));}catch{}}
-      if(key!==keyOf(getSelection()))return;
+      for(const record of value.requests??[]){
+        if(['completed','failed'].includes(record.status)||!binding)remember(record);
+        else{
+          try{const receipt=await read(`/requests/${encodeURIComponent(record.requestId)}`);if(isCurrent())remember(receipt);}catch{}
+          if(!isCurrent())return;
+        }
+      }
       if(preparation&&owner.pendingPreparation===preparation&&!owner.current&&owner.actionMessage===preparation.message&&input.value===preparation.text&&selection.instance.id===preparation.instanceId){const original=saved.find(r=>r.requestId===preparation.requestId&&recordScope(r)===owner.key);if(original){owner.current=original;owner.actionMessage='';owner.pendingPreparation=null;persist();render();}}
       if(restoreCurrent&&value.requests?.length){owner.current=saved.find(r=>r.requestId===value.requests.at(-1).requestId);input.value=owner.current?.text??'';captureFields();render();}
-      const renderKey=JSON.stringify([key,value,view.pendingAdoptions,view.pendingRestores]);if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(selection,value);}}catch(error){candidateRenderKey='';if(key===keyOf(getSelection()))candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}finally{loadingCandidates=null;release();}
+      const renderKey=JSON.stringify([target,value,owner.pendingAdoptions,owner.pendingRestores]);
+      if(renderKey!==candidateRenderKey){candidateRenderKey=renderKey;renderCandidates(getSelection(),value);}
+    }catch(error){
+      if(isCurrent()){candidateRenderKey='';candidates.textContent=`候选读取失败：${error.message}。可恢复连接后继续查看。`;}
+    }finally{loadingCandidates=null;release();}
   }
   function renderCandidates(selection,value){
     const focused=document.activeElement;let inside=false,visible=true;
@@ -196,7 +216,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();
-  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){focusSession++;lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
+  function selectionChanged(){syncScope();const key=keyOf(getSelection());if(key!==lastSelection){focusSession++;candidateSelectionEpoch++;lastSelection=key;candidateRenderKey='';previewCandidate(null);if(view.proposal&&key!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';}candidates.replaceChildren();}render();return loadCandidates();}
   return {
     selectionChanged,
     async open(options={}){

@@ -30,6 +30,7 @@ const copy=value=>structuredClone(value), hash=value=>createHash('sha256').updat
 const reject=message=>{throw new ProjectError(message,409);};
 const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
+const revisionReferenceScope='selected-and-explicit-v1';
 
 // 普通 Python 进程协调随附工作流，沿用当前 Codex 内置图片能力。
 export function createSkillAdapter(options={}) {
@@ -355,8 +356,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   row.description=row.description.replace(/\|/g,'｜').replace(/[\r\n]+/g,' ');
   if(input.maxCalls>(row.outputType==='单图'?4:6))reject('调用上限超出本件路线限制');
   const ordinaryTexts=[...(oldTask?.ordinaryTexts??pageDraft(p,page.id)?.ordinaryTexts??[])];for(const text of page.instances.filter(i=>i.type==='text'))if(!ordinaryTexts.some(t=>t.content===text.content))ordinaryTexts.push({content:text.content,classification:'fixed',owner:'独立文字层'});
-  const references=[source,...copy(supplementalReferences),...copy(oldTask?.references??p.referencePlanning?.references??[])],historyFile=`generation/revisions/${proposalId}/components.md`;
-  const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),detailTarget:layerDetailTarget(p,page,instance,frozenTargetVersion,input.requirements.trim()),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,historyFile,createdAt:new Date().toISOString()};
+  const references=[source,...copy(supplementalReferences)],historyFile=`generation/revisions/${proposalId}/components.md`;
+  const proposal={id:proposalId,projectId:id,pageId:page.id,pageName:page.name,instanceId:instance.id,targetSnapshot:copy(instance),targetVersion:service.targetVersion(id,instance),detailTarget:layerDetailTarget(p,page,instance,frozenTargetVersion,input.requirements.trim()),assetVersion:copy(version),versionNumber:p.versions.filter(v=>v.componentId===instance.componentId).findIndex(v=>v.id===version.id)+1,requirements:input.requirements.trim(),maxCalls:input.maxCalls,stopCondition:input.stopCondition.trim(),route:'transparent-first-v3',row,ordinaryTexts,source,references,referenceScope:revisionReferenceScope,historyFile,createdAt:new Date().toISOString()};
   proposal.digest=hash(JSON.stringify(proposal));await mkdir(join(service.directory(id),'generation','revisions',proposalId),{recursive:true});await installText(join(service.directory(id),historyFile),table([row]));
   (state(id).revisionProposals??=[]).push(proposal);p.revision++;await service.save(id);return copy(proposal);
  });}
@@ -367,6 +368,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const target=p.pages.find(page=>page.id===proposal.pageId)?.instances.find(i=>i.id===proposal.instanceId);
   if(!target||service.targetVersion(id,target)!==proposal.targetVersion)reject('目标已变化，请重新审阅局部修订');
   const approvals=s.revisionApprovals??=[],prior=approvals.find(a=>a.proposalId===proposal.id);if(prior)return copy(prior);
+  if(proposal.referenceScope!==revisionReferenceScope&&!isDeepStrictEqual(proposal.references,[proposal.source]))reject('旧提案包含额外参考，请用原修订要求重新准备并审阅本次范围');
   for(const ref of proposal.references)await checkedFile(ref.path,ref.sha256);
   if(service.targetVersion(id,target)!==proposal.targetVersion)reject('目标已变化，请重新审阅局部修订');
   const a={id:randomUUID(),proposalId:proposal.id,projectId:id,pageId:proposal.pageId,instanceId:proposal.instanceId,targetVersion:proposal.targetVersion,detailTarget:copy(proposal.detailTarget),requirements:proposal.requirements,digest:proposal.digest,version:1,componentIds:[proposal.row.id],route:proposal.route,maxCalls:proposal.maxCalls,stopCondition:proposal.stopCondition,actor:'user',purpose:'production',productionAuthorized:true,evidence:input.evidence.trim(),references:copy(proposal.references),createdAt:new Date().toISOString(),draft:{digest:proposal.digest,version:1,rows:[copy(proposal.row)],ordinaryTexts:copy(proposal.ordinaryTexts),ambiguities:[],basis:{visualBasis:{referenceId:proposal.source.id}},historyFile:proposal.historyFile}};

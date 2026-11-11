@@ -40,6 +40,7 @@ import {createManualBinding,openCodexDraft} from './manual-binding.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
 import {businessOperationKind,componentAnalysisOperation,selectedProductionScope} from '../../public/editor/business-operation.js';
+import {matchesProductionContract,matchesProductionReplayScope} from './production-scope.js';
 import {createPendingDrafts} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
@@ -275,13 +276,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       };
       const project=service.current(id);
       if(!project.pages.some(page=>page.id===pageId)||componentIds!==undefined&&!Array.isArray(componentIds))stale();
-      const formal=project.stylePages?.creations.some(creation=>creation.pageId===pageId);
+      const formal=project.stylePages?.creations.find(creation=>creation.pageId===pageId);
       const state=formal?stylePages.listState(id,pageId):continuous.inspect(id,pageId,componentIds);
       const frozenListDigest=listDigest===undefined&&formal?draft.sourceBasis.formalProductionListDigest:listDigest;
-      if(!state.draft||!state.analysis?.isCurrentDraft||(!formal||frozenListDigest!==undefined)&&state.draft.digest!==frozenListDigest||expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
+      if(!state.draft||!state.analysis?.isCurrentDraft||(!formal||frozenListDigest!==undefined)&&state.draft.digest!==frozenListDigest)stale();
       const ids=componentIds??state.draft.rows.map(row=>row.id);
       const scope=selectedProductionScope(state.scope,ids);
       if(!scope.members.length||scope.members.length+scope.blockedComponentIds.length!==ids.length)stale();
+      const ordered=state.draft.rows.filter(row=>ids.includes(row.id)).map(row=>row.id);
+      const {prior}=formal?stylePages.productionBatch(id,formal,ordered):continuous.productionBatch(id,state.draft,ordered);
+      if(prior){
+        if(!matchesProductionContract(prior,draft.operation.input)||!matchesProductionReplayScope(prior,expectedScope))stale();
+        return true;
+      }
+      if(expectedPageDigest!==undefined&&expectedPageDigest!==state.pageDigest)stale();
       if(expectedScope!==undefined&&!isDeepStrictEqual(expectedScope,scope))stale();
       if(Array.isArray(memberBudgets)&&(memberBudgets.length!==scope.newComponentIds.length||scope.newComponentIds.some(componentId=>!memberBudgets.some(member=>member?.componentId===componentId))))stale();
     },

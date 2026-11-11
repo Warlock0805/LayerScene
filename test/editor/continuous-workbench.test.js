@@ -259,6 +259,21 @@ test('恢复部分制作保留选中的待观察成员，只按冻结额度制�
  const {value:project}=await f.call(base);
  assert.deepEqual(project.sceneAssembly.batches[0].members.map(member=>[member.componentId,member.maxCalls]),[['C01',2]]);
  assert.deepEqual(project.sceneAssembly.batches[0].confirmation.productionReview.omittedComponentIds,['C02']);
+ const replayId=id+'-replay',replayPath=base+'/pending-drafts/'+replayId,count=f.envelopes.length;
+ assert.equal((await f.call(base+'/pending-drafts',{id:replayId,role:'editing',operation:{path:base+'/continuous-create',input}})).status,200);
+ await page.click('#conversation-button');
+ await page.click('#pending-draft-continue-'+replayId);
+ await page.click('#pending-draft-review-'+replayId);
+ assert.equal($('#pending-draft-restored').hidden,false);
+ assert.match($('#continuous-scope').textContent,/原范围已分配上限 2 次/);
+ await page.click('#pending-draft-start-'+replayId);
+ const {value:replayed}=await f.call(replayPath);
+ assert.equal(replayed.draft.stage,'submitted');
+ assert.deepEqual(replayed.draft.operation.input,input);
+ const {value:again}=await f.call(replayPath+'/submit',{confirmed:true,revision:replayed.draft.revision});
+ assert.equal(again.reused,true);
+ assert.deepEqual((await f.call(base)).value.sceneAssembly.batches.map(batch=>batch.id),[project.sceneAssembly.batches[0].id]);
+ assert.equal(f.envelopes.length,count);
 });
 
 test('完整范围须核对文字底板，返回纠正后冻结原图层；保留层改变独立显示失败且原额度保持',async t=>{

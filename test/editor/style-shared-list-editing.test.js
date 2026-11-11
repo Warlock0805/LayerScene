@@ -92,7 +92,10 @@ test('已确认本地制作回滚保留失败原记录，用户再次明确开�
 
 async function saveProductionRecoveryDraft(f,id,input,reviewOptions){
  const state=await f.call(f.base+'/continuous-state/'+f.c.pageId);
- const frozenInput={...input,expectedPageDigest:state.pageDigest,productionReview:fixtureProductionReview(state.draft,reviewOptions)};
+ const expectedScope={members:state.scope.members.filter(member=>input.componentIds.includes(member.componentId)),
+  blockedComponentIds:state.scope.blockedComponentIds.filter(id=>input.componentIds.includes(id)),
+  newComponentIds:state.scope.newComponentIds.filter(id=>input.componentIds.includes(id))};
+ const frozenInput={...input,expectedPageDigest:state.pageDigest,expectedScope,productionReview:fixtureProductionReview(state.draft,reviewOptions)};
  await f.call(f.base+'/pending-drafts',{id,role:'editing',operation:{path:f.base+'/continuous-create',input:frozenInput}});
  return frozenInput;
 }
@@ -148,10 +151,12 @@ test('恢复浮层本地回滚后回到原制作表单，旧开始入口失效�
 });
 
 test('恢复浮层遇到已持久拒绝的原记录只核对未派发结果，重开也不显示提交成功',async t=>{
- const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:2,memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';
+ const f=await fixture(t,'new-page',true),{page}=f,{$}=page;await confirm(f);const input={pageId:f.c.pageId,listDigest:f.service.current(f.id).stylePages.creations.find(c=>c.id===f.c.id).plan.digest,componentIds:['C01','C02'],maxCalls:4,route:'transparent-first-v3',stopCondition:'原两件合格即停止',actor:'user',purpose:'production'},base=f.base+'/pending-drafts',id='reopened-local-rejection';
  await saveProductionRecoveryDraft(f,id,input);
  await page.click('#conversation-button');await page.click('#pending-draft-continue-'+id);await page.click('#pending-draft-review-'+id);
  assert.equal($('#continuous-coverage').value,'full');
+ assert.equal($('#continuous-member-budget-C01').value,'3');
+ assert.equal($('#continuous-member-budget-C02').value,'1');
  const checked=await f.call(base+'/'+id),count=f.envelopes.length,save=f.service.save.bind(f.service);
  let rejected,saveAttempted=false;
  f.service.save=async()=>{saveAttempted=true;throw Error('另一标签的受控本地回滚');};
@@ -211,8 +216,8 @@ test('制作恢复浮层打开后另一标签修订清单，开始前保护原�
  await page.click('#pending-draft-review-'+id);
  assert.equal($('#pending-draft-restored').hidden,false);
  const {draft:reviewed}=await f.call(draftPath),count=f.envelopes.length;
- f.page.$('#component-name-C02').value='另一标签已修订领取底板';
- f.page.$('#component-name-C02').oninput();
+ f.page.$('#component-name-C01').value='另一标签已修订背景';
+ f.page.$('#component-name-C01').oninput();
  await f.page.click('#continuous-save');
  const updated=(await f.call(f.base)).stylePages.creations.find(c=>c.id===f.c.id).plan;
  assert.notEqual(updated.digest,input.listDigest);
@@ -239,6 +244,19 @@ test('制作恢复浮层打开后另一标签修订清单，开始前保护原�
  assert.equal(legacy.draft.requestId,undefined);
  assert.equal(legacy.draft.intent,undefined);
  assert.equal(f.envelopes.length,count);
+ const prepare=await f.call(draftPath+'/prepare-start',{confirmed:true,revision:reviewed.revision},{},409);
+ assert.match(prepare.error,/原制作草稿.*已变化.*重新审阅/);
+ assert.deepEqual((await f.call(draftPath)).draft,reviewed);
+ assert.equal(f.envelopes.length,count);
+ await confirm(f);
+ await page.poll();
+ $('#production-member-C01').checked=false;$('#production-member-C01').onchange();
+ await page.click('#continuous-create');
+ const {drafts}=await f.call(f.base+'/pending-drafts'),newDraft=drafts.find(d=>d.id!==id&&d.id!==legacyId);
+ assert.equal(newDraft?.stage,'submitted',$('#planning-status').textContent);
+ assert.equal(newDraft.operation.input.listDigest,updated.digest);
+ assert.deepEqual(newDraft.operation.input.componentIds,['C02']);
+ assert.deepEqual((await f.call(draftPath)).draft,reviewed);
 });
 
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}

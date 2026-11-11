@@ -18,6 +18,7 @@ function assertNoCredentials(value){if(!value||typeof value!=='object')return;fo
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
 export function createPendingDrafts({service,validate,validateProductionReservation,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
+ const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
  async function exclusive(id,action){const prior=locks.get(id)??Promise.resolve(),next=prior.catch(()=>{}).then(action);locks.set(id,next);try{return await next;}finally{if(locks.get(id)===next)locks.delete(id);}}
  async function write(id,value){
@@ -59,7 +60,9 @@ export function createPendingDrafts({service,validate,validateProductionReservat
  async function review(id,draftId,input={}){return exclusive(id,async()=>{const value=await read(id,draftId);if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
   const blocked=current.pages.some(page=>!page.exists)||changed.some(text=>text.startsWith('批准依据')||text.startsWith('制作清单已变化'));
   if(input.confirmed===true&&!blocked){value.sourceBasis=current;value.stage='ready';value.revision++;if(value.preparation){value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(service.current(id),value);value.preparation.status='reviewed';delete value.preparation.message;}value.updatedAt=new Date().toISOString();await write(id,value);}
-  return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true)};});}
+  let productionReplay=false;
+  if(input.confirmed===true&&!blocked)try{productionReplay=validateProduction(value)===true;}catch(error){if(!(error instanceof ProjectError))throw error;}
+  return {draft:clone(value),summary:preparationSummary(service.current(id),value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true),...(productionReplay?{productionReplay}:{})};});}
  async function cancel(id,draftId){return exclusive(id,async()=>{const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);value.stage='cancelled';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value)};});}
  async function requestRefs(id,draftId){let names;const dir=join(directory(id),checked(draftId)+'.requests');try{names=await readdir(dir);}catch(error){if(error.code==='ENOENT')return [];throw error;}return Promise.all(names.filter(n=>n.endsWith('.json')).map(async name=>JSON.parse(await readFile(join(dir,name),'utf8'))));}
  async function registerRequest(id,draftId,namespace,requestId){
@@ -85,7 +88,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   await mkdir(directory(id),{recursive:true});
   const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));
   if(afterChecks.length){const error=new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);error.draftChanges=afterChecks;throw error;}
-  if(continuousProductionOperation(value.operation.path))validateProductionReservation?.(value);
+  validateProduction(value);
   value.requestId=value.operation.input.requestId??randomUUID();value.stage='unknown';value.updatedAt=new Date().toISOString();value.intent={registeredAt:value.updatedAt,requestId:value.requestId};
   // 排他文件是跨标签和服务重启后的派发资格；即使登记后中断，也不重投。
   const intentFile=join(directory(id),checked(value.id)+'.intent');
@@ -104,21 +107,33 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(value.preparation&&!(value.stage==='ready'&&value.preparation.status==='reviewed'))return resumeRecord(id,draftId);
   if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请核对任务摘要后明确准备聊天并开始',409);
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope,value.operation));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
-  validate?.(value);
+  validate?.(value);validateProduction(value);
   value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
   return resumeRecord(id,draftId);
  });}
+ async function blockPreparation(id,value,error){
+  value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);
+  return inspectRecord(id,value.id);
+ }
+ async function submitPrepared(id,value){
+  try{return await submitRecord(id,value.id,{confirmed:true,revision:value.revision});}
+  catch(error){
+   if(!continuousProductionOperation(value.operation.path)||!error.draftChanges?.length)throw error;
+   return blockPreparation(id,value,error);
+  }
+ }
  async function resumeRecord(id,draftId){
   const value=await read(id,draftId),prepared=value.preparation?.status==='prepared'&&value.stage==='ready';
   if(!value.preparation||value.requestId||(!prepared&&value.stage!=='preparing'))return inspectRecord(id,draftId);
-  try{validate?.(value);}catch(error){
+  try{validate?.(value);validateProduction(value);}catch(error){
    if(!(error instanceof ProjectError))throw error;
-   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);return inspectRecord(id,draftId);
+   return blockPreparation(id,value,error);
   }
-  if(prepared)return submitRecord(id,draftId,{confirmed:true,revision:value.revision});
+  if(prepared)return submitPrepared(id,value);
   const current=basis(await project(id),value.scope,value.operation),selected=value.preparation.summary.codexProject,changed=preparationChanges(value.preparation.basis,current,selected);
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
   let ready=await preflight(value);
+  try{validateProduction(value);}catch(error){if(!(error instanceof ProjectError))throw error;return blockPreparation(id,value,error);}
   const afterPreflight=basis(await project(id),value.scope,value.operation),changedAfterPreflight=preparationChanges(value.preparation.basis,afterPreflight,selected);
   if(changedAfterPreflight.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changedAfterPreflight.join('；');await write(id,value);return inspectRecord(id,draftId);}
   if(!ready.ready){
@@ -128,8 +143,9 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   }
   const latest=basis(await project(id),value.scope,value.operation),latestChanges=preparationChanges(value.preparation.basis,latest,selected);
   if(latestChanges.length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅：'+latestChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
+  try{validateProduction(value);}catch(error){if(!(error instanceof ProjectError))throw error;return blockPreparation(id,value,error);}
   value.sourceBasis=latest;value.stage='ready';value.preparation.status='prepared';value.revision++;await write(id,value);
-  return submitRecord(id,draftId,{confirmed:true,revision:value.revision});
+  return submitPrepared(id,value);
  }
  async function resume(id,draftId){return exclusive(id,()=>resumeRecord(id,draftId));}
  return {list,save,review,cancel,inspect,submit,prepareStart,resume,registerRequest};

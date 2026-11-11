@@ -22,7 +22,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
   }}
  function reviewCard(card,value,id){const draft=value.draft,owner=context();let restoredContext;card.replaceChildren(el('p',`原选页面 ${draft.scope.selectedPageIds.length} 项，就绪执行范围 ${draft.scope.readyPageIds.length} 项。输入、批准引用与预算保持原记录。`),el('p',`原要求：${inputSummary(draft.operation.input)}`),el('p',value.changes.length?value.changes.join('；'):'原来源与绑定依据保持适用。'));
   const restoredStatus=el('p','草稿已恢复。准备完成后，单独开始原操作。');restoredStatus.setAttribute('role','status');
-  const confirm=button('确认审阅并返回原功能',`pending-draft-review-${draft.id}`,async()=>{if(!current(owner))return;const checked=await api(base(id)+'/'+draft.id+'/review',{confirmed:true});if(!current(owner))return;if(!checked.canStart){status.textContent=checked.changes.join('；');return;}draft.revision=checked.draft.revision;status.textContent='草稿已恢复。准备完成后，请单独点击开始。';const returning=onReturn(checked.draft,()=>current(restoredContext));const own=restoredContext=context();if(await returning===false||!current(own)||getProject()?.id!==id)return;restored.replaceChildren(restoredStatus,start,button('返回草稿列表','pending-draft-return',async()=>{if(!current(own))return;leave();await onPending(draft);await refresh();}));restored.dataset.projectId=id;restored.hidden=false;});
+  const confirm=button('确认审阅并返回原功能',`pending-draft-review-${draft.id}`,async()=>{if(!current(owner))return;const checked=await api(base(id)+'/'+draft.id+'/review',{confirmed:true});if(!current(owner))return;if(!checked.canStart){status.textContent=checked.changes.join('；');return;}draft.revision=checked.draft.revision;status.textContent='草稿已恢复。准备完成后，请单独点击开始。';const returning=onReturn(checked.draft,()=>current(restoredContext),checked.productionReplay===true);const own=restoredContext=context();if(await returning===false||!current(own)||getProject()?.id!==id)return;restored.replaceChildren(restoredStatus,start,button('返回草稿列表','pending-draft-return',async()=>{if(!current(own))return;leave();await onPending(draft);await refresh();}));restored.dataset.projectId=id;restored.hidden=false;});
   const start=button('开始原操作',`pending-draft-start-${draft.id}`,async hadFocus=>{
    if(!current(restoredContext))return;
    const own=restoredContext;
@@ -35,7 +35,8 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
     if(!current(own))return;
     restoredStatus.textContent=error.message;
     const production=continuousProductionOperation(draft.operation.path);
-    if(!error.notDispatched&&!(production&&error.draftChanges?.length))return;
+    const stale=production&&!!error.draftChanges?.length;
+    if(!error.notDispatched&&!stale)return;
     restoredContext=null;
     if(production){
      let focused=document.activeElement;
@@ -43,7 +44,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
      const returnFocus=!!focused||hadFocus&&document.activeElement===document.body;
      restored.hidden=true;restored.replaceChildren();
      status.textContent=error.message;
-     onProductionReturn(error.message,returnFocus);
+     await onProductionReturn(error.message,returnFocus,stale);
      return;
     }
     start.remove();restored.querySelector('#pending-draft-return')?.focus();

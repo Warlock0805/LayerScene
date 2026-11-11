@@ -6,6 +6,15 @@ export function selectedProductionScope(scope,ids){
   blockedComponentIds:scope.blockedComponentIds.filter(id=>ids.includes(id)),
   newComponentIds:scope.newComponentIds.filter(id=>ids.includes(id))};
 }
+export function allocateProductionBudgets(rows,ids,total){
+ let remaining=total;
+ return ids.map((componentId,index)=>{
+  const cap=rows.find(row=>row.id===componentId)?.outputType==='单图'?4:6;
+  const maxCalls=Math.min(cap,remaining-(ids.length-index-1));
+  remaining-=maxCalls;
+  return {componentId,maxCalls};
+ });
+}
 export function businessOperationKind(path,input={}){
  if(componentAnalysisOperation(path))return /\/(?:style|restyle)-page-analysis$/.test(path)?'style-page-analysis':'reference-analysis';
  if(path==='/api/visual-codex/requests'||/\/batch-visual\/advance$/.test(path))return 'visual-draft';

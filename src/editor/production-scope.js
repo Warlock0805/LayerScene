@@ -1,6 +1,23 @@
 import { isDeepStrictEqual } from 'node:util';
 
 const keys=['layout','text','values','overlay','artwork','changeArea'];
+export function matchesProductionContract(batch,input){
+ const original=batch.confirmation&&Object.fromEntries(['route','maxCalls','stopCondition','memberBudgets'].map(key=>[key,batch.confirmation[key]]));
+ return !original||!(input.stopCondition!==undefined&&input.stopCondition!==original.stopCondition||
+  input.route!==undefined&&input.route!==original.route||
+  input.maxCalls!==0&&!isDeepStrictEqual(original,{route:input.route??'transparent-first-v3',maxCalls:input.maxCalls,stopCondition:input.stopCondition,memberBudgets:input.memberBudgets??null}));
+}
+export function matchesProductionReplayScope(batch,scope){
+ if(scope===undefined)return true;
+ return Array.isArray(scope?.members)&&scope.members.length===batch.members.length&&scope.members.every(member=>{
+  const original=batch.members.find(item=>item.componentId===member?.componentId);
+  if(!original)return false;
+  if(member.kind!=='qualified-version')return original.kind!=='qualified-version';
+  const sha256=member.sha256??member.source?.sha256;
+  return original.kind==='qualified-version'&&original.sourceComponentId===member.sourceComponentId&&original.versionId===member.versionId&&original.assessment===member.assessment&&
+   (sha256===undefined||original.source?.sha256===sha256);
+ });
+}
 // 范围只描述已批准成员，不从文字依赖推导或增加制作与额度。
 export function freezeProductionReview(service,project,page,draft,scope,value){
  if(value===undefined)return null;

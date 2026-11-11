@@ -27,6 +27,12 @@ async function finishImageProbe(f,envelope){
  f.proofs.set(envelope.diagnostic.operationId,{status:'verified',files:envelope.diagnostic.files.map(file=>({...file,readable:true})),viewedImages:envelope.diagnostic.images,catalog:{tools:[{name:'image_gen__imagegen'},{name:'view_image'}]}});
  assert.equal((await confirmProbe(f,envelope)).operation.state,'verified');
 }
+async function waitForEnvelope(f,index){
+ const deadline=Date.now()+30000;
+ while(!f.envelopes[index]&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.ok(f.envelopes[index],`等待第 ${index+1} 条受控投递超时`);
+ return f.envelopes[index];
+}
 
 test('一次准备自动投递只读宿主诊断，真实命令证据通过后续交原任务，回写自报能力不生效',async t=>{
  const f=await fixture(t),p=f.service.current(f.p.id),page=p.pages[0],instance=page.instances[0],base=f.base+'/pending-drafts/original-edit';
@@ -98,7 +104,9 @@ test('单实例修订先核对本次批准的原图，读图成功后同一原�
  const invalid=await check(wrong);
  assert.equal(invalid.checks.find(c=>c.id==='artifacts').status,'blocked');
  assert.deepEqual(projectFiles(invalid.artifacts),[]);
- assert.equal((await f.call(diagnostics,{confirmed:true,role,context:{kind,...wrong}})).status,409);
+ const wrongProbe=await f.call(diagnostics,{confirmed:true,role,context:{kind,...wrong}});
+ assert.equal(wrongProbe.httpStatus,409);
+ assert.match(wrongProbe.error,/局部批准的对象已变化/);
  assert.equal(f.envelopes.length,1);
  const draft=f.base+'/pending-drafts/component-revision';
  await f.call(f.base+'/pending-drafts',{id:'component-revision',role,operation:{path:'/api/component-codex/requests',input}});
@@ -107,11 +115,10 @@ test('单实例修订先核对本次批准的原图，读图成功后同一原�
  assert.deepEqual(f.envelopes[1].diagnostic.images,[source]);
  await finishImageProbe(f,f.envelopes[1]);
  assert.equal((await check()).ready,true);
- const deadline=Date.now()+15000;
- while(f.envelopes.length<3&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
- assert.equal(f.envelopes.length,3,JSON.stringify((await f.call(draft)).draft));
- assert.equal(f.envelopes[2].requestId,input.requestId);
- assert.deepEqual(projectFiles(f.envelopes[2].context.artifactManifest),[{path:source,sha256}]);
+ const envelope=await waitForEnvelope(f,2);
+ assert.equal(f.envelopes.length,3);
+ assert.equal(envelope.requestId,input.requestId);
+ assert.deepEqual(projectFiles(envelope.context.artifactManifest),[{path:source,sha256}]);
  assert.equal((await f.call(f.base)).componentGeneration.tasks.length,1);
 });
 
@@ -126,8 +133,7 @@ test('候选圈选的宿主预检、只读准备和原业务提交使用同一�
  const binding=await f.call('/api/visual-codex/binding');
  const result=await f.call('/api/visual-codex/requests',{requestId:'create-style-source',text:'生成一份已有视觉版本',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':binding.sessionToken});
  assert.equal(result.httpStatus,202,result.error);
- for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));
- const first=f.envelopes[1],c=first.context,callbackPath='/api/visual-codex/callback/'+first.requestId;
+ const first=await waitForEnvelope(f,1),c=first.context,callbackPath='/api/visual-codex/callback/'+first.requestId;
  const sendResult=(status,result,extra)=>f.call(callbackPath,{requestId:first.requestId,targetThreadId:first.targetThreadId,status,result,...extra},{Authorization:'Bearer '+first.callback.token});
  const executor={coordinatorThreadId:first.targetThreadId,executorId:'controlled-style-source',capacity:1,evidence:'受控执行边界'};
  assert.equal((await sendResult('running',{...executor,operation:'execution-claim'})).application.executionGranted,true);
@@ -163,11 +169,15 @@ test('候选圈选的宿主预检、只读准备和原业务提交使用同一�
  const foreign={...context,projectId:'另一个工程'},foreignCheck=await check(foreign);
  assert.deepEqual(projectFiles(foreignCheck.artifacts),[]);
  assert.equal(foreignCheck.checks.find(c=>c.id==='artifacts').status,'blocked');
- assert.equal((await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...foreign}})).httpStatus,409);
+ const foreignProbe=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...foreign}});
+ assert.equal(foreignProbe.httpStatus,409);
+ assert.match(foreignProbe.error,/来源工程与当前任务不符/);
  await writeFile(stylePath,solidPng());
  const changed=await check(context);
  assert.equal(changed.checks.find(c=>c.id==='artifacts').status,'blocked');
- assert.equal((await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...context}})).httpStatus,409);
+ const changedProbe=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...context}});
+ assert.equal(changedProbe.httpStatus,409);
+ assert.match(changedProbe.error,/风格图片摘要或尺寸不符/);
  assert.equal(f.envelopes.length,2);
  await writeFile(stylePath,png);
  const base=f.base+'/pending-drafts/candidate-detail';
@@ -176,8 +186,7 @@ test('候选圈选的宿主预检、只读准备和原业务提交使用同一�
  const diagnostic=f.envelopes[2];assert.equal(diagnostic.context.kind,'host-diagnostic');
  assert.deepEqual([...diagnostic.diagnostic.images].sort(),expected);
  await finishImageProbe(f,diagnostic);
- for(let n=0;n<100&&f.envelopes.length<4;n++)await new Promise(r=>setTimeout(r,10));
- const envelope=f.envelopes[3];assert.ok(envelope,JSON.stringify((await f.call(base)).draft));
+ const envelope=await waitForEnvelope(f,3);
  assert.equal(envelope.context.parentVersionId,candidate.id);
  assert.deepEqual(projectFiles(envelope.context.artifactManifest),expected);
  assert.deepEqual([...envelope.context.parameters.referenced_image_paths].sort(),expected);

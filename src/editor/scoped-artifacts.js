@@ -73,7 +73,10 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
     materials.push({...source,path:resolve(projectRoot,source.file)});
     collect(saved);
     if(saved.savedStyleId)try{materials.push(...await frozenVisualStyleReferences(service,id,saved));}
-    catch(error){errors.push({path:error.path??projectRoot,source:'project',message:error.message,action:'恢复已冻结的风格资料后重新检查'});}
+    catch(error){
+     detailIssue=error.code==='ENOENT'?'已保存风格的冻结图片缺失，请恢复原图':error.message;
+     errors.push({path:error.path??projectRoot,source:'project',message:detailIssue,action:'恢复已冻结的风格资料后重新检查'});
+    }
    }
   }
   if(revision)materials.push(...revision.approval.references);

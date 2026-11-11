@@ -173,8 +173,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  }
  function renderDetail(p){
   const state=visualPageState(p,pageId),ref=p.referencePlanning?.references.find(r=>r.id===sourceReference.value&&!r.deletedAt);
-  const historicalSource=batchResult()&&visualDetailSourceConflict(state.input)?state.input.detailTarget.source.id:null;
-  const candidates=batchResult()?state.candidates.filter(c=>c.approvalId===resultContext.range.approvalId||c.id===historicalSource):state.candidates;
+  const source=state.input?.detailTarget?.source;
+  const candidates=batchResult()?state.candidates.filter(c=>c.approvalId===resultContext.range.approvalId||(source?.kind==='candidate'&&c.id===source.id)):state.candidates;
   detail.render([...(ref?[{kind:'reference',id:ref.id,key:'reference:'+ref.id,label:'原界面：'+ref.name,url:base()+'/references/'+ref.id,width:ref.width,height:ref.height}]:[]),...candidates.map((c,index)=>({kind:'candidate',id:c.id,key:'candidate:'+c.id,label:'视觉稿版本 '+(index+1),url:base()+'/visual-images/'+c.id,width:c.width,height:c.height}))]);
  }
  function renderFormalPreview(){const style=getProject().styleLibrary?.versions.find(s=>s.id===formalStyle.value);savedStyleSummary.textContent=style?`正式风格“${style.name}” v${style.number} · 配色：${style.rules.palette}；造型：${style.rules.shape}；材质：${style.rules.material}。仅适用的具体合格版本可复用，独立新页仍须核对内容与布局。`:'当前工程尚无可用正式风格，请在风格管理核对组件、布局并定稿。已保存风格可在整体视觉稿模式作为视觉方向选用。';savedStylePreview.replaceChildren();for(const ref of style?.references??[]){const img=el('img');img.src=`${base()}/style-reference/${style.id}?referenceId=${ref.id}`;img.alt=`正式风格参考：${ref.name}`;savedStylePreview.append(img);}}

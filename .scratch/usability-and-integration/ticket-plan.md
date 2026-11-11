@@ -30,7 +30,7 @@ Status: ready-for-agent
 
 - [固定地址五路线点验](../open-tasks-20261110/canvas-local-browser.md)补足零图片入口、输入审阅、返回与浏览器重开；U05首项已核对，整体仍7 completed、9开放。独立副本没有继承主聊天或执行许可，所有真实图片、质量、采用及同步缺项继续单列。
 
-- [当前采用视图补修](../open-tasks-20261110/candidate-state-review.md)已整合，最终21/21及双轴0/0；0.1.2缓存已同步而最新宿主加载及真实MCP Apps仍待验。原文字请求仅查询、不重新提交，U02继续开放。P12独立副本的真实接入拒绝和原单到期不改变本票原单文字成果。
+- [当前采用视图补修](../open-tasks-20261110/candidate-state-review.md)已整合，最终21/21及双轴0/0。重载后真实宿主查询原候选已采用且实际内嵌面板已呈现；[深浅色补修](evidence/20261111-U02-panel-contrast.md)已整合。真实面板提交、查询与返回继续按适用证据核对，原请求只查询，U02保持开放。
 
 - 当前共16票：7项completed、9项开放。07本轮复核完成；02、05、09、10、14、15、16可按各票范围推进。06、13仍受整票前置阻塞。
 - 05仅覆盖截图换风格；原05中的布局调整、文字创作、整图细节分别由14、15、16承接，四条路线分别验收。
@@ -38,4 +38,4 @@ Status: ready-for-agent
 - 02只交付插件最小零图片链，完整同任务比较与插件采用收益全部由[工作流07](../workflow-reliability/issues/07-plugin-entry-comparison.md)验收；13核心综合体验不等待插件。
 - 代表稿此前未通过、未采用及未扩展结果保持；首次生成或补缺不能替代单实例修订。不同样本、真实并发和受控结果分别取证。
 - [20项确认方案](../spec-ticket-revision/review-plan.md)与[发布核验](../spec-ticket-revision/publication-validation.json)保留发布快照；当前完成范围以各票及[需求映射](requirements-map.md)为准。插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。
-当前跨规格124 completed、3 wontfix、11 open，本轮9票完成；P06时效补修合入3c19afad后按票内口径恢复完成，P12七张整票前置重新成立但自身2/3/6仍开放，见[跨规格状态](../spec-ticket-applicability.md)。插件0.1.2真实宿主重载后已读取同一目标；额外批准1次原接入续期已核验保存。唯一文字请求u02-zero-text-20261110-4097515c-01已真实回流，本地明确采用、保存及同地址冷重开通过；实际MCP Apps面板仍未观察，U02保持开放。文字1/1、图片0且图片未授权，见[现场记录](../open-tasks-20261110/zero-text-01.real-chain.md)。a5dd全套1468与旧84全套1461、插件14、TTL139及合后14分别适用。
+当前跨规格124 completed、3 wontfix、11 open，本轮9票完成。P12和U02的实际验收进展见[跨规格状态](../spec-ticket-applicability.md)及[逐票状态](../open-tasks-20261110/acceptance-status.md)。文字1/1、图片0且图片未授权；历史回归分别适用原固定源码，见[验证记录](../open-tasks-20261110/verification.md)。

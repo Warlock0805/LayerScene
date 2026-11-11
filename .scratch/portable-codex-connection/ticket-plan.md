@@ -19,7 +19,7 @@ Status: ready-for-agent
 | 09 | [跨项目资料访问核验](issues/09-scoped-artifacts-access.md) | completed | 各票最终证据成立 |
 | 10 | [稳定的数据位置与既有目录接入](issues/10-stable-local-data-location.md) | completed | 沿原完成 |
 | 11 | [数据目录迁移与失败恢复](issues/11-data-location-migration-recovery.md) | completed | 沿原完成 |
-| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 现场接续，保持开放 | 清洁配置与源接入已实际执行；候选原回写身份被拒绝，同草稿后续未提交 |
+| 12 | [独立使用的一条完整接续链](issues/12-independent-use-validation-docs.md) | 现场接续，保持开放 | 清洁配置、真实项目更换、候选双职责及同草稿重审已验；唯一资料诊断已领取，文字尚未提交 |
 | 13 | [工程引导与稍后本地编辑](issues/13-project-binding-onboarding.md) | completed | 各票最终证据成立 |
 | 14 | [批量聊天准备与就绪范围确认](issues/14-batch-chat-readiness.md) | 被替代 | 由主聊天08承接 |
 

@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-11T03:37:45.9237418Z",
+  "sourceCommit": "108886f15c6fcb9ad6e2a171869010a48901b039",
+  "previousPid": 13696,
+  "pid": 30444,
+  "address": "http://127.0.0.1:4325/",
+  "profile": "original",
+  "localAppData": "C:\\Users\\Administrator\\AppData\\Local",
+  "dataRoot": "E:\\LayerScene\\.runtime\\editor-projects",
+  "independentCodexEnvironment": false,
+  "savedProjectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "savedRevision": 126
+}

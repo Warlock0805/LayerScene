@@ -1,0 +1,79 @@
+{
+  "at": "2026-11-11T03:33:18.976Z",
+  "phase": "before-adoption",
+  "projectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "revision": 126,
+  "projectSha256": "7718dbe6b2d690a1b1b9510bf06c7789b02c3990c5bd4345abb176ccf92499c0",
+  "target": {
+    "id": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "type": "text",
+    "name": "插件零图片验收文字",
+    "content": "已回流文字",
+    "role": "ordinary",
+    "x": 24,
+    "y": 24,
+    "width": 240,
+    "height": 80,
+    "rotation": 0,
+    "style": {
+      "fontFamily": "sans-serif",
+      "fontSize": 32,
+      "color": "#ffffff",
+      "textAlign": "left",
+      "fontWeight": 400,
+      "lineHeight": 1.2,
+      "gradient": null,
+      "stroke": null,
+      "shadow": null
+    }
+  },
+  "checks": {
+    "originalFiles": true,
+    "scope": true,
+    "target": true,
+    "allPages": true,
+    "materials": true,
+    "restoredFileBytes": true,
+    "projectHistory": true,
+    "originalStops": true,
+    "imageBudget": true
+  },
+  "verifiedStoredFiles": 433,
+  "protectedFiles": [
+    {
+      "path": ".runtime/editor-projects/4097515c-3aca-4862-b3d5-45cd7a7c2ddf/project.json",
+      "sha256": "63ae2f3f287d6ec3254bbf0ae781d619e439085d42b8aba39da143a877a785c5",
+      "unchanged": true
+    },
+    {
+      "path": ".runtime/editor-projects/82304035-e1f4-4d1d-9503-f25d275c85c3/project.json",
+      "sha256": "f18f976330cbcdc92744b6d72a2c3bcc5038548a42befbe5ee41d9e256ac8712",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/current-session-plan.md",
+      "sha256": "6a7b8e039e706cfda94c7689b1c38c88af097809fdb8ca452858b85cf44fd853",
+      "unchanged": true
+    },
+    {
+      "path": ".scratch/workflow-reliability/execution/reward-current-state.json",
+      "sha256": "db296a51e6a143133b93e8c677bd7dafcff9d96d6fb69d9a00cfd6eaf7957d2b",
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\client-connection.json",
+      "sha256": null,
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\data-location.json",
+      "sha256": "ec4fdfb229e6f6dc280ec45d10cee4c4e2594b19a234344cd39ed0532c0443fd",
+      "unchanged": true
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\image-runtime.json",
+      "sha256": null,
+      "unchanged": true
+    }
+  ]
+}

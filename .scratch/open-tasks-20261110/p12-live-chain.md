@@ -41,3 +41,9 @@ P12继续开放。受控测试、浏览器入口与真实宿主证据分别解�
 唯一 editing [资料诊断](p12-editing-diagnostic.response.json)按原范围投递，只涉及六份随附规则文件，未包含图片或附加参考素材。真实执行及原文字提交以各自原请求证据为准。
 
 候选聊天收到并领取原诊断，产品持久记录为 `claimed`。外层通知与领取后的交接文件范围说明冲突，聊天停在原结果，未执行固定命令或回写。见[领取回执](p12-editing-diagnostic-claim.json)；没有重新领取或重复投递。
+
+[唤醒说明补修与双轴复验](p12-wake-handoff-review.md)已合入 `108886f1`。保存修订126后，按同一隔离配置[重开产品服务](product-restart-15.json)，真实浏览器恢复候选绑定、原文字和[同一草稿](p12-live/successor-reopen-draft.png)；原诊断仍是[同一等待记录](p12-editing-diagnostic-after-restart.json)。此处重开验证的是原草稿及绑定保护。
+
+[重开保护核对](p12-successor-protection-reopen.json)按独立恢复索引逐件比对433份恢复文件的字节摘要；目标、全部页面、原归属历史、执行停止记录和图片预算未变。原 QA、奖励工程、两份既有用户修改及原本机配置分别核对摘要。
+
+当前接入于北京时间11:37:11到期。[公开查询](p12-successor-current-session-expiry.json)确认过期；[唯一原诊断](p12-editing-diagnostic-before-restore.json)仍等待实际执行，追加说明未发送。同一草稿为 `ready`、修订2，未登记提交意图或生成业务请求。保存副本修订126后[恢复原环境](product-restart-16.json)，实际浏览器[重开原 QA](p12-live/successor-original-restored.png)确认已保存文字。参见[停止回执](p12-successor-stopped-receipt.json)和[恢复后保护核对](p12-successor-protection-restored.json)。本次身份4/4、诊断1/1、文字0/1、图片0；无续期、重派或新增聊天。P12第3、6项保持开放，后续应保留同原请求及草稿。

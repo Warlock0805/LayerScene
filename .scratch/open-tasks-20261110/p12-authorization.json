@@ -158,6 +158,14 @@
       "operationId": "p12-editing-zero-20261111-28bf0b54-01",
       "status": "reserved",
       "imageCalls": 0
+    },
+    {
+      "at": "2026-11-11T03:39:45.5234952Z",
+      "action": "原当前接入到期后保全唯一已领取诊断、原草稿及P12副本并恢复原编辑器",
+      "operationId": "p12-candidate-current-20261111-28bf0b54-01",
+      "status": "expired-no-further-dispatch",
+      "evidence": "p12-successor-current-session-expiry.json",
+      "imageCalls": 0
     }
   ],
   "stopOn": [
@@ -205,7 +213,7 @@
     "projectChangeConfirmed": true,
     "projectChangeRevision": 124,
     "currentSessionOperationId": "p12-candidate-current-20261111-28bf0b54-01",
-    "currentSessionDelivery": "verified-planning-and-editing",
+    "currentSessionDelivery": "verified-planning-and-editing-later-expired",
     "currentSessionExpiresAt": "2026-11-11T03:37:11.347Z"
   }
 }

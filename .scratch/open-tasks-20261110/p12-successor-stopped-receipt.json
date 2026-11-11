@@ -1,0 +1,14 @@
+{
+  "at": "2026-11-11T03:39:45.5234952Z",
+  "draftId": "p12-project-change-text-20261110",
+  "stage": "ready",
+  "revision": 2,
+  "frozenBusinessId": "p12-text-20261110-28bf0b54-01",
+  "registeredBusinessRequest": null,
+  "dispatchIntent": false,
+  "diagnosticState": "waiting",
+  "candidateCurrentSessionExpired": true,
+  "savedProjectRevision": 126,
+  "newTextRequests": 0,
+  "imageCalls": 0
+}

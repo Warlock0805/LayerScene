@@ -1,0 +1,23 @@
+{
+  "at": "2026-11-11T03:39:21.444Z",
+  "requestId": "u02-zero-text-20261110-4097515c-01",
+  "status": "completed",
+  "currentCandidate": {
+    "candidateId": "6ee86362-49f7-479b-a07b-74562fd5e856",
+    "status": "adopted",
+    "adoptedAt": "2026-11-10T15:16:35.601Z",
+    "revision": 119
+  },
+  "target": {
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "pageId": "1b9e81e7-0a99-4001-adee-c2859942057a",
+    "instanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "revision": 119,
+    "content": "已回流文字",
+    "role": "component-production",
+    "hostIdentity": "unverified"
+  },
+  "newBusinessSent": false,
+  "imageCalls": 0,
+  "currentStyleFreshHostVerified": false
+}

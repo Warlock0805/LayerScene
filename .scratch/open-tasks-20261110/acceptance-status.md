@@ -12,7 +12,7 @@
 | [P06](../portable-codex-connection/issues/06-work-chat-availability-continuation.md) | completed | 时效补修受控成功/失败与固定地址过期阻塞、原操作准备及返回通过；额外批准的同原操作真实续期已核验保存，见单文字现场记录。 |
 | [P07](../portable-codex-connection/issues/07-persistent-pending-drafts.md) | completed | 已验真实双标签草稿继续、取消、刷新及不自动提交。 |
 | [P09](../portable-codex-connection/issues/09-scoped-artifacts-access.md) | completed | 两职责真实跨目录限定访问、预检及返回输入保持通过；图片生成仅工具目录证据。 |
-| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、候选主聊天双职责和同草稿重审均已验。唯一资料诊断已领取，待原诊断执行与回写，再提交原草稿。 |
+| [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、候选双职责、同草稿重审及冷开保护已验。唯一诊断已领取未回写，当前接入到期；原草稿未提交。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
 | [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | 开放 | 真实工具单文字回流、采用保存冷开已验，真实内嵌面板已显示；深色对比补修已集成，面板提交、原请求查询与返回仍按实际证据核对。 |
 | [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证，首项结合适用窄窗用例核对；真实图片和视觉质量仍待批准、待验。 |

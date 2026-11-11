@@ -1,8 +1,8 @@
 {
-  "at": "2026-11-11T03:22:24.0608532Z",
+  "at": "2026-11-11T03:39:45.5234952Z",
   "goalComplete": false,
   "integrationBranch": "codex/open-tasks-integration-20261110",
-  "productSource": "26265ae2309fafebe00d98de0c72fbffa714856d",
+  "productSource": "108886f15c6fcb9ad6e2a171869010a48901b039",
   "completed": [
     "P02",
     "P04",
@@ -17,11 +17,11 @@
   "open": [
     {
       "id": "P12",
-      "condition": "后继真实项目更换已保存，候选同主聊天接续双职责，原草稿已重审并返回；唯一诊断已领取，等待原交接执行，再提交原文字。"
+      "condition": "真实项目更换、候选双职责及同草稿重审已验；唯一诊断已领取未回写，当前接入到期，文字未提交。须有有效且明确的后续接续范围。"
     },
     {
       "id": "U02",
-      "condition": "真实内嵌面板已显示且宿主查询原候选已采用；深色修复已整合并同步到0.1.2，真实呈现与面板交互待核对。"
+      "condition": "原候选已采用及真实内嵌面板已见；深色修复合入并同步0.1.2，更新后的真实面板、提交和原请求交互证据待补。"
     },
     {
       "id": "U05",
@@ -64,7 +64,7 @@
     "consecutiveFullyBlockedGoalTurns": 0,
     "classification": "progress",
     "completionClaimed": false,
-    "progress": "真实插件原结果及内嵌面板已观察；P12项目更换、候选双职责及同草稿重审已验证。"
+    "progress": "P12真实项目更换、候选双职责、原草稿重审和冷开保护；P12唤醒及U02深色修复已合入并复验。"
   },
   "pendingUserQuestions": [],
   "used": {
@@ -90,9 +90,9 @@
     "imageCallsApproved": 0
   },
   "pluginSource": "57da6bcc89ed5f54bb0e12f50870582f6ddd210a",
-  "integrationHead": "dae42a976b761a5a36fcd399a2e8fac731231806",
-  "productPid": 42456,
-  "productProfile": "同4325上的P12独立配置；原QA及奖励工程保全",
+  "integrationHead": "108886f15c6fcb9ad6e2a171869010a48901b039",
+  "productPid": 30444,
+  "productProfile": "已恢复原配置与原工程根；同4325实际打开原QA119",
   "usedScope": "U02原独立账本，保持历史，不转给P12",
   "p12Authorization": "p12-authorization.json",
   "p12Used": {
@@ -104,7 +104,7 @@
     "imageCalls": 0
   },
   "p12Continuation": {
-    "status": "bound-draft-reviewed-diagnostic-claimed",
+    "status": "expired-preserved",
     "newMainChatsNeeded": 0,
     "additionalDeliveriesAuthorized": true,
     "originalManualPromptExpired": true,

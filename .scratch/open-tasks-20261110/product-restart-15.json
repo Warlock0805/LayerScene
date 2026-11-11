@@ -1,0 +1,13 @@
+{
+  "at": "2026-11-11T03:30:35.7311504Z",
+  "sourceCommit": "108886f15c6fcb9ad6e2a171869010a48901b039",
+  "previousPid": 42456,
+  "pid": 13696,
+  "address": "http://127.0.0.1:4325/",
+  "profile": "fixture",
+  "localAppData": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\local-appdata",
+  "dataRoot": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\data",
+  "independentCodexEnvironment": false,
+  "savedProjectId": "28bf0b54-8730-45cf-ba04-34c97690a9ca",
+  "savedRevision": 126
+}

@@ -17,7 +17,7 @@ async function fixture(t,options={}) {
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,componentOptions:options.componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:options.timeoutMs??120000,transport:options.transport??{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}},...options.codex}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
+ const call=async(path,body,headers={},signal)=>{const r=await fetch(origin+path,{signal,method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
  const project=(await call('/api/projects',{name:'文字视觉稿',width:512,height:512})).value,base=`/api/projects/${project.id}`;
  return {root,origin,token,html,call,project,base,envelopes,service};
 }
@@ -84,6 +84,41 @@ test('新整体视觉稿冻结六项保留要求，实际审核失败或待核�
  const styles=await f.call(f.base+'/saved-styles');assert.equal(styles.value.styles[0].available,false);
  const chosen=p.referencePlanning.references.find(r=>r.id===p.visualDrafts.selection.referenceId),placed=await f.call(f.base+'/place-page-source',{pageId:p.pages[0].id,referenceId:chosen.id,sourceSha256:chosen.sha256});assert.equal(placed.status,409);assert.match(placed.value.error,/保留要求未通过/);
  const fake=await f.call(f.base+'/review-visual',{...review('pass'),actor:'agent-validation'});assert.equal(fake.status,409);
+});
+
+test('核对视觉稿素材期间撤销其他界面的编辑后，审核和采用须重新确认',async t=>{
+ for(const action of ['review-visual','select-visual'])await t.test(action,async t=>{
+  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+  assert.equal((await f.call(f.base+'/import',{name:'保留图层',png:png.toString('base64')})).status,200);
+  const pages=(await f.call(f.base+'/pages',{operationId:'other-edit-page',name:'另一个界面',width:512,height:512})).value.pages;
+  const otherPage=pages[1].id;
+  const context=await authorized(f),request=await submit(f,context,'review-during-undo');
+  await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
+  const before=(await f.call(f.base)).value,candidate=before.visualDrafts.candidates[0],review=comparisonReview(candidate);
+  assert.equal((await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'})).status,200);
+  let release,arrive;
+  const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),asset=f.service.asset.bind(f.service);
+  f.service.asset=async(...args)=>{const bytes=await asset(...args);arrive();await gate;return bytes;};
+  const selection={candidateId:candidate.id,inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'实际查看后明确采用',review};
+  const saving=f.call(f.base+'/'+action,action==='review-visual'?review:selection);
+  await Promise.race([arrived,saving.then(result=>assert.fail(JSON.stringify(result)))]);
+  let undone,conflict;
+  try{undone=await f.call(f.base+'/undo',{},{},AbortSignal.timeout(5000));}
+  finally{release();conflict=await saving;}
+  assert.equal(undone.status,200);
+  assert.deepEqual(undone.value.pages,before.pages);
+  assert.equal(conflict.status,409,JSON.stringify(conflict.value));
+  assert.match(conflict.value.error,/工程或候选版本已变化/);
+  const current=(await f.call(f.base)).value;
+  assert.equal(current.revision,undone.value.revision);
+  assert.deepEqual(current.visualDrafts,before.visualDrafts);
+  assert.deepEqual(current.referencePlanning,before.referencePlanning);
+  assert.equal((await f.call(f.base+'/'+action,action==='review-visual'?review:selection)).status,200);
+  const reopened=(await f.call(f.base+'/open',{})).value;
+  assert.deepEqual(reopened.pages,before.pages);
+  assert.equal(reopened.visualDrafts.candidates[0].preservationReview.status,'pass');
+  if(action==='select-visual')assert.equal(reopened.visualDrafts.selection.candidateId,candidate.id);
+ });
 });
 
 test('准确矩形与源层版本冻结，数值改变后拒绝旧调用且修改保留要求使旧批准失效',async t=>{

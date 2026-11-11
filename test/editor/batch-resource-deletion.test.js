@@ -253,6 +253,27 @@ test('批量可恢复删除保存失败时恢复页面与撤销栈',async t=>{
  f.service.save=save;assert.equal((await f.call(f.base+'/delete-resource-batch',value.input)).status,200);
 });
 
+test('批量删除保存失败期间的撤销与重做只处理已完成的编辑',async t=>{
+ const f=await fixture(t),ids=await pages(f);
+ await f.service.addText(f.p.id,{content:'已有文字'});
+ const value=await plan(f,'page','delete',ids.slice(0,2));
+ let release,arrive;
+ const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),write=f.service.projectFileIO.writeFile;
+ f.service.projectFileIO.writeFile=async()=>{arrive();await gate;throw new Error('受控批量删除保存失败');};
+ const deleting=f.call(f.base+'/delete-resource-batch',value.input);
+ await Promise.race([arrived,deleting.then(result=>assert.fail(JSON.stringify(result)))]);
+ const undoing=f.service.undo(f.p.id);
+ release();
+ const [deleted,undone]=await Promise.all([deleting,undoing]);
+ f.service.projectFileIO.writeFile=write;
+ assert.equal(deleted.status,500);
+ assert.deepEqual(undone.pages.map(page=>page.id),ids);
+ assert.deepEqual(undone.pages[0].instances,[]);
+ const redone=await f.service.redo(f.p.id);
+ assert.deepEqual(redone.pages.map(page=>page.id),ids);
+ assert.equal(redone.pages[0].instances[0].content,'已有文字');
+});
+
 test('永久删除终态保存失败可冷启动恢复同一范围，禁止扩大范围及单项交叉删除',async t=>{
  const f=await fixture(t),ids=await versions(f),p=f.service.current(f.p.id);await f.service.layers(p.id,{action:'delete',ids:p.pages[0].instances.map(i=>i.id),pageId:p.pages[0].id});await apply(f,'version','delete',ids);
  const value=await plan(f,'version','purge',ids.slice(0,2)),save=f.service.save.bind(f.service);let saves=0;

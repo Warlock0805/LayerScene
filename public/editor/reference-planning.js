@@ -268,10 +268,10 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const boundary=value=>Array.isArray(value)?value.join('、'):value||'未记录';
   function renderContinuous(value){
     const focused=document.activeElement;
-    const focusedBudget=activeRoot===productionRoot&&[...memberBudgets.values()].includes(focused);
+    const focusedControl=activeRoot===productionRoot&&focused?.id&&productionRoot.querySelector('#'+focused.id)===focused;
     const result=preserveDetails(activeRoot,projectId+':'+pageId,()=>renderContinuousContent(value));
-    if(focusedBudget&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
-      const matching=[...memberBudgets.values()].find(node=>node.id===focused.id);
+    if(focusedControl&&!focused.isConnected&&(document.activeElement===focused||document.activeElement===document.body)){
+      const matching=productionRoot.querySelector('#'+focused.id);
       if(matching&&!matching.disabled)matching.focus({preventScroll:true});
     }
     return result;

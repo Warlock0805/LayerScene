@@ -97,7 +97,12 @@ export function createContinuousCreation(service,planning) {
  async function create(id,input){
   // 同页范围作为持久操作身份，重开及网络重传复用原批次与原批准。
   return service.candidateOperation(id,async()=>{
-   const p=service.current(id),page=service.pageFor(p,input.pageId),d=draftFor(p,page.id);if(!d||d.digest!==input.listDigest)throw productionDraftChange(service,'当前清单已变化，请重新审阅范围');
+   const p=service.current(id),pageId=input.pageId;
+   if(pageId!==undefined&&!p.pages.some(page=>page.id===pageId)&&(
+    typeof input.listDigest==='string'&&p.referencePlanning?.versions?.some(list=>list.basis?.pageId===pageId&&list.digest===input.listDigest)||
+    p.deletedPages?.some(record=>record.page.id===pageId&&input.expectedPageDigest===digest(record.page))
+   ))throw productionDraftChange(service,'目标页面已删除，请重新审阅制作范围');
+   const page=service.pageFor(p,pageId),d=draftFor(p,page.id);if(!d||d.digest!==input.listDigest)throw productionDraftChange(service,'当前清单已变化，请重新审阅范围');
    if(!analysisFor(p,page.id,d).isCurrentDraft)throw productionDraftChange(service,'新分析尚未形成适用清单，请先核对原分析；旧范围成果仍可编辑与导出');
    if(!Array.isArray(input.componentIds)||!input.componentIds.length||new Set(input.componentIds).size!==input.componentIds.length||input.componentIds.some(v=>!d.rows.some(r=>r.id===v)))throw new ProjectError('请选择当前清单中的制作范围');
    const ids=d.rows.filter(r=>input.componentIds.includes(r.id)).map(r=>r.id),{operationId,prior}=productionBatch(id,d,ids);
@@ -106,7 +111,12 @@ export function createContinuousCreation(service,planning) {
    if(!prior&&input.expectedScope!==undefined&&!isDeepStrictEqual(input.expectedScope,{members:scope.members,blockedComponentIds:scope.blockedComponentIds,newComponentIds:scope.newComponentIds}))throw productionDraftChange(service,'组件成员、复用版本或执行范围已变化，请重新审阅本图');
    const productionReview=prior?prior.confirmation?.productionReview:freezeProductionReview(service,p,page,d,scope,input.productionReview);
    if(!prior&&!productionReview)throw new ProjectError('新制作批次须先完成覆盖与保留要求审阅',409);
-   if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){const {preservedLayers,...original}=prior.confirmation.productionReview;const next=freezeProductionReview(service,p,page,d,scope,input.productionReview);const {preservedLayers:ignored,...current}=next;if(!isDeepStrictEqual(original,current))throw new ProjectError('制作范围与保留要求已变化，请重新审阅新范围；原任务保留',409);}
+   if(prior?.confirmation?.productionReview&&input.productionReview!==undefined){
+    const {preservedLayers,...original}=prior.confirmation.productionReview;
+    if(original.preservedLayerIds?.some(id=>!page.instances.some(layer=>layer.id===id)))throw productionDraftChange(service,'保留图层已变化，请重新审阅原画布');
+    const {preservedLayers:ignored,...current}=freezeProductionReview(service,p,page,d,scope,input.productionReview);
+    if(!isDeepStrictEqual(original,current))throw productionDraftChange(service,'制作范围与保留要求已变化，请重新审阅新范围；原任务保留');
+   }
    for(const member of scope.members.filter(m=>m.kind==='qualified-version')){
     const selected=reuseFor(p,d,member.componentId);if(!prior&&selected&&selected.pageDigest!==frozenPage)throw productionDraftChange(service,'目标页面已变化，请重新选择具体合格素材');
     const {version}=await checkedQualifiedVersion(service,id,member.sourceComponentId,member.versionId);if(selected&&version.sha256!==selected.sha256)throw productionDraftChange(service,'所选合格版本摘要已变化，请重新选择');

@@ -67,16 +67,18 @@ test('正式路由下同风格全复用草稿无需编辑聊天，原合格版�
  let originalBatch;
  for(const [index,path,input]of [[1,'style-page-create',{creationId:f.c.id,productionReview:fixtureProductionReview(c.plan),maxCalls:0}],[2,'continuous-create',{pageId:f.c.pageId,productionReview:fixtureProductionReview(c.plan),componentIds:['C01'],maxCalls:0}]]){
   const id='style-local-'+index;await post(base,{id,role:'editing',operation:{path:`/api/projects/${f.id}/${path}`,input}});const checked=await post(base+'/'+id+'/review',{confirmed:true}),submitted=await post(base+'/'+id+'/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(submitted.status,200,JSON.stringify(submitted));assert.equal(submitted.error,undefined);assert.equal(submitted.draft.stage,'submitted');assert.equal(submitted.result.batch.members[0].versionId,f.binding.versionId);
+  assert.deepEqual(submitted.draft.submissionReceipt?.batchIds,[submitted.result.batch.id]);
   if(path==='continuous-create'){
    originalBatch=submitted.result.batch.id;
-   assert.deepEqual(submitted.draft.submissionReceipt?.batchIds,[originalBatch]);
    assert.equal(submitted.draft.operation.input.listDigest,undefined);
   }
  }
  await f.service.open(f.id);
- const reopened=await(await fetch(origin+base+'/style-local-2',{headers:{'X-LayerScene-Token':token}})).json();
- assert.equal(reopened.request.status,'submitted');
- assert.deepEqual(reopened.request.submissionReceipt.batchIds,[originalBatch]);
+ for(const id of ['style-local-1','style-local-2']){
+  const reopened=await(await fetch(origin+base+'/'+id,{headers:{'X-LayerScene-Token':token}})).json();
+  assert.equal(reopened.request.status,'submitted');
+  assert.deepEqual(reopened.request.submissionReceipt.batchIds,[originalBatch]);
+ }
  const replayed=await post(base+'/style-local-2/submit',{confirmed:true});
  assert.equal(replayed.reused,true);
  assert.deepEqual(replayed.request.submissionReceipt.batchIds,[originalBatch]);

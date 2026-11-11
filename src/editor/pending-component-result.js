@@ -3,6 +3,17 @@ import {checkedQualifiedVersion} from './version-reuse.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sameMembers=(a,b)=>Array.isArray(a)&&a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
+function exactProductionBatches(all,batchIds,pageId,input){
+ const selected=input.componentIds,expected=input.expectedScope?.members;
+ if(input.expectedScope!==undefined&&!Array.isArray(expected))return [];
+ const ready=expected?.map(member=>member?.componentId);
+ return all.filter(batch=>{
+  if(!batchIds.includes(batch.id)||batch.pageId!==pageId)return false;
+  const members=batch.members.map(member=>member.componentId);
+  if(ready&&!sameMembers(ready,members))return false;
+  return selected===undefined||Array.isArray(selected)&&members.every(id=>selected.includes(id));
+ });
+}
 
 // 关联已成功应用的原批次；提交意图未知时不据工程现状补造成功。
 export async function pendingComponentResult(service,draft,{resultBatchId}={}){
@@ -11,23 +22,17 @@ export async function pendingComponentResult(service,draft,{resultBatchId}={}){
  if(!path.startsWith(`/api/projects/${p.id}/`))return null;
  const prior=draft.submissionReceipt;
  if(prior&&(prior.schema!=='pending-component-result-v1'||prior.projectId!==p.id||prior.draftId!==draft.id||prior.intentRequestId!==draft.requestId||prior.operationSha256!==hash(draft.operation)||!Array.isArray(prior.batchIds)||!prior.batchIds.length))return null;
+ const exactIds=prior?.batchIds??(resultBatchId?[resultBatchId]:null);
  let batches;
  if(/\/continuous-create$/.test(path)){
-  const exactIds=prior?.batchIds??(resultBatchId?[resultBatchId]:null);
-  if(exactIds){
-   const selected=input.componentIds,expected=input.expectedScope?.members;
-   if(input.expectedScope!==undefined&&!Array.isArray(expected))return null;
-   const ready=expected?.map(member=>member?.componentId);
-   batches=all.filter(batch=>{
-    if(!exactIds.includes(batch.id)||batch.pageId!==input.pageId)return false;
-    const members=batch.members.map(member=>member.componentId);
-    if(ready&&!sameMembers(ready,members))return false;
-    return selected===undefined||Array.isArray(selected)&&members.every(id=>selected.includes(id));
-   });
-  }else batches=all.filter(b=>b.pageId===input.pageId&&b.listDigest===input.listDigest&&sameMembers(input.componentIds,b.members.map(m=>m.componentId)));
+  if(exactIds)batches=exactProductionBatches(all,exactIds,input.pageId,input);
+  else batches=all.filter(b=>b.pageId===input.pageId&&b.listDigest===input.listDigest&&sameMembers(input.componentIds,b.members.map(m=>m.componentId)));
  }
  else if(/\/(?:style|restyle)-page-create$/.test(path)){
-  const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);batches=all.filter(b=>b.id===creation?.batchId&&b.pageId===creation.pageId&&sameMembers(input.componentIds??creation.planReview?.componentIds,b.members.map(m=>m.componentId)));
+  const creation=p.stylePages?.creations.find(c=>c.id===input.creationId);
+  if(!creation)return null;
+  if(exactIds)batches=exactProductionBatches(all,exactIds,creation.pageId,input);
+  else batches=all.filter(b=>b.id===creation.batchId&&b.pageId===creation.pageId&&sameMembers(input.componentIds??creation.planReview?.componentIds,b.members.map(m=>m.componentId)));
  }else if(/\/advance-assembly$/.test(path))batches=all.filter(b=>b.id===input.batchId);
  else if(/\/batch-components\/advance$/.test(path)){
   const review=p.batchComponentProduction?.batches.find(b=>b.batchId===input.batchId)?.reviews.find(r=>r.id===input.reviewId);

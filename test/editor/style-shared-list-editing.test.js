@@ -372,6 +372,61 @@ test('旧格式制作草稿登记后切换清单，正式制作仍按登记的�
 
 async function planningCallback(e,result){const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控实际清单回写',source:{host:'controlled',interface:'authenticated HTTP callback',responseId:e.requestId},result})});assert.equal(response.status,200);return response.json();}
 
+test('制作已登记且排队时删除冻结目标页，原请求明确未派发',async t=>{
+ const f=await fixture(t,'new-page',true),confirmed=await confirm(f),id='deleted-while-production-queued';
+ const input={pageId:f.c.pageId,listDigest:confirmed.plan.digest,componentIds:['C02'],maxCalls:2,memberBudgets:[{componentId:'C02',maxCalls:2}],route:'transparent-first-v3',stopCondition:'原领取底板合格即停止',actor:'user',purpose:'production'};
+ const frozen=await saveProductionRecoveryDraft(f,id,input,{coverage:'partial',componentId:'C02'}),draftPath=f.base+'/pending-drafts/'+id,productionPath=f.base+'/continuous-create';
+ const {draft:reviewed}=await f.call(draftPath+'/review',{confirmed:true});
+ let reachedDispatch,releaseDispatch,reachedDeletion,releaseDeletion,reachedQueue;
+ const dispatchArrived=new Promise(resolve=>{reachedDispatch=resolve;}),dispatchGate=new Promise(resolve=>{releaseDispatch=resolve;});
+ const deletionHeld=new Promise(resolve=>{reachedDeletion=resolve;}),deletionGate=new Promise(resolve=>{releaseDeletion=resolve;});
+ const queued=new Promise(resolve=>{reachedQueue=resolve;});
+ const handler=f.server.listeners('request')[0];
+ f.server.off('request',handler);
+ f.server.on('request',(req,res)=>{
+  if(req.method==='POST'&&req.url===productionPath){reachedDispatch();return dispatchGate.then(()=>handler(req,res));}
+  return handler(req,res);
+ });
+ const before=await f.call(f.base),count=f.envelopes.length,starting=f.call(draftPath+'/submit',{confirmed:true,revision:reviewed.revision});
+ const candidateOperation=f.service.candidateOperation;
+ let deletion;
+ try{
+  await Promise.race([dispatchArrived,starting.then(()=>assert.fail('制作请求尚未排队就返回'))]);
+  let first=true;
+  f.service.candidateOperation=function(projectId,action){
+   if(first){
+    first=false;
+    return candidateOperation.call(this,projectId,async()=>{reachedDeletion();await deletionGate;return action();});
+   }
+   const result=candidateOperation.call(this,projectId,action);
+   reachedQueue();return result;
+  };
+  deletion=f.call(f.base+'/delete-page',{operationId:'delete-before-production',pageId:f.c.pageId,revision:before.revision});
+  await Promise.race([deletionHeld,deletion.then(()=>assert.fail('删除页面尚未持锁就返回'))]);
+  releaseDispatch();
+  await Promise.race([queued,starting.then(()=>assert.fail('制作请求尚未进入工程锁就返回'))]);
+ }finally{
+  f.service.candidateOperation=candidateOperation;
+  releaseDispatch();releaseDeletion();
+ }
+ const removed=await deletion;
+ assert.ok(removed.deletedPages.some(record=>record.page.id===f.c.pageId));
+ const result=await starting;
+ assert.equal(result.draft.stage,'rejected');
+ assert.equal(result.notDispatched,true);
+ assert.match(result.draft.draftChanges?.join(' ')??'',/目标页面已删除.*重新审阅/);
+ assert.deepEqual(result.draft.operation.input,frozen);
+ assert.deepEqual(result.draft.sourceBasis,reviewed.sourceBasis);
+ const again=await f.call(draftPath+'/submit',{confirmed:true,revision:reviewed.revision});
+ assert.equal(again.reused,true);
+ assert.deepEqual(again.draft.intent,result.draft.intent);
+ assert.deepEqual(again.draft.requestRefs,[]);
+ const current=await f.call(f.base);
+ assert.deepEqual(current.referencePlanning.approvals,before.referencePlanning.approvals);
+ assert.deepEqual(current.sceneAssembly.batches,before.sceneAssembly.batches);
+ assert.equal(f.envelopes.length,count);
+});
+
 async function exportControlledProject(t,f){
  const refs=await f.call(f.base+'/references',{name:'换风格原图.png',role:'structure',png:f.png.toString('base64'),pageId:f.pageId}),structure=refs.referencePlanning.references.at(-1),start=await f.call(f.base+'/restyle-page-start',{operationId:'backup-restyle',sourcePageId:f.pageId,name:'上传换风格完整清单',width:500,height:250,styleVersionId:f.formal.id,instructions:'保持上传图功能组织并沿用正式配色造型材质',structureReferenceId:structure.id,restyleContent:{functions:['完整背景及领取功能'],ordinaryTexts:['100'],artworkTexts:[]}}),c=start.creation;
  await f.call(f.base+'/style-page-analysis',{creationId:c.id});const e=f.envelopes.at(-1),result={...structuredClone(f.result),pageId:c.pageId,creationId:c.id,inputDigest:e.context.inputDigest,mappings:['C01','C02'].map(componentId=>({componentId,usage:'reuse',sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment:'造型：圆角；功能：背景和领取底板；固定内容：无文字；颜色：青绿暖金；材质：木纹；状态：普通；适用依据：逐项实际核对'}))};assert.equal((await planningCallback(e,result)).application.status,'applied');

@@ -27,7 +27,10 @@
         "revision": 167,
         "imageCalls": 0,
         "submissions": 0,
-        "diagnosticsUsed": 0
+        "diagnosticsUsed": 0,
+        "approvalId": "6d5d2f6b-aaaa-45b9-b551-91188ec0f3d1",
+        "scopeSavedAt": "2026-11-11T10:17:57.908227+00:00",
+        "scopeRevision": 171
       }
     },
     "U15": {
@@ -45,7 +48,10 @@
         "revision": 169,
         "imageCalls": 0,
         "submissions": 0,
-        "diagnosticsUsed": 0
+        "diagnosticsUsed": 0,
+        "approvalId": "ca5eb3d0-346a-4037-8139-3ff31df49229",
+        "scopeSavedAt": "2026-11-11T10:18:03.009708+00:00",
+        "scopeRevision": 172
       }
     },
     "U16": {

@@ -2,13 +2,13 @@ import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjec
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
 import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
 import { projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
-import { preparePageExport, finishPageExport, exportFile } from './page-export.js';
+import { preparePageExport, finishPageExport, exportFile, existingAssetsExportState, verifyExistingAssetsExportFile } from './page-export.js';
 import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
 import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleSourceImage, importSavedStyle } from './saved-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
-import { mkdir, readFile, writeFile, rename, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
 import { renameSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -97,6 +97,8 @@ export class ProjectService {
   validateText(changes) { validateText(changes); }
   preparePageExport(id,input) { return preparePageExport(this,id,input); }
   finishPageExport(id,input) { return this.candidateOperation(id,()=>finishPageExport(this,id,input)); }
+  existingAssetsExportState(id,exportId,expected) { return this.candidateOperation(id,()=>existingAssetsExportState(this,id,exportId,expected)); }
+  verifyExistingAssetsExportFile(id,exportId,path) { return verifyExistingAssetsExportFile(this,id,exportId,path); }
   exportFile(id,exportId,path) { return exportFile(this,id,exportId,path); }
   createAssemblyBatch(id,input) { return this.candidateOperation(id,()=>createAssemblyBatch(this,id,input)); }
   planAssembly(id,input) { return this.candidateOperation(id,()=>planAssembly(this,id,input)); }
@@ -182,7 +184,8 @@ export class ProjectService {
     if(includeDeleted)for(const entry of await pendingPurges(this)){const old=result.find(p=>p.id===entry.id);if(old)Object.assign(old,entry);else result.push(entry);}
     return result;
   }
-  async open(id) {
+  async open(id,{onlyIfClosed=false}={}) {
+    if(onlyIfClosed&&this.projects.has(id))return copy(this.current(id));
     if(await purgeReceipt(this,id))throw new ProjectError('工程已进入永久删除流程，不能打开或恢复',409);
     if((await projectPresence(this,id)).deleted)throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
     const p = JSON.parse(await readFile(join(this.directory(id), 'project.json'), 'utf8'));
@@ -196,6 +199,7 @@ export class ProjectService {
         } catch(error) { throw new ProjectError(`图层“${layer.name}”：${error.message}`); }
       }
     }
+    if(onlyIfClosed&&this.projects.has(id))return copy(this.current(id));
     this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
     this.projects.set(id, p);
     this.history.reset(id);
@@ -346,22 +350,28 @@ export class ProjectService {
     try { return await readFile(join(this.directory(id),'assets',`${version.id}.png`)); }
     catch { throw new ProjectError(`素材缺失：${version.id}.png。请恢复工程 assets 目录中的原图。`,404); }
   }
-  async save(id, bindingChange) {
+  async save(id, bindingChange, expectedRevision) {
+    if(expectedRevision!==undefined&&!Number.isSafeInteger(expectedRevision))throw new ProjectError('需要已核对的工程版本');
     const prior=this.saving.get(id)??Promise.resolve();
-    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id,bindingChange));
+    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id,bindingChange,expectedRevision));
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }
-  async writeProject(id,bindingChange) {
+  async writeProject(id,bindingChange,expectedRevision) {
     const current=this.current(id),revision=current.revision;
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
     const p=bindingChange?{...copy(current),...(stopping?{executionStops:copy(bindingChange.executionStops)}:{conversationBindings:copy(bindingChange.conversationBindings)}),revision:revision+1}:current;
+    const verify=expectedRevision!==undefined;
+    const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
+    if(verify&&revision!==expectedRevision)throw changed();
+    const snapshot=verify?copy(p):p,serialized=()=>JSON.stringify(snapshot,null,2);
+    const assertCurrent=()=>{if(this.current(id)!==current||current.revision!==revision||!isDeepStrictEqual(current,snapshot))throw changed();};
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
     try {
-      await this.projectFileIO.writeFile(temp, JSON.stringify(p, null, 2));
+      await this.projectFileIO.writeFile(temp, serialized());
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
         try{
@@ -370,7 +380,8 @@ export class ProjectService {
             if(this.current(id)!==current||current.revision!==revision)throw new ProjectError(stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 校验、原子替换与绑定发布在同一同步窗口，读取方不会看到待保存绑定。
             renameSync(temp,destination);if(stopping)current.executionStops=p.executionStops;else current.conversationBindings=p.conversationBindings;current.revision=p.revision;
-          }else await rename(temp,destination);
+          }else if(verify){assertCurrent();renameSync(temp,destination);}
+          else await rename(temp,destination);
           break;
         }
         catch(error){
@@ -381,9 +392,17 @@ export class ProjectService {
           await delay(waits[attempt]);
         }
       }
+      if(verify){
+        if(await readFile(destination,'utf8')!==serialized())throw new ProjectError('磁盘工程与保存版本不一致，请核对原工程',409);
+        assertCurrent();
+      }
     }
-    catch (error) { if(error instanceof ProjectError)throw error;throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500); }
-    return copy(p);
+    catch (error) {
+      if(verify)await rm(temp,{force:true}).catch(()=>{});
+      if(error instanceof ProjectError)throw error;
+      throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
+    }
+    return copy(snapshot);
   }
 }
 

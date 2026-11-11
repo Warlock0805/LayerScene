@@ -8,7 +8,7 @@
 <button id="workflow-design" disabled>确认提交设计建议</button>
 <button id="workflow-assembly" disabled>确认开始装配与整屏审核</button>
 <pre id="workflow-progress" role="status"></pre>
-<button id="workflow-save" disabled>保存并重新打开</button>
+<button id="workflow-save" disabled>保存并复核磁盘版本</button>
 <button id="workflow-preview-button" disabled>查看正式整屏预览</button>
 <img id="workflow-preview" alt="使用已冻结原素材和普通文字绘制的整屏预览" style="display:block;max-width:100%;height:auto;margin:12px 0" hidden>
 <button id="workflow-finish" disabled>确认导出原 PNG、布局和完整备份</button>
@@ -149,7 +149,7 @@ function renderWorkflow(view){
   closeout?.requestId?'原收尾请求 '+closeout.requestId+' · '+workflowLabel(closeout.requestStatus??closeout.status):null,
   ...(closeout?.gaps??[]).map(g=>g.message),closeout?.error,
   view.layoutVerified?'已核对七层原布局':production.status==='complete'?'当前画布与冻结布局待核对':null,
-  view.savedRevision!==undefined?'已保存并重新打开版本 '+view.savedRevision:null
+  view.savedRevision!==undefined?'已保存并复核磁盘版本 '+view.savedRevision:null
  ].filter(Boolean).join('\n');
  panelNode('result').textContent=JSON.stringify(view,null,2);
  workflowControls();
@@ -197,6 +197,7 @@ panelNode('workflow-preview-button').onclick=()=>workflowAction(async notice=>{
  notice.textContent='正在核对冻结原 PNG 和三条文字';
  if(typeof renderPagePreview!=='function')throw new Error('正式渲染资源待核对，请重新打开插件面板');
  const value=await appTool('layerscene_prepare_delivery',{},30000);
+ if(value.delivery){showDelivery(value.delivery);return;}
  panelNode('workflow-export-id').value=value.exportId;
  const assets=[];
  for(const asset of value.assets){
@@ -236,15 +237,19 @@ panelNode('workflow-finish').onclick=()=>workflowAction(async notice=>{
  }
  showDelivery(await appTool('layerscene_finish_delivery',{exportId,fonts,confirmed:true},120000));
 },{delivery:true});
-panelNode('workflow-check-export').onclick=()=>workflowAction(async()=>{
- showDelivery(await appTool('layerscene_delivery_state',{exportId:panelNode('workflow-export-id').value.trim()}));
+panelNode('workflow-check-export').onclick=()=>workflowAction(async notice=>{
+ const result=await appTool('layerscene_delivery_state',{exportId:panelNode('workflow-export-id').value.trim()});
+ if(result.status==='prepared'){notice.textContent='原快照仍待导出 · '+result.exportId;return;}
+ if(result.status==='expired'){notice.textContent='原快照已失效且未生成交付 · '+result.exportId;return;}
+ showDelivery(result);
 },{delivery:true});
 panelNode('workflow-open-file').onclick=()=>workflowAction(async notice=>{
  const file=deliveryReceipt.files.find(item=>item.name===panelNode('workflow-file').value);
  if(!file)throw new Error('请选择本次正式交付文件');
  const url=new URL(file.url);
- const prefix='/api/projects/'+workflowView?.projectId+'/exports/'+deliveryReceipt.exportId+'/';
- if(url.origin!==new URL(localEditorUrl).origin||!url.pathname.startsWith(prefix))throw new Error('原交付地址待核对，请先读取工程');
+ const {projectId,exportId,localEntry}=deliveryReceipt;
+ const expected='/deliveries/'+projectId+'/'+exportId+'/'+file.name;
+ if(url.origin!==new URL(localEditorUrl).origin||url.origin!==new URL(localEntry).origin||url.pathname!==expected||url.search||url.hash)throw new Error('原交付地址待核对');
  if(editorLinkState!=='ready'){notice.textContent='请在本机浏览器中打开 '+url.href;return;}
  const result=await rpc('ui/open-link',{url:url.href});
  if(result?.isError)throw new Error('宿主未打开本机文件，请在本机浏览器中打开 '+url.href);

@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {pageDraft,belongsToCurrentVersion,basisVersionId} from './page-state.js';
+import {pageDraft,belongsToCurrentVersion,basisVersionId,assertExistingAssetsScope,matchesExistingAssetsLayout} from './page-state.js';
 import {assertRequestExecution} from './portable-project.js';
 import {planAssembly,applyAssembly,reviewAssembly} from './scene-assembly.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -25,7 +25,9 @@ export function pageCloseoutState(project,batch,assembly){
 export function createPageCloseout(service,{assertExpectedBinding}={}){
  const fail=message=>{throw service.editError(message,409);};
  const batchOf=(id,batchId)=>{const b=service.current(id).sceneAssembly?.batches.find(b=>b.id===batchId);if(!b)fail('页级收尾批次不存在');return b;};
- const assertCurrent=(id,b)=>{const p=service.current(id),d=p.referencePlanning?.versions.find(d=>d.digest===b.listDigest);assertBatchAuthorization(service,p,b);if(!b.enabled)fail('本批已暂停，页级收尾保留原结果');if(!d||pageDraft(p,b.pageId)?.digest!==b.listDigest||!belongsToCurrentVersion(p,b.pageId,{...d.basis,interfaceVersionId:b.interfaceVersionId??basisVersionId(p,d.basis)}))fail('页级收尾的界面版本或清单已变化，请核对原范围');};
+ const assertCurrent=(id,b)=>{const p=service.current(id),d=p.referencePlanning?.versions.find(d=>d.digest===b.listDigest);assertBatchAuthorization(service,p,b);if(!b.enabled)fail('本批已暂停，页级收尾保留原结果');if(!d||pageDraft(p,b.pageId)?.digest!==b.listDigest||!belongsToCurrentVersion(p,b.pageId,{...d.basis,interfaceVersionId:b.interfaceVersionId??basisVersionId(p,d.basis)}))fail('页级收尾的界面版本或清单已变化，请核对原范围');
+  if(b.confirmation?.existingAssets)assertExistingAssetsScope(service,p,service.pageFor(p,b.pageId),b.confirmation.existingAssets,{start:!b.appliedPlanDigest});
+ };
  function checkFrozenPlan(b,plan){
   const frozen=b.confirmation?.frozenLayout;
   if(!frozen)return;
@@ -71,17 +73,18 @@ export function createPageCloseout(service,{assertExpectedBinding}={}){
     assertCurrent(id,b);
     await applyAssembly(service,id,{batchId:b.id,planDigest:plan.digest,operationId:`closeout-${record.requestId}`,requireEnabled:true});
    }else if(input.review){
+    if(input.review.status==='pass'&&b.confirmation?.existingAssets&&!matchesExistingAssetsLayout(service.pageFor(service.current(id),b.pageId),b,current))fail('当前画布与已有素材的冻结层级、文字语义或位置不符');
     await reviewAssembly(service,id,{batchId:b.id,pageDigest:c.pageDigest,status:input.review.status,reviewer:input.review.reviewer,evidence:input.evidence});
    }else if(!Array.isArray(input.gaps)||!input.gaps.length||input.gaps.some(g=>typeof g!=='string'||!g.trim()))fail('请提交可应用的实际布局、整屏审核或明确待处理缺口');
    r.result=copy(input);r.message=input.gaps?.join('；')??null;r.applicationStatus=input.review?.status==='revise'?'needs_adjustment':service.assemblyState(id,b.id).status;await service.save(id);
    return {status:r.applicationStatus,state:service.assemblyState(id,b.id),project:copy(service.current(id))};
   });}
  };
- async function advance(id,batchId,submit,{automatic=false}={}){
+ async function advance(id,batchId,submit,{automatic=false,onlyIfUnstarted=false}={}){
   service.pageCloseoutAdvances??=new Map();const prior=service.pageCloseoutAdvances.get(id)??Promise.resolve();
   const operation=prior.catch(()=>{}).then(async()=>{
    const b=batchOf(id,batchId),p=service.current(id),assembly=service.assemblyState(id,b.id);
-   if(!b.enabled||assembly.status==='complete')return assembly;
+   if(!b.enabled||assembly.status==='complete'||onlyIfUnstarted&&b.closeout?.requests?.length)return assembly;
    assertCurrent(id,b);
    const expectedBinding=b.confirmation?.expectedBinding;
    if(expectedBinding!==undefined)assertExpectedBinding?.(id,b.pageId,expectedBinding);

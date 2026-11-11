@@ -1,5 +1,5 @@
 import {directionReplacementFor} from './direction-replacement.js';
-import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
+import { pageDraft, basisVersionId, belongsToCurrentVersion, assertExistingAssetsScope } from './page-state.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { changedLayerIds, assertEditable, validateLayerOrganization } from './layer-operations.js';
@@ -46,6 +46,15 @@ export async function createAssemblyBatch(service,id,input,{persist=true}={}){
  const p=service.current(id),s=state(service,id);opId(service,input.operationId);
  const prior=s.batches.find(b=>b.operationId===input.operationId);if(prior){if(!isDeepStrictEqual(prior.input,input))fail(service,'批次操作标识已有其他范围');if(persist)await service.save(id);return copy(prior);}
  const page=service.pageFor(p,input.pageId),planning=p.referencePlanning,d=planning?.versions?.find(v=>v.digest===input.listDigest);
+ const frozen=input.confirmation?.existingAssets;
+ const assertFrozen=()=>{
+  if(!frozen)return;
+  if(!input.confirmation.expectedBinding||input.confirmation.maxNewCalls!==0||input.operationId!==frozen.operationId||input.listDigest!==frozen.listDigest||
+   !isDeepStrictEqual(input.confirmation.frozenLayout,frozen.layout)||!Array.isArray(input.members)||input.members.length!==2||
+   !input.members.every(m=>m.kind==='qualified-version'&&frozen.members?.some(f=>f.componentId===m.componentId&&f.sourceComponentId===m.sourceComponentId&&f.versionId===m.versionId)))fail(service,'已有素材装配须沿用原冻结操作、具体版本与零图片范围');
+  assertExistingAssetsScope(service,p,page,frozen,{start:true});
+ };
+ assertFrozen();
  if(!d||d.basis.pageId!==page.id)fail(service,'批次须绑定已保存的页面清单版本');
  if(!belongsToCurrentVersion(p,page.id,d.basis)||pageDraft(p,page.id)?.digest!==d.digest)fail(service,'界面版本或清单已变化，请核对原版本后创建批次');
  guardRedesignProduction(service,id,page.id,d.digest);
@@ -70,6 +79,7 @@ export async function createAssemblyBatch(service,id,input,{persist=true}={}){
   return {componentId:row.id,name:row.name,approvalId:a.id,listDigest:a.digest,maxCalls:m.maxCalls,requestId:task?.requestId??pending?.requestId??randomUUID(),taskId:task?.id??null};
  }));
  if(service.current(id)!==p||!p.pages.includes(page)||!planning.versions.includes(d))fail(service,'读取复用原图期间目标工程已变化，请重试');
+ assertFrozen();
  for(const a of planning.approvals){
   const allocations=new Map();
   for(const m of [...s.batches.flatMap(b=>b.members),...members].filter(m=>m.approvalId===a.id))allocations.set(m.componentId,m.maxCalls);
@@ -205,7 +215,8 @@ export async function reviewAssembly(service,id,input){
 }
 
 export async function advanceAssemblyBatch(service,id,input,submit){
- const b=batchOf(service,id,input.batchId);if(input.automatic||input.enabled!==false){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}if(!input.automatic)b.enabled=input.enabled!==false;
+ const b=batchOf(service,id,input.batchId);if(input.onlyIfUnstarted&&(b.enabled===false||b.closeout?.requests?.length))return assemblyState(service,id,b.id);
+ if(input.automatic||input.enabled!==false){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}if(!input.automatic)b.enabled=input.enabled!==false;
  service.assemblyAdvances??=new Map();const prior=service.assemblyAdvances.get(id)??Promise.resolve();
  const operation=prior.catch(()=>{}).then(async()=>{
   const p=service.current(id),b=batchOf(service,id,input.batchId);

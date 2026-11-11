@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createSuiteRequestStore } from './suite-request-store.js';
 import { requestArtifact } from './portable-project.js';
+import { assertExistingAssetsScope } from './page-state.js';
+import { isDeepStrictEqual } from 'node:util';
 
 const copy = value => structuredClone(value);
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -155,8 +157,17 @@ export function createSuitePlanning(service) {
   async function requestAdvice(id,input,submit){
     if(!text(input.instructions))fail(service,'请填写需要讨论的页面内容或设计要求');
     const p=service.current(id),page=service.pageFor(p,input.pageId),s=state(service,id);
-    const frozen={kind:'suite-plan',phase:'design-advice',projectId:id,pageId:page.id,page:copy(page),instructions:input.instructions.trim(),maxCalls:0,productionAuthorized:false};
-    const key=hash(frozen),prior=s.requests.find(r=>r.key===key);
+    const frozenScope=input.existingAssets;
+    if(frozenScope!==undefined){
+      const binding=input.expectedBinding;
+      if(!binding||!['targetThreadId','planning','editing'].every(k=>typeof binding[k]==='string'&&binding[k].length)||binding.planning===binding.editing)fail(service,'已有素材设计建议须绑定原工程主聊天的双职责');
+      assertExistingAssetsScope(service,p,page,frozenScope,{start:true});
+    }
+    const frozen={kind:'suite-plan',phase:'design-advice',projectId:id,pageId:page.id,page:copy(page),instructions:input.instructions.trim(),maxCalls:0,productionAuthorized:false,
+      ...(frozenScope===undefined?{}:{existingAssets:copy(frozenScope),expectedBinding:copy(input.expectedBinding),referenceIds:[frozenScope.reference.id]})};
+    const key=frozenScope===undefined?hash(frozen):hash({kind:frozen.kind,phase:frozen.phase,projectId:id,pageId:page.id,operationId:frozenScope.operationId});
+    const prior=s.requests.find(r=>r.key===key);
+    if(frozenScope!==undefined&&prior&&prior.context.inputDigest!==hash(frozen))fail(service,'原设计操作标识已冻结其他输入或职责，请查询原回执');
     if(prior){
       await service.save(id);
       if(prior.status==='preparing'&&!prior.targetThreadId){const record=await submit({requestId:prior.requestId,text:prior.text,context:{projectId:id,requestKey:key}});return {request:copy({...prior,...record}),reused:true,project:copy(service.current(id))};}
@@ -208,6 +219,13 @@ export function createSuitePlanning(service) {
     async prepareRequest(input) {
       const entry = state(service, input.context?.projectId).requests.find(r => r.key === input.context?.requestKey && r.requestId === input.requestId);
       if (!entry || input.text !== entry.text) fail(service, '请从整套规划的已保存范围提交原请求');
+      if(entry.context.existingAssets){
+        const c=entry.context,project=service.current(c.projectId);
+        if(input.targetThreadId!==c.expectedBinding.targetThreadId||!isDeepStrictEqual(input.expectedBinding,c.expectedBinding))fail(service,'已有素材设计派发与原主聊天职责不符');
+        const page=service.pageFor(project,c.pageId);
+        assertExistingAssetsScope(service,project,page,c.existingAssets,{start:true});
+        if(!isDeepStrictEqual(page,c.page))fail(service,'已有素材设计派发的起点画布已变化');
+      }
       return { context: copy(entry.context) };
     },
     async onRecordChange(record) {
@@ -222,6 +240,15 @@ export function createSuitePlanning(service) {
         const reject = message => ({ status: 'rejected', message, candidate: copy(result ?? null) });
         if(c.phase==='design-advice'){
           if(!result||result.projectId!==c.projectId||result.pageId!==c.pageId||result.inputDigest!==c.inputDigest||!text(result.advice)||Object.keys(result).some(key=>!['projectId','pageId','inputDigest','advice'].includes(key)))return reject('设计建议须匹配原工程、页面与冻结输入，且只包含文字建议');
+          if(c.existingAssets){
+            if(record.targetThreadId!==c.expectedBinding.targetThreadId||record.conversation?.bindingGeneration!==c.expectedBinding.planning||record.conversation?.role!=='planning')return reject('设计建议回执与原主聊天规划职责不符');
+            try{
+              const project=service.current(c.projectId),page=service.pageFor(project,c.pageId);
+              assertExistingAssetsScope(service,project,page,c.existingAssets,{start:true});
+              if(!isDeepStrictEqual(page,c.page))fail(service,'已有素材设计回执的起点画布已变化');
+            }
+            catch(error){if(error.status!==409)throw error;return {status:'conflict',message:error.message,candidate:copy(result)};}
+          }
           return {status:'applied',message:'设计建议已保存，可继续讨论或返回画布编辑。',advice:result.advice};
         }
         if (!result || result.projectId !== c.projectId || result.inputDigest !== c.inputDigest || result.scopeDigest !== c.scopeDigest || result.styleVersionId !== c.styleVersionId || result.styleDigest !== c.styleDigest) return reject('回写工程、页面范围或正式风格冻结身份不符');

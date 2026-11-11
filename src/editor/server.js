@@ -4,6 +4,7 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
+import { assertExistingAssetsScope, belongsToCurrentVersion, pageDraft } from './page-state.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
 import { createSceneVisuals } from './scene-visuals.js';
@@ -91,6 +92,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
     const result=await scopedArtifacts.verifyFrozen({id:envelope.context?.projectId,binding:c?{id:c.bindingGeneration,host:c.hostId,projectId:c.codexProjectId,threadId:c.targetThreadId,role:c.role}:null,manifest,input:envelope.context});
     const invalid=result.checks.filter(check=>!check.ready);if(invalid.length)throw Object.assign(new ProjectError(invalid.map(check=>check.detail+'；'+check.files.map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(check.action??'重新检查')).join('。'),409),{delivery:'rejected',reasonCode:'scoped-artifacts-unavailable'});
+    if(envelope.context?.phase==='design-advice'&&envelope.context.existingAssets){
+      const context=envelope.context,project=service.current(context.projectId);
+      try{
+        checkExpectedBinding(project.id,context.pageId,context.expectedBinding);
+        const page=service.pageFor(project,context.pageId);
+        assertExistingAssetsScope(service,project,page,context.existingAssets,{start:true});
+        if(!isDeepStrictEqual(page,context.page))throw new ProjectError('已有素材设计派发的起点画布已变化',409);
+      }catch(error){throw Object.assign(error,{delivery:'rejected'});}
+    }
     return effectiveTransport.submit(envelope);
   }}:undefined;
   const routing=(role,namespace,hooks)=>{
@@ -154,7 +164,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const resumed=await generation.resumePreservedDelivery(id,input.batchId);
     for(const saved of resumed)if(saved.observation)await continuous.observeDelivery(id,saved.taskId,saved.observation);
     if(resumed.length)await advanceAssemblyBatch(service,id,{...input,automatic:true},submit);
-    return pageCloseout.advance(id,input.batchId,submit,{automatic:input.automatic===true});
+    return pageCloseout.advance(id,input.batchId,submit,{automatic:input.automatic===true,onlyIfUnstarted:input.onlyIfUnstarted===true});
   };
   const advanceVisuals=(id,input)=>sceneVisuals.advance(id,input,v=>componentBridge.submit({...v,targetThreadId:componentThreadId}));
   const componentImages=createComponentImageCoordination(service);
@@ -245,7 +255,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return context;
   };
   const pendingDrafts=createPendingDrafts({service,
-    validate:draft=>{if(draft.operation.path==='/api/codex/requests')validateEditingInput(draft.operation.input);},
+    validate:draft=>{
+      const input=draft.operation.input;
+      if(draft.operation.path==='/api/codex/requests')validateEditingInput(input);
+      if(draft.operation.path===`/api/projects/${draft.projectId}/suite-request`&&input.phase==='design-advice'&&input.existingAssets!==undefined){
+        const project=service.current(draft.projectId);
+        checkExpectedBinding(project.id,input.pageId,input.expectedBinding);
+        assertExistingAssetsScope(service,project,service.pageFor(project,input.pageId),input.existingAssets,{start:true});
+      }
+    },
     prepare:async draft=>{
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
@@ -288,8 +306,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const host=`127.0.0.1:${server.address().port}`;
       if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
-      if(req.headers['sec-fetch-site']==='cross-site') throw new ProjectError('请从本机编辑器打开工程',403);
       const url=new URL(req.url,`http://${host}`);
+      const deliveryLink=req.method==='GET'&&url.pathname.match(/^\/deliveries\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/(.+)$/);
+      const localNavigation=deliveryLink&&req.headers['sec-fetch-mode']==='navigate'&&req.headers['sec-fetch-dest']==='document'&&req.headers['sec-fetch-user']==='?1';
+      if(req.headers['sec-fetch-site']==='cross-site'&&!localNavigation) throw new ProjectError('请从本机编辑器打开工程',403);
+      if(deliveryLink){
+        const [,id,exportId,path]=deliveryLink;
+        await service.verifyExistingAssetsExportFile(id,exportId,path);
+        const file=`/api/projects/${id}/exports/${exportId}/${path}`;
+        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        return send(200,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${file}"><title>打开正式交付</title><a href="${file}">打开原交付文件</a>`,'text/html; charset=utf-8');
+      }
       const internalDraft=!!req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-internal-draft'],draftDispatchToken)&&same(req.headers['x-layerscene-token']);
       if(internalDraft)draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
       currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
@@ -600,6 +628,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const continuousMatch=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-analysis$/);
       if(continuousMatch&&req.method==='POST'){if(body.batchSource!==undefined)throw new ProjectError('请从批量组件入口指定批次分析来源');await prepareDispatch(continuousMatch[1],'editing',body.pageId,'reference-analysis');planningBridge.setOrigin(`http://${host}`);return send(200,await continuous.analyze(continuousMatch[1],body,v=>planningBridge.submit({...v,targetThreadId:componentThreadId})));}
+      const existingAssetsDraft=url.pathname.match(/^\/api\/projects\/([^/]+)\/existing-assets-draft\/([^/]+)$/);
+      if(existingAssetsDraft&&req.method==='GET'){
+        const [,id,pageId]=existingAssetsDraft,project=service.current(id);
+        service.pageFor(project,pageId);
+        const draft=pageDraft(project,pageId);
+        return send(200,{revision:project.revision,draft:draft&&belongsToCurrentVersion(project,pageId,draft.basis)?draft:null});
+      }
       const continuousState=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-state\/([^/]+)$/);
       if(continuousState&&req.method==='GET'){const [_,id,pageId]=continuousState;return send(200,service.current(id).stylePages?.creations.some(c=>c.pageId===pageId)?stylePages.listState(id,pageId):continuous.inspect(id,pageId));}
       const continuousReuse=url.pathname.match(/^\/api\/projects\/([^/]+)\/continuous-reuse$/);
@@ -618,6 +653,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const methods={'start':'start','preview':'preview','store-preview':'storePreview','confirm-visual':'confirmVisual','confirm-plan':'confirmPlan','explore':'explore','use-visual':'useGeneratedVisual','create':'create','assemble':'assemble','review':'review'};
           if(methods[action]){const result=action==='create'?await localCreation(id,()=>stylePages.create(id,body)):await stylePages[methods[action]](id,body);if(action==='create'&&result.batch.members.some(m=>m.kind!=='qualified-version')){await prepareBatch(id,result.batch);componentBridge.setOrigin(`http://${host}`);result.state=await advance(id,{batchId:result.batch.id});result.project=structuredClone(service.current(id));}return send(200,result);}
         }
+      }
+      const deliveryState=url.pathname.match(/^\/api\/projects\/([^/]+)\/existing-assets-exports\/([^/]+)$/);
+      if(deliveryState&&req.method==='GET'){
+        const [,id,exportId]=deliveryState;
+        return send(200,await service.existingAssetsExportState(id,exportId,Object.fromEntries(url.searchParams)));
       }
       const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
       if(exporting){
@@ -704,7 +744,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='assembly-plan'){const plan=await service.planAssembly(id,body);if(body.autoApply===true)await continuous.assemble(id,body.batchId);return send(200,plan);}
         if(req.method==='POST'&&action==='apply-assembly')return send(200,await service.applyAssembly(id,body));
         if(req.method==='POST'&&action==='review-assembly')return send(200,await service.reviewAssembly(id,body));
-        if(req.method==='POST'&&action==='advance-assembly'){await prepareBatch(id,service.current(id).sceneAssembly?.batches.find(b=>b.id===body.batchId),body);componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));}
+        if(req.method==='POST'&&action==='advance-assembly'){
+          const batch=service.current(id).sceneAssembly?.batches.find(b=>b.id===body.batchId);
+          if(body.onlyIfUnstarted===true){
+            if(!batch?.confirmation?.existingAssets||body.enabled!==undefined||body.automatic!==undefined)throw new ProjectError('只可继续同一未登记收尾请求的已有素材批次',409);
+            if(batch.enabled===false||batch.closeout?.requests?.length)return send(200,service.assemblyState(id,batch.id));
+          }
+          await prepareBatch(id,batch,body);componentBridge.setOrigin(`http://${host}`);return send(200,await advance(id,body));
+        }
         if(req.method==='GET'&&action==='instance-candidates')return send(200,service.instanceCandidates(id,{pageId:url.searchParams.get('pageId'),instanceId:url.searchParams.get('instanceId')}));
         if(req.method==='POST'&&action==='adopt-candidate')return send(200,await service.adoptCandidate(id,body));
         if(req.method==='POST'&&action==='restore-version')return send(200,await service.restoreVersion(id,body));
@@ -713,8 +760,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='reuse-proposal')return send(200,await generation.proposeReuse(id,body));
         if(req.method==='POST'&&action==='approve-reuse')return send(200,await generation.approveReuse(id,body));
         if(req.method==='POST'&&action==='review-reuse')return send(200,await generation.reviewReuse(id,body));
-        if(req.method==='POST'&&action==='open')return send(200,await service.open(id));
-        if(req.method==='POST'&&action==='save')return send(200,await service.save(id));
+        if(req.method==='POST'&&action==='open')return send(200,await service.open(id,{onlyIfClosed:body.onlyIfClosed===true}));
+        if(req.method==='POST'&&action==='save')return send(200,await service.save(id,undefined,body.expectedRevision));
         if(req.method==='POST'&&action==='visual-input')return send(200,await visual.saveInput(id,body));
         if(req.method==='POST'&&action==='approve-visual')return send(200,await visual.approve(id,body));
         if(req.method==='POST'&&action==='restore-visual-input')return send(200,await visual.restoreInput(id,body));

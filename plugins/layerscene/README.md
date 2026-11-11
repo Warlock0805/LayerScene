@@ -55,15 +55,15 @@ node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/ev
 | `workflow.members` | 两条 `{componentId, sourceComponentId, versionId, sha256, assessment}`。`componentId` 对应本页清单编号，`sourceComponentId` 属于合格原版本，`assessment` 记录对照适用依据。 |
 | `workflow.designInstructions` | 冻结的文字设计建议要求。服务固定图片上限 0。 |
 | `workflow.productionReview` | `coverage: "full"`、底图和蒙层的 `preservedLayerIds`、六项 `preservation`（`layout`、`text`、`values`、`overlay`、`artwork`、`changeArea`），以及三条 `textDependencies`（`textIndex`、`content`、`kind`、依赖底板时的 `componentId`）。 |
-| `workflow.layout` | `width: 640`、`height: 480`，`retained: [{instanceId, versionId, sha256, placement, z}]`、`images: [{componentId, placement, z}]` 和 `texts: [{textIndex, placement, z, style}]`。`placement` 使用 `x`、`y`、`width`、`height`、`rotation`，`z` 为正式七层从底至顶的顺序，`style` 使用原交付的完整文字样式。 |
+| `workflow.layout` | `width: 640`、`height: 480`，`retained: [{instanceId, versionId, sha256, placement, z}]`、`images: [{componentId, placement, z}]` 和 `texts: [{textIndex, role, placement, z, style}]`。`placement` 使用 `x`、`y`、`width`、`height`、`rotation`，`z` 为正式七层从底至顶的顺序，`style` 使用原交付的完整文字样式。三条文字的 `role` 沿用原层的 `ordinary`、`value`、`ordinary`，对应清单的 `fixed`、`variable`、`fixed`。 |
 
 1. 打开已有素材面板，点击“刷新并查询原请求”。服务冷启动后，可点击“打开已保存工程”。核对同一主聊天的两种职责、本页、两件原版及三条文字。界面显示本次新增图片调用 0 次。
-2. 点击“确认提交设计建议”。服务以原草稿登记持久提交意图并将零图片文字建议送往规划职责。等待或断开后点击“刷新并查询原请求”，以原请求回执为准。收到已保存的建议后才开始下一步。
-3. 点击“确认开始装配与整屏审核”。正式装配服务核验两件合格原版本，组件制作职责沿同一主聊天执行页级收尾。原回调按冻结布局放置两件 PNG、创建三条独立文字，再处理装配后的实际整屏审核。回写范围、尺寸、位置或样式冲突时保留原画布和原请求。
-4. 确认面板显示整屏审核完成及七层原布局已核对。点击“保存并重新打开”，核对同一页面和版本。点击“查看正式整屏预览”，对照真实布局、可读性与独立图层后，再点击“确认导出原 PNG、布局和完整备份”。
-5. 在本机交付目录或“正式交付文件”查看四份原 PNG、整屏预览、布局、组件清单、文件清单及完整备份。连接中断后沿屏上原交付标识点击“查询原交付”。恢复测试使用正式编辑器的工程备份导入，在独立恢复工程修改数值、保存重开并核对原工程保全。
+2. 点击“确认提交设计建议”。服务核对当前选中的原清单、参考、两层起点和双职责，再以固定操作登记提交意图，将零图片文字建议送往规划职责。等待或断开后点击“刷新并查询原请求”，以原请求回执为准。收到已保存的建议后才开始下一步。
+3. 点击“确认开始装配与整屏审核”。正式装配服务核验两件合格原版本，组件制作职责沿同一主聊天执行页级收尾。原回调按冻结布局放置两件 PNG、创建三条独立文字，再处理装配后的实际整屏审核。回写与原范围、位置、层级或文字语义冲突时保留当前画布和原请求。批次启用后若尚未登记首个收尾请求，可继续同一批次。已登记请求通过原标识查询。
+4. 确认面板显示整屏审核完成及七层原布局已核对。点击“保存并复核磁盘版本”，核对已保存版本并保留当前编辑历史。服务冷启动后，可另行打开已保存工程复核。点击“查看正式整屏预览”，对照真实布局、可读性与独立图层后，再点击“确认导出原 PNG、布局和完整备份”。
+5. 在本机交付目录或“正式交付文件”查看四份原 PNG、整屏预览、布局、组件清单、文件清单及完整备份。首次打开文件由同源编辑器建立本机浏览器会话。连接中断或重开面板后，沿原交付标识查询本机目录与文件。原快照已失效且无交付时，可重新核对预览。恢复测试使用正式编辑器的工程备份导入，在独立恢复工程修改数值、保存重开并核对原工程保全。
 
-本模式复用现有设计、装配、保存及导出 HTTP 接口。面板分段读取冻结的四份 PNG，使用编辑器当前正式整屏渲染函数，并按已核对的渲染源码摘要加载。源码版本不匹配时面板继续显示原任务，预览待重新加载匹配版本。完整备份由正式工程服务直接写入本机交付目录。准备、装配、保存和交付在真实宿主的实际结果及两入口比较指标见 [W07 比较口径](../../.scratch/workflow-reliability/evidence/07-same-task-comparison.md)。
+本模式复用现有设计、装配、保存及导出 HTTP 接口。面板分段读取冻结的四份 PNG，使用编辑器当前正式整屏渲染函数，并按已核对的渲染源码摘要加载。源码版本不匹配时面板继续显示原任务，预览待重新加载匹配版本。完整备份由正式工程服务直接写入本机交付目录。原交付清单持久关联冻结操作、装配批次、页面和范围摘要，插件查询只返回本机定位及文件列表。准备、装配、保存和交付在真实宿主的实际结果及两入口比较指标见 [W07 比较口径](../../.scratch/workflow-reliability/evidence/07-same-task-comparison.md)。
 
 ## 身份与宿主加载
 

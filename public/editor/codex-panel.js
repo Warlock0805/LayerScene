@@ -145,7 +145,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
           if (value.application?.status === 'applied') {
             const project = await api(`/api/projects/${value.context.projectId}`); acceptProject(project);
           }
-        } catch (error) { record.connectionError = `连接查询失败：${error.message}。原请求记录保留；恢复连接只查询，不重新提交。`; if (view.current === record) render(); }
+        } catch (error) { if (record.localRejected) continue; record.connectionError = `连接查询失败：${error.message}。原请求记录保留；恢复连接只查询，不重新提交。`; if (view.current === record) render(); }
       }
       await loadCandidates();
     } finally { busy = false; clearTimeout(timer); timer = setTimeout(poll, 1200); }
@@ -172,7 +172,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     try { remember(await read('/requests', submitted)); }
     catch (error) {
       if(error.preparationRequired){saved=saved.filter(r=>r!==submitted);owner.current=null;owner.pendingPreparation={requestId:submitted.requestId,instanceId:instance.id,text:submitted.text,message:error.message};feedback(error.message,owner);}
-      else if (error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true });
+      else if (error.notDispatched || error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true, connectionError: null });
       else Object.assign(submitted, { status: 'unknown', connectionError: `提交结果待核实：${error.message}。请恢复连接核对原请求。` });
       persist();
     }

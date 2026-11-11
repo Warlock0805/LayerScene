@@ -15,7 +15,7 @@
 | [P12](../portable-codex-connection/issues/12-independent-use-validation-docs.md) | 开放 | 清洁配置、真实项目更换、同绑定续期及后继只读诊断已验。旧草稿及原意图为 `unknown`。新反向更换草稿已保存，唯一连接单在取得原生候选回写前到期，真实文字闭环待验。 |
 | [P13](../portable-codex-connection/issues/13-project-binding-onboarding.md) | completed | 独立副本重新引导、稍后返回及真实主聊天双职责保存通过。 |
 | [U02](../usability-and-integration/issues/02-codex-entry-probe.md) | completed | 真实侧栏完成单次零图片提交、宿主单次领取、侧栏原请求查询、候选回流和完整编辑器同位预览。导航宿主回执与固定地址回退均已核对。受控复验覆盖重复、忙碌和断连。 |
-| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证。获批样本资料已核验，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实图片和视觉质量待验。 |
+| [U05](../usability-and-integration/issues/05-canvas-natural-language-creation.md) | 开放 | 固定地址入口、输入审阅及返回重开已补证。获批样本资料已核验，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`。已获批另建独立页并保存同一截图；待业务主聊天直接确认。 |
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验，U05与U15原请求同时等待。原生图片工具同时调用待验。 |
@@ -24,7 +24,7 @@
 | [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原截图和右移50px输入已核对，正式唯一请求已领取，宿主对授权范围产生分歧并在出图前停止，原请求超时待核对。 |
 | [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
 | [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原图诊断已通过，唯一提交意图已保存。恢复副本正式二次预检拦截，原结果待核对；实际图片、质量及采用待验。 |
-| [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。零图插件实现与审查修复已汇入，两个独立对照页使用 W06 原底图与蒙层。真实侧栏同任务、正式交付及收益待比较。 |
+| [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。0.1.3 已安装，本地页两件原版复用选择已保存，装配预算为零。插件页原等待已按授权结束，后继分析待同一主聊天续期核验。正式交付与收益仍待比较。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 
 [合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过。初次文字采用见[原真实链](zero-text-01.real-chain.md)，新侧栏业务闭环见[侧栏入口复核](u02-editor-return-review.md)。五项图片样本实际调用1/5，仅 U10。见[图片账本](image-acceptance-authorization.json)。

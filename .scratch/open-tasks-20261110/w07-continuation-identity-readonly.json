@@ -1,0 +1,18 @@
+{
+  "at": "2026-11-11T10:02:01.656Z",
+  "operationId": "candidate-main-zero-20261110-01a1c4c5",
+  "challengeDigest": "e5d8dbc961d9def18cc78797e3dd58de1247328862de6fa083d5f900a4ad9d6b",
+  "projectId": "ed5dcd3b-4390-4d60-969f-cdf5b98e8743",
+  "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "nativeEvidence": {
+    "source": "local-codex-readonly-index",
+    "nativeProjectId": "01a1aa39-dd79-7321-b10a-bb06c81b53ea",
+    "itemId": "exec-33248af0-47c2-4ca1-8298-e34a6b0ea0b2",
+    "callId": "exec-33248af0-47c2-4ca1-8298-e34a6b0ea0b2",
+    "turnId": "01a1ca0b-5efa-7860-9b1b-f7af67dd4cf1",
+    "receivedAt": 1794391127823,
+    "eventType": "mcpToolCall",
+    "receiptStatus": "queued"
+  },
+  "scope": "read-only project identity verification"
+}

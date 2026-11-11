@@ -1,0 +1,32 @@
+{
+  "approvedBy": "本开发聊天用户答复：批准独立 U05 验收",
+  "approvalScope": {
+    "renewals": 1,
+    "identityNotices": 1,
+    "necessaryReadOnlyDiagnostics": 1,
+    "imageCalls": 1,
+    "targetThreadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf"
+  },
+  "old": {
+    "pageId": "6c5cafde-b201-4877-8650-7298e6fc4a24",
+    "requestId": "0b24c2e0-0a0b-45e9-9191-bdffe7a19b0b",
+    "state": "unknown",
+    "actualImageCalls": 0,
+    "preserved": true
+  },
+  "new": {
+    "pageId": "35b470b5-0d7b-4087-92d6-8c7016e753fb",
+    "inputDigest": "06336d35a5778522627c02751f27e8cd6bc929254565b308b8d6e885b344eba7",
+    "referenceId": "f59e0d79-f855-4571-9793-3a3677d2d7cd",
+    "referenceSha256": "e7dc6515637c6ae1173b21add9f06816339fd8bb12904d1166eaa27a050574c9",
+    "revision": 163,
+    "preparedAt": "2026-11-11T09:54:36.880056+00:00",
+    "directBusinessChatApproval": "pending",
+    "renewalUsed": 0,
+    "identityNoticesUsed": 0,
+    "diagnosticsUsed": 0,
+    "submissions": 0,
+    "imageCalls": 0
+  }
+}

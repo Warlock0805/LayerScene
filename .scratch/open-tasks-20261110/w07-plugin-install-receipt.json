@@ -1,0 +1,19 @@
+{
+  "at": "2026-11-11T10:03:59.0902636Z",
+  "package": "layerscene@layerscene-local",
+  "version": "0.1.3",
+  "sourceCommit": "442242a53f4c296a8c156c8f8fa818729ef6627a",
+  "serverSha256": "0329C0611B6559132F244002E40BD0185165F6FD26CE7217383A1932916128C6",
+  "previousScopeSha256": "E722E8E219DA7CBA8D323D05A40C2347509DAB04AC4369848320D2395CFA4E4D",
+  "installerReplacedCacheScope": true,
+  "previousScopeRestoredFromExactBackup": true,
+  "currentScopeSha256": "E722E8E219DA7CBA8D323D05A40C2347509DAB04AC4369848320D2395CFA4E4D",
+  "w07ScopeInstalled": false,
+  "independentCodexEnvironment": false,
+  "existingTextScopeRead": {
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "revision": 165,
+    "targetInstanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "readOnly": true
+  }
+}

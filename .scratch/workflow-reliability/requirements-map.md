@@ -4,13 +4,13 @@
 
 “保留”表示要求仍有效，不表示本次已经通过；“替代”保留旧要求的追溯关系；“兼容”仅用于原手动路径，不作为当前主聊天前置。“既有完成”只复用原票已证明的条件，联动变化仍需复核。20项拆分已确认发布，独立任务及整票阻塞关系见[发布方案](../spec-ticket-revision/review-plan.md)和[本目录任务索引](ticket-plan.md)；各票仍须按自身条件验收。
 
-证据入口：[原固定验收](evidence/09-final-integration-check.md)、[奖励最终交付](execution/reward-takeover-20261109/25-final-acceptance.md)。R01–R06完成不等于插件比较通过；R08已完成当前文档交付，R07按用户要求保留开放等待完整插件能力。
+证据入口：[原固定验收](evidence/09-final-integration-check.md)、[奖励最终交付](execution/reward-takeover-20261109/25-final-acceptance.md)。R01–R06完成不等于插件比较通过；R08已完成当前文档交付，R07 的完整插件实现已集成，真实同任务对照仍开放。
 
 ## 当前证据与状态
 
 截至`86c5c90b`，工作流08已按[任务完成记录](issues/08-implementation-acceptance-docs.md)完成当前核心流程及分类证据文档，本目录7张completed、1张开放。画布02整票已完成，工作流07等待完整同任务比较，用户明确保留开放；W08完成不代表W07通过。
 
-插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 W07继续等待完整同任务承载和收益比较。图片样本的独立范围见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)，受控结果见[验证汇总](../open-tasks-20261110/verification.md)。
+插件0.1.2的最小零图片链已通过真实侧栏提交、原主聊天单次领取、候选回流、原请求查询和完整编辑器预览。U02 已完成。见[侧栏实际回流与返回](../open-tasks-20261110/u02-editor-return-review.md)。 W07 的本地页已完成零图片设计回流与两件原版复用选择；0.1.3 已安装，真实侧栏同任务、整屏交付与收益比较待核对。见[比较记录](evidence/07-same-task-comparison.md)。图片样本的独立范围见[图片现场与授权](../open-tasks-20261110/image-validation-live.md)，受控结果见[验证汇总](../open-tasks-20261110/verification.md)。
 
 ## 用户故事
 

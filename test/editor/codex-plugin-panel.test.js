@@ -47,6 +47,44 @@ test('宿主未提供链接能力时显示固定地址供手动打开',async()=>
  assert.equal(p.messages.filter(message=>message.method==='ui/open-link').length,0);
 });
 
+test('初始化期间点击打开完整编辑器，宿主就绪后提示再次点击',async()=>{
+ const p=panel();
+ const initialize=p.messages[0];
+ await p.click('editor-link');
+ assert.match(p.nodes.get('editor-navigation').textContent,/能力待核对/);
+ p.reply(initialize,{hostCapabilities:{openLinks:{}}});await Promise.resolve();
+ assert.match(p.nodes.get('editor-navigation').textContent,/请再次点击“打开完整编辑器”/);
+ assert.equal(p.messages.filter(message=>message.method==='ui/open-link').length,0);
+ assert.equal(p.nodes.get('editor-fallback').hidden,false);
+ assert.equal(p.nodes.get('editor-address').textContent,'http://127.0.0.1:4325/');
+ const opening=p.click('editor-link'),request=p.messages.at(-1);
+ assert.equal(request.method,'ui/open-link');
+ p.reply(request,{});await opening;
+ assert.match(p.nodes.get('editor-navigation').textContent,/宿主已处理打开请求/);
+});
+
+for(const [scenario,complete,expected] of [
+ ['宿主不支持打开链接',(p,initialize)=>p.reply(initialize,{hostCapabilities:{}}),/当前宿主未提供打开链接/],
+ ['宿主拒绝初始化',(p,initialize)=>p.deny(initialize),/宿主连接未成功/],
+ ['宿主初始化超时',p=>[...p.timers.values()][0](),/宿主连接未成功/],
+]){
+ test(`初始化期间点击打开完整编辑器，${scenario}后提示手动打开`,async()=>{
+  const p=panel();
+  const initialize=p.messages[0];
+  await p.click('editor-link');
+  assert.match(p.nodes.get('editor-navigation').textContent,/能力待核对/);
+  complete(p,initialize);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(p.nodes.get('editor-navigation').textContent,expected);
+  assert.equal(p.nodes.get('editor-fallback').hidden,false);
+  assert.equal(p.nodes.get('editor-address').textContent,'http://127.0.0.1:4325/');
+  await p.click('editor-link');
+  assert.match(p.nodes.get('editor-navigation').textContent,expected);
+  assert.equal(p.messages.filter(message=>message.method==='ui/open-link').length,0);
+  assert.equal(p.messages.filter(message=>message.method==='ui/initialize').length,1);
+ });
+}
+
 test('宿主拒绝打开完整编辑器后显示手动入口',async()=>{
  const p=panel();
  p.reply(p.messages[0],{hostCapabilities:{openLinks:{}}});await Promise.resolve();

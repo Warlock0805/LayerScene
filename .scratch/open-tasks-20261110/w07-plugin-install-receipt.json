@@ -15,5 +15,12 @@
     "revision": 165,
     "targetInstanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
     "readOnly": true
+  },
+  "desktopMcpTextTargetRead": {
+    "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+    "revision": 172,
+    "targetInstanceId": "b19c89ce-7206-47ba-a5d3-8f7b6b1fe3df",
+    "readOnly": true,
+    "hostIdentity": "unverified"
   }
 }

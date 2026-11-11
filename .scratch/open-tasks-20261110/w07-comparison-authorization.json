@@ -115,14 +115,15 @@
     "challengeFile": "ab2680df-4021-463a-b63b-2b6dd60c799f.json",
     "challengeSha256": "e5d8dbc961d9def18cc78797e3dd58de1247328862de6fa083d5f900a4ad9d6b",
     "challengeExpiresAt": 1794392875723,
-    "state": "prepared",
+    "state": "expired",
     "noticeReservedAt": "2026-11-11T09:58:05.4121399Z",
     "noticeSent": true,
     "identityTurnId": "01a1ca0b-5efa-7860-9b1b-f7af67dd4cf1",
     "identityEvidence": "w07-continuation-identity-readonly.json",
     "desktopReceipt": "queued",
     "renewComplete": "rejected-before-execution",
-    "remainingGate": "等待同一原生文件实际打开的证据"
+    "remainingGate": "原生打开只回执排队，本次续期未生效；新分析未开始",
+    "expiredCheckedAt": "2026-11-11T10:28:37.187833+00:00"
   },
   "localAssemblyPreparation": {
     "revision": 165,

@@ -29,6 +29,6 @@
 
 [合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过；后续插件补修14项、时效补修139项及合并增量14项单列，额外批准的原身份续期已保存，唯一文字请求已回流采用并冷重开；[真实链](zero-text-01.real-chain.md)分别记录MCP工具、宿主与浏览器事实，实际插件面板待验。图片调用0。
 
-最新增量见[插件当前状态审查](candidate-state-review.md)、[面板对比验证](../usability-and-integration/evidence/20261111-U02-panel-contrast.md)、[P12原说明审查](p12-handoff-review.md)及[P12真实现场](p12-live-chain.md)。P12原返回已保全，后继项目更换已保存；该票尚未提交文字或图片。所有11张未验票继续开放。
+插件验收见[当前状态审查](candidate-state-review.md)和[面板对比验证](../usability-and-integration/evidence/20261111-U02-panel-contrast.md)。P12后继项目更换已保存，同绑定续期与只读诊断通过。原文字草稿已点击开始一次并登记原请求，结果仍为 `unknown`，后续只核对同一原请求。见[真实宿主与浏览器记录](p12-existing-binding-recovery-live.md)及[提交反馈复验](p12-draft-dispatch-review.md)。
 
 [固定地址五路线点验](canvas-local-browser.md)补足本地入口、未批准审阅、返回和浏览器重开，源文件及原工程保持；U05首项核对，整票9/20结论保持。真实宿主和图片质量继续按各票核对。

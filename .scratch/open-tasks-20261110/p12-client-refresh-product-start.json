@@ -1,0 +1,15 @@
+{
+  "at": "2026-11-11T09:03:46.4025072Z",
+  "sourceCommit": "635d06defe816d3c6d2c06151de55f332c3ec62a",
+  "address": "http://127.0.0.1:4325/",
+  "previousPid": 53500,
+  "pid": 25304,
+  "opened": [
+    "4097515c-3aca-4862-b3d5-45cd7a7c2ddf"
+  ],
+  "savedDirty": [],
+  "dataRoot": "E:\\LayerScene\\.scratch\\open-tasks-20261110\\p12-fixture\\data",
+  "qaSha256": "0B38BB3F426134F76E1F8A7ED9B730F1F8475EC7014FCA4443CAF14866A80E54",
+  "isolatedSha256": "7718DBE6B2D690A1B1B9510BF06C7789B02C3990C5BD4345ABB176CCF92499C0",
+  "independentCodexEnvironment": false
+}

@@ -24,5 +24,16 @@
     "editorClientCheck": "failed",
     "manualNoticeReserved": 1,
     "manualNoticeObserved": 0
+  },
+  "replacementAuthorization": {
+    "source": "本聊天用户答复：批准，等我可操作",
+    "clientPathRefresh": "仅在P12隔离配置经产品设置更新已验证签名的官方客户端路径",
+    "projectChangeLimit": 1,
+    "projectChangeUsed": 0,
+    "sameDraftAndTargetChatOnly": true,
+    "waitForUserReadyBeforeOrder": true,
+    "ruleDiagnosticsLimit": 1,
+    "textCandidatesLimit": 1,
+    "imageCallsLimit": 0
   }
 }

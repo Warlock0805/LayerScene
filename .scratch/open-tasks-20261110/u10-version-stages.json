@@ -1,0 +1,50 @@
+{
+  "requestId": "fb4b3bc6-52fd-445c-b223-05c5c143596a",
+  "approvalId": "6b12fbdd-e209-466a-9c12-580977c7223b",
+  "candidateId": "772e932b-063b-4620-babd-777251f6fe01",
+  "stages": {
+    "adoptA": {
+      "revision": 149,
+      "projectSha256": "0b38bb3f426134f76e1f8a7ed9b730f1f8475ec7014fca4443caf14866a80e54",
+      "candidateStatus": "adopted",
+      "instances": [
+        {
+          "id": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+          "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+          "versionId": "79a7023f-a052-4b24-a879-86bc8df93bbe",
+          "geometry": [
+            218.78447872837774,
+            270.02666666666664,
+            202.8985507246377,
+            67.66666666666667,
+            0
+          ]
+        },
+        {
+          "id": "793f6dae-016d-47e3-9666-f01e1bc8c457",
+          "pageId": "b6360b5c-a1a4-4755-bd04-b62223f801d2",
+          "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+          "geometry": [
+            0,
+            0,
+            640,
+            213.82488479262673,
+            0
+          ]
+        },
+        {
+          "id": "d71c8905-afc1-41d1-ad3b-b59bf2ada9c5",
+          "pageId": "b6360b5c-a1a4-4755-bd04-b62223f801d2",
+          "versionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+          "geometry": [
+            0,
+            240,
+            640,
+            213.82488479262673,
+            0
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -13,4 +13,6 @@
 | Spec | 原批启用后到首次派发之间中断 | 重开时无请求可查，原批也无法继续。 |
 | Spec | 同文案的文字角色漏检 | 冻结基线的数值层可能成为普通文字，面板仍报告布局一致。 |
 
-上述缺口由独立补修者处理。真实桌面宿主面板、W06 两个等同起点、正式交付独立恢复和真实操作收益仍须分别取证。见[任务](../workflow-reliability/issues/07-plugin-entry-comparison.md)及[比较口径](../workflow-reliability/evidence/07-same-task-comparison.md)。
+初次补修 `c0cfae79` 的邻接回归120/120通过。独立复验发现浏览器共享模块引用 Node 内建模块、冷进程可能重复正式交付、装配已回流后冷停仍不能继续整屏审核。独立补修 `d56ef388` 关闭三项。最终 `b084b3b1` 统一未完成交付与正式打包的完整工程摘要校验，覆盖同修订下其他请求回执导致的失效，并保留已完成原交付。相关109/109及默认差异检查通过，两轴复验未发现剩余阻断。
+
+合并提交 `635d06de` 已在固定地址实际冷开完整编辑器，两个独立页面已放置相同冻结版本的底图和蒙层。真实桌面宿主面板、正式交付独立恢复和实际操作收益仍须分别取证。见[任务](../workflow-reliability/issues/07-plugin-entry-comparison.md)、[比较口径](../workflow-reliability/evidence/07-same-task-comparison.md)及[对照起点](w07-comparison-pages-prepared.json)。

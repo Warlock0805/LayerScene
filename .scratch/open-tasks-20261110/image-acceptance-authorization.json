@@ -11,7 +11,7 @@
   ],
   "imageCallsPerSample": 1,
   "imageCallsLimit": 5,
-  "imageCallsUsed": 0,
+  "imageCallsUsed": 1,
   "connectionPreparationApprovedAt": "2026-11-11T06:07:27.7952108Z",
   "approvalSource": "本聊天用户答复：批准这次连接准备",
   "renewalLimit": 1,
@@ -20,7 +20,7 @@
   "challengeFile": "617efdf0-0116-4c00-bfcb-8c6a414f2f71.json",
   "challengeExpiresAt": 1794379032786,
   "diagnosticLimit": 5,
-  "diagnosticUsed": 4,
+  "diagnosticUsed": 5,
   "diagnosticScope": "只读核验当前规则文件和获批样本源图，复用仍适用的已核验证据",
   "stopCondition": "首次返回、失败、未知或保存受阻后仅核对原请求或补存原结果",
   "identityNoticeUsed": 1,
@@ -30,12 +30,30 @@
     "sameProjectAndThreadOnly": true,
     "renewalLimit": 1,
     "identityNoticeLimit": 1,
-    "renewalUsed": 0,
-    "identityNoticeUsed": 0,
+    "renewalUsed": 1,
+    "identityNoticeUsed": 1,
     "additionalDiagnosticLimit": 1,
-    "additionalDiagnosticUsed": 0,
+    "additionalDiagnosticUsed": 1,
     "diagnosticCondition": "先核对原诊断，仅当产品因到期无法收存已核对的原结果时再用剩余只读额度核验同一原图和产品必需规则文件",
-    "existingImageCallLimit": 1
+    "existingImageCallLimit": 1,
+    "state": "ready",
+    "challengeFile": "d937eb4b-ee2a-4601-8829-5fcf550a2bb5.json",
+    "challengeExpiresAt": 1794388150075,
+    "preparedAt": "2026-11-11T08:39:10.0959478Z",
+    "noticeReservedAt": "2026-11-11T08:39:49.5503651Z",
+    "noticeSentAt": "2026-11-11T08:40:05.9905298Z",
+    "verifiedAt": "2026-11-11T08:41:09.3673293Z",
+    "originalDiagnosticFinal": "expired",
+    "additionalDiagnostic": {
+      "sourceImageCount": 1,
+      "preflightFileCount": 50,
+      "intent": "u10-after-expiry-exact-source-20261111-4097515c",
+      "operationId": "probe-88bbbeab8d50147a4e59c3bd70d517dca3d8c2718de36def8bf2ecb078ae6d1e",
+      "sourceSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "state": "verified",
+      "fileCount": 45,
+      "verifiedAt": "2026-11-11T08:45:09.4240746Z"
+    }
   },
   "diagnostics": [
     {
@@ -73,10 +91,19 @@
       "intent": "u10-exact-component-source-20261111-4097515c",
       "sourceSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
       "sourceImageCount": 1,
-      "manifestAdditionalFiles": {"markdown": 23, "python": 20, "json": 1},
+      "manifestAdditionalFiles": {
+        "markdown": 23,
+        "python": 20,
+        "json": 1
+      },
       "callbackReceived": true,
       "hostTurnId": "01a1c99d-af78-75f0-bfdb-3c986dd5a54e",
-      "historicalNativeReplay": {"state": "verified", "files": 45, "viewedImages": 1, "at": 1794384030000},
+      "historicalNativeReplay": {
+        "state": "verified",
+        "files": 45,
+        "viewedImages": 1,
+        "at": 1794384030000
+      },
       "bindingStateAtFollowup": "expired"
     }
   ],
@@ -141,6 +168,35 @@
       "bridgeHttp": 404,
       "preparedArtifactIssue": "restored-candidate-relative-file-missing",
       "continuation": "query-original-or-save-original-only"
+    },
+    {
+      "sample": "U10",
+      "actualImageCalls": 1,
+      "sourceSha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+      "sourceVersionId": "a78e25e2-03d7-438c-9a22-8cc4bb9e117b",
+      "submissionState": "completed",
+      "imageCallsLimit": 1,
+      "instanceId": "3cdcb2b5-f86a-4303-bd92-532449c91bd6",
+      "continuation": "after-first-attempt-query-original-or-save-original-only",
+      "proposalId": "8044f792-180c-4aac-be7a-c6bff5155cbe",
+      "inputDigest": "205d487dd4bf26c713788823d90eeea45b27a168dc9915f7e059dee6f03a029d",
+      "pageId": "25af3006-165a-48b0-ac11-36e55a8f1792",
+      "reservedAt": "2026-11-11T08:45:09.4265564Z",
+      "approvalId": "6b12fbdd-e209-466a-9c12-580977c7223b",
+      "requestId": "fb4b3bc6-52fd-445c-b223-05c5c143596a",
+      "taskId": "be73aaf3-0662-4e1b-8837-43a2f3195c7c",
+      "submittedAt": "2026-11-11T08:46:06.2269275Z",
+      "visibleClicks": 1,
+      "phase": "direct",
+      "attemptId": "c7d08648b35e450a9a7be56480ea7520",
+      "initialResponseState": "unknown-then-original-return",
+      "nativeHostTurnId": "01a1c9c8-de24-7352-8ca1-0388b05d3126",
+      "nativeOwnerThreadId": "01a1c9ca-a79d-7462-adc0-317e03ed2b34",
+      "nativeImageCallId": "exec-93b5f827-03c8-4ad0-a000-3f8e347b2d72",
+      "candidateId": "772e932b-063b-4620-babd-777251f6fe01",
+      "candidateVersionId": "79a7023f-a052-4b24-a879-86bc8df93bbe",
+      "candidateSha256": "1eb467ff11de92d1ce4cada19e957adaf55568e52d05ba1090ad9128cd25e5d5",
+      "candidateState": "adopted-on-original-instance"
     }
   ],
   "connectionNow": {

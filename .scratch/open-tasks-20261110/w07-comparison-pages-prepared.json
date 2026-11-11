@@ -1,0 +1,82 @@
+{
+  "at": "2026-11-11T09:08:15.0954185Z",
+  "projectId": "4097515c-3aca-4862-b3d5-45cd7a7c2ddf",
+  "revision": 155,
+  "reference": {
+    "id": "3b4188ce-2170-48d6-b507-aa63ebde444a",
+    "sha256": "841e400d741defc5896ccf2b4aecefa0b8a3e6cd5e593fce14c1200d855ac3a3"
+  },
+  "planningBinding": "64c9dc88-8b0d-4e8c-b8ef-c9da93cdc48b",
+  "editingBinding": "3a00c535-cf7b-4819-a4df-175b447ab56b",
+  "threadId": "01a1c4c5-8897-7e72-88d6-7a0f28e1bea6",
+  "lanes": [
+    {
+      "route": "local",
+      "pageId": "c772af43-f858-4212-aeca-461a36f3aeed",
+      "name": "W07 本地入口对照 · 奖励确认",
+      "retained": [
+        {
+          "instanceId": "c89b8a82-7293-4e49-8a18-3f25c9fec47c",
+          "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+          "sha256": "58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 640,
+            "height": 480,
+            "rotation": 0
+          },
+          "z": 0
+        },
+        {
+          "instanceId": "b3bcdc67-e18e-430f-8587-852d2e7cd189",
+          "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+          "sha256": "ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 640,
+            "height": 480,
+            "rotation": 0
+          },
+          "z": 1
+        }
+      ]
+    },
+    {
+      "route": "plugin",
+      "pageId": "e52faf39-cfa4-4088-91d3-9e0cc09e9354",
+      "name": "W07 插件入口对照 · 奖励确认",
+      "retained": [
+        {
+          "instanceId": "a6f843d1-7fa3-430e-8ead-6003705e673c",
+          "versionId": "e01235aa-8e00-4fa1-8005-3eed19c20035",
+          "sha256": "58aeb13d67e866e8af188b4a1dc1f13d49ac57418bd9272c5d7fbedf70841913",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 640,
+            "height": 480,
+            "rotation": 0
+          },
+          "z": 0
+        },
+        {
+          "instanceId": "a0f72cca-812a-4a4b-93b5-373ebad0cd7d",
+          "versionId": "98d40a5d-fc4a-4124-a890-a4c2201b256d",
+          "sha256": "ba4dd656a249fe00613f398cc6e01c6d823b949e9695ee00322ce67256c5abff",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 640,
+            "height": 480,
+            "rotation": 0
+          },
+          "z": 1
+        }
+      ]
+    }
+  ],
+  "calls": 0,
+  "sourcePreserved": true
+}

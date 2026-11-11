@@ -1,6 +1,6 @@
 # 20项任务验收状态
 
-集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `7f94d25d`，已同步的叠境面板源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
+集成分支 `codex/open-tasks-integration-20261110`。当前编辑器源码 `635d06de`，实际已加载的单文字叠境侧栏源码 `f3474bcf`。运行记录见[当前环境](current-run.md)。
 
 本范围10项完成、10项开放；全库138票为125 completed、3 wontfix、10开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
@@ -19,15 +19,15 @@
 | [U06](../usability-and-integration/issues/06-representative-page-batch.md) | 开放 | 等待U05整票完成，再启动全新实施者。 |
 | [U07](../usability-and-integration/issues/07-component-production-assembly.md) | completed | 当前完整七层奖励样本及产物复核满足本票适用条件，原手工补层历史保持。 |
 | [U09](../usability-and-integration/issues/09-multi-page-scheduling-recovery.md) | 开放 | 调度与工作流区间重叠已验，U05与U15原请求同时等待。原生图片工具同时调用待验。 |
-| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 恢复副本单实例源图补修已合入并复验。宿主原生诊断证据已复核，产品状态待核验且接入已到期。真实候选、质量及跨实例同步待验。 |
+| [U10](../usability-and-integration/issues/10-component-version-reuse.md) | 开放 | 唯一图片原返回已通过深浅底审核和独立像素核对，同一候选已在 A 原位置比较并采用。历史当前版本标记补修中，恢复、明确同步及最终重开待验。 |
 | [U13](../usability-and-integration/issues/13-integrated-experience-acceptance.md) | 开放 | 等待U06/U07/U09/U10/U14/U15/U16整票完成。 |
 | [U14](../usability-and-integration/issues/14-layout-adjustment.md) | 开放 | 原截图和右移50px输入已核对，正式唯一请求已领取，宿主对授权范围产生分歧并在出图前停止，原请求超时待核对。 |
 | [U15](../usability-and-integration/issues/15-text-visual-creation.md) | 开放 | 512×512无原图样本就绪，唯一原请求已领取，平台审批拒绝登记执行权，原请求为 `unknown`，真实创作及质量待验。 |
 | [U16](../usability-and-integration/issues/16-full-image-detail-edit.md) | 开放 | 原图诊断已通过，唯一提交意图已保存。恢复副本正式二次预检拦截，原结果待核对；实际图片、质量及采用待验。 |
-| [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。完整插件零图承载已获批并实施中，W06 精确布局、原始素材摘要及正式交付已冻结，真实同任务收益待比较。 |
+| [W07](../workflow-reliability/issues/07-plugin-entry-comparison.md) | 开放 | U02 前置已完成。零图插件实现与审查修复已汇入，两个独立对照页使用 W06 原底图与蒙层。真实侧栏同任务、正式交付及收益待比较。 |
 | [W08](../workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 当前适用产品文档及证据索引交付完成；现场新结果持续同步。 |
 
-[合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过。初次文字采用见[原真实链](zero-text-01.real-chain.md)，新侧栏业务闭环见[侧栏入口复核](u02-editor-return-review.md)。图片调用0。
+[合并与定向验证](merge-validation.md)、[双轴审查](review.md)、[真实浏览器现场](browser-acceptance.md)、[授权与调用账本](zero-image-authorization.json)分别记录适用范围。旧源码84ebed1a完整回归1461/1461通过；a5dd源码完整回归1468/1468通过。初次文字采用见[原真实链](zero-text-01.real-chain.md)，新侧栏业务闭环见[侧栏入口复核](u02-editor-return-review.md)。五项图片样本实际调用1/5，仅 U10。见[图片账本](image-acceptance-authorization.json)。
 
 插件验收见[当前状态审查](candidate-state-review.md)和[面板对比验证](../usability-and-integration/evidence/20261111-U02-panel-contrast.md)。P12后继项目更换已保存，同绑定续期与只读诊断通过。原文字草稿已点击开始一次并登记原请求，结果仍为 `unknown`，后续只核对同一原请求。见[真实宿主与浏览器记录](p12-existing-binding-recovery-live.md)及[提交反馈复验](p12-draft-dispatch-review.md)。
 

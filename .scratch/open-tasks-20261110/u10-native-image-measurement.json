@@ -1,0 +1,83 @@
+{
+  "source": {
+    "sha256": "1a4abac87f1142a9c694fc338ac7e65dfd539a29a528002fe4c1df9a538f6c5e",
+    "size": [
+      2170,
+      725
+    ],
+    "bboxAlpha1": [
+      0,
+      61,
+      2157,
+      689
+    ],
+    "bboxAlpha16": [
+      13,
+      64,
+      2153,
+      664
+    ],
+    "bboxAlpha128": [
+      13,
+      64,
+      2152,
+      664
+    ],
+    "transparentPixels": 294559,
+    "opaquePixels": 2534,
+    "highAlphaOutsideStraightMargins": 0,
+    "maxAlphaOutsideStraightMargins": 0,
+    "centerRGBA": [
+      228,
+      146,
+      22,
+      254
+    ],
+    "borderAtCenter": [
+      25,
+      25
+    ]
+  },
+  "candidate": {
+    "sha256": "1eb467ff11de92d1ce4cada19e957adaf55568e52d05ba1090ad9128cd25e5d5",
+    "size": [
+      2170,
+      725
+    ],
+    "bboxAlpha1": [
+      0,
+      8,
+      2170,
+      707
+    ],
+    "bboxAlpha16": [
+      4,
+      54,
+      2165,
+      672
+    ],
+    "bboxAlpha128": [
+      4,
+      54,
+      2165,
+      672
+    ],
+    "transparentPixels": 245758,
+    "opaquePixels": 1211,
+    "highAlphaOutsideStraightMargins": 0,
+    "maxAlphaOutsideStraightMargins": 1,
+    "centerRGBA": [
+      225,
+      144,
+      21,
+      253
+    ],
+    "borderAtCenter": [
+      39,
+      39
+    ]
+  },
+  "rawImageSha256": "1eb467ff11de92d1ce4cada19e957adaf55568e52d05ba1090ad9128cd25e5d5",
+  "candidateSameAsRaw": true,
+  "rawEnvelopeSha256": "3ef51167de088a3659969079dfb96bd1774e7c1383d58f3540d647489a996a72"
+}

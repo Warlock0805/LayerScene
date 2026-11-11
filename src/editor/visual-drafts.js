@@ -13,15 +13,17 @@ import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
 import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
-import { freezeVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact } from './visual-preservation.js';
+import { freezeVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict } from './visual-preservation.js';
+import { visualDetailSourceConflict } from '../../public/editor/detail-target.js';
 import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 const fail=(message,status=400)=>{throw new ProjectError(message,status);};
-export function visualDetailSourceConflict(input){
- return input?.detailTarget?.source?.kind==='candidate'&&(input.structureReference||input.structureReferenceId)?
-  '这份细节需求同时冻结了视觉稿版本与旧截图，请回到「页面需求」核对所选视觉稿及圈选，保存后重新审阅并确认范围与预算':null;
+export async function frozenVisualStyleReferences(service,id,input){
+ const saved=await savedStyleArtifacts(service,id,input.savedStyleId);
+ if(saved.style.digest!==input.savedStyle?.digest)fail('已保存风格版本与需求不符，请重新选择',409);
+ return saved.references;
 }
 // 当前会话 image_gen.imagegen 的实际参数；画布尺寸只进入提示词。
 export const visualToolContract={tool:'image_gen.imagegen',schemaVersion:'2026-10-31-session',properties:{prompt:'string',referenced_image_paths:'string[]?',num_last_images_to_include:'number?',transparent_background:'boolean'},referenceRule:'referenced_image_paths 与 num_last_images_to_include 互斥；新图均省略',responseSchema:'unknown'};
@@ -311,7 +313,7 @@ export function createVisualDrafts(service,planning) {
   const stylePage=stylePageFor(p,page.id);
   const styleReferences=[];let structureReference=i.structureReference?clone(i.structureReference):null;
   if(structureReference)await checkedStructureReference(p.id,structureReference);
-  if(i.savedStyleId){const saved=await savedStyleArtifacts(service,p.id,i.savedStyleId);if(saved.style.digest!==i.savedStyle?.digest)fail('已保存风格版本与需求不符，请重新选择',409);styleReferences.push(...saved.references);}
+  if(i.savedStyleId)styleReferences.push(...await frozenVisualStyleReferences(service,p.id,i));
   if(stylePage){
    const library=await service.styleVersions(p.id,{pageId:page.id}),formal=library.versions.find(v=>v.id===stylePage.styleVersionId);
    if(!formal?.available)fail('正式风格依赖待恢复，停止新的视觉调用',409);
@@ -322,13 +324,12 @@ export function createVisualDrafts(service,planning) {
   }
   if(structureReference)structureReference=await requestArtifact(service,p.id,structureReference);
   const referenceBindings=[];for(const binding of i.referenceBindings??[])referenceBindings.push({...clone(binding),reference:await checkScopedReference(service,planning,p.id,binding.reference)});
-  const creationSource=i.sourceCandidateId?visualArtifact(s.candidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
+  const sourceCandidates=i.detailTarget?.source?.kind==='candidate'?visualPageState(p,c.pageId).candidates:s.candidates;
+  const creationSource=i.sourceCandidateId?visualArtifact(sourceCandidates.find(candidate=>candidate.id===i.sourceCandidateId)):null;
+  const sourceConflict=visualCandidateSourceConflict(i,creationSource);
+  if(sourceConflict)fail(sourceConflict,409);
   if(i.sourceCandidateId&&!creationSource)fail('创作依据版本缺失，请恢复原候选',409);
-  const detailSource=i.detailTarget?.source;
-  if(creationSource){
-   const sha256=digest(await image(p.id,creationSource.id));
-   if(detailSource?.kind==='candidate'&&(creationSource.id!==detailSource.id||creationSource.file!==detailSource.file||sha256!==detailSource.sha256))fail('所选视觉稿图片已变化，请回到「页面需求」核对源图并重新保存和审阅',409);
-  }
+  if(creationSource)await image(p.id,creationSource.id);
   const creationSourcePath=creationSource?resolve(service.directory(p.id),creationSource.file):null;
   const controls=i.creationControls??{style:'change',layout:structureReference?'preserve':'change',layoutRequirements:''};
   const preservationLabels={layout:'布局',text:'普通文字',values:'数值',overlay:'蒙层',artwork:'美术',changeArea:'变化区域'};

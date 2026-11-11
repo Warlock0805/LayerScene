@@ -32,6 +32,26 @@ const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.
 const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
 const revisionReferenceScope='selected-and-explicit-v1';
 
+export function approvedComponentRevision(service,project,context){
+ const approval=project.componentGeneration?.revisionApprovals?.find(a=>a.id===context.approvalId);
+ if(!approval){
+  if(context.instanceId)reject('局部重生成需要独立审阅并确认本次新增批准');
+  return null;
+ }
+ assertApprovalExecution(service,project.id,approval.id);
+ const page=project.pages.find(p=>p.id===context.pageId),instance=page?.instances.find(i=>i.id===context.instanceId);
+ if((context.projectId&&context.projectId!==project.id)||approval.projectId!==project.id||approval.pageId!==page?.id||
+    approval.instanceId!==instance?.id||instance?.type!=='image'||service.targetVersion(project.id,instance)!==approval.targetVersion)reject('局部批准的对象已变化，请重新审阅新增范围');
+ if(context.maxCalls!==undefined&&context.maxCalls!==approval.maxCalls)reject('本次单实例修订额度与明确批准不符，请重新审阅新增范围');
+ if(!approval.productionAuthorized||approval.actor!=='user'||approval.purpose!=='production'||approval.route!=='transparent-first-v3'||!Number.isInteger(approval.maxCalls)||approval.maxCalls<1||
+    approval.digest!==approval.draft?.digest||approval.version!==approval.draft?.version||
+    (context.listDigest!==undefined&&context.listDigest!==approval.digest))reject('局部批准或冻结清单已变化，请重新审阅新增范围');
+ if(context.componentId!==undefined&&!approval.componentIds.includes(context.componentId))reject('组件不在实际用户批准范围');
+ const source=approval.references.find(ref=>ref.id===approval.draft.basis.visualBasis.referenceId);
+ if(!source)reject('缺少已确认的整体视觉依据');
+ return {approval,source};
+}
+
 // 普通 Python 进程协调随附工作流，沿用当前 Codex 内置图片能力。
 export function createSkillAdapter(options={}) {
  const runtime=options.runtime??createWorkflowRuntime(options);
@@ -380,26 +400,28 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    if(cached){if(!isDeepStrictEqual(cached.input,input))reject('同一后继请求已有不同输入');return copy(cached.prepared);}
    const prepared=await continuations(input.context.continuationKind).prepare(input);preparedRequests.set(key,{input:copy(input),prepared:copy(prepared)});return prepared;
   }
-  const c=input.context,p=service.current(c?.projectId),plan=p.referencePlanning,local=p.componentGeneration?.revisionApprovals?.find(a=>a.id===c?.approvalId),a=local??plan?.approvals.find(a=>a.id===c?.approvalId),d=local?.draft??plan?.versions?.find(d=>d.digest===a?.digest)??plan?.draft;
-  assertApprovalExecution(service,p.id,c?.approvalId);
+  const c=input.context,p=service.current(c?.projectId),plan=p.referencePlanning,revision=approvedComponentRevision(service,p,c),local=revision?.approval;
+  const a=local??plan?.approvals.find(a=>a.id===c?.approvalId),d=local?.draft??plan?.versions?.find(d=>d.digest===a?.digest)??plan?.draft;
+  if(!local)assertApprovalExecution(service,p.id,c?.approvalId);
   const preparedKey=`${p.id}:${input.requestId}`,cached=preparedRequests.get(preparedKey);
   if(cached){if(!isDeepStrictEqual(cached.input,input))reject('同一请求标识已用于其他组件或输入');return copy(cached.prepared);}
   if(p.componentGeneration?.tasks.some(t=>t.requestId===input.requestId))reject('原请求已持久化，请核对既有聊天及原账本，不重新提交');
-  if(c.instanceId&&!local)reject('局部重生成需要独立审阅并确认本次新增批准');
-  if(local&&(c.instanceId!==local.instanceId||input.text!==local.requirements||service.targetVersion(p.id,p.pages.find(page=>page.id===c.pageId)?.instances.find(i=>i.id===c.instanceId)??{})!==local.targetVersion))reject('局部批准的对象或修订要求已变化，请重新审阅新增范围');
-  if(local&&c.maxCalls!==local.maxCalls)reject('本次单实例修订额度与明确批准不符，请重新审阅新增范围');
-  if(!a?.productionAuthorized||a.actor!=='user'||a.purpose!=='production'||a.route!=='transparent-first-v3'||a.maxCalls<1)throw new ProjectError('需要实际用户确认的生产范围、路线与组件预算');
-  if(!d||a.digest!==d.digest||a.version!==d.version||c.pageId!==a.pageId||!p.pages.some(page=>page.id===c.pageId))reject('批准清单或目标页面已变化，请审阅当前清单');
-  if(!local){guardRedesignProduction(service,p.id,c.pageId,d.digest);if(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest)reject('目标界面版本或清单已变化，请切换到原版本并核对清单后继续');}
+  if(local&&input.text!==local.requirements)reject('局部批准的对象或修订要求已变化，请重新审阅新增范围');
+  if(!local){
+   if(!a?.productionAuthorized||a.actor!=='user'||a.purpose!=='production'||a.route!=='transparent-first-v3'||a.maxCalls<1)throw new ProjectError('需要实际用户确认的生产范围、路线与组件预算');
+   if(!d||a.digest!==d.digest||a.version!==d.version||c.pageId!==a.pageId||!p.pages.some(page=>page.id===c.pageId))reject('批准清单或目标页面已变化，请审阅当前清单');
+   guardRedesignProduction(service,p.id,c.pageId,d.digest);
+   if(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest)reject('目标界面版本或清单已变化，请切换到原版本并核对清单后继续');
+  }
   const row=d.rows.find(row=>row.id===c.componentId);
-  if(!row||!a.componentIds.includes(row.id))reject('组件不在实际用户批准范围');
+  if(!row||(!local&&!a.componentIds.includes(row.id)))reject('组件不在实际用户批准范围');
   if(d.ambiguities.some(item=>item.componentIds.includes(row.id)))reject('所选组件仍有待澄清事项');
-  if(!Number.isInteger(c.maxCalls)||c.maxCalls<1||c.maxCalls>Math.min(a.maxCalls,row.outputType==='单图'?4:6))reject('本件调用上限超出已批准预算或契约上限');
+  if(!Number.isInteger(c.maxCalls)||c.maxCalls<1||c.maxCalls>(row.outputType==='单图'?4:6)||(!local&&c.maxCalls>a.maxCalls))reject('本件调用上限超出已批准预算或契约上限');
   if(a.memberBudgets&&a.memberBudgets.find(v=>v.componentId===row.id)?.maxCalls!==c.maxCalls)reject('本件调用上限与用户确认的逐件额度不符');
   const tasks=state(p.id).tasks;
   if(tasks.some(t=>t.approval.id===a.id&&t.componentId===row.id&&t.requestId!==input.requestId))reject('此批准下的组件已有任务，请恢复原请求');
   if(tasks.filter(t=>t.approval.id===a.id&&t.requestId!==input.requestId).reduce((n,t)=>n+t.maxCalls,0)+c.maxCalls>a.maxCalls)reject('组件预算已分配，剩余批准额度不足');
-  const source=a.references.find(ref=>ref.id===d.basis.visualBasis.referenceId);if(!source)reject('缺少已确认的整体视觉依据');
+  const source=revision?.source??a.references.find(ref=>ref.id===d.basis.visualBasis.referenceId);if(!source)reject('缺少已确认的整体视觉依据');
   for(const ref of a.references)await checkedFile(ref.path,ref.sha256);
   const listing=resolve(service.directory(p.id),d.historyFile),listingBytes=await readFile(listing);
   if(listingBytes.toString('utf8')!==table(d.rows))reject('权威五列清单与批准版本不符');

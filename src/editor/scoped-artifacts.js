@@ -4,8 +4,10 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {requestArtifact} from './portable-project.js';
 import {visualPageState} from './page-state.js';
-import {visualDetailSourceConflict} from './visual-drafts.js';
-import {visualArtifact} from './visual-preservation.js';
+import {visualDetailSourceConflict} from '../../public/editor/detail-target.js';
+import {visualArtifact,visualCandidateSourceConflict} from './visual-preservation.js';
+import {frozenVisualStyleReferences} from './visual-drafts.js';
+import {approvedComponentRevision} from './component-generation.js';
 
 const installation=fileURLToPath(new URL('../../',import.meta.url));
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -56,19 +58,32 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
    }catch(error){errors.push({path:context.workflow?.skillFile??root,source:'workflow',message:error.message,action:'恢复原任务对应版本的 LayerScene 随附组件规则后重新检查'});}
   }
   const collect=value=>{if(!value||typeof value!=='object'||seen.has(value))return;seen.add(value);if(typeof value.path==='string'&&typeof value.sha256==='string')materials.push(value);for(const [key,item]of Object.entries(value))if(!['artifacts','artifactManifest','handoff','conversation'].includes(key))collect(item);};
-  const visual=kind==='visual-draft'&&context.pageId&&(!context.projectId||context.projectId===id)?visualPageState(project,context.pageId):null;
+  let revision,revisionIssue;
+  if(kind==='component-generation')try{
+   const scope=context.instance?{...context,instanceId:context.instanceId??context.instance.id,approvalId:context.approvalId??context.approval?.id}:context;
+   revision=approvedComponentRevision(service,project,scope);
+  }catch(error){revisionIssue=error.message;}
+  const visual=kind==='visual-draft'&&context.pageId?visualPageState(project,context.pageId):null;
   const saved=visual?.input?.digest===context.inputDigest?visual?.input:null,source=saved?.detailTarget?.source;
   let detailIssue=visualDetailSourceConflict(saved);
   if(source?.kind==='candidate'&&!detailIssue){
-   const candidate=visualArtifact(visual.candidates.find(c=>c.id===saved.sourceCandidateId));
-   if(!candidate||candidate.id!==source.id||candidate.file!==source.file||candidate.sha256!==source.sha256||!source.file)detailIssue='所选视觉稿图片已变化，请回到「页面需求」核对源图并重新保存和审阅';
-   else{
+   if(context.projectId&&context.projectId!==id)detailIssue='细节修改的来源工程与当前任务不符，请返回本工程核对原范围';
+   else detailIssue=visualCandidateSourceConflict(saved,visualArtifact(visual.candidates.find(c=>c.id===saved.sourceCandidateId)));
+   if(!detailIssue){
     materials.push({...source,path:resolve(projectRoot,source.file)});
     collect(saved);
+    if(saved.savedStyleId)try{materials.push(...await frozenVisualStyleReferences(service,id,saved));}
+    catch(error){
+     detailIssue=error.code==='ENOENT'?'已保存风格的冻结图片缺失，请恢复原图':error.message;
+     errors.push({path:error.path??projectRoot,source:'project',message:detailIssue,action:'恢复已冻结的风格资料后重新检查'});
+    }
    }
   }
-  if(!detailIssue)collect(context);
-  for(const refId of context.referenceIds??input.referenceIds??[]){const ref=project.referencePlanning?.references?.find(r=>r.id===refId&&!r.deletedAt);if(ref)materials.push(ref);else errors.push({path:refId,source:'project',message:'选定参考已缺失',action:'重新选择当前工程参考后重新检查'});}
+  if(revision)materials.push(...revision.approval.references);
+  else if(!detailIssue&&!revisionIssue){
+   collect(context);
+   for(const refId of context.referenceIds??input.referenceIds??[]){const ref=project.referencePlanning?.references?.find(r=>r.id===refId&&!r.deletedAt);if(ref)materials.push(ref);else errors.push({path:refId,source:'project',message:'选定参考已缺失',action:'重新选择当前工程参考后重新检查'});}
+  }
   for(const material of materials){
    try{
     // 素材只能通过已验证迁移索引或当前工程位置解析，不读取正文任意绝对路径。
@@ -79,8 +94,9 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   }
   const manifest={schema:'layerscene-scoped-artifacts-v1',kind,locations:{installation:root,data:resolve(service.root),project:projectRoot,codexWorkspace:{host:binding?.host??null,projectId:binding?.projectId??null,directory:binding?.cwd??binding?.workingDirectory??null}},project:{id,file:join(projectRoot,'project.json'),revision:project.revision,mutable:true},...(workflow?{workflow}:{}),files};
   manifest.digest=hash(JSON.stringify(manifest));
-  const checks=[issue('artifacts','任务资料',errors.length||detailIssue?'blocked':'ready',detailIssue??(errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对'),errors.length?'恢复下列资料后重新检查':null,errors)];
-  if(errors.length||detailIssue)return {checks,manifest};
+  const scopeIssue=detailIssue??revisionIssue;
+  const checks=[issue('artifacts','任务资料',errors.length||scopeIssue?'blocked':'ready',scopeIssue??(errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对'),errors.length?'恢复下列资料后重新检查':null,errors)];
+  if(errors.length||scopeIssue)return {checks,manifest};
   checks.push(await hostCheck({id,input,binding,manifest}));
   for(const file of files)try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('宿主核验期间资料摘要已变化');}catch(error){errors.push({path:file.path,source:file.source,message:error.code==='ENOENT'?'宿主核验期间资料缺失':error.message,action:file.source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
   if(errors.length)checks[0]=issue('artifacts','任务资料','blocked','宿主核验期间必要资料已变化','恢复下列资料后重新检查',errors);

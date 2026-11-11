@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,rm,readFile,writeFile} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -9,6 +8,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+import {comparisonReview} from '../../test-support/visual-review.js';
 
 async function fixture(t,{delivery}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-host-diagnostic-')),service=new ProjectService(root),envelopes=[],proofs=new Map(),p=await service.create({name:'宿主准备工程',width:256,height:256});
@@ -18,11 +18,21 @@ async function fixture(t,{delivery}={}){
  const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,transport:{async submit(e){envelopes.push(e);if(delivery)throw Object.assign(new Error('受控宿主投递失败'),{delivery});return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json()};};
+ const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
  return {...running,root,p,service,envelopes,proofs,call,base:`/api/projects/${p.id}`};
 }
 function callback(envelope){return envelope.callback;}
 async function confirmProbe(f,envelope){const {url,token}=callback(envelope);return f.call(url,{operationId:envelope.diagnostic.operationId,digest:envelope.diagnostic.digest,capabilities:{imageGeneration:{status:'verified'}}},{Authorization:'Bearer '+token});}
+async function finishImageProbe(f,envelope){
+ f.proofs.set(envelope.diagnostic.operationId,{status:'verified',files:envelope.diagnostic.files.map(file=>({...file,readable:true})),viewedImages:envelope.diagnostic.images,catalog:{tools:[{name:'image_gen__imagegen'},{name:'view_image'}]}});
+ assert.equal((await confirmProbe(f,envelope)).operation.state,'verified');
+}
+async function waitForEnvelope(f,index){
+ const deadline=Date.now()+30000;
+ while(!f.envelopes[index]&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
+ assert.ok(f.envelopes[index],`等待第 ${index+1} 条受控投递超时`);
+ return f.envelopes[index];
+}
 
 test('一次准备自动投递只读宿主诊断，真实命令证据通过后续交原任务，回写自报能力不生效',async t=>{
  const f=await fixture(t),p=f.service.current(f.p.id),page=p.pages[0],instance=page.instances[0],base=f.base+'/pending-drafts/original-edit';
@@ -62,40 +72,121 @@ test('视觉准备从原任务嵌套context冻结真实原图，包含图片指�
  f.proofs.set(e.diagnostic.operationId,{...proof,viewedImages:[ref.path]});assert.equal((await confirmProbe(f,e)).operation.state,'verified');const checked=await f.call(f.base+'/conversations/preflight',{role:'planning',pageId,kind:'visual-draft'});assert.equal(checked.ready,true);assert.equal(checked.checks.find(check=>check.capability==='imageRead').status,'verified');
 });
 
-test('候选圈选的保存、宿主预检、只读准备和原业务提交使用相同的明确图片',async t=>{
+test('单实例修订先核对本次批准的原图，读图成功后同一原请求可以提交',async t=>{
+ const f=await fixture(t),pageId=f.p.pages[0].id,png=solidPng();
+ let p=await f.call(f.base+'/import',{pageId,name:'选中的底板',png:png.toString('base64')});
+ const selected=p.pages[0].instances.find(n=>n.type==='image');
+ p=await f.call(f.base+'/import',{pageId,name:'另一个底板',png:png.toString('base64')});
+ const other=p.pages[0].instances.find(n=>n.type==='image'&&n.id!==selected.id);
+ const requirements='只加厚选中底板的边框';
+ const proposal=await f.call(f.base+'/revision-proposal',{pageId,instanceId:selected.id,requirements,maxCalls:1,stopCondition:'收到首份返回即停止'});
+ assert.equal(proposal.status,200,proposal.error);
+ const approval=await f.call(f.base+'/approve-revision',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'明确批准该实例一次'});
+ assert.equal(approval.status,200,approval.error);
+ const context={projectId:p.id,pageId,instanceId:selected.id,componentId:proposal.row.id,approvalId:approval.id,maxCalls:1};
+ const kind='component-generation',role='editing',diagnostics=f.base+'/conversations/diagnostics';
+ const otherPath=join(f.root,p.id,'assets',other.versionId+'.png'),sha256=createHash('sha256').update(png).digest('hex');
+ await f.call(diagnostics,{confirmed:true,role,context:{kind,pageId,source:{path:otherPath,sha256}}});
+ await finishImageProbe(f,f.envelopes[0]);
+ const binding=await f.call('/api/component-codex/binding'),input={requestId:'original-component-revision',text:requirements,context};
+ const submit=()=>f.call('/api/component-codex/requests',input,{'X-LayerScene-Session':binding.sessionToken});
+ assert.equal((await submit()).status,409);
+ assert.equal((await f.call(f.base)).componentGeneration.tasks.length,0,'缺少原图宿主读取证据时不占用批准');
+ const check=extra=>f.call(f.base+'/conversations/preflight',{role,kind,...context,...extra});
+ const projectFiles=manifest=>manifest.files.filter(file=>file.source==='project').map(({path,sha256})=>({path,sha256}));
+ const source=join(f.root,p.id,'assets',selected.versionId+'.png');
+ const waiting=await check();
+ assert.equal(waiting.ready,false);
+ assert.deepEqual(projectFiles(waiting.artifacts),[{path:source,sha256}]);
+ assert.deepEqual(projectFiles((await check({source:{path:otherPath,sha256}})).artifacts),[{path:source,sha256}]);
+ assert.equal((await check({listDigest:'另一个清单摘要'})).checks.find(c=>c.id==='artifacts').status,'blocked');
+ const wrong={...context,instanceId:other.id};
+ const invalid=await check(wrong);
+ assert.equal(invalid.checks.find(c=>c.id==='artifacts').status,'blocked');
+ assert.deepEqual(projectFiles(invalid.artifacts),[]);
+ const wrongProbe=await f.call(diagnostics,{confirmed:true,role,context:{kind,...wrong}});
+ assert.equal(wrongProbe.httpStatus,409);
+ assert.match(wrongProbe.error,/局部批准的对象已变化/);
+ assert.equal(f.envelopes.length,1);
+ const draft=f.base+'/pending-drafts/component-revision';
+ await f.call(f.base+'/pending-drafts',{id:'component-revision',role,operation:{path:'/api/component-codex/requests',input}});
+ const review=await f.call(draft+'/review',{confirmed:true});
+ assert.equal((await f.call(draft+'/prepare-start',{confirmed:true,revision:review.draft.revision})).draft.stage,'preparing');
+ assert.deepEqual(f.envelopes[1].diagnostic.images,[source]);
+ await finishImageProbe(f,f.envelopes[1]);
+ assert.equal((await check()).ready,true);
+ const envelope=await waitForEnvelope(f,2);
+ assert.equal(f.envelopes.length,3);
+ assert.equal(envelope.requestId,input.requestId);
+ assert.deepEqual(projectFiles(envelope.context.artifactManifest),[{path:source,sha256}]);
+ assert.equal((await f.call(f.base)).componentGeneration.tasks.length,1);
+});
+
+test('候选圈选的宿主预检、只读准备和原业务提交使用同一原图与显式风格资料',async t=>{
  const f=await fixture(t),pageId=f.p.pages[0].id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- let p=await f.call(f.base+'/references',{pageId,name:'当前界面旧截图.png',role:'structure',png:solidPng().toString('base64')});
- const old=p.referencePlanning.references[0];
+ const role='planning',kind='visual-draft',requirements={pageId,width:256,height:256,functions:'保留当前按钮与文字',visualRequirements:'温暖木质'};
+ const budget={scope:'本页一份',maxCalls:1,stopCondition:'取得一稿即停',actor:'user',purpose:'validation',authorizationEvidence:'受控边界'};
+ await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,pageId}});
+ await finishImageProbe(f,f.envelopes[0]);
+ let p=await f.call(f.base+'/visual-input',requirements);
+ p=await f.call(f.base+'/approve-visual',{...budget,inputDigest:p.visualDrafts.input.digest});
+ const binding=await f.call('/api/visual-codex/binding');
+ const result=await f.call('/api/visual-codex/requests',{requestId:'create-style-source',text:'生成一份已有视觉版本',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':binding.sessionToken});
+ assert.equal(result.httpStatus,202,result.error);
+ const first=await waitForEnvelope(f,1),c=first.context,callbackPath='/api/visual-codex/callback/'+first.requestId;
+ const sendResult=(status,result,extra)=>f.call(callbackPath,{requestId:first.requestId,targetThreadId:first.targetThreadId,status,result,...extra},{Authorization:'Bearer '+first.callback.token});
+ const executor={coordinatorThreadId:first.targetThreadId,executorId:'controlled-style-source',capacity:1,evidence:'受控执行边界'};
+ assert.equal((await sendResult('running',{...executor,operation:'execution-claim'})).application.executionGranted,true);
+ assert.equal((await sendResult('running',{...executor,operation:'execution-start'})).status,'running');
+ const claimed=await sendResult('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+ assert.equal(claimed.application?.dispatchGranted,true,claimed.error);
+ const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
+ await writeFile(c.storage.rawResultPath,raw);
+ const completed=await sendResult('completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/png',encoding:'base64',sha256:sha(png)}},{response:'受控返回',source:{host:first.conversation.hostId,interface:'image boundary',responseId:first.requestId}});
+ assert.equal(completed.httpStatus,200,completed.error);
+ const candidate=(await f.call(f.base)).visualDrafts.candidates[0];
+ assert.equal((await f.call(f.base+'/select-visual',{pageId,candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'明确采用受控原稿'})).httpStatus,200);
+ const {style}=await f.call(f.base+'/save-style',{operationId:'preserve-wood-style',pageId,candidateId:candidate.id,name:'木质奖励',rules:{palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'}});
+ const stylePath=join(f.root,p.id,style.references[0].file);
+ p=await f.call(f.base+'/references',{pageId,name:'当前界面旧截图.png',role:'structure',png:solidPng().toString('base64')});
+ const old=p.referencePlanning.references.find(ref=>ref.name==='当前界面旧截图.png');
  p=await f.call(f.base+'/references',{name:'局部组件参考.png',role:'style',png:png.toString('base64')});
- const explicit=p.referencePlanning.references[1],id=randomUUID(),file=`visual-drafts/${id}/original.png`,path=join(f.root,p.id,file);
- await mkdir(join(f.root,p.id,'visual-drafts',id),{recursive:true});await writeFile(path,png);
- const candidate={id,pageId,interfaceVersionId:id,file,path,sha256:createHash('sha256').update(png).digest('hex'),width:160,height:96,status:'pending-user-review'};
- const project=f.service.current(p.id);
- await writeFile(join(f.root,p.id,'project.json'),JSON.stringify({...project,visualDrafts:{input:null,approvals:[],attempts:[],requests:[],candidates:[candidate],selection:null}}));
- await f.call(f.base+'/open',{});
- p=await f.call(f.base+'/visual-input',{pageId,width:256,height:256,functions:'保留当前按钮与文字',structureReferenceId:old.id,detailTarget:{kind:'region',sourceCandidateId:id,description:'只改变中心按钮底板',region:{x:20,y:30,width:70,height:40}},referenceBindings:[{referenceId:explicit.id,purpose:'component',scope:'矩形内的按钮底板'}]});
+ const explicit=p.referencePlanning.references.find(ref=>ref.name==='局部组件参考.png');
+ p=await f.call(f.base+'/visual-input',{...requirements,structureReferenceId:old.id,savedStyleId:style.id,detailTarget:{kind:'region',sourceCandidateId:candidate.id,description:'只改变中心按钮底板',region:{x:20,y:30,width:70,height:40}},referenceBindings:[{referenceId:explicit.id,purpose:'component',scope:'矩形内的按钮底板'}]});
  assert.equal(p.status,200,p.error);
  assert.equal(p.visualDrafts.input.structureReference,undefined);
  assert.equal(p.visualDrafts.input.detailTarget.source.sha256,candidate.sha256);
  assert.notEqual(candidate.sha256,old.sha256);
  const inputDigest=p.visualDrafts.input.digest;
- p=await f.call(f.base+'/approve-visual',{scope:'仅中心按钮底板',maxCalls:1,stopCondition:'取得一稿即停',actor:'user',purpose:'validation',authorizationEvidence:'受控边界',inputDigest});
+ p=await f.call(f.base+'/approve-visual',{...budget,scope:'仅中心按钮底板',inputDigest});
  assert.equal(p.status,200,p.error);
- const context={projectId:p.id,pageId,inputDigest,approvalId:p.visualDrafts.approvals[0].id};
- const check=async input=>f.call(f.base+'/conversations/preflight',{role:'planning',kind:'visual-draft',...input});
+ const context={projectId:p.id,pageId,inputDigest,approvalId:p.visualDrafts.approvals.at(-1).id};
+ const check=async input=>f.call(f.base+'/conversations/preflight',{role,kind,...input});
  const projectFiles=manifest=>manifest.files.filter(f=>f.source==='project').map(f=>f.path).sort();
- const expected=[candidate.path,explicit.path].sort();
+ const expected=[candidate.path,explicit.path,stylePath].sort();
  assert.deepEqual(projectFiles((await check(context)).artifacts),expected);
  assert.deepEqual(projectFiles((await check({...context,inputDigest:'另一个输入摘要'})).artifacts),[]);
+ const foreign={...context,projectId:'另一个工程'},foreignCheck=await check(foreign);
+ assert.deepEqual(projectFiles(foreignCheck.artifacts),[]);
+ assert.equal(foreignCheck.checks.find(c=>c.id==='artifacts').status,'blocked');
+ const foreignProbe=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...foreign}});
+ assert.equal(foreignProbe.httpStatus,409);
+ assert.match(foreignProbe.error,/来源工程与当前任务不符/);
+ await writeFile(stylePath,solidPng());
+ const changed=await check(context);
+ assert.equal(changed.checks.find(c=>c.id==='artifacts').status,'blocked');
+ const changedProbe=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role,context:{kind,...context}});
+ assert.equal(changedProbe.httpStatus,409);
+ assert.match(changedProbe.error,/风格图片摘要或尺寸不符/);
+ assert.equal(f.envelopes.length,2);
+ await writeFile(stylePath,png);
  const base=f.base+'/pending-drafts/candidate-detail';
  await f.call(f.base+'/pending-drafts',{id:'candidate-detail',role:'planning',operation:{path:'/api/visual-codex/requests',input:{text:'已审阅的按钮底板圈选',context}}});
  const review=await f.call(base+'/review',{confirmed:true});await f.call(base+'/prepare-start',{confirmed:true,revision:review.draft.revision});
- const diagnostic=f.envelopes[0];assert.equal(diagnostic.context.kind,'host-diagnostic');
+ const diagnostic=f.envelopes[2];assert.equal(diagnostic.context.kind,'host-diagnostic');
  assert.deepEqual([...diagnostic.diagnostic.images].sort(),expected);
- f.proofs.set(diagnostic.diagnostic.operationId,{status:'verified',files:diagnostic.diagnostic.files.map(f=>({...f,readable:true})),viewedImages:expected,catalog:{tools:[{name:'image_gen__imagegen'},{name:'view_image'}]}});
- assert.equal((await confirmProbe(f,diagnostic)).operation.state,'verified');
- for(let n=0;n<100&&f.envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));
- const envelope=f.envelopes[1];assert.ok(envelope,JSON.stringify((await f.call(base)).draft));
+ await finishImageProbe(f,diagnostic);
+ const envelope=await waitForEnvelope(f,3);
  assert.equal(envelope.context.parentVersionId,candidate.id);
  assert.deepEqual(projectFiles(envelope.context.artifactManifest),expected);
  assert.deepEqual([...envelope.context.parameters.referenced_image_paths].sort(),expected);

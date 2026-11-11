@@ -176,22 +176,40 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  const candidate=(await f.call(f.base)).value.visualDrafts.candidates[0];
  p=(await f.call(f.base+'/visual-input',{...input,detailTarget:{kind:'region',sourceCandidateId:candidate.id,description:'只修改中心底板',region:{x:20,y:30,width:70,height:40}}})).value;
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
+ const second=await submit(f,{...context,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'historical-batch-detail-result');
+ assert.equal(second.result.status,202,second.result.value.error);
+ await claim(f,second.envelope);await callback(f,second.envelope,'completed',(await returned(f,second.envelope)).result);
+ p=(await f.call(f.base)).value;
+ const {openVisualPanel}=await import('../../test-support/visual-page.js');
+ const verifyBatchSelection=async(project,result)=>{
+  const selected=[];let returnedToBatch=false;
+  const resultPanel=await openVisualPanel({...f,project,openOptions:{results:true,candidateId:result.id,range:{kind:'batch',approvalId:result.approvalId,batchId:'batch-detail-result'},onCandidateDraft:value=>selected.push(value.candidateId),onReturn:()=>{returnedToBatch=true;}}});
+  assert.equal(resultPanel.elements.get('visual-detail-source').value,'candidate:'+candidate.id);
+  assert.equal(resultPanel.elements.get('visual-select').disabled,false,resultPanel.elements.get('visual-execution-availability').textContent);
+  await resultPanel.click('visual-select');
+  assert.deepEqual(selected,[result.id]);
+  assert.equal(returnedToBatch,true);
+ };
+ const detailResult=p.visualDrafts.candidates.find(c=>c.approvalId===p.visualDrafts.approvals.at(-1).id);
+ await verifyBatchSelection(p,detailResult);
  const {digest:_,...current}=p.visualDrafts.input,oldInput={...current,structureReferenceId:ref.id,structureReference:ref};
  oldInput.digest=hash(JSON.stringify(oldInput));
  const oldApproval={...p.visualDrafts.approvals.at(-1),inputDigest:oldInput.digest,input:oldInput};
+ detailResult.inputDigest=oldInput.digest;
  p.visualDrafts.input=p.visualDrafts.pageInputs[context.pageId]=oldInput;
  p.visualDrafts.approvals[p.visualDrafts.approvals.length-1]=oldApproval;
  await writeFile(join(f.root,p.id,'project.json'),JSON.stringify(p));
  p=(await f.call(f.base+'/open',{})).value;
- const {openVisualPanel}=await import('../../test-support/visual-page.js'),panel=await openVisualPanel({...f,project:p}),n=id=>panel.elements.get(id);
+ const panel=await openVisualPanel({...f,project:p}),n=id=>panel.elements.get(id);
  assert.match(n('visual-execution-availability').textContent,/同时冻结了视觉稿版本与旧截图.*页面需求.*重新审阅/);
  assert.equal(n('visual-submit').disabled,true);
+ await verifyBatchSelection(p,detailResult);
  const blocked=await submit(f,{...context,inputDigest:oldInput.digest,approvalId:oldApproval.id},'blocked-legacy-detail');
  assert.equal(blocked.result.status,409);
  assert.match(blocked.result.value.error,/页面需求.*重新审阅/);
  const review=await f.call(f.base+'/approve-visual',{...permission,inputDigest:oldInput.digest});
  assert.equal(review.status,409);
- assert.equal(f.envelopes.length,1);
+ assert.equal(f.envelopes.length,2);
  await panel.click('visual-step-input');await panel.click('visual-save-input');
  const corrected=panel.project.visualDrafts.input;
  assert.notEqual(corrected.digest,oldInput.digest);
@@ -202,8 +220,8 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  await panel.click('visual-approve');
  assert.notEqual(panel.project.visualDrafts.approvals.at(-1).id,oldApproval.id);
  assert.equal(n('visual-submit').disabled,false);
- assert.equal(panel.project.visualDrafts.attempts.length,1);
- assert.equal(f.envelopes.length,1);
+ assert.equal(panel.project.visualDrafts.attempts.length,2);
+ assert.equal(f.envelopes.length,2);
 });
 
 test('细节入口在缩放原图上框选后保存准确目标，切换返回保留圈选且失败保留修改意见',async t=>{

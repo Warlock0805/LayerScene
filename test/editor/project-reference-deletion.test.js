@@ -44,6 +44,23 @@ test('工程删除从列表隐藏、阻止打开，恢复保留全部数据和�
  assert.equal((await f.call(base+'/delete-project',{revision:before.revision,operationId:'active'})).status,409);
 });
 
+test('工程删除保存期间的撤销得到明确反馈，恢复工程保留已保存编辑',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.p.id}`,edited=(await f.call(base+'/text',{content:'待保存的文字'})).value;
+ let release,arrive;
+ const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),write=f.service.projectFileIO.writeFile;
+ f.service.projectFileIO.writeFile=async(...args)=>{arrive();await gate;return write(...args);};
+ const deleting=f.call(base+'/delete-project',{revision:edited.revision,operationId:'delete-while-undo'});
+ await Promise.race([arrived,deleting.then(result=>assert.fail(JSON.stringify(result)))]);
+ const undoing=f.service.undo(f.p.id).then(()=>null,error=>error);
+ release();
+ const [deleted,error]=await Promise.all([deleting,undoing]);
+ assert.equal(deleted.status,200);
+ assert.equal(error?.status,409);
+ assert.match(error.message,/工程已删除/);
+ assert.equal((await f.call(base+'/restore-project',{operationId:'restore-after-undo'})).status,200);
+ assert.deepEqual((await f.call(base+'/open',{})).value.pages,edited.pages);
+});
+
 test('参考图可删除恢复，原PNG与历史引用及正在使用的任务保留',async t=>{
  const f=await fixture(t),base=`/api/projects/${f.p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const p=(await f.call(base+'/references',{name:'原图.png',role:'structure',png:png.toString('base64')})).value,ref=p.referencePlanning.references[0];

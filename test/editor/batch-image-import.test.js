@@ -18,7 +18,7 @@ async function fixture(t,componentOptions={}) {
  const server=createEditorServer({root,componentOptions});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(async()=>{await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const origin=`http://127.0.0.1:${server.address().port}`,html=await (await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
- const call=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const result=r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
+ const call=async(path,body,signal)=>{const r=await fetch(origin+path,{signal,method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});const result=r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
  const project=await call('/api/projects',{name:'批量测试',width:1280,height:720});
  return {call,project,root,origin,base:`/api/projects/${project.id}`,png:await readFile(new URL('../fixtures/panel.png',import.meta.url))};
 }
@@ -57,14 +57,21 @@ test('旧工程原图从图层列表可选择，准备失败与过期来源保�
 });
 
 test('解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层',async t=>{
- let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),runtime=createWorkflowRuntime(),locate=runtime.imagePython;
- runtime.imagePython=async()=>{arrive();await wait;return locate();};
+ let release,arrive,decodes=0;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),runtime=createWorkflowRuntime(),locate=runtime.imagePython;
+ runtime.imagePython=async()=>{decodes++;arrive();await wait;return locate();};
  const {call,base}=await fixture(t,{runtime});
  await call(base+'/text',{name:'待撤销文字',content:'临时文字'});
  const jpg=await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)),started=await call(base+'/image-import-batches',{operationId:'undo-during-decode',sourceKind:'files',entries:[{id:'jpg',name:'photo.jpg',relativePath:'photo.jpg',size:jpg.length}]});
- const uploading=call(base+'/image-import-items',{batchId:started.batch.id,itemId:'jpg',base64:jpg.toString('base64')});
- await arrived;try{await call(base+'/undo',{});}finally{release();}
- const result=await uploading;assert.equal(result.item.status,'imported');
+ const upload=()=>call(base+'/image-import-items',{batchId:started.batch.id,itemId:'jpg',base64:jpg.toString('base64')});
+ const uploading=upload();
+ await arrived;
+ const replaying=upload();
+ let result,replay;
+ try{await call(base+'/undo',{},AbortSignal.timeout(5000));}
+ catch(error){if(error.name==='TimeoutError')assert.fail('图片解码暂停期间，撤销请求超时');throw error;}
+ finally{release();[result,replay]=await Promise.all([uploading,replaying]);}
+ assert.equal(result.item.status,'imported');
+ assert.equal(replay.item.pageId,result.item.pageId);assert.equal(decodes,1);
  const opened=await call(base+'/open',{});assert.equal(opened.pages.length,2);assert.equal(opened.pages[0].instances.length,0);assert.equal(opened.imageImport.batches[0].items[0].pageId,opened.pages[1].id);
 });
 

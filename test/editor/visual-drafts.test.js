@@ -1,9 +1,10 @@
 import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import fs, { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
@@ -17,7 +18,7 @@ async function fixture(t,options={}) {
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,componentOptions:options.componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs:options.timeoutMs??120000,transport:options.transport??{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}},...options.codex}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});});
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
+ const call=async(path,body,headers={},signal)=>{const r=await fetch(origin+path,{signal,method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,value:await r.json()};};
  const project=(await call('/api/projects',{name:'文字视觉稿',width:512,height:512})).value,base=`/api/projects/${project.id}`;
  return {root,origin,token,html,call,project,base,envelopes,service};
 }
@@ -86,6 +87,41 @@ test('新整体视觉稿冻结六项保留要求，实际审核失败或待核�
  const fake=await f.call(f.base+'/review-visual',{...review('pass'),actor:'agent-validation'});assert.equal(fake.status,409);
 });
 
+test('核对视觉稿素材期间撤销其他界面的编辑后，审核和采用须重新确认',async t=>{
+ for(const action of ['review-visual','select-visual'])await t.test(action,async t=>{
+  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+  assert.equal((await f.call(f.base+'/import',{name:'保留图层',png:png.toString('base64')})).status,200);
+  const pages=(await f.call(f.base+'/pages',{operationId:'other-edit-page',name:'另一个界面',width:512,height:512})).value.pages;
+  const otherPage=pages[1].id;
+  const context=await authorized(f),request=await submit(f,context,'review-during-undo');
+  await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
+  const before=(await f.call(f.base)).value,candidate=before.visualDrafts.candidates[0],review=comparisonReview(candidate);
+  assert.equal((await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'})).status,200);
+  let release,arrive;
+  const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),asset=f.service.asset.bind(f.service);
+  f.service.asset=async(...args)=>{const bytes=await asset(...args);arrive();await gate;return bytes;};
+  const selection={candidateId:candidate.id,inputDigest:context.inputDigest,actor:'user',confirmationEvidence:'实际查看后明确采用',review};
+  const saving=f.call(f.base+'/'+action,action==='review-visual'?review:selection);
+  await Promise.race([arrived,saving.then(result=>assert.fail(JSON.stringify(result)))]);
+  let undone,conflict;
+  try{undone=await f.call(f.base+'/undo',{},{},AbortSignal.timeout(5000));}
+  finally{release();conflict=await saving;}
+  assert.equal(undone.status,200);
+  assert.deepEqual(undone.value.pages,before.pages);
+  assert.equal(conflict.status,409,JSON.stringify(conflict.value));
+  assert.match(conflict.value.error,/工程或候选版本已变化/);
+  const current=(await f.call(f.base)).value;
+  assert.equal(current.revision,undone.value.revision);
+  assert.deepEqual(current.visualDrafts,before.visualDrafts);
+  assert.deepEqual(current.referencePlanning,before.referencePlanning);
+  assert.equal((await f.call(f.base+'/'+action,action==='review-visual'?review:selection)).status,200);
+  const reopened=(await f.call(f.base+'/open',{})).value;
+  assert.deepEqual(reopened.pages,before.pages);
+  assert.equal(reopened.visualDrafts.candidates[0].preservationReview.status,'pass');
+  if(action==='select-visual')assert.equal(reopened.visualDrafts.selection.candidateId,candidate.id);
+ });
+});
+
 test('准确矩形与源层版本冻结，数值改变后拒绝旧调用且修改保留要求使旧批准失效',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));let p=(await f.call(f.base+'/references',{name:'矩形原图.png',role:'structure',png:png.toString('base64')})).value;
  p=(await f.call(f.base+'/text',{content:'100',role:'value'})).value;
@@ -114,6 +150,54 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  p=(await f.call(f.base+'/open',{})).value;const candidate=p.visualDrafts.candidates[0];assert.equal(candidate.parentVersionId,reference.id);
  await f.call(f.base+'/visual-input',input);p=(await f.call(f.base+'/restore-visual-input',{candidateId:candidate.id,pageId:p.pages[0].id})).value;assert.deepEqual(p.visualDrafts.input.detailTarget.region,detail.region);assert.equal(f.envelopes.length,1);
  const invalid=await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,detailTarget:{...detail,region:{x:150,y:30,width:70,height:40}}});assert.equal(invalid.status,400);assert.match(invalid.value.error,/区域.*原图/);
+});
+
+test('组合文件写入期间撤销后，可用同一快照重试并保留已发布文件',async t=>{
+ const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const reference=(await f.call(f.base+'/references',{name:'组合原图.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0];
+ const saved=(await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'只调整边框',region:{x:20,y:30,width:70,height:40}}})).value;
+ const inputDigest=saved.visualDrafts.input.digest;
+ const approved=(await f.call(f.base+'/approve-visual',{...permission,inputDigest})).value;
+ const context={projectId:f.project.id,pageId:saved.pages[0].id,inputDigest,approvalId:approved.visualDrafts.approvals[0].id};
+ const request=await submit(f,context,'composition-during-undo');
+ await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
+ const candidate=(await f.call(f.base)).value.visualDrafts.candidates[0],candidateId=candidate.id;
+ const otherPage=(await f.call(f.base+'/pages',{operationId:'another-page',name:'另一个界面',width:512,height:512})).value.pages[1].id;
+ await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'});
+ const prepared=await f.call(f.base+'/prepare-visual-composition',{candidateId});
+ assert.equal(prepared.status,200,JSON.stringify(prepared.value));
+ const finish=bytes=>f.call(f.base+'/finish-visual-composition',{candidateId,inputDigest,snapshotDigest:prepared.value.snapshotDigest,png:bytes.toString('base64')});
+ let release,arrive,undo,conflict;
+ const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),originalWrite=fs.writeFile;
+ fs.writeFile=async(path,...args)=>{
+  await originalWrite(path,...args);
+  if(basename(path).startsWith('composite-')){arrive();await gate;}
+ };
+ syncBuiltinESMExports();
+ try{
+  const composing=finish(png);
+  try{
+   await Promise.race([arrived,composing.then(result=>assert.fail(JSON.stringify(result)))]);
+   undo=await f.call(f.base+'/undo',{},{},AbortSignal.timeout(5000));
+  }finally{release();conflict=await composing;}
+ }finally{fs.writeFile=originalWrite;syncBuiltinESMExports();}
+ assert.equal(undo.status,200);
+ assert.deepEqual(undo.value.pages[1].instances,[]);
+ assert.equal(conflict.status,409,JSON.stringify(conflict.value));
+ assert.equal((await f.call(f.base)).value.visualDrafts.candidates[0].effective,undefined);
+ assert.deepEqual((await fs.readdir(dirname(candidate.path))).filter(name=>name.startsWith('composite-')),[]);
+ // 只在 IEND 前插入合法 tEXt 块，保留原像素与尺寸。
+ const textChunk=Buffer.from('0000001174455874436f6d6d656e7400616c7465726e617465bb7a5800','hex');
+ const alternate=Buffer.concat([png.subarray(0,-12),textChunk,png.subarray(-12)]);
+ const retried=await finish(alternate);
+ assert.equal(retried.status,200,JSON.stringify(retried.value));
+ const effective=retried.value.visualDrafts.candidates[0].effective;
+ assert.equal(effective.sha256,hash(alternate));
+ assert.deepEqual(await readFile(effective.path),alternate);
+ assert.equal((await finish(alternate)).status,200);
+ assert.equal((await finish(png)).status,409);
+ assert.deepEqual(await readFile(effective.path),alternate);
+ assert.equal((await f.call(f.base+'/open',{})).value.visualDrafts.candidates[0].effective.sha256,hash(alternate));
 });
 
 test('文字细节以本页候选为源版本，等待期间新目标得到保护且历史原输入完整恢复',async t=>{

@@ -253,6 +253,27 @@ test('批量可恢复删除保存失败时恢复页面与撤销栈',async t=>{
  f.service.save=save;assert.equal((await f.call(f.base+'/delete-resource-batch',value.input)).status,200);
 });
 
+test('批量删除保存失败期间的撤销与重做只处理已完成的编辑',async t=>{
+ const f=await fixture(t),ids=await pages(f);
+ await f.service.addText(f.p.id,{content:'已有文字'});
+ const value=await plan(f,'page','delete',ids.slice(0,2));
+ let release,arrive;
+ const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),write=f.service.projectFileIO.writeFile;
+ f.service.projectFileIO.writeFile=async()=>{arrive();await gate;throw new Error('受控批量删除保存失败');};
+ const deleting=f.call(f.base+'/delete-resource-batch',value.input);
+ await Promise.race([arrived,deleting.then(result=>assert.fail(JSON.stringify(result)))]);
+ const undoing=f.service.undo(f.p.id);
+ release();
+ const [deleted,undone]=await Promise.all([deleting,undoing]);
+ f.service.projectFileIO.writeFile=write;
+ assert.equal(deleted.status,500);
+ assert.deepEqual(undone.pages.map(page=>page.id),ids);
+ assert.deepEqual(undone.pages[0].instances,[]);
+ const redone=await f.service.redo(f.p.id);
+ assert.deepEqual(redone.pages.map(page=>page.id),ids);
+ assert.equal(redone.pages[0].instances[0].content,'已有文字');
+});
+
 test('永久删除终态保存失败可冷启动恢复同一范围，禁止扩大范围及单项交叉删除',async t=>{
  const f=await fixture(t),ids=await versions(f),p=f.service.current(f.p.id);await f.service.layers(p.id,{action:'delete',ids:p.pages[0].instances.map(i=>i.id),pageId:p.pages[0].id});await apply(f,'version','delete',ids);
  const value=await plan(f,'version','purge',ids.slice(0,2)),save=f.service.save.bind(f.service);let saves=0;
@@ -265,6 +286,34 @@ test('永久删除终态保存失败可冷启动恢复同一范围，禁止扩�
  const resumed=await cold.previewResourceBatch(p.id,{kind:'version',mode:'purge',resourceIds:ids.slice(0,2),revision:cold.current(p.id).revision});assert.deepEqual(resumed.retryInput,value.input);
  const result=await cold.deleteResourceBatch(p.id,resumed.retryInput);assert.deepEqual(result.versions.map(v=>v.id),[ids[2]]);assert.deepEqual(await readFile(join(f.root,p.id,result.versions[0].originalFile)),f.png);
  assert.deepEqual((await cold.deleteResourceBatch(p.id,value.input)).versions.map(v=>v.id),[ids[2]]);
+});
+
+test('永久删除终态保存期间撤销不会复活已清理的组件',async t=>{
+ for(const batch of [false,true]){
+  const f=await fixture(t),p=await f.service.importPng(f.p.id,{name:'待永久删除',bytes:f.png}),version=p.versions[0];
+  await f.service.layers(p.id,{action:'delete',pageId:p.pages[0].id,ids:[p.pages[0].instances[0].id]});
+  await f.service.library(p.id,{versionId:version.id,deleted:true});
+  let path='/delete-resource-batch',input;
+  if(batch)({input}=await plan(f,'version','purge',[version.id]));
+  else{
+   const target={kind:'version',resourceId:version.id},preview=await f.call(f.base+'/preview-resource-purge',target);
+   assert.equal(preview.status,200);
+   path='/purge-resource';
+   input={...target,operationId:'purge-version',revision:preview.value.revision,previewDigest:preview.value.digest,confirmed:true};
+  }
+  let release,arrive,saves=0;
+  const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),write=f.service.projectFileIO.writeFile;
+  f.service.projectFileIO.writeFile=async(...args)=>{if(++saves===2){arrive();await gate;}return write(...args);};
+  const deleting=f.call(f.base+path,input);
+  await Promise.race([arrived,deleting.then(result=>assert.fail(JSON.stringify(result)))]);
+  const undoing=f.service.undo(p.id);
+  release();
+  const [deleted,undone]=await Promise.all([deleting,undoing]);
+  assert.equal(deleted.status,200);
+  assert.deepEqual(undone.versions,[]);
+  assert.deepEqual(f.service.current(p.id).versions,[]);
+  assert.deepEqual((await new ProjectService(f.root).open(p.id)).versions,[]);
+ }
 });
 
 test('批量永久删除重试界面锁定原成员，成功后撤销不能复活素材',async t=>{

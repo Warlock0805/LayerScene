@@ -1,6 +1,7 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
-import { join, resolve, relative, isAbsolute } from 'node:path';
+import { constants, copyFileSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
+import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -175,11 +176,18 @@ export function createVisualDrafts(service,planning) {
   const artifact=original?candidate:visualArtifact(candidate);
   let bytes;try{bytes=await readFile(imageFile(id,artifact.file));}catch(error){if(error.code==='ENOENT')fail(`视觉稿图片缺失：${artifact.file}，请恢复对应 PNG`,404);throw error;}if(digest(bytes)!==artifact.sha256)fail('视觉稿 PNG 摘要不符，请恢复对应原图',409);return bytes;
  }
+ function assertCurrentCandidate(id,project,candidate){
+  if(service.current(id)!==project||!project.visualDrafts?.candidates.includes(candidate))fail('核对期间工程或候选版本已变化，请重新查看视觉稿',409);
+ }
  async function review(id,value){return service.candidateOperation(id,async()=>{
-  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),attempt=state(id).attempts.find(a=>a.id===candidate?.attemptId);
-  if(!candidate||!attempt?.context?.input)fail('待审核视觉稿不存在',404);
-  assertVisualSource(service,id,attempt.context.input,{candidate});await image(id,candidate.id);await checkPreservationAssets(id,attempt.context.input);
-  candidate.preservationReview=visualReviewResult(service,candidate,attempt.context.input,value);
+  const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input;
+  if(!candidate||!input)fail('待审核视觉稿不存在',404);
+  assertVisualSource(service,id,input,{candidate});
+  await image(id,candidate.id);
+  await checkPreservationAssets(id,input);
+  assertCurrentCandidate(id,project,candidate);
+  assertVisualSource(service,id,input,{candidate});
+  candidate.preservationReview=visualReviewResult(service,candidate,input,value);
   candidate.reviewRequired=true;
   return changed(id);
  });}
@@ -192,26 +200,49 @@ export function createVisualDrafts(service,planning) {
   for(const layer of input.preservation?.layers??[])if(layer.assetSha256&&digest(await service.asset(id,layer.instance.versionId))!==layer.assetSha256)fail('保留图层素材摘要已变化，请恢复对应原素材',409);
  }
  async function composition(id,value){return service.candidateOperation(id,async()=>{
-  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,contract=input?.preservation;
+  const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,contract=input?.preservation;
   if(!candidate||!contract?.region||!contract.source)fail('请先冻结有准确矩形及源图的细节修改',409);
   assertVisualSource(service,id,input);
   const source=await readFile(imageFile(id,contract.source.file)),original=await image(id,candidate.id,{original:true});
+  assertCurrentCandidate(id,project,candidate);
+  assertVisualSource(service,id,input);
   if(digest(source)!==contract.source.sha256)fail('组合原图摘要已变化，请恢复冻结源图',409);
   if(candidate.width!==contract.source.width||candidate.height!==contract.source.height)fail('候选与原图尺寸不同，无法精确组合；请保留原结果并核对范围',409);
-  const page=service.pageFor(service.current(id),candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:digest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
+  const page=service.pageFor(project,candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:digest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
   candidate.compositionRequest={digest:digest(snapshot),pageDigest:snapshot.pageDigest,sourceSha256:snapshot.sourceSha256,candidateSha256:candidate.sha256};await service.save(id);
   return {...snapshot,snapshotDigest:digest(snapshot)};
  });}
  async function finishComposition(id,value){return service.candidateOperation(id,async()=>{
-  const candidate=state(id).candidates.find(c=>c.id===value.candidateId),input=state(id).attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,request=candidate?.compositionRequest;
-  if(!request||request.digest!==value.snapshotDigest||value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256||digest(service.pageFor(service.current(id),candidate.pageId))!==request.pageDigest)fail('组合快照或画布版本已变化，请重新组合',409);
+  const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,request=candidate?.compositionRequest;
+  const checkSnapshot=()=>{
+   if(!request||candidate.compositionRequest!==request||request.digest!==value.snapshotDigest||value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256||digest(service.pageFor(project,candidate.pageId))!==request.pageDigest)fail('组合快照或画布版本已变化，请重新组合',409);
+  };
+  checkSnapshot();
   assertVisualSource(service,id,input);const original=await image(id,candidate.id,{original:true}),source=await readFile(imageFile(id,input.preservation.source.file));
+  assertCurrentCandidate(id,project,candidate);
+  checkSnapshot();
   if(digest(original)!==request.candidateSha256||digest(source)!==request.sourceSha256)fail('原图或原始返回已变化，组合停止',409);
   const png=Buffer.from(value.png??'','base64'),size=pngSize(png);if(size.width!==candidate.width||size.height!==candidate.height)fail('组合结果尺寸与冻结源图不符',409);
-  const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`;try{await writeFile(resolve(service.directory(id),file),png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(resolve(service.directory(id),file)))!==digest(png))throw error;}
-  const effective={file,path:resolve(service.directory(id),file),sha256:digest(png),...size,snapshotDigest:request.digest,sourceSha256:request.sourceSha256,originalSha256:candidate.sha256,region:clone(input.preservation.region)};
-  if(candidate.effective?.sha256!==effective.sha256)delete candidate.preservationReview;candidate.effective=effective;
-  return changed(id);
+  const file=`visual-drafts/${candidate.attemptId}/composite-${request.digest}.png`,path=resolve(service.directory(id),file),sha256=digest(png);
+  const temporary=join(dirname(path),`composite-${randomUUID()}.tmp`);
+  const validate=()=>{assertCurrentCandidate(id,project,candidate);checkSnapshot();};
+  await writeFile(temporary,png,{flag:'wx'}).catch(async error=>{
+   if(error.code!=='EEXIST')await rm(temporary,{force:true}).catch(()=>{});
+   throw error;
+  });
+  try{
+   validate();
+   // 最后一次快照校验和正式文件、候选记录发布处于同一同步窗口。
+   try{copyFileSync(temporary,path,constants.COPYFILE_EXCL);}catch(error){
+    if(error.code!=='EEXIST')throw error;
+    if(digest(await readFile(path))!==sha256)fail('此组合快照已保存其他图片，请核对已保存结果',409);
+    validate();
+   }
+   const effective={file,path,sha256,...size,snapshotDigest:request.digest,sourceSha256:request.sourceSha256,originalSha256:candidate.sha256,region:clone(input.preservation.region)};
+   if(candidate.effective?.sha256!==effective.sha256)delete candidate.preservationReview;
+   candidate.effective=effective;
+   return await changed(id);
+  }finally{await rm(temporary,{force:true}).catch(()=>{});}
  });}
  async function select(id,value) {
   const operation=(selecting.get(id)??Promise.resolve()).catch(()=>{}).then(()=>selectCandidate(id,value));selecting.set(id,operation);
@@ -235,22 +266,30 @@ export function createVisualDrafts(service,planning) {
   });
  }
  async function selectCandidate(id,value) {
-  const s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=inputByDigest(s,value);
+  const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=inputByDigest(s,value);
   guardRedesignSelection(service,id,value.candidateId,input?.pageId);
   if(!input||!visualPageState(service.current(id),input.pageId).candidates.some(c=>c.id===candidate?.id)||candidate.inputDigest!==input.digest||value.inputDigest!==input.digest)fail('候选与当前输入不符，请先核对尺寸、功能及视觉范围',409);
   if(value.actor!=='user'||!text(value.confirmationEvidence,2000))fail('请选择并记录用户对该视觉稿版本的明确确认');
+  const {file,sha256}=visualArtifact(candidate),stillCurrent=()=>{
+   assertCurrentCandidate(id,project,candidate);
+   const artifact=visualArtifact(candidate);
+   if(inputFor(s,input.pageId)?.digest!==input.digest||artifact.file!==file||artifact.sha256!==sha256)fail('采用期间页面输入或视觉稿图片已变化，请重新核对',409);
+   assertVisualSource(service,id,input,{candidate});
+  };
   assertVisualSource(service,id,input,{candidate});
   await checkPreservationAssets(id,input);
+  stillCurrent();
   if(value.review){const frozen=s.attempts.find(a=>a.id===candidate.attemptId)?.context?.input;candidate.preservationReview=visualReviewResult(service,candidate,frozen,value.review);await changed(id);}
+  stillCurrent();
   assertVisualCandidateReviewed(service,id,candidate);
-  const project=service.current(id),stillCurrent=()=>{if(service.current(id)!==project||inputFor(state(id),input.pageId)?.digest!==input.digest)fail('采用期间页面输入已变化，请核对原视觉稿及当前页面',409);};
   const bytes=await image(id,candidate.id),plan=planning.state(id);
   stillCurrent();
   let reference=plan.references.find(r=>r.source?.kind==='visual-draft'&&r.source.candidateId===candidate.id);
   if(reference&&reference.sha256!==visualArtifact(candidate).sha256)fail('已采用视觉依据与实际组合不一致，请核对原版本',409);
-  if(!reference){await planning.upload(id,{name:`视觉稿-${s.candidates.indexOf(candidate)+1}.png`,role:'structure',png:bytes.toString('base64')});reference=plan.references.at(-1);reference.source={kind:'visual-draft',candidateId:candidate.id,attemptId:candidate.attemptId,inputDigest:candidate.inputDigest,rawResultPath:candidate.rawResultPath,originalSha256:candidate.sha256,...(candidate.effective?{compositionSnapshotDigest:candidate.effective.snapshotDigest}:{})};}
+  if(!reference){await planning.upload(id,{name:`视觉稿-${s.candidates.indexOf(candidate)+1}.png`,role:'structure',png:bytes.toString('base64')});stillCurrent();reference=plan.references.at(-1);reference.source={kind:'visual-draft',candidateId:candidate.id,attemptId:candidate.attemptId,inputDigest:candidate.inputDigest,rawResultPath:candidate.rawResultPath,originalSha256:candidate.sha256,...(candidate.effective?{compositionSnapshotDigest:candidate.effective.snapshotDigest}:{})};}
   guardRedesignSelection(service,id,value.candidateId,input.pageId);
   stillCurrent();
+  assertVisualCandidateReviewed(service,id,candidate);
   s.pageSelections??={};if(s.selection){const old=s.candidates.find(c=>c.id===s.selection.candidateId),oldPage=s.selection.pageId??s.attempts.find(a=>a.id===old?.attemptId)?.context?.pageId;if(oldPage)s.pageSelections[oldPage]??=clone(s.selection);}
   if(visualPageState(project,input.pageId).selection?.candidateId!==candidate.id)service.bumpTargets(id,service.pageFor(project,input.pageId).instances.map(i=>i.id));
   candidate.acceptedSourceTargets=Object.fromEntries((input.preservation?.layers??[]).map(({instance})=>[instance.id,service.targetVersion(id,service.pageFor(project,input.pageId).instances.find(n=>n.id===instance.id))]));

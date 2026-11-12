@@ -247,6 +247,7 @@ test('完整备份迁入独立安装后可查看原返回和人工修订，编�
  assert.equal(state.tasks[1].context.projectId,project.id);
  assert.equal(state.tasks[1].response.rawText,pending.response.rawText);
  assert.equal(state.tasks[1].response.usage.total_tokens,42);
+ assert.equal(state.tasks[1].validation.status,'not-run');
  assert.equal(state.tasks[1].canRecover,false);
  assert.match(visibleText(editor.$('#project-dialogue-history')),/原工程人工修订/);
  assert.equal((await recipient.request(copyPath+'/recover',{taskId:blockedId})).status,409);

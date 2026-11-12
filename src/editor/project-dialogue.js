@@ -120,6 +120,12 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const key=keyFor(id,task.id),running=active.has(key);
   const pending=running?pendingReturns.get(key):await pendingReturn(id,task);
   if(pending){
+   if(historical){
+    const response=pending.response;
+    const usageStatus=Object.keys(response.usage??{}).length?'reported':task.usageStatus;
+    return {...task,...history,status:'save-failed',saveStatus:'failed',response,usageStatus,
+     message:'原工程在保存前收到模型返回，已保留原文和用量记录。'};
+   }
    const {response,validation,usageStatus}=finishResponse(pending.response,task);
    const message=pending.persisted===false?'工程和原返回文件保存失败。请保持当前服务开启，检查目录后补存同一次返回。':'工程保存失败，可补存同一次原分析返回。';
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',

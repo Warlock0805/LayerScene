@@ -570,6 +570,11 @@ function dialogueHandoffOptions(path,body){
  return matches[intent.kind]===path?{id:intent.id,projectId:project.id}:null;
 }
 const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,
+ onSuite:()=>{
+  const versionId=project.suitePlanning?.scope?.styleVersionId??project.styleLibrary?.selectedVersionId;
+  return versionId?openPanel('suite-plan',suitePanel,$('#style-button'),{versionId,fromDialogue:true}):
+   openPanel('style-versions',stylePanel,$('#style-button'));
+ },
  onProduction:async intent=>{
   const panel=activePanelContext;
   const base=`/api/projects/${intent.context.projectId}`;
@@ -673,7 +678,11 @@ const sceneVisualsPanel=initSceneVisuals({onCandidate:options=>openPanel('compon
 
 const portablePanel=initPortableProject({root:$('#portable-project'),api,getProject:()=>project,onBack:closePanel,fontAvailable,save:async id=>{const saved=await api(`/api/projects/${id}/save`,{});if(project?.id===id&&project.revision===saved.revision)markDirty(false);},openOriginal:id=>run(async()=>{if(!id||!leave())return;await open(id);})});
 const exportPanel=initExportPanel({root:$('#page-export'),api,getProject:()=>project,getPage:currentPage,onBack:closePanel,fontAvailable,select});
-const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
+const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:()=>
+ activePanelContext?.options?.fromDialogue?openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button')):closePanel(),onDialogue:options=>{
+ const source=activePanelContext,trigger=$('#suite-dialogue-'+options.suite.phase);
+ return openPanel('project-dialogue',projectDialogue,trigger,{...options,returnLabel:'返回整套规划',onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
+}});
 const stylePanel=initStyleVersions({onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:returnFromContext,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
 const redesignAnalysisRoot=document.createElement('section'),redesignProductionRoot=document.createElement('section');redesignAnalysisRoot.id='redesign-analysis';redesignProductionRoot.id='redesign-production';$('#reference-planning').append(redesignAnalysisRoot);$('#component-generation').append(redesignProductionRoot);
 const redesignPanel=initSceneRedesign({analysisRoot:redesignAnalysisRoot,productionRoot:redesignProductionRoot,root:$('#scene-redesign'),readSettings:()=>visualPanel.readSettings(),readCandidate:()=>$('#visual-choice').value,loadSettings:settings=>visualPanel.loadSettings(settings),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onPage:pageId=>{activePageId=pageId;localStorage.setItem(`layerscene-page-${project.id}`,pageId);selectedId=null;selectedIds.clear();render();},onVisual:(version,options={})=>openPanel('visual-drafts',visualPanel,$('#visual-button'),{...options,mode:'scene-redesign'})});

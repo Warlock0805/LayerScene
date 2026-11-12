@@ -12,23 +12,28 @@ const fail = (service, message) => { throw service.editError(message, 409); };
 const state = (service, id) => service.current(id).suitePlanning ??= { scopes: [], scope: null, requests: [], versions: [], draft: null, operations: [] };
 const assertCurrent = (service, id, expected) => { if (state(service, id) !== expected) fail(service, '依赖核对期间工程已重开或撤销，请重新查看当前规划后重试'); };
 
-async function style(service, id, versionId, expectedDigest) {
+export async function suiteStyle(service, id, versionId, expectedDigest) {
   const library = await service.styleVersions(id);
   const version = library.versions.find(v => v.id === versionId);
   if (!version?.available || expectedDigest && version.digest !== expectedDigest) fail(service, `正式风格版本不可用或已变化：${version?.warnings.join('；') ?? '未找到具体正式版本'}`);
   return copy(service.current(id).styleLibrary.versions.find(v => v.id === versionId));
 }
 
-function pages(service, input, allowEmpty = false) {
+export function suitePages(service, input, allowEmpty = false) {
   if (!Array.isArray(input) || (!allowEmpty && !input.length) || input.length > 60) fail(service, '请明确 1 至 60 个页面');
   const ids = new Set(), names = new Set();
   return input.map(p => {
-    if (!text(p.name, 120) || names.has(p.name.trim()) || ![p.width, p.height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) fail(service, '页面名称须唯一，尺寸须为 1 至 8192 的整数');
+    if (!text(p?.name, 120) || names.has(p.name.trim()) || ![p.width, p.height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) fail(service, '页面名称须唯一，尺寸须为 1 至 8192 的整数');
     const id = p.id ?? randomUUID();
     if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id) || ids.has(id)) fail(service, '页面标识须唯一');
     ids.add(id); names.add(p.name.trim());
     return { id, name: p.name.trim(), width: p.width, height: p.height, ...(text(p.description) ? { description: p.description } : {}) };
   });
+}
+
+export function proposedSuiteScope(s, input) {
+  const body = { version: s.scopes.length + 1, sourceMode: input.sourceMode, description: input.description, pages: input.pages, styleVersionId: input.styleVersionId, styleDigest: input.styleDigest };
+  return { ...body, digest: hash(body), confirmation: null };
 }
 
 export async function saveSuiteScope(service, id, input) {
@@ -41,10 +46,9 @@ export async function saveSuiteScope(service, id, input) {
   }
   if (s.scope && input.baseDigest !== s.scope.digest) fail(service, '页面范围已变化，请重新查看后保存');
   if (!['page-list', 'game-description'].includes(input.sourceMode) || input.sourceMode === 'game-description' && !text(input.description) || input.description !== undefined && typeof input.description !== 'string') fail(service, '请选择页面列表或填写游戏说明');
-  const version = await style(service, id, input.styleVersionId);
+  const version = await suiteStyle(service, id, input.styleVersionId);
   assertCurrent(service, id, s);
-  const body = { version: s.scopes.length + 1, sourceMode: input.sourceMode, description: input.description ?? '', pages: pages(service, input.pages, input.sourceMode === 'game-description'), styleVersionId: version.id, styleDigest: version.digest };
-  const scope = { ...body, digest: hash(body), confirmation: null };
+  const scope = proposedSuiteScope(s, {sourceMode: input.sourceMode, description: input.description ?? '', pages: suitePages(service, input.pages, input.sourceMode === 'game-description'), styleVersionId: version.id, styleDigest: version.digest});
   s.scope = scope; s.scopes.push(copy(scope));
   s.operations.push({ id: input.operationId, inputDigest: hash(input), scopeDigest: scope.digest });
   service.current(id).revision++; await service.save(id);
@@ -55,7 +59,7 @@ export async function confirmSuiteScope(service, id, input) {
   const s = state(service, id), scope = s.scope;
   if (!scope || scope.digest !== input.scopeDigest) fail(service, '页面范围已变化，请查看当前草案');
   if (input.confirmed !== true || !scope.pages.length) fail(service, '请明确确认当前页面范围');
-  await style(service, id, scope.styleVersionId, scope.styleDigest);
+  await suiteStyle(service, id, scope.styleVersionId, scope.styleDigest);
   assertCurrent(service, id, s);
   scope.confirmation ??= { confirmed: true, source: 'local-editor-explicit-suite-scope', at: new Date().toISOString() };
   s.scopes[s.scopes.findIndex(v => v.digest === scope.digest)] = copy(scope);
@@ -117,13 +121,10 @@ function pagePlan(service, page, input, mapping, suggestions, formal) {
   return { page: { pageId: page.id, name: page.name, width: page.width, height: page.height, rows, ordinaryTexts: copy(input.ordinaryTexts), artworkTexts: copy(input.artworkTexts), completions: copy(input.completions), ambiguities: copy(input.ambiguities) }, mapping: canonical, suggestions: states };
 }
 
-async function storePlan(service, id, result, context) {
-  const s = state(service, id), formal = await style(service, id, context.styleVersionId, context.styleDigest);
-  assertCurrent(service, id, s);
+export function normalizeSuitePlan(service, result, context, formal, previous) {
   if (!Array.isArray(result.pages) || !Array.isArray(result.mapping) || !Array.isArray(result.stateSuggestions)) fail(service, '须提供逐页清单、共用映射和状态建议');
   const scopeIds = new Set(context.pages.map(p => p.id));
-  if (result.pages.some(p => !scopeIds.has(p.pageId)) || new Set(result.pages.map(p => p.pageId)).size !== result.pages.length || [...result.mapping, ...result.stateSuggestions].some(m => !scopeIds.has(m.pageId))) fail(service, '规划返回包含范围外或重复页面');
-  const previous = s.draft?.scopeDigest === context.scopeDigest ? s.draft : null;
+  if (result.pages.some(p => !scopeIds.has(p?.pageId)) || new Set(result.pages.map(p => p.pageId)).size !== result.pages.length || [...result.mapping, ...result.stateSuggestions].some(m => !scopeIds.has(m?.pageId))) fail(service, '规划返回包含范围外或重复页面');
   const validPages = [], mapping = [], suggestions = [], issues = [];
   for (const page of context.pages) {
     const input = result.pages.find(p => p.pageId === page.id);
@@ -146,8 +147,23 @@ async function storePlan(service, id, result, context) {
     if (!existing) resources.set(m.sharedKey, { key: m.sharedKey, kind: m.kind, row, ...(m.source ? { source: m.source } : {}), uses: [] });
     resources.get(m.sharedKey).uses.push({ pageId: m.pageId, componentId: m.componentId });
   }
-  const body = { version: s.versions.length + 1, scopeDigest: context.scopeDigest, styleVersionId: formal.id, styleDigest: formal.digest, inputDigest: context.inputDigest, pages: validPages, mapping, sharedResources: [...resources.values()], stateSuggestions: suggestions, issues, status: issues.length || validPages.some(p => p.ambiguities.length) ? 'partial' : 'planned', maxCalls: 0, productionAuthorized: false };
-  const draft = { ...body, digest: hash(body), createdAt: new Date().toISOString(), basis: copy(context) };
+  return {scopeDigest: context.scopeDigest, styleVersionId: formal.id, styleDigest: formal.digest, pages: validPages,
+    mapping, sharedResources: [...resources.values()], stateSuggestions: suggestions, issues,
+    status: issues.length || validPages.some(p => p.ambiguities.length) ? 'partial' : 'planned', maxCalls: 0, productionAuthorized: false};
+}
+
+export function suitePlanDraft(state, plan, context, source = {}) {
+  const { scopeDigest, styleVersionId, styleDigest, ...result } = plan;
+  const body = { version: state.versions.length + 1, scopeDigest, styleVersionId, styleDigest, inputDigest: context.inputDigest, ...result, ...source };
+  return { ...body, digest: hash(body), createdAt: new Date().toISOString(), basis: copy(context) };
+}
+
+async function storePlan(service, id, result, context) {
+  const s = state(service, id), formal = await suiteStyle(service, id, context.styleVersionId, context.styleDigest);
+  assertCurrent(service, id, s);
+  const previous = s.draft?.scopeDigest === context.scopeDigest ? s.draft : null;
+  const plan = normalizeSuitePlan(service, result, context, formal, previous);
+  const draft = suitePlanDraft(s, plan, context);
   s.draft = draft; s.versions.push(copy(draft)); service.current(id).revision++; await service.save(id);
   return draft;
 }
@@ -200,7 +216,7 @@ export function createSuitePlanning(service) {
         return { request: copy(prior), reused: true, project: copy(service.current(id)) };
       }
       if (s.requests.some(r => !['completed', 'failed'].includes(r.status))) fail(service, '原整套规划仍在处理或结果待核实，请先核对原请求');
-      const formal = await style(service, id, scope.styleVersionId, scope.styleDigest);
+      const formal = await suiteStyle(service, id, scope.styleVersionId, scope.styleDigest);
       assertCurrent(service, id, s);
       const styleContext = { id: formal.id, name: formal.name, number: formal.number, digest: formal.digest, rules: copy(formal.rules), page: { id: formal.page.id, name: formal.page.name, width: formal.page.width, height: formal.page.height }, pageDigest: formal.pageDigest, references: formal.references.map(r => ({ id: r.id, name: r.name, role: r.role, file: r.file, path: r.path ?? resolve(service.directory(id), r.file), sha256: r.sha256, width: r.width, height: r.height })), components: formal.components.map(c => ({ component: copy(c.component), version: { id: c.version.id, componentId: c.version.componentId, sha256: c.version.sha256, width: c.version.width, height: c.version.height, path: resolve(service.directory(id), c.version.originalFile) }, row: copy(c.row), taskId: c.taskId })) };
       styleContext.references = await Promise.all(styleContext.references.map(r => requestArtifact(service, id, r)));
@@ -255,10 +271,10 @@ export function createSuitePlanning(service) {
         const currentDigest = () => s.draft?.scopeDigest === c.scopeDigest ? s.draft.digest : null;
         if (s.scope?.digest !== c.scopeDigest || currentDigest() !== c.previousPlanDigest) return { status: 'conflict', message: '规划期间页面范围或清单已修订，迟到结果保留为候选', candidate: copy(result) };
         try {
-          await style(service, c.projectId, c.styleVersionId, c.styleDigest);
+          await suiteStyle(service, c.projectId, c.styleVersionId, c.styleDigest);
           assertCurrent(service, c.projectId, s);
           if (c.phase === 'pages') {
-            const proposed = pages(service, result.pages);
+            const proposed = suitePages(service, result.pages);
             const scope = await saveSuiteScope(service, c.projectId, { operationId: record.requestId, baseDigest: c.scopeDigest, styleVersionId: c.styleVersionId, sourceMode: 'game-description', description: c.description, pages: proposed });
             return { status: 'applied', message: '页面草案已保存，请修订并明确确认范围', scopeDigest: scope.scope.digest };
           }
@@ -284,6 +300,7 @@ export function exportSuitePlan(service, id) {
 export async function reviseSuitePlan(service, id, input) {
   const s = state(service, id), draft = s.draft;
   if (!draft || draft.digest !== input.baseDigest || draft.scopeDigest !== s.scope?.digest || !s.scope.confirmation?.confirmed) fail(service, '清单或页面范围已变化，请查看当前版本后修订');
+  if (draft.dialogueRevisionId) fail(service, '请通过工程对话方案版本保存这项清单修订');
   const revised = await storePlan(service, id, input, { ...draft.basis, previousPlanDigest: draft.digest });
   return { draft: copy(revised), project: copy(service.current(id)) };
 }

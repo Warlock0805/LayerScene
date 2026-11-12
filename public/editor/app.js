@@ -565,7 +565,12 @@ const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.ob
  const source=activePanelContext,trigger=$(imageReferenceId?'#reference-image-dialogue':'#reference-project-dialogue');
  return openPanel('project-dialogue',projectDialogue,trigger,{imageReferenceId,onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
-const visualPanel=initVisualDrafts({onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
+function openLayoutPlanning() {
+ const source=activePanelContext,trigger=$('#visual-project-dialogue');
+ return openPanel('project-dialogue',projectDialogue,trigger,{kind:'layout-style-planning',returnLabel:'返回界面设计',
+  onReturn:()=>{if(project?.id===source.projectId&&currentPage()?.id===source.pageId)return openPanel(source.id,source.panel,source.trigger,source.options);closePanel();}});
+}
+const visualPanel=initVisualDrafts({onLayoutPlanning:openLayoutPlanning,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
  return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
 },onDetailSource:sourcePageId=>{

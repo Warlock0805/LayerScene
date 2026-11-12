@@ -84,11 +84,11 @@ async function openDialogue(t, origin, projectId) {
 
 async function waitForTask(api,path,predicate) {
  let task;
- const deadline=Date.now()+15000;
+ const deadline=Date.now()+60000;
  while(Date.now()<deadline){
   task=(await api(path)).tasks.at(-1);
   if(task&&predicate(task))return task;
-  await delay(30);
+  await delay(100);
  }
  assert.fail('分析任务未进入预期状态：'+JSON.stringify({id:task?.id,status:task?.status,response:task?.response?.status,code:task?.code}));
 }

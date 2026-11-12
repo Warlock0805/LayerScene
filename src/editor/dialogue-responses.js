@@ -81,12 +81,11 @@ function reportedUsage(usage) {
  return Object.fromEntries(['input_tokens','output_tokens','total_tokens'].filter(key=>Number.isSafeInteger(usage?.[key])&&usage[key]>=0).map(key=>[key,usage[key]]));
 }
 
-export async function requestDialogueAnalysis(fetchImpl, authorization, task, {prompt,images=[],details}={}) {
+export async function requestDialogueAnalysis(fetchImpl, authorization, task, {prompt,images=[],details={}}={}) {
  const {model,accessToken}=authorization;
  const target=task.context;
- const requirements=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),...details});
- const content=images.length?[{type:'input_text',text:requirements},
-  ...images.map(image_url=>({type:'input_image',image_url,detail:'high'}))]:requirements;
+ const text=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),...details});
+ const content=images.length?[{type:'input_text',text},...images.map(image_url=>({type:'input_image',image_url,detail:'high'}))]:text;
  let response;
  try{
   response=await fetchImpl(responsesURL,{

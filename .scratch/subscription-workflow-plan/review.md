@@ -24,3 +24,11 @@
 | P2 | `src/editor/subscription.js:192,224,255` 对同账号的限额阻塞缺少后续处理路径。 | 保留原用量及失败状态，仅通过平台证据或明确有界核对开放下一请求。对应规格故事 8。 |
 
 共 5 项，最高 P1。
+
+## 修复与复验
+
+- 行为修复合入时为 `8203be0f`，代码对应 `ce261b77` 和 `7b4d0247`。8 项定向复验及末轮 3 项调度复验均通过。跨标签页复用未确认的分析标识，已领取组件先核对原执行者再继续。整套规划明确映射实际页后沿原制作合同交接。旧制作纳入同目标顺序，队列恢复会核对并通知原制作聊天。用量回执写入失败时仍保护后续派发，原返回补存会恢复同次用量事实。派发前复核冻结账号和模型。额度后的新尝试由用户明确确认并沿订阅门禁执行。[平台用量错误说明](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)
+- 四处 Git 自动附加说明已更正。完整历史备份包含本次创建的 13 个分支，SHA-256 为 `A857BAF38854EE58C1BED245D1CBF9EE5753368FB600A57887234E8EBA95E5F7`。逐一核对 67 个提交的文件树、作者、提交者、时间及父子关系。仅四条正文移除默认冲突备注，并用本仓库提交钩子验证。受后继提交标识变化影响，原合入 `8203be0f` 对应 `e32e532c`。工作区差异一致，原历史可沿 `refs/backup/layerscene-subscription-workflow-8203be0f` 核对。见本机[完整备份](../worktrees/subscription-commit-message-backup-8203be0f/original-history.bundle)与[提交映射](../worktrees/subscription-commit-message-backup-8203be0f/rewrite.json)。
+- `8203be0f` 扩大回归通过 165/170 项。两项布局反馈由 `86298344` 修复，正常新提交与原提交找回分别提示。修复合入 `9d5e845d` 后，四类分析整组通过 24 项。三项既有制作失败由 `392e6e3a` 修复，保留历史组件额度、独立局部修改的素材核对和副本领取。独立实际页按自身目标参与跨通道调度。修复合入 `ab82cf50`，定向回归通过 9 项。详见本机[扩大回归](../worktrees/subscription-final-regression-8203be0f-c77fc6e8b555403a9e0859f4a7fea5f6/results.tap)与[分析复验](../worktrees/subscription-feedback-regression-9d5e845d-fd4fcb74d6004bdba4a148b2fc3523a4/results.tap)。
+- `ab82cf50` 的制作和恢复组合通过 114/115 项。唯一失败为视觉稿测试在原请求队列回执写盘前开始独立页保存，触发已有 409 竞争保护。独立整份视觉稿测试通过 39 项。`636ecdf2` 让该测试等待公开的原请求持久状态，完整视觉稿测试 39/39，原用例连续 8/8。实际浏览器另发现任务中心当前页只有订阅分析时仍提示无任务，`a01d5b51` 修正后 3 项页面回归通过。合并 `0fffaeeb` 的最终编辑器已冷重开验证正确计数、原请求状态与返回画布。
+- 最终运行源码 `0fffaeeb` 的六个制作、调度与恢复文件通过 115 项，失败、取消与跳过均为 0。运行前后提交一致。详见本机[文件清单](../worktrees/subscription-delivery-regression-0fffaeeb-3f663223d7d6412ebb826dd0fc9f3279/start.json)及[最终测试日志](../worktrees/subscription-delivery-regression-0fffaeeb-3f663223d7d6412ebb826dd0fc9f3279/results.tap)，日志 SHA-256 为 `2F5F30625DDB7E0706DF51E8E12264E4272CA6D4185E7E09EE1F7C12C4A8CEE1`。

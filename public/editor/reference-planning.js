@@ -2,7 +2,7 @@ import { pageDraft, pageSourceImage, belongsToCurrentVersion, analysisRecheckIns
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { preserveDetails } from './disclosure-state.js';
 import { allocateProductionBudgets, selectedProductionScope } from './business-operation.js';
-export function initReferencePlanning({root,productionRoot,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onState}) {
+export function initReferencePlanning({root,productionRoot,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onState,onDialogue}) {
   const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
   const field=(label,node)=>{const n=el('label',label);n.append(node);return n;};
   const input=(value='',type='text')=>{const n=el('input');n.type=type;n.value=value;return n;};
@@ -11,6 +11,7 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const button=(text,id,fn)=>{const n=el('button',text,id);n.type='button';n.onclick=fn;return n;};
   productionRoot??=el('section',null,'continuous-production-review');productionRoot.hidden=true;
   const heading=el('div');heading.className='planning-heading';heading.append(el('h1','组件分析'),button('返回画布','reference-back',()=>{activeRoot.hidden=true;(returnAction??onBack)();}));
+  if(onDialogue)heading.append(button('在工程对话继续分析','reference-project-dialogue',onDialogue));
   const status=el('p','使用当前页面图片，明确开始分析后形成组件清单。','planning-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const currentAnalysis=el('section',null,'current-analysis-feedback');currentAnalysis.className='card';currentAnalysis.hidden=true;currentAnalysis.setAttribute('aria-live','polite');
   const source=el('section',null,'planning-source-step');source.className='card';source.append(el('h2','1 · 当前图片与分析'));

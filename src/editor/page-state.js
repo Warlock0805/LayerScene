@@ -88,12 +88,15 @@ export function stylePageDraft(project,pageId,{review=true}={}) {
 export function basisVersionId(project,basis) {
  return basis?.interfaceVersionId??project.referencePlanning?.references?.find(r=>r.id===basis?.visualBasis?.referenceId)?.source?.candidateId??basis?.visualBasis?.referenceId??null;
 }
-export function belongsToCurrentVersion(project,pageId,basis) {
+export function currentInterfaceVersionId(project,pageId) {
  const visualSelection=visualPageState(project,pageId).selection?.candidateId??null;
  const analysis=project.continuousCreation?.analyses?.find(a=>a.pageId===pageId&&a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
  // 批量显式分析原图或选用结果时，清单归属跟随该来源；视觉选用变化后原分析仅保留历史。
  const batchSource=analysis?.batchSource;
- const selected=batchSource&&batchSource.visualSelectionId===visualSelection?batchSource.interfaceVersionId:visualSelection??project.referencePlanning?.pageVersionSelections?.[pageId];
+ return (batchSource&&batchSource.visualSelectionId===visualSelection?batchSource.interfaceVersionId:visualSelection??project.referencePlanning?.pageVersionSelections?.[pageId])??null;
+}
+export function belongsToCurrentVersion(project,pageId,basis) {
+ const selected=currentInterfaceVersionId(project,pageId);
  return !selected||basisVersionId(project,basis)===selected;
 }
 

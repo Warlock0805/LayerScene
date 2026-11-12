@@ -284,11 +284,13 @@ test('分析提交响应丢失后，跨页面和刷新核对原任务，明确�
  assert.equal(refreshed.$('#project-dialogue-input').value,request);
  assert.equal(refreshed.$('#project-dialogue-submit').textContent,'核对原分析提交');
  await Promise.all([refreshed.click('#project-dialogue-submit'),second.click('#project-dialogue-submit')]);
+ for(const page of [refreshed,second])assert.match(page.$('#project-dialogue-feedback').textContent,/原分析已保存/);
  assert.deepEqual((await f.api(f.path)).tasks.map(task=>task.id),[original.id]);
  assert.equal(sent,1);
 
  refreshed.$('#project-dialogue-input').value=request;
  await refreshed.click('#project-dialogue-submit');
+ assert.equal(refreshed.$('#project-dialogue-feedback').textContent,'');
  const next=await waitForTask(f.api,f.path,task=>task.id!==original.id&&task.status==='completed');
  assert.notEqual(next.id,original.id);
  assert.equal(sent,2);

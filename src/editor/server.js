@@ -338,12 +338,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   function productionState(id) {
     const project=service.current(id);
     return readDialogueProduction(project,{
-      drafts:async()=>(await pendingDrafts.list(id)).drafts,
+      drafts:async()=>(await pendingDrafts.list(id,{includeCancelled:true})).drafts,
       readRecovery:drafts=>taskRecovery(project,{visual:visualBridge,analysis:planningBridge,component:componentBridge},
         {drafts,assemblies:(project.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id))})
     });
   }
-  service.readDialogueProductionArchive=async id=>dialogueProductionArchive(service.current(id),(await pendingDrafts.list(id)).drafts);
+  service.readDialogueProductionArchive=async id=>dialogueProductionArchive(service.current(id),(await pendingDrafts.list(id,{includeCancelled:true})).drafts);
   const preparationTimers=new Map();let preparationClosed=false;
   function wakePreparations(id,attempt=0){
     if(preparationClosed||preparationTimers.has(id)||attempt>=1500)return;

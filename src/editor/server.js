@@ -2,6 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
+import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
 import {callbackPath} from './subscription-provider.js';
@@ -452,6 +453,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&url.pathname==='/dialogue-production.js')return send(200,await readFile(new URL('../../public/editor/dialogue-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-visual-creation.js')return send(200,await readFile(new URL('../../public/editor/batch-visual-creation.js',import.meta.url)),'text/javascript; charset=utf-8');
+      if(req.method==='GET'&&url.pathname==='/project-dialogue-handoff.js')return send(200,await readFile(new URL('../../public/editor/project-dialogue-handoff.js',import.meta.url)),'text/javascript; charset=utf-8');
       const staticFiles={'/project-dialogue.js':'project-dialogue.js','/business-operation.js':'business-operation.js','/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       staticFiles['/dialogue-layout-style.js']='dialogue-layout-style.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
@@ -465,10 +467,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list))?$/);
+      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list|history|open-history-chat))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];
         if(req.method==='POST'&&dialogueRoute[2]==='revise')return send(200,await projectDialogue.revise(id,body));
+        if(req.method==='POST'&&dialogueRoute[2]==='history')return send(200,await saveDialogueHistoryNote(service,id,body));
+        if(req.method==='POST'&&dialogueRoute[2]==='open-history-chat'){
+          if(!hostOperations)throw new ProjectError('当前 Codex 连接未提供聊天打开能力。',409);
+          return send(200,await hostOperations.openHistory(id,body));
+        }
         if(req.method==='POST'&&dialogueRoute[2]==='component-list')return send(200,await projectDialogue.openComponentList(id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='recover')return send(200,await projectDialogue.recover(id,body));
         if(req.method==='GET'&&dialogueRoute[2]==='references')return send(200,await projectDialogue.references(id,url.searchParams.get('sourceProjectId')));

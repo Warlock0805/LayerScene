@@ -1,3 +1,4 @@
+import {initDialogueHandoff} from './project-dialogue-handoff.js';
 import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
 
@@ -11,7 +12,7 @@ const isTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interfac
  (a.interfaceVersionId??null)===(b.interfaceVersionId??null);
 const revisionLines=value=>value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
 const referenceKey=({projectId,kind,id})=>[projectId,kind,id].join('/');
-const referenceKinds={page:'界面',style:'风格版本',component:'组件版本'};
+const referenceKinds={page:'界面',style:'风格版本',component:'组件版本',history:'补充历史'};
 const contextLabel=context=>context.pageName+' · '+context.width+' × '+context.height+(context.interfaceVersionId?' · 版本 '+context.interfaceVersionId:'');
 const ruleNames={palette:'配色',shape:'造型',material:'材质',effects:'效果'};
 const imageAnalysisKind='image-component-analysis';
@@ -21,6 +22,7 @@ const sameImage=(a,b)=>!!a&&!!b&&a.id===b.id&&a.sha256===b.sha256&&a.interfaceVe
 
 function referenceDescription(option,layout) {
  const {content}=option;
+ if(option.kind==='history')return content.text+'\n来源工程 '+content.sourceProjectId+' · '+content.createdAt;
  if(option.kind==='style')return ['第 '+content.number+' 版',...Object.entries(content.rules).map(([key,value])=>ruleNames[key]+'：'+value),
   ...(layout?(content.visualReferences??[]).map(image=>'风格图 · '+image.name+' · '+image.width+' × '+image.height):[])].join('\n');
  if(option.kind==='component')return [content.width+' × '+content.height,'版本 '+option.id,content.artworkText].filter(Boolean).join('\n');
@@ -53,6 +55,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  }});
  const isLayout=current=>current?.kind===layoutStyle.kind;
  let scope=null,timer=null;
+ const handoff=initDialogueHandoff({find,api,refresh,isCurrent:current=>scope===current});
  function render(current,state) {
   const {tasks,revisions,heads,production=[]}=state;
   const counts=new Map(),byTask=new Map(),taskById=new Map(tasks.map(task=>[task.id,task]));
@@ -76,9 +79,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    const status=task.status==='running'?runningLabel:image&&task.status==='blocked'?'看图分析暂未派发':statusLabels[task.status]??task.status;
    card.append(element('p',task.input.text),element('p',status));
    if(task.message)card.append(element('p',task.message));
+   if(task.executionMessage)card.append(element('p',task.executionMessage));
    if(image)card.append(element('p',imageLabel(task.imageSource)));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
-    const source=element('p','分析目标：'+contextLabel(task.context));
+    const source=element('p','分析目标：'+(task.historical?task.context.projectName+' · ':'')+contextLabel(task.context));
     source.className='muted';
     card.append(source);
    }
@@ -177,7 +181,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   }
   section.append(...(layout?layoutStyle.resultSections(result,resultList):resultList('设计建议',result.advice)));
   if(result.questions.length)section.append(...resultList('待澄清项',result.questions));
-  if(entry.current&&revision.context.projectId===current.context.projectId){
+  if(entry.current&&getProject()?.pages.some(page=>page.id===revision.context.pageId)){
    const edit=element('button','编辑这版');
    edit.id='project-dialogue-edit-'+revision.id;
    edit.type='button';
@@ -444,6 +448,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
     layoutStyle.sync(current,state.layoutPlanningOptions);
    }
    syncReferences(current,state.referenceOptions);
+   handoff.set(state.handoff,current);
    find('context').textContent=state.context.projectName+' · '+(current.suite?
     (current.suite.phase==='pages'?'整套 UI 页面草案':'整套 UI 逐页组件规划')+' · '+current.suitePreview.styleName+' · '+
     (current.suite.phase==='pages'?current.suitePreview.description:current.suitePreview.pages.map(page=>page.name+' '+page.width+' × '+page.height).join('、')):
@@ -494,6 +499,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(scope!==current)return;
    current.sourceRevisionId=null;
    current.productionReviewId=null;
+   const historyChoices=[...current.choices].filter(([,option])=>option.kind==='history');
+   for(const [key] of historyChoices)current.choices.delete(key);
+   if(historyChoices.length)renderReferences(current);
    input.value='';
    feedback.textContent='';
    await refresh(current);
@@ -543,6 +551,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    showImage(scope);
    find('context').textContent=project.name+' · '+page.name;
    history.replaceChildren();
+   handoff.clear();
    sources.replaceChildren();
    sources.value='';
    find('reference-options').replaceChildren();

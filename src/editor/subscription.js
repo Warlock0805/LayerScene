@@ -63,7 +63,7 @@ function validUsage(usage) {
 export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch,openBrowser=openSubscriptionBrowser,verifyPlanOnly,now=Date.now} = {}) {
  const store = createSubscriptionStore({privateDirectory,projectRoot});
  const provider = createSubscriptionProvider(fetchImpl);
- let pending, feedback, queue=Promise.resolve();
+ let pending, feedback, latestView, queue=Promise.resolve();
  const serial = action=>{
   const current = queue.then(action);
   queue = current.catch(()=>{});
@@ -87,7 +87,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const usage = {path:'chatgpt-plan',planOnly:planOnly?'verified':'unknown',remaining:null,link:usageLink,
    message:usageMessages[block]??(planOnly?'已核验仅使用订阅额度。ChatGPT 用量设置显示适用限额。':planOnlyUnknown),
    lastReported:account?.lastReportedUsage??null};
-  return {
+  return latestView={
    status,message,feedback:feedback??null,pending:authorizing,
    account:account?{id:account.id,label:account.email??'ChatGPT 账号'}:null,
    accounts:data.accounts.map(item=>({id:item.id,label:item.email??'ChatGPT 账号',status:statusFor(item,now())})),
@@ -144,6 +144,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    else data.accounts.push(account);
    data.activeId = account.id;
    await store.write(data);
+   view(data);
    feedback = messages[account.status];
    return {status:200,message:feedback};
   } catch (error) {
@@ -166,6 +167,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    account.models = null;
    account.planOnly = false;
   }
+  view(data);
   await store.write(data);
  }
  function disableAccount(account, code) {
@@ -216,6 +218,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
  }
  async function prepareAnalysis({model, accountId}={}) {
   const data = await store.read(),account = activeAccount(data);
+  view(data);
   if (!account || (accountId && accountId!==account.id)) throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
   if (account.status!=='connected') throw subscriptionError('subscription-'+account.status,messages[account.status]);
   if (account.usageBlock) throw subscriptionError(account.usageBlock,usageMessages[account.usageBlock]);
@@ -224,6 +227,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   catch (error) {
    if (error.code==='subscription-expired') {
     disableAccount(account,error.code);
+    view(data);
     await store.write(data);
    }
    throw error;
@@ -231,6 +235,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   if (!hasPlan(account.tokens)) throw subscriptionError('subscription-identity-only',messages['identity-only']);
   if (!await verifyUsage(account)) {
    account.planOnly = false;
+   view(data);
    await store.write(data);
    throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
   }
@@ -250,9 +255,16 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   else if (blocked) account.usageBlock = blocked;
   if (Object.keys(counts).length) account.lastReportedUsage = {counts,reportedAt:new Date(now()).toISOString()};
   await store.write(data);
+  view(data);
  }
  return {
   state:()=>serial(getState),
+  // 对话只读刷新使用本机账号标识，派发和原返回补存仍核对当前授权。
+  dialogueAccountId:()=>serial(async()=>{
+   if(latestView)return latestView.account?.id??null;
+   try{return (await getState()).account?.id??null;}catch{return null;}
+  }),
+  preparedAnalysisState:()=>serial(()=>latestView),
   begin:(origin,id)=>serial(()=>begin(origin,id)),
   finish:query=>serial(()=>finish(query)),
   cancel:()=>serial(async()=>{

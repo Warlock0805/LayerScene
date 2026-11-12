@@ -167,6 +167,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    account.models = null;
    account.planOnly = false;
   }
+  view(data);
   await store.write(data);
  }
  function disableAccount(account, code) {
@@ -217,6 +218,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
  }
  async function prepareAnalysis({model, accountId}={}) {
   const data = await store.read(),account = activeAccount(data);
+  view(data);
   if (!account || (accountId && accountId!==account.id)) throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
   if (account.status!=='connected') throw subscriptionError('subscription-'+account.status,messages[account.status]);
   if (account.usageBlock) throw subscriptionError(account.usageBlock,usageMessages[account.usageBlock]);
@@ -225,6 +227,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   catch (error) {
    if (error.code==='subscription-expired') {
     disableAccount(account,error.code);
+    view(data);
     await store.write(data);
    }
    throw error;
@@ -232,13 +235,13 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   if (!hasPlan(account.tokens)) throw subscriptionError('subscription-identity-only',messages['identity-only']);
   if (!await verifyUsage(account)) {
    account.planOnly = false;
+   view(data);
    await store.write(data);
    throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
   }
   const catalog = modelState(account);
   const selected = model===undefined?catalog.items[0]:catalog.items.find(item=>item.id===model);
   if (catalog.status!=='listed' || !selected) throw subscriptionError('subscription-model-unverified','请先检查当前账号的模型目录并选择可见模型。');
-  view(data);
   return {accountId:account.id,accessToken:account.tokens.accessToken,model:selected.id};
  }
  async function recordAnalysisOutcome({accountId,code,usage}={}) {

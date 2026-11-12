@@ -14,7 +14,7 @@ import {controlledSubscription} from '../../test-support/subscription.js';
 
 const visibleText=node=>[node.textContent,...node.children.map(visibleText)].join(' ');
 
-async function fixture(t) {
+async function fixture(t,{verifyPlanOnly}={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-sharing-'));
  const running=new Set(),calls=[];
  const remote=controlledSubscription({responses:async(_,options)=>{
@@ -26,7 +26,7 @@ async function fixture(t) {
   const service=new ProjectService(join(root,profile,'projects'),options);
   const privateDirectory=join(root,profile,'private');
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service,subscriptionOptions:{...remote.options,privateDirectory},
+   service,subscriptionOptions:{...remote.options,privateDirectory,...(verifyPlanOnly?{verifyPlanOnly}:{})},
    codex:{transport:{async submit(){assert.fail('工程对话交接不投递旧聊天。');}},...codex}
   }));
   running.add(server);
@@ -331,6 +331,35 @@ test('运行记录保存期间更换订阅账号，原请求保留并在派发�
  const task=await waitForTask(owner.api,path,task=>!['queued','running','saving'].includes(task.status));
  assert.equal(task.status,'blocked');
  assert.equal(task.accountId,first.id);
+ assert.equal(task.usageStatus,'not-dispatched');
+ assert.equal(f.calls.length,0);
+});
+
+test('等待派发期间另一工程发现仅订阅额度条件失效，原任务停止派发',async t=>{
+ let announce,release,planOnly=true;
+ const saving=new Promise(resolve=>{announce=resolve;}),resume=new Promise(resolve=>{release=resolve;});
+ t.after(()=>release());
+ const f=await fixture(t,{verifyPlanOnly:async()=>planOnly}),owner=await f.start('owner',{projectFileIO:{async writeFile(path,body){
+  const task=JSON.parse(body).projectDialogue?.tasks.at(-1);
+  if(task?.id==='waiting-analysis'&&task.status==='running'){announce();await resume;}
+  return writeFile(path,body);
+ }}});
+ await owner.authorize('oaiapp_controlled');
+ const first=await owner.api('/api/projects',{name:'等待派发',width:360,height:640});
+ const second=await owner.api('/api/projects',{name:'并行检查',width:360,height:640});
+ async function submit(project,operationId) {
+  const path='/api/projects/'+project.id+'/project-dialogue',{context}=await owner.api(path);
+  await owner.api(path,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'分析每日奖励。'});
+  return path;
+ }
+ const firstPath=await submit(first,'waiting-analysis');
+ await saving;
+ planOnly=false;
+ const secondPath=await submit(second,'policy-check');
+ await waitForTask(owner.api,secondPath,task=>task.status==='blocked');
+ release();
+ const task=await waitForTask(owner.api,firstPath,task=>task.status==='blocked');
+ assert.equal(task.code,'subscription-plan-only-unverified');
  assert.equal(task.usageStatus,'not-dispatched');
  assert.equal(f.calls.length,0);
 });

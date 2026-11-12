@@ -549,7 +549,10 @@ const originalConversationOpen=conversations.open,originalConversationResume=con
 conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await Promise.all([originalConversationOpen(...args),pendingDraftWorkbench.refresh()]);};
 conversations.resume=async id=>{await originalConversationResume(id);try{await pendingDraftWorkbench.refresh(id);}catch(error){notice(error.message,'error');}};
 conversations.bridge=(prefix,path,body)=>body!==undefined&&path==='/requests'?pendingDraftWorkbench.submit(prefix+path,body,{role:['/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',projectId:body.context?.projectId}):originalConversationBridge(prefix,path,body);
-const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel});
+const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,onComponentList:saved=>{
+ acceptProject(saved);
+ return openPanel('reference-planning',planningPanel,$('#reference-button'));
+}});
 panelControllers.push(projectDialogue);
 $('#project-dialogue-button').onclick=()=>openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button'));
 $('#conversation-button').onclick=()=>openPanel('conversation-workbench',conversations,$('#conversation-button'));
@@ -558,9 +561,9 @@ const projectOnboarding=initProjectOnboarding({api:rawApi,getProject:()=>project
 const revisionRoot=document.createElement('section');revisionRoot.id='codex-panel';
 const codexPanel=initCodexPanel({root:revisionRoot,api,conversations,getContext:()=>project&&!$('#editor').hidden?{project,page:currentPage()}:null,previewCandidate:showCandidate,getSelection:()=>{if(!project||$('#editor').hidden)return null;const page=currentPage(),instance=page.instances.find(value=>value.id===selectedId);return instance?{project,page,instance}:null;},acceptProject});
 const productionReviewRoot=document.createElement('section');productionReviewRoot.id='continuous-production-review';
-const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:()=>{
- const source=activePanelContext,trigger=$('#reference-project-dialogue');
- return openPanel('project-dialogue',projectDialogue,trigger,{onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
+const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:({imageReferenceId}={})=>{
+ const source=activePanelContext,trigger=$(imageReferenceId?'#reference-image-dialogue':'#reference-project-dialogue');
+ return openPanel('project-dialogue',projectDialogue,trigger,{imageReferenceId,onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
 const visualPanel=initVisualDrafts({onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);

@@ -92,7 +92,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }});
   const same=(value,expected=token)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(value),Buffer.from(expected));
   const beginMutation=()=>dataLocation?.beginMutation();
-  const projectDialogue=createProjectDialogue({service,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation});
+  const projectDialogue=createProjectDialogue({service,planning,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation});
   const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope){
@@ -446,10 +446,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise))?$/);
+      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|component-list))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];
         if(req.method==='POST'&&dialogueRoute[2]==='revise')return send(200,await projectDialogue.revise(id,body));
+        if(req.method==='POST'&&dialogueRoute[2]==='component-list')return send(200,await projectDialogue.openComponentList(id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='recover')return send(200,await projectDialogue.recover(id,body));
         if(req.method==='GET'&&dialogueRoute[2]==='references')return send(200,await projectDialogue.references(id,url.searchParams.get('sourceProjectId')));
         if(req.method==='GET'&&!dialogueRoute[2])return send(200,await projectDialogue.state(id,url.searchParams.get('pageId')??undefined));
@@ -832,7 +833,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='visual-images'&&assetId)return send(200,await visual.image(id,assetId),'image/png');
         if(req.method==='POST'&&action==='reference-usage')return send(200,await saveReferenceUsage(service,planning,id,body));
         if(req.method==='POST'&&action==='references')return send(200,await planning.upload(id,body));
-        if(req.method==='POST'&&action==='plan')return send(200,service.current(id).stylePages?.creations.some(c=>c.pageId===body.pageId)?(await stylePages.revisePlan(id,body)).project:await planning.revise(id,body));
+        if(req.method==='POST'&&action==='plan'){
+         const project=service.current(id),dialogueList=project.referencePlanning?.versions.some(d=>d.digest===body.baseDigest&&d.basis.kind==='image-component-analysis');
+         return send(200,!dialogueList&&project.stylePages?.creations.some(c=>c.pageId===body.pageId)?(await stylePages.revisePlan(id,body)).project:await planning.revise(id,body));
+        }
         if(req.method==='POST'&&action==='approve-plan')return send(200,await planning.approve(id,body));
         if(req.method==='GET'&&action==='references'&&assetId)return send(200,await planning.image(id,assetId),'image/png');
         if(req.method==='POST'&&action==='place-page-source')return send(200,await placePageSource(service,planning,id,body));

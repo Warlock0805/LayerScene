@@ -92,6 +92,14 @@ export async function archivedBytes(s,id,path,expected) {
  const index=await archiveIndex(s,id);if(!index) return null;
  return entryBytes(s,id,index,path,expected);
 }
+export async function archivedDialogueReturn(s,id,filename) {
+ const index=await archiveIndex(s,id);
+ if(!index)return null;
+ const pattern=/^\.portable\/history\/[0-9a-f-]{36}\/generation\/project-dialogue\/[0-9a-f]{64}\.json$/;
+ const files=index.files.filter(file=>pattern.test(file.path)&&file.path.endsWith('/'+filename));
+ if(files.length!==1)return null;
+ return JSON.parse(await entryBytes(s,id,index,files[0].aliases[0],files[0].sha256));
+}
 export async function readRequestImage(s,id,file,expected) {
  safePath(s,file);
  if(!/^(assets|references|visual-drafts)\//.test(file))fail(s,`新请求素材不属于工程图片目录：${file}`);

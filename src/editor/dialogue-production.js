@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {dialogueContext, dialogueVersions} from './project-dialogue.js';
+import {suiteDialogueKind} from './dialogue-suite-planning.js';
 import {digest} from './reference-planning.js';
 import {directionReplacementFor, visualPageState, visualUnresolvedAttempt} from './page-state.js';
 import {assertApprovalExecution} from './portable-project.js';
@@ -18,6 +19,7 @@ const sameTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&
 function currentSource(service,project,revisionId,pageId) {
  const {revisions,heads}=dialogueVersions(project),revision=revisions.find(item=>item.id===revisionId);
  const task=project.projectDialogue?.tasks?.find(item=>item.id===revision?.taskId);
+ if(task?.kind===suiteDialogueKind)throw service.editError('请先从整套规划确定要制作的实际界面，再在对应界面明确制作范围与批准。',409);
  const context=dialogueContext(service,project,pageId);
  if(!task||heads[revision.lineageId]!==revision.id||!sameTarget(context,revision.context))
   throw service.editError('当前界面或方案版本已变化，请从该界面的当前方案重新明确制作。',409);

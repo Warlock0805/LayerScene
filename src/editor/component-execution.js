@@ -3,6 +3,7 @@ import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
 import {withHostImageAdmission} from './host-image-capacity.js';
+import {assertProductionDispatch,withWorkflowAdmission} from './workflow-task-control.js';
 
 const fail=message=>{throw new ProjectError(message,409);};
 const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
@@ -50,6 +51,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
    if(e.executorId!==r.executorId||!isDeepStrictEqual(e.delegation,d))fail('原任务已有执行者，先核对原委派；不能替换执行者重做');
    return {requestStatus:e.startedAt?'running':'queued',status:'already-claimed',executionGranted:false,message:'原执行者已领取；重复回执不授予再次执行'};
   }
+  assertProductionDispatch(service,'component',record);
   const tasks=await store.tasks();
   if(record.context.imageCoordinationId&&tasks.some(t=>t.request?.execution?.executorId===r.executorId&&t.imageCoordinationId!==record.context.imageCoordinationId))fail('该执行者已属于另一张源图，不能复用图片级协调者');
   let image;
@@ -63,7 +65,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
   async prepareRequest(input){const prepared=await original.prepareRequest(input),image=await images.prepare(prepared.context);return {...prepared,executionContract:{protocol:'component-image-coordination-v1',owner:'image-coordinator',submissionOwner:'image-coordinator',workerScope:['image-queue','original-workflow-operations','generation','actual-observation','preserve-original-return','component-delivery'],forkTurns:'none',imageCoordinationId:image.id,taskPackage:image.taskPackage},execution:{state:'queued',queueReason:image.owner?'等待原图片级协调者顺序接续':'等待工程主聊天派发本图唯一协调者'}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
-   const isAdmission=['execution-claim','execution-start','execution-wait'].includes(event.result?.operation),operation=transaction.catch(()=>{}).then(()=>isAdmission?withHostImageAdmission(service,()=>execution(record,event)):execution(record,event));transaction=operation;return operation;
+   const isAdmission=['execution-claim','execution-start','execution-wait'].includes(event.result?.operation),operation=transaction.catch(()=>{}).then(()=>isAdmission?withHostImageAdmission(service,()=>withWorkflowAdmission(service,record.context.projectId,()=>execution(record,event))):execution(record,event));transaction=operation;return operation;
   },
   async terminalProgressRequest(record,event){coordinatorSubmission(record,event);return original.terminalProgressRequest?.(record,event);},
   async completeRequest(record,event){

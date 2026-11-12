@@ -1,3 +1,5 @@
+import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
+
 const dialogueProductionCaptions={visual:'制作整体视觉稿',components:'制作组件',instance:'修改所选图片'};
 
 export function productionIntentKind(value) {
@@ -45,7 +47,7 @@ function productionInputLines(kind,input) {
   ...input.basis.references.map(reference=>reference.name??reference.id),'新增调用上限 '+(input.maxNewCalls??0)+' 次',input.stopCondition];
 }
 
-export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview}) {
+export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview,onControl,replacementDrafts}) {
  const {intent,handoff,draft,tasks,batches,historical}=entry;
  const section=productionElement('section','');
  section.id='project-dialogue-production-'+intent.id;
@@ -73,7 +75,10 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
  }
  for(const task of tasks){
   const row=productionElement('article',''),budget=task.budget;
-  row.append(productionElement('p',(dialogueProductionTaskLabels[task.state]??task.state)+' · 请求 '+task.requestId));
+  row.append(productionElement('p',(workflowControlLabels[task.state]??dialogueProductionTaskLabels[task.state]??task.state)+' · 请求 '+task.requestId));
+  if(task.control&&task.control.state!=='active')row.append(productionElement('p',workflowControlLabels[task.control.state]));
+  if(task.startedAt||task.endedAt)row.append(productionElement('p','开始 '+(task.startedAt??'尚无记录')+' · 结束 '+(task.endedAt??'尚无记录')));
+  if(!historical&&onControl)row.append(...renderTaskControls(task,'project-dialogue',onControl,replacementDrafts));
   if(task.reason||task.result)row.append(productionElement('p',task.reason??task.result));
   row.append(productionElement('p','批准上限 '+(budget.maxCalls??'待核对')+' · 已调用 '+(budget.usedCalls??'待核对')+' · 预留 '+(budget.reservedCalls??'待核对')+
    ' · 未知 '+(budget.unknownCalls??'待核对')+' · 剩余 '+(budget.remainingCalls??'待核对')));
@@ -89,7 +94,7 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
    row.append(productionElement('p',[outcome,review.phase,review.reason].filter(Boolean).join(' · ')));
   }
   if(!historical)row.append(productionButton('查看原任务与成果','project-dialogue-production-result-'+task.requestId,()=>onTask(task)));
-  if(!historical&&task.targetThreadId&&['running','unknown','queued'].includes(task.state))
+  if(!historical&&task.targetThreadId&&['running','unknown','queued','reserved','stopping'].includes(task.state))
    row.append(productionButton('打开原制作聊天','project-dialogue-production-chat-'+task.requestId,()=>onChat(role,target.pageId,task.targetThreadId)));
   section.append(row);
  }

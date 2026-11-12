@@ -1,12 +1,13 @@
 import {initDialogueHandoff} from './project-dialogue-handoff.js';
 import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
+import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
 
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
  failed:'分析未完成',blocked:'等待订阅条件','save-failed':'分析结果保存失败',unknown:'原分析结果未知',interrupted:'派发前已中断'
 };
-const isActive=task=>task.status==='queued'||task.status==='running'||task.status==='saving';
+const isActive=task=>['queued','running','saving','stopping'].includes(task.status);
 const element=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 const isTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interfaceId===b.interfaceId&&
  (a.interfaceVersionId??null)===(b.interfaceVersionId??null);
@@ -58,6 +59,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  const handoff=initDialogueHandoff({find,api,refresh,isCurrent:current=>scope===current});
  function render(current,state) {
   const {tasks,revisions,heads,production=[]}=state;
+  const focused=document.activeElement?.id;
   const counts=new Map(),byTask=new Map(),taskById=new Map(tasks.map(task=>[task.id,task]));
   current.revisions=new Map();
   for(const revision of revisions){
@@ -76,10 +78,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    const image=task.kind===imageAnalysisKind;
    const layout=isLayout(task);
    const runningLabel=layout?'正在分析布局与风格':image?'正在分析原图':task.kind==='ui-suite-planning'?'正在执行整套规划':statusLabels.running;
-   const status=task.status==='running'?runningLabel:image&&task.status==='blocked'?'看图分析暂未派发':statusLabels[task.status]??task.status;
+   const status=task.status==='running'?runningLabel:image&&task.status==='blocked'?'看图分析暂未派发':workflowControlLabels[task.status]??statusLabels[task.status]??task.status;
    card.append(element('p',task.input.text),element('p',status));
    if(task.message)card.append(element('p',task.message));
    if(task.executionMessage)card.append(element('p',task.executionMessage));
+   if(task.control&&task.control.state!==task.status&&workflowControlLabels[task.control.state])card.append(element('p',workflowControlLabels[task.control.state]));
+   card.append(...renderTaskControls(task,'project-dialogue',input=>controlTask(current,input),current.replacementDrafts));
    if(image)card.append(element('p',imageLabel(task.imageSource)));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
     const source=element('p','分析目标：'+(task.historical?task.context.projectName+' · ':'')+contextLabel(task.context));
@@ -135,8 +139,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    onTask:task=>act(current,()=>onProductionTask(task)),
    onBatch:batch=>act(current,()=>onProductionBatch(batch)),
    onChat:(role,pageId,threadId)=>act(current,async()=>{const value=await onProductionChat(role,pageId,threadId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
+   onControl:input=>controlTask(current,input),replacementDrafts:current.replacementDrafts,
    onReview:production=>beginProductionReview(current,production)
   })));
+  if(focused?.startsWith('project-dialogue-replacement-'))root.querySelector('#'+focused)?.focus();
  }
  function renderRevision(current,entry) {
   const {revision,label,task}=entry,result=revision.result,layout=isLayout(task);
@@ -205,6 +211,14 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  async function act(current,fn) {
   if(scope!==current)return;
   try{return await fn();}catch(error){if(scope===current)feedback.textContent=error.message;}
+ }
+ async function controlTask(current,input) {
+  return act(current,async()=>{
+   await api(current.path.replace(/\/project-dialogue$/,'/task-control'),input);
+   if(scope!==current)return;
+   feedback.textContent='任务控制已保存。';
+   await refresh(current);
+  });
  }
  async function recordProduction(current,fields) {
   if(scope!==current||current.submitting)return;
@@ -454,7 +468,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
     (current.suite.phase==='pages'?current.suitePreview.description:current.suitePreview.pages.map(page=>page.name+' '+page.width+' × '+page.height).join('、')):
     contextLabel(state.context));
    render(current,state);
-   if(state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running'].includes(task.state))))poll(current);
+   if(state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running','reserved','stopping'].includes(task.state))))poll(current);
   }catch(error){if(scope===current&&current.refreshId===read)feedback.textContent=error.message;}
   finally{if(scope===current&&current.refreshId===read)updateButtons(current);}
  }
@@ -522,7 +536,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    const initialKind=options.suite?'ui-suite-planning':options.kind??(options.imageReferenceId?imageAnalysisKind:'text-analysis');
    const key=[project.id,page.id,initialKind,...(options.suite?[JSON.stringify(options.suite)]:options.imageReferenceId?[options.imageReferenceId]:[])].join(':');
    scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key,initialKind,
-    openImageReferenceId:options.imageReferenceId??null,onReturn:options.onReturn,suite:options.suite,suitePreview:options.suitePreview,choices:new Map(),externalOptions:new Map()};
+    openImageReferenceId:options.imageReferenceId??null,onReturn:options.onReturn,suite:options.suite,suitePreview:options.suitePreview,choices:new Map(),externalOptions:new Map(),replacementDrafts:new Map()};
    find('back').textContent=options.returnLabel??(scope.onReturn?'返回组件分析':'返回画布');
    suiteButton.hidden=initialKind!=='text-analysis';
    suiteBasis.hidden=!scope.suite;

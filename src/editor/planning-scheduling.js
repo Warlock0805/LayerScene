@@ -2,6 +2,7 @@ import { ProjectError } from './project-service.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
+import {assertProductionDispatch,withWorkflowAdmission} from './workflow-task-control.js';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
@@ -47,6 +48,7 @@ export function createPlanningScheduling(service) {
    return {requestStatus:'running',executionGranted:false,status:'execution-started',message:'实际执行者已开始处理冻结任务'};
   }
   if(e.reservedAt)return {requestStatus:e.startedAt?'running':'queued',executionGranted:false,status:'already-claimed',message:'原名额已领取；重复回执不授予再次执行'};
+  if(record.context.kind==='visual-draft')assertProductionDispatch(service,'visual',record);
   if(!Number.isInteger(r.capacity)||r.capacity<1||r.capacity>2)fail('请报告当前宿主实际可用的并发容量，范围为1至2');
   const active=(await records()).filter(other=>other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record));
   const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId);
@@ -62,7 +64,7 @@ export function createPlanningScheduling(service) {
   async prepareRequest(input){const prepared=await original.prepareRequest(input);if(!supported(prepared.context))return prepared;return {...prepared,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'},execution:{state:'queued',queueReason:`等待${role(prepared.context)}安排实际执行者`}};},
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
-   const operation=transaction.catch(()=>{}).then(()=>withHostImageAdmission(service,()=>progress(record,event)));transaction=operation;
+   const operation=transaction.catch(()=>{}).then(()=>withHostImageAdmission(service,()=>withWorkflowAdmission(service,record.context.projectId,()=>progress(record,event))));transaction=operation;
    const application=await operation;return application??original.progressRequest?.(record,event);
   },
   async completeRequest(record,event){if(record.executionContract&&!record.execution?.startedAt)fail('尚无执行者实际开始证据，不能登记完成');return original.completeRequest?.(record,event);},

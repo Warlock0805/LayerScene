@@ -23,8 +23,8 @@
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，受控通过，待真实账号资格、授权范围及仅订阅额度证据 |
-| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | 独立工作树实施中 |
-| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 等待 S02 本地集成 |
+| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，新增受控通过，待真实文字样本 |
+| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 独立工作树实施中 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
@@ -39,6 +39,8 @@
 集成基线 `75af3385` 上，`node --test --test-concurrency=2 test/editor/two-workspaces-browser.test.js test/editor/suite-plan.test.js` 通过 13 项，涵盖既有规划、范围冻结、修订、保存重开和画布返回。测试使用临时回环服务及受控外部响应。
 
 待授权的真实验证范围见[真实验收验证单](live-verification.md)。
+
+固定地址 `http://127.0.0.1:4325/` 曾因旧进程与新页面版本不一致而无法加载新增脚本。升级前核对 12 个工程的持久修订，沿正常保存入口保存原 QA 工程，修订 174、文件 SHA-256 保持 `E1C0D6542BE126157734313A0AA43FECE5A58119A9D1BE864E1E95EDDECD9B51`。随后以 `683062b0` 的独立运行副本在同址启动，PID 38448，工程目录仍为 `E:\LayerScene\.runtime\editor-projects`，三个应用脚本均返回 200。独立验收工程的真实浏览器门禁与保存重开证据见 [S02](issues/02-first-text-analysis.md#comments)。
 
 ## 旧开放任务：9 张均保留原暂停边界
 

@@ -1,0 +1,977 @@
+{
+  "scope": "main-workspace-only",
+  "date": "2026-11-12",
+  "counts": {
+    "completed": 126,
+    "wontfix": 3,
+    "open": 9
+  },
+  "tickets": [
+    {
+      "path": ".scratch/layerscene/issues/01-codex-message-roundtrip.md",
+      "title": "01: 网页提交到 Codex 并显示真实响应",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "fc6c52b8c575b5b0f598c3385f3249c21f359ef8a67f792ab19eec4449e0aa1b"
+    },
+    {
+      "path": ".scratch/layerscene/issues/02-request-state-and-deduplication.md",
+      "title": "02: 请求状态与重复提交保护",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "fa2a3f4cefa98ccf5c5c8739246a3186dd49c70baf5d893e3cd6b39d32a503e0"
+    },
+    {
+      "path": ".scratch/layerscene/issues/03-local-scene-project.md",
+      "title": "03: 创建、编辑和重开本地界面工程",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "c3b3e7f6c51b681e87e751e7562c5e301221a9483f1385501d744228c9cc9300"
+    },
+    {
+      "path": ".scratch/layerscene/issues/04-editable-text-layers.md",
+      "title": "04: 独立文字层编辑",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "5aadd5a6d664302cacf65a25c02f5c06fc81f05bd300e0d258f232680371a6c4"
+    },
+    {
+      "path": ".scratch/layerscene/issues/05-layers-and-undo.md",
+      "title": "05: 图层组织与撤销恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "fff30ece17d21048e9f3bdee8fac182685c40afa511a54e46b3cc4ab29eee920"
+    },
+    {
+      "path": ".scratch/layerscene/issues/06-codex-object-editing.md",
+      "title": "06: 通过 Codex 修改选中对象",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "39336a5dbcf25d7e7df05210052dcac68bbd2aad927767cd0a29f744b35997a1"
+    },
+    {
+      "path": ".scratch/layerscene/issues/07-reference-and-component-plan.md",
+      "title": "07: 上传参考图并确认组件清单",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a6b82f724b353df9963471ac436daf4b61924c8880578f740512799fcb109f51"
+    },
+    {
+      "path": ".scratch/layerscene/issues/08-text-to-visual-draft.md",
+      "title": "08: 文字描述生成整体视觉稿",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "359fd5e42b0df6149fc04c0c6a5d8fda737e578afed8e792595fef732b19a423"
+    },
+    {
+      "path": ".scratch/layerscene/issues/09-component-generation-and-review.md",
+      "title": "09: 单个组件真实生成、审核与入库",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "364b451d04ea73c28ef7c89fc352551b0eec2705c0cc47b25ddadfe9604939c6"
+    },
+    {
+      "path": ".scratch/layerscene/issues/10-scene-generation-and-assembly.md",
+      "title": "10: 按清单生成并装配完整界面",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "01e1b0d80582fee2e6872cc9bafb50e8c2a366102740d397a5f3c7bb68cbd425"
+    },
+    {
+      "path": ".scratch/layerscene/issues/11-generation-resume.md",
+      "title": "11: 生成任务中断后续作",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "df5fece8f982d62c1857aa8fa35d75da1ee38480133a4e773bc1ff0a0a1e960f"
+    },
+    {
+      "path": ".scratch/layerscene/issues/12-instance-regeneration-history.md",
+      "title": "12: 局部重生成与素材版本恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "08a1d41e0fa767dcdeff44e74864519241d034bb24f3e3fc35622e47322c2c62"
+    },
+    {
+      "path": ".scratch/layerscene/issues/13-pages-and-component-reuse.md",
+      "title": "13: 多页面与共用组件复用",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a629a5330502d3c5bf7b6c4de76f7cd70ba54152671969c472f937e350b1bd61"
+    },
+    {
+      "path": ".scratch/layerscene/issues/14-scoped-version-sync.md",
+      "title": "14: 指定范围同步组件版本",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "e39b8033037b17581f592c12adbaa5e2b5df398fe4486ab93ec30ab515ca7f61"
+    },
+    {
+      "path": ".scratch/layerscene/issues/15-finalize-style-version.md",
+      "title": "15: 界面定稿并建立正式风格版本",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "e58cf0070125a8514907aedf1440cfa4bb59a558323d451e7fb05ff21f25ad06"
+    },
+    {
+      "path": ".scratch/layerscene/issues/16-ui-suite-component-plan.md",
+      "title": "16: 按正式风格规划整套 UI 组件清单",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "242443a1a5d702bdd4570fa85e6ae46cc1a14a01de234ce137d0fe60b558d4c0"
+    },
+    {
+      "path": ".scratch/layerscene/issues/17-new-scene-from-style.md",
+      "title": "17: 沿用正式风格生成新界面",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "21058dfd85c587cc908d834be779ea4037bc06439d1fbb8f4ceb9c2bf964e42a"
+    },
+    {
+      "path": ".scratch/layerscene/issues/18-restyle-uploaded-scene.md",
+      "title": "18: 上传界面转换为正式风格",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "bdebc661696f5667543901c02a013723d0aad325791716109ea1990126cb13ed"
+    },
+    {
+      "path": ".scratch/layerscene/issues/19-regenerate-scene-visuals.md",
+      "title": "19: 保持布局的整体视觉重生成",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "41bee1431dcf8cf0f7970f606b75441040d6e7963263f075fb8742078d70ebc8"
+    },
+    {
+      "path": ".scratch/layerscene/issues/20-redesign-scene.md",
+      "title": "20: 保留内容的界面重新设计",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "ff98a36fa28c115d16b21ed23c51780d55157d401752d1db42f92c3bd1c6c49f"
+    },
+    {
+      "path": ".scratch/layerscene/issues/21-assets-preview-layout-export.md",
+      "title": "21: 导出原始组件、整屏预览与布局数据",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "925afa368577d2f7c91d59708700ded86d877702bbc65d3cd412832e7e38ae88"
+    },
+    {
+      "path": ".scratch/layerscene/issues/22-portable-project-recovery.md",
+      "title": "22: 工程备份、迁移与完整恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "4b9ec0dc6c4f59c9196fc8bec4a76d14e47351e2db0d454e19b94d9d228205bf"
+    },
+    {
+      "path": ".scratch/layerscene/issues/23-canvas-workbench.md",
+      "title": "23: 常驻画布工作台与直接编辑",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "cee34f1232ead86453bac54aec6257155046e48b49b293a11240b75938eae2e3"
+    },
+    {
+      "path": ".scratch/layerscene/issues/24-continuous-layered-creation.md",
+      "title": "24: 从创作输入到可编辑图层的连续流程",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "6c77b98eaa09ba2f4dd83e77720969cac0e9523ce77716bdf774427940692b1f"
+    },
+    {
+      "path": ".scratch/layerscene/issues/25-editable-text-effects.md",
+      "title": "25: 可编辑文字效果与预览一致性",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "96bd06edaa04934c3853eb4e13cbdbcac98341459a92114b1f6d0f638ebd28c0"
+    },
+    {
+      "path": ".scratch/layerscene/issues/26-workflow-panel-preferences.md",
+      "title": "26: 创作面板间距与视图偏好",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "29389c295ed5741577f5391c4909db7d4378f034d74934d146039d817521081c"
+    },
+    {
+      "path": ".scratch/layerscene/issues/27-windows-service-launcher.md",
+      "title": "27: Windows批处理启动与服务选择",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "afaa10697928bbb91bfe4a3624fb9e92c3531912efab60731a369a05a734cca0"
+    },
+    {
+      "path": ".scratch/layerscene/issues/28-delete-layers-library.md",
+      "title": "28: 图层删除与组件库可恢复删除",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "af7c1e511a32c9148c49c79edbb1ca82cbef442edc92be67833f64de1b529221"
+    },
+    {
+      "path": ".scratch/layerscene/issues/29-delete-pages.md",
+      "title": "29: 页面删除与恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "d232b0ffa4523a5ec0dfdcfa1931a4c7691356e1f530a794c849c03ef34d6555"
+    },
+    {
+      "path": ".scratch/layerscene/issues/30-project-interface-chat-identity.md",
+      "title": "30: 工程项目绑定与持续界面身份",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "37580e41d8d7e9f8994867758b86e9836ab0b120e409412225eb1efa6bc3a14e"
+    },
+    {
+      "path": ".scratch/layerscene/issues/31-project-chat-routing-adapter.md",
+      "title": "31: 同项目聊天创建、关联与请求路由",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "bc3a9561146a2dc9dc7dec887146daaeb27291842d876e18e6fa74f7c71fe52e"
+    },
+    {
+      "path": ".scratch/layerscene/issues/32-chat-handoff-lifecycle-workbench.md",
+      "title": "32: 阶段交接、聊天接续与工作台入口",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "53d8ac2d54d2838b789a0b19623a24739cb7dc550906eac97526463daeeb3a4d"
+    },
+    {
+      "path": ".scratch/layerscene/issues/33-chat-routing-product-validation.md",
+      "title": "33: 同项目多聊天真实链路验收",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "299da764484a7dd96c6620fca5abebcb6a8d4ee68136602fa5c5f4dcca18ec57"
+    },
+    {
+      "path": ".scratch/layerscene/issues/34-delete-projects-and-uploaded-references.md",
+      "title": "34：工程与上传参考图的可恢复删除",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9e7f3c3de2a468d13b6b58df3111c7cf0698566afea6df7624576cde697cdfdf"
+    },
+    {
+      "path": ".scratch/layerscene/issues/35-project-list-folder-actions.md",
+      "title": "35：工程列表按钮与文件夹入口",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9708a338e9810f884fa48c08ed5876c30de5b7908276fa04d4ee1734c3609cb1"
+    },
+    {
+      "path": ".scratch/layerscene/issues/36-project-deletion-dialogs-and-visible-folders.md",
+      "title": "36：工程删除弹窗、永久删除与可见文件夹",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "f96ffa8d9e2ce6e3d42affca55e612dec05946aca76f574795fa23050830fd3d"
+    },
+    {
+      "path": ".scratch/layerscene/issues/37-project-files-and-owned-backup-deletion.md",
+      "title": "37：工程文件对应展示与关联备份清理",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "3b7fd37812fa016fee45d628d1be71d8926c4b758723c0933698d51ad213eb2e"
+    },
+    {
+      "path": ".scratch/layerscene/issues/38-reference-removal-with-pending-analysis.md",
+      "title": "38：参考图可恢复移除与历史任务保全",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "f94ee316560a972886bf8eeed9109f060e557e0e96460ac0af5f5c6aad74d8e0"
+    },
+    {
+      "path": ".scratch/layerscene/issues/39-resource-trash-permanent-deletion.md",
+      "title": "39：已删除资源的统一永久删除",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "7ed084d644623e8382a882545b996a96c6e4f4c59cc9468ed3d99dd5f50e6c32"
+    },
+    {
+      "path": ".scratch/layerscene/issues/40-disclosure-state-during-refresh.md",
+      "title": "40：自动刷新保留详情展开状态",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a5c0e55d75c1d1e538c8e2563586c6a1d5e888365cb431235b9dfe38789e3495"
+    },
+    {
+      "path": ".scratch/layerscene/issues/41-analysis-request-closeout.md",
+      "title": "分析请求反馈与结束等待",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "8658e5a78b748a2d9c7fed032dd2da890a98817449eaf8b4ed135a2a24e7eb5c"
+    },
+    {
+      "path": ".scratch/layerscene/issues/42-batch-resource-deletion.md",
+      "title": "工程内页面与组件批量删除",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "02c0680c449e0f3cac1e30200480d5f8149490dd87d3e40812840b49f24310c1"
+    },
+    {
+      "path": ".scratch/layerscene/issues/43-page-list-sorting.md",
+      "title": "页面列表排序选择",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "d61bd6334058a364a58cb93ed068b8073dfddbbb7f3c78f503fd6c03775131cd"
+    },
+    {
+      "path": ".scratch/layerscene/issues/44-batch-deletion-sorting.md",
+      "title": "批量删除排序选择",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "50e007e99b40e0de342861c497052778bb13197b0086b7b6bab6ada6ed6a6e90"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/01-client-interface-feasibility.md",
+      "title": "01: 项目与规划聊天手动绑定闭环",
+      "status": "wontfix",
+      "resolution": "",
+      "sha256": "46c4d9b6ccf01dbc6da77fd8550bef499fcce99fa2538e09ea0780ad1f22b842"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/02-local-client-connection-projects.md",
+      "title": "02: 客户端设置与实际可用反馈",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "527e3719d6910f0c755678c74c28580b8b72cc0a8b83277c75511c8b948605e3"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/03-submission-preflight-routing.md",
+      "title": "03: 界面聊天按需绑定与统一业务路由",
+      "status": "wontfix",
+      "resolution": "",
+      "sha256": "80cdc8b0b5bfc3496b71e88bd1328ae8ffaffb412bffb2555aa0e96be22a9f1d"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/04-management-timeout-reconciliation.md",
+      "title": "04: 有限等待与同一原操作恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a596dfa6859b6ab4390bec18db9cd3dfed3bdd17a56d54ae79a48e8785ddefcf"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/05-change-engine-codex-project.md",
+      "title": "05: 更换工程Codex项目",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "14ac2445b32a0095732fb37e8bfbea2a52faea61336e45a719d1cca32bc2d5ee"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/06-work-chat-availability-continuation.md",
+      "title": "06: 主聊天失效检查与明确接续",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "1f14f970bbd27dc8f7e6e4e74681f8ff3cc749aa3496340668da1ab2d102d968"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/07-persistent-pending-drafts.md",
+      "title": "07: 草稿保存与唯一提交",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "10dd9ba17ebc27f25f3352dec21f0c135ff6ffb400f030a51a21e672e1f12a6b"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/08-image-component-runtime-setup.md",
+      "title": "08: 图片与组件运行环境准备",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "7cebaf7fb9fb7462f298ff972ec7aa1dff8303a9502b7f8c87f58eb06e16d3a5"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/09-scoped-artifacts-access.md",
+      "title": "09: 跨项目资料访问核验",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a636f4a4c554fd6303b97437b3631f7c4a9d754a124091aedd18b7ae1606c1fa"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/10-stable-local-data-location.md",
+      "title": "10: 稳定的数据位置与既有目录接入",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a8f217545bea72bf2308ded16c2a241a98b3cec38b52f78bf779a622c321702c"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/11-data-location-migration-recovery.md",
+      "title": "11: 数据目录迁移与失败恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "aaadae0328acfd462a3c7383320ca513f88455f8f0bb4f02a437565edd957400"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/12-independent-use-validation-docs.md",
+      "title": "12: 独立使用的一条完整接续链",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "2628cdec8f0db1595809b53eaaa18646424606217e607cf7484b453c7946e94b"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/13-project-binding-onboarding.md",
+      "title": "13: 工程引导与稍后本地编辑",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "461066b155c1f070edc1baffeff9100af649886263bd02808724c756d5445203"
+    },
+    {
+      "path": ".scratch/portable-codex-connection/issues/14-batch-chat-readiness.md",
+      "title": "14: 批量聊天准备与就绪范围确认",
+      "status": "wontfix",
+      "resolution": "",
+      "sha256": "0878813b191c0f5f22294ba1eccf5d58ec3a9e0f0c82e2f74409e1c8f1d446aa"
+    },
+    {
+      "path": ".scratch/reward-solid-alpha/issues/01-solid-alpha-continuation.md",
+      "title": "01 两次原制作后的独立透明续作",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "e4612a4ed52c5e1029bb5a8837e71a975bdcc05acda145446ad6f3fd38be2d7b"
+    },
+    {
+      "path": ".scratch/reward-solid-alpha/issues/02-visible-image-geometry-check.md",
+      "title": "02 核对原PNG主体显示框",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "829db11e1b87f1c2c56a6108a9ca065dffd419c4f122a9cc6edb2a17fe761af8"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/01-handoff-host-baseline.md",
+      "title": "01：当前聊天接入与双工作区零图片闭环",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a57d8082e0b92e945744d3c901e9eff44d6ec627a185e8f2f6f7ea742d4fbf77"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/02-project-coordinator-routing.md",
+      "title": "02：编辑器首次准备与主聊天自动唤起",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "229f4938929e83c24f7fc452711615e7640bff10c4213bbe8a2b9974e6456348"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/03-image-coordination.md",
+      "title": "03：单图组件制作与合格素材回流",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "cfff670c366fcafdac9550a71daf20f14387deb480e5fa7e7596692d59176076"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/04-workspaces-delivery.md",
+      "title": "04：合格组件与文字的界面装配",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9940f8fcd5209df4fd7249d32563c127808f38f0fb79707d8e60107291aa5883"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/05-history-recovery.md",
+      "title": "05：离开视图继续与中断后恢复",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "10c1018d1d46e09b5381c640adcff3fe7dc110e968f35b956f3b327033cf019f"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/06-acceptance-docs.md",
+      "title": "06：专项完整流程验收与使用文档",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9c9761fa8fe87f6ec24a1a6e78dceed405ce94ec4d00b9b15264e1bd88a49f69"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/07-isolated-alpha-fallback.md",
+      "title": "07：质量失败后的隔离透明回退",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "c9563573af094d2d146c6ec8abc1bb68db51ae294c675dafd34d7f43a48bcc5d"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/08-multi-image-scheduling.md",
+      "title": "08：多图批次确认与系列调度",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "5f91955c312212496144606920208a1e35cd810196fa6d8ab80261d761fb3bd6"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/09-direction-replacement.md",
+      "title": "09：方向替换与旧版本在途结果保全",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "410fedf35509f66e359e57fa720e91c5afc99f4e1742e31a4b8ce1053a2ec123"
+    },
+    {
+      "path": ".scratch/unified-project-coordination/issues/10-historical-project-continuation.md",
+      "title": "10：历史工程接续与执行权保护",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "3261fc65409a94d9406778d76e9980029d66ca0cff2691a1b2048b487f600796"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/01-fresh-project-baseline.md",
+      "title": "01: 建立新工程运行基线",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "4dd77220362bfdbc8f24006476bbc7afddaa69c1dc38ef40d0caf543fde5bc4a"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/02-codex-entry-probe.md",
+      "title": "02: 插件最小零图片回流",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "402eb9f9fcca9653575c6854e4896d54d54004e47c1c30600b84a1aae0b3d5b0"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/03-design-conversation-start.md",
+      "title": "03: 首次准备界面设计聊天并开始任务",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "8a650330a16d8d248fbe7c479420b75f1e4f40b49202b7bd7911d938b56b787b"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/04-component-analysis-workflow.md",
+      "title": "04: 组件聊天接收图片并形成可修订清单",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "86281b783dbe7a21ae92aeda1a85e45e4ef9d6370904ad2bb4d6c23b49d2030a"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/05-canvas-natural-language-creation.md",
+      "title": "05: 截图换风格与保留项",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "00d45ce69c09bb20876c138eba119c5cb648e231b2e80db582a7b84e4e92c24b"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/06-representative-page-batch.md",
+      "title": "06: 代表界面采用后扩展整批",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "6055d067a27806d677adacd7ce280d7ab46fe39f7d27b9c139bbd83f36e98da1"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/07-component-production-assembly.md",
+      "title": "07: 单界面制作与可编辑装配",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "698530c78734e1d43ac63e6171f3946c5b1be1848c460cc9af9c67589cc48aa6"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/08-batch-budget-allocation.md",
+      "title": "08: 用整批总额预分配并执行组件制作",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "68f8994a1cd61f284851c01157fc6f642014704f69cfe4036b8203e53b862569"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/09-multi-page-scheduling-recovery.md",
+      "title": "09: 多图调度与局部中断恢复",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "f36b6e48a47c6bb7c650394e4c76d24917f02b39e315f2e5742f7b258a58ca2c"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/10-component-version-reuse.md",
+      "title": "10: 单实例修订与明确同步",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a203f15e95baf512d688cd5c22588f27b06c2b7cc0bc9a5605a6b8797f7692f4"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/11-contextual-style-assets.md",
+      "title": "11: 在工作区保存风格并使用素材与经验",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "c9c10e11be378a921c1d72368cfabadb4624b598194822ee0b2069c8bfc45fe4"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/12-editable-project-delivery.md",
+      "title": "12: 保存、恢复并交付可编辑工程",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "ca598c8f76a6251975a2ea4d6c3bf8c13e066e43ae75af433e1e906c4e419997"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/13-integrated-experience-acceptance.md",
+      "title": "13: 核心创作与交付的综合体验",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "902be6ed197ba3a92feadaa8a0065e46fb7ae1e2ac0a7e65548f0f54625a6183"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/14-layout-adjustment.md",
+      "title": "14: 保留内容的布局调整",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "3686730f8ef2da1a567cdcc48986319a38ecb26bf7ef30fd7bcbd501d001c259"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/15-text-visual-creation.md",
+      "title": "15: 文字创作整体视觉稿",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "3b9d49a64c832fb034cfa0c653ec945bba86e5f7a8870a7b9a60a866b8cad120"
+    },
+    {
+      "path": ".scratch/usability-and-integration/issues/16-full-image-detail-edit.md",
+      "title": "16: 整图局部细节修改",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "9a28d222a988c41f7c97fe7cd7360b83550ad0e27325ddf00453b1eff9cd13ae"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/01-workflow-workspace.md",
+      "title": "01：工作区与三个创作起点",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "51c58cffe4f58f74dd0085d4f3f15cc7e052090eb357622e234c04ca99c3f3bb"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/02-interface-version-ownership.md",
+      "title": "02：版本比较与任务归属保护",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a95dab7a9b4cd400790f03c53477fff920968b609a18458be50a7109cac20121"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/03-bundled-component-workflow.md",
+      "title": "03：随工具提供组件工作流",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "028adc81feec72589da22be18021a7ab44fcec428bce314e20435d326f4e3e6f"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/04-style-layout-creation.md",
+      "title": "04：截图与文字创作的风格、布局控制",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "3aac96c9900f1013a7ee481718123fb48a52a3420d0765216bb5fe9cdc1832a5"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/05-scoped-reference-images.md",
+      "title": "05：多张参考图与局部参考范围",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "ccffe44b7210c562afaa91dfe9d461e098043ff87aedd28dc7b719d900eb4bca"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/06-targeted-detail-editing.md",
+      "title": "06：文字、圈选与图层细节修改",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "f25dc718fee69ceb8a4c04d76308704e05a5fb66279b40e1af07eade77f67ee0"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/07-save-and-reuse-style.md",
+      "title": "07：提前保存风格并用于其他界面",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "2065abd61282c2960e9d2fecc10f6c4a610f442004ff9cd3dea6100b2a1e733b"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/08-cross-project-style-use.md",
+      "title": "08：跨工程选用风格",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "f36f7bdf1e9fcb02119ab43667c08177bebca392ab15314aa4dd1cf2cac8a5cb"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/09-component-analysis-editing.md",
+      "title": "09：直接分析图片与修订组件清单",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "bf1708e48c06c63b370178554f1bf334b9c2bb3a93d0865f982068f5f608ca8b"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/10-component-reuse-approval.md",
+      "title": "10：组件复用与一次制作确认",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "e1201b817add1e3d3801a2e02396e3b49fd361124da26c2421f851797a82b336"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/11-automatic-component-production.md",
+      "title": "11：单件自动制作与真实审核",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a82c8e3562a1130c0357fa0d43dbdf9f6270f220fe3b8fbba383376dbf684a97"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/12-review-driven-repair.md",
+      "title": "12：依据审核自动修正与停止",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "32e95cf2b6eb426fde68344190b6b74f32e4666c0665231e1d2ee905dc7e2069"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/13-component-assembly-delivery.md",
+      "title": "13：自动装配与独立素材交付",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "b5f0766df663042b8dd6cb7c8c63b45ae3239c72ab8daf3985a8e2d4744a38f7"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/14-visual-analysis-scheduling.md",
+      "title": "14：多界面生成与分析调度",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a8b477b9374e21a1afc847a0b234565e79f597f16c39ed5307f6d1db11fe8e3f"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/15-component-scheduling.md",
+      "title": "15：多界面组件制作调度",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "49639576b57ce26ec37f1fe618cfed65f798db98e7b6ca8be70415cb2de47ebf"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/16-task-recovery.md",
+      "title": "16：中断恢复与未知结果处理",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "2eb9172f7c936da4cb2673ba65c55a7a8a04032e57b2f8038c79f6b09a025385"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/17-workflow-upgrade-compatibility.md",
+      "title": "17：工作流升级后的旧任务兼容",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "c17d344864d3e46cf81be8cdf7c646b83e6e56b0d9a02e78f30b6709acc4076d"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/18-production-experience-evidence.md",
+      "title": "18：制作经验记录与验证",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "6d426e33113fbabff926b5e8f806849abd0cc9dcec15ceacae1ef11def2c6324"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/19-experience-application-controls.md",
+      "title": "19：经验自动应用、禁用与回退",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "db7661b144c22154cb214ddc55258372f553cb2fe8fdc5175c4c808d3efa84d3"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/20-portable-project-workflow-validation.md",
+      "title": "20：工程备份迁移与完整流程验收",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "4a07afe136976b40630e26ec71277938c2e929d0407c0f2d6eee5885ba19bbf4"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/21-batch-image-import.md",
+      "title": "21：批量导入图片与独立界面",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "5d13cca1b22af21acfbcd0f8ed2e76627797b744e29de9148030dee66b58770a"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/22-batch-visual-creation.md",
+      "title": "22：批量风格与布局创作及结果选用",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "fd7052e031724d9cf4af822d7661e2b0e540a089b58d609faae25f33d13dacd4"
+    },
+    {
+      "path": ".scratch/workflow-alignment/issues/23-batch-component-production.md",
+      "title": "23：批量组件分析、确认制作与交付",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "37225488ff7022eec48d5d79a8179d5cc7c308e7aa3e011a0364f295ac59de67"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/01-trusted-host-return.md",
+      "title": "01: 用已有 PNG 验证真实授权与回写入口",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "336513f0596d14ec9facc82184e9b80d9d2ee36e21ebb790349608428bc461d6"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/02-batch-authorization-execution.md",
+      "title": "02: 一次批次确认持续执行到成果提交",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "d39bfeed3eeb33db509859023596dcdf6f453c59227da06fc7c377d13ccaea2b"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/03-page-text-assembly-closeout.md",
+      "title": "03: 组件完成后持续补齐普通文字与界面装配",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "2bf77cb94cb8086706bbaf5087cd99ca80e66b97fbd63230405c0eda54e695bd"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/04-task-summary-recovery.md",
+      "title": "04: 从界面任务摘要安全核对与恢复原任务",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "652a3e736d4db06437fd6a4fa470951c053cbf78d93a25073d7d3978607b5dc0"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/05-production-scope-preservation.md",
+      "title": "05: 明确制作覆盖并验证保留要求",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "ac2b328bdbaa65dcdd784ec7b6c55ef5366211d2abdbcb2a2a373a6ff6068f87"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/06-complete-interface-delivery.md",
+      "title": "06: 完成一个小界面的真实创作交付闭环",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "2902f4588d0088d86c696d9a048f22f1f6744d1734d35d582e1b1f8041b3cab4"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/07-plugin-entry-comparison.md",
+      "title": "07: 插件完整同任务比较与采用结论",
+      "status": "ready-for-agent",
+      "resolution": "",
+      "sha256": "ad37d453ef2ecbd00d2382a458409c1127d4744f3b4291b229420ea930b07fd0"
+    },
+    {
+      "path": ".scratch/workflow-reliability/issues/08-implementation-acceptance-docs.md",
+      "title": "08: 当前核心流程与证据文档同步",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "7cb97bb3823dd16a136a086ffcc63c6833571a4dba6d6303c9a7306bccb23264"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/01-workspace-navigation-context.md",
+      "title": "01：统一导航与上下文承接",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9eaeef31a9b4a4f1aa21865a1f70aa723bd116fad54580fd5ea2ed748bba8ba7"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/02-unified-text-screenshot-creation.md",
+      "title": "02：文字与截图创作统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "925a03721a5d01a2782fbbd4546ce716eab9367f7ff3887a8965eb4b81fe3336"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/03-unified-analysis-and-component-list.md",
+      "title": "03：组件分析与清单编辑统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "05b0999aa9825bd24617fc49887e80a76081195abc923da67be193d8c8551b9d"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/04-unified-assets-and-references.md",
+      "title": "04：素材与参考图管理统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "70c834427e17c3e93b85446b1e970fcd28df7c36bca98253e5dc16732ab388bc"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/05-unified-style-management.md",
+      "title": "05：风格保存与正式定稿统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "9e3bb21632b3413c4582c85acbb97f1a460257ce478b7bdb669da091a0c6d8bb"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/06-unified-component-production-assembly.md",
+      "title": "06：清单组件制作、复用与装配统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "5ef0e5d0050abcf443d37dab662cbb984836efdfe5cc7d00c73fbb1e5d17d6d1"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/07-unified-component-revision-candidates.md",
+      "title": "07：组件局部修订与候选版本管理统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "a0b77b0fbcabb78ce01f16eb5fa372419c66cc628128027ccf455fa3f9c790fb"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/08-scoped-component-version-sync.md",
+      "title": "08：指定范围同步组件版本",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "116329a3c8731f28b4be7b02b317b932bf24617d0c8b2292eb5c3de7daecfa63"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/09-production-experience-management.md",
+      "title": "09：制作经验管理归入组件制作",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "5694b56454a151064d96799e13b960b46fb6544e23acfe493b1aabbf837db1d8"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/10-unified-redesign-scene-appearance.md",
+      "title": "10：重新设计与整体外观修改统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "4649ad48d0020685cdf37e6f5eba6c8ca10d894ead9b98787f9a69f9d5eb9577"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/11-unified-style-reuse-restyling.md",
+      "title": "11：风格复用创建与上传换风格统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "d610cc0139bbace95144bb202755fb11911ce33c525db5374da01719aa3f71b8"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/12-unified-batch-import-creation.md",
+      "title": "12：批量导入与界面创作统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "b9310308bcabca8338d7d0ad529ffe4e4c73a44421e08234281aa7ebaf51ec8e"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/13-unified-batch-analysis-production.md",
+      "title": "13：批量组件分析与制作统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "440a053ed155c6e86121a69888c022d922b832e28fafc0dd655ce5bf6513a881"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/14-unified-task-center-recovery.md",
+      "title": "14：任务中心与原任务恢复统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "6403b0f9af71a4b89ad02463bdb6ca64ccbe66e5d6db17b67ca039268f9b3023"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/15-unified-deletion-restoration.md",
+      "title": "15：单项与批量删除恢复统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "44106166aa780d4c14f05c8f9e89ea9e3270fe84571542ab796a15b6dd0324af"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/16-unified-project-operations-portability.md",
+      "title": "16：工程操作与完整备份恢复统一",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "afeda40a2f75debe61fd7dbb22f0dfc6291fa067be164c37a2533cadfc093c18"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/17-workflow-integration-entry-closeout.md",
+      "title": "17：完整工作流与旧入口收口验收",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "f003ddd5ca70eacd1d835920846ae565f162fa01d47f28fde47a56a456c262c3"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/18-current-page-component-scope.md",
+      "title": "18：按当前界面选择组件处理范围",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "c372c104a4d8abfebfe60047c32c275ce8c51151a05b7ee0e37669da7f9e6186"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/19-quick-page-selection.md",
+      "title": "19：批量组件处理快速选择界面",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "098d4859da204f1d43ca2c395bc9b128ac085de7a70547eee971ce028fee4fae"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/20-imported-image-selection.md",
+      "title": "20：导入界面图片选择",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "3c94a5b129977ce6f422a387f1d33ada32e41123ac37d7e061aaafbbd791f514"
+    },
+    {
+      "path": ".scratch/workspace-unification/issues/21-codex-project-required.md",
+      "title": "21：提交前选择Codex项目提示",
+      "status": "ready-for-agent",
+      "resolution": "completed",
+      "sha256": "ffaa9f3f9a5e250f31b17970fceb45bec8b7010a3722b62d964f617b7a2eb38b"
+    }
+  ]
+}

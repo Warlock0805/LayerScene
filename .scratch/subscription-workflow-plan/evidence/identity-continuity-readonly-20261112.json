@@ -1,0 +1,48 @@
+{
+  "checkedAt": "2026-11-12T15:07:26+08:00",
+  "sourceCommit": "18aff94c0faf11708e5e5ef59e97bf1a9577a8c6",
+  "mode": "read-only",
+  "operationId": "candidate-main-zero-20261110-01a1c4c5",
+  "finding": "活动挑战与实际选取的首次身份摘要不匹配，构成当前记录的静态确定阻塞。",
+  "checks": {
+    "operationProjectThreadMatch": true,
+    "recordState": "ready",
+    "renewalState": "prepared",
+    "initialIdentityMatchesInitialChallenge": true,
+    "activeChallengeDiffersFromInitial": true,
+    "activeChallengeDiffersFromPendingRenewal": true,
+    "hasActiveIdentity": false,
+    "hasRenewalIdentity": false,
+    "selectedIdentityMatchesActiveChallenge": false,
+    "activeChallengeFileExists": true,
+    "activeChallengeIsRegularFile": true,
+    "activeChallengeDirectoryMatches": true,
+    "activeChallengeDigestMatches": true,
+    "lastTwoReadsUnchanged": true
+  },
+  "inputs": [
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\3b442369cf62fb6da2cdc205758c5cbfb86c207fbf31afc7b5ae4ebb23176.json",
+      "sha256": "39077103a68d34e13999e588a008d397137ad4c8d10bb68ef06a54ab1d76e909",
+      "lastModified": "2026-11-11T17:57:55.751+08:00"
+    },
+    {
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\LayerScene\\.current-sessions\\challenges\\05c2c196-23a3-4542-8957-c4e1460c53b9.json",
+      "sha256": "29888a79815723e2e2feb1bc181f67e356d48c256ff72ebdfe1a531c282b0563",
+      "lastModified": "2026-11-11T17:13:41.022+08:00"
+    }
+  ],
+  "sourceLocations": [
+    "src/editor/current-session.js:107-110",
+    "src/editor/local-codex-identity.js:116-120",
+    "src/editor/current-session.js:167,172",
+    "18aff94c^:src/editor/current-session.js renewal logic"
+  ],
+  "compatibilityFinding": "旧版本成功续期仅在 renewal.identity 保存身份，后续 renewBegin 替换 renewal 后可能留下活动挑战而丢失其活动身份；当前代码的新增保存不能自动补回既有缺失记录。",
+  "limits": [
+    "未读取到原宿主事件；本次只读 SQLite 精确查询返回 unable to open database file，已停止调查。",
+    "原服务启动环境尚未证实与本次默认 CODEX_HOME 一致，不能认定历史现场唯一根因。",
+    "摘要稳定仅覆盖末次两次复读区间；首次读取前未另存基线。",
+    "未调用服务预检、续期、原请求查询、模型或图片工具，未修改原工程或私有接入记录。"
+  ]
+}

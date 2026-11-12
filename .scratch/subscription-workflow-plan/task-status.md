@@ -22,13 +22,13 @@
 
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
-| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | 独立工作树实施中 |
-| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | 等待 S01 本地集成 |
+| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，受控通过，待真实账号资格、授权范围及仅订阅额度证据 |
+| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | 独立工作树实施中 |
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 等待 S02 本地集成 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
-| [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放 | 无 | 独立工作树实施中 |
+| [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放 | 无 | `6a1b8efb` 已集成，受控通过，待真实旧工程持续核验、到期维护和冷重开 |
 | [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | 等待 S08 本地集成 |
 | [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | 等待 S09 本地集成 |
@@ -37,6 +37,8 @@
 本地实现集成后可解锁下游受控开发。各票仍以自身适用验收为关闭条件。S08 若选用身份失败的旧工程作真实样本，须先满足该样本的 S07 身份条件。
 
 集成基线 `75af3385` 上，`node --test --test-concurrency=2 test/editor/two-workspaces-browser.test.js test/editor/suite-plan.test.js` 通过 13 项，涵盖既有规划、范围冻结、修订、保存重开和画布返回。测试使用临时回环服务及受控外部响应。
+
+待授权的真实验证范围见[真实验收验证单](live-verification.md)。
 
 ## 旧开放任务：9 张均保留原暂停边界
 

@@ -547,6 +547,20 @@ async function verifyRestoredDetailSubmission(t,{withParent=false,independent=fa
   const old=await submit(f,context,'pending-original-detail');
   assert.equal(old.result.status,202,JSON.stringify(old.result.value));
   pending=await waitForEnvelope('pending-original-detail');
+  // 工程中出现排队回执后，再从原请求接口等待该次回执保存。
+  let queued;
+  for(const deadline=Date.now()+5000;Date.now()<deadline;){
+   const project=(await f.call(base)).value;
+   queued=project.visualDrafts.requests.find(record=>record.requestId===pending.requestId);
+   if(queued?.status==='queued')break;
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(queued?.status,'queued');
+  const persisted=await f.call('/api/visual-codex/requests/'+pending.requestId,undefined,{'X-LayerScene-Session':old.binding.sessionToken});
+  assert.equal(persisted.status,200,JSON.stringify(persisted.value));
+  assert.equal(persisted.value.status,'queued');
+  assert.equal(persisted.value.revision,queued.revision);
+  assert.equal(persisted.value.persistenceError,undefined);
   const fork=await f.call(base+'/fork-visual-detail',{operationId:'fork-restored-detail',pageId,inputDigest});
   assert.equal(fork.status,200,JSON.stringify(fork.value));
   const newPageId=fork.value.pageId,newInput=fork.value.project.visualDrafts.pageInputs[newPageId];

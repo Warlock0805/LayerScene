@@ -103,6 +103,7 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
   t.after(()=>page.dispose());
   if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
   await page.click('#task-recovery-button');
+  assert.match(page.$('#task-recovery-current-summaries').children[0].textContent,/当前界面：页面 1 · 订阅分析 3 项/);
   await page.click('#task-recovery-pause-queued-analysis');
   await page.click('#task-recovery-pause-continue-analysis');
   const afterPause=await f.api(f.path);

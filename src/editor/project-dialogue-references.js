@@ -14,6 +14,15 @@ export function dialoguePageVersion(project,pageId) {
  return currentInterfaceVersionId(project,pageId)??reference?.source?.candidateId??source?.id??null;
 }
 
+export function dialoguePageContent(project,page,interfaceId) {
+ const layers=page.instances.slice(0,80).map(layer=>{
+  const layout={name:layer.name,x:layer.x,y:layer.y,width:layer.width,height:layer.height,rotation:layer.rotation};
+  return layer.type==='text'?{...layout,text:layer.content.slice(0,1000)}:{...layout,componentId:layer.componentId,versionId:layer.versionId};
+ });
+ return {interfaceId,interfaceVersionId:dialoguePageVersion(project,page.id),pageDigest:digest(page),width:page.width,height:page.height,layers,
+  omittedLayerCount:page.instances.length-layers.length};
+}
+
 function referenceOptions(project,target) {
  const {id:projectId,name:projectName}=project;
  const local=target?.projectId===projectId;
@@ -26,12 +35,7 @@ function referenceOptions(project,target) {
  };
  const pages=project.pages.filter(page=>page.id!==targetPage?.id).map(page=>{
   const interfaceId=interfaces.find(item=>item.pageIds.includes(page.id))?.id??null;
-  const layers=page.instances.slice(0,80).map(layer=>{
-   const layout={name:layer.name,x:layer.x,y:layer.y,width:layer.width,height:layer.height,rotation:layer.rotation};
-   return layer.type==='text'?{...layout,text:layer.content.slice(0,1000)}:{...layout,componentId:layer.componentId,versionId:layer.versionId};
-  });
-  const content={interfaceId,interfaceVersionId:dialoguePageVersion(project,page.id),pageDigest:digest(page),width:page.width,height:page.height,layers,
-   omittedLayerCount:page.instances.length-layers.length};
+  const content=dialoguePageContent(project,page,interfaceId);
   const related=!!interfaceId&&interfaceId===target?.interfaceId||page.instances.some(layer=>used.has(layer.versionId));
   return option('page',page.id,page.name,content,related);
  });
@@ -40,7 +44,8 @@ function referenceOptions(project,target) {
  const preferredStyle=library?.pageBindings?.[targetPage?.id]??library?.selectedVersionId??formal.at(-1)?.id??saved.at(-1)?.id;
  const styles=[...formal,...saved].filter(style=>style.rules&&typeof style.digest==='string').map(style=>{
   const rules=Object.fromEntries(['palette','shape','material','effects'].filter(key=>typeof style.rules[key]==='string').map(key=>[key,style.rules[key].slice(0,4000)]));
-  return option('style',style.id,style.name,{number:style.number,status:style.status,styleDigest:style.digest,rules},style.id===preferredStyle);
+  const visualReferences=(style.references??[]).map(({id,name,width,height,sha256})=>({id,name,width,height,sha256}));
+  return option('style',style.id,style.name,{number:style.number,status:style.status,styleDigest:style.digest,rules,visualReferences},style.id===preferredStyle);
  });
  const components=new Map(project.components.map(component=>[component.id,component]));
  const versions=project.versions.flatMap(version=>{

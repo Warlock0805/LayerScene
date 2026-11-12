@@ -7,6 +7,7 @@ import {digest} from './reference-planning.js';
 import {dialoguePageVersion, externalDialogueReferences, freezeDialogueReferences, localDialogueReferences, normalizeDialogueSelections} from './project-dialogue-references.js';
 import {dialogueHandoff} from './project-dialogue-history.js';
 import {archivedDialogueReturn} from './portable-project.js';
+import {freezeLayoutPlanning, layoutPlanningOptions, layoutStyleKind, layoutStylePrompt, normalizeLayoutPlanning, validateLayoutStyleResult} from './dialogue-layout-style.js';
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 function analysisRevision(task) {
@@ -51,6 +52,7 @@ function dialogueContext(service,project,pageId) {
 }
 
 function validatedResult(kind,value) {
+ if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
  if((kind??'text-analysis')!=='text-analysis'||!value||!valid(value.advice)||!value.advice.length||!valid(value.questions))return null;
  return {advice:value.advice,questions:value.questions};
@@ -64,7 +66,7 @@ function checkResult(response,kind) {
  return result?{status:'valid',result}:{status:'invalid'};
 }
 
-function finishResponse(response,kind) {
+function finishResponse(response,kind,planning) {
  const {result,...validation}=checkResult(response,kind);
  const status=response.status==='unknown'?'unknown':response.code===limitCode||response.code==='responses-rate-limit'?'limited':
   validation.status==='valid'?'completed':'failed';
@@ -72,8 +74,11 @@ function finishResponse(response,kind) {
   unknown:'未能核对原分析的终态，已保留原请求和收到的内容。',
   limited:'ChatGPT 返回用量或速率限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
-   validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
-  completed:'设计建议与待澄清项已保存。'
+   validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':
+   response.code==='subscription_sharing_unsupported_capability'&&kind===layoutStyleKind?
+    (planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
+   providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
+  completed:kind===layoutStyleKind?'布局建议、视觉规范和制作要求已保存。':'设计建议与待澄清项已保存。'
  }[status];
  const usageStatus=Object.keys(response.usage??{}).length?'reported':'unknown';
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
@@ -87,7 +92,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   return join(service.directory(id),'generation','project-dialogue',digest(task.id)+'.json');
  }
  function requestDigest(task) {
-  return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[])]);
+  return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),...(task.planning?[task.planning]:[])]);
  }
  async function pendingReturn(id,task) {
   const historical=task.context.projectId!==id;
@@ -107,7 +112,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   const key=keyFor(id,task.id),running=active.has(key);
   const pending=running?pendingReturns.get(key):await pendingReturn(id,task);
   if(pending){
-   const {response,validation,usageStatus}=finishResponse(pending.response,task.kind);
+   const {response,validation,usageStatus}=finishResponse(pending.response,task.kind,task.planning);
    const message=pending.persisted===false?'工程和原返回文件保存失败。请保持当前服务开启，检查目录后补存同一次返回。':'工程保存失败，可补存同一次原分析返回。';
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',
     message:running?'已收到模型返回，正在保存工程。':message,canRecover:!running,...history};
@@ -122,7 +127,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   const referenceOptions=localDialogueReferences(project,context);
   const accountId=(await subscription.state()).account?.id??null;
   const tasks=await Promise.all(tasksOf(project).map(task=>view(id,task,accountId)));
-  return structuredClone({context,tasks,...versions,referenceOptions,handoff:dialogueHandoff(project,context.pageId)});
+  return structuredClone({context,tasks,...versions,referenceOptions,handoff:dialogueHandoff(project,context.pageId),layoutPlanningOptions:layoutPlanningOptions(project,context)});
  }
  async function replace(id,taskId,changes) {
   const project=service.current(id),tasks=tasksOf(project);
@@ -157,7 +162,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   return record;
  }
  async function publishReturn(id,task,record) {
-  const saved=await replace(id,task.id,finishResponse(record.response,task.kind));
+  const saved=await replace(id,task.id,finishResponse(record.response,task.kind,task.planning));
   pendingReturns.delete(keyFor(id,task.id));
   await rm(originalPath(id,task),{force:true}).catch(()=>{});
   return saved;
@@ -178,7 +183,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   if(task.context.projectId!==id)throw service.editError('该历史分析属于原工程，请在原工程核对原请求。副本可发起新分析。',409);
   if(task.accountId&&task.accountId!==accountId)throw service.editError('原分析属于另一订阅授权。请切回原账号核对，或发起新的分析。',409);
  }
- async function run(id,task,key) {
+ async function run(id,task,key,analysisOptions) {
   let release;
   try {
    release=await beginMutation?.();
@@ -200,7 +205,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
     await service.candidateOperation(id,()=>replace(id,task.id,{status:code==='subscription-usage-limit'?'limited':'blocked',code,message,usageStatus:'not-dispatched'}));
     return;
    }
-   const response=await requestDialogueAnalysis(fetchImpl,authorization,task);
+   const response=await requestDialogueAnalysis(fetchImpl,authorization,task,analysisOptions);
    const record=await preserveReturn(id,task,response);
    await subscription.recordAnalysisOutcome({accountId:authorization.accountId,code:response.code,usage:response.usage}).catch(()=>{});
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
@@ -215,7 +220,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
    const original=tasks.find(task=>task.id===source?.taskId);
    if(!source||!original)throw service.editError('未找到当前工程的来源版本。',404);
    const result=validatedResult(original.kind,body.result);
-   if(!result)throw service.editError('请填写至少一项设计建议。建议与待澄清项每组最多 20 项，每项最多 2000 字。');
+   if(!result)throw service.editError(original.kind===layoutStyleKind?'请核对布局建议、配色、造型、材质与制作要求。每组最多 20 项，每项最多 2000 字。':'请填写至少一项设计建议。建议与待澄清项每组最多 20 项，每项最多 2000 字。');
    const existing=versions.revisions.find(item=>item.id===body.operationId);
    if(existing?.kind==='manual'&&existing.parentRevisionId===source.id&&isDeepStrictEqual(existing.result,result))return {revision:structuredClone(existing)};
    if(existing||tasks.some(task=>task.id===body.operationId))throw service.editError('此操作标识已有其他内容，请重新核对。',409);
@@ -230,19 +235,20 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
  async function submit(id,body) {
   if(!body||typeof body.operationId!=='string'||!operationIdPattern.test(body.operationId)||
     typeof body.pageId!=='string'||typeof body.expectedPageDigest!=='string'||typeof body.text!=='string'||
-    !body.text.trim()||body.text.length>8000||body.kind!==undefined&&body.kind!=='text-analysis'||
+    !body.text.trim()||body.text.length>8000||body.kind!==undefined&&!['text-analysis',layoutStyleKind].includes(body.kind)||
     body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId)))throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
   const input={pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),
    ...(Object.hasOwn(body,'expectedInterfaceVersionId')?{expectedInterfaceVersionId:body.expectedInterfaceVersionId}:{}),
    ...(Object.hasOwn(body,'referenceSelections')?{referenceSelections:normalizeDialogueSelections(service,body.referenceSelections)}:{}),
-   ...(body.sourceRevisionId?{sourceRevisionId:body.sourceRevisionId}:{})};
+   ...(body.sourceRevisionId?{sourceRevisionId:body.sourceRevisionId}:{}),
+   ...(body.kind===layoutStyleKind?{planning:normalizeLayoutPlanning(service,body.planning)}:{})};
   return service.candidateOperation(id,async()=>{
    const project=service.current(id),tasks=tasksOf(project);
    const previous=tasks.find(task=>task.id===body.operationId);
    if(previous){
     const accountId=(await subscription.state()).account?.id??null;
     assertOriginalExecution(id,previous,accountId);
-    if(!isDeepStrictEqual(previous.input,input))throw service.editError('此分析提交标识已有其他内容，请刷新后重新核对。',409);
+    if(!isDeepStrictEqual(previous.input,input)||(previous.kind??'text-analysis')!==(body.kind??'text-analysis'))throw service.editError('此分析提交标识已有其他内容，请刷新后重新核对。',409);
     return {task:structuredClone(await view(id,previous,accountId))};
    }
    const versions=dialogueVersions(project);
@@ -255,17 +261,21 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
     const original=tasks.find(task=>task.id===source?.taskId);
     if(!source||!original||!sameTarget(context,source.context)||currentHead(versions,source.lineageId)!==source.id)
      throw service.editError('来源版本或当前分析目标已变化，请重新核对后续要求。',409);
+    if((original.kind===layoutStyleKind)!==(body.kind===layoutStyleKind))throw service.editError('请使用来源方案的分析类型继续。',409);
     sourceRevision={id:source.id,lineageId:source.lineageId,taskId:source.taskId,context:source.context,result:source.result,requirements:original.input.text};
    }
    const frozen=JSON.stringify(project);
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
+   const planning=input.planning?await freezeLayoutPlanning(service,project,context,input.planning,references):null;
    const accountId=(await subscription.state()).account?.id??null;
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
-   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
+   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),
+    ...(planning?{planning:planning.details}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
    await service.save(id,{projectDialogue:{...project.projectDialogue,tasks:[...tasks,task]}});
    const key=keyFor(id,task.id);
    active.add(key);
-   void run(id,task,key).catch(()=>{});
+   const analysisOptions=planning?{prompt:layoutStylePrompt,images:planning.images,details:{planning:task.planning}}:undefined;
+   void run(id,task,key,analysisOptions).catch(()=>{});
    return {task:structuredClone(task)};
   });
  }

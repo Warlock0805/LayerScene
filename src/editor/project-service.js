@@ -385,6 +385,7 @@ export class ProjectService {
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const visualDetailFork=bindingChange?.visualDetailFork;
     const projectDialogue=bindingChange?.projectDialogue;
+    const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
     const dialogueBase=projectDialogue&&JSON.stringify(current);
     const visualDetailBase=visualDetailFork&&JSON.stringify(current);
     const applyVisualDetailFork=visualDetailFork&&(project=>{
@@ -398,7 +399,10 @@ export class ProjectService {
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
     if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
-    else if(projectDialogue)p.projectDialogue=copy(projectDialogue);
+    else if(projectDialogue){
+      p.projectDialogue=copy(projectDialogue);
+      if(suitePlanning)p.suitePlanning=copy(suitePlanning);
+    }
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -421,7 +425,10 @@ export class ProjectService {
             renameSync(temp,destination);
             if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
-            else if(projectDialogue)current.projectDialogue=p.projectDialogue;
+            else if(projectDialogue){
+              current.projectDialogue=p.projectDialogue;
+              if(suitePlanning)current.suitePlanning=p.suitePlanning;
+            }
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}

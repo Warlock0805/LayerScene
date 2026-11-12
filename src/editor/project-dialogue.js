@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {requestDialogueAnalysis} from './dialogue-responses.js';
 import {digest} from './reference-planning.js';
 import {dialoguePageVersion, externalDialogueReferences, freezeDialogueReferences, localDialogueReferences, normalizeDialogueSelections} from './project-dialogue-references.js';
+import {applySuiteDialogue,currentSuiteDialogue,freezeSuiteDialogue,normalizeSuiteDialogueInput,reviseSuiteDialogue,suiteDialogueKind,suiteDialogueRequest,suiteDialogueSourceMatches,validateSuiteDialogue} from './dialogue-suite-planning.js';
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 function analysisRevision(task) {
@@ -54,16 +55,16 @@ function validatedResult(kind,value) {
  return {advice:value.advice,questions:value.questions};
 }
 
-function checkResult(response,kind) {
+function checkResult(service,response,task) {
  if(response.status!=='completed')return {status:'not-run'};
  let parsed;
  try{parsed=JSON.parse(response.rawText);}catch{return {status:'invalid'};}
- const result=validatedResult(kind,parsed);
+ const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed):validatedResult(task.kind,parsed);
  return result?{status:'valid',result}:{status:'invalid'};
 }
 
-function finishResponse(response,kind) {
- const {result,...validation}=checkResult(response,kind);
+function finishResponse(service,response,task) {
+ const {result,...validation}=checkResult(service,response,task);
  const status=response.status==='unknown'?'unknown':response.code===limitCode||response.code==='responses-rate-limit'?'limited':
   validation.status==='valid'?'completed':'failed';
  const message={
@@ -71,7 +72,7 @@ function finishResponse(response,kind) {
   limited:'ChatGPT 返回用量或速率限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
    validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
-  completed:'设计建议与待澄清项已保存。'
+  completed:task.kind===suiteDialogueKind?'整套规划分析已保存，可返回核对。':'设计建议与待澄清项已保存。'
  }[status];
  const usageStatus=Object.keys(response.usage??{}).length?'reported':'unknown';
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
@@ -86,7 +87,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   return join(service.directory(id),'generation','project-dialogue',key+'.json');
  }
  function requestDigest(task) {
-  return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[])]);
+  return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),...(task.suite?[task.suite]:[])]);
  }
  async function pendingReturn(id,task) {
   if(task.context.projectId!==id)return null;
@@ -102,7 +103,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   const key=keyFor(id,task.id),running=active.has(key);
   const pending=running?pendingReturns.get(key):await pendingReturn(id,task);
   if(pending){
-   const {response,validation,usageStatus}=finishResponse(pending.response,task.kind);
+   const {response,validation,usageStatus}=finishResponse(service,pending.response,task);
    const message=pending.persisted===false?'工程和原返回文件保存失败。请保持当前服务开启，检查目录后补存同一次返回。':'工程保存失败，可补存同一次原分析返回。';
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',
     message:running?'已收到模型返回，正在保存工程。':message,canRecover:!running};
@@ -124,18 +125,22 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   if(!previous||previous.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
   const updated={...previous,...changes,updatedAt:timestamp(),saveStatus:'saved'};
   const dialogue={...project.projectDialogue,tasks:tasks.map(task=>task.id===taskId?updated:task)};
+  let suitePlanning;
   if(changes.result){
    const revision=analysisRevision(updated);
    const versions=dialogueVersions(project),pageExists=project.pages.some(page=>page.id===updated.context.pageId);
    const target=pageExists?dialogueContext(service,project,updated.context.pageId):null;
-   const current=target&&sameTarget(target,updated.context)&&target.pageDigest===updated.context.pageDigest&&
+   const suite=updated.kind===suiteDialogueKind;
+   const matchingTarget=suite?currentSuiteDialogue(project,updated):target&&sameTarget(target,updated.context)&&target.pageDigest===updated.context.pageDigest;
+   const current=matchingTarget&&
     currentHead(versions,revision.lineageId)===revision.parentRevisionId;
    updated.revisionId=revision.id;
    dialogue.revisions=[...versions.revisions,revision];
    dialogue.heads=current?{...versions.heads,[revision.lineageId]:revision.id}:versions.heads;
    if(!current)updated.message='原分析结果已保存为历史版本。';
+   else if(suite)suitePlanning=applySuiteDialogue(project,updated,revision);
   }
-  await service.save(id,{projectDialogue:dialogue});
+  await service.save(id,{projectDialogue:dialogue,suitePlanning});
   return updated;
  }
  async function preserveReturn(id,task,response) {
@@ -151,7 +156,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   return record;
  }
  async function publishReturn(id,task,record) {
-  const saved=await replace(id,task.id,finishResponse(record.response,task.kind));
+  const saved=await replace(id,task.id,finishResponse(service,record.response,task));
   pendingReturns.delete(keyFor(id,task.id));
   await rm(originalPath(id,task),{force:true}).catch(()=>{});
   return saved;
@@ -181,7 +186,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
     return;
    }
    await service.candidateOperation(id,()=>replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown'}));
-   const response=await requestDialogueAnalysis(fetchImpl,authorization,task);
+   const response=await requestDialogueAnalysis(fetchImpl,authorization,task,task.kind===suiteDialogueKind?suiteDialogueRequest(task):undefined);
    const record=await preserveReturn(id,task,response);
    await subscription.recordAnalysisOutcome({accountId:authorization.accountId,code:response.code,usage:response.usage}).catch(()=>{});
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
@@ -195,24 +200,33 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
    const source=versions.revisions.find(item=>item.id===body.sourceRevisionId);
    const original=tasks.find(task=>task.id===source?.taskId);
    if(!source||!original||source.context.projectId!==id)throw service.editError('未找到当前工程的来源版本。',404);
-   const result=validatedResult(original.kind,body.result);
-   if(!result)throw service.editError('请填写至少一项设计建议。建议与待澄清项每组最多 20 项，每项最多 2000 字。');
    const existing=versions.revisions.find(item=>item.id===body.operationId);
-   if(existing?.kind==='manual'&&existing.parentRevisionId===source.id&&isDeepStrictEqual(existing.result,result))return {revision:structuredClone(existing)};
+   const suite=original.kind===suiteDialogueKind;
+   const editDigest=suite?digest([body.baseDigest,body.result]):undefined;
+   const textResult=suite?null:validatedResult(original.kind,body.result);
+   if(existing?.kind==='manual'&&existing.parentRevisionId===source.id&&
+     (suite?existing.editDigest===editDigest:isDeepStrictEqual(existing.result,textResult))){
+    const draft=suite?project.suitePlanning.versions.find(plan=>plan.dialogueRevisionId===existing.id):undefined;
+    return structuredClone({revision:existing,...(draft?{draft,project}:{})});
+   }
    if(existing||tasks.some(task=>task.id===body.operationId))throw service.editError('此操作标识已有其他内容，请重新核对。',409);
    if(currentHead(versions,source.lineageId)!==source.id)throw service.editError('方案已有较新修订，请从当前版本继续。',409);
-   const revision={...source,id:body.operationId,parentRevisionId:source.id,kind:'manual',result,createdAt:timestamp()};
-   await service.save(id,{projectDialogue:{...project.projectDialogue,revisions:[...versions.revisions,revision],
-    heads:{...versions.heads,[source.lineageId]:revision.id}}});
-   return {revision:structuredClone(revision)};
+   const result=suite?reviseSuiteDialogue(service,project,original,source,body):textResult;
+   if(!result)throw service.editError('请填写至少一项设计建议。建议与待澄清项每组最多 20 项，每项最多 2000 字。');
+   const revision={...source,id:body.operationId,parentRevisionId:source.id,kind:'manual',result,createdAt:timestamp(),...(suite?{editDigest}:{})};
+   const suitePlanning=suite?applySuiteDialogue(project,original,revision):undefined;
+   const saved=await service.save(id,{projectDialogue:{...project.projectDialogue,revisions:[...versions.revisions,revision],
+    heads:{...versions.heads,[source.lineageId]:revision.id}},suitePlanning});
+   return {revision:structuredClone(revision),...(suitePlanning?{draft:suitePlanning.draft,project:saved}:{})};
   });
  }
  async function submit(id,body) {
   if(!body||typeof body.operationId!=='string'||!operationIdPattern.test(body.operationId)||
     typeof body.pageId!=='string'||typeof body.expectedPageDigest!=='string'||typeof body.text!=='string'||
-    !body.text.trim()||body.text.length>8000||body.kind!==undefined&&body.kind!=='text-analysis'||
+    !body.text.trim()||body.text.length>8000||body.kind!==undefined&&!['text-analysis',suiteDialogueKind].includes(body.kind)||
     body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId)))throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
   const input={pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),
+   ...(body.kind===suiteDialogueKind?{suite:normalizeSuiteDialogueInput(service,body)}:{}),
    ...(Object.hasOwn(body,'expectedInterfaceVersionId')?{expectedInterfaceVersionId:body.expectedInterfaceVersionId}:{}),
    ...(Object.hasOwn(body,'referenceSelections')?{referenceSelections:normalizeDialogueSelections(service,body.referenceSelections)}:{}),
    ...(body.sourceRevisionId?{sourceRevisionId:body.sourceRevisionId}:{})};
@@ -231,15 +245,19 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
    if(input.sourceRevisionId){
     const source=versions.revisions.find(item=>item.id===input.sourceRevisionId);
     const original=tasks.find(task=>task.id===source?.taskId);
-    if(!source||!original||!sameTarget(context,source.context)||currentHead(versions,source.lineageId)!==source.id)
+    const matchingSource=source&&original&&(input.suite?
+     original.kind===suiteDialogueKind&&suiteDialogueSourceMatches(project,input.suite,source):
+     original.kind!==suiteDialogueKind&&sameTarget(context,source.context));
+    if(!matchingSource||currentHead(versions,source.lineageId)!==source.id)
      throw service.editError('来源版本或当前分析目标已变化，请重新核对后续要求。',409);
     sourceRevision={id:source.id,lineageId:source.lineageId,taskId:source.taskId,context:source.context,result:source.result,requirements:original.input.text};
    }
    const frozen=JSON.stringify(project);
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
+   const suite=input.suite?await freezeSuiteDialogue(service,project,input.suite):undefined;
    const accountId=(await subscription.state()).account?.id??null;
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
-   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
+   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(suite?{suite}:{}),...(sourceRevision?{sourceRevision}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
    await service.save(id,{projectDialogue:{...project.projectDialogue,tasks:[...tasks,task]}});
    const key=keyFor(id,task.id);
    active.add(key);

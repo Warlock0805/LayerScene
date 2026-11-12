@@ -25,11 +25,18 @@ function resultList(title,items) {
  return [heading,list];
 }
 
-export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
+export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
  const drafts=new Map(),sources=find('source-project'),readSource=find('read-source');
  const revisionForm=find('revision-form'),editAdvice=find('edit-advice'),editQuestions=find('edit-questions'),saveRevision=find('save-revision');
+ const suiteButton=element('button','设置整套 UI 页面范围');
+ suiteButton.id='project-dialogue-suite';
+ suiteButton.type='button';
+ suiteButton.onclick=onSuite;
+ const suiteBasis=element('details','');
+ suiteBasis.id='project-dialogue-suite-basis';
+ find('context').after(suiteButton,suiteBasis);
  let scope=null,timer=null;
  function render(current,state) {
   const {tasks,revisions,heads}=state;
@@ -48,7 +55,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   const entries=tasks.map(task=>{
    const card=element('article','');
    card.className='project-dialogue-task';
-   card.append(element('p',task.input.text),element('p',statusLabels[task.status]??task.status));
+   card.append(element('p',task.input.text),element('p',task.kind==='ui-suite-planning'&&task.status==='running'?'正在执行整套规划':statusLabels[task.status]??task.status));
    if(task.message)card.append(element('p',task.message));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
     const source=element('p','分析目标：'+contextLabel(task.context));
@@ -102,8 +109,18 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   const section=element('section','');
   section.id='project-dialogue-revision-'+revision.id;
   const kind=revision.kind==='manual'?'人工修订':'分析草稿';
-  section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')),
-   ...resultList('设计建议',result.advice));
+  section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')));
+  if(result.phase==='pages'){
+   section.append(...resultList('待确认页面草案',result.pages.map(page=>page.name+' · '+page.width+' × '+page.height+(page.description?' · '+page.description:''))));
+   return section;
+  }
+  if(result.phase==='components'){
+   section.append(...resultList('逐页组件规划',result.pages.map(page=>page.name+' · '+page.rows.length+' 件')),
+    element('p','共用资源 '+result.sharedResources.length+' 项 · 制作依赖 '+result.dependencies.length+' 项 · 图片调用 0'));
+   if(result.issues.length)section.append(...resultList('待核对',result.issues.map(issue=>issue.name+' · '+issue.message)));
+   return section;
+  }
+  section.append(...resultList('设计建议',result.advice));
   if(result.questions.length)section.append(...resultList('待澄清项',result.questions));
   if(entry.current&&revision.context.projectId===current.context.projectId){
    const edit=element('button','编辑这版');
@@ -278,7 +295,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    if(scope!==current||current.refreshId!==read)return;
    current.context=state.context;
    syncReferences(current,state.referenceOptions);
-   find('context').textContent=state.context.projectName+' · '+contextLabel(state.context);
+   find('context').textContent=state.context.projectName+' · '+(current.suite?
+    (current.suite.phase==='pages'?'整套 UI 页面草案':'整套 UI 逐页组件规划')+' · '+current.suitePreview.styleName+' · '+
+    (current.suite.phase==='pages'?current.suitePreview.description:current.suitePreview.pages.map(page=>page.name+' '+page.width+' × '+page.height).join('、')):
+    contextLabel(state.context));
    render(current,state);
    if(state.tasks.some(isActive))poll(current);
   }catch(error){if(scope===current&&current.refreshId===read)feedback.textContent=error.message;}
@@ -294,6 +314,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   if(!current?.context||current.submitting||current.invalidReferences)return;
   if(!text){input.focus();return;}
   const payload={pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
+   ...(current.suite?{kind:'ui-suite-planning',suite:current.suite}:{}),
    referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{})};
   const signature=JSON.stringify(payload),previous=drafts.get(current.key);
   const operationId=previous?.signature===signature?previous.operationId:crypto.randomUUID();
@@ -326,17 +347,27 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   open(options={}){
    const project=getProject(),page=getPage();
    if(!project||!page)return;
-   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id,onReturn:options.onReturn,choices:new Map(),externalOptions:new Map()};
-   find('back').textContent=scope.onReturn?'返回组件分析':'返回画布';
+   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id+(options.suite?':'+JSON.stringify(options.suite):''),
+    onReturn:options.onReturn,suite:options.suite,suitePreview:options.suitePreview,choices:new Map(),externalOptions:new Map()};
+   find('back').textContent=options.backLabel??(scope.onReturn?'返回组件分析':'返回画布');
+   suiteButton.hidden=!!scope.suite;
+   suiteBasis.hidden=!scope.suite;
+   if(scope.suite){
+    const preview=scope.suitePreview;
+    suiteBasis.replaceChildren(element('summary','查看本轮页面与正式风格规格'),
+     ...resultList('页面范围',preview.pages.map(page=>page.name+' · '+page.width+' × '+page.height+(page.description?' · '+page.description:''))),
+     ...resultList('正式风格组件版本',preview.components));
+   }
    const draft=drafts.get(scope.key);
-   scope.sourceRevisionId=draft?.sourceRevisionId??null;
+   scope.sourceRevisionId=draft?draft.sourceRevisionId:options.sourceRevisionId??null;
    scope.choices=new Map(draft?.choices);
    scope.restoredChoices=!!draft?.choices;
    scope.externalOptions=new Map(draft?.externalOptions);
    showSource(scope);
    revisionForm.hidden=true;
    saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=false;
-   input.value=draft?.text??'';
+   input.value=draft?.text??options.text??'';
+   submit.textContent=scope.suite?'提交整套 UI 分析':'提交文字分析';
    find('context').textContent=project.name+' · '+page.name;
    history.replaceChildren();
    sources.replaceChildren();

@@ -84,7 +84,8 @@ function reportedUsage(usage) {
 export async function requestDialogueAnalysis(fetchImpl, authorization, task, {prompt,images=[],details={}}={}) {
  const {model,accessToken}=authorization;
  const target=task.context;
- const text=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),...details});
+ const text=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),
+  ...(task.productionReview?{productionReview:task.productionReview}:{}),...details});
  const content=images.length?[{type:'input_text',text},...images.map(image_url=>({type:'input_image',image_url,detail:'high'}))]:text;
  let response;
  try{

@@ -16,7 +16,7 @@ export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|vis
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,validateProductionReservation,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
@@ -44,7 +44,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
  // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
  function preparationChanges(prior,current,selected){const changed=changes(prior,{...current,binding:prior.binding});if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');return changed;}
  async function list(id){await project(id);let names;try{names=await readdir(directory(id));}catch(error){if(error.code==='ENOENT')return {drafts:[]};throw new ProjectError('草稿目录无法读取',500);}const drafts=[];for(const name of names.filter(name=>name.endsWith('.json'))){const value=await read(id,name.slice(0,-5));if(value.stage!=='cancelled'){try{value.requestRefs=(await requestRefs(id,value.id)).map(ref=>{if(!ref||typeof ref.namespace!=='string'||typeof ref.requestId!=='string')throw new ProjectError('原请求索引记录损坏',409);return {namespace:checked(ref.namespace),requestId:checked(ref.requestId)};});}catch(error){value.requestRefs=null;value.requestRefsError='原请求索引待核对：'+error.message;}drafts.push(value);}}return {drafts:drafts.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};}
- async function save(id,input){return exclusive(id,async()=>{const p=await project(id),draftId=checked(input.id??randomUUID());let prior;try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}if(prior){if(!isDeepStrictEqual(prior.operation,input.operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);return {draft:clone(prior)};}
+ async function save(id,input){return exclusive(id,async()=>{const p=await project(id),draftId=checked(input.productionIntentId??input.id??randomUUID());let prior;try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}if(prior){if(!!prior.productionHandoff!==!!input.productionIntentId||!isDeepStrictEqual(prior.operation,input.operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);return {draft:clone(prior)};}
   assertNoCredentials(input);const operation=clone(input.operation);if(!operation||typeof operation.path!=='string'||!operation.input||typeof operation.input!=='object')throw new ProjectError('请保存完整业务输入');
   if(!pendingDraftBusinessPath(operation.path)||(!operation.path.startsWith(`/api/projects/${id}/`)&&!/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(operation.path)))throw new ProjectError('草稿业务不属于当前工程');
   if(operation.input.context?.projectId&&operation.input.context.projectId!==id)throw new ProjectError('草稿请求工程不匹配');
@@ -56,13 +56,22 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(scope.readyPageIds.some(id=>!scope.selectedPageIds.includes(id))||scope.selectedPageIds.some(id=>!scope.pageIds.includes(id)))throw new ProjectError('就绪范围必须来自原选页面');
   if(derived.some(id=>!scope.selectedPageIds.includes(id)))throw new ProjectError('草稿范围须保留业务原选成员',409);
   const approvals=[...(input.approvalRefs??[]),body.approvalId,body.context?.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
-  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};await write(id,value);return {draft:clone(value)};});}
+  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};
+  if(input.productionIntentId){
+   value.productionHandoff=freezeHandoff(p,value);
+   value.approvalRefs=value.productionHandoff.approvals.map(approval=>approval.id);
+  }
+  await write(id,value);return {draft:clone(value)};});}
  async function review(id,draftId,input={}){return exclusive(id,async()=>{
   const value=await read(id,draftId);
   if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};
   const production=continuousProductionOperation(value.operation.path);
   const check=async()=>{
    const p=await project(id),current=basis(p,value.scope,value.operation),changed=changes(value.sourceBasis,current);
+   try{validateHandoff?.(p,value);}catch(error){
+    if(!(error instanceof ProjectError))throw error;
+    return {draft:clone(value),summary:preparationSummary(p,value),changes:[error.message],canStart:false};
+   }
    const missingPage=current.pages.some(page=>!page.exists),productionListChanged=changed.some(text=>text.startsWith('制作清单已变化'));
    const blocked=missingPage||productionListChanged||changed.some(text=>text.startsWith('批准依据'));
    let productionStale=productionListChanged&&!missingPage,productionReplay=false;
@@ -110,6 +119,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   await mkdir(directory(id),{recursive:true});
   const afterChecks=changes(value.sourceBasis,basis(await project(id),value.scope,value.operation));
   if(afterChecks.length){const error=new ProjectError('核对期间草稿依据已变化，请重新审阅：'+afterChecks.join('；'),409);error.draftChanges=afterChecks;throw error;}
+  validateHandoff?.(service.current(id),value);
   validateProduction(value);
   value.requestId=value.operation.input.requestId??randomUUID();value.stage='unknown';value.updatedAt=new Date().toISOString();value.intent={registeredAt:value.updatedAt,requestId:value.requestId};
   // 排他文件是跨标签和服务重启后的派发资格；即使登记后中断，也不重投。
@@ -121,7 +131,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const body=value.operation.input,approval=[...(p.visualDrafts?.approvals??[]),...(p.componentGeneration?.revisionApprovals??[])].find(a=>a.id===body.context?.approvalId),proposal=p.componentGeneration?.revisionProposals?.find(r=>r.id===approval?.proposalId);
   const list=/\/continuous-create$/.test(value.operation.path)?p.referencePlanning?.versions.find(v=>v.digest===body.listDigest):null,source=list?.basis.references.find(r=>r.id===list.basis.visualBasis.referenceId);
   const budget=value.operation.path==='/api/codex/requests'?{maxCalls:0,scope:'文字与布局修改，比较后采用候选'}:componentAnalysisOperation(value.operation.path)?{maxCalls:0,scope:'组件与普通文字分析，形成可修订清单'}:list?{maxCalls:body.maxCalls,componentIds:clone(body.componentIds),memberBudgets:clone(body.memberBudgets??[]),route:body.route??'transparent-first-v3',stopCondition:body.stopCondition,source:clone(source),members:clone(list.rows.filter(row=>body.componentIds?.includes(row.id)))}:approval?{maxCalls:approval.maxCalls,scope:approval.scope,stopCondition:approval.stopCondition,...(proposal?{instanceId:proposal.instanceId,instanceName:proposal.targetSnapshot.name,sourceVersionId:proposal.assetVersion.id,sourceVersionNumber:proposal.versionNumber}:{})}:clone(body.budget??body.approval??{approvalRefs:value.approvalRefs});
-  return {projectId:p.id,projectName:p.name,codexProject:clone(service.conversationState(p.id).codexProject),role:value.role==='planning'?'界面设计':'组件制作',input:clone(body),scope:clone(value.scope),budget};
+  return {projectId:p.id,projectName:p.name,codexProject:clone(service.conversationState(p.id).codexProject),role:value.role==='planning'?'界面设计':'组件制作',input:clone(body),scope:clone(value.scope),budget,...(value.productionHandoff?{productionHandoff:clone(value.productionHandoff)}:{})};
  }
  async function prepareStart(id,draftId,input={}){return exclusive(id,async()=>{
   let value=await read(id,draftId);

@@ -11,6 +11,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const options=(id,list)=>{const n=el('select',null,id);for(const [v,label]of list){const o=el('option',label);o.value=v;n.append(o);}n.value=list[0]?.[0]??'';return n;};
  const button=(id,text,fn)=>{const n=el('button',text,id);n.type='button';n.onclick=fn;return n;};
  const heading=el('div');heading.className='planning-heading';heading.append(el('h1','界面设计'),button('visual-back','返回画布',async()=>{cache();clearTimeout(timer);const back=returnTo;root.hidden=true;await (back??onBack)();}));
+ const dialogueHandoff=el('section');dialogueHandoff.id='visual-dialogue-handoff';dialogueHandoff.hidden=true;
+ heading.append(dialogueHandoff);
  if(onLayoutPlanning)heading.append(button('visual-project-dialogue','布局与风格建议',onLayoutPlanning));
  const range=options('visual-range',[['single','当前一项'],['batch','导入图片中的一项或多项']]),batchChoice=options('visual-import-batch',[]),batchOpen=button('visual-open-batch','设置所选图片范围',()=>onBatch?.(batchChoice.value)),rangeTools=el('section',null,'visual-range-tools'),rangeField=field('创作数量范围',range),batchField=field('已有图片批次',batchChoice);rangeTools.append(rangeField,batchField,batchOpen);
  for(const [control,label,text]of [[range,rangeField,'创作数量范围'],[batchChoice,batchField,'已有图片批次']]){control.setAttribute('aria-label',text);label.setAttribute('for',control.id);}
@@ -251,7 +253,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   const sourcePageId=getPage().visualDetailBranch?.sourcePageId,sourceExists=()=>getProject()?.pages.some(page=>page.id===sourcePageId);
   const returnToSource=!options.onReturn&&onDetailSource&&sourceExists();
   returnTo=options.onReturn??(returnToSource?()=>sourceExists()?onDetailSource(sourcePageId):onBack():null);
-  heading.querySelector('button').textContent=options.onReturn?'返回批量总览':returnToSource?'返回原画布':'返回画布';
+  heading.querySelector('button').textContent=options.returnLabel??(options.onReturn?'返回批量总览':returnToSource?'返回原画布':'返回画布');
 
   focusTask=options.requestId?options:null;focusLocated=false;for(const n of [save,approve,submit,revise,restore,select,...Object.values(stepButtons)])n.disabled=false;choice.disabled=revisionSource.disabled=false;
   settingsApply.disabled=false;session++;entryMode=options.entry??(options.settings?.source?.kind==='current-image'?'screenshot':visualPageState(getProject(),getPage().id).input?.structureReferenceId?'screenshot':'text');busy=false;projectId=getProject().id;pageId=getPage().id;root.hidden=false;active=null;candidateKey=null;sourceKey=null;
@@ -266,6 +268,18 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(options.sourceReferenceId){sourceReference.value=options.sourceReferenceId;if(!functions.value.trim())functions.value='保留当前原图的全部功能内容、普通文案与数值';if(visualPageState(getProject(),pageId).input?.structureReferenceId!==options.sourceReferenceId){visibleStep='input';showStep();}renderDetail(getProject());cache();}
   if(options.settings&&!(settingsSession&&localStorage.getItem(key())))loadSettings(options.settings);
   if(adviceDraft!==null){requirements.value=adviceDraft;visibleStep='input';showStep();cache();}
+  dialogueHandoff.hidden=!options.productionIntent;
+  dialogueHandoff.replaceChildren();
+  if(options.productionIntent){
+   const apply=()=>{
+    functions.value=options.dialogueRequirements;
+    requirements.value=options.dialogueAdvice;
+    visibleStep='input';showStep();cache();
+   };
+   dialogueHandoff.append(el('p',options.productionIntent.text+' · 方案 '+options.productionIntent.revisionId),
+    el('pre',options.dialogueAdvice),button('visual-apply-dialogue-plan','填入方案要求',apply));
+   if(!visualPageState(getProject(),pageId).input)apply();
+  }
   if(options.savedStyleId){creationMode.value='visual-draft';if((getProject().savedStyles?.styles??[]).some(s=>s.id===options.savedStyleId)){savedStyle.value=options.savedStyleId;visibleStep='input';renderSavedPreview();showStep();cache();}else{message('所选风格在当前工程中不可用，请从风格管理核对。');return;}}
   if(settingsSession){settingsApply.textContent=options.settingsLabel??'应用设置并返回批次';message('在同一创作表单编辑本项设置，应用后返回批次总览审阅。');showStep();return;}
   if(options.results){if(options.candidateId&&visualPageState(getProject(),pageId).candidates.some(c=>c.id===options.candidateId)){choice.value=revisionSource.value=options.candidateId;}visibleStep='execution';showStep();}

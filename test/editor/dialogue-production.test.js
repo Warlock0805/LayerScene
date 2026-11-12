@@ -11,11 +11,12 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {fillVisualReview} from '../../test-support/visual-review.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 
 const result={advice:['顶部显示签到进度，采用浅蓝色纸张。'],questions:[]};
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-async function fixture(t){
+async function fixture(t,{setup,componentOptions}={}){
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-production-'));
  const deliveries=[];
  const analyses=[];
@@ -28,7 +29,7 @@ async function fixture(t){
  async function start(){
   if(active){active.closeAllConnections();await new Promise(resolve=>active.close(resolve));}
   const {server,origin}=await startTestServer(()=>createEditorServer({service:new ProjectService(join(root,'projects')),
-   codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控制作边界',async submit(envelope){deliveries.push(envelope);return {};}}},
+   componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控制作边界',async submit(envelope){deliveries.push(envelope);return {};}}},
    subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}));
   active=server;
   const html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
@@ -44,6 +45,7 @@ async function fixture(t){
  const callback=await remote.callback();
  assert.equal(callback.status,200,await callback.text());
  await first.api('/api/subscription/check',{});
+ await setup?.({...first,project,base,path,pageId,deliveries});
  const {context}=await first.api(path);
  await first.api(path,{operationId:'sign-in-plan',pageId,expectedPageDigest:context.pageDigest,text:'设计每日签到页面。'});
  for(let i=0;i<300;i++){
@@ -76,6 +78,50 @@ test('工程对话明确按方案制作，沿原制作审批进入审阅并在�
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});
  assert.deepEqual((await reopened.api(f.path)).production[0].intent,intent);
+});
+
+test('按方案制作组件时引用原清单、源图与逐件批准，并将原请求显示在对话',async t=>{
+ let source;
+ const f=await fixture(t,{async setup(f){
+  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+  const uploaded=await f.api(f.base+'/references',{name:'签到原图.png',role:'structure',png:png.toString('base64')});
+  source=uploaded.referencePlanning.references[0];
+  await f.api(f.base+'/continuous-analysis',{pageId:f.pageId,referenceIds:[source.id],visualBasis:{mode:'uploaded',referenceId:source.id},instructions:'看图核对签到底板'});
+  const request=f.deliveries[0];
+  await f.api('/api/planning-codex/callback/'+request.requestId,{requestId:request.requestId,targetThreadId:request.targetThreadId,status:'completed',
+   response:'受控外部观察',source:{host:'controlled',interface:'test',responseId:request.requestId},
+   result:{projectId:f.project.id,pageId:f.pageId,inputDigest:request.context.inputDigest,
+    rows:[{id:'C01',name:'底板',description:'签到底板，排除普通文字',outputType:'透明PNG',englishName:'plate'}],
+    ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[],
+    observations:[{componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[0,0,80,48],
+     includes:'底板',excludes:'普通文字',evidence:'受控的原图观察结果',observationMethod:'actual-image-review',status:'observed'}]}},
+   {Authorization:'Bearer '+request.callback.token});
+ }});
+ const {draft}=await f.api(f.base+'/continuous-state/'+f.pageId);
+ const approved=await f.api(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,
+  stopCondition:'一次，合格即停',actor:'user',purpose:'production'});
+ const approval=approved.referencePlanning.approvals[0];
+ const state=await f.api(f.base+'/continuous-state/'+f.pageId);
+ const {members,blockedComponentIds,newComponentIds}=state.scope;
+ const {intent}=await f.api(f.path+'/production',{operationId:'component-handoff',source:'result-button',kind:'components',revisionId:f.revisionId,pageId:f.pageId});
+ const pending=f.base+'/pending-drafts';
+ const operation={path:f.base+'/continuous-create',input:{pageId:f.pageId,listDigest:draft.digest,expectedPageDigest:state.pageDigest,
+  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01'],maxCalls:0,memberBudgets:[],productionReview:fixtureProductionReview(draft)}};
+ await f.api(pending,{productionIntentId:intent.id,role:'editing',operation});
+ const reviewed=await f.api(pending+'/'+intent.id+'/review',{confirmed:true});
+ assert.equal(reviewed.canStart,true,JSON.stringify(reviewed.changes));
+ assert.equal(reviewed.summary.productionHandoff.input.listDigest,draft.digest);
+ assert.equal(reviewed.summary.productionHandoff.input.basis.references[0].sha256,source.sha256);
+ assert.equal(reviewed.summary.productionHandoff.approvals[0].id,approval.id);
+ const submitted=await f.api(pending+'/'+intent.id+'/submit',{confirmed:true,revision:reviewed.draft.revision});
+ assert.equal(submitted.draft.stage,'submitted',JSON.stringify(submitted));
+ assert.equal(f.deliveries.filter(record=>record.context.kind==='component-generation').length,1);
+ const entry=(await f.api(f.path)).production[0];
+ assert.equal(entry.tasks.length,1);
+ assert.equal(entry.tasks[0].approvalId,approval.id);
+ assert.equal(entry.tasks[0].requestId,submitted.result.batch.members[0].requestId);
+ assert.equal(entry.batches[0].batchId,submitted.result.batch.id);
+ assert.equal(f.analyses.length,1);
 });
 
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{

@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {dialogueContext, dialogueVersions} from './project-dialogue.js';
 import {digest} from './reference-planning.js';
-import {directionReplacementFor, visualPageState} from './page-state.js';
+import {directionReplacementFor, visualPageState, visualUnresolvedAttempt} from './page-state.js';
 import {assertApprovalExecution} from './portable-project.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
 
@@ -62,18 +62,22 @@ export function freezeDialogueProduction(service,project,value) {
  if(intent.kind==='visual'&&path==='/api/visual-codex/requests'){
   const visual=visualPageState(project,page.id),approval=visual.approvals.find(item=>item.id===body.approvalId);
   if(!visual.input||visual.input.digest!==body.inputDigest||approval?.inputDigest!==body.inputDigest||
-     approval.actor!=='user'||approval.callAuthorized!==true||directionReplacementFor(project,{pageId:page.id,approvalId:approval.id}))
+     approval.actor!=='user'||approval.purpose!=='production'||approval.callAuthorized!==true||directionReplacementFor(project,{pageId:page.id,approvalId:approval.id}))
    throw service.editError('当前视觉稿范围缺少适用的用户批准，请在整体视觉稿中确认范围、预算和停止条件。',409);
+  if(visualUnresolvedAttempt(project,page.id))
+   throw service.editError('此界面的原视觉稿请求仍待核对，请查看原请求。',409);
+  if(visual.attempts.filter(attempt=>attempt.approvalId===approval.id&&attempt.dispatchedAt).length>=approval.maxCalls)
+   throw service.editError('当前视觉稿批准的调用次数已用尽，请明确确认新的范围与预算。',409);
   nativeInput=visual.input;
   approvals=[approval];
   role='planning';
  }else if(intent.kind==='components'&&path===`/api/projects/${project.id}/continuous-create`){
   const list=project.referencePlanning?.versions.find(item=>item.digest===input.listDigest&&item.basis.pageId===page.id);
-  if(!list||!input.expectedScope||!Array.isArray(input.componentIds)||!input.productionReview)
+  if(!list||!Array.isArray(input.expectedScope?.members)||!Array.isArray(input.componentIds)||!input.productionReview)
    throw service.editError('请先在组件制作中审阅当前清单、逐件制作范围和保留要求。',409);
   nativeInput={listDigest:list.digest,basis:list.basis,rows:list.rows.filter(row=>input.componentIds.includes(row.id)),
-   ordinaryTexts:list.ordinaryTexts,scope:input.expectedScope,maxNewCalls:input.maxCalls,stopCondition:input.stopCondition,
-   memberBudgets:input.memberBudgets,productionReview:input.productionReview};
+   ordinaryTexts:list.ordinaryTexts,scope:input.expectedScope,maxNewCalls:input.maxCalls??0,stopCondition:input.stopCondition??null,
+   memberBudgets:input.memberBudgets??[],productionReview:input.productionReview};
   approvals=[...new Set(input.expectedScope.members.map(item=>item.approvalId).filter(Boolean))].map(approvalId=>
    project.referencePlanning.approvals.find(approval=>approval.id===approvalId));
   if(approvals.some(approval=>!approval?.productionAuthorized||approval.actor!=='user'))
@@ -133,7 +137,8 @@ export async function readDialogueProduction(project,{drafts,readRecovery}) {
    const original=project.componentGeneration?.tasks?.find(item=>item.requestId===task.requestId);
    return {...task,hasCandidate:!!original?.candidate,candidateId:original?.candidateId??null,instanceId:original?.instance?.id??null,
     review:original?.events?.filter(event=>!event.application?.authority?.error&&['commit-reviewed','reject-reviewed'].includes(event.input?.operation))
-      .map(event=>({decision:event.input.operation,at:event.at,reason:event.input.arguments?.reason??null}))??[]};
+      .map(event=>({decision:event.input.operation,at:event.at,phase:event.input.arguments?.phase??null,
+       delivered:event.application?.status==='delivered',reason:event.input.arguments?.reason??null}))??[]};
   });
   const batches=recovery.summaries.filter(item=>item.assembly&&(item.tasks.some(refsOf)||item.drafts.some(item=>item.id===draft?.id)||
     archived?.draft.submissionReceipt?.batchIds?.includes(item.batchId)))

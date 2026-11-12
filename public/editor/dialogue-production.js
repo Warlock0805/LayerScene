@@ -35,6 +35,15 @@ export function dialogueProductionAdvice(intent) {
  return [...(result.advice??[]),...layout,...style,...(result.productionRequirements??[])].join('\n');
 }
 
+function productionInputLines(kind,input) {
+ if(kind==='visual')return [input.functions,input.visualRequirements,input.creationControls?.layoutRequirements,input.creationControls?.instructions,
+  input.structureReference&&'原图 '+input.structureReference.name,input.savedStyle&&'风格 '+input.savedStyle.name,
+  ...(input.referenceBindings??[]).map(binding=>binding.reference?.name).filter(Boolean)];
+ if(kind==='instance')return [input.instance.name,input.requirements,'原素材版本 '+input.instance.versionId];
+ return ['组件清单 '+input.listDigest,...input.rows.map(row=>row.name+' · '+row.outputType+' · '+row.description),
+  ...input.basis.references.map(reference=>reference.name??reference.id),'新增调用上限 '+(input.maxNewCalls??0)+' 次',input.stopCondition];
+}
+
 export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview}) {
  const {intent,handoff,draft,tasks,batches,historical}=entry;
  const section=productionElement('section','');
@@ -46,7 +55,8 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
   productionElement('p',draft?dialogueProductionStageLabels[draft.stage]??draft.stage:'制作要求已保存，待核对素材、范围与批准'));
  if(handoff){
   const detail=productionElement('details','');
-  detail.append(productionElement('summary','查看冻结的制作交接'),productionElement('pre',JSON.stringify(input,null,2)));
+  detail.append(productionElement('summary','查看冻结的制作交接'));
+  for(const line of productionInputLines(intent.kind,input).filter(Boolean))detail.append(productionElement('p',line));
   for(const approval of handoff.approvals)detail.append(productionElement('p','引用原批准 '+approval.id+' · 上限 '+approval.maxCalls+' 次 · '+approval.stopCondition));
   section.append(detail);
  }
@@ -73,7 +83,10 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
   }
   const visualReview=task.candidate?.review;
   if(visualReview)row.append(productionElement('p',({pass:'保留要求审核通过',failed:'保留要求审核未通过',uncertain:'保留要求待核对'})[visualReview.status]??visualReview.status));
-  for(const review of task.review??[])row.append(productionElement('p',(review.decision==='commit-reviewed'?'单件审核合格':'单件审核退回')+(review.reason?' · '+review.reason:'')));
+  for(const review of task.review??[]){
+   const outcome=review.delivered?'单件审核合格':review.decision==='commit-reviewed'?'阶段审核通过':'阶段审核退回';
+   row.append(productionElement('p',[outcome,review.phase,review.reason].filter(Boolean).join(' · ')));
+  }
   if(!historical)row.append(productionButton('查看原任务与成果','project-dialogue-production-result-'+task.requestId,()=>onTask(task)));
   section.append(row);
  }

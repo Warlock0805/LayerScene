@@ -1,3 +1,5 @@
+import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
+
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
  failed:'分析未完成',blocked:'等待订阅条件','save-failed':'分析结果保存失败',unknown:'原分析结果未知',interrupted:'派发前已中断'
@@ -11,9 +13,10 @@ const referenceKey=({projectId,kind,id})=>[projectId,kind,id].join('/');
 const referenceKinds={page:'界面',style:'风格版本',component:'组件版本'};
 const contextLabel=context=>context.pageName+' · '+context.width+' × '+context.height+(context.interfaceVersionId?' · 版本 '+context.interfaceVersionId:'');
 const ruleNames={palette:'配色',shape:'造型',material:'材质',effects:'效果'};
-function referenceDescription(option) {
+function referenceDescription(option,layout) {
  const {content}=option;
- if(option.kind==='style')return ['第 '+content.number+' 版',...Object.entries(content.rules).map(([key,value])=>ruleNames[key]+'：'+value)].join('\n');
+ if(option.kind==='style')return ['第 '+content.number+' 版',...Object.entries(content.rules).map(([key,value])=>ruleNames[key]+'：'+value),
+  ...(layout?(content.visualReferences??[]).map(image=>'风格图 · '+image.name+' · '+image.width+' × '+image.height):[])].join('\n');
  if(option.kind==='component')return [content.width+' × '+content.height,'版本 '+option.id,content.artworkText].filter(Boolean).join('\n');
  return [content.width+' × '+content.height,...(content.interfaceVersionId?['版本 '+content.interfaceVersionId]:[]),...content.layers.map(layer=>[layer.name,layer.text,layer.x+' / '+layer.y,layer.width+' × '+layer.height].filter(Boolean).join(' · ')),
   ...(content.omittedLayerCount?['另有 '+content.omittedLayerCount+' 个图层']:[])].join('\n');
@@ -30,15 +33,21 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
  const drafts=new Map(),sources=find('source-project'),readSource=find('read-source');
  const revisionForm=find('revision-form'),editAdvice=find('edit-advice'),editQuestions=find('edit-questions'),saveRevision=find('save-revision');
+ const layoutStyle=createLayoutStyleDialogue({input,editAdvice,editQuestions,onChange(){
+  if(!scope)return;
+  saveDraft(scope);
+  updateButtons(scope);
+ }});
+ const isLayout=current=>current?.kind===layoutStyle.kind;
  let scope=null,timer=null;
  function render(current,state) {
   const {tasks,revisions,heads}=state;
-  const counts=new Map(),byTask=new Map();
+  const counts=new Map(),byTask=new Map(),taskById=new Map(tasks.map(task=>[task.id,task]));
   current.revisions=new Map();
   for(const revision of revisions){
    const number=(counts.get(revision.lineageId)??0)+1;
    counts.set(revision.lineageId,number);
-   const entry={revision,label:'版本 '+number,current:heads[revision.lineageId]===revision.id};
+   const entry={revision,label:'版本 '+number,current:heads[revision.lineageId]===revision.id,task:taskById.get(revision.taskId)};
    current.revisions.set(revision.id,entry);
    const items=byTask.get(revision.taskId)??[];
    items.push(entry);
@@ -48,7 +57,8 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   const entries=tasks.map(task=>{
    const card=element('article','');
    card.className='project-dialogue-task';
-   card.append(element('p',task.input.text),element('p',statusLabels[task.status]??task.status));
+   const layout=isLayout(task);
+   card.append(element('p',task.input.text),element('p',layout&&task.status==='running'?'正在分析布局与风格':statusLabels[task.status]??task.status));
    if(task.message)card.append(element('p',task.message));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
     const source=element('p','分析目标：'+contextLabel(task.context));
@@ -63,11 +73,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
     const source=current.revisions.get(task.input.sourceRevisionId);
     card.append(element('p','后续要求 · 来源'+(source?' '+source.label:' '+task.input.sourceRevisionId)));
    }
+   if(task.planning)card.append(layoutStyle.scopeDetails(task.planning,resultList));
    if(task.references){
     const details=element('details',''),list=element('ul','');
     for(const item of task.references){
-     const row=element('li',item.projectName+' · '+referenceKinds[item.kind]+' · '+item.name);
-     row.append(element('pre',referenceDescription(item)));
+     const row=element('li',item.projectName+' · '+referenceKind(item,layout)+' · '+item.name);
+     row.append(element('pre',referenceDescription(item,layout)));
      list.append(row);
     }
     details.append(element('summary','本轮使用的资料（'+task.references.length+' 项）'),list);
@@ -98,12 +109,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   history.replaceChildren(...entries);
  }
  function renderRevision(current,entry) {
-  const {revision,label}=entry,result=revision.result;
+  const {revision,label}=entry,result=revision.result,layout=isLayout(entry.task);
   const section=element('section','');
   section.id='project-dialogue-revision-'+revision.id;
   const kind=revision.kind==='manual'?'人工修订':'分析草稿';
   section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')),
-   ...resultList('设计建议',result.advice));
+   ...(layout?layoutStyle.resultSections(result,resultList):resultList('设计建议',result.advice)));
   if(result.questions.length)section.append(...resultList('待澄清项',result.questions));
   if(entry.current&&revision.context.projectId===current.context.projectId){
    const edit=element('button','编辑这版');
@@ -111,12 +122,13 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    edit.type='button';
    edit.onclick=()=>{
     if(current.editing?.saving)return;
-    current.editing={revisionId:revision.id};
+    current.editing={revisionId:revision.id,layout};
     find('edit-source').textContent=revision.context.pageName+' · '+label;
-    editAdvice.value=result.advice.join('\n');
+    editAdvice.value=layout?'':result.advice.join('\n');
     editQuestions.value=result.questions.join('\n');
     revisionForm.hidden=false;
-    editAdvice.focus();
+    layoutStyle.showEdit(layout,result);
+    if(!layout)editAdvice.focus();
    };
    section.append(edit);
    if(isTarget(revision.context,current.context)){
@@ -126,6 +138,13 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
     follow.onclick=()=>{
      if(current.submitting)return;
      current.sourceRevisionId=revision.id;
+     current.kind=entry.task?.kind??'text-analysis';
+     if(layout&&current.layoutOptions){
+      current.layoutDraft=layoutStyle.fromTask(entry.task);
+      layoutStyle.sync(current,current.layoutOptions);
+      current.choices=new Map((entry.task.references??[]).map(item=>[referenceKey(item),item]));
+     }
+     renderReferences(current);
      showSource(current);
      saveDraft(current);
      input.focus();
@@ -145,6 +164,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
  find('clear-source-revision').onclick=()=>{
   if(!scope||scope.submitting)return;
   scope.sourceRevisionId=null;
+  scope.kind=scope.initialKind;
+  if(isLayout(scope)&&scope.layoutOptions)layoutStyle.sync(scope,scope.layoutOptions);
+  renderReferences(scope);
   showSource(scope);
   saveDraft(scope);
   input.focus();
@@ -160,8 +182,8 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   event.preventDefault();
   const current=scope,editing=current?.editing;
   if(!editing||editing.saving)return;
-  const result={advice:revisionLines(editAdvice.value),questions:revisionLines(editQuestions.value)};
-  if(!result.advice.length){editAdvice.focus();return;}
+  const result=editing.layout?layoutStyle.editValue():{advice:revisionLines(editAdvice.value),questions:revisionLines(editQuestions.value)};
+  if(!editing.layout&&!result.advice.length){editAdvice.focus();return;}
   const signature=JSON.stringify(result);
   if(editing.signature!==signature){
    editing.operationId=crypto.randomUUID();
@@ -169,6 +191,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   }
   editing.saving=true;
   saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=true;
+  layoutStyle.disableEdit(true);
   try{
    await api(current.path+'/revise',{operationId:editing.operationId,sourceRevisionId:editing.revisionId,result});
    if(scope!==current)return;
@@ -181,19 +204,30 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    feedback.textContent=error.message;
    if(error.status===409)await refresh(current);
   }finally{
-   if(scope===current)saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=false;
+   if(scope===current){
+    saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=false;
+    layoutStyle.disableEdit(false);
+   }
   }
  }
  saveRevision.onclick=revisionForm.onsubmit=submitRevision;
  function updateButtons(current) {
-  submit.disabled=!current?.context||current.submitting||current.invalidReferences;
+  const layout=isLayout(current);
+  submit.disabled=!current?.context||current.submitting||current.invalidReferences||layout&&!layoutStyle.ready(current);
+  submit.textContent=layout?'提交布局与风格分析':'提交文字分析';
+  layoutStyle.show(layout,!!current?.submitting);
   input.disabled=find('references').disabled=!!current?.submitting;
   readSource.disabled=!current?.context||current.submitting||current.readingSource||!sources.value;
  }
  function updateReferenceCount(current) {
   const count=current.choices.size;
-  find('reference-count').textContent='已选 '+count+' 项文字资料，最多 20 项。'+
+  find('reference-count').textContent='已选 '+count+(isLayout(current)?' 项补充资料':' 项文字资料')+'，最多 20 项。'+
    (current.invalidReferences?' 请重新选择或取消勾选已变化的资料。':'');
+ }
+ function referenceKind(option,layout) {
+  if(layout&&option.kind==='style')return '风格依据 · 风格版本';
+  if(layout&&option.kind==='page')return '布局补充 · 界面图层';
+  return referenceKinds[option.kind];
  }
  function renderReferences(current) {
   const all=[...(current.localOptions??[]),...[...current.externalOptions.values()].flat()];
@@ -216,12 +250,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
     if(stale)renderReferences(current);
     else updateReferenceCount(current);
    };
-   label.append(box,element('span',option.projectName+' · '+referenceKinds[option.kind]+' · '+option.name+
+   label.append(box,element('span',option.projectName+' · '+referenceKind(option,isLayout(current))+' · '+option.name+
     (stale?' · 资料已变化，请重新选择':'')));
    row.append(label);
    if(available.has(key)){
     const details=element('details','');
-    details.append(element('summary','查看资料内容'),element('pre',referenceDescription(option)));
+    details.append(element('summary','查看资料内容'),element('pre',referenceDescription(option,isLayout(current))));
     row.append(details);
    }
    return row;
@@ -277,6 +311,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    const state=await api(current.path+'?pageId='+encodeURIComponent(current.pageId));
    if(scope!==current||current.refreshId!==read)return;
    current.context=state.context;
+   if(state.layoutPlanningOptions&&JSON.stringify(current.layoutOptions)!==JSON.stringify(state.layoutPlanningOptions)){
+    if(isLayout(current)&&current.layoutOptions)current.layoutDraft=layoutStyle.draft();
+    layoutStyle.sync(current,state.layoutPlanningOptions);
+   }
    syncReferences(current,state.referenceOptions);
    find('context').textContent=state.context.projectName+' · '+contextLabel(state.context);
    render(current,state);
@@ -285,19 +323,23 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   finally{if(scope===current&&current.refreshId===read)updateButtons(current);}
  }
  function saveDraft(current) {
-  if(current&&!current.submitting)drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,
-   choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)});
+  if(current&&!current.submitting){
+   if(isLayout(current))current.layoutDraft=layoutStyle.draft();
+   drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,kind:current.kind,layoutDraft:current.layoutDraft,
+    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)});
+  }
  }
  async function send(event) {
   event.preventDefault();
   const current=scope,text=input.value.trim();
-  if(!current?.context||current.submitting||current.invalidReferences)return;
+  if(!current?.context||current.submitting||current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current))return;
   if(!text){input.focus();return;}
   const payload={pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
-   referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{})};
+   referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{}),
+   ...(isLayout(current)?{kind:current.kind,planning:layoutStyle.inputValue(current)}:{})};
   const signature=JSON.stringify(payload),previous=drafts.get(current.key);
   const operationId=previous?.signature===signature?previous.operationId:crypto.randomUUID();
-  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,
+  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,kind:current.kind,layoutDraft:isLayout(current)?layoutStyle.draft():current.layoutDraft,
    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)};
   drafts.set(current.key,submission);
   current.submitting=true;
@@ -326,15 +368,20 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   open(options={}){
    const project=getProject(),page=getPage();
    if(!project||!page)return;
-   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id,onReturn:options.onReturn,choices:new Map(),externalOptions:new Map()};
-   find('back').textContent=scope.onReturn?'返回组件分析':'返回画布';
+   const initialKind=options.kind??'text-analysis';
+   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id+':'+initialKind,onReturn:options.onReturn,initialKind,choices:new Map(),externalOptions:new Map()};
+   find('back').textContent=options.returnLabel??(scope.onReturn?'返回组件分析':'返回画布');
    const draft=drafts.get(scope.key);
    scope.sourceRevisionId=draft?.sourceRevisionId??null;
+   scope.kind=draft?.kind??initialKind;
+   scope.layoutDraft=draft?.layoutDraft;
    scope.choices=new Map(draft?.choices);
    scope.restoredChoices=!!draft?.choices;
    scope.externalOptions=new Map(draft?.externalOptions);
    showSource(scope);
    revisionForm.hidden=true;
+   layoutStyle.showEdit(false);
+   layoutStyle.disableEdit(false);
    saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=false;
    input.value=draft?.text??'';
    find('context').textContent=project.name+' · '+page.name;

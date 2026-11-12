@@ -80,6 +80,7 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #project-dialogue-form,#project-dialogue-revision-form:not([hidden]){display:grid;gap:.5rem;margin-top:1rem}
 #project-dialogue-context{overflow-wrap:anywhere}
 #project-dialogue-references{min-width:0}
+#project-dialogue-layout-controls:not([hidden]),#project-dialogue-layout-edit-fields:not([hidden]){display:grid;gap:.5rem;min-width:0}
 #project-dialogue-reference-options{max-height:20rem;overflow:auto;margin-bottom:.5rem}
 #project-dialogue-reference-options label{display:flex;align-items:baseline;gap:.4rem}
 #project-dialogue-reference-options pre{white-space:pre-wrap;overflow-wrap:anywhere}

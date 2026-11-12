@@ -7,6 +7,24 @@ export const earlierAnalysisWait='等待同一界面的较早订阅分析结束�
 const idPattern=/^[\w-]{1,100}$/;
 const records=project=>project.projectDialogue?.controls??[];
 const projectAdmissions=new WeakMap();
+const liveProduction=new WeakMap();
+
+const productionKey=(stage,record)=>`${stage}:${record.context.projectId}:${record.requestId}`;
+export function rememberProductionExecution(service,stage,record){
+ if(!record?.context?.dialogueProductionIntentId)return;
+ let live=liveProduction.get(service);
+ if(!live)liveProduction.set(service,live=new Set());
+ live.add(productionKey(stage,record));
+}
+
+export function productionRestartRequired(service,stage,record){
+ return !!record?.context?.dialogueProductionIntentId&&!liveProduction.get(service)?.has(productionKey(stage,record));
+}
+
+export function productionNotClaimed(record){
+ return record?.status==='queued'&&!record.pendingReturn&&!record.persistenceError&&
+  !record.execution?.reservedAt&&!record.execution?.startedAt&&!record.execution?.executorId;
+}
 
 export async function withWorkflowAdmission(service,id,action){
  let locks=projectAdmissions.get(service);
@@ -43,10 +61,10 @@ export async function saveTaskControl(service,id,input,allow,now=Date.now){
  return control;
 }
 
-export function analysisControlActions(task,control,{liveQueued=false,historical=false}={}){
+export function analysisControlActions(task,control,{canResume=false,interrupted=false,historical=false}={}){
  if(historical||['stopped','replaced'].includes(control?.state)||!['queued','running'].includes(task.status))return [];
- if(control?.state==='paused')return [...(liveQueued?['resume']:[]),'stop','replace'];
- return ['pause','stop','replace'];
+ if(control?.state==='paused')return [...(canResume?['resume']:[]),'stop','replace'];
+ return [...(canResume&&interrupted?['resume']:[]),'pause','stop','replace'];
 }
 
 export function overlapsTarget(project,left,right){
@@ -146,6 +164,8 @@ export function assertProductionDispatch(service,stage,record,{wait=true}={}){
  const control=productionControl(project,entry);
  if(['paused','stopped','replaced'].includes(control?.state))
   throw service.editError(control.state==='paused'?'原任务已暂停，保留原调用并等待明确继续。':'原执行安排已结束，原调用与账本继续保留。',409);
+ if(productionRestartRequired(service,stage,record))
+  throw service.editError('服务已重开，请先在工程对话或任务中心继续并核对原制作。',409);
  const reason=wait&&productionWaitReason(project,{...entry,record});
  if(reason)throw service.editError(reason,409);
 }

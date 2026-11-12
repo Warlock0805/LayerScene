@@ -11,7 +11,7 @@ export function productionIntentKind(value) {
 
 const dialogueProductionStageLabels={waiting:'待审阅',ready:'待开始',preparing:'正在准备原制作任务',submitted:'已登记原制作任务',
  rejected:'派发前准备失败',unknown:'原提交结果待核对',cancelled:'已取消'};
-const dialogueProductionTaskLabels={queued:'等待制作',running:'制作进行中',save_failed:'原返回待补存',unknown:'原调用结果待核对',
+const dialogueProductionTaskLabels={queued:'等待制作',running:'制作进行中',interrupted:'服务重开，等待继续',save_failed:'原返回待补存',unknown:'原调用结果待核对',
  candidate_ready:'原候选已保存，待采用',awaiting_review:'候选待实际审核',revision_required:'原成果待修订',
  quality_failed:'单件审核未通过',saved_pending_placement:'合格素材已保存，待装配',completed:'原成果已保存',
  stopped:'制作已停止',failed:'制作失败',closed:'原任务已结束',result_unverified:'原回复已收到，成果归属待核对'};
@@ -47,7 +47,7 @@ function productionInputLines(kind,input) {
   ...input.basis.references.map(reference=>reference.name??reference.id),'新增调用上限 '+(input.maxNewCalls??0)+' 次',input.stopCondition];
 }
 
-export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview,onControl,replacementDrafts}) {
+export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview,onControl,onRecovery,replacementDrafts}) {
  const {intent,handoff,draft,tasks,batches,historical}=entry;
  const section=productionElement('section','');
  section.id='project-dialogue-production-'+intent.id;
@@ -80,6 +80,14 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
   if(task.startedAt||task.endedAt)row.append(productionElement('p','开始 '+(task.startedAt??'尚无记录')+' · 结束 '+(task.endedAt??'尚无记录')));
   if(!historical&&onControl)row.append(...renderTaskControls(task,'project-dialogue',onControl,replacementDrafts));
   if(task.reason||task.result)row.append(productionElement('p',task.reason??task.result));
+  if(task.continuation?.message)row.append(productionElement('p',task.continuation.message));
+  if(!historical&&onRecovery){
+   if(task.actions?.restoreReturn)row.append(productionButton('补存原返回','project-dialogue-production-save-'+task.requestId,()=>onRecovery(task,'recover-task-return')));
+   else if(task.actions?.check&&task.state==='awaiting_review'&&task.stage==='component'&&task.control?.state!=='paused')
+    row.append(productionButton('核对原候选审核','project-dialogue-production-resume-'+task.requestId,()=>onRecovery(task,'continue-task')));
+   else if(task.actions?.check&&['interrupted','unknown'].includes(task.state)&&!['paused','stopped','replaced'].includes(task.control?.state))
+    row.append(productionButton('继续并核对原制作','project-dialogue-production-resume-'+task.requestId,()=>onRecovery(task,'continue-task')));
+  }
   row.append(productionElement('p','批准上限 '+(budget.maxCalls??'待核对')+' · 已调用 '+(budget.usedCalls??'待核对')+' · 预留 '+(budget.reservedCalls??'待核对')+
    ' · 未知 '+(budget.unknownCalls??'待核对')+' · 剩余 '+(budget.remainingCalls??'待核对')));
   if(task.candidate||task.hasCandidate){
@@ -94,7 +102,7 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
    row.append(productionElement('p',[outcome,review.phase,review.reason].filter(Boolean).join(' · ')));
   }
   if(!historical)row.append(productionButton('查看原任务与成果','project-dialogue-production-result-'+task.requestId,()=>onTask(task)));
-  if(!historical&&task.targetThreadId&&['running','unknown','queued','reserved','stopping'].includes(task.state))
+  if(!historical&&task.targetThreadId&&['running','unknown','queued','interrupted','reserved','stopping'].includes(task.state))
    row.append(productionButton('打开原制作聊天','project-dialogue-production-chat-'+task.requestId,()=>onChat(role,target.pageId,task.targetThreadId)));
   section.append(row);
  }

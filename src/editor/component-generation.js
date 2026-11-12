@@ -1,5 +1,5 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
-import {assertNewProductionApproval,assertProductionDispatch,productionControlStopsDispatch,productionRecords,productionWaitReason,withWorkflowAdmission} from './workflow-task-control.js';
+import {assertNewProductionApproval,assertProductionDispatch,productionControlStopsDispatch,productionRecords,productionRestartRequired,productionWaitReason,withWorkflowAdmission} from './workflow-task-control.js';
 import {assertBatchAuthorization,assertBatchResultAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
@@ -184,7 +184,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    for(const saved of waiting){
     if(!service.projects.has(saved.projectId))await service.open(saved.projectId);
     let t=taskOf(saved.projectId,saved.requestId);
-    if(productionControlStopsDispatch(service.current(t.projectId),'component',t.requestId))continue;
+    if(productionControlStopsDispatch(service.current(t.projectId),'component',t.requestId)||productionRestartRequired(service,'component',t.request))continue;
     if(t.requestStatus==='unknown'){
      t.scheduling={...t.scheduling,state:'waiting',queueReason:'原请求结果未知，先核对原执行者与调用；保留原任务和额度'};await service.save(t.projectId);continue;
     }

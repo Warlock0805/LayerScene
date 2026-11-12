@@ -11,14 +11,17 @@ const liveProduction=new WeakMap();
 
 const productionKey=(stage,record)=>`${stage}:${record.context.projectId}:${record.requestId}`;
 export function rememberProductionExecution(service,stage,record){
- if(!record?.context?.dialogueProductionIntentId)return;
+ if(!record?.context?.projectId)return;
  let live=liveProduction.get(service);
  if(!live)liveProduction.set(service,live=new Set());
  live.add(productionKey(stage,record));
 }
 
+export function productionIsLive(service,stage,record){
+ return !!record?.context?.projectId&&!!liveProduction.get(service)?.has(productionKey(stage,record));
+}
 export function productionRestartRequired(service,stage,record){
- return !!record?.context?.dialogueProductionIntentId&&!liveProduction.get(service)?.has(productionKey(stage,record));
+ return !!record?.context?.dialogueProductionIntentId&&!productionIsLive(service,stage,record);
 }
 
 export function productionNotClaimed(record){
@@ -47,7 +50,7 @@ export function taskControlInput(service,body){
  return {stage,requestId,action,operationId,...(action==='replace'?{requirements:requirements.trim()}:{})};
 }
 
-export async function saveTaskControl(service,id,input,allow,now=Date.now){
+export async function saveTaskControl(service,id,input,allow,now=Date.now,taskContinuation){
  const project=service.current(id),history=records(project);
  const prior=history.find(control=>control.operationId===input.operationId);
  if(prior){
@@ -57,7 +60,7 @@ export async function saveTaskControl(service,id,input,allow,now=Date.now){
  await allow(project);
  const control={...input,input,state:{pause:'paused',stop:'stopped',replace:'replaced',resume:'active'}[input.action],
   createdAt:new Date(now()).toISOString()};
- await service.save(id,{projectDialogue:{...project.projectDialogue,controls:[...history,control]}});
+ await service.save(id,{projectDialogue:{...project.projectDialogue,controls:[...history,control]},taskContinuation});
  return control;
 }
 
@@ -80,6 +83,7 @@ export function analysisTarget(task){
 }
 
 const terminalStatus=['completed','failed','closed'];
+const componentDispatchStates=['queued','prepared','stage_done','rejected_content'];
 
 export function productionRecords(project){
  const visual=(project.visualDrafts?.attempts??[]).map(attempt=>{
@@ -127,35 +131,44 @@ export function productionControlActions(project,entry){
  return ['pause','stop','replace'];
 }
 
-export function productionBlocksAnalysis(project,task){
+function validProductionQueue(service,project,entry) {
+ return !entry.terminal&&!executionStopped(project,'request',entry.requestId)&&
+  (!entry.task||!entry.task.paused&&componentDispatchStates.includes(entry.task.status))&&
+  !project.sceneAssembly?.batches.some(batch=>batch.id===entry.task?.assemblyScope?.batchId&&batch.enabled===false)&&
+  !['paused','stopped','replaced'].includes(productionControl(project,entry)?.state)&&
+  ['submitting','queued','running'].includes(entry.record?.status)&&!entry.record?.pendingReturn&&!entry.record?.persistenceError&&
+  productionIsLive(service,entry.stage,entry.record);
+}
+
+export function productionBlocksAnalysis(service,project,task){
  return productionRecords(project).some(entry=>{
   const dependent=task.productionReview?.tasks?.some(item=>item.requestId===entry.requestId);
   if(!dependent&&!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(entry.inFlight)return true;
-  if(entry.terminal||['stopped','replaced'].includes(productionControl(project,entry)?.state))return false;
-  return !!entry.record?.context?.dialogueProductionIntentId&&(dependent||entry.createdAt<task.createdAt);
+  return validProductionQueue(service,project,entry)&&(dependent||entry.createdAt<=task.createdAt);
  });
 }
 
-export function productionWaitReason(project,entry){
+const earlierProductionWait='等待同一界面的较早制作结束。';
+
+export function productionWaitReason(service,project,entry){
  const tasks=project.projectDialogue?.tasks??[];
  if(tasks.some(task=>{
   if(task.context.projectId!==project.id||!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(task.status==='running')return true;
   const control=taskControlFor(project,analysisStage,task.id);
-  return task.status==='queued'&&entry.record?.context?.dialogueProductionIntentId&&task.createdAt<=entry.createdAt&&
+  return task.status==='queued'&&task.createdAt<entry.createdAt&&
    !['stopped','replaced'].includes(control?.state);
  }))return earlierAnalysisWait;
  const intentId=entry.record?.context?.dialogueProductionIntentId;
- if(!intentId)return null;
  const earlier=productionRecords(project).some(other=>{
   const originalIntentId=other.record?.context?.dialogueProductionIntentId;
-  if(other.requestId===entry.requestId||originalIntentId===intentId||!overlapsTarget(project,entry,other))return false;
+  if(other.requestId===entry.requestId||intentId&&originalIntentId===intentId||!overlapsTarget(project,entry,other))return false;
   if(other.inFlight)return true;
-  return !!originalIntentId&&!other.terminal&&!['stopped','replaced'].includes(productionControl(project,other)?.state)&&
+  return validProductionQueue(service,project,other)&&
    (other.createdAt<entry.createdAt||other.createdAt===entry.createdAt&&other.requestId<entry.requestId);
  });
- return earlier?'等待同一界面的较早制作结束。':null;
+ return earlier?earlierProductionWait:null;
 }
 
 export function assertProductionDispatch(service,stage,record,{wait=true}={}){
@@ -166,6 +179,6 @@ export function assertProductionDispatch(service,stage,record,{wait=true}={}){
   throw service.editError(control.state==='paused'?'原任务已暂停，保留原调用并等待明确继续。':'原执行安排已结束，原调用与账本继续保留。',409);
  if(productionRestartRequired(service,stage,record))
   throw service.editError('服务已重开，请先在工程对话或任务中心继续并核对原制作。',409);
- const reason=wait&&productionWaitReason(project,{...entry,record});
+ const reason=wait&&productionWaitReason(service,project,{...entry,record});
  if(reason)throw service.editError(reason,409);
 }

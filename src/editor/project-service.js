@@ -386,6 +386,7 @@ export class ProjectService {
     const visualDetailFork=bindingChange?.visualDetailFork;
     const projectDialogue=bindingChange?.projectDialogue;
     const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
+    const taskContinuation=projectDialogue&&bindingChange.taskContinuation;
     const componentList=bindingChange?.componentList;
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
@@ -407,6 +408,7 @@ export class ProjectService {
     else if(projectDialogue){
       p.projectDialogue=copy(projectDialogue);
       if(suitePlanning)p.suitePlanning=copy(suitePlanning);
+      if(taskContinuation)p.taskContinuation=copy(taskContinuation);
     }
     else if(componentList)applyComponentList(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
@@ -434,6 +436,7 @@ export class ProjectService {
             else if(projectDialogue){
               current.projectDialogue=p.projectDialogue;
               if(suitePlanning)current.suitePlanning=p.suitePlanning;
+              if(taskContinuation)current.taskContinuation=p.taskContinuation;
             }
             else if(componentList)applyComponentList(current);
             else current.conversationBindings=p.conversationBindings;

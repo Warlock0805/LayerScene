@@ -2,6 +2,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {dialogueContext, dialogueVersions} from './project-dialogue.js';
 import {suiteDialogueKind} from './dialogue-suite-planning.js';
 import {digest} from './reference-planning.js';
+import {suiteStyle} from './suite-plan.js';
 import {directionReplacementFor, visualPageState, visualUnresolvedAttempt} from './page-state.js';
 import {assertApprovalExecution} from './portable-project.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -16,11 +17,31 @@ const intents=project=>project.projectDialogue?.productionIntents??[];
 const sameTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&
  a.interfaceId===b.interfaceId&&a.interfaceVersionId===b.interfaceVersionId;
 
-function currentSource(service,project,revisionId,pageId) {
+function currentSource(service,project,revisionId,pageId,selection) {
  const {revisions,heads}=dialogueVersions(project),revision=revisions.find(item=>item.id===revisionId);
  const task=project.projectDialogue?.tasks?.find(item=>item.id===revision?.taskId);
- if(task?.kind===suiteDialogueKind)throw service.editError('请先从整套规划确定要制作的实际界面，再在对应界面明确制作范围与批准。',409);
+ if(task?.kind===suiteDialogueKind&&!selection)throw service.editError('请选择整套方案中的规划页和实际界面。',409);
  const context=dialogueContext(service,project,pageId);
+ if(task?.kind===suiteDialogueKind){
+  const plan=project.suitePlanning?.draft,scope=project.suitePlanning?.scope;
+  const page=plan?.pages.find(item=>item.pageId===selection.suitePageId);
+  if(!page||plan.digest!==selection.planDigest||plan.dialogueRevisionId!==revision.id||
+     heads[revision.lineageId]!==revision.id||task.context.projectId!==project.id||
+     scope?.digest!==plan.scopeDigest||!scope.confirmation?.confirmed||revision.result.phase!=='components')
+   throw service.editError('整套方案版本或规划页已变化，请从当前方案重新选择。',409);
+  if(page.width!==context.width||page.height!==context.height)
+   throw service.editError('规划页与实际界面的尺寸不一致，请重新选择。',409);
+  if(context.pageDigest!==selection.expectedPageDigest||context.interfaceVersionId!==selection.expectedInterfaceVersionId)
+   throw service.editError('实际界面版本已变化，请重新选择目标。',409);
+  const mapping=plan.mapping.filter(item=>item.pageId===page.pageId);
+  const resources=plan.sharedResources.filter(item=>item.uses.some(use=>use.pageId===page.pageId));
+  if(resources.some(item=>item.source&&!project.versions.some(version=>version.id===item.source.versionId&&version.sha256===item.source.sha256)))
+   throw service.editError('规划页引用的正式素材版本已变化，请核对原素材。',409);
+  const suite={selection,revisionId:revision.id,planDigest:plan.digest,scopeDigest:scope.digest,styleVersionId:plan.styleVersionId,styleDigest:plan.styleDigest,
+   page,mapping,resources,dependencies:plan.dependencies?.filter(item=>resources.some(resource=>resource.key===item.resourceKey))??[]};
+  return {context,revision,task,suite};
+ }
+ if(selection)throw service.editError('当前方案没有整套规划页。',409);
  if(!task||heads[revision.lineageId]!==revision.id||!sameTarget(context,revision.context))
   throw service.editError('当前界面或方案版本已变化，请从该界面的当前方案重新明确制作。',409);
  return {revision,task,context};
@@ -33,18 +54,29 @@ export async function recordDialogueProduction(service,id,body) {
   throw service.editError('请选择当前方案和明确的制作操作。');
  const intent={id:body.operationId,revisionId:body.revisionId,kind:body.kind,source:body.source,
   text:body.source==='message'?body.text.trim():requirements[body.kind]};
+ const selection=body.suite;
+ if(selection&&(!identity(selection.suitePageId)||!/^[a-f0-9]{64}$/.test(selection.planDigest)||
+    !/^[a-f0-9]{64}$/.test(selection.expectedPageDigest)||
+    selection.expectedInterfaceVersionId!==null&&!identity(selection.expectedInterfaceVersionId)))
+  throw service.editError('请重新核对规划页和实际界面的版本。',409);
  return service.candidateOperation(id,async()=>{
   const project=service.current(id),prior=intents(project).find(item=>item.id===intent.id);
   if(prior){
-   if(prior.context.pageId!==body.pageId||Object.keys(intent).some(key=>prior[key]!==intent[key]))
+   if(prior.context.pageId!==body.pageId||Object.keys(intent).some(key=>prior[key]!==intent[key])||!isDeepStrictEqual(prior.suite?.selection,selection))
     throw service.editError('此制作要求已有其他内容，请核对原记录。',409);
    return {intent:structuredClone(prior)};
   }
-  const {context,revision,task}=currentSource(service,project,intent.revisionId,body.pageId);
+  const {context,revision,task,suite}=currentSource(service,project,intent.revisionId,body.pageId,selection);
   const existing=intents(project).find(item=>item.context.projectId===id&&item.context.pageId===context.pageId&&item.revisionId===intent.revisionId&&
-   item.kind===intent.kind&&item.source===intent.source&&item.text===intent.text);
+   item.kind===intent.kind&&item.source===intent.source&&item.text===intent.text&&isDeepStrictEqual(item.suite?.selection,selection));
   if(existing)return {intent:structuredClone(existing)};
-  Object.assign(intent,{context,revision:structuredClone(revision),analysis:{kind:task.kind,text:task.input.text,
+  if(suite){
+   const before=JSON.stringify(project);
+   await suiteStyle(service,id,suite.styleVersionId,suite.styleDigest);
+   if(service.current(id)!==project||JSON.stringify(project)!==before)
+    throw service.editError('核对正式素材期间工程已变化，请刷新后重新选择。',409);
+  }
+  Object.assign(intent,{context,revision:structuredClone(revision),...(suite?{suite:structuredClone(suite)}:{}),analysis:{kind:task.kind,text:task.input.text,
    references:structuredClone(task.references??[])},createdAt:new Date().toISOString()});
   await service.save(id,{projectDialogue:{...project.projectDialogue,productionIntents:[...intents(project),intent]}});
   return {intent};
@@ -58,7 +90,7 @@ export function freezeDialogueProduction(service,project,value) {
  if(body.pageId!==intent.context.pageId||body.projectId!==undefined&&body.projectId!==project.id||
     value.scope.pageIds.length!==1||value.scope.pageIds[0]!==body.pageId)
   throw service.editError('交接目标须与原工程对话一致。',409);
- const {context}=currentSource(service,project,intent.revisionId,body.pageId);
+ const {context,suite}=currentSource(service,project,intent.revisionId,body.pageId,intent.suite?.selection);
  const page=service.pageFor(project,body.pageId);
  let nativeInput,approvals,role;
  if(intent.kind==='visual'&&path==='/api/visual-codex/requests'){
@@ -66,6 +98,8 @@ export function freezeDialogueProduction(service,project,value) {
   if(!visual.input||visual.input.digest!==body.inputDigest||approval?.inputDigest!==body.inputDigest||
      approval.actor!=='user'||approval.purpose!=='production'||approval.callAuthorized!==true||directionReplacementFor(project,{pageId:page.id,approvalId:approval.id}))
    throw service.editError('当前视觉稿范围缺少适用的用户批准，请在整体视觉稿中确认范围、预算和停止条件。',409);
+  if(suite&&(visual.input.width!==suite.page.width||visual.input.height!==suite.page.height))
+   throw service.editError('原视觉稿批准的输入尺寸与规划页不一致，请核对实际制作范围。',409);
   if(visualUnresolvedAttempt(project,page.id))
    throw service.editError('此界面的原视觉稿请求仍待核对，请查看原请求。',409);
   if(visual.attempts.filter(attempt=>attempt.approvalId===approval.id&&attempt.dispatchedAt).length>=approval.maxCalls)
@@ -100,7 +134,7 @@ export function freezeDialogueProduction(service,project,value) {
  }else throw service.editError('制作操作与原对话明确选择的入口不匹配。',409);
  for(const approval of approvals)assertApprovalExecution(service,project.id,approval.id);
  if(value.role!==role)throw service.editError('制作操作与原职责不匹配。',409);
- return structuredClone({revisionId:intent.revisionId,target:context,requirements:intent.text,
+ return structuredClone({revisionId:intent.revisionId,target:context,requirements:intent.text,...(suite?{suite}:{}),
   input:nativeInput,approvals,operationDigest:digest(value.operation)});
 }
 

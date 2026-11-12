@@ -51,7 +51,8 @@ export function initSubscriptionSettings({root,api}) {
   const reported=counts?['input_tokens','output_tokens','total_tokens'].filter(key=>counts[key]!==undefined).map(key=>({
    input_tokens:'输入 '+counts[key],output_tokens:'输出 '+counts[key],total_tokens:'合计 '+counts[key]
   })[key]).join('、'):'';
-  usage.textContent=value.usage.message+' 剩余订阅用量以 ChatGPT 为准。'+(reported?' 最近一次收到的模型用量（token）：'+reported+'。':'');
+  usage.textContent=value.usage.message+' 剩余订阅用量以 ChatGPT 为准。'+
+   (value.usage.canTryOnce?' 核对用量后，可在工程对话明确提交一次新分析。':'')+(reported?' 最近一次收到的模型用量（token）：'+reported+'。':'');
   const previous=accounts.value;
   accounts.replaceChildren(...value.accounts.map((item,index)=>{
    const option=element('option',item.label+' · '+(index+1));

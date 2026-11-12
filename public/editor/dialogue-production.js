@@ -31,7 +31,7 @@ export function dialogueProductionChoices(revisionId,onChoose) {
 }
 
 export function dialogueProductionAdvice(intent) {
- const result=intent.revision.result;
+ const result=intent.suite?.page??intent.revision.result;
  const style=Object.entries(result.style??{}).map(([key,value])=>({palette:'配色',shape:'造型',material:'材质',effects:'效果'}[key]+ ' · '+value));
  const layout=Array.isArray(result.layout)?result.layout.map(item=>typeof item==='string'?item:item.description??item.requirement??item.name??JSON.stringify(item)):[];
  const components=(result.rows??[]).map(row=>row.name+' · '+row.description);
@@ -55,10 +55,13 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
  const target=handoff?.target??intent.context,input=handoff?.input;
  section.append(productionElement('h3',dialogueProductionCaptions[intent.kind]),productionElement('p',intent.text),
   productionElement('p',target.pageName+' · '+(input?.width??target.width)+' × '+(input?.height??target.height)+' · 方案 '+sourceLabel),
+  ...(intent.suite?[productionElement('p','整套规划页 '+intent.suite.page.name)]:[]),
   productionElement('p',draft?dialogueProductionStageLabels[draft.stage]??draft.stage:'制作要求已保存，待核对素材、范围与批准'));
  if(handoff){
   const detail=productionElement('details','');
   detail.append(productionElement('summary','查看冻结的制作交接'));
+  if(handoff.suite)detail.append(productionElement('p','规划版本 '+handoff.suite.revisionId+' · '+handoff.suite.page.name),
+   ...handoff.suite.resources.filter(item=>item.source).map(item=>productionElement('p','方案素材 '+item.row.name+' · '+item.source.versionId)));
   for(const line of productionInputLines(intent.kind,input).filter(Boolean))detail.append(productionElement('p',line));
   for(const approval of handoff.approvals)detail.append(productionElement('p','引用原批准 '+approval.id+' · 上限 '+approval.maxCalls+' 次 · '+approval.stopCondition));
   section.append(detail);

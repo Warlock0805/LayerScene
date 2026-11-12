@@ -6,7 +6,7 @@ const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
 const scope = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 
-export function controlledSubscription({planOnly = true, responses} = {}) {
+export function controlledSubscription({planOnly = true, responses, models} = {}) {
  const {publicKey, privateKey} = generateKeyPairSync('rsa', {modulusLength: 2048});
  const key = {...publicKey.export({format:'jwk'}), kid:'controlled-key', use:'sig', alg:'RS256'};
  const authorizations = [], calls = [];
@@ -19,7 +19,7 @@ export function controlledSubscription({planOnly = true, responses} = {}) {
    if (url === issuer + '/.well-known/openid-configuration') return Response.json({issuer, jwks_uri:issuer + '/jwks', revocation_endpoint:issuer + '/oauth/revoke'});
    if (url === issuer + '/jwks') return Response.json({keys:[key]});
    if (url === issuer + '/oauth/revoke') return new Response('');
-   if (url === resource + '/models') return Response.json({models:[{visibility:'list',slug:'test-model',display_name:'受控模型'},{visibility:'hidden',slug:'hidden-model',display_name:'隐藏模型'}]});
+   if (url === resource + '/models') return Response.json({models:models?.()??[{visibility:'list',slug:'test-model',display_name:'受控模型'},{visibility:'hidden',slug:'hidden-model',display_name:'隐藏模型'}]});
    if (url === resource + '/responses' && responses) return responses(input, options);
    if (url === issuer + '/api/accounts/oauth/token') {
     const body = new URLSearchParams(options.body);

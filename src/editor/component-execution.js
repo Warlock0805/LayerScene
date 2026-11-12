@@ -3,7 +3,7 @@ import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
 import {withHostImageAdmission} from './host-image-capacity.js';
-import {assertProductionDispatch,withWorkflowAdmission} from './workflow-task-control.js';
+import {assertProductionDispatch,productionRecords,productionWaitReason,withWorkflowAdmission} from './workflow-task-control.js';
 
 const fail=message=>{throw new ProjectError(message,409);};
 const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
@@ -51,14 +51,22 @@ export function componentExecutionHooks(service,original,{images=createComponent
    if(e.executorId!==r.executorId||!isDeepStrictEqual(e.delegation,d))fail('原任务已有执行者，先核对原委派；不能替换执行者重做');
    return {requestStatus:e.startedAt?'running':'queued',status:'already-claimed',executionGranted:false,message:'原执行者已领取；重复回执不授予再次执行'};
   }
-  assertProductionDispatch(service,'component',record);
+  assertProductionDispatch(service,'component',record,{wait:false});
+  const project=service.current(record.context.projectId);
+  const entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===record.requestId);
+  const reason=entry&&productionWaitReason(service,project,entry);
+  if(reason){
+   e.claimWait={reason,queuedAt:e.claimWait?.queuedAt??new Date().toISOString()};
+   e.queueReason=reason;
+   return {requestStatus:'queued',status:'execution-queued',executionGranted:false,message:reason};
+  }
   const tasks=await store.tasks();
   if(record.context.imageCoordinationId&&tasks.some(t=>t.request?.execution?.executorId===r.executorId&&t.imageCoordinationId!==record.context.imageCoordinationId))fail('该执行者已属于另一张源图，不能复用图片级协调者');
   let image;
   if(record.context.imageCoordinationId)({image}=await images.claim(record,r));
   if(!image&&(claimedExecutors.has(r.executorId)||(await store.tasks()).some(t=>t.request?.execution?.executorId===r.executorId)))fail('该执行者已用于其他组件，请派发新的无历史执行者');
   claimedExecutors.add(r.executorId);
-  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt:new Date().toISOString(),...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;
+  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt:new Date().toISOString(),...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;delete e.claimWait;
   return {requestStatus:'queued',status:'execution-reserved',executionGranted:true,message:'本件执行权已领取；图片调用仍须原账本直接授予许可'};
  }
  return {...original,

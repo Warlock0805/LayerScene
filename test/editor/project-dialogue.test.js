@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rename, rmdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -60,11 +60,11 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO,proje
  const callback=await remote.callback();
  assert.equal(callback.status,200,await callback.text());
  await first.api('/api/subscription/check',{});
- return {start,...first,project,path:'/api/projects/'+project.id+'/project-dialogue',remote,transportCalls:()=>transportCalls};
+ return {start,...first,project,privateDirectory:join(root,'private'),path:'/api/projects/'+project.id+'/project-dialogue',remote,transportCalls:()=>transportCalls};
 }
 
-async function openDialogue(t, origin, projectId) {
- const page=await openEditorPage({origin,projectId});
+async function openDialogue(t, origin, projectId, storage) {
+ const page=await openEditorPage({origin,projectId,storage});
  t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  assert.equal(page.$('#project-dialogue-button')?.disabled,false,'工程可打开工程对话');
@@ -262,6 +262,38 @@ test('双页面重复提交同一请求，保存受阻时重开并补存同次�
  assert.equal(f.transportCalls(),0);
 });
 
+test('分析提交响应丢失后，跨页面和刷新核对原任务，明确新提交才另建任务',async t=>{
+ let sent=0;
+ const f=await fixture(t,async()=>{sent++;return completed();});
+ const storage=new Map(),request='请检查每日签到的补签入口。';
+ const first=await openDialogue(t,f.origin,f.project.id,storage);
+ const second=await openDialogue(t,f.origin,f.project.id,storage);
+ const lost=first.delayNextResponse({path:f.path});
+ first.$('#project-dialogue-input').value=request;
+ const submit=first.click('#project-dialogue-submit');
+ await lost.arrived;
+ lost.disconnect();
+ await submit;
+ const original=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ second.$('#project-dialogue-input').value=request;
+ await second.$('#project-dialogue-input').oninput();
+ assert.equal(second.$('#project-dialogue-submit').textContent,'核对原分析提交');
+ first.dispose();
+
+ const refreshed=await openDialogue(t,f.origin,f.project.id,storage);
+ assert.equal(refreshed.$('#project-dialogue-input').value,request);
+ assert.equal(refreshed.$('#project-dialogue-submit').textContent,'核对原分析提交');
+ await Promise.all([refreshed.click('#project-dialogue-submit'),second.click('#project-dialogue-submit')]);
+ assert.deepEqual((await f.api(f.path)).tasks.map(task=>task.id),[original.id]);
+ assert.equal(sent,1);
+
+ refreshed.$('#project-dialogue-input').value=request;
+ await refreshed.click('#project-dialogue-submit');
+ const next=await waitForTask(f.api,f.path,task=>task.id!==original.id&&task.status==='completed');
+ assert.notEqual(next.id,original.id);
+ assert.equal(sent,2);
+});
+
 test('断流、未完成、格式异常与用量限额各自保留原文字和终态证据',async t=>{
  const partial='已经收到的分析片段';
  function stream(id,type,error){
@@ -317,6 +349,83 @@ test('断流、未完成、格式异常与用量限额各自保留原文字和�
  assert.match(reopenedPage.$('#project-dialogue-history').children[3].children[1].textContent,/限额|受限/);
  assert.equal((await reopened.api(f.path,{...base,operationId:'disconnected'})).task.status,'unknown');
  assert.equal(sent,4);
+});
+
+test('用量保存失败仍拦住新派发，重开补存原限额后可明确试一次新分析',async t=>{
+ let release,started;
+ const received=new Promise(resolve=>{started=resolve;}),response=new Promise(resolve=>{release=resolve;});
+ t.after(()=>release());
+ let sent=0;
+ const f=await fixture(t,async()=>{if(++sent!==1)return completed();started();await response;
+  return Response.json({error:{code:'subscription_sharing_usage_limit_exceeded',message:'controlled limit'}},{status:429});
+ });
+ const pageId=f.project.pages[0].id;
+ const submit=async(server,operationId)=>{
+  const {context}=await server.api(f.path);
+  return server.api(f.path,{operationId,pageId,expectedPageDigest:context.pageDigest,text:'签到用量测试 '+operationId});
+ };
+ await submit(f,'limited-original');
+ await received;
+ const journal=join(f.privateDirectory,'.subscription','usage.json'),held=journal+'.held';
+ await rename(journal,held);
+ await mkdir(journal);
+ release();
+ const original=await waitForTask(f.api,f.path,task=>task.status==='limited');
+ assert.equal(original.response.code,'subscription_sharing_usage_limit_exceeded');
+ await submit(f,'blocked-while-saving-usage');
+ await waitForTask(f.api,f.path,task=>task.id==='blocked-while-saving-usage'&&task.status==='limited');
+ assert.equal(sent,1);
+
+ await f.close();
+ await rmdir(journal);
+ await rename(held,journal);
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+f.project.id+'/open',{});
+ assert.equal((await reopened.api('/api/subscription')).analysis.code,'subscription-usage-receipt-unverified');
+ const checked=await reopened.api('/api/subscription/check',{});
+ assert.equal(checked.analysis.code,'subscription-usage-limit');
+ assert.equal(checked.usage.canTryOnce,true);
+ assert.equal(sent,1);
+
+ const page=await openDialogue(t,reopened.origin,f.project.id);
+ assert.match(page.$('#project-dialogue-submit').textContent,/一次新分析/);
+ page.$('#project-dialogue-input').value='为签到补充一天奖励规则。';
+ await page.click('#project-dialogue-submit');
+ const next=await waitForTask(reopened.api,f.path,task=>task.id!==original.id&&task.status==='completed');
+ assert.equal(next.input.usageRetry,true);
+ const tasks=(await reopened.api(f.path)).tasks;
+ assert.deepEqual(tasks[0],original);
+ assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+ assert.equal(sent,2);
+});
+
+test('派发前目录换成另一模型时，原冻结模型保留为待核对且没有调用',async t=>{
+ let release,writing,replaceModel=false;
+ const wait=new Promise(resolve=>{release=resolve;}),ready=new Promise(resolve=>{writing=resolve;});
+ t.after(()=>release());
+ let sent=0;
+ const f=await fixture(t,async()=>{sent++;return completed();},{
+  subscriptionOptions:{models:()=>[{visibility:'list',slug:replaceModel?'new-model':'test-model',display_name:'受控模型'}]},
+  projectFileIO:{async writeFile(path,body){
+   if(JSON.parse(body).projectDialogue?.tasks.at(-1)?.status==='running'){writing();await wait;}
+   return writeFile(path,body);
+  }}
+ });
+ const page=await openDialogue(t,f.origin,f.project.id);
+ page.$('#project-dialogue-input').value='检查每日签到。';
+ const submit=page.click('#project-dialogue-submit');
+ await ready;
+ replaceModel=true;
+ const status=await f.api('/api/subscription/check',{});
+ assert.equal(status.analysis.ready,true);
+ assert.equal(status.models.items[0].id,'new-model');
+ release();
+ await submit;
+ const blocked=await waitForTask(f.api,f.path,task=>task.status==='blocked');
+ assert.equal(blocked.code,'subscription-model-unverified');
+ assert.equal(blocked.model,'test-model');
+ assert.equal(blocked.usageStatus,'not-dispatched');
+ assert.equal(sent,0);
 });
 
 test('订阅额度范围无法核实时，工程记录阻塞且没有实际派发',async t=>{

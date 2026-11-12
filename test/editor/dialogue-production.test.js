@@ -16,20 +16,21 @@ import {fixtureProductionReview} from '../../test-support/production-review.js';
 const result={advice:['顶部显示签到进度，采用浅蓝色纸张。'],questions:[]};
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-async function fixture(t,{setup,componentOptions,projectFileIO}={}){
+async function fixture(t,{setup,componentOptions,projectFileIO,codexOptions,onAnalysis}={}){
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-production-'));
  const deliveries=[];
  const analyses=[];
  let active;
  const remote=controlledSubscription({responses:async(_,options)=>{
   analyses.push(JSON.parse(options.body));
+  await onAnalysis?.(analyses.at(-1));
   const type='response.completed',response={id:'resp_plan',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(result)}]}]};
   return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
  }});
  async function start(){
   if(active){active.closeAllConnections();await new Promise(resolve=>active.close(resolve));}
   const {server,origin}=await startTestServer(()=>createEditorServer({service:new ProjectService(join(root,'projects'),{projectFileIO}),
-   componentOptions,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控制作边界',async submit(envelope){deliveries.push(envelope);return {};}}},
+   componentOptions,codex:{routing:false,...codexOptions,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控制作边界',async submit(envelope){deliveries.push(envelope);return {};}}},
    subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}));
   active=server;
   const html=await(await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
@@ -143,9 +144,9 @@ test('工程对话明确按方案制作，沿原制作审批进入审阅并在�
  assert.deepEqual((await reopened.api(f.path)).production[0].intent,intent);
 });
 
-test('按方案制作组件时引用原清单、源图与逐件批准，并将原请求显示在对话',async t=>{
+async function fixtureComponentHandoff(t,options={}){
  let source;
- const f=await fixture(t,{async setup(f){
+ const f=await fixture(t,{...options,async setup(f){
   const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
   const uploaded=await f.api(f.base+'/references',{name:'签到原图.png',role:'structure',png:png.toString('base64')});
   source=uploaded.referencePlanning.references[0];
@@ -169,6 +170,7 @@ test('按方案制作组件时引用原清单、源图与逐件批准，并将�
  const approval=approved.referencePlanning.approvals[0];
  const state=await f.api(f.base+'/continuous-state/'+f.pageId);
  const {members,blockedComponentIds,newComponentIds}=state.scope;
+ await options.beforeProduction?.(f);
  const {intent}=await f.api(f.path+'/production',{operationId:'component-handoff',source:'result-button',kind:'components',revisionId:f.revisionId,pageId:f.pageId});
  const pending=f.base+'/pending-drafts';
  const operation={path:f.base+'/continuous-create',input:{pageId:f.pageId,listDigest:draft.digest,expectedPageDigest:state.pageDigest,
@@ -187,7 +189,11 @@ test('按方案制作组件时引用原清单、源图与逐件批准，并将�
  assert.equal(entry.tasks[0].approvalId,approval.id);
  assert.equal(entry.tasks[0].requestId,submitted.result.batch.members[0].requestId);
  assert.equal(entry.batches[0].batchId,submitted.result.batch.id);
- assert.equal(f.analyses.length,1);
+ return {f,entry,approval,intent,submitted};
+}
+
+test('按方案制作组件时引用原清单、源图与逐件批准，并将原请求显示在对话',async t=>{
+ const {f,entry,approval,intent,submitted}=await fixtureComponentHandoff(t);
  const requestId=entry.tasks[0].requestId;
  const control=(action)=>({stage:'component',requestId,action,operationId:action+'-cold-component'});
  await f.api(f.base+'/task-control',control('pause'));
@@ -220,6 +226,108 @@ test('按方案制作组件时引用原清单、源图与逐件批准，并将�
  const nextCold=await f.start();
  await nextCold.api(f.base+'/open',{});
  assert.equal((await nextCold.api(f.path)).production[0].tasks[1].state,'interrupted');
+});
+
+test('冷重开后继续已领取组件，先保留暂停，核对原执行者后沿原批准恢复',async t=>{
+ const {f,entry}=await fixtureComponentHandoff(t,{codexOptions:{componentExecution:true,
+  async verifyTaskRecovery({proof,challenge}){
+   if(proof.callId==='controlled-owner-completed')return {operationId:challenge.operationId,digest:challenge.digest,
+    executorId:challenge.original.executorId,status:'completed',nativeEvidence:{callId:proof.callId}};
+   return null;
+  }
+ }});
+ const requestId=entry.tasks[0].requestId,original=f.deliveries.find(item=>item.requestId===requestId);
+ const taskId=original.context.id,coordinatorThreadId=original.targetThreadId,executorId='/root/controlled-suite-owner';
+ const imageCoordinationId=original.context.imageCoordinationId;
+ const callback=(server,result)=>server.request('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId:coordinatorThreadId,status:'running',result},{Authorization:'Bearer '+original.callback.token});
+ const claim=await callback(f,{operation:'execution-claim',taskId,coordinatorThreadId,executorId,forkTurns:'none',
+  delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控边界的唯一执行者'}});
+ assert.equal(claim.status,200,await claim.clone().text());
+ assert.equal((await claim.json()).application.executionGranted,true);
+ const started=await callback(f,{operation:'execution-start',taskId,coordinatorThreadId,executorId,imageCoordinationId,evidence:'受控开始回执'});
+ assert.equal(started.status,200,await started.clone().text());
+ await f.api(f.base+'/task-control',{stage:'component',requestId,action:'pause',operationId:'pause-claimed-component'});
+ await f.api(f.base+'/save',{});
+ const restarted=await f.start();
+ await restarted.api(f.base+'/open',{});
+ const page=await openEditorPage({origin:restarted.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#project-dialogue-button');
+ await page.click('#project-dialogue-resume-'+requestId);
+ const read=async()=> (await restarted.api(f.path)).production[0].tasks[0];
+ const waiting=await read();
+ assert.equal(waiting.control.state,'paused');
+ assert.equal(waiting.continuation.status,'awaiting_owner_check');
+ assert.equal(waiting.budget.usedCalls,0);
+ const challenge=waiting.continuation.challenge;
+ const result={operation:'execution-reconcile',taskId,coordinatorThreadId,executorId,imageCoordinationId,runId:challenge.original.runId,
+  proof:{operationId:challenge.operationId,digest:challenge.digest}};
+ assert.equal((await callback(restarted,result)).status,409);
+ assert.equal((await read()).control.state,'paused');
+ result.proof.callId='controlled-owner-completed';
+ const receipt=await callback(restarted,result);
+ assert.equal(receipt.status,200,await receipt.clone().text());
+ const applied=(await receipt.json()).application;
+ assert.equal(applied.ownerContinuation.target,executorId);
+ assert.equal(applied.ownerContinuation.imageCallsAuthorized,false);
+ assert.equal((await read()).control.state,'active');
+ assert.deepEqual((await read()).budget,waiting.budget);
+ assert.equal(f.deliveries.filter(item=>item.context.kind==='component-generation').length,1);
+ await page.click('#project-dialogue-back');
+ assert.equal(page.$('#editor').hidden,false);
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const saved=(await reopened.api(f.path)).production[0].tasks[0];
+ assert.equal(saved.control.state,'active');
+ assert.equal(saved.continuation.original.executorId,executorId);
+});
+
+test('组件领取等待较早分析时保存等待依据，暂停后继续只唤醒原制作',async t=>{
+ let release,started;
+ const waiting=new Promise(resolve=>{release=resolve;}),active=new Promise(resolve=>{started=resolve;});
+ t.after(()=>release());
+ const {f,entry}=await fixtureComponentHandoff(t,{codexOptions:{componentExecution:true},
+  async onAnalysis(body){if(JSON.stringify(body.input).includes('before-component')){started();await waiting;}},
+  async beforeProduction(f){
+   const {context}=await f.api(f.path);
+   await f.api(f.path,{operationId:'before-component',pageId:f.pageId,expectedPageDigest:context.pageDigest,text:'before-component'});
+   await active;
+  }
+ });
+ const requestId=entry.tasks[0].requestId,original=f.deliveries.find(item=>item.requestId===requestId),executorId='/root/controlled-queued-owner';
+ const claim={operation:'execution-claim',taskId:original.context.id,coordinatorThreadId:original.targetThreadId,executorId,forkTurns:'none',
+  delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}};
+ const callback=()=>f.api('/api/component-codex/callback/'+requestId,{requestId,targetThreadId:original.targetThreadId,status:'running',result:claim},
+  {Authorization:'Bearer '+original.callback.token});
+ const queued=await callback();
+ assert.equal(queued.application.executionGranted,false);
+ assert.match(queued.application.message,/较早订阅分析/);
+ let task=(await f.api(f.path)).production[0].tasks[0];
+ assert.match(task.imageExecution.queueReason,/较早订阅分析/);
+ const control=action=>f.api(f.base+'/task-control',{stage:'component',requestId,action,operationId:action+'-waiting-component'});
+ await control('pause');
+ release();
+ const deadline=Date.now()+15000;
+ while(Date.now()<deadline&&(await f.api(f.path)).tasks.at(-1).status!=='completed')await delay(30);
+ assert.equal((await f.api(f.path)).tasks.at(-1).status,'completed');
+ assert.equal(f.deliveries.filter(item=>item.context.originalRequestId===requestId).length,0);
+ await control('resume');
+ const wake=()=>f.deliveries.filter(item=>item.context.originalRequestId===requestId);
+ while(Date.now()<deadline&&!wake().length)await delay(30);
+ assert.equal(wake().length,1);
+ assert.equal(wake()[0].targetThreadId,original.targetThreadId);
+ assert.equal(wake()[0].context.taskId,original.context.id);
+ assert.equal((await callback()).application.executionGranted,true);
+ assert.equal((await callback()).application.executionGranted,false);
+ await f.api(f.base+'/save',{});
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ task=(await reopened.api(f.path)).production[0].tasks[0];
+ assert.equal(task.requestId,requestId);
+ assert.equal(task.execution.executorId,executorId);
+ assert.equal(task.budget.usedCalls,0);
 });
 
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{

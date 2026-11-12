@@ -250,4 +250,7 @@ test('较新修订使未派发的旧交接重新核对，旧方案和批准记�
  assert.equal(state.heads[f.revisionId],'new-plan');
  assert.equal(state.production[0].handoff.revisionId,f.revisionId);
  assert.equal(state.production[0].handoff.approvals[0].id,project.visualDrafts.approvals[0].id);
+ await f.api(draftPath+'/cancel',{});
+ assert.equal((await f.api(f.path)).production[0].draft.stage,'cancelled');
+ assert.equal((await f.api(f.base+'/pending-drafts')).drafts.length,0);
 });

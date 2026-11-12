@@ -566,7 +566,12 @@ const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.ob
  const source=activePanelContext,trigger=$('#reference-project-dialogue');
  return openPanel('project-dialogue',projectDialogue,trigger,{onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
-const visualPanel=initVisualDrafts({onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
+function openLayoutPlanning() {
+ const source=activePanelContext,trigger=$('#visual-project-dialogue');
+ return openPanel('project-dialogue',projectDialogue,trigger,{kind:'layout-style-planning',returnLabel:'返回界面设计',
+  onReturn:()=>{if(project?.id===source.projectId&&currentPage()?.id===source.pageId)return openPanel(source.id,source.panel,source.trigger,source.options);closePanel();}});
+}
+const visualPanel=initVisualDrafts({onLayoutPlanning:openLayoutPlanning,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
  return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
 },onDetailSource:sourcePageId=>{
@@ -609,7 +614,7 @@ const exportPanel=initExportPanel({root:$('#page-export'),api,getProject:()=>pro
 const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:()=>
  activePanelContext?.options?.fromDialogue?openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button')):closePanel(),onDialogue:options=>{
  const source=activePanelContext,trigger=$('#suite-dialogue-'+options.suite.phase);
- return openPanel('project-dialogue',projectDialogue,trigger,{...options,backLabel:'返回整套规划',onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
+ return openPanel('project-dialogue',projectDialogue,trigger,{...options,returnLabel:'返回整套规划',onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
 const stylePanel=initStyleVersions({onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:returnFromContext,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
 const redesignAnalysisRoot=document.createElement('section'),redesignProductionRoot=document.createElement('section');redesignAnalysisRoot.id='redesign-analysis';redesignProductionRoot.id='redesign-production';$('#reference-planning').append(redesignAnalysisRoot);$('#component-generation').append(redesignProductionRoot);

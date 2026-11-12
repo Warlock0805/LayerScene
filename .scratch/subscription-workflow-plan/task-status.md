@@ -25,14 +25,14 @@
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，受控通过，待真实账号资格、授权范围及仅订阅额度证据 |
 | [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，新增受控通过，待真实文字样本 |
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | `0b086d86` 已集成，受控通过，待固定编辑器新增入口复验 |
-| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 独立工作树实施中 |
-| [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | 独立工作树实施中 |
-| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | 独立工作树实施中 |
+| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过，待真实图片输入能力和观察质量 |
+| [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | `3aeac35c` 已集成，受控通过，待真实布局与风格样本 |
+| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `cf9f5bb5` 已集成，受控通过，待真实整套规划样本 |
 | [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放 | 无 | `6a1b8efb` 已集成，受控通过，待真实旧工程持续核验、到期维护和冷重开 |
-| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | 独立工作树实施中 |
-| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | 等待 S08 本地集成 |
+| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | `14c51ab6` 已集成，受控通过，待真实宿主、平台许可、图片质量与采用 |
+| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | 独立工作树实施中 |
 | [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | 等待 S09 本地集成 |
-| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | 独立工作树实施中 |
+| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | `0d9b2f62` 已集成，受控通过，待真实个人订阅与旧聊天访问、固定编辑器复验 |
 
 本地实现集成后可解锁下游受控开发。各票仍以自身适用验收为关闭条件。S08 若选用身份失败的旧工程作真实样本，须先满足该样本的 S07 身份条件。
 

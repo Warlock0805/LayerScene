@@ -159,7 +159,9 @@ export async function backupProject(s,id) {
   return inventory;
  }
  await visit(root);
- const sourceBytes=Buffer.from(frozen);
+ const projection=project.projectDialogue?.productionIntents?.length?await s.readDialogueProductionArchive?.(id):null;
+ const snapshot=projection?.length?{...project,projectDialogue:{...project.projectDialogue,productionArchive:projection}}:null;
+ const sourceBytes=Buffer.from(snapshot?JSON.stringify(snapshot):frozen);
  if(total+sourceBytes.length>PORTABLE_LIMIT||files.length>=10000)fail(s,'工程备份超过 256 MB 或 10000 文件限制，请分开管理工程');
  noCredentials(s,'project.json',sourceBytes);
  files.push({path:'project.json',sha256:digest(sourceBytes),size:sourceBytes.length,base64:sourceBytes.toString('base64'),aliases:[resolve(root,'project.json')]});
@@ -187,6 +189,8 @@ export async function backupProject(s,id) {
   if(digest(await readFile(path))!==f.sha256)fail(s,`备份期间文件已变化：${f.path}，请保全原返回后重试`);
  }
  const inventory=await visit(root,'',true);
+ if(projection&&JSON.stringify(projection)!==JSON.stringify(await s.readDialogueProductionArchive(id)))
+  fail(s,'备份期间制作交接状态已变化，请核对原请求后重新备份');
  if(JSON.stringify(inventory.sort())!==JSON.stringify(files.filter(f=>f.path!=='project.json').map(f=>f.path).sort())||s.current(id)!==project||JSON.stringify(project)!==frozen)fail(s,'备份期间文件或工程已变化；请保全原返回后重新备份');
  const archive={format:'layerscene-editable-project',version:1,id:randomUUID(),createdAt:new Date().toISOString(),source:{projectId:project.id,directory:resolve(root)},files,qualifications,omitted};
  archive.digest=digest(JSON.stringify(archive));return archive;

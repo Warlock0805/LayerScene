@@ -196,8 +196,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
  });}
  async function open(id,input){return serial(async()=>{
-  const {slot,selected,interfaceId}=selection(id,input);if(!slot.current)fail('此角色聊天尚未建立');
-  return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:slot.current.host,threadId:slot.current.threadId}));
+  const {slot,selected,interfaceId}=selection(id,input);
+  const binding=input.expectedThreadId===undefined?slot.current:[slot.current,...slot.history].find(item=>
+   item?.threadId===input.expectedThreadId&&item.host===selected.host&&item.projectId===selected.projectId);
+  if(!binding)fail(input.expectedThreadId===undefined?'此角色聊天尚未建立':'原请求的聊天归属与当前工程连接不匹配，请核对原聊天记录');
+  return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:binding.host,threadId:binding.threadId}));
  });}
  async function openHistory(id,input){return serial(async()=>{
   const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);

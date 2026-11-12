@@ -18,10 +18,15 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
   const instructions=area('',3);instructions.id='planning-instruction';instructions.placeholder='说明目标页面、目标层、希望保留的内容及拆分要求';instructions.maxLength=12000;
   const analysisIntent=select([['current','分析当前图片'],['recheck','对照已保存清单与标注补充核验']]);analysisIntent.id='analysis-intent';
   const adopt=button('开始分析','continuous-adopt',()=>saveAnalysis?saveAnalysisSettings():analysisIntent.value==='recheck'?recheckSource():adoptSource());adopt.className='primary';
+  const imageDialogue=button('在工程对话分析原图','reference-image-dialogue',()=>{
+    const selected=pageSourceImage(getProject(),pageId);
+    if(selected?.kind==='reference')return onDialogue?.({imageReferenceId:selected.id});
+  });
   const sourceSummary=el('p',null,'analysis-source-summary'),extra=el('details',null,'analysis-extra-options');
   const batchSource=select([['original','导入原图'],['selected','明确选用的视觉结果']]);batchSource.id='analysis-batch-source';const batchSourceField=field('分析来源',batchSource),batchPreview=el('img',null,'analysis-batch-preview');batchSourceField.hidden=batchPreview.hidden=true;batchPreview.style.maxWidth='100%';
   extra.append(el('summary','补充分析要求（可选）'),field('分析方式',analysisIntent),field('补充分析要求（可选）',instructions));
   source.append(sourceSummary,batchSourceField,batchPreview,el('p','当前原图在主工作区选择；其他参考图与用途在“素材管理”维护。'),extra,adopt);
+  if(onDialogue)source.append(imageDialogue);
   const result=el('section',null,'planning-result-step');result.className='card';result.append(el('h2','2 · 当前界面的实际组件'));
   const sourceMap=el('div',null,'component-source-map');sourceMap.className='component-source-map';
   const mapHint=el('p','点击标注定位组件卡片；边界坐标以原图像素为准。'),listActions=el('div');listActions.className='component-list-actions';
@@ -383,9 +388,11 @@ export function initReferencePlanning({root,productionRoot,getProject,getPage=()
       batchSource.value=stored?.analysisMode??analysisSettings?.mode??'original';
     }
     const currentSource=pageSourceImage(p,pageId);
+    imageDialogue.hidden=currentSource?.kind!=='reference'||!!saveAnalysis;
     sourceSummary.textContent=currentSource?'当前图片：'+currentSource.name+'。原图显示在主工作区，点击开始分析即可；有特殊拆分要求时再补充。':'当前页面尚未绑定图片，请在主工作区选择原图后开始分析。';
     const styleCreation=p.stylePages?.creations.find(c=>c.pageId===pageId);if(styleCreation&&!saveAnalysis)sourceSummary.textContent=`正式风格：${styleCreation.style.name}；当前冻结内容：${styleCreation.content}。原图、完整预览及实际组件清单分别核对。`;renderBatchSource();
-    const selectedPageDraft=stylePageDraft(p,pageId)??pageDraft(p,pageId);
+    const currentDraft=pageDraft(p,pageId);
+    const selectedPageDraft=currentDraft?.basis.kind==='image-component-analysis'?currentDraft:stylePageDraft(p,pageId)??currentDraft;
     if(force||draft?.digest!==selectedPageDraft?.digest||styleCreation&&(draft?.basis.visualBasis?.referenceId!==selectedPageDraft?.basis.visualBasis?.referenceId||draft?.reviewDigest!==selectedPageDraft?.reviewDigest)){draft=selectedPageDraft??null;formKey=draft?`layerscene-plan-edit-${projectId}-${pageId}-${draft.digest}${styleCreation?'-'+(draft.basis.visualBasis?.referenceId??'pending')+'-'+(draft.reviewDigest??'draft'):''}`:null;let value=draft;try{value=JSON.parse(localStorage.getItem(formKey)||'null')??draft;}catch{}edit(restoreCachedTextMetadata(value??{}));
       let stored;try{stored=force?JSON.parse(localStorage.getItem(inputKey())||'null'):null;}catch{}
       visibleStep=stored?.workflowDigest===(draft?.digest??null)&&stepNodes[stored.workflowStep]&&(draft||stored.workflowStep==='source')?stored.workflowStep:draft?'result':'source';

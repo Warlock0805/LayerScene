@@ -1,6 +1,7 @@
 const responsesURL = 'https://api.openai.com/v1/responses';
 const limitCode = 'subscription_sharing_usage_limit_exceeded';
-const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_invalid_user','subscription_sharing_unsupported_capability']);
+const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_invalid_user',
+ 'subscription_sharing_unsupported_capability','unsupported_image_input','image_input_not_supported']);
 const maxStreamBytes = 2*1024*1024;
 
 function outcomeError(code, status) {
@@ -83,7 +84,8 @@ function reportedUsage(usage) {
 export async function requestDialogueAnalysis(fetchImpl, authorization, task, {prompt,images=[],details={}}={}) {
  const {model,accessToken}=authorization;
  const target=task.context;
- const text=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),...details});
+ const text=JSON.stringify({target,requirements:task.input.text,references:task.references??[],...(task.sourceRevision?{sourceRevision:task.sourceRevision}:{}),
+  ...(task.productionReview?{productionReview:task.productionReview}:{}),...details});
  const content=images.length?[{type:'input_text',text},...images.map(image_url=>({type:'input_image',image_url,detail:'high'}))]:text;
  let response;
  try{

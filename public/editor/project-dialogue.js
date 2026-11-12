@@ -1,4 +1,5 @@
 import {initDialogueHandoff} from './project-dialogue-handoff.js';
+import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
 
 const statusLabels={
@@ -14,6 +15,11 @@ const referenceKey=({projectId,kind,id})=>[projectId,kind,id].join('/');
 const referenceKinds={page:'界面',style:'风格版本',component:'组件版本',history:'补充历史'};
 const contextLabel=context=>context.pageName+' · '+context.width+' × '+context.height+(context.interfaceVersionId?' · 版本 '+context.interfaceVersionId:'');
 const ruleNames={palette:'配色',shape:'造型',material:'材质',effects:'效果'};
+const imageAnalysisKind='image-component-analysis';
+const imageLabel=image=>image.name+' · '+(image.role==='structure'?'结构参考':'风格参考')+' · '+image.width+' × '+image.height+
+ (image.interfaceVersionId?' · 界面版本 '+image.interfaceVersionId:'');
+const sameImage=(a,b)=>!!a&&!!b&&a.id===b.id&&a.sha256===b.sha256&&a.interfaceVersionId===b.interfaceVersionId;
+
 function referenceDescription(option,layout) {
  const {content}=option;
  if(option.kind==='history')return content.text+'\n来源工程 '+content.sourceProjectId+' · '+content.createdAt;
@@ -30,7 +36,7 @@ function resultList(title,items) {
  return [heading,list];
 }
 
-export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
+export function initProjectDialogue({root,api,getProject,getPage,onBack,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
  const drafts=new Map(),sources=find('source-project'),readSource=find('read-source');
@@ -44,7 +50,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
  let scope=null,timer=null;
  const handoff=initDialogueHandoff({find,api,refresh,isCurrent:current=>scope===current});
  function render(current,state) {
-  const {tasks,revisions,heads}=state;
+  const {tasks,revisions,heads,production=[]}=state;
   const counts=new Map(),byTask=new Map(),taskById=new Map(tasks.map(task=>[task.id,task]));
   current.revisions=new Map();
   for(const revision of revisions){
@@ -60,10 +66,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   const entries=tasks.map(task=>{
    const card=element('article','');
    card.className='project-dialogue-task';
+   const image=task.kind===imageAnalysisKind;
    const layout=isLayout(task);
-   card.append(element('p',task.input.text),element('p',layout&&task.status==='running'?'正在分析布局与风格':statusLabels[task.status]??task.status));
+   card.append(element('p',task.input.text),element('p',layout&&task.status==='running'?'正在分析布局与风格':image&&task.status==='running'?'正在分析原图':image&&task.status==='blocked'?'看图分析暂未派发':statusLabels[task.status]??task.status));
    if(task.message)card.append(element('p',task.message));
    if(task.executionMessage)card.append(element('p',task.executionMessage));
+   if(image)card.append(element('p',imageLabel(task.imageSource)));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
     const source=element('p','分析目标：'+(task.historical?task.context.projectName+' · ':'')+contextLabel(task.context));
     source.className='muted';
@@ -110,13 +118,47 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    }
    return card;
   });
-  history.replaceChildren(...entries);
+  const base=current.path.replace(/\/project-dialogue$/,'');
+  history.replaceChildren(...entries,...production.map(entry=>renderDialogueProduction(entry,{
+   base,sourceLabel:current.revisions.get(entry.intent.revisionId)?.label??entry.intent.revisionId,
+   onConfigure:intent=>act(current,()=>onProduction(intent)),
+   onDraft:draft=>act(current,()=>onProductionDraft(draft)),
+   onTask:task=>act(current,()=>onProductionTask(task)),
+   onBatch:batch=>act(current,()=>onProductionBatch(batch)),
+   onChat:(role,pageId,threadId)=>act(current,async()=>{const value=await onProductionChat(role,pageId,threadId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
+   onReview:production=>beginProductionReview(current,production)
+  })));
  }
  function renderRevision(current,entry) {
-  const {revision,label}=entry,result=revision.result,layout=isLayout(entry.task);
+  const {revision,label,task}=entry,result=revision.result,layout=isLayout(task);
   const section=element('section','');
   section.id='project-dialogue-revision-'+revision.id;
   const kind=revision.kind==='manual'?'人工修订':'分析草稿';
+  if(task.kind===imageAnalysisKind){
+   section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')),
+    ...resultList('图片组件',result.rows.map(item=>item.id+' '+item.name+' · '+item.description)),
+    ...resultList('普通文字',result.ordinaryTexts.map(item=>item.content+' · 独立文字层')),
+    ...resultList('艺术字',result.artworkTexts.map(item=>item.content+' · '+item.componentId)),
+    ...resultList('不确定项',result.ambiguities.map(item=>item.question+' · '+item.componentIds.join('、'))));
+   if(result.visualNotes)section.append(element('p',result.visualNotes));
+   if(entry.current&&isTarget(revision.context,current.context)&&revision.context.pageDigest===current.context.pageDigest&&
+    sameImage(task.imageSource,current.latestImageSource)){
+    const list=element('button','在组件清单中编辑');
+    list.id='project-dialogue-list-'+revision.id;
+    list.type='button';
+    list.onclick=async()=>{
+     list.disabled=true;
+     try{
+      const {project}=await api(current.path+'/component-list',{revisionId:revision.id,pageId:current.pageId});
+      if(scope===current)await onComponentList?.(project);
+     }catch(error){if(scope===current)feedback.textContent=error.message;}
+     finally{list.disabled=false;}
+    };
+    section.append(list,followButton(current,revision,task),
+     dialogueProductionChoices(revision.id,kind=>recordProduction(current,{kind,revisionId:revision.id,source:'result-button'})));
+   }
+   return section;
+  }
   section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')),
    ...(layout?layoutStyle.resultSections(result,resultList):resultList('设计建议',result.advice)));
   if(result.questions.length)section.append(...resultList('待澄清项',result.questions));
@@ -136,42 +178,104 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    };
    section.append(edit);
    if(isTarget(revision.context,current.context)){
-    const follow=element('button','基于这版继续');
-    follow.id='project-dialogue-follow-'+revision.id;
-    follow.type='button';
-    follow.onclick=()=>{
-     if(current.submitting)return;
-     current.sourceRevisionId=revision.id;
-     current.kind=entry.task?.kind??'text-analysis';
-     if(layout&&current.layoutOptions){
-      current.layoutDraft=layoutStyle.fromTask(entry.task);
-      layoutStyle.sync(current,current.layoutOptions);
-      current.choices=new Map((entry.task.references??[]).map(item=>[referenceKey(item),item]));
-     }
-     renderReferences(current);
-     showSource(current);
-     saveDraft(current);
-     input.focus();
-    };
-    section.append(follow);
+    section.append(followButton(current,revision,task),dialogueProductionChoices(revision.id,kind=>recordProduction(current,{kind,revisionId:revision.id,source:'result-button'})));
    }
   }
   return section;
  }
+ async function act(current,fn) {
+  if(scope!==current)return;
+  try{return await fn();}catch(error){if(scope===current)feedback.textContent=error.message;}
+ }
+ async function recordProduction(current,fields) {
+  if(scope!==current||current.submitting)return;
+  const payload={...fields,pageId:current.pageId};
+  const signature=JSON.stringify(payload);
+  if(current.productionSubmission?.signature!==signature)current.productionSubmission={signature,operationId:crypto.randomUUID()};
+  current.submitting=true;
+  updateButtons(current);
+  try{
+   await api(current.path+'/production',{...payload,operationId:current.productionSubmission.operationId});
+   if(scope!==current)return;
+   if(fields.source==='message'){
+    input.value='';
+    current.sourceRevisionId=null;
+    saveDraft(current,true);
+   }
+   feedback.textContent='制作要求已保存。请核对素材、范围与批准。';
+   await refresh(current);
+  }catch(error){if(scope===current)feedback.textContent=error.message;}
+  finally{current.submitting=false;if(scope===current)updateButtons(current);}
+ }
+ function beginProductionReview(current,entry) {
+  if(scope!==current||current.submitting)return;
+  if(entry.intent.context.pageId!==current.pageId){feedback.textContent='请先切换到原制作目标页面，再继续评审。';return;}
+  current.sourceRevisionId=null;
+  current.productionReviewId=entry.intent.id;
+  current.kind='text-analysis';
+  current.imageReferenceId=null;
+  current.imageSource=null;
+  input.value='请评审这次制作成果，给出需要核对的事项与修改建议。';
+  renderReferences(current);
+  showImage(current);
+  showSource(current);
+  saveDraft(current);
+  input.focus();
+ }
+ function followButton(current,revision,task) {
+  const imageSource=task?.imageSource??null;
+  const follow=element('button','基于这版继续');
+  follow.id='project-dialogue-follow-'+revision.id;
+  follow.type='button';
+  follow.onclick=()=>{
+   if(current.submitting)return;
+   current.sourceRevisionId=revision.id;
+   current.productionReviewId=null;
+   current.imageReferenceId=imageSource?.id??null;
+   current.imageSource=imageSource;
+   current.kind=task?.kind??'text-analysis';
+   if(isLayout(current)&&current.layoutOptions){
+    current.layoutDraft=layoutStyle.fromTask(task);
+    layoutStyle.sync(current,current.layoutOptions);
+    current.choices=new Map((task.references??[]).map(item=>[referenceKey(item),item]));
+   }
+   renderReferences(current);
+   showSource(current);
+   showImage(current);
+   saveDraft(current);
+   input.focus();
+  };
+  return follow;
+ }
+ function showImage(current) {
+  const source=find('image-source'),preview=find('image-preview'),image=current.imageSource;
+  source.hidden=!current.imageReferenceId;
+  preview.hidden=!image;
+  const stale=current.imageReferenceId&&current.context&&!sameImage(image,current.latestImageSource);
+  source.textContent=(image?imageLabel(image):'')+(stale?' · 原图已变化，请返回组件分析核对图片。':'');
+  if(image&&current.context)preview.src='/api/projects/'+current.context.projectId+'/references/'+image.id;
+  else preview.removeAttribute?.('src');
+  find('input-label').textContent=isLayout(current)?'本轮布局与风格分析要求':current.imageReferenceId?'本轮图片分析要求':'本轮文字分析要求';
+  updateButtons(current);
+ }
  function showSource(current) {
   const source=find('source-revision'),entry=current.revisions?.get(current.sourceRevisionId);
-  source.hidden=!current.sourceRevisionId;
+  source.hidden=!current.sourceRevisionId&&!current.productionReviewId;
   find('clear-source-revision').hidden=source.hidden;
-  source.textContent=entry?'基于 '+entry.revision.context.pageName+' · '+entry.label+' 继续'+(entry.current?'':' · 请核对当前版本'):
+  source.textContent=current.productionReviewId?'基于原制作成果继续分析':entry?'基于 '+entry.revision.context.pageName+' · '+entry.label+' 继续'+(entry.current?'':' · 请核对当前版本'):
    '请选择本轮后续要求的来源版本。';
  }
  find('clear-source-revision').onclick=()=>{
   if(!scope||scope.submitting)return;
   scope.sourceRevisionId=null;
+  scope.productionReviewId=null;
+  scope.imageReferenceId=scope.openImageReferenceId;
+  scope.imageSource=scope.imageReferenceId===scope.latestImageSource?.id?scope.latestImageSource:null;
   scope.kind=scope.initialKind;
   if(isLayout(scope)&&scope.layoutOptions)layoutStyle.sync(scope,scope.layoutOptions);
   renderReferences(scope);
   showSource(scope);
+  showImage(scope);
   saveDraft(scope);
   input.focus();
  };
@@ -216,9 +320,11 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
  }
  saveRevision.onclick=revisionForm.onsubmit=submitRevision;
  function updateButtons(current) {
-  const layout=isLayout(current);
-  submit.disabled=!current?.context||current.submitting||current.invalidReferences||layout&&!layoutStyle.ready(current);
-  submit.textContent=layout?'提交布局与风格分析':'提交文字分析';
+  const layout=isLayout(current),image=!!current?.imageReferenceId;
+  const production=!!productionIntentKind(input.value);
+  submit.disabled=!current?.context||current.submitting||!production&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
+   image&&!sameImage(current.imageSource,current.latestImageSource));
+  submit.textContent=production?'保存制作要求':layout?'提交布局与风格分析':image?'提交看图分析':'提交文字分析';
   layoutStyle.show(layout,!!current?.submitting);
   input.disabled=find('references').disabled=!!current?.submitting;
   readSource.disabled=!current?.context||current.submitting||current.readingSource||!sources.value;
@@ -315,6 +421,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    const state=await api(current.path+'?pageId='+encodeURIComponent(current.pageId));
    if(scope!==current||current.refreshId!==read)return;
    current.context=state.context;
+   current.latestImageSource=state.imageSource;
+   if(!current.imageSource&&current.imageReferenceId&&current.imageReferenceId===state.imageSource?.id)current.imageSource=state.imageSource;
+   showImage(current);
    if(state.layoutPlanningOptions&&JSON.stringify(current.layoutOptions)!==JSON.stringify(state.layoutPlanningOptions)){
     if(isLayout(current)&&current.layoutOptions)current.layoutDraft=layoutStyle.draft();
     layoutStyle.sync(current,state.layoutPlanningOptions);
@@ -323,28 +432,37 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    handoff.set(state.handoff,current);
    find('context').textContent=state.context.projectName+' · '+contextLabel(state.context);
    render(current,state);
-   if(state.tasks.some(isActive))poll(current);
+   if(state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running'].includes(task.state))))poll(current);
   }catch(error){if(scope===current&&current.refreshId===read)feedback.textContent=error.message;}
   finally{if(scope===current&&current.refreshId===read)updateButtons(current);}
  }
- function saveDraft(current) {
-  if(current&&!current.submitting){
+ function saveDraft(current,submitting=false) {
+  if(current&&(!current.submitting||submitting)){
    if(isLayout(current))current.layoutDraft=layoutStyle.draft();
-   drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,kind:current.kind,layoutDraft:current.layoutDraft,
-    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)});
+   drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,productionReviewId:current.productionReviewId,kind:current.kind,layoutDraft:current.layoutDraft,
+    imageReferenceId:current.imageReferenceId,imageSource:current.imageSource,choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)});
   }
  }
  async function send(event) {
   event.preventDefault();
   const current=scope,text=input.value.trim();
-  if(!current?.context||current.submitting||current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current))return;
+  if(!current?.context||current.submitting)return;
   if(!text){input.focus();return;}
+  const kind=productionIntentKind(text);
+  if(kind){
+   if(!current.sourceRevisionId){feedback.textContent='请先在要制作的方案上选择“基于这版继续”。';return;}
+   return recordProduction(current,{kind,revisionId:current.sourceRevisionId,source:'message',text});
+  }
+  if(current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current)||
+   current.imageReferenceId&&!sameImage(current.imageSource,current.latestImageSource))return;
   const payload={pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
    referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{}),
-   ...(isLayout(current)?{kind:current.kind,planning:layoutStyle.inputValue(current)}:{})};
+   ...(current.productionReviewId?{productionReviewId:current.productionReviewId}:{}),
+   ...(isLayout(current)?{kind:current.kind,planning:layoutStyle.inputValue(current)}:{}),
+   ...(current.imageSource?{kind:imageAnalysisKind,imageReferenceId:current.imageSource.id,expectedImageSha256:current.imageSource.sha256}:{})};
   const signature=JSON.stringify(payload),previous=drafts.get(current.key);
   const operationId=previous?.signature===signature?previous.operationId:crypto.randomUUID();
-  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,kind:current.kind,layoutDraft:isLayout(current)?layoutStyle.draft():current.layoutDraft,
+  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,productionReviewId:current.productionReviewId,kind:current.kind,imageReferenceId:current.imageReferenceId,imageSource:current.imageSource,layoutDraft:isLayout(current)?layoutStyle.draft():current.layoutDraft,
    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)};
   drafts.set(current.key,submission);
   current.submitting=true;
@@ -356,6 +474,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    if(drafts.get(current.key)===submission)drafts.delete(current.key);
    if(scope!==current)return;
    current.sourceRevisionId=null;
+   current.productionReviewId=null;
    input.value='';
    feedback.textContent='';
    await refresh(current);
@@ -365,7 +484,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    if(error.status===409)await refresh(current);
   }finally{current.submitting=false;if(scope===current)updateButtons(current);}
  }
- input.oninput=()=>saveDraft(scope);
+ input.oninput=()=>{saveDraft(scope);updateButtons(scope);};
  submit.onclick=send;
  find('form').onsubmit=send;
  find('back').onclick=()=>scope?.onReturn?scope.onReturn():onBack();
@@ -373,13 +492,17 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   open(options={}){
    const project=getProject(),page=getPage();
    if(!project||!page)return;
-   const initialKind=options.kind??'text-analysis';
-   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id+':'+initialKind,onReturn:options.onReturn,initialKind,choices:new Map(),externalOptions:new Map()};
+   const initialKind=options.kind??(options.imageReferenceId?imageAnalysisKind:'text-analysis');
+   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key:project.id+':'+page.id+':'+initialKind+(options.imageReferenceId?':'+options.imageReferenceId:''),
+    openImageReferenceId:options.imageReferenceId??null,onReturn:options.onReturn,initialKind,choices:new Map(),externalOptions:new Map()};
    find('back').textContent=options.returnLabel??(scope.onReturn?'返回组件分析':'返回画布');
    const draft=drafts.get(scope.key);
    scope.sourceRevisionId=draft?.sourceRevisionId??null;
+   scope.productionReviewId=draft?.productionReviewId??null;
    scope.kind=draft?.kind??initialKind;
    scope.layoutDraft=draft?.layoutDraft;
+   scope.imageReferenceId=scope.kind===imageAnalysisKind?draft?.imageReferenceId??scope.openImageReferenceId:null;
+   scope.imageSource=scope.imageReferenceId?draft?.imageSource??null:null;
    scope.choices=new Map(draft?.choices);
    scope.restoredChoices=!!draft?.choices;
    scope.externalOptions=new Map(draft?.externalOptions);
@@ -389,6 +512,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    layoutStyle.disableEdit(false);
    saveRevision.disabled=editAdvice.disabled=editQuestions.disabled=false;
    input.value=draft?.text??'';
+   showImage(scope);
    find('context').textContent=project.name+' · '+page.name;
    history.replaceChildren();
    handoff.clear();

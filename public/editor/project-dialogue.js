@@ -1,3 +1,5 @@
+import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
+
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
  failed:'分析未完成',blocked:'等待订阅条件','save-failed':'分析结果保存失败',unknown:'原分析结果未知',interrupted:'派发前已中断'
@@ -25,14 +27,14 @@ function resultList(title,items) {
  return [heading,list];
 }
 
-export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
+export function initProjectDialogue({root,api,getProject,getPage,onBack,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
  const drafts=new Map(),sources=find('source-project'),readSource=find('read-source');
  const revisionForm=find('revision-form'),editAdvice=find('edit-advice'),editQuestions=find('edit-questions'),saveRevision=find('save-revision');
  let scope=null,timer=null;
  function render(current,state) {
-  const {tasks,revisions,heads}=state;
+  const {tasks,revisions,heads,production=[]}=state;
   const counts=new Map(),byTask=new Map();
   current.revisions=new Map();
   for(const revision of revisions){
@@ -95,7 +97,16 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    }
    return card;
   });
-  history.replaceChildren(...entries);
+  const base=current.path.replace(/\/project-dialogue$/,'');
+  history.replaceChildren(...entries,...production.map(entry=>renderDialogueProduction(entry,{
+   base,sourceLabel:current.revisions.get(entry.intent.revisionId)?.label??entry.intent.revisionId,
+   onConfigure:intent=>act(current,()=>onProduction(intent)),
+   onDraft:draft=>act(current,()=>onProductionDraft(draft)),
+   onTask:task=>act(current,()=>onProductionTask(task)),
+   onBatch:batch=>act(current,()=>onProductionBatch(batch)),
+   onChat:(role,pageId)=>act(current,async()=>{const value=await onProductionChat(role,pageId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
+   onReview:production=>beginProductionReview(current,production)
+  })));
  }
  function renderRevision(current,entry) {
   const {revision,label}=entry,result=revision.result;
@@ -126,25 +137,61 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
     follow.onclick=()=>{
      if(current.submitting)return;
      current.sourceRevisionId=revision.id;
+     current.productionReviewId=null;
      showSource(current);
      saveDraft(current);
      input.focus();
     };
-    section.append(follow);
+    section.append(follow,dialogueProductionChoices(revision.id,kind=>recordProduction(current,{kind,revisionId:revision.id,source:'result-button'})));
    }
   }
   return section;
  }
+ async function act(current,fn) {
+  if(scope!==current)return;
+  try{return await fn();}catch(error){if(scope===current)feedback.textContent=error.message;}
+ }
+ async function recordProduction(current,fields) {
+  if(scope!==current||current.submitting)return;
+  const payload={...fields,pageId:current.pageId};
+  const signature=JSON.stringify(payload);
+  if(current.productionSubmission?.signature!==signature)current.productionSubmission={signature,operationId:crypto.randomUUID()};
+  current.submitting=true;
+  updateButtons(current);
+  try{
+   await api(current.path+'/production',{...payload,operationId:current.productionSubmission.operationId});
+   if(scope!==current)return;
+   if(fields.source==='message'){
+    input.value='';
+    current.sourceRevisionId=null;
+    saveDraft(current,true);
+   }
+   feedback.textContent='制作要求已保存。请核对素材、范围与批准。';
+   await refresh(current);
+  }catch(error){if(scope===current)feedback.textContent=error.message;}
+  finally{current.submitting=false;if(scope===current)updateButtons(current);}
+ }
+ function beginProductionReview(current,entry) {
+  if(scope!==current||current.submitting)return;
+  if(entry.intent.context.pageId!==current.pageId){feedback.textContent='请先切换到原制作目标页面，再继续评审。';return;}
+  current.sourceRevisionId=null;
+  current.productionReviewId=entry.intent.id;
+  input.value='请评审这次制作成果，给出需要核对的事项与修改建议。';
+  showSource(current);
+  saveDraft(current);
+  input.focus();
+ }
  function showSource(current) {
   const source=find('source-revision'),entry=current.revisions?.get(current.sourceRevisionId);
-  source.hidden=!current.sourceRevisionId;
+  source.hidden=!current.sourceRevisionId&&!current.productionReviewId;
   find('clear-source-revision').hidden=source.hidden;
-  source.textContent=entry?'基于 '+entry.revision.context.pageName+' · '+entry.label+' 继续'+(entry.current?'':' · 请核对当前版本'):
+  source.textContent=current.productionReviewId?'基于原制作成果继续分析':entry?'基于 '+entry.revision.context.pageName+' · '+entry.label+' 继续'+(entry.current?'':' · 请核对当前版本'):
    '请选择本轮后续要求的来源版本。';
  }
  find('clear-source-revision').onclick=()=>{
   if(!scope||scope.submitting)return;
   scope.sourceRevisionId=null;
+  scope.productionReviewId=null;
   showSource(scope);
   saveDraft(scope);
   input.focus();
@@ -280,24 +327,31 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    syncReferences(current,state.referenceOptions);
    find('context').textContent=state.context.projectName+' · '+contextLabel(state.context);
    render(current,state);
-   if(state.tasks.some(isActive))poll(current);
+   if(state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running'].includes(task.state))))poll(current);
   }catch(error){if(scope===current&&current.refreshId===read)feedback.textContent=error.message;}
   finally{if(scope===current&&current.refreshId===read)updateButtons(current);}
  }
- function saveDraft(current) {
-  if(current&&!current.submitting)drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,
+ function saveDraft(current,submitting=false) {
+  if(current&&(!current.submitting||submitting))drafts.set(current.key,{...drafts.get(current.key),text:input.value,sourceRevisionId:current.sourceRevisionId,productionReviewId:current.productionReviewId,
    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)});
  }
  async function send(event) {
   event.preventDefault();
   const current=scope,text=input.value.trim();
-  if(!current?.context||current.submitting||current.invalidReferences)return;
+  if(!current?.context||current.submitting)return;
   if(!text){input.focus();return;}
+  const kind=productionIntentKind(text);
+  if(kind){
+   if(!current.sourceRevisionId){feedback.textContent='请先在要制作的方案上选择“基于这版继续”。';return;}
+   return recordProduction(current,{kind,revisionId:current.sourceRevisionId,source:'message',text});
+  }
+  if(current.invalidReferences)return;
   const payload={pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
    referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{})};
+  if(current.productionReviewId)payload.productionReviewId=current.productionReviewId;
   const signature=JSON.stringify(payload),previous=drafts.get(current.key);
   const operationId=previous?.signature===signature?previous.operationId:crypto.randomUUID();
-  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,
+  const submission={text,signature,operationId,sourceRevisionId:current.sourceRevisionId,productionReviewId:current.productionReviewId,
    choices:new Map(current.choices),externalOptions:new Map(current.externalOptions)};
   drafts.set(current.key,submission);
   current.submitting=true;
@@ -309,6 +363,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    if(drafts.get(current.key)===submission)drafts.delete(current.key);
    if(scope!==current)return;
    current.sourceRevisionId=null;
+   current.productionReviewId=null;
    input.value='';
    feedback.textContent='';
    await refresh(current);
@@ -330,6 +385,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    find('back').textContent=scope.onReturn?'返回组件分析':'返回画布';
    const draft=drafts.get(scope.key);
    scope.sourceRevisionId=draft?.sourceRevisionId??null;
+   scope.productionReviewId=draft?.productionReviewId??null;
    scope.choices=new Map(draft?.choices);
    scope.restoredChoices=!!draft?.choices;
    scope.externalOptions=new Map(draft?.externalOptions);

@@ -1,0 +1,90 @@
+const dialogueProductionCaptions={visual:'制作整体视觉稿',components:'制作组件',instance:'修改所选图片'};
+
+export function productionIntentKind(value) {
+ if(typeof value!=='string')return null;
+ const match=/^(?:请)?按(?:照)?(?:这版|这个|此|该)?方案(?:开始)?((?:制作|生成)(?:整体视觉稿|组件)?|修改所选图片)[。！!]?$/.exec(value.trim());
+ if(!match)return null;
+ return match[1].endsWith('组件')?'components':match[1]==='修改所选图片'?'instance':'visual';
+}
+
+const dialogueProductionStageLabels={waiting:'待审阅',ready:'待开始',preparing:'正在准备原制作任务',submitted:'已登记原制作任务',
+ rejected:'派发前准备失败',unknown:'原提交结果待核对',cancelled:'已取消'};
+const dialogueProductionTaskLabels={queued:'等待制作',running:'制作进行中',save_failed:'原返回待补存',unknown:'原调用结果待核对',
+ candidate_ready:'原候选已保存，待采用',awaiting_review:'候选待实际审核',revision_required:'原成果待修订',
+ quality_failed:'单件审核未通过',saved_pending_placement:'合格素材已保存，待装配',completed:'原成果已保存',
+ stopped:'制作已停止',failed:'制作失败',closed:'原任务已结束',result_unverified:'原回复已收到，成果归属待核对'};
+
+const productionElement=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+function productionButton(text,id,action) {
+ return Object.assign(productionElement('button',text),{id,type:'button',onclick:action});
+}
+
+export function dialogueProductionChoices(revisionId,onChoose) {
+ const controls=productionElement('details','');
+ controls.append(productionElement('summary','按此方案制作'));
+ for(const [kind,label] of Object.entries(dialogueProductionCaptions)){
+  controls.append(productionButton(label,'project-dialogue-make-'+kind+'-'+revisionId,()=>onChoose(kind)));
+ }
+ return controls;
+}
+
+export function dialogueProductionAdvice(intent) {
+ const result=intent.revision.result;
+ const style=Object.entries(result.style??{}).map(([key,value])=>({palette:'配色',shape:'造型',material:'材质',effects:'效果'}[key]+ ' · '+value));
+ const layout=Array.isArray(result.layout)?result.layout.map(item=>typeof item==='string'?item:item.description??item.requirement??item.name??JSON.stringify(item)):[];
+ return [...(result.advice??[]),...layout,...style,...(result.productionRequirements??[])].join('\n');
+}
+
+export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onDraft,onTask,onBatch,onChat,onReview}) {
+ const {intent,handoff,draft,tasks,batches,historical}=entry;
+ const section=productionElement('section','');
+ section.id='project-dialogue-production-'+intent.id;
+ section.className='project-dialogue-task';
+ const target=handoff?.target??intent.context,input=handoff?.input;
+ section.append(productionElement('h3',dialogueProductionCaptions[intent.kind]),productionElement('p',intent.text),
+  productionElement('p',target.pageName+' · '+(input?.width??target.width)+' × '+(input?.height??target.height)+' · 方案 '+sourceLabel),
+  productionElement('p',draft?dialogueProductionStageLabels[draft.stage]??draft.stage:'制作要求已保存，待核对素材、范围与批准'));
+ if(handoff){
+  const detail=productionElement('details','');
+  detail.append(productionElement('summary','查看冻结的制作交接'),productionElement('pre',JSON.stringify(input,null,2)));
+  for(const approval of handoff.approvals)detail.append(productionElement('p','引用原批准 '+approval.id+' · 上限 '+approval.maxCalls+' 次 · '+approval.stopCondition));
+  section.append(detail);
+ }
+ if(draft?.message||draft?.preparation?.message)section.append(productionElement('p',draft.message??draft.preparation.message));
+ if(!historical){
+  if(!draft)section.append(productionButton('核对制作范围','project-dialogue-production-configure-'+intent.id,()=>onConfigure(intent)));
+  else if(!draft.requestId&&draft.stage!=='cancelled')section.append(productionButton('打开原交接','project-dialogue-production-draft-'+intent.id,()=>onDraft(draft)));
+  if(draft?.preparation||tasks.some(task=>task.state==='running'||task.state==='unknown')){
+   const role=draft?.role??(intent.kind==='visual'?'planning':'editing');
+   section.append(productionButton(role==='planning'?'打开界面设计聊天':'打开组件制作聊天',
+    'project-dialogue-production-chat-'+intent.id,()=>onChat(role,target.pageId)));
+  }
+ }
+ for(const task of tasks){
+  const row=productionElement('article',''),budget=task.budget;
+  row.append(productionElement('p',(dialogueProductionTaskLabels[task.state]??task.state)+' · 请求 '+task.requestId));
+  if(task.reason||task.result)row.append(productionElement('p',task.reason??task.result));
+  row.append(productionElement('p','批准上限 '+(budget.maxCalls??'待核对')+' · 已调用 '+(budget.usedCalls??'待核对')+' · 预留 '+(budget.reservedCalls??'待核对')+
+   ' · 未知 '+(budget.unknownCalls??'待核对')+' · 剩余 '+(budget.remainingCalls??'待核对')));
+  if(task.candidate||task.hasCandidate){
+   const original=base+(task.candidate?'/visual-original-images/':'/generation-candidate/')+encodeURIComponent(task.candidate?.id??task.taskId);
+   row.append(Object.assign(productionElement('img',''),{src:original,alt:task.candidate?'原视觉稿返回':'原组件候选',loading:'lazy',width:160}),
+    Object.assign(productionElement('a','查看原图'),{href:original,target:'_blank',rel:'noopener'}));
+  }
+  const visualReview=task.candidate?.review;
+  if(visualReview)row.append(productionElement('p',({pass:'保留要求审核通过',failed:'保留要求审核未通过',uncertain:'保留要求待核对'})[visualReview.status]??visualReview.status));
+  for(const review of task.review??[])row.append(productionElement('p',(review.decision==='commit-reviewed'?'单件审核合格':'单件审核退回')+(review.reason?' · '+review.reason:'')));
+  if(!historical)row.append(productionButton('查看原任务与成果','project-dialogue-production-result-'+task.requestId,()=>onTask(task)));
+  section.append(row);
+ }
+ for(const batch of batches){
+  const images=batch.progress?.images;
+  if(images)section.append(productionElement('p','批次 '+batch.batchId+' · 合格 '+images.qualified+'/'+images.total+' · 已装配 '+images.placed+'/'+images.total+
+   ' · 整屏布局 '+({pass:'审核通过',revise:'待修订'}[batch.progress.layout]??'待审核')));
+  for(const gap of batch.gaps??[])section.append(productionElement('p',gap.message));
+  if(!historical)section.append(productionButton('查看原装配批次','project-dialogue-production-batch-'+batch.batchId,()=>onBatch(batch)));
+ }
+ if(!historical&&(tasks.some(task=>task.candidate||task.hasCandidate)||batches.some(batch=>batch.progress?.images.qualified)))
+  section.append(productionButton('基于原成果继续文字评审','project-dialogue-production-review-'+intent.id,()=>onReview(entry)));
+ return section;
+}

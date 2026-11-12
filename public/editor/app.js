@@ -553,6 +553,9 @@ const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawAp
  const versionId=project.suitePlanning?.scope?.styleVersionId??project.styleLibrary?.selectedVersionId;
  return versionId?openPanel('suite-plan',suitePanel,$('#style-button'),{versionId,fromDialogue:true}):
   openPanel('style-versions',stylePanel,$('#style-button'));
+},onComponentList:saved=>{
+ acceptProject(saved);
+ return openPanel('reference-planning',planningPanel,$('#reference-button'));
 }});
 panelControllers.push(projectDialogue);
 $('#project-dialogue-button').onclick=()=>openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button'));
@@ -562,9 +565,9 @@ const projectOnboarding=initProjectOnboarding({api:rawApi,getProject:()=>project
 const revisionRoot=document.createElement('section');revisionRoot.id='codex-panel';
 const codexPanel=initCodexPanel({root:revisionRoot,api,conversations,getContext:()=>project&&!$('#editor').hidden?{project,page:currentPage()}:null,previewCandidate:showCandidate,getSelection:()=>{if(!project||$('#editor').hidden)return null;const page=currentPage(),instance=page.instances.find(value=>value.id===selectedId);return instance?{project,page,instance}:null;},acceptProject});
 const productionReviewRoot=document.createElement('section');productionReviewRoot.id='continuous-production-review';
-const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:()=>{
- const source=activePanelContext,trigger=$('#reference-project-dialogue');
- return openPanel('project-dialogue',projectDialogue,trigger,{onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
+const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:({imageReferenceId}={})=>{
+ const source=activePanelContext,trigger=$(imageReferenceId?'#reference-image-dialogue':'#reference-project-dialogue');
+ return openPanel('project-dialogue',projectDialogue,trigger,{imageReferenceId,onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
 function openLayoutPlanning() {
  const source=activePanelContext,trigger=$('#visual-project-dialogue');

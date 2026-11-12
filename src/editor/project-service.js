@@ -386,6 +386,11 @@ export class ProjectService {
     const visualDetailFork=bindingChange?.visualDetailFork;
     const projectDialogue=bindingChange?.projectDialogue;
     const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
+    const componentList=bindingChange?.componentList;
+    const applyComponentList=componentList&&(project=>{
+      project.referencePlanning=componentList.referencePlanning;
+      if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
+    });
     const dialogueBase=projectDialogue&&JSON.stringify(current);
     const visualDetailBase=visualDetailFork&&JSON.stringify(current);
     const applyVisualDetailFork=visualDetailFork&&(project=>{
@@ -403,6 +408,7 @@ export class ProjectService {
       p.projectDialogue=copy(projectDialogue);
       if(suitePlanning)p.suitePlanning=copy(suitePlanning);
     }
+    else if(componentList)applyComponentList(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -429,6 +435,7 @@ export class ProjectService {
               current.projectDialogue=p.projectDialogue;
               if(suitePlanning)current.suitePlanning=p.suitePlanning;
             }
+            else if(componentList)applyComponentList(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}
@@ -449,7 +456,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork||projectDialogue)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork||projectDialogue||componentList)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

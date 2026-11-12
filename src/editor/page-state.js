@@ -58,11 +58,11 @@ export function pageSourceImage(project,pageId) {
  const selected=refs.find(r=>r.id===visual.selection?.referenceId),uploaded=[...refs].reverse().find(r=>r.source?.kind==='page-source'&&r.source.pageId===pageId);
  const recentUpload=uploaded&&(!selected||uploaded.source.createdAt>visual.selection.confirmedAt)?uploaded:null;
  const analysis=(project.continuousCreation?.analyses??[]).find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
- const batchSource=analysis?.batchSource,activeBatchSource=batchSource&&batchSource.visualSelectionId===(visual.selection?.candidateId??null)&&(batchSource.pageSourceReferenceId??null)===(uploaded?.id??null)?batchSource.referenceId:null;
+ const sourceSelection=analysis?.batchSource??analysis?.dialogueSource,activeSource=sourceSelection&&sourceSelection.visualSelectionId===(visual.selection?.candidateId??null)&&(sourceSelection.pageSourceReferenceId??null)===(uploaded?.id??null)?sourceSelection.referenceId:null;
  const draft=[...(plan.versions??[])].reverse().find(d=>d.basis?.pageId===pageId);
  const imported=(project.imageImport?.batches??[]).flatMap(b=>b.items).find(i=>i.status==='imported'&&i.pageId===pageId);
  const creation=(project.stylePages?.creations??[]).find(c=>c.pageId===pageId);
- const ids=[activeBatchSource,recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,creation?.structure?.id,imported?.referenceId,uploaded?.id];
+ const ids=[activeSource,recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,creation?.structure?.id,imported?.referenceId,uploaded?.id];
 
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
@@ -93,6 +93,14 @@ export function currentInterfaceVersionId(project,pageId) {
  const analysis=project.continuousCreation?.analyses?.find(a=>a.pageId===pageId&&a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
  // 批量显式分析原图或选用结果时，清单归属跟随该来源；视觉选用变化后原分析仅保留历史。
  const batchSource=analysis?.batchSource;
+ const dialogueSource=analysis?.dialogueSource;
+ if(dialogueSource&&dialogueSource.visualSelectionId===visualSelection){
+  const refs=project.referencePlanning?.references??[];
+  const uploaded=[...refs].reverse().find(item=>!item.deletedAt&&item.source?.kind==='page-source'&&item.source.pageId===pageId);
+  if((uploaded?.id??null)===dialogueSource.pageSourceReferenceId&&refs.some(item=>item.id===dialogueSource.referenceId&&!item.deletedAt))
+   return dialogueSource.interfaceVersionId;
+  if(uploaded)return uploaded.id;
+ }
  return (batchSource&&batchSource.visualSelectionId===visualSelection?batchSource.interfaceVersionId:visualSelection??project.referencePlanning?.pageVersionSelections?.[pageId])??null;
 }
 export function belongsToCurrentVersion(project,pageId,basis) {

@@ -13,7 +13,7 @@ const validId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(valu
 const marker='current-session-open-v1:';
 
 // 当前聊天身份只由本机原生索引核验；会话凭据及交付记录均在工程之外。
-export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,verifyAvailability,inspectThread,createMainThread,transport,withRequestState,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
+export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,inspectThread,createMainThread,transport,withRequestState,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
  directory=resolve(directory);
  const challengeDirectory=join(directory,'challenges');
  let serial=Promise.resolve(),origin;const creating=new Set(),creationReturns=new Map();
@@ -88,6 +88,13 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   }catch(error){r.state='pending-delivery';r.message='当前聊天绑定已保存，直接交付尚未就绪；请重试原接入操作，后续请求保持阻止。';await save(r);return {operation:view(r)};}
  });}
  const scopedRecord=(record,role)=>record?.role===role?record:record?.additionalRoles?.[role]?{...record,role,...record.additionalRoles[role]}:null;
+ const activeChallenge=r=>r.activeChallenge??r.challenge;
+ function matchesActiveIdentity(r,identity){
+  const challenge=activeChallenge(r);
+  return !!identity&&challenge.operationId===r.operationId&&identity.operationId===r.operationId&&identity.digest===challenge.digest&&
+   ['host','projectId','threadId'].every(key=>identity[key]===r.identity[key]);
+ }
+ const savedActiveIdentity=r=>[r.activeIdentity,r.renewal?.identity,r.identity].find(identity=>matchesActiveIdentity(r,identity));
  async function trustedRecord(projectId,bindingId){
   if(!projectId||!bindingId)return null;
   const state=service.conversationState(projectId),matches=['planning','editing'].flatMap(role=>(state[role].associations??[]).filter(a=>a.bindingId===bindingId&&a.input.evidence===marker+a.operationId).map(association=>({role,association}))),{role,association}=matches[0]??{};
@@ -102,15 +109,21 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   await getConnectionGeneration();
   assertFrozen(scoped,{bound:true,allowExpired:true});
   if(scoped.state!=='ready')fail('当前聊天直接交付尚未就绪，请核对原接入操作');
-  if(!verifyCurrentSessionContinuity||scoped.expiresAt-now()>ttlMs/2)return scoped;
+  const needsRenewal=scoped.expiresAt-now()<=ttlMs/2;
+  if(!verifyCurrentSessionContinuity||(!needsRenewal&&savedActiveIdentity(scoped)))return scoped;
   const record=await load(projectId,scoped.operationId);
-  const challenge=copy(record.activeChallenge??record.challenge);
-  const original=copy(record.activeIdentity??record.renewal?.identity??record.identity);
-  const identity=await verifyCurrentSessionContinuity({proof:{threadId:original.threadId,projectId:original.projectId},challenge,identity:original});
-  if(!identity||['operationId','digest','host','projectId','threadId'].some(key=>identity[key]!==original[key]))fail('原工程主聊天身份无法持续核对，请沿原接入记录重新核验',403);
+  const challenge=copy(activeChallenge(record));
+  const original=savedActiveIdentity(record);
+  const proof={threadId:record.identity.threadId,projectId:record.identity.projectId};
+  const identity=original
+   ?await verifyCurrentSessionContinuity({proof,challenge,identity:copy(original)})
+   :await recoverCurrentSessionIdentity?.({proof,challenge});
+  if(!matchesActiveIdentity(record,identity))fail(original?'原工程主聊天身份无法持续核对':'旧工程缺少与活动挑战匹配的身份，无法核对该挑战的原生文件事件',403);
   const available=await verifyAvailability?.({binding:scoped.binding,connectionGeneration:record.connectionGeneration});
-  if(available?.status!=='available'||available.host!==original.host||available.projectId!==original.projectId||available.threadId!==original.threadId||available.connectionGeneration!==record.connectionGeneration)fail('原工程主聊天当前不可用，请恢复连接后核对原请求');
+  if(available?.status!=='available'||available.host!==identity.host||available.projectId!==identity.projectId||available.threadId!==identity.threadId||available.connectionGeneration!==record.connectionGeneration)fail('原工程主聊天当前不可用，请恢复连接后核对原请求');
   await getConnectionGeneration();assertFrozen(scoped,{bound:true,allowExpired:true});
+  if(!original)record.activeIdentity=copy(identity);
+  if(!needsRenewal){await save(record);return scopedRecord(record,scoped.role);}
   const expiresAt=now()+ttlMs;
   for(const role of [record.role,...Object.keys(record.additionalRoles??{})]){
    const current=scopedRecord(record,role);
@@ -136,7 +149,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  async function probeChallenge({workspaceId,bindingId,proof,challenge}){
   const r=await ensureConnection(workspaceId,bindingId);if(!r)return undefined;
   if(proof?.threadId!==r.binding.threadId||proof.projectId!==r.binding.projectId||challenge?.expectedHost!==r.binding.host)fail('宿主诊断与当前聊天私有归属不匹配');
-  await getConnectionGeneration();assertFrozen(r,{bound:true});if(r.state!=='ready')fail('当前聊天直接交付尚未就绪');return {...copy(r.activeChallenge??r.challenge),...(verifyCurrentSessionContinuity?{establishedIdentity:copy(r.activeIdentity??r.renewal?.identity??r.identity)}:{})};
+  await getConnectionGeneration();assertFrozen(r,{bound:true});if(r.state!=='ready')fail('当前聊天直接交付尚未就绪');return {...copy(activeChallenge(r)),...(verifyCurrentSessionContinuity?{establishedIdentity:copy(savedActiveIdentity(r))}:{})};
  }
  async function inspect(id,operationId){const r=await load(id,operationId);return {operation:view(r),...(r.session?{delivery:await delivery.inspect({sessionId:r.session.sessionId})}:{})};}
  async function claim(id,input){
@@ -164,7 +177,13 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  }
  async function renewBegin(id,input){return lock(async()=>{
   requireVerifier();rejectClientIdentity(input);if(input.confirmed!==true)fail('请明确重新核验工程主聊天连接',400);const r=await load(id,input.operationId),generation=await getConnectionGeneration();assertFrozen(r,{bound:true,allowExpired:true,connectionGeneration:generation});
-  if(!r.renewal||r.renewal.state==='completed'||now()>=r.renewal.challenge.expiresAt||r.renewal.connectionGeneration!==generation){const createdAt=now(),expiresAt=createdAt+ttlMs,text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,projectId:id,role:r.role,renewal:true,connectionGeneration:generation,nonce:randomBytes(32).toString('hex'),createdAt,expiresAt}),path=join(challengeDirectory,randomUUID()+'.json');await writeFile(path,text,{mode:0o600,flag:'wx'});r.activeIdentity??=copy(r.renewal?.identity??r.identity);r.renewal={state:'prepared',connectionGeneration:generation,challenge:{mode:'current-session-open-v1',operationId:r.operationId,digest:hash(text),createdAt,expiresAt,expectedHost:'local',expectedProject:copy(r.expectedProject),artifact:{path,sha256:hash(text)}}};await save(r);}
+  if(!r.renewal||r.renewal.state==='completed'||now()>=r.renewal.challenge.expiresAt||r.renewal.connectionGeneration!==generation){
+   const createdAt=now(),expiresAt=createdAt+ttlMs,text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,projectId:id,role:r.role,renewal:true,connectionGeneration:generation,nonce:randomBytes(32).toString('hex'),createdAt,expiresAt}),path=join(challengeDirectory,randomUUID()+'.json');await writeFile(path,text,{mode:0o600,flag:'wx'});
+   const identity=savedActiveIdentity(r);
+   if(identity)r.activeIdentity=copy(identity);
+   else delete r.activeIdentity;
+   r.renewal={state:'prepared',connectionGeneration:generation,challenge:{mode:'current-session-open-v1',operationId:r.operationId,digest:hash(text),createdAt,expiresAt,expectedHost:'local',expectedProject:copy(r.expectedProject),artifact:{path,sha256:hash(text)}}};await save(r);
+  }
   return {operation:{...view(r),challenge:copy(r.renewal.challenge)},instructions:{tool:'open_in_codex',arguments:{target:{type:'file',path:r.renewal.challenge.artifact.path}},message:'在同一工程主聊天打开此精确文件完成连接续期；沿原请求与原批准继续。'}};
  });}
  async function renewComplete(id,input){return lock(async()=>{
@@ -189,7 +208,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   let record=await read(source.operationId),current=state[role].current;
   if(current){const trusted=await trustedRecord(id,current.id);if(trusted?.state==='ready'&&trusted.identity.threadId===source.identity.threadId)return {operation:view(trusted),reused:true};if(current.currentSession?.operationId!==source.operationId)fail('本职责已有其他聊天，请明确接续后再开始');}
   const scoped={...source,role},proof=sessionProof(scoped);
-  const verify=async()=>{assertFrozen(source,{bound:true});const identity=await (verifyCurrentSessionContinuity??verifyCurrentSession)({proof:{threadId:source.identity.threadId,projectId:source.expectedProject.projectId},challenge:copy(source.activeChallenge??source.challenge),identity:copy(source.activeIdentity??source.renewal?.identity??source.identity)});if(!identity||identity.threadId!==source.identity.threadId||identity.digest!==(source.activeChallenge??source.challenge).digest)fail('原主聊天原生身份已变化，请重新核验',403);return copy(source.identity);};
+  const verify=async()=>{assertFrozen(source,{bound:true});const identity=await (verifyCurrentSessionContinuity??verifyCurrentSession)({proof:{threadId:source.identity.threadId,projectId:source.expectedProject.projectId},challenge:copy(activeChallenge(source)),identity:copy(savedActiveIdentity(source))});if(!matchesActiveIdentity(source,identity))fail('原主聊天原生身份已变化，请重新核验',403);return copy(source.identity);};
   if(!current){const saved=await service.bindConversation(id,{actor:'user',role,operationId:source.operationId,evidence:marker+source.operationId,binding:{host:source.identity.host,projectId:source.identity.projectId,threadId:source.identity.threadId,title:source.identity.threadTitle||'工程主聊天'}},{currentSession:proof,reverifyCurrentSession:verify,beforePublish:()=>assertFrozen(source,{bound:true})});current=saved[role].current;}
   if(!isDeepStrictEqual(current.currentSession,proof))fail('本职责保存的主聊天核验范围不一致');
   record.additionalRoles??={};record.additionalRoles[role]={binding:copy(current),state:'pending-delivery',session:null};await save(record);

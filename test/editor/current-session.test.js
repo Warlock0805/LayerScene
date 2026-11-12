@@ -17,6 +17,148 @@ import {createCurrentSessionDelivery} from '../../src/bridge/current-session-del
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
+test('旧工程从活动挑战的原生事件恢复连接，保留待续期挑战及原交付，冷重开后仍可延续',async t=>{
+ let clock=Date.now();
+ const projectFixture=await formalStyleFixture(t);
+ const f=await nativeFixture(t,{projectFixture,continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost});
+ const initial=await begin(f);await f.open(initial.operation);const connected=await complete(f);
+ const reused=await f.call(f.base+'/reuse',{confirmed:true,role:'planning'});
+ const projectPath=`/api/projects/${f.project.id}`;
+ const diagnosis=await f.call(projectPath+'/conversations/diagnostics',{confirmed:true,role:'editing',operationId:'legacy-original-request'});
+ clock+=30001;
+ const input={confirmed:true,operationId:'current-open'};
+ const active=await f.call(f.base+'/renew-begin',input);await f.open(active.operation);
+ assert.equal((await f.call(f.base+'/renew-complete',{...input,threadId:currentThread})).httpStatus,200);
+ clock+=10000;
+ const pending=await f.call(f.base+'/renew-begin',input);
+ const statusPath=f.base+'/status?operationId=current-open';
+ const before=await f.call(statusPath),projectBefore=await f.call(projectPath);
+ assert.equal(before.delivery.deliveries[0].requestId,diagnosis.operation.operationId);
+ const recordPath=join(f.sessionDirectory,createHash('sha256').update(input.operationId).digest('hex')+'.json');
+ await f.close();
+ // 旧版本替换待续期记录后，只留下活动挑战、首次身份和新的待续期挑战。
+ const legacy=JSON.parse(await readFile(recordPath,'utf8'));
+ delete legacy.activeIdentity;
+ await writeFile(recordPath,JSON.stringify(legacy));
+ clock+=50001;
+ const reopened=await f.reopen();
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:reopened.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#conversation-button');await page.click('#conversation-editing-preflight');
+ assert.match(page.$('#conversation-status').textContent,/当前聊天连接时效：已验证/);
+ const preflight=(editor,role)=>editor.call(projectPath+'/conversations/preflight',{role});
+ const editing=await preflight(reopened,'editing'),planning=await preflight(reopened,'planning');
+ assert.equal(editing.currentSession.verified,true,JSON.stringify(editing.currentSession));
+ assert.equal(planning.currentSession.verified,true,JSON.stringify(planning.currentSession));
+ assert.equal(editing.binding.id,connected.operation.binding.id);
+ assert.equal(planning.binding.id,reused.operation.binding.id);
+ assert.equal(editing.currentSession.operationId,'current-open');
+ assert.equal(planning.currentSession.operationId,'current-open');
+ const after=await reopened.call(statusPath);
+ assert.equal(after.operation.expiresAt,clock+60000);
+ assert.deepEqual(after.delivery.deliveries,before.delivery.deliveries);
+ assert.deepEqual(await reopened.call(projectPath),projectBefore);
+ assert.deepEqual(await readFile(projectFixture.reference.path),projectFixture.png);
+ assert.deepEqual((await reopened.call(f.base+'/renew-begin',input)).operation.challenge,pending.operation.challenge);
+ await page.click('#conversation-back');await page.click('#save-button');
+ await reopened.close();
+ clock+=60001;
+ const cold=await f.reopen();
+ assert.equal((await preflight(cold,'editing')).currentSession.verified,true);
+ assert.equal((await preflight(cold,'planning')).currentSession.verified,true);
+ assert.equal((await cold.call(statusPath)).operation.expiresAt,clock+60000);
+ // 第二个有效事件不能取代已保存的第一个活动身份。
+ const events=new DatabaseSync(join(f.home,'thread_history_1.sqlite'));
+ const changed=events.prepare('SELECT rowid,item_json FROM thread_items WHERE item_json LIKE ?').get('%'+active.operation.challenge.artifact.path.split(/[\\/]/).at(-1)+'%');
+ const updated={...JSON.parse(changed.item_json),id:'different-native-call'};
+ events.prepare('UPDATE thread_items SET item_json=? WHERE rowid=?').run(JSON.stringify(updated),changed.rowid);events.close();
+ clock+=60001;
+ const rejected=await preflight(cold,'editing');
+ assert.equal(rejected.currentSession.verified,false);
+ assert.match(rejected.currentSession.message,/身份无法持续核对/);
+ assert.equal(f.queue.length,0);
+});
+
+test('续期准备沿活动挑战保留旧版已保存身份，即使另一个字段还保存首次身份',async t=>{
+ let clock=Date.now();
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost});
+ const initial=await begin(f);await f.open(initial.operation);await complete(f);
+ clock+=30001;
+ const input={confirmed:true,operationId:'current-open'};
+ const active=await f.call(f.base+'/renew-begin',input);await f.open(active.operation);
+ const connected=await f.call(f.base+'/renew-complete',{...input,threadId:currentThread});
+ assert.equal(connected.httpStatus,200);
+ const recordPath=join(f.sessionDirectory,createHash('sha256').update(input.operationId).digest('hex')+'.json');
+ await f.close();
+ const legacy=JSON.parse(await readFile(recordPath,'utf8'));
+ legacy.activeIdentity=legacy.identity;
+ await writeFile(recordPath,JSON.stringify(legacy));
+ const reopened=await f.reopen();
+ const pending=await reopened.call(f.base+'/renew-begin',input);
+ assert.equal(pending.httpStatus,200);
+ assert.notEqual(pending.operation.challenge.digest,active.operation.challenge.digest);
+ const history=join(f.home,'thread_history_1.sqlite');
+ await rename(history,history+'.paused');
+ const status=await reopened.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'});
+ assert.equal(status.currentSession.verified,true,JSON.stringify(status.currentSession));
+ assert.equal(status.currentSession.expiresAt,connected.operation.expiresAt);
+ assert.equal(status.binding.id,connected.operation.binding.id);
+ assert.equal(f.queue.length,0);
+});
+
+test('旧工程找不到活动挑战原事件时保留阻塞，用户可从原操作重新核验并返回画布',async t=>{
+ let clock=Date.now();
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost});
+ await f.service.addText(f.project.id,{content:'原始文字'});
+ const initial=await begin(f);await f.open(initial.operation);const connected=await complete(f);
+ const reused=await f.call(f.base+'/reuse',{confirmed:true,role:'planning'});
+ const projectPath=`/api/projects/${f.project.id}`;
+ clock+=30001;
+ const input={confirmed:true,operationId:'current-open'};
+ const active=await f.call(f.base+'/renew-begin',input);await f.open(active.operation);
+ const renewed=await f.call(f.base+'/renew-complete',{...input,threadId:currentThread});
+ assert.equal(renewed.httpStatus,200);
+ clock+=10000;
+ const pending=await f.call(f.base+'/renew-begin',input);
+ const recordPath=join(f.sessionDirectory,createHash('sha256').update(input.operationId).digest('hex')+'.json');
+ await f.close();
+ const legacy=JSON.parse(await readFile(recordPath,'utf8'));
+ legacy.activeIdentity=legacy.identity;
+ await writeFile(recordPath,JSON.stringify(legacy));
+ const events=new DatabaseSync(join(f.home,'thread_history_1.sqlite'));
+ events.prepare('DELETE FROM thread_items WHERE item_json LIKE ?').run('%'+active.operation.challenge.artifact.path.split(/[\\/]/).at(-1)+'%');events.close();
+ clock+=50001;
+ const reopened=await f.reopen();
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:reopened.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('.instance');page.$('#codex-instruction').value='保留原文字修改要求';
+ await page.click('#conversation-button');await page.click('#conversation-editing-preflight');
+ const before=await reopened.call(projectPath);
+ assert.match(page.$('#conversation-status').textContent,/当前聊天连接时效：待核实（旧工程缺少与活动挑战匹配的身份，无法核对该挑战的原生文件事件/);
+ const statusPath=f.base+'/status?operationId=current-open';
+ assert.equal((await reopened.call(statusPath)).operation.expiresAt,renewed.operation.expiresAt);
+ await page.click('#conversation-editing-renew');
+ const instructions=JSON.parse(page.$('#conversation-editing-renew-instructions').textContent);
+ assert.deepEqual(instructions,{tool:pending.instructions.tool,arguments:pending.instructions.arguments});
+ await page.click('#conversation-editing-renew-complete');
+ assert.match(page.$('#conversation-status').textContent,/续期尚未取得同一主聊天的新原生文件核验/);
+ await f.open(pending.operation);await page.click('#conversation-editing-renew-complete');
+ assert.match(page.$('#conversation-status').textContent,/当前聊天连接续期已保存/);
+ await page.click('#conversation-back');
+ assert.equal(page.$('#codex-instruction').value,'保留原文字修改要求');
+ const editing=await reopened.call(projectPath+'/conversations/preflight',{role:'editing'});
+ const planning=await reopened.call(projectPath+'/conversations/preflight',{role:'planning'});
+ assert.equal(editing.currentSession.verified,true);
+ assert.equal(planning.currentSession.verified,true);
+ assert.equal(editing.binding.id,connected.operation.binding.id);
+ assert.equal(planning.binding.id,reused.operation.binding.id);
+ assert.equal(editing.currentSession.operationId,input.operationId);
+ assert.deepEqual(await reopened.call(projectPath),before);
+ assert.equal(f.queue.length,0);
+});
+
 test('人工续期与自动延续交叠时保留较晚有效期，下一张挑战不丢失当前证明',async t=>{
  let clock=Date.now();
  const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000}});
@@ -127,7 +269,7 @@ async function nativeFixture(t,options={}){
  await writeFile(join(home,'.codex-global-state.json'),'{}');
  const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
  const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery'),...options.nativeOptions,...(options.currentSessionOptions?.now?{now:options.currentSessionOptions.now}:{})});
- if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,...options.codex};
+ if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:native.recoverCurrentSessionIdentity,...options.codex};
  const f=await fixture(t,{...options,currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
  async function open(operation,{explicitThread=false,projectId='native-project'}={}){
   const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=options.currentSessionOptions?.now?.()??Date.now();
@@ -145,11 +287,18 @@ async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bin
  const root=projectFixture?.root??await mkdtemp(join(tmpdir(),'ls-current-session-')),service=projectFixture?.service??new ProjectService(root),project=projectFixture?structuredClone(service.current(projectFixture.id)):await service.create({name:'当前聊天工程',width:256,height:256});
  if(!unboundProject){await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
  await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});}
- const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,codex:{routing:true,...codex}}));
- t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
- const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
- return {...running,root,service,project,call,base:`/api/projects/${project.id}/current-session`};
+ const activeServers=[];
+ t.after(async()=>{await Promise.all(activeServers.map(close=>close()));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
+ async function start(editorService){
+  const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,codex:{routing:true,...codex}}));
+  let closing;
+  const close=()=>closing??=new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);});
+  activeServers.push(close);
+  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
+  return {...running,service:editorService,call,close};
+ }
+ return {...await start(service),root,project,base:`/api/projects/${project.id}/current-session`,reopen:async()=>{const cold=new ProjectService(root);await cold.open(project.id);return start(cold);}};
 }
 
 test('缺少独立原生核验器时当前聊天接入明确失败，保留原组件制作聊天',async t=>{

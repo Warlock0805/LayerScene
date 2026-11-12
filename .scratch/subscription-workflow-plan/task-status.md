@@ -1,6 +1,6 @@
 # 新旧任务状态总览
 
-核对日期：2026-11-12。统计仅包含主工作区 `.scratch/<feature>/issues/`，排除独立工作树和历史副本。任务范围、状态字段与已有验收记录已核对；本次没有运行产品验收或查询会改变连接状态的接口。现场状态引用最近保存证据，不作为本机此刻连接可用的证明。
+核对日期：2026-11-12。统计以主工作区 `.scratch/<feature>/issues/` 为准。旧现场状态沿用最近保存的证据；本次验收进度记录于各新票。
 
 ## 总体状态
 
@@ -11,30 +11,32 @@
 | 合计 | 149 | 126 | 3 | 20 |
 
 - `Status: ready-for-agent` 表示范围足够明确；是否完成由 `Resolution: completed` 和适用验收证据判断。新旧 20 张开放票均没有完成 Resolution。
-- 新 11 票的范围、依赖与验收已确认并发布，实施状态均为未启动。当前仍是文档阶段，尚未执行开发、账号、身份、模型或图片调用。
+- 新 11 票已进入本地开发，集成分支为 `codex/subscription-workflow-integration-20261112`，文档基线为 `75af3385`。真实接入及调用按各自验证单授权和留证。
 - 原 9 票保持开放，旧持续目标保持暂停；其历史批准、原请求及剩余额度不因本次确认自动接续。依赖已满足也不等于获得新的执行授权。
 - 126 张完成票保留其原适用范围及证据。本次只核对记录，不宣称重新验证全部旧功能；新增回归或兼容问题单独追踪。
 - 3 张 `wontfix` 为已被替代的连接流程，保留原历史及未勾条件，不作为待开发事项，也不计为完成。
 
-## 新任务：11 张均未启动
+## 新任务实施与验收
 
-前缀 S 表示本次订阅协作任务，各票均为 `ready-for-agent`，验收复选框保持未勾选。
+前缀 S 表示本次订阅协作任务，各票均为 `ready-for-agent`。
 
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
-| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放，新增范围尚未验收 | 无未完成任务前置 | 未启动，待开发阶段明确指令 |
-| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放，新增范围尚未验收 | S01 | 未启动，待开发阶段明确指令 |
-| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放，新增范围尚未验收 | S02 | 未启动，待开发阶段明确指令 |
-| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放，新增范围尚未验收 | S03 | 未启动，待开发阶段明确指令 |
-| [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放，新增范围尚未验收 | S03 | 未启动，待开发阶段明确指令 |
-| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放，新增范围尚未验收 | S03 | 未启动，待开发阶段明确指令 |
-| [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放，新增范围尚未验收 | 无未完成任务前置 | 未启动，待开发阶段明确指令 |
-| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放，新增范围尚未验收 | S03 | 未启动，待开发阶段明确指令 |
-| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放，新增范围尚未验收 | S08 | 未启动，待开发阶段明确指令 |
-| [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放，新增范围尚未验收 | S09 | 未启动，待开发阶段明确指令 |
-| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放，新增范围尚未验收 | S03 | 未启动，待开发阶段明确指令 |
+| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | 独立工作树实施中 |
+| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | 等待 S01 本地集成 |
+| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 等待 S02 本地集成 |
+| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 等待 S03 本地集成 |
+| [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
+| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
+| [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放 | 无 | 独立工作树实施中 |
+| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | 等待 S03 本地集成 |
+| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | 等待 S08 本地集成 |
+| [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | 等待 S09 本地集成 |
+| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | 等待 S03 本地集成 |
 
-开发获准后的初始可选项为 S01、S07。S07 不阻止订阅分析；S08 使用有效制作连接时不必等待 S07，但选用身份失败的旧工程时须先满足该样本的身份条件。S04–S06 和 S11 可在 S03 完成后分别推进。
+本地实现集成后可解锁下游受控开发。各票仍以自身适用验收为关闭条件。S08 若选用身份失败的旧工程作真实样本，须先满足该样本的 S07 身份条件。
+
+集成基线 `75af3385` 上，`node --test --test-concurrency=2 test/editor/two-workspaces-browser.test.js test/editor/suite-plan.test.js` 通过 13 项，涵盖既有规划、范围冻结、修订、保存重开和画布返回。测试使用临时回环服务及受控外部响应。
 
 ## 旧开放任务：9 张均保留原暂停边界
 

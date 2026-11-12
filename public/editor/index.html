@@ -48,6 +48,22 @@
 <aside id="workflow-panel" aria-label="创作面板" hidden><div class="workflow-tools"><button id="workflow-size" aria-expanded="false">展开宽视图</button></div><p id="workspace-context" role="status"></p><nav id="function-tools" aria-label="当前功能工具"><div id="creation-tools" hidden></div><div id="analysis-tools" hidden></div><div id="production-tools" hidden><button id="experience-button" disabled>制作经验</button></div><div id="style-tools" hidden></div><div id="assets-tools" hidden></div><div id="tasks-tools" hidden></div></nav><section id="batch-component-production" hidden></section><section id="batch-visual-creation" hidden></section><section id="batch-image-import" hidden></section><section id="project-dialogue" hidden>
   <h1>工程对话</h1><button id="project-dialogue-back" type="button">返回画布</button>
   <p id="project-dialogue-context"></p>
+  <details id="project-dialogue-handoff">
+    <summary>旧工程交接与补充历史</summary>
+    <div id="project-dialogue-handoff-summary"></div>
+    <h3>旧聊天来源</h3>
+    <ul id="project-dialogue-handoff-chats"></ul>
+    <h3>已补充的历史</h3>
+    <ul id="project-dialogue-handoff-notes"></ul>
+    <form id="project-dialogue-history-form">
+      <label for="project-dialogue-history-source">历史来源</label>
+      <input id="project-dialogue-history-source" maxlength="500" required>
+      <label for="project-dialogue-history-text">核对后的历史内容</label>
+      <textarea id="project-dialogue-history-text" rows="3" maxlength="8000" required></textarea>
+      <button id="project-dialogue-save-history" type="submit">保存补充历史</button>
+    </form>
+    <p id="project-dialogue-handoff-feedback" role="status"></p>
+  </details>
   <div id="project-dialogue-history"></div>
   <form id="project-dialogue-revision-form" hidden>
     <h2>修订方案</h2>

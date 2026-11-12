@@ -1,8 +1,9 @@
 import {digest} from './reference-planning.js';
 import {currentInterfaceVersionId, pageSourceImage} from './page-state.js';
 import {sourceReader} from './saved-styles.js';
+import {dialogueHistoryNotes} from './project-dialogue-history.js';
 
-const kinds=new Set(['page','style','component']);
+const kinds=new Set(['page','style','component','history']);
 const identifier=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
 export const maxDialogueReferences=20;
 
@@ -51,7 +52,10 @@ function referenceOptions(project,target) {
    ...(artworkText?{artworkText}:{})
   },used.has(version.id))];
  });
- const references=[...pages,...styles,...versions];
+ const notes=dialogueHistoryNotes(project).map(note=>option('history',note.id,note.source,{
+  text:note.text,sourceProjectId:note.sourceProjectId,createdAt:note.createdAt
+ }));
+ const references=[...pages,...styles,...versions,...notes];
  let defaults=0;
  for(const option of references)if(option.selectedByDefault&&++defaults>maxDialogueReferences)option.selectedByDefault=false;
  return references;

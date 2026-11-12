@@ -1,3 +1,5 @@
+import {initDialogueHandoff} from './project-dialogue-handoff.js';
+
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
  failed:'分析未完成',blocked:'等待订阅条件','save-failed':'分析结果保存失败',unknown:'原分析结果未知',interrupted:'派发前已中断'
@@ -8,11 +10,12 @@ const isTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interfac
  (a.interfaceVersionId??null)===(b.interfaceVersionId??null);
 const revisionLines=value=>value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
 const referenceKey=({projectId,kind,id})=>[projectId,kind,id].join('/');
-const referenceKinds={page:'界面',style:'风格版本',component:'组件版本'};
+const referenceKinds={page:'界面',style:'风格版本',component:'组件版本',history:'补充历史'};
 const contextLabel=context=>context.pageName+' · '+context.width+' × '+context.height+(context.interfaceVersionId?' · 版本 '+context.interfaceVersionId:'');
 const ruleNames={palette:'配色',shape:'造型',material:'材质',effects:'效果'};
 function referenceDescription(option) {
  const {content}=option;
+ if(option.kind==='history')return content.text+'\n来源工程 '+content.sourceProjectId+' · '+content.createdAt;
  if(option.kind==='style')return ['第 '+content.number+' 版',...Object.entries(content.rules).map(([key,value])=>ruleNames[key]+'：'+value)].join('\n');
  if(option.kind==='component')return [content.width+' × '+content.height,'版本 '+option.id,content.artworkText].filter(Boolean).join('\n');
  return [content.width+' × '+content.height,...(content.interfaceVersionId?['版本 '+content.interfaceVersionId]:[]),...content.layers.map(layer=>[layer.name,layer.text,layer.x+' / '+layer.y,layer.width+' × '+layer.height].filter(Boolean).join(' · ')),
@@ -31,6 +34,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
  const drafts=new Map(),sources=find('source-project'),readSource=find('read-source');
  const revisionForm=find('revision-form'),editAdvice=find('edit-advice'),editQuestions=find('edit-questions'),saveRevision=find('save-revision');
  let scope=null,timer=null;
+ const handoff=initDialogueHandoff({find,api,refresh,isCurrent:current=>scope===current});
  function render(current,state) {
   const {tasks,revisions,heads}=state;
   const counts=new Map(),byTask=new Map();
@@ -50,8 +54,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    card.className='project-dialogue-task';
    card.append(element('p',task.input.text),element('p',statusLabels[task.status]??task.status));
    if(task.message)card.append(element('p',task.message));
+   if(task.executionMessage)card.append(element('p',task.executionMessage));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
-    const source=element('p','分析目标：'+contextLabel(task.context));
+    const source=element('p','分析目标：'+(task.historical?task.context.projectName+' · ':'')+contextLabel(task.context));
     source.className='muted';
     card.append(source);
    }
@@ -105,7 +110,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
   section.append(element('h3',label+' · '+kind+' · '+(entry.current?'当前':'历史')),
    ...resultList('设计建议',result.advice));
   if(result.questions.length)section.append(...resultList('待澄清项',result.questions));
-  if(entry.current&&revision.context.projectId===current.context.projectId){
+  if(entry.current&&getProject()?.pages.some(page=>page.id===revision.context.pageId)){
    const edit=element('button','编辑这版');
    edit.id='project-dialogue-edit-'+revision.id;
    edit.type='button';
@@ -278,6 +283,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    if(scope!==current||current.refreshId!==read)return;
    current.context=state.context;
    syncReferences(current,state.referenceOptions);
+   handoff.set(state.handoff,current);
    find('context').textContent=state.context.projectName+' · '+contextLabel(state.context);
    render(current,state);
    if(state.tasks.some(isActive))poll(current);
@@ -339,6 +345,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack}) {
    input.value=draft?.text??'';
    find('context').textContent=project.name+' · '+page.name;
    history.replaceChildren();
+   handoff.clear();
    sources.replaceChildren();
    sources.value='';
    find('reference-options').replaceChildren();

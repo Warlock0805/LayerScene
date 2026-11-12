@@ -162,11 +162,11 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const sameComponent=(a,b)=>a.projectId===b.projectId&&(a.instance?.componentId&&a.instance.componentId===b.instance?.componentId||a.pageId===b.pageId&&a.componentId===b.componentId);
  async function queueReason(t,tasks=allTasks()){
   const dependency=componentBatchReason(service,t);if(dependency)return dependency;
-  const project=service.current(t.projectId),entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===t.requestId);
-  const dialogueWait=entry&&productionWaitReason(service,project,entry);if(dialogueWait)return dialogueWait;
   const active=tasks.filter(other=>other.id!==t.id&&other.inFlight);
   if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
   if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
+  const project=service.current(t.projectId),entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===t.requestId);
+  const dialogueWait=entry&&productionWaitReason(service,project,entry);if(dialogueWait)return dialogueWait;
   return !(await hostImageCapacity(service,{excludeImageId:t.imageCoordinationId,excludeTaskId:t.id})).available?'设计与组件制作共享的两个执行位置已占用，等待原任务结束或核对未知记录':null;
  }
  async function queueAdvance(t,r,reason){

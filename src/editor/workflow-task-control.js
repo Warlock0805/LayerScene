@@ -83,6 +83,7 @@ export function analysisTarget(task){
 }
 
 const terminalStatus=['completed','failed','closed'];
+const componentDispatchStates=['queued','prepared','stage_done','rejected_content'];
 
 export function productionRecords(project){
  const visual=(project.visualDrafts?.attempts??[]).map(attempt=>{
@@ -132,7 +133,7 @@ export function productionControlActions(project,entry){
 
 function validProductionQueue(service,project,entry) {
  return !entry.terminal&&!executionStopped(project,'request',entry.requestId)&&
-  !entry.task?.paused&&entry.task?.status!=='paused'&&
+  (!entry.task||!entry.task.paused&&componentDispatchStates.includes(entry.task.status))&&
   !project.sceneAssembly?.batches.some(batch=>batch.id===entry.task?.assemblyScope?.batchId&&batch.enabled===false)&&
   !['paused','stopped','replaced'].includes(productionControl(project,entry)?.state)&&
   ['submitting','queued','running'].includes(entry.record?.status)&&!entry.record?.pendingReturn&&!entry.record?.persistenceError&&

@@ -499,6 +499,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(scope!==current)return;
    current.sourceRevisionId=null;
    current.productionReviewId=null;
+   const historyChoices=[...current.choices].filter(([,option])=>option.kind==='history');
+   for(const [key] of historyChoices)current.choices.delete(key);
+   if(historyChoices.length)renderReferences(current);
    input.value='';
    feedback.textContent='';
    await refresh(current);

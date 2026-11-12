@@ -196,6 +196,7 @@ test('补充历史由用户在每轮主动选入，分析记录冻结所选内�
  assert.equal(task.references[0].name,'签到规则 v2');
  assert.equal(task.references[0].content.sourceProjectId,project.id);
  assert.equal(task.references[0].content.text,note.text);
+ assert.equal(Boolean(page.$(selector)?.checked),false,'下一轮需主动勾选这项历史');
 });
 
 test('完整备份迁入独立安装后可查看原返回和人工修订，编辑副本并用自己的订阅启动新工作',async t=>{

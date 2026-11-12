@@ -40,6 +40,8 @@
 
 待授权的真实验证范围见[真实验收验证单](live-verification.md)。
 
+固定地址 `http://127.0.0.1:4325/` 曾因旧进程与新页面版本不一致而无法加载新增脚本。升级前核对 12 个工程的持久修订，沿正常保存入口保存原 QA 工程，修订 174、文件 SHA-256 保持 `E1C0D6542BE126157734313A0AA43FECE5A58119A9D1BE864E1E95EDDECD9B51`。随后以 `683062b0` 的独立运行副本在同址启动，PID 38448，工程目录仍为 `E:\LayerScene\.runtime\editor-projects`，三个应用脚本均返回 200。独立验收工程的真实浏览器门禁与保存重开证据见 [S02](issues/02-first-text-analysis.md#comments)。
+
 ## 旧开放任务：9 张均保留原暂停边界
 
 以下均为 `ready-for-agent`、未填写完成 Resolution。实施与验收进度按最近保存记录说明，不把缺少真实证据等同于功能从未开发。

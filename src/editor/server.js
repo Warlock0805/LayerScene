@@ -191,7 +191,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   };
   const advance=async(id,input)=>{
-    const submit=v=>componentBridge.submit({...v,targetThreadId:v.expectedBinding?.targetThreadId??componentThreadId});
+    const original=service.current(id).componentGeneration?.tasks.find(task=>task.assemblyScope?.batchId===input.batchId&&task.request?.context?.dialogueProductionIntentId)?.request.context;
+    const submit=v=>{
+      const send=()=>componentBridge.submit({...v,targetThreadId:v.expectedBinding?.targetThreadId??componentThreadId});
+      if(!original||draftContext.getStore()||v.context?.kind==='page-closeout')return send();
+      return draftContext.run({projectId:id,draftId:original.dialogueProductionIntentId,
+        productionIntentId:original.dialogueProductionIntentId,productionQueuedAt:original.dialogueProductionQueuedAt},send);
+    };
     if(input.onlyIfReviewUnstarted===true)return pageCloseout.advance(id,input.batchId,submit,{onlyIfReviewUnstarted:true});
     await advanceAssemblyBatch(service,id,input,submit);
     const resumed=await generation.resumePreservedDelivery(id,input.batchId);
@@ -223,7 +229,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     await generation.hooks.onRecordChange(record);
     await componentImages.changed(record);
     if(!change?.coordinationOnly)setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
-    if(change?.coordinationOnly)return;
+    if(change?.coordinationOnly||productionRestartRequired(service,'component',record))return;
     for(const proposal of service.current(record.context.projectId).sceneVisuals?.proposals??[])if(proposal.enabled&&proposal.members.some(m=>m.requestId===record.requestId)){
       void advanceVisuals(record.context.projectId,{proposalId:proposal.id,automatic:true}).catch(error=>{proposal.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
     }

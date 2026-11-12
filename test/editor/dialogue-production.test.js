@@ -154,22 +154,25 @@ test('按方案制作组件时引用原清单、源图与逐件批准，并将�
   await f.api('/api/planning-codex/callback/'+request.requestId,{requestId:request.requestId,targetThreadId:request.targetThreadId,status:'completed',
    response:'受控外部观察',source:{host:'controlled',interface:'test',responseId:request.requestId},
    result:{projectId:f.project.id,pageId:f.pageId,inputDigest:request.context.inputDigest,
-    rows:[{id:'C01',name:'底板',description:'签到底板，排除普通文字',outputType:'透明PNG',englishName:'plate'}],
+    rows:[{id:'C01',name:'底板',description:'签到底板，排除普通文字',outputType:'透明PNG',englishName:'plate'},
+     {id:'C02',name:'图标',description:'独立签到图标，排除普通文字',outputType:'透明PNG',englishName:'icon'}],
     ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[],
     observations:[{componentId:'C01',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[0,0,80,48],
-     includes:'底板',excludes:'普通文字',evidence:'受控的原图观察结果',observationMethod:'actual-image-review',status:'observed'}]}},
+     includes:'底板',excludes:'普通文字',evidence:'受控的原图观察结果',observationMethod:'actual-image-review',status:'observed'},
+     {componentId:'C02',sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[80,0,160,48],
+      includes:'图标',excludes:'普通文字',evidence:'受控的原图观察结果',observationMethod:'actual-image-review',status:'observed'}]}},
    {Authorization:'Bearer '+request.callback.token});
  }});
  const {draft}=await f.api(f.base+'/continuous-state/'+f.pageId);
- const approved=await f.api(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01'],route:'transparent-first-v3',maxCalls:1,
-  stopCondition:'一次，合格即停',actor:'user',purpose:'production'});
+ const approved=await f.api(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:2,
+  memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],stopCondition:'逐件一次，合格即停',actor:'user',purpose:'production'});
  const approval=approved.referencePlanning.approvals[0];
  const state=await f.api(f.base+'/continuous-state/'+f.pageId);
  const {members,blockedComponentIds,newComponentIds}=state.scope;
  const {intent}=await f.api(f.path+'/production',{operationId:'component-handoff',source:'result-button',kind:'components',revisionId:f.revisionId,pageId:f.pageId});
  const pending=f.base+'/pending-drafts';
  const operation={path:f.base+'/continuous-create',input:{pageId:f.pageId,listDigest:draft.digest,expectedPageDigest:state.pageDigest,
-  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01'],maxCalls:0,memberBudgets:[],productionReview:fixtureProductionReview(draft)}};
+  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01','C02'],maxCalls:0,memberBudgets:[],productionReview:fixtureProductionReview(draft)}};
  await f.api(pending,{productionIntentId:intent.id,role:'editing',operation});
  const reviewed=await f.api(pending+'/'+intent.id+'/review',{confirmed:true});
  assert.equal(reviewed.canStart,true,JSON.stringify(reviewed.changes));
@@ -199,6 +202,24 @@ test('按方案制作组件时引用原清单、源图与逐件批准，并将�
  assert.equal(after.approvalId,approval.id);
  assert.deepEqual(after.budget,before.budget);
  assert.equal(f.deliveries.filter(record=>record.context.kind==='component-generation').length,1);
+
+ const cold=await f.start();
+ await cold.api(f.base+'/open',{});
+ const first=f.deliveries.find(record=>record.requestId===requestId),batchId=entry.batches[0].batchId;
+ await cold.api('/api/component-codex/callback/'+requestId,{requestId,targetThreadId:first.targetThreadId,status:'failed',error:'受控原制作未调用即结束'},
+  {Authorization:'Bearer '+first.callback.token});
+ await delay(250);
+ assert.equal(f.deliveries.filter(record=>record.context.kind==='component-generation').length,1,'接收原终态后等待明确继续批次');
+ assert.equal((await cold.api(f.path)).production[0].tasks[0].state,'failed');
+ await cold.api(f.base+'/advance-assembly',{batchId,enabled:true});
+ const second=f.deliveries.filter(record=>record.context.kind==='component-generation').at(-1);
+ assert.equal(second.context.componentId,'C02');
+ assert.equal(second.requestId,submitted.result.batch.members[1].requestId);
+ assert.equal(second.context.dialogueProductionIntentId,intent.id);
+ assert.deepEqual((await cold.api(f.path)).production[0].tasks.map(task=>task.requestId),[requestId,second.requestId]);
+ const nextCold=await f.start();
+ await nextCold.api(f.base+'/open',{});
+ assert.equal((await nextCold.api(f.path)).production[0].tasks[1].state,'interrupted');
 });
 
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{

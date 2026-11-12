@@ -44,7 +44,7 @@ const providerMessages={
 };
 const operationIdPattern=/^[\w-]{1,100}$/;
 
-function dialogueContext(service,project,pageId) {
+export function dialogueContext(service,project,pageId) {
  const page=service.pageFor(project,pageId);
  return {
   projectId:project.id,projectName:project.name,pageId:page.id,pageName:page.name,
@@ -89,7 +89,7 @@ function finishResponse(response,task) {
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
 }
 
-export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,now=Date.now}) {
+export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,readProductionReview,now=Date.now}) {
  const active=new Set(),pendingReturns=new Map();
  const keyFor=(id,taskId)=>id+'/'+taskId;
  const timestamp=()=>new Date(now()).toISOString();
@@ -99,7 +99,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  }
  function requestDigest(task) {
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
-   ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...(task.previousImageList?[task.previousImageList]:[]),...(task.planning?[task.planning]:[])]);
+   ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...(task.previousImageList?[task.previousImageList]:[]),...(task.planning?[task.planning]:[]),...(task.productionReview?[task.productionReview]:[])]);
  }
  async function pendingReturn(id,task) {
   if(task.context.projectId!==id)return null;
@@ -261,11 +261,14 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   if(!body||typeof body.operationId!=='string'||!operationIdPattern.test(body.operationId)||
     typeof body.pageId!=='string'||typeof body.expectedPageDigest!=='string'||typeof body.text!=='string'||
     !body.text.trim()||body.text.length>8000||body.kind!==undefined&&!['text-analysis',imageAnalysisKind,layoutStyleKind].includes(body.kind)||
-    body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId)))throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
+    body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId))||
+    body.productionReviewId!==undefined&&(typeof body.productionReviewId!=='string'||!operationIdPattern.test(body.productionReviewId)||body.sourceRevisionId))
+   throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
   const input={pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),
    ...(Object.hasOwn(body,'expectedInterfaceVersionId')?{expectedInterfaceVersionId:body.expectedInterfaceVersionId}:{}),
    ...(Object.hasOwn(body,'referenceSelections')?{referenceSelections:normalizeDialogueSelections(service,body.referenceSelections)}:{}),
    ...(body.sourceRevisionId?{sourceRevisionId:body.sourceRevisionId}:{}),
+   ...(body.productionReviewId?{productionReviewId:body.productionReviewId}:{}),
    ...(body.kind===imageAnalysisKind?{imageReferenceId:body.imageReferenceId,expectedImageSha256:body.expectedImageSha256}:{}),
    ...(body.kind===layoutStyleKind?{planning:normalizeLayoutPlanning(service,body.planning)}:{})};
   return service.candidateOperation(id,async()=>{
@@ -291,6 +294,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     sourceRevision={id:source.id,lineageId:source.lineageId,taskId:source.taskId,context:source.context,result:source.result,requirements:original.input.text};
    }
    const frozen=JSON.stringify(project);
+   const productionReview=input.productionReviewId?await readProductionReview(id,input.productionReviewId,context.pageId):null;
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
    const planning=input.planning?await freezeLayoutPlanning(service,project,context,input.planning,references):null;
    const accountId=(await subscription.state()).account?.id??null;
@@ -298,7 +302,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const previousList=imageSource?previousImageList(project,context,imageSource):null;
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
-    ...(planning?{planning:planning.details}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
+    ...(planning?{planning:planning.details}:{}),...(productionReview?{productionReview}:{}),accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
    await service.save(id,{projectDialogue:{...project.projectDialogue,tasks:[...tasks,task]}});
    const key=keyFor(id,task.id);
    active.add(key);

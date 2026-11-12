@@ -78,8 +78,14 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
  }
  function render(value,id){
   const currentPage=getPage?.()??getProject().pages[0],pageId=currentPage?.id,currentSummaries=el('section',null,'task-recovery-current-summaries'),otherSummaries=el('details',null,'task-recovery-other-summaries'),otherCount=(value.summaries??[]).filter(s=>s.pageId!==pageId).length;
+  const analysisTasks=value.analysisTasks??[];
   showDirection(value,id,pageId);
-  summaries.replaceChildren(currentSummaries);if(!(value.summaries??[]).some(s=>s.pageId===pageId))currentSummaries.append(el('p',`当前界面：${currentPage?.name??'当前页面'} · 本页暂无任务。`));if(otherCount){otherSummaries.append(el('summary',`其他界面的任务 · ${otherCount} 个批次`));summaries.append(otherSummaries);}
+  summaries.replaceChildren(currentSummaries);
+  if(!(value.summaries??[]).some(s=>s.pageId===pageId)){
+   const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
+   currentSummaries.append(el('p',`当前界面：${currentPage?.name??'当前页面'} · ${count?`订阅分析 ${count} 项`:'本页暂无任务'}。`));
+  }
+  if(otherCount){otherSummaries.append(el('summary',`其他界面的任务 · ${otherCount} 个批次`));summaries.append(otherSummaries);}
   for(const summary of value.summaries??[]){const card=el('section'),isCurrent=summary.pageId===pageId;card.className='card';card.append(el('h2',`${isCurrent?'当前界面':'其他界面'}：${summary.pageName} · 原批次`),el('p',`已保存原成果 ${summary.tasks.filter(t=>['completed','saved_pending_placement'].includes(t.state)).length} 项；原请求 ${summary.tasks.length} 项；草稿 ${summary.drafts.length} 份。`));
    const budget=summary.budget,count=n=>n===null?'待核对':`${n} 次`;card.append(el('p',(summary.historical||summary.executionRetired)?`原批准历史账本：已用 ${count(budget.usedCalls)}；预留 ${count(budget.reservedCalls)}；待核对 ${count(budget.unknownCalls)}；历史余额 ${count(budget.remainingCalls)}；原批准上限 ${count(budget.maxCalls)}。`:`图片额度：已用 ${count(budget.usedCalls)}；预留 ${count(budget.reservedCalls)}；待核对 ${count(budget.unknownCalls)}；${budget.remainingCalls===null?'剩余待原账本核对':`剩余 ${budget.remainingCalls} 次`}；批准上限 ${count(budget.maxCalls)}。`));if(summary.executionRetired)card.append(el('p','原未开始批次已永久停止；账本数值仅供追溯，原批准不能再用于派发。'));if(summary.historical)card.append(el('p','历史任务：原图片额度仅属于原工程，不能在本副本续用。请回原工程核对原执行记录。'));
    const next=summary.nextAction,task=summary.tasks.find(t=>t.requestId===next?.requestId);card.append(el('p',`下一安全动作：${nextActions[next?.kind]??'核对原记录并确认下一步'}。`));
@@ -92,7 +98,6 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
    const detail=el('details');detail.append(el('summary','批次与原记录详情'),el('p',`原批次 ${summary.batchId}`));if(summary.assembly?.closeout)detail.append(el('p',`原页级收尾 ${summary.assembly.closeout.requestId??'尚未登记'}；${summary.assembly.closeout.status}。${summary.assembly.closeout.error??''}`));for(const draft of summary.drafts)detail.append(el('p',`原草稿 ${draft.id}；${draft.preparation?.message??draft.message??draft.stage}`));card.append(detail);(isCurrent?currentSummaries:otherSummaries).append(card);
   }
   const currentRecords=el('section',null,'task-recovery-current-records'),otherRecords=el('details',null,'task-recovery-other-records');
-  const analysisTasks=value.analysisTasks??[];
   list.replaceChildren(currentRecords);
   if(value.tasks.some(t=>t.pageId!==pageId)||analysisTasks.some(t=>t.context.pageId!==pageId)){
    otherRecords.append(el('summary','其他界面的原请求详情'));list.append(otherRecords);

@@ -68,7 +68,7 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   task.controlActions=productionControlActions(project,entry);
   task.startedAt=entry.startedAt;
   task.endedAt=entry.endedAt;
-  const wait=productionWaitReason(project,entry);
+  const wait=productionWaitReason(service,project,entry);
   if(wait&&task.state==='queued')task.reason=wait;
   if(task.stage==='visual'){
    const attempts=(project.visualDrafts?.attempts??[]).filter(item=>item.approvalId===entry.approvalId&&item.dispatchedAt);

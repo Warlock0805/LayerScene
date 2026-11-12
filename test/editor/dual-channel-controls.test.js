@@ -252,3 +252,27 @@ test('替换原分析方向仅保留原结果历史，副本和新订阅账号�
   assert.equal(calls.length,1);
  }finally{release();}
 });
+
+
+test('既有视觉稿先排队时，同一界面后提交的分析等待原制作终态',async t=>{
+ let sent=0;
+ const f=await fixture(t,async()=>{sent++;return completed();});
+ const pageId=f.project.pages[0].id;
+ const {input}= (await f.api(f.base+'/visual-input',{pageId,width:360,height:640,functions:'签到进度',visualRequirements:'浅蓝纸张'})).visualDrafts;
+ const {approvals}=(await f.api(f.base+'/approve-visual',{inputDigest:input.digest,scope:'签到视觉稿',maxCalls:1,stopCondition:'首份返回或失败即止',
+  actor:'user',purpose:'production',authorizationEvidence:'受控原批准'})).visualDrafts;
+ const requestId='legacy-visual',binding=await f.api('/api/visual-codex/binding');
+ await f.api('/api/visual-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'受控原视觉稿',
+  context:{projectId:f.project.id,pageId,inputDigest:input.digest,approvalId:approvals[0].id}},{'x-layerscene-session':binding.sessionToken});
+ const original=f.deliveries[0];
+ await eventually(()=>f.api(f.base),project=>project.visualDrafts.requests.find(record=>record.requestId===requestId)?.status==='queued');
+ await f.submit('analysis-after-legacy-visual');
+ const queued=(await f.api(f.path)).tasks[0];
+ assert.equal(queued.status,'queued');
+ assert.match(queued.message,/原制作任务/);
+ assert.equal(sent,0);
+ await f.api('/api/visual-codex/callback/'+requestId,{requestId,targetThreadId:original.targetThreadId,status:'failed',error:'受控原终态'},
+  {Authorization:'Bearer '+original.callback.token});
+ await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
+ assert.equal(sent,1);
+});

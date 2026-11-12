@@ -30,7 +30,7 @@ async function protectWindows(value, action) {
 
 export function createSubscriptionStore({privateDirectory=defaultPrivateDirectory(),projectRoot}) {
  const directory = join(resolve(privateDirectory),'.subscription');
- const path = join(directory,'connection.json');
+ const path = join(directory,'connection.json'),usagePath=join(directory,'usage.json');
  const projectPath = relative(resolve(projectRoot),directory);
  const storageFailure = ()=>subscriptionError('subscription-storage-unavailable','无法读取或保存本机订阅设置，请检查当前系统用户和本机配置目录。',503);
  function assertSeparate() {
@@ -56,21 +56,32 @@ export function createSubscriptionStore({privateDirectory=defaultPrivateDirector
    return data;
   } catch {throw storageFailure();}
  }
- async function write(data) {
+ async function readUsage() {
   assertSeparate();
-  const temporary = path+'.'+randomUUID()+'.tmp';
+  try{
+   const value=JSON.parse(await readFile(usagePath,'utf8'));
+   if(value?.version!==1||!Array.isArray(value.accounts))throw storageFailure();
+   return value;
+  }catch(error){
+   if(error.code==='ENOENT')return {version:1,accounts:[]};
+   throw storageFailure();
+  }
+ }
+ async function writeFile(destination,data,protect) {
+  assertSeparate();
+  const temporary = destination+'.'+randomUUID()+'.tmp';
   try {
    const plaintext = JSON.stringify(data);
-   const payload = process.platform==='win32'?await protectWindows(Buffer.from(plaintext).toString('base64'),'Protect'):plaintext;
+   const payload = protect&&process.platform==='win32'?await protectWindows(Buffer.from(plaintext).toString('base64'),'Protect'):plaintext;
    await mkdir(directory,{recursive:true,mode:0o700});
    const file = await open(temporary,'wx',0o600);
    try {await file.writeFile(payload);await file.sync();}
    finally {await file.close();}
-   await rename(temporary,path);
+   await rename(temporary,destination);
   } catch {
    await rm(temporary,{force:true}).catch(()=>{});
    throw storageFailure();
   }
  }
- return {read,write};
+ return {read,write:data=>writeFile(path,data,true),readUsage,writeUsage:data=>writeFile(usagePath,data,false)};
 }

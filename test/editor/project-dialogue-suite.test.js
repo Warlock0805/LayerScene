@@ -11,7 +11,7 @@ import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t, respond) {
+async function fixture(t, respond, {allowProduction=false}={}) {
  const formal=await formalStyleFixture(t);
  const {version:style}=await formal.service.finalizeStyle(formal.id,formal.input);
  const privateDirectory=await mkdtemp(join(tmpdir(),'layerscene-suite-subscription-'));
@@ -29,7 +29,7 @@ async function fixture(t, respond) {
  const base='/api/projects/'+formal.id;
  async function start(service) {
   const {origin,server}=await startTestServer(()=>createEditorServer({service,
-   codex:{transport:{async submit(event){production.push(event);throw new Error('规划不得派发桌面制作');}}},
+   codex:{...(allowProduction?{routing:false,threadId:'00000000-0000-0000-0000-000000000001'}:{}),transport:{async submit(event){production.push(event);if(!allowProduction)throw new Error('规划不得派发桌面制作');return {};}}},
    subscriptionOptions:{...remote.options,privateDirectory}
   }));
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
@@ -173,6 +173,59 @@ test('确认页面列表后按正式素材版本规划逐页复用和新增依�
  assert.equal(plan.productionAuthorized,false);
  assert.equal(f.requests.length,1);
  assert.equal(f.production.length,0);
+});
+
+test('从整套方案显式配对规划页和实际界面，冻结源版本和素材，沿原视觉批准交接',async t=>{
+ const f=await fixture(t,componentPlan,{allowProduction:true});
+ const actual=(await f.api(f.base+'/pages',{operationId:'suite-actual',name:'实际补签界面',width:360,height:640})).pages.at(-1);
+ const wrong=(await f.api(f.base+'/pages',{operationId:'suite-size-mismatch',name:'尺寸不同',width:480,height:640})).pages.at(-1);
+ const project=await f.api(f.base+'/visual-input',{pageId:actual.id,width:360,height:640,functions:'查看补签记录',visualRequirements:'沿正式风格'});
+ const inputDigest=project.visualDrafts.pageInputs[actual.id].digest;
+ const approved=await f.api(f.base+'/approve-visual',{pageId:actual.id,inputDigest,scope:'补签整体视觉稿',maxCalls:1,stopCondition:'取得首份原图即停',
+  actor:'user',purpose:'production',authorizationEvidence:'受控明确批准'});
+ const approval=approved.visualDrafts.approvals.find(item=>item.inputDigest===inputDigest);
+ const editor=await openSuite(t,f);
+ await confirmedTwoPages(editor);
+ await editor.click('#suite-dialogue-components');
+ await editor.click('#project-dialogue-submit');
+ const {revisions}=await waitForTask(f),revision=revisions[0],planPage=revision.result.pages[1];
+ await editor.poll();
+ const planned='#project-dialogue-suite-planned-'+revision.id,target='#project-dialogue-suite-target-'+revision.id;
+ const make='#project-dialogue-suite-make-visual-'+revision.id,path=f.base+'/project-dialogue';
+ assert.equal(editor.$(planned).value,'');
+ assert.equal(editor.$(target).value,'');
+ await editor.click(make);
+ assert.match(editor.$('#project-dialogue-feedback').textContent,/请选择/);
+ editor.$(planned).value=planPage.pageId;
+ editor.$(target).value=wrong.id;
+ await editor.click(make);
+ assert.match(editor.$('#project-dialogue-feedback').textContent,/尺寸不一致/);
+ assert.equal((await f.api(path)).production.length,0);
+ editor.$(planned).value=planPage.pageId;
+ editor.$(target).value=actual.id;
+ await editor.click(make);
+ const {intent}=(await f.api(path)).production[0];
+ assert.equal(intent.context.pageId,actual.id);
+ assert.equal(intent.suite.revisionId,revision.id);
+ assert.equal(intent.suite.page.pageId,planPage.pageId);
+ assert.equal(intent.suite.resources[0].source.versionId,f.binding.versionId);
+ await editor.click('#project-dialogue-production-configure-'+intent.id);
+ assert.equal(editor.$('#visual-back').textContent,'返回工程对话');
+ await editor.click('#visual-submit');
+ const pending=f.base+'/pending-drafts/'+intent.id;
+ const reviewed=await f.api(pending+'/review',{confirmed:true});
+ assert.equal(reviewed.canStart,true,JSON.stringify(reviewed.changes));
+ assert.equal(reviewed.summary.productionHandoff.suite.page.pageId,planPage.pageId);
+ assert.equal(reviewed.summary.productionHandoff.target.pageId,actual.id);
+ assert.equal(reviewed.summary.productionHandoff.approvals[0].id,approval.id);
+ await f.api(pending+'/submit',{confirmed:true,revision:reviewed.draft.revision});
+ assert.equal(f.production.length,1);
+ assert.equal(f.production[0].context.pageId,actual.id);
+ await f.api(f.base+'/save',{});
+ const reopened=await f.reopen();
+ const saved=(await reopened.api(path)).production[0];
+ assert.deepEqual(saved.intent.suite,intent.suite);
+ assert.equal(saved.handoff.approvals[0].id,approval.id);
 });
 
 test('从现有整套规划保存人工修订，迟到部分结果保留在原分析历史',async t=>{

@@ -87,6 +87,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '这是LayerScene原组件任务的制作接续信封，只在本条同一既有聊天处理，不创建新聊天或独立Codex环境；仅在原批准范围及原账本剩余额度内接续同一任务。完整读取docs/component-generation.md、原skill规则及当前阶段必要引用；context.initialized=true时先inspect原契约、原attempt与已保全返回。context.initialized=false且服务端检查点确认无契约时，先核对原批准及已核验参考，再沿初始化步骤继续，不对尚未建立的契约提交inspect。',
         'envelope.requestId仅为稳定继续投递标识；callback JSON的requestId必须使用context.originalRequestId，targetThreadId原样保留，result.taskId使用context.taskId。不创建新请求、任务或账本，不以新initialize覆盖原契约。',
         '通过callback.url指定本地HTTP地址认证回写，Authorization=Bearer 加 callback.token，Content-Type=application/json。凭据仅用于本地回写，不展示、不写入工程、不发送到其他地址。',
+        ...(envelope.context.claimPending?['原组件任务曾因同界面较早任务而等待领取。沿原请求和原绑定聊天使用 execution-claim 登记唯一执行者，只有本次直接回执 executionGranted=true 才能登记 execution-start 并执行本件；等待回执继续保留原任务。']:[]),
         'context.canContinue=true只表示服务端核对可接续，不是图片许可。已有原契约继续原事务；仅原契约尚不存在且原批准仍有效时，才能冻结参考、实际view_image观察后initialize。context.reference已给出核验通过的原局部时直接复用并观察，不重复reference；没有原局部时才按原冻结源图执行reference。普通文字与原预算限制保持。',
         '执行者、冻结参数及完整返回保存链路实际就绪后，才提交ready/advance。仅原callback对本次advance直接返回HTTP200且application.dispatchGranted===true、application.work存在，才按原work冻结参数调用一次内置image_gen.imagegen。GET、旧许可、重复回写和接收未知不授予调用权。',
         '本次advance若返回execution_queued及dispatchGranted=false，保留原任务等待容量释放接续，不把排队当作失败，不调用图片工具。容量释放的接续通知不授予图片许可，实际执行者就绪后以新operationId向原callback重新提交advance。取得唯一直接许可后，实际image_gen调用前先向原callback回写image-started，arguments包含work.attempt_id、原ready.executor和实际工具开始依据evidence；成功登记后按原许可只调用一次，不再次advance。',

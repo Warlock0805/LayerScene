@@ -1,5 +1,5 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
-import {assertNewProductionApproval,assertProductionDispatch,productionControlStopsDispatch,productionRecords,productionRestartRequired,productionWaitReason,withWorkflowAdmission} from './workflow-task-control.js';
+import {assertNewProductionApproval,assertProductionDispatch,productionControlStopsDispatch,productionIsLive,productionRecords,productionRestartRequired,productionWaitReason,taskControlFor,withWorkflowAdmission} from './workflow-task-control.js';
 import {assertBatchAuthorization,assertBatchResultAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
@@ -163,7 +163,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function queueReason(t,tasks=allTasks()){
   const dependency=componentBatchReason(service,t);if(dependency)return dependency;
   const project=service.current(t.projectId),entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===t.requestId);
-  const dialogueWait=entry&&productionWaitReason(project,entry);if(dialogueWait)return dialogueWait;
+  const dialogueWait=entry&&productionWaitReason(service,project,entry);if(dialogueWait)return dialogueWait;
   const active=tasks.filter(other=>other.id!==t.id&&other.inFlight);
   if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
   if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
@@ -177,7 +177,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   await service.save(t.projectId);return application;
  }
  // 唤醒只传达重新领取的机会，不预留图片调用；许可仍由原 callback 直接返回。
- async function wakeQueue(notify,{match=()=>true}={}){
+ async function wakeQueue(notify,{match=()=>true,verifyClaim}={}){
   const notifications=await exclusive('all-generation',async()=>{
    protection=await store.tasks();const waiting=allTasks().filter(t=>t?.scheduling&&['waiting','ready'].includes(t.scheduling.state)&&match(t)).sort((a,b)=>a.scheduling.queuedAt.localeCompare(b.scheduling.queuedAt));
    const ready=[];
@@ -191,14 +191,25 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
     if(t.paused||t.inFlight||t.binding||t.candidateId||['failed','completed'].includes(t.requestStatus)){
      t.scheduling={...t.scheduling,state:'stopped',queueReason:'原任务已停止、完成或已有在途调用，保留原记录'};await service.save(t.projectId);continue;
     }
+    const claimPending=!!t.request?.execution?.claimWait;
+    if(claimPending&&(!verifyClaim||!productionIsLive(service,'component',t.request)))continue;
     const reason=await queueReason(t);if(reason){t.scheduling={...t.scheduling,state:'waiting',queueReason:reason};await service.save(t.projectId);continue;}
     const alreadyNotified=t.scheduling.state==='ready'&&t.scheduling.notifiedAt;
     const recovery=await recoverUnlocked(t.projectId,{requestId:t.requestId});t=taskOf(t.projectId,t.requestId);
     if(!recovery.canContinue){t.scheduling={...t.scheduling,state:'blocked',queueReason:recovery.issues.join('；')||'原批准、依赖或剩余额度不具备继续条件'};await service.save(t.projectId);continue;}
     if(alreadyNotified)continue;
+    if(claimPending){
+     try{await verifyClaim(t.request);}
+     catch(error){
+      t.scheduling={...t.scheduling,state:'waiting',queueReason:error.message};
+      await service.save(t.projectId);
+      continue;
+     }
+    }
     t.scheduling={...t.scheduling,state:'ready',readyAt:new Date().toISOString(),queueReason:'容量已释放，等待原组件制作聊天领取实际图片许可'};
     const evidence='已核对原批准、冻结输入、原工作流及剩余额度；服务图片容量已释放，接续同一原任务';
     const record=await coordinationRecord(t.projectId,{requestId:t.requestId,evidence});
+    if(claimPending)record.coordinationContext.claimPending=true;
     t.scheduling.notifiedAt=new Date().toISOString();await service.save(t.projectId);ready.push({record,evidence});
    }
    return ready;
@@ -236,7 +247,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   }
   return work;
  }
- async function recoverUnlocked(id,{requestId}){
+ async function recoverUnlocked(id,{requestId},pausedControlId){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
   const predecessor=taskOf(id,requestId);
   if([...(state(id).successorProposals??[]),...(state(id).intermediateProposals??[]),...(state(id).singleProposals??[]),...(state(id).solidSingleProposals??[])].some(p=>p.predecessorTaskId===predecessor.id)){
@@ -348,7 +359,9 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const candidateLocks=[inspected?.locks?.parent,inspected?.locks?.stages?.find(lock=>lock.phase===t.attempt?.phase)];
   const candidateRecovery=issues.length===lockIssues.length&&!t.paused&&!t.inFlight&&['saved_pending_review','reviewed'].includes(t.status)&&candidateReceipt&&candidateStage&&['saved','reviewed'].includes(candidateStage.status)&&candidateStage.candidate_sha256===(t.candidate?.candidate_sha256??t.candidate?.image_sha256)&&candidateStage.candidate_path===t.candidate?.candidate_path&&candidateLocks.every(lock=>lock?.owner_match===true&&!lock.error&&['active','expired'].includes(lock.state))&&lockIssues.every(lock=>lock.state==='expired'&&lock.owner_match===true&&!lock.error)
    ?{attemptId:t.attempt.attempt_id,phase:t.attempt.phase,candidateSha256:candidateStage.candidate_sha256,requiresResume:lockIssues.length>0}:null;
-  let canContinue=!directionReplacementFor(service.current(id),t)&&!productionControlStopsDispatch(service.current(id),'component',t.requestId)&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
+  const control=taskControlFor(service.current(id),'component',t.requestId);
+  const checkingPause=!!pausedControlId&&control?.state==='paused'&&control.operationId===pausedControlId;
+  let canContinue=!directionReplacementFor(service.current(id),t)&&(checkingPause||!productionControlStopsDispatch(service.current(id),'component',t.requestId))&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
     protection=await store.tasks();const global=allTasks();
@@ -360,10 +373,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
   const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
   const recovery={issues,remainingCalls,canContinue,candidateRecovery,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
-  t.recovery=recovery;await service.save(id);
+  t.recovery=checkingPause?{...recovery,canContinue:false}:recovery;await service.save(id);
   return {task:copy(t),...recovery,authority:inspected??null,dispatchGranted:false,request:copy(t.request??null)};
  }
- const recover=(id,input)=>exclusive('all-generation',()=>recoverUnlocked(id,input));
+ const recover=(id,input,pausedControlId)=>exclusive('all-generation',()=>recoverUnlocked(id,input,pausedControlId));
  async function recoverAll(id){
   const tasks=[];for(const [index,task] of state(id).tasks.entries()){
    if(!task||typeof task.requestId!=='string'||typeof task.id!=='string'){tasks.push({taskIndex:index,issues:[`第 ${index+1} 条任务记录损坏，请核对原 project.json；其他任务保留`],remainingCalls:null,nextAction:'reconcile_evidence',dispatchGranted:false});continue;}
@@ -756,6 +769,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const {context}=record,p=service.current(context.projectId),tasks=state(p.id).tasks;let t=tasks.find(t=>t?.requestId===record.requestId);
   assertTaskExecution(service,p.id,t?.id??context.id);
   if(!t){t=copy(context);tasks.push(t);}t.requestStatus=record.status;t.error=record.error;t.response=record.response;t.request=copy(record);
+  if(record.execution?.claimWait&&!t.scheduling){
+   const {queuedAt,reason}=record.execution.claimWait;
+   t.scheduling={state:'waiting',queuedAt,queueReason:reason};
+  }
   // 桥认证已保存后、实际投递前关闭准备接续窗口；缺失桥镜像不能证明尚未派发。
   if(t.preparation)t.preparation.state='registered';
   await service.save(p.id);

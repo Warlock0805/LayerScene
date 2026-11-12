@@ -64,7 +64,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   root=service.root;
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
-  const subscription=createSubscription({privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
+  const subscription=createSubscription({readOriginalOutcome:input=>projectDialogue.readOriginalOutcome(input),privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
   const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
@@ -97,11 +97,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }});
   const same=(value,expected=token)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(value),Buffer.from(expected));
   const beginMutation=()=>dataLocation?.beginMutation();
+  function wakeComponentQueue(id,match=()=>true){
+    const tasks=service.current(id).componentGeneration?.tasks??[];
+    if(!tasks.some(task=>['waiting','ready'].includes(task.scheduling?.state)&&match(task)))return;
+    setImmediate(()=>{void generation.wakeQueue((record,evidence)=>componentBridge.continueCoordination(record.requestId,{record,evidence,mode:'production'}),
+      {match:task=>task.projectId===id&&match(task),verifyClaim:record=>verifyProductionConnection(record,'component')}).catch(()=>{});});
+  }
   const projectDialogue=createProjectDialogue({service,planning,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation,
     onAnalysisSettled(id){
-      if(!service.current(id).componentGeneration?.tasks.some(task=>task.scheduling?.queueReason===earlierAnalysisWait))return;
-      setImmediate(()=>{void generation.wakeQueue((record,evidence)=>componentBridge.continueCoordination(record.requestId,{record,evidence,mode:'production'}),
-        {match:task=>task.projectId===id&&task.scheduling.queueReason===earlierAnalysisWait}).catch(()=>{});});
+      wakeComponentQueue(id,task=>task.scheduling?.queueReason===earlierAnalysisWait||!!task.request?.execution?.claimWait);
     },
     async readProductionReview(id,intentId,pageId){
       return dialogueProductionReview(service,(await productionState(id)).find(entry=>entry.intent.id===intentId),pageId);
@@ -146,12 +150,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const prepared=await hooks.prepareRequest(input),draft=draftContext.getStore();
     if(draft?.productionIntentId&&prepared.context.projectId===draft.projectId){
       prepared.context={...prepared.context,dialogueProductionIntentId:draft.productionIntentId,dialogueProductionQueuedAt:draft.productionQueuedAt};
-      rememberProductionExecution(service,namespace,{context:prepared.context,requestId:input.requestId});
     }
+    rememberProductionExecution(service,namespace,{context:prepared.context,requestId:input.requestId});
     return prepared;
   },async onRecordChange(record,...args){
     await hooks.onRecordChange?.(record,...args);
     projectDialogue.wake(record.context.projectId);
+    if(['completed','failed','closed'].includes(record.status))wakeComponentQueue(record.context.projectId,task=>!!task.request?.execution?.claimWait);
   }}:{}),async saveRequest(record,authentication){
     await hooks.saveRequest?.(record,authentication);
     if(authentication||!hooks.saveRequest||await store.restoreRequest(record.requestId))await store.saveRequest(record,authentication);
@@ -707,6 +712,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             locate(p);
             const original=await bridges.component.inspectRequest(input.requestId);
             if(productionRestartRequired(service,input.stage,original)){
+              const task=locate(p).task,pause=taskControlFor(service.current(id),input.stage,input.requestId);
+              if(original.execution?.executorId||p.componentImageCoordination?.images.find(image=>image.id===task.imageCoordinationId)?.owner?.executorId){
+                return send(200,await taskContinuation.begin(id,input,`http://${host}`,{pauseOperationId:pause.operationId,input}));
+              }
               await taskContinuation.checkPausedComponentQueue(id,original);
               checkedComponent=original;
             }
@@ -717,6 +726,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             return result;
           }));
           projectDialogue.wake(id);
+          wakeComponentQueue(id);
           return send(200,{control,dispatchGranted:false});
         }
         if(req.method==='POST'&&recoveryRoute[2]==='continue-task')return send(200,await taskContinuation.begin(id,body,`http://${host}`));

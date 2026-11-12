@@ -551,7 +551,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(pendingSubmission(current)?.operationId===pending.operationId)localStorage.removeItem(submissionKey(current));
   });
  }
- async function finishSubmission(current,pending) {
+ async function finishSubmission(current,pending,feedbackText='') {
   await clearSubmission(current,pending);
   if(drafts.get(current.key)?.text.trim()===pending.payload.text)drafts.delete(current.key);
   if(scope!==current)return;
@@ -563,7 +563,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(historyChoices.length)renderReferences(current);
    input.value='';
   }
-  feedback.textContent='原分析已保存，可在对话记录中查看。';
+  feedback.textContent=feedbackText;
   await refresh(current);
  }
  async function send(event) {
@@ -607,7 +607,8 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(attempt.check){
     feedback.textContent='正在核对原分析提交…';
     const state=await api(current.path+'?pageId='+encodeURIComponent(current.pageId));
-    if(state.tasks.some(task=>task.id===pending.operationId))return await finishSubmission(current,pending);
+    if(state.tasks.some(task=>task.id===pending.operationId))
+     return await finishSubmission(current,pending,'原分析已保存，可在对话记录中查看。');
     current.checkedSubmission=pending.operationId;
     if(scope===current)feedback.textContent='工程暂未找到原分析。可再次提交同一要求并沿用原标识。';
     return;

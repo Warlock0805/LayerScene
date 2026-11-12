@@ -1,11 +1,12 @@
 import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
+import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
 
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
  failed:'分析未完成',blocked:'等待订阅条件','save-failed':'分析结果保存失败',unknown:'原分析结果未知',interrupted:'派发前已中断'
 };
-const isActive=task=>task.status==='queued'||task.status==='running'||task.status==='saving';
+const isActive=task=>['queued','running','saving','stopping'].includes(task.status);
 const element=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 const isTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interfaceId===b.interfaceId&&
  (a.interfaceVersionId??null)===(b.interfaceVersionId??null);
@@ -65,8 +66,13 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onProduc
    card.className='project-dialogue-task';
    const image=task.kind===imageAnalysisKind;
    const layout=isLayout(task);
-   card.append(element('p',task.input.text),element('p',layout&&task.status==='running'?'正在分析布局与风格':image&&task.status==='running'?'正在分析原图':image&&task.status==='blocked'?'看图分析暂未派发':statusLabels[task.status]??task.status));
+   card.append(element('p',task.input.text),element('p',layout&&task.status==='running'?'正在分析布局与风格':image&&task.status==='running'?'正在分析原图':image&&task.status==='blocked'?'看图分析暂未派发':workflowControlLabels[task.status]??statusLabels[task.status]??task.status));
    if(task.message)card.append(element('p',task.message));
+   if(task.control?.state==='paused'&&task.status!=='paused')card.append(element('p','后续派发已暂停，保留原调用记录。'));
+   card.append(...renderTaskControls(task,'project-dialogue',input=>act(current,async()=>{
+    await api(current.path.replace(/\/project-dialogue$/,'/task-control'),input);
+    await refresh(current);
+   })));
    if(image)card.append(element('p',imageLabel(task.imageSource)));
    if(!isTarget(task.context,current.context)||task.context.pageDigest!==current.context.pageDigest){
     const source=element('p','分析目标：'+contextLabel(task.context));
@@ -122,6 +128,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onProduc
    onTask:task=>act(current,()=>onProductionTask(task)),
    onBatch:batch=>act(current,()=>onProductionBatch(batch)),
    onChat:(role,pageId,threadId)=>act(current,async()=>{const value=await onProductionChat(role,pageId,threadId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
+   onControl:input=>act(current,async()=>{
+    await api(base+'/task-control',input);
+    await refresh(current);
+   }),
    onReview:production=>beginProductionReview(current,production)
   })));
  }

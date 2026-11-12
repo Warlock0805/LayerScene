@@ -1,4 +1,5 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
+import {assertNewProductionApproval,assertProductionDispatch,productionControlStopsDispatch,productionRecords,productionWaitReason} from './workflow-task-control.js';
 import {assertBatchAuthorization,assertBatchResultAuthorization} from './batch-authorization.js';
 import { layerDetailTarget } from './detail-target.js';
 import { pageDraft, visualPageState, basisVersionId, belongsToCurrentVersion } from './page-state.js';
@@ -161,6 +162,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  const sameComponent=(a,b)=>a.projectId===b.projectId&&(a.instance?.componentId&&a.instance.componentId===b.instance?.componentId||a.pageId===b.pageId&&a.componentId===b.componentId);
  async function queueReason(t,tasks=allTasks()){
   const dependency=componentBatchReason(service,t);if(dependency)return dependency;
+  const project=service.current(t.projectId),entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===t.requestId);
+  const dialogueWait=entry&&productionWaitReason(project,entry);if(dialogueWait)return dialogueWait;
   const active=tasks.filter(other=>other.id!==t.id&&other.inFlight);
   if(active.some(other=>sameComponent(t,other)))return '同组件原任务已占用执行位置，等待其领取或返回';
   if(active.some(other=>other.series===t.series))return '同系列原任务已占用执行位置，等待其领取或返回';
@@ -181,6 +184,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
    for(const saved of waiting){
     if(!service.projects.has(saved.projectId))await service.open(saved.projectId);
     let t=taskOf(saved.projectId,saved.requestId);
+    if(productionControlStopsDispatch(service.current(t.projectId),'component',t.requestId))continue;
     if(t.requestStatus==='unknown'){
      t.scheduling={...t.scheduling,state:'waiting',queueReason:'原请求结果未知，先核对原执行者与调用；保留原任务和额度'};await service.save(t.projectId);continue;
     }
@@ -344,7 +348,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const candidateLocks=[inspected?.locks?.parent,inspected?.locks?.stages?.find(lock=>lock.phase===t.attempt?.phase)];
   const candidateRecovery=issues.length===lockIssues.length&&!t.paused&&!t.inFlight&&['saved_pending_review','reviewed'].includes(t.status)&&candidateReceipt&&candidateStage&&['saved','reviewed'].includes(candidateStage.status)&&candidateStage.candidate_sha256===(t.candidate?.candidate_sha256??t.candidate?.image_sha256)&&candidateStage.candidate_path===t.candidate?.candidate_path&&candidateLocks.every(lock=>lock?.owner_match===true&&!lock.error&&['active','expired'].includes(lock.state))&&lockIssues.every(lock=>lock.state==='expired'&&lock.owner_match===true&&!lock.error)
    ?{attemptId:t.attempt.attempt_id,phase:t.attempt.phase,candidateSha256:candidateStage.candidate_sha256,requiresResume:lockIssues.length>0}:null;
-  let canContinue=!directionReplacementFor(service.current(id),t)&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
+  let canContinue=!directionReplacementFor(service.current(id),t)&&!productionControlStopsDispatch(service.current(id),'component',t.requestId)&&issues.length===0&&remainingCalls>0&&!t.paused&&!t.inFlight&&!t.binding&&!t.candidateId&&!t.supplementalDeliveries?.length&&!['failed','completed','unknown'].includes(t.requestStatus)&&['queued','prepared','stage_done','rejected_content'].includes(t.status)&&!inspected?.status?.circuit_open&&(inspected?['prepare_stage','reserve_new_call','reserve_existing_attempt','resolve_rejection_without_resend','mark_failed_without_resend'].includes(nativeAction):Array.isArray(t.operations)&&!t.initialized&&!t.attempt&&!t.operations.some(o=>!t.events.some(e=>e.operationId===o.operationId)));
   if(canContinue){
    try{
     protection=await store.tasks();const global=allTasks();
@@ -485,6 +489,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(instance)assertEditable(p.pages.find(page=>page.id===c.pageId),[instance],ProjectError);
   const {workflow:rules}=await runtime.requireReady(),workflow={version:rules.version,fingerprint:rules.fingerprint,root:rules.root,skillFile:rules.skillFile};
   if(service.current(p.id)!==p||!p.pages.some(page=>page.id===c.pageId)||local&&service.targetVersion(p.id,instance)!==local.targetVersion||!local&&(!belongsToCurrentVersion(p,c.pageId,d.basis)||pageDraft(p,c.pageId)?.digest!==d.digest))reject('准备期间工程、界面版本、清单或目标已变化，请重新核对原批准');
+  assertNewProductionApproval(service,p,'component',input.requestId,a.id,row.id);
   const t={kind:'component-generation',...(local?.detailTarget?{detailTarget:copy(local.detailTarget)}:{}),id:randomUUID(),requestId:input.requestId,instructions:input.text,projectId:p.id,pageId:c.pageId,interfaceId:p.conversationBindings.interfaces.find(i=>i.pageIds.includes(c.pageId))?.id,interfaceVersionId:local?(visualPageState(p,c.pageId).selection?.candidateId??p.referencePlanning?.pageVersionSelections?.[c.pageId]??c.pageId):basisVersionId(p,d.basis),analysisRequestId:d.basis.requestId??null,componentId:row.id,row:copy(row),approvedRows:copy(d.rows.filter(row=>a.componentIds.includes(row.id))),approval:copy(a),maxCalls:c.maxCalls,stopCondition:a.stopCondition,ordinaryTexts:copy(d.ordinaryTexts),source:copy(source),references:copy(references),listing,listingSha256:hash(listingBytes),listVersion:d.version,listDigest:d.digest,series:source.sha256,instance:instance?copy(instance):null,targetEpoch:instance?service.targetEpoch(p.id,instance.id):null,targetVersion:instance?service.targetVersion(p.id,instance):null,status:'queued',events:[],operations:[],executors:[]};
   const batch=c.batchId?p.sceneAssembly?.batches.find(b=>b.id===c.batchId&&b.pageId===c.pageId&&b.members.some(m=>m.componentId===row.id&&m.requestId===input.requestId&&m.approvalId===a.id)):null;
   t.productionExperience=freezeProductionExperience(p,{...t,route:a.route});
@@ -501,7 +506,10 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(!r||r.taskId!==t.id||!safeId(r.operationId))reject('组件回写需要当前taskId和唯一operationId');
   const prior=t.events.find(e=>e.operationId===r.operationId);
   if(prior){if(!isDeepStrictEqual(prior.input,r))reject('同一操作标识已有不同内容');if(prior.rawResultSha256)await checkedFile(prior.input.arguments.result_json_path,prior.rawResultSha256);return {...copy(prior.application),...(prior.application.requestStatus==='queued'&&!['waiting','ready'].includes(t.scheduling?.state)?{requestStatus:record.status}:{}),dispatchGranted:false,replayed:true};}
-  if(['advance','image-started','requeue-timeout'].includes(r.operation)||r.operation==='resume'&&r.arguments?.recovery_operation_id===undefined)assertDirectionDispatch(service.current(t.projectId),t);
+  if(['advance','requeue-timeout'].includes(r.operation)||r.operation==='resume'&&r.arguments?.recovery_operation_id===undefined){
+   assertDirectionDispatch(service.current(t.projectId),t);
+   assertProductionDispatch(service,'component',record,{wait:r.operation!=='advance'});
+  }
   if(t.reviewOnlyRecovery&&['advance','image-started','requeue-timeout'].includes(r.operation))reject('原请求执行结果未知，本次继续仅审核已核对的原候选，禁止新增图片派发');
   const args=copy(r.arguments??{});let result,unknownReconciled;
   for(const ref of t.references)await checkedFile(ref.path,ref.sha256);

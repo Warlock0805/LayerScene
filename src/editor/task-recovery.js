@@ -1,9 +1,11 @@
 import {directionReplacementFor} from './direction-replacement.js';
 import {createHash} from 'node:crypto';
 import {deliveredComponentVersion} from './version-reuse.js';
+import {linkedProduction,productionControl,productionControlActions,productionRecords,productionWaitReason} from './workflow-task-control.js';
 const clone=v=>structuredClone(v);
 export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={}){
  const tasks=[];
+ const originals=productionRecords(project);
  for(const [stage,records] of [['visual',project.visualDrafts?.requests],['analysis',project.referencePlanning?.requests],['component',project.componentGeneration?.tasks]])for(const item of records??[]){
   const historical=project.portableRecovery?.requestIds?.includes(item.requestId)===true;
   let record;if(historical)record=item.request??item;else try{record=await bridges[stage].inspectRequest(item.requestId);}catch(error){record={error:error.message};}
@@ -60,6 +62,33 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   const stop=(project.executionStops??[]).find(s=>s.kind==='unstarted-batch'&&(s.members.some(m=>m.requestId===task.requestId)||s.approvals.some(a=>a.approvalId===task.approvalId)));
   if(stop){task.state='stopped';task.executionRetired=true;task.budgetTransferable=false;task.nextAction='view_original_record';task.reason=stop.reason;task.result='原未开始批次已永久停止，原批准与预算记录保留';for(const action of Object.keys(task.actions))task.actions[action]=false;if(task.recovery){task.recovery.canContinue=false;task.recovery.nextAction='view_original_record';}}
   else if(task.historical)task.nextAction='view_historical_record';else if(task.recovery&&!['save_failed','closed','failed','quality_failed','revision_required','unknown','completed','awaiting_review','candidate_ready','result_unverified','saved_pending_placement'].includes(task.state))task.nextAction=task.recovery.nextAction;
+  const entry=originals.find(item=>item.stage===task.stage&&item.requestId===task.requestId);
+  if(!entry||!linkedProduction(entry,drafts)||task.historical||stop)continue;
+  task.control=productionControl(project,entry);
+  task.controlActions=productionControlActions(project,entry);
+  task.startedAt=entry.startedAt;
+  task.endedAt=entry.endedAt;
+  const wait=productionWaitReason(project,entry);
+  if(wait&&task.state==='queued')task.reason=wait;
+  if(task.stage==='visual'){
+   const attempts=(project.visualDrafts?.attempts??[]).filter(item=>item.approvalId===entry.approvalId&&item.dispatchedAt);
+   const confirmed=attempt=>!!(attempt.startedAt||attempt.completedAt);
+   task.budget.usedCalls=attempts.filter(confirmed).length;
+   task.budget.unknownCalls=attempts.filter(attempt=>!confirmed(attempt)&&(attempt.status==='unknown'||attempt.id===entry.attempt.id&&task.state==='unknown')).length;
+   task.budget.reservedCalls=attempts.length-task.budget.usedCalls-task.budget.unknownCalls;
+  }
+  if(!['paused','stopped','replaced'].includes(task.control?.state))continue;
+  task.actions.continueOriginal=false;
+  if(task.recovery)task.recovery.canContinue=false;
+  if(task.control.state!=='paused')task.budgetTransferable=false;
+  if(entry.inFlight&&task.state!=='unknown'&&task.state!=='save_failed'){
+   if(task.control.state!=='paused')task.state='stopping';
+   task.reason='保留已发出的原调用，等待真实返回或终态。';
+  }else if(!entry.inFlight&&!entry.terminal&&['queued','running','stopped'].includes(task.state)){
+   task.state=task.control.state==='paused'?'paused':'stopped';
+   task.reason=task.control.state==='paused'?'原任务已暂停，等待明确继续。':'原执行安排已结束，原账本与成果保持可查。';
+   task.nextAction='view_original_record';
+  }
  }
  const summaries=[],groups=new Map();
  const group=(pageId,batchId)=>{const id=`${pageId??'project'}--${batchId}`,prior=groups.get(id);if(prior)return prior;const value={id,pageId,pageName:project.pages.find(p=>p.id===pageId)?.name??'原界面',batchId,requestIds:[],tasks:[],drafts:[],assembly:null};groups.set(id,value);summaries.push(value);return value;};

@@ -1,0 +1,136 @@
+import {isDeepStrictEqual} from 'node:util';
+import {directionReplacementFor} from './page-state.js';
+import {executionStopped} from './unstarted-batch-retirement.js';
+
+export const analysisStage='dialogue-analysis';
+const idPattern=/^[\w-]{1,100}$/;
+const records=project=>project.projectDialogue?.controls??[];
+
+export function taskControlFor(project,stage,requestId){
+ return records(project).findLast(control=>control.stage===stage&&control.requestId===requestId)??null;
+}
+
+export function taskControlInput(service,body){
+ const {stage,requestId,action,operationId,requirements}=body??{};
+ if(![analysisStage,'visual','component'].includes(stage)||typeof requestId!=='string'||!idPattern.test(requestId)||
+    typeof operationId!=='string'||!idPattern.test(operationId)||!['pause','stop','resume','replace'].includes(action)||
+    action==='replace'&&(typeof requirements!=='string'||!requirements.trim()||requirements.length>4000))
+  throw service.editError('请选择原任务和明确的执行控制。');
+ return {stage,requestId,action,operationId,...(action==='replace'?{requirements:requirements.trim()}:{})};
+}
+
+export async function saveTaskControl(service,id,input,allow,now=Date.now){
+ const project=service.current(id),history=records(project);
+ const prior=history.find(control=>control.operationId===input.operationId);
+ if(prior){
+  if(!isDeepStrictEqual(prior.input,input))throw service.editError('此操作标识已用于其他任务控制。',409);
+  return taskControlFor(project,input.stage,input.requestId);
+ }
+ await allow(project);
+ const control={...input,input,state:{pause:'paused',stop:'stopped',replace:'replaced',resume:'active'}[input.action],
+  createdAt:new Date(now()).toISOString()};
+ await service.save(id,{projectDialogue:{...project.projectDialogue,controls:[...history,control]}});
+ return control;
+}
+
+export function analysisControlActions(task,control,{liveQueued=false,historical=false}={}){
+ if(historical||['stopped','replaced'].includes(control?.state)||!['queued','running'].includes(task.status))return [];
+ if(control?.state==='paused')return [...(liveQueued?['resume']:[]),'stop','replace'];
+ return ['pause','stop','replace'];
+}
+
+export function overlapsTarget(project,left,right){
+ const ids=value=>new Set([value.pageId,...(value.pageIds??[])].filter(Boolean));
+ const l=ids(left),r=ids(right);
+ return [...l].some(id=>r.has(id))||(project.conversationBindings?.interfaces??[]).some(binding=>
+  binding.pageIds.some(id=>l.has(id))&&binding.pageIds.some(id=>r.has(id)));
+}
+
+const terminalStatus=['completed','failed','closed'];
+
+export function productionRecords(project){
+ const visual=(project.visualDrafts?.attempts??[]).map(attempt=>{
+  const record=project.visualDrafts.requests?.find(item=>item.requestId===attempt.requestId);
+  return {stage:'visual',requestId:attempt.requestId,pageId:attempt.context?.pageId,approvalId:attempt.approvalId,
+   record,attempt,createdAt:record?.context?.dialogueProductionQueuedAt??record?.createdAt??attempt.createdAt,
+   startedAt:attempt.startedAt??null,endedAt:attempt.completedAt??(attempt.status==='failed'?record?.updatedAt??null:null),
+   inFlight:!!attempt.dispatchedAt&&!attempt.completedAt&&attempt.status!=='failed',terminal:!!attempt.completedAt||['failed','result-rejected'].includes(attempt.status)};
+ });
+ const components=(project.componentGeneration?.tasks??[]).map(task=>{
+  const record=task.request;
+  return {stage:'component',requestId:task.requestId,pageId:task.pageId,componentId:task.componentId,approvalId:task.approval?.id,record,task,
+   createdAt:record?.context?.dialogueProductionQueuedAt??record?.createdAt??task.createdAt,startedAt:task.scheduling?.startedAt??null,
+   endedAt:terminalStatus.includes(record?.status)?record.updatedAt??null:null,
+   inFlight:!!task.inFlight,terminal:terminalStatus.includes(record?.status)||['delivered','ended_with_missing','budget_exhausted','blocked_undispatched'].includes(task.status)};
+ });
+ return [...visual,...components].filter(item=>item.requestId&&!project.portableRecovery?.requestIds?.includes(item.requestId));
+}
+
+export function productionControl(project,entry){
+ const replaced=directionReplacementFor(project,entry);
+ return replaced?{state:'replaced',action:'replace',operationId:replaced.operationId,requirements:replaced.requirements,createdAt:replaced.createdAt}:
+  taskControlFor(project,entry.stage,entry.requestId);
+}
+
+export function productionControlStopsDispatch(project,stage,requestId){
+ return ['paused','stopped','replaced'].includes(taskControlFor(project,stage,requestId)?.state);
+}
+
+export function assertNewProductionApproval(service,project,stage,requestId,approvalId,componentId){
+ if(productionRecords(project).some(entry=>entry.stage===stage&&entry.requestId!==requestId&&entry.approvalId===approvalId&&
+    (stage==='visual'||entry.componentId===componentId)&&taskControlFor(project,stage,entry.requestId)?.state==='stopped'))
+  throw service.editError('原批准对应的执行安排已结束，请为新任务明确确认制作范围与预算。',409);
+}
+
+export function linkedProduction(entry,drafts){
+ return !!entry.record?.context?.dialogueProductionIntentId||drafts.some(draft=>draft.productionHandoff&&
+  draft.requestRefs?.some(ref=>ref.namespace===entry.stage&&ref.requestId===entry.requestId));
+}
+
+export function productionControlActions(project,entry){
+ const control=productionControl(project,entry);
+ if(entry.terminal||executionStopped(project,'request',entry.requestId)||['stopped','replaced'].includes(control?.state))return [];
+ if(control?.state==='paused')return [...(!entry.inFlight?['resume']:[]),'stop','replace'];
+ return ['pause','stop','replace'];
+}
+
+export function productionBlocksAnalysis(project,task){
+ return productionRecords(project).some(entry=>{
+  const dependent=task.productionReview?.tasks?.some(item=>item.requestId===entry.requestId);
+  if(!dependent&&!overlapsTarget(project,task.context,entry))return false;
+  if(entry.inFlight)return true;
+  if(entry.terminal||['stopped','replaced'].includes(productionControl(project,entry)?.state))return false;
+  return !!entry.record?.context?.dialogueProductionIntentId&&(dependent||entry.createdAt<task.createdAt);
+ });
+}
+
+export function productionWaitReason(project,entry){
+ const tasks=project.projectDialogue?.tasks??[];
+ if(tasks.some(task=>{
+  if(task.context.projectId!==project.id||!overlapsTarget(project,task.context,entry))return false;
+  if(task.status==='running')return true;
+  const control=taskControlFor(project,analysisStage,task.id);
+  return task.status==='queued'&&entry.record?.context?.dialogueProductionIntentId&&task.createdAt<=entry.createdAt&&
+   !['stopped','replaced'].includes(control?.state);
+ }))return '等待同一界面的较早订阅分析结束。';
+ const intentId=entry.record?.context?.dialogueProductionIntentId;
+ if(!intentId)return null;
+ const earlier=productionRecords(project).some(other=>{
+  const originalIntentId=other.record?.context?.dialogueProductionIntentId;
+  if(other.requestId===entry.requestId||originalIntentId===intentId||!overlapsTarget(project,entry,other))return false;
+  if(other.inFlight)return true;
+  return !!originalIntentId&&!other.terminal&&!['stopped','replaced'].includes(productionControl(project,other)?.state)&&
+   (other.createdAt<entry.createdAt||other.createdAt===entry.createdAt&&other.requestId<entry.requestId);
+ });
+ return earlier?'等待同一界面的较早制作结束。':null;
+}
+
+export function assertProductionDispatch(service,stage,record,{wait=true}={}){
+ const project=service.current(record.context.projectId),entry=productionRecords(project).find(item=>item.stage===stage&&item.requestId===record.requestId);
+ if(!entry)return;
+ const control=productionControl(project,entry);
+ if(['paused','stopped','replaced'].includes(control?.state))
+  throw service.editError(control.state==='paused'?'原任务已暂停，保留原调用并等待明确继续。':'原执行安排已结束，原调用与账本继续保留。',409);
+ const reason=wait&&productionWaitReason(project,{...entry,record});
+ if(reason)throw service.editError(reason,409);
+}

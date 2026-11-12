@@ -25,7 +25,8 @@ export function directionReplacementFor(project,target){
 }
 export function visualUnresolvedAttempt(project,pageId){
  return visualPageState(project,pageId).attempts.some(a=>
-  !['completed','failed','result-rejected'].includes(a.status)&&!directionReplacementFor(project,{...a.context,requestId:a.requestId}));
+  !['completed','failed','result-rejected'].includes(a.status)&&!directionReplacementFor(project,{...a.context,requestId:a.requestId})&&
+  (a.dispatchedAt||project.projectDialogue?.controls?.findLast(control=>control.stage==='visual'&&control.requestId===a.requestId)?.state!=='stopped'));
 }
 export function visualDetailForkFor(project,pageId,inputDigest){
  return (project.pageOperations??[]).find(record=>record.kind==='fork-visual-detail'&&record.input.pageId===pageId&&record.input.inputDigest===inputDigest);

@@ -1,4 +1,5 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
+import {assertNewProductionApproval,assertProductionDispatch} from './workflow-task-control.js';
 import { constants, copyFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
@@ -311,7 +312,10 @@ export function createVisualDrafts(service,planning) {
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
    const detailConflict=visualDetailSourceConflict(c.input);
    if(r.operation==='claim-dispatch'&&!attempt.dispatchedAt&&detailConflict)fail(detailConflict,409);
-   if(['claim-dispatch','image-started'].includes(r.operation))assertDirectionDispatch(service.current(c.projectId),{...c,requestId:record.requestId});
+   if(r.operation==='claim-dispatch'){
+    assertDirectionDispatch(service.current(c.projectId),{...c,requestId:record.requestId});
+    assertProductionDispatch(service,'visual',record);
+   }
    if(r.operation==='image-started'){
     if(r.attemptId!==attempt.id||!attempt.dispatchedAt||attempt.completedAt||typeof r.evidence!=='string'||!r.evidence.trim())fail('视觉工具实际开始须绑定已领取的原attempt及真实依据',409);
     attempt.startedAt??=new Date().toISOString();attempt.startEvidence??=r.evidence;await service.save(c.projectId);return {status:'image-started',dispatchGranted:false};
@@ -390,6 +394,7 @@ export function createVisualDrafts(service,planning) {
   if(!i.preservation)fail('历史输入须先保存当前保留要求并审阅，再开始新的视觉调用',409);
   await checkPreservationAssets(p.id,i);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
+  assertNewProductionApproval(service,p,'visual',value.requestId,approval.id);
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
   if(visualUnresolvedAttempt(p,page.id))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');

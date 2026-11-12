@@ -2,6 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
+import {analysisStage,linkedProduction,productionControlActions,productionRecords,saveTaskControl,taskControlInput} from './workflow-task-control.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
 import {callbackPath} from './subscription-provider.js';
@@ -30,7 +31,7 @@ import {createComponentImageCoordination} from './component-image-coordination.j
 import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
-import {hostImageCapacity} from './host-image-capacity.js';
+import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -91,6 +92,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const directions=createDirectionReplacement(service,{async onReplaced(id,replacement){
     for(const imageCoordinationId of new Set(replacement.affected.map(a=>a.imageCoordinationId).filter(Boolean)))await componentImages.changed({context:{projectId:id,imageCoordinationId}});
     setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
+    projectDialogue.wake(id);
   }});
   const same=(value,expected=token)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(value),Buffer.from(expected));
   const beginMutation=()=>dataLocation?.beginMutation();
@@ -134,7 +136,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const context=prepared.context??input.context,checked=await hostOperations.resolveTarget({context,expectedBinding:input.expectedBinding},role),manifest=checked.conversation.handoff.artifacts;
     if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
     return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
-  }}:{}),...hooks,async saveRequest(record,authentication){
+  }}:{}),...hooks,...(['visual','component'].includes(namespace)?{async prepareRequest(input){
+    const prepared=await hooks.prepareRequest(input),draft=draftContext.getStore();
+    if(draft?.productionIntentId&&prepared.context.projectId===draft.projectId)
+      prepared.context={...prepared.context,dialogueProductionIntentId:draft.productionIntentId,dialogueProductionQueuedAt:draft.productionQueuedAt};
+    return prepared;
+  },async onRecordChange(record,...args){
+    await hooks.onRecordChange?.(record,...args);
+    projectDialogue.wake(record.context.projectId);
+  }}:{}),async saveRequest(record,authentication){
     await hooks.saveRequest?.(record,authentication);
     if(authentication||!hooks.saveRequest||await store.restoreRequest(record.requestId))await store.saveRequest(record,authentication);
     const context=draftContext.getStore();if(context)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);
@@ -315,7 +325,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     },
     preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&!componentAnalysisOperation(draft.operation.path)&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const context=preparationContext(draft);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...context,pageId});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
-      const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId};
+      const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId,
+        ...(draft.productionHandoff?{'X-LayerScene-Production-Intent':draft.id,'X-LayerScene-Production-Queued-At':draft.intent.registeredAt}:{})};
       if(bridgePath){const binding=await(await fetch(origin+path.replace(/\/requests$/,'/binding'))).json();headers['X-LayerScene-Session']=binding.sessionToken;}
       const input={...draft.operation.input,...(bridgePath?{requestId:draft.requestId}:{}),pendingDraftId:draft.id,...(draft.batchReadinessId?{submissionMetadata:{batchReadinessId:draft.batchReadinessId}}:{})};
       if(continuousProductionOperation(path)&&input.listDigest===undefined&&draft.sourceBasis.formalProductionListDigest!==undefined)input.listDigest=draft.sourceBasis.formalProductionListDigest;
@@ -376,7 +387,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${file}"><title>打开正式交付</title><a href="${file}">打开原交付文件</a>`,'text/html; charset=utf-8');
       }
       const internalDraft=!!req.headers['x-layerscene-draft']&&same(req.headers['x-layerscene-internal-draft'],draftDispatchToken)&&same(req.headers['x-layerscene-token']);
-      if(internalDraft)draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project']});
+      if(internalDraft)draftContext.enterWith({draftId:req.headers['x-layerscene-draft'],projectId:req.headers['x-layerscene-draft-project'],
+        productionIntentId:req.headers['x-layerscene-production-intent'],productionQueuedAt:req.headers['x-layerscene-production-queued-at']});
       currentSession.setOrigin(`http://${host}`);manualBinding.setOrigin(`http://${host}`);hostDiagnostics?.setOrigin(`http://${host}`);
       const nativeSessionComplete=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/complete$/);
       if(nativeSessionComplete&&req.method==='POST'&&req.headers.authorization){
@@ -616,12 +628,37 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
-      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return|continue-task)$/);
+      const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return|continue-task|task-control)$/);
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
-        const recoverySummary=async()=>{const current=service.current(id);return taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))});};
+        const recoverySummary=async()=>{const current=service.current(id);return {...await taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))}),analysisTasks:await projectDialogue.taskStates(id)};};
         if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
+        if(req.method==='POST'&&recoveryRoute[2]==='task-control'){
+          const input=taskControlInput(service,body);
+          if(input.stage===analysisStage)return send(200,await projectDialogue.control(id,input));
+          assertRequestExecution(service,id,input.requestId);
+          const {drafts}=await pendingDrafts.list(id);
+          const check=async project=>{
+            const entry=productionRecords(project).find(item=>item.stage===input.stage&&item.requestId===input.requestId);
+            if(!entry||!linkedProduction(entry,drafts))throw new ProjectError('未找到当前工程对话交接的原制作任务。',404);
+            if(!productionControlActions(project,entry).includes(input.action))
+              throw new ProjectError('原制作的当前状态不支持此控制，请刷新后核对。',409);
+            if(input.action==='resume'){
+              const original=await bridges[input.stage].inspectRequest(input.requestId);
+              if(!original||original.context?.projectId!==id||original.restored||original.status==='unknown')
+                throw new ProjectError('原制作请求待核对，保留暂停决定。',409);
+            }
+          };
+          if(input.action==='replace'){
+            const existing=p.directionReplacements?.records.some(record=>record.operationId===input.operationId);
+            if(!existing)await check(p);
+            return send(200,await directions.submit(id,{operationId:input.operationId,intent:'replace',confirmed:true,requirements:input.requirements,targets:[{requestId:input.requestId}]}));
+          }
+          const control=await service.candidateOperation(id,()=>withHostImageAdmission(service,()=>saveTaskControl(service,id,input,check)));
+          projectDialogue.wake(id);
+          return send(200,{control,dispatchGranted:false});
+        }
         if(req.method==='POST'&&recoveryRoute[2]==='continue-task')return send(200,await taskContinuation.begin(id,body,`http://${host}`));
         if(req.method==='POST'&&recoveryRoute[2]==='check-generation'){
           assertRequestExecution(service,id,body.requestId);

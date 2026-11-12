@@ -77,6 +77,10 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
    task.budget.unknownCalls=attempts.filter(attempt=>!confirmed(attempt)&&(attempt.status==='unknown'||attempt.id===entry.attempt.id&&task.state==='unknown')).length;
    task.budget.reservedCalls=attempts.length-task.budget.usedCalls-task.budget.unknownCalls;
   }
+  if(entry.inFlight&&!entry.startedAt&&task.state==='running'){
+   task.state='reserved';
+   task.reason='原调用许可已领取，等待实际工具开始证据。';
+  }
   if(!['paused','stopped','replaced'].includes(task.control?.state))continue;
   task.actions.continueOriginal=false;
   if(task.recovery)task.recovery.canContinue=false;

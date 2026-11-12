@@ -39,16 +39,19 @@ async function fixture(t,responses) {
   await rm(directory,{recursive:true,force:true});
  });
  const first=await start(),project=await first.api('/api/projects',{name:'双通道排队',width:360,height:640});
- await first.api('/api/subscription/authorize',{});
- const callback=await remote.callback();
- assert.equal(callback.status,200,await callback.text());
- await first.api('/api/subscription/check',{});
+ async function authorize(options){
+  await first.api('/api/subscription/authorize',{});
+  const callback=await remote.callback(options);
+  assert.equal(callback.status,200,await callback.text());
+  return first.api('/api/subscription/check',{});
+ }
+ await authorize();
  const base='/api/projects/'+project.id,path=base+'/project-dialogue';
  async function submit(operationId,pageId=project.pages[0].id){
   const {context}=await first.api(path+'?pageId='+pageId);
   return first.api(path,{operationId,pageId,expectedPageDigest:context.pageDigest,text:operationId});
  }
- return {...first,start,deliveries,project,base,path,submit};
+ return {...first,start,deliveries,project,base,path,submit,authorize};
 }
 
 async function eventually(read,predicate){
@@ -95,11 +98,13 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
   await f.submit('hold-analysis');
   await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='running');
   await f.submit('queued-analysis');
+  await f.submit('continue-analysis');
   const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
   t.after(()=>page.dispose());
   if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
   await page.click('#task-recovery-button');
   await page.click('#task-recovery-pause-queued-analysis');
+  await page.click('#task-recovery-pause-continue-analysis');
   const afterPause=await f.api(f.path);
   assert.equal(afterPause.tasks[1].status,'paused');
   assert.equal(afterPause.tasks[1].usageStatus,'not-dispatched');
@@ -108,15 +113,20 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
   await page.click('#project-dialogue-stop-queued-analysis');
   assert.equal((await f.api(f.base+'/task-recovery')).analysisTasks[1].status,'stopped');
   assert.equal(calls.length,1);
+  release();
+  await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
+  assert.equal((await f.api(f.path)).tasks[2].status,'paused');
+  await page.click('#project-dialogue-resume-continue-analysis');
  }finally{release();}
- await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
+ await eventually(()=>f.api(f.path),state=>state.tasks[2]?.status==='completed');
  await f.api(f.base+'/save',{});
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});
  const {tasks}=await reopened.api(f.path);
  assert.equal(tasks[1].status,'stopped');
  assert.equal(tasks[1].usageStatus,'not-dispatched');
- assert.equal(calls.length,1);
+ assert.equal(tasks[2].control.state,'active');
+ assert.equal(calls.length,2);
 });
 
 test('同目标先完成分析，独立界面在原图片调用期间分析，停止后原图与原消耗继续回流',async t=>{
@@ -152,7 +162,8 @@ test('同目标先完成分析，独立界面在原图片调用期间分析，�
   assert.equal(f.deliveries.length,1);
   const envelope=f.deliveries[0],context=envelope.context;
   const callback=(status,result)=>f.request('/api/visual-codex/callback/'+requestId,{requestId,targetThreadId:envelope.targetThreadId,status,result,
-   ...(status==='completed'?{response:'受控原图片返回',source:{host:'controlled',interface:'test',responseId:requestId}}:{})},
+   ...(status==='completed'?{response:'受控原图片返回',source:{host:'controlled',interface:'test',responseId:requestId}}:{}),
+   ...(status==='unknown'?{error:'受控原图片终态待核对'}:{})},
    {Authorization:'Bearer '+envelope.callback.token});
   const claim={operation:'claim-dispatch',attemptId:context.attemptId,inputDigest,parameters:context.parameters};
   const waiting=await callback('running',claim);
@@ -166,11 +177,19 @@ test('同目标先完成分析，独立界面在原图片调用期间分析，�
   await callback('running',{operation:'image-started',attemptId:context.attemptId,evidence:'受控图片边界已开始'});
   await f.submit('different-page-analysis',page.id);
   await eventually(()=>f.api(f.path),state=>state.tasks.some(task=>task.id==='different-page-analysis'&&task.status==='running'));
+  await f.submit('wait-for-original-image');
+  const queued=(await f.api(f.path)).tasks.at(-1);
+  assert.equal(queued.status,'queued');
+  assert.match(queued.message,/原制作任务/);
   const stop=()=>f.api(f.base+'/task-control',{stage:'visual',requestId,action:'stop',operationId:'stop-original-visual'});
   await Promise.all([stop(),stop()]);
   const stopping=(await f.api(f.path)).production[0].tasks[0];
   assert.equal(stopping.state,'stopping');
   assert.equal(stopping.budget.usedCalls,1);
+  const unknown=await callback('unknown');
+  assert.equal(unknown.status,200,await unknown.clone().text());
+  assert.equal((await f.api(f.path)).production[0].tasks[0].state,'unknown');
+  assert.equal((await f.api(f.path)).tasks.at(-1).status,'queued');
   const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
   const raw=Buffer.from(JSON.stringify({image:'data:image/png;base64,'+png.toString('base64')}));
   await writeFile(context.storage.rawResultPath,raw,{flag:'wx'});
@@ -179,6 +198,7 @@ test('同目标先完成分析，独立界面在原图片调用期间分析，�
   assert.equal(returned.status,200,await returned.clone().text());
   releaseOther();
   await eventually(()=>f.api(f.path),state=>state.tasks.some(task=>task.id==='different-page-analysis'&&task.status==='completed'));
+  await eventually(()=>f.api(f.path),state=>state.tasks.at(-1).status==='completed');
   await f.api(f.base+'/save',{});
   const reopened=await f.start();
   await reopened.api(f.base+'/open',{});
@@ -187,7 +207,48 @@ test('同目标先完成分析，独立界面在原图片调用期间分析，�
   assert.equal(saved.candidate.sha256,hash(png));
   assert.equal(saved.budget.usedCalls,1);
   assert.equal(saved.budget.remainingCalls,0);
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   assert.equal(f.deliveries.length,1);
  }finally{releaseSame();releaseOther();}
+});
+
+test('替换原分析方向仅保留原结果历史，副本和新订阅账号不能恢复原暂停请求',async t=>{
+ let release;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const calls=[];
+ const f=await fixture(t,async(_,options)=>{calls.push(JSON.parse(options.body));await pending;return completed();});
+ const input=(requestId,action,extra)=>({stage:'dialogue-analysis',requestId,action,operationId:action+'-'+requestId,...extra});
+ const control=(requestId,action,extra)=>f.api(f.base+'/task-control',input(requestId,action,extra));
+ try{
+  await f.submit('original-direction');
+  await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='running');
+  await f.submit('paused-followup');
+  await control('paused-followup','pause');
+  await control('original-direction','replace',{requirements:'切换到绿色签到卡'});
+  const waiting=await f.api(f.path);
+  assert.equal(waiting.tasks[0].status,'stopping');
+  assert.equal(waiting.tasks[1].status,'paused');
+  assert.equal(calls.length,1);
+  release();
+  const archived=await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
+  assert.equal(archived.revisions[0].id,'original-direction');
+  assert.equal(archived.heads['original-direction'],undefined);
+  assert.equal(archived.tasks[0].control.requirements,'切换到绿色签到卡');
+  assert.equal(archived.tasks[0].response.usage.total_tokens,29);
+  const archive=await f.api(f.base+'/backup',{});
+  const {project:copy}=await f.api('/api/project-import',{archive});
+  const copyBase='/api/projects/'+copy.id;
+  assert.equal((await f.api(copyBase+'/task-recovery')).analysisTasks[1].historical,true);
+  assert.equal((await f.request(copyBase+'/task-control',input('paused-followup','stop'))).status,404);
+  const other=await f.authorize({clientId:'oaiapp_second',code:'wrong-account'});
+  assert.notEqual(other.account.id,waiting.tasks[1].accountId);
+  const rejected=await f.request(f.base+'/task-control',input('paused-followup','resume'));
+  assert.equal(rejected.status,409);
+  assert.match((await rejected.json()).error,/另一订阅授权/);
+  await control('paused-followup','stop');
+  const preserved=(await f.api(f.base+'/task-recovery')).analysisTasks[1];
+  assert.equal(preserved.status,'stopped');
+  assert.equal(preserved.usageStatus,'not-dispatched');
+  assert.equal(calls.length,1);
+ }finally{release();}
 });

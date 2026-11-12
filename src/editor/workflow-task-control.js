@@ -3,8 +3,18 @@ import {directionReplacementFor} from './page-state.js';
 import {executionStopped} from './unstarted-batch-retirement.js';
 
 export const analysisStage='dialogue-analysis';
+export const earlierAnalysisWait='等待同一界面的较早订阅分析结束。';
 const idPattern=/^[\w-]{1,100}$/;
 const records=project=>project.projectDialogue?.controls??[];
+const projectAdmissions=new WeakMap();
+
+export async function withWorkflowAdmission(service,id,action){
+ let locks=projectAdmissions.get(service);
+ if(!locks)projectAdmissions.set(service,locks=new Map());
+ const operation=Promise.resolve(locks.get(id)).catch(()=>{}).then(action);
+ locks.set(id,operation);
+ try{return await operation;}finally{if(locks.get(id)===operation)locks.delete(id);}
+}
 
 export function taskControlFor(project,stage,requestId){
  return records(project).findLast(control=>control.stage===stage&&control.requestId===requestId)??null;
@@ -44,6 +54,11 @@ export function overlapsTarget(project,left,right){
  const l=ids(left),r=ids(right);
  return [...l].some(id=>r.has(id))||(project.conversationBindings?.interfaces??[]).some(binding=>
   binding.pageIds.some(id=>l.has(id))&&binding.pageIds.some(id=>r.has(id)));
+}
+
+export function analysisTarget(task){
+ const scope=task.suite?.scope;
+ return scope?{scopeDigest:scope.digest,pageIds:scope.pages.map(page=>page.id)}:task.context;
 }
 
 const terminalStatus=['completed','failed','closed'];
@@ -97,7 +112,7 @@ export function productionControlActions(project,entry){
 export function productionBlocksAnalysis(project,task){
  return productionRecords(project).some(entry=>{
   const dependent=task.productionReview?.tasks?.some(item=>item.requestId===entry.requestId);
-  if(!dependent&&!overlapsTarget(project,task.context,entry))return false;
+  if(!dependent&&!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(entry.inFlight)return true;
   if(entry.terminal||['stopped','replaced'].includes(productionControl(project,entry)?.state))return false;
   return !!entry.record?.context?.dialogueProductionIntentId&&(dependent||entry.createdAt<task.createdAt);
@@ -107,12 +122,12 @@ export function productionBlocksAnalysis(project,task){
 export function productionWaitReason(project,entry){
  const tasks=project.projectDialogue?.tasks??[];
  if(tasks.some(task=>{
-  if(task.context.projectId!==project.id||!overlapsTarget(project,task.context,entry))return false;
+  if(task.context.projectId!==project.id||!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(task.status==='running')return true;
   const control=taskControlFor(project,analysisStage,task.id);
   return task.status==='queued'&&entry.record?.context?.dialogueProductionIntentId&&task.createdAt<=entry.createdAt&&
    !['stopped','replaced'].includes(control?.state);
- }))return '等待同一界面的较早订阅分析结束。';
+ }))return earlierAnalysisWait;
  const intentId=entry.record?.context?.dialogueProductionIntentId;
  if(!intentId)return null;
  const earlier=productionRecords(project).some(other=>{

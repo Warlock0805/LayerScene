@@ -1,5 +1,5 @@
 import {assertDirectionDispatch,directionReplacementFor} from './direction-replacement.js';
-import {assertNewProductionApproval,assertProductionDispatch} from './workflow-task-control.js';
+import {assertNewProductionApproval,assertProductionDispatch,withWorkflowAdmission} from './workflow-task-control.js';
 import { constants, copyFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
@@ -306,7 +306,7 @@ export function createVisualDrafts(service,planning) {
    const pageKey=`${value.context?.projectId}:${value.context?.pageId}`;if(preparingPages.has(pageKey))fail('原视觉稿请求仍在准备，请等待后核对已有记录');preparingPages.add(pageKey);
    const promise=prepare(value);preparing.set(key,{signature,promise});try{return await promise;}catch(error){preparing.delete(key);throw error;}finally{preparingPages.delete(pageKey);}
   },
-  async progressRequest(record,event) {return withHostImageAdmission(service,async()=>{
+  async progressRequest(record,event) {return withHostImageAdmission(service,()=>withWorkflowAdmission(service,record.context.projectId,async()=>{
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId),r=event.result;
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
@@ -317,6 +317,7 @@ export function createVisualDrafts(service,planning) {
     assertProductionDispatch(service,'visual',record);
    }
    if(r.operation==='image-started'){
+    if(!record.context.dialogueProductionIntentId)assertDirectionDispatch(service.current(c.projectId),{...c,requestId:record.requestId});
     if(r.attemptId!==attempt.id||!attempt.dispatchedAt||attempt.completedAt||typeof r.evidence!=='string'||!r.evidence.trim())fail('视觉工具实际开始须绑定已领取的原attempt及真实依据',409);
     attempt.startedAt??=new Date().toISOString();attempt.startEvidence??=r.evidence;await service.save(c.projectId);return {status:'image-started',dispatchGranted:false};
    }
@@ -349,7 +350,7 @@ export function createVisualDrafts(service,planning) {
    attempt.dispatchedAt=new Date().toISOString();attempt.status='dispatched';attempt.actualParameters=clone(r.parameters);
    await service.save(c.projectId);
    return {status:'dispatch-authorized',dispatchGranted:true,attemptId:attempt.id,parameters:clone(c.parameters),storage:clone(c.storage),message:'仅本次响应授权执行一次冻结的内置生图调用；回执丢失时停止核对。'};
-  });},
+  }));},
   async onRecordChange(record) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const s=state(record.context.projectId),prior=s.requests.find(r=>r.requestId===record.requestId);

@@ -2,7 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
-import {analysisStage,linkedProduction,productionControlActions,productionRecords,saveTaskControl,taskControlInput} from './workflow-task-control.js';
+import {analysisStage,earlierAnalysisWait,linkedProduction,productionControlActions,productionRecords,saveTaskControl,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -32,7 +32,7 @@ import {createComponentImageCoordination} from './component-image-coordination.j
 import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
-import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
+import {hostImageCapacity} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -98,6 +98,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const same=(value,expected=token)=>typeof value==='string'&&Buffer.byteLength(value)===Buffer.byteLength(expected)&&timingSafeEqual(Buffer.from(value),Buffer.from(expected));
   const beginMutation=()=>dataLocation?.beginMutation();
   const projectDialogue=createProjectDialogue({service,planning,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation,
+    onAnalysisSettled(id){
+      if(!service.current(id).componentGeneration?.tasks.some(task=>task.scheduling?.queueReason===earlierAnalysisWait))return;
+      setImmediate(()=>{void generation.wakeQueue((record,evidence)=>componentBridge.continueCoordination(record.requestId,{record,evidence,mode:'production'}),
+        {match:task=>task.projectId===id&&task.scheduling.queueReason===earlierAnalysisWait}).catch(()=>{});});
+    },
     async readProductionReview(id,intentId,pageId){
       return dialogueProductionReview(service,(await productionState(id)).find(entry=>entry.intent.id===intentId),pageId);
     }});
@@ -646,9 +651,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(input.stage===analysisStage)return send(200,await projectDialogue.control(id,input));
           assertRequestExecution(service,id,input.requestId);
           const {drafts}=await pendingDrafts.list(id);
-          const check=async project=>{
+          const locate=project=>{
             const entry=productionRecords(project).find(item=>item.stage===input.stage&&item.requestId===input.requestId);
             if(!entry||!linkedProduction(entry,drafts))throw new ProjectError('未找到当前工程对话交接的原制作任务。',404);
+            return entry;
+          };
+          const check=async project=>{
+            const entry=locate(project);
             if(!productionControlActions(project,entry).includes(input.action))
               throw new ProjectError('原制作的当前状态不支持此控制，请刷新后核对。',409);
             if(input.action==='resume'){
@@ -659,10 +668,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           };
           if(input.action==='replace'){
             const existing=p.directionReplacements?.records.some(record=>record.operationId===input.operationId);
-            if(!existing)await check(p);
+            if(existing)locate(p);
+            else await check(p);
             return send(200,await directions.submit(id,{operationId:input.operationId,intent:'replace',confirmed:true,requirements:input.requirements,targets:[{requestId:input.requestId}]}));
           }
-          const control=await service.candidateOperation(id,()=>withHostImageAdmission(service,()=>saveTaskControl(service,id,input,check)));
+          const control=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,()=>saveTaskControl(service,id,input,check)));
           projectDialogue.wake(id);
           return send(200,{control,dispatchGranted:false});
         }

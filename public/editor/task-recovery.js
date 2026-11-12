@@ -1,6 +1,6 @@
-export const workflowControlLabels={paused:'已暂停',stopping:'正在停止，等待原调用收尾',stopped:'已停止',replaced:'原方向已替换'};
+export const workflowControlLabels={paused:'已暂停',stopping:'正在停止，等待原调用收尾',stopped:'已停止',replaced:'原方向已替换',reserved:'原调用许可已领取，等待实际开始'};
 
-export function renderTaskControls(task,prefix,submit){
+export function renderTaskControls(task,prefix,submit,drafts){
  const choices=task.controlActions??[],elements=[];
  const label={pause:'暂停',stop:'停止',resume:'继续',replace:'提交方向替换'};
  let requirements;
@@ -10,6 +10,9 @@ export function renderTaskControls(task,prefix,submit){
   requirements.setAttribute('aria-label','替换原方向的新要求');
   requirements.maxLength=4000;
   requirements.placeholder='填写替换原方向的新要求';
+  const key=task.stage+':'+task.requestId;
+  requirements.value=drafts?.get(key)??'';
+  requirements.oninput=()=>drafts?.set(key,requirements.value);
  }
  for(const action of choices){
   if(action==='replace')elements.push(requirements);
@@ -17,7 +20,7 @@ export function renderTaskControls(task,prefix,submit){
   button.id=prefix+'-'+action+'-'+task.requestId;
   button.type='button';
   button.textContent=label[action];
-  const operationId=globalThis.crypto?.randomUUID?.()??'control-'+Date.now().toString(36)+'-'+action+'-'+task.requestId;
+  const operationId=globalThis.crypto?.randomUUID?.()??'control-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   button.onclick=()=>submit({stage:task.stage,requestId:task.requestId,action,operationId,...(action==='replace'?{requirements:requirements.value}:{})});
   elements.push(button);
  }
@@ -28,7 +31,7 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=action;return n;};
  const status=el('p','核对各阶段的原请求、已有成果与调用额度。','task-recovery-status');status.setAttribute('role','status');
- const list=el('div',null,'task-recovery-list'),summaries=el('div',null,'task-recovery-summaries'),evidenceDrafts=new Map();let session=0,busy=false;
+ const list=el('div',null,'task-recovery-list'),summaries=el('div',null,'task-recovery-summaries'),evidenceDrafts=new Map(),replacementDrafts=new Map();let session=0,busy=false;
  root.append(el('h1','任务中心'),button('返回画布','task-recovery-back',onBack),status,button('刷新任务状态','task-recovery-refresh',refresh),summaries,list);
  const direction=el('section',null,'direction-replacement'),directionDrafts=new Map();let directionKey=null;
  const intent=el('select',null,'direction-intent'),target=el('select',null,'direction-target'),requirements=el('textarea',null,'direction-requirements'),confirm=el('input',null,'direction-confirm'),directionStatus=el('p',null,'direction-status');
@@ -101,8 +104,9 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
     el('p',workflowControlLabels[state]??analysisLabels[state]??labels[state]??state),
     el('p',`原请求 ${task.requestId} · 提交 ${task.createdAt} · 开始 ${task.startedAt??'尚无记录'} · 结束 ${task.endedAt??'尚无记录'}`));
    if(task.message)card.append(el('p',task.message));
-   if(task.control?.state==='paused'&&state!=='paused')card.append(el('p','后续派发已暂停，保留原调用记录。'));
-   card.append(...renderTaskControls(task,'task-recovery',input=>action(id,'task-control',input,'任务控制已保存。')));
+   if(task.executionMessage)card.append(el('p',task.executionMessage));
+   if(task.control&&task.control.state!==state&&workflowControlLabels[task.control.state])card.append(el('p',workflowControlLabels[task.control.state]));
+   card.append(...renderTaskControls(task,'task-recovery',input=>action(id,'task-control',input,'任务控制已保存。'),replacementDrafts));
    if(task.canRecover)card.append(button('补存原返回','task-recovery-save-'+task.requestId,()=>action(id,'project-dialogue/recover',{taskId:task.requestId},'原分析已恢复保存。')));
    (task.context.pageId===pageId?currentRecords:otherRecords).append(card);
   }
@@ -116,7 +120,7 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
    if(task.reason)detail.append(el('p',task.reason));if(task.execution?.queueReason)detail.append(el('p',(task.historical?'原工程排队依据：':'')+task.execution.queueReason));if(task.workflow)detail.append(el('p',`原工作流 ${task.workflow.version}；指纹 ${task.workflow.fingerprint}`));card.append(detail);
    if(task.directionReplacement)card.append(el('p',`原方向已替换：${task.directionReplacement.requirements}。${task.state==='completed'?'原合格成果保存在原版本，新生成与重试保持暂停。':'新派发保持暂停，原在途返回继续保存与审核。'}`));
    if(task.control&&task.control.state!=='active')card.append(el('p',workflowControlLabels[task.control.state]));
-   card.append(...renderTaskControls(task,'task-recovery',input=>action(id,'task-control',input,'任务控制已保存。')));
+   card.append(...renderTaskControls(task,'task-recovery',input=>action(id,'task-control',input,'任务控制已保存。'),replacementDrafts));
    if(task.continuation)(ended?detail:card).append(el('p',(ended?'历史恢复核对：':'')+task.continuation.message,`task-recovery-resume-state-${task.requestId}`));
    if(task.actions?.check&&!(task.controlActions??[]).includes('resume')&&!['completed','closed','failed','stopped','stopping','paused'].includes(task.state))card.append(button('继续（先核对原执行）',`task-recovery-resume-${task.requestId}`,()=>action(id,'continue-task',{stage:task.stage,requestId:task.requestId},'已核对原请求。')));
    if(task.recovery){const r=task.recovery,target=ended?detail:card;target.append(el('p',`原账本核对：${r.checkedAt??'已保留'}；${ended?'历史核对动作':'下一安全动作'}：${nextActions[r.nextAction]??'核对原记录并确认下一步'}。`));for(const issue of r.issues??[])target.append(el('p',typeof issue==='string'?issue:issue.message??issue.code));}

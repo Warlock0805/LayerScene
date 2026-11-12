@@ -11,8 +11,7 @@ import {applySuiteDialogue,currentSuiteDialogue,freezeSuiteDialogue,normalizeSui
 import {analysisImageReadable, freezeAnalysisImage, imageAnalysisBase, imageAnalysisIsCurrent, imageAnalysisKind,
  prepareImageComponentAnalysis, previousImageList, saveImageAnalysisList, selectedAnalysisImage, validateImageComponentResult} from './image-component-analysis.js';
 import {freezeLayoutPlanning, layoutPlanningOptions, layoutStyleKind, layoutStylePrompt, normalizeLayoutPlanning, validateLayoutStyleResult} from './dialogue-layout-style.js';
-import {analysisStage,analysisControlActions,overlapsTarget,productionBlocksAnalysis,saveTaskControl,taskControlFor} from './workflow-task-control.js';
-import {withHostImageAdmission} from './host-image-capacity.js';
+import {analysisStage,analysisControlActions,analysisTarget,overlapsTarget,productionBlocksAnalysis,saveTaskControl,taskControlFor,withWorkflowAdmission} from './workflow-task-control.js';
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 function analysisRevision(task) {
@@ -95,7 +94,7 @@ function finishResponse(service,response,task) {
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
 }
 
-export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,readProductionReview,now=Date.now}) {
+export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,readProductionReview,onAnalysisSettled,now=Date.now}) {
  const active=new Set(),waiting=new Map(),pendingReturns=new Map();
  const keyFor=(id,taskId)=>id+'/'+taskId;
  const timestamp=()=>new Date(now()).toISOString();
@@ -104,8 +103,12 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  function analysisBlocker(id,task){
   const project=service.current(id),tasks=tasksOf(project);
   const index=tasks.findIndex(item=>item.id===task.id);
-  if(tasks.slice(0,index).some(other=>other.context.projectId===id&&overlapsTarget(project,task.context,other.context)&&
-   (other.status==='running'||other.status==='queued'&&waiting.has(keyFor(id,other.id)))))return '等待同一界面的较早分析结束。';
+  const target=analysisTarget(task);
+  if(tasks.slice(0,index).some(other=>{
+   if(other.context.projectId!==id||!(other.status==='running'||other.status==='queued'&&waiting.has(keyFor(id,other.id))))return false;
+   const previous=analysisTarget(other);
+   return !!target.scopeDigest&&target.scopeDigest===previous.scopeDigest||overlapsTarget(project,target,previous);
+  }))return '等待同一界面或整套范围的较早分析结束。';
   return productionBlocksAnalysis(project,task)?'等待同一界面或依赖的原制作任务结束。':null;
  }
  function wake(id){
@@ -195,7 +198,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     }
    },now);
   });
-  if(['stopped','replaced'].includes(result.state))waiting.delete(keyFor(id,result.requestId));
+  if(['stopped','replaced'].includes(result.state)){
+   waiting.delete(keyFor(id,result.requestId));
+   onAnalysisSettled?.(id);
+  }
   wake(id);
   return {control:result,dispatchGranted:false};
  }
@@ -289,7 +295,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     return;
    }
    let requestOptions=analysisOptions;
-   const dispatch=await service.candidateOperation(id,()=>withHostImageAdmission(service,async()=>{
+   const dispatch=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
     if(pausedOrEnded(id,task.id)){keepWaiting=controlFor(id,task.id)?.state==='paused';return null;}
     if(analysisBlocker(id,task)){keepWaiting=true;return null;}
     if(task.kind===imageAnalysisKind){
@@ -320,7 +326,12 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const record=await preserveReturn(id,task,response);
    await subscription.recordAnalysisOutcome({accountId:authorization.accountId,code:response.code,usage:response.usage}).catch(()=>{});
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
-  }finally{release?.();active.delete(key);if(!keepWaiting)waiting.delete(key);wake(id);}
+  }finally{
+   release?.();
+   active.delete(key);
+   if(!keepWaiting){waiting.delete(key);onAnalysisSettled?.(id);}
+   wake(id);
+  }
  }
  async function revise(id,body) {
   if(!body||typeof body.operationId!=='string'||!operationIdPattern.test(body.operationId)||

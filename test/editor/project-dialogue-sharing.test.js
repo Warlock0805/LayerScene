@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -24,8 +24,9 @@ async function fixture(t) {
  }});
  async function start(profile='owner',options={},codex={}) {
   const service=new ProjectService(join(root,profile,'projects'),options);
+  const privateDirectory=join(root,profile,'private');
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service,subscriptionOptions:{...remote.options,privateDirectory:join(root,profile,'private')},
+   service,subscriptionOptions:{...remote.options,privateDirectory},
    codex:{transport:{async submit(){assert.fail('工程对话交接不投递旧聊天。');}},...codex}
   }));
   running.add(server);
@@ -47,7 +48,7 @@ async function fixture(t) {
    assert.equal(callback.status,200,await callback.text());
    return api('/api/subscription/check',{});
   }
-  return {origin,api,request,close,authorize,service};
+  return {origin,api,request,close,authorize,service,privateDirectory};
  }
  t.after(async()=>{
   for(const server of running){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
@@ -152,6 +153,25 @@ test('旧聊天入口沿冻结的历史聊天发起只读导航，复制后历�
  await copyPage.click('#'+archivedChats.querySelector('button').id);
  assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/按所列项目和聊天标识在 Codex 查找/);
  assert.equal(envelopes.length,1);
+});
+
+test('本机订阅设置暂不可读取时，旧工程资料和本地编辑仍可使用',async t=>{
+ const f=await fixture(t),owner=await f.start();
+ const project=await owner.api('/api/projects',{name:'独立本地资料',width:360,height:640}),base='/api/projects/'+project.id;
+ await owner.api(base+'/project-dialogue/history',{source:'旧界面设计',text:'保留底部返回按钮。'});
+ await owner.close();
+ const directory=join(owner.privateDirectory,'.subscription');
+ await mkdir(directory,{recursive:true});
+ await writeFile(join(directory,'connection.json'),'fixture-unreadable-private-config',{mode:0o600});
+ const reopened=await f.start();
+ assert.equal((await reopened.request('/api/subscription')).status,503);
+ const page=await openDialogue(t,reopened.origin,project.id);
+ assert.match(visibleText(page.$('#project-dialogue-handoff-notes')),/保留底部返回按钮/);
+ await page.click('#project-dialogue-back');
+ await reopened.api(base+'/text',{content:'新建本地文字'});
+ await reopened.api(base+'/save',{});
+ assert.match(JSON.stringify(await reopened.api(base)),/新建本地文字/);
+ assert.equal(f.calls.length,0);
 });
 
 test('补充历史由用户在每轮主动选入，分析记录冻结所选内容与来源',async t=>{

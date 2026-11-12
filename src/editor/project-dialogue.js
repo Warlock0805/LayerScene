@@ -125,7 +125,7 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   const project=service.current(id);
   const context=dialogueContext(service,project,pageId),versions=dialogueVersions(project);
   const referenceOptions=localDialogueReferences(project,context);
-  const accountId=(await subscription.state()).account?.id??null;
+  const accountId=await subscription.dialogueAccountId();
   const tasks=await Promise.all(tasksOf(project).map(task=>view(id,task,accountId)));
   return structuredClone({context,tasks,...versions,referenceOptions,handoff:dialogueHandoff(project,context.pageId),layoutPlanningOptions:layoutPlanningOptions(project,context)});
  }
@@ -197,11 +197,11 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
     return;
    }
    await service.candidateOperation(id,()=>replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown'}));
-   const currentAuthorization=await subscription.state();
-   const sameAccount=currentAuthorization.account?.id===authorization.accountId;
+   const currentAuthorization=await subscription.preparedAnalysisState();
+   const sameAccount=currentAuthorization?.account?.id===authorization.accountId;
    if(!sameAccount||!currentAuthorization.analysis.ready){
-    const code=sameAccount?currentAuthorization.analysis.code:'subscription-account-required';
-    const message=sameAccount?'订阅条件在派发前已变化，请在订阅设置重新核对。':'派发前已更换订阅账号。原分析保留，请使用当前账号发起新分析。';
+    const code=!currentAuthorization?'subscription-storage-unavailable':sameAccount?currentAuthorization.analysis.code:'subscription-account-required';
+    const message=!currentAuthorization||sameAccount?'订阅条件在派发前已变化，请在订阅设置重新核对。':'派发前已更换订阅账号。原分析保留，请使用当前账号发起新分析。';
     await service.candidateOperation(id,()=>replace(id,task.id,{status:code==='subscription-usage-limit'?'limited':'blocked',code,message,usageStatus:'not-dispatched'}));
     return;
    }

@@ -385,6 +385,7 @@ export class ProjectService {
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const visualDetailFork=bindingChange?.visualDetailFork;
     const projectDialogue=bindingChange?.projectDialogue;
+    const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
     const componentList=bindingChange?.componentList;
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
@@ -403,7 +404,10 @@ export class ProjectService {
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
     if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
-    else if(projectDialogue)p.projectDialogue=copy(projectDialogue);
+    else if(projectDialogue){
+      p.projectDialogue=copy(projectDialogue);
+      if(suitePlanning)p.suitePlanning=copy(suitePlanning);
+    }
     else if(componentList)applyComponentList(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
@@ -427,7 +431,10 @@ export class ProjectService {
             renameSync(temp,destination);
             if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
-            else if(projectDialogue)current.projectDialogue=p.projectDialogue;
+            else if(projectDialogue){
+              current.projectDialogue=p.projectDialogue;
+              if(suitePlanning)current.suitePlanning=p.suitePlanning;
+            }
             else if(componentList)applyComponentList(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;

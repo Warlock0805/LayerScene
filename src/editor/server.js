@@ -446,12 +446,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover))?$/);
+      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];
+        if(req.method==='POST'&&dialogueRoute[2]==='revise')return send(200,await projectDialogue.revise(id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='recover')return send(200,await projectDialogue.recover(id,body));
+        if(req.method==='GET'&&dialogueRoute[2]==='references')return send(200,await projectDialogue.references(id,url.searchParams.get('sourceProjectId')));
         if(req.method==='GET'&&!dialogueRoute[2])return send(200,await projectDialogue.state(id,url.searchParams.get('pageId')??undefined));
-        if(req.method==='POST')return send(202,await projectDialogue.submit(id,body));
+        if(req.method==='POST'&&!dialogueRoute[2])return send(202,await projectDialogue.submit(id,body));
       }
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);
       if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET'){if(draftId)releaseMutation=await beginMutation();const value=draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id);if(value.draft?.stage==='preparing'||value.drafts?.some(d=>d.stage==='preparing'))wakePreparations(id);return send(200,value);}if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);if(action==='cancel'&&value.draft?.preparation?.operation?.operation?.kind==='host-diagnostic')await hostDiagnostics?.cancel(id,value.draft.preparation.operation.operation.operationId);if(value.draft?.stage==='preparing')wakePreparations(id);return send(200,action==='review'?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}

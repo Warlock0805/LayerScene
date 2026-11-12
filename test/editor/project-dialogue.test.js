@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -9,6 +9,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
+import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 
 const result = {advice:['顶部显示连续签到进度。'],questions:['补签成本是多少？']};
 
@@ -23,13 +24,13 @@ function completed(output = JSON.stringify(result)) {
  return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':'text/event-stream'}});
 }
 
-async function fixture(t, responses, {subscriptionOptions={},projectFileIO}={}) {
+async function fixture(t, responses, {subscriptionOptions={},projectFileIO,projectDirectory,existingProjectId}={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-project-dialogue-'));
  const remote=controlledSubscription({responses,...subscriptionOptions}),servers=new Set();
  let transportCalls=0;
  async function start() {
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service:new ProjectService(join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
+   service:new ProjectService(projectDirectory??join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
    subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}
   }));
   servers.add(server);
@@ -53,7 +54,8 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO}={}) 
   for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
   await rm(root,{recursive:true,force:true});
  });
- const first=await start(),project=await first.api('/api/projects',{name:'签到样本',width:360,height:640});
+ const first=await start();
+ const project=existingProjectId?await first.api('/api/projects/'+existingProjectId+'/open',{}):await first.api('/api/projects',{name:'签到样本',width:360,height:640});
  await first.api('/api/subscription/authorize',{});
  const callback=await remote.callback();
  assert.equal(callback.status,200,await callback.text());
@@ -256,4 +258,208 @@ test('订阅额度范围无法核实时，工程记录阻塞且没有实际派�
  assert.equal(task.usageStatus,'not-dispatched');
  assert.match(page.$('#project-dialogue-history').children[0].children[2].textContent,/无法确认.*额外积分/);
  assert.equal(sent,0);
+});
+
+test('从当前界面的组件分析进入工程对话，并保存带界面版本的分析结果',async t=>{
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const withSource=await f.api('/api/projects/'+f.project.id+'/references',
+  {pageId:f.project.pages[0].id,name:'签到界面原图.png',role:'structure',png:png.toString('base64')});
+ const sourceId=withSource.referencePlanning.references.at(-1).id;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#reference-button');
+ assert.equal(page.$('#reference-planning').hidden,false);
+ const entry=page.$('#reference-project-dialogue');
+ assert.ok(entry,'现有组件分析提供进入工程对话的入口');
+ await page.click('#reference-project-dialogue');
+ assert.equal(page.$('#project-dialogue').hidden,false);
+ page.$('#project-dialogue-input').value='请核对当前签到界面的进度。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ const state=await f.api(f.path),source=JSON.parse(sent[0].input[1].content);
+ assert.equal(source.target.pageId,f.project.pages[0].id);
+ assert.equal(source.target.interfaceVersionId,sourceId);
+ assert.equal(task.input.expectedInterfaceVersionId,sourceId);
+ assert.equal(state.revisions[0].context.interfaceVersionId,sourceId);
+ assert.equal(source.target.pageDigest,state.context.pageDigest);
+ assert.equal(state.revisions[0].taskId,task.id);
+ assert.equal(state.revisions[0].context.interfaceId,state.context.interfaceId);
+ assert.equal(state.heads[state.revisions[0].lineageId],state.revisions[0].id);
+ await page.click('#project-dialogue-back');
+ assert.equal(page.$('#reference-planning').hidden,false);
+ assert.equal(page.$('#project-dialogue').hidden,true);
+ const replaced=await f.api('/api/projects/'+f.project.id+'/references',
+  {pageId:f.project.pages[0].id,name:'更新的签到原图.png',role:'structure',png:png.toString('base64')});
+ assert.notEqual(replaced.referencePlanning.references.at(-1).id,sourceId);
+ const stale=await f.request(f.path,{operationId:'stale-page-version',pageId:state.context.pageId,
+  expectedPageDigest:state.context.pageDigest,expectedInterfaceVersionId:sourceId,text:'检查旧版本'});
+ assert.equal(stale.status,409);
+ assert.equal(sent.length,1);
+});
+
+test('核对同工程和主动选入的跨工程资料，实际分析只收到勾选项',async t=>{
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();});
+ const base='/api/projects/'+f.project.id;
+ const added=await f.api(base+'/pages',{operationId:'reference-page',name:'签到规则',width:360,height:640});
+ const related=added.pages.at(-1);
+ const before=await f.api(base+'/text',{pageId:related.id,content:'仅同工程参考中存在的规则'});
+ const source=await f.api('/api/projects',{name:'风格备份工程',width:400,height:600});
+ const sourceBase='/api/projects/'+source.id;
+ await f.api(sourceBase+'/text',{content:'主动选入的跨工程内容'});
+ await f.api(sourceBase+'/save',{});
+ const page=await openDialogue(t,f.origin,f.project.id);
+ const local=page.$('#project-dialogue-reference-page-'+related.id);
+ assert.ok(local,'可审阅和排除同工程页面');
+ local.checked=false;
+ local.onchange();
+ assert.equal(page.$('#project-dialogue-reference-page-'+source.pages[0].id),null);
+ page.$('#project-dialogue-source-project').value=source.id;
+ await page.click('#project-dialogue-read-source');
+ const external=page.$('#project-dialogue-reference-page-'+source.pages[0].id);
+ assert.ok(external,'主动读取指定工程后才显示其资料');
+ assert.equal(external.checked,false);
+ external.checked=true;
+ external.onchange();
+ page.$('#project-dialogue-input').value='对照所选资料完善签到页面。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ const input=JSON.parse(sent[0].input[1].content);
+ assert.deepEqual(input.references,task.references);
+ assert.deepEqual(input.references.map(item=>[item.projectId,item.id]),[[source.id,source.pages[0].id]]);
+ assert.match(JSON.stringify(input.references),/主动选入的跨工程内容/);
+ assert.doesNotMatch(JSON.stringify(input),/仅同工程参考中存在的规则|productionAuthorized|originalFile/);
+ assert.equal(input.target.pageId,f.project.pages[0].id);
+ assert.deepEqual((await f.api(base)).pages,before.pages);
+ assert.equal(sent[0].tools,undefined);
+ await page.click('#project-dialogue-back');
+ await f.close();
+ const reopened=await f.start();
+ await openDialogue(t,reopened.origin,f.project.id);
+ assert.deepEqual((await reopened.api(f.path)).tasks[0].references,task.references);
+ assert.equal(sent.length,1);
+});
+
+test('人工修订与后续要求保留原任务，迟到结果存为历史版本',async t=>{
+ const sent=[];
+ let release;
+ const pending=new Promise(resolve=>{release=resolve;});
+ t.after(()=>release());
+ const f=await fixture(t,async(_,options)=>{
+  sent.push(JSON.parse(options.body));
+  if(sent.length===2){
+   await pending;
+   return completed(JSON.stringify({advice:['迟到的续问建议'],questions:[],productionAuthorized:true}));
+  }
+  return completed();
+ });
+ const page=await openDialogue(t,f.origin,f.project.id);
+ page.$('#project-dialogue-input').value='为签到页提出方案。';
+ await page.click('#project-dialogue-submit');
+ const initialTask=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ await page.poll();
+ const initial=(await f.api(f.path)).revisions[0];
+ const follow=page.$('#project-dialogue-follow-'+initial.id);
+ assert.ok(follow,'当前分析版本可继续提要求');
+ await page.click('#project-dialogue-follow-'+initial.id);
+ assert.match(page.$('#project-dialogue-source-revision').textContent,/版本 1/);
+ page.$('#project-dialogue-input').value='把补签说明放到进度下方。';
+ await page.click('#project-dialogue-submit');
+ const inFlight=await waitForTask(f.api,f.path,task=>task.id!==initialTask.id&&task.status==='running');
+
+ await page.click('#project-dialogue-edit-'+initial.id);
+ page.$('#project-dialogue-edit-advice').value='用户修订：补签说明放在日期下方。';
+ page.$('#project-dialogue-edit-questions').value='';
+ await page.click('#project-dialogue-save-revision');
+ const revised=(await f.api(f.path)).revisions.at(-1);
+ assert.equal(revised.parentRevisionId,initial.id);
+ assert.equal(revised.taskId,initialTask.id);
+ assert.deepEqual(revised.result,{advice:['用户修订：补签说明放在日期下方。'],questions:[]});
+ const stale=await f.request(f.path+'/revise',{operationId:'stale-revision',sourceRevisionId:initial.id,result});
+ assert.equal(stale.status,409);
+
+ release();
+ const late=await waitForTask(f.api,f.path,task=>task.id===inFlight.id&&task.status==='completed');
+ await page.poll();
+ const final=await f.api(f.path),historical=final.revisions.find(item=>item.taskId===late.id);
+ assert.equal(final.heads[initial.lineageId],revised.id);
+ assert.equal(historical.parentRevisionId,initial.id);
+ assert.deepEqual(historical.result,{advice:['迟到的续问建议'],questions:[]});
+ assert.equal(late.input.sourceRevisionId,initial.id);
+ const secondInput=JSON.parse(sent[1].input[1].content);
+ assert.equal(secondInput.sourceRevision.id,initial.id);
+ assert.equal(secondInput.sourceRevision.requirements,initialTask.input.text);
+ assert.deepEqual(secondInput.sourceRevision.result,initial.result);
+ assert.doesNotMatch(JSON.stringify(secondInput),/productionAuthorized|approvalId/);
+ assert.match(page.$('#project-dialogue-revision-'+historical.id).children[0].textContent,/历史/);
+ assert.equal(f.transportCalls(),0);
+
+ await page.click('#project-dialogue-back');
+ await f.close();
+ const reopened=await f.start();
+ const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
+ const saved=await reopened.api(f.path);
+ assert.deepEqual(saved.revisions,final.revisions);
+ assert.deepEqual(saved.heads,final.heads);
+ assert.ok(reopenedPage.$('#project-dialogue-follow-'+revised.id));
+ assert.equal(sent.length,2);
+});
+
+test('参考资料版本变化后提示重新选择，读取权限失败不派发',async t=>{
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();});
+ const base='/api/projects/'+f.project.id;
+ const p=await f.api(base+'/pages',{operationId:'old-reference',name:'签到说明',width:360,height:640});
+ const ref=p.pages.at(-1),selector='#project-dialogue-reference-page-'+ref.id;
+ const page=await openDialogue(t,f.origin,f.project.id);
+ page.$(selector).checked=true;
+ page.$(selector).onchange();
+ await f.api(base+'/text',{pageId:ref.id,content:'需要重新确认的说明'});
+ page.$('#project-dialogue-input').value='按本轮选择给出签到方案。';
+ await page.click('#project-dialogue-submit');
+ assert.match(page.$('#project-dialogue-feedback').textContent,/已变化.*重新核对/);
+ assert.equal(page.$('#project-dialogue-submit').disabled,true);
+ assert.match(page.$(selector).parentElement.children[1].textContent,/重新选择/);
+ assert.equal(sent.length,0);
+ assert.equal((await f.api(f.path)).tasks.length,0);
+
+ const missingSource='00000000-0000-4000-8000-000000000000';
+ const referencesPath=f.path+'/references?sourceProjectId='+missingSource;
+ assert.equal((await fetch(f.origin+referencesPath)).status,403);
+ const unavailable=await f.request(referencesPath);
+ assert.equal(unavailable.status,409);
+ assert.match((await unavailable.json()).error,/来源工程不可读取/);
+ page.$(selector).checked=false;
+ page.$(selector).onchange();
+ assert.equal(page.$('#project-dialogue-submit').disabled,false);
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ assert.deepEqual(task.references,[]);
+ assert.deepEqual(JSON.parse(sent[0].input[1].content).references,[]);
+});
+
+test('正式风格和当前使用的组件版本可审阅，送入内容保留版本来源与设计依据',async t=>{
+ const source=await formalStyleFixture(t);
+ const formal=await source.service.finalizeStyle(source.id,source.input);
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();},
+  {projectDirectory:source.root,existingProjectId:source.id});
+ const page=await openDialogue(t,f.origin,source.id);
+ const style=page.$('#project-dialogue-reference-style-'+formal.version.id);
+ const component=page.$('#project-dialogue-reference-component-'+source.binding.versionId);
+ assert.equal(style?.checked,true);
+ assert.equal(component?.checked,true);
+ page.$('#project-dialogue-input').value='沿用选中的正式风格和按钮素材。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ const input=JSON.parse(sent[0].input[1].content);
+ assert.deepEqual(input.references,task.references);
+ assert.deepEqual(input.references.map(item=>[item.kind,item.id]),[['style',formal.version.id],['component',source.binding.versionId]]);
+ assert.deepEqual(input.references[0].content.rules,formal.version.rules);
+ assert.equal(input.references[1].content.sha256,f.project.versions.find(version=>version.id===source.binding.versionId).sha256);
+ assert.doesNotMatch(JSON.stringify(input),/approvalId|productionAuthorized|\bconfirmation\b|originalFile/);
+ assert.equal(f.transportCalls(),0);
 });

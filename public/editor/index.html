@@ -49,9 +49,29 @@
   <h1>工程对话</h1><button id="project-dialogue-back" type="button">返回画布</button>
   <p id="project-dialogue-context"></p>
   <div id="project-dialogue-history"></div>
+  <form id="project-dialogue-revision-form" hidden>
+    <h2>修订方案</h2>
+    <p id="project-dialogue-edit-source"></p>
+    <label for="project-dialogue-edit-advice">设计建议，每行一项</label>
+    <textarea id="project-dialogue-edit-advice" rows="4" required></textarea>
+    <label for="project-dialogue-edit-questions">待澄清项，每行一项</label>
+    <textarea id="project-dialogue-edit-questions" rows="3"></textarea>
+    <button id="project-dialogue-save-revision" type="submit">保存修订</button>
+    <button id="project-dialogue-cancel-revision" type="button">取消</button>
+  </form>
   <form id="project-dialogue-form">
+    <p id="project-dialogue-source-revision" hidden></p>
+    <button id="project-dialogue-clear-source-revision" type="button" hidden>另起一轮分析</button>
     <label for="project-dialogue-input">本轮文字分析要求</label>
     <textarea id="project-dialogue-input" rows="4" maxlength="8000" required></textarea>
+    <fieldset id="project-dialogue-references">
+      <legend>本轮参考资料</legend>
+      <p id="project-dialogue-reference-count"></p>
+      <div id="project-dialogue-reference-options"></div>
+      <label for="project-dialogue-source-project">其他工程</label>
+      <select id="project-dialogue-source-project"></select>
+      <button id="project-dialogue-read-source" type="button" disabled>查看所选工程的资料</button>
+    </fieldset>
     <button id="project-dialogue-submit" type="submit" disabled>提交文字分析</button>
   </form>
   <p id="project-dialogue-feedback" role="status"></p>

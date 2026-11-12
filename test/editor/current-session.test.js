@@ -17,6 +17,101 @@ import {createCurrentSessionDelivery} from '../../src/bridge/current-session-del
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
+test('人工续期与自动延续交叠时保留较晚有效期，下一张挑战不丢失当前证明',async t=>{
+ let clock=Date.now();
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000}});
+ const prepared=await begin(f);await f.open(prepared.operation);await complete(f);
+ clock+=10000;
+ const renewal=await f.call(f.base+'/renew-begin',{confirmed:true,operationId:'current-open'});
+ clock+=30000;
+ const preflight=()=>f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'});
+ assert.equal((await preflight()).currentSession.verified,true);
+ await f.open(renewal.operation);
+ const completed=await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread});
+ assert.equal(completed.httpStatus,200,JSON.stringify(completed));
+ assert.equal(completed.operation.expiresAt,clock+60000);
+ await f.call(f.base+'/renew-begin',{confirmed:true,operationId:'current-open'});
+ clock+=60001;
+ assert.equal((await preflight()).currentSession.verified,true);
+ assert.equal(f.queue.length,0);
+});
+test('到期后的原诊断领取先认证再延续，首次领取唯一且只读查询不续期',async t=>{
+ let clock=Date.now();
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000}});
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
+ const diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'continuous-claim'});
+ const requestId=diagnosis.operation.operationId;
+ clock+=60001;
+ const query=new URLSearchParams({operationId:'current-open',role:'editing',requestId});
+ const readonly=await f.call(f.base+'/request-status?'+query,undefined,{Authorization:'Bearer '+connected.sessionToken});
+ assert.equal(readonly.status,'expired',JSON.stringify(readonly));
+ const input={operationId:'current-open',requestId,sessionToken:connected.sessionToken};
+ assert.equal((await f.call(f.base+'/claim',{...input,sessionToken:'a'.repeat(64)})).httpStatus,403);
+ assert.equal((await f.call(f.base+'/status?operationId=current-open')).operation.expiresAt,connected.operation.expiresAt);
+ const claims=await Promise.all([f.call(f.base+'/claim',input),f.call(f.base+'/claim',input)]);
+ assert.equal(claims.filter(c=>c.claimGranted===true).length,1,JSON.stringify(claims));
+ assert.equal(claims.filter(c=>c.claimGranted===false).length,1);
+ assert.equal((await f.call(f.base+'/status?operationId=current-open')).operation.expiresAt,clock+60000);
+ assert.equal(f.queue.length,0);
+});
+
+test('连续核验保存失败后沿原记录恢复有效期，原生首次接入仍拒绝过期证明',async t=>{
+ let clock=Date.now(),blocked=false;
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000,async renameFile(from,to){
+  if(blocked&&JSON.parse(await readFile(from,'utf8')).continuity)throw Object.assign(new Error('受控保存失败'),{code:'EIO'});
+  return rename(from,to);
+ }}});
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
+ clock+=60001;blocked=true;
+ assert.equal(await f.native.verifyCurrentSession({proof:{threadId:currentThread,projectId:'native-project'},challenge:prepared.operation.challenge}),null);
+ const preflight=()=>f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'});
+ assert.equal((await preflight()).currentSession.verified,false);
+ assert.equal((await f.call(f.base+'/status?operationId=current-open')).operation.expiresAt,connected.operation.expiresAt);
+ blocked=false;
+ assert.equal((await preflight()).currentSession.verified,true);
+ assert.equal(f.queue.length,0);
+});
+
+test('同一主聊天到期后自动核对原生身份并延续双职责，原挑战和绑定保持',async t=>{
+ let clock=Date.now();
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000}});
+ const prepared=await begin(f);await f.open(prepared.operation);
+ const connected=await complete(f);
+ const reused=await f.call(f.base+'/reuse',{confirmed:true,role:'planning'});
+ assert.equal(reused.httpStatus,200);
+ const before=f.service.conversationState(f.project.id);
+ clock+=60001;
+ const results=await Promise.all(['editing','planning'].map(role=>f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role})));
+ for(const result of results)assert.equal(result.currentSession.verified,true,JSON.stringify(result));
+ const saved=await f.call(f.base+'/status?operationId=current-open');
+ assert.equal(saved.operation.expiresAt,clock+60000);
+ assert.deepEqual(saved.operation.challenge,connected.operation.challenge);
+ assert.deepEqual(f.service.conversationState(f.project.id),before);
+ assert.equal(f.queue.length,0);
+ assert.equal((await readdir(join(f.sessionDirectory,'challenges'))).length,1);
+ const repeated=await f.call(f.base+'/reuse',{confirmed:true,role:'planning'});
+ assert.equal(repeated.operation.binding.id,reused.operation.binding.id);
+});
+
+for(const failure of ['archived','moved','tampered-proof','unavailable'])test('自动延续核对实际身份并拒绝变化：'+failure,async t=>{
+ let clock=Date.now(),available=true;
+ const f=await nativeFixture(t,{continuousSession:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},...(failure==='unavailable'?{codex:{verifyAvailability:async({binding,connectionGeneration})=>({...binding,connectionGeneration,checkedAt:new Date(clock).toISOString(),status:available?'available':'unreachable'})}}:{})});
+ const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
+ if(failure==='archived'||failure==='moved'){
+  const db=new DatabaseSync(join(f.home,'state_5.sqlite'));
+  if(failure==='archived')db.prepare('UPDATE threads SET archived=1 WHERE id=?').run(currentThread);
+  else db.prepare('UPDATE threads SET project_id=? WHERE id=?').run('other-project',currentThread);
+  db.close();
+ }
+ if(failure==='tampered-proof')await writeFile(prepared.operation.challenge.artifact.path,'changed');
+ available=false;clock+=60001;
+ const result=await f.call(`/api/projects/${f.project.id}/conversations/preflight`,{role:'editing'});
+ assert.equal(result.ready,false);
+ assert.equal(result.currentSession.verified,false);
+ const saved=await f.call(f.base+'/status?operationId=current-open');
+ assert.equal(saved.operation.expiresAt,connected.operation.expiresAt);
+ assert.equal(f.queue.length,0);
+});
 const verifiedBusinessHost={
  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(key=>[key,{status:'verified'}])),
  verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.map(file=>({...file,readable:true}))}),
@@ -32,6 +127,7 @@ async function nativeFixture(t,options={}){
  await writeFile(join(home,'.codex-global-state.json'),'{}');
  const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
  const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery'),...options.nativeOptions,...(options.currentSessionOptions?.now?{now:options.currentSessionOptions.now}:{})});
+ if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,...options.codex};
  const f=await fixture(t,{...options,currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
  async function open(operation,{explicitThread=false,projectId='native-project'}={}){
   const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=options.currentSessionOptions?.now?.()??Date.now();
@@ -130,9 +226,11 @@ test('过期当前聊天会话不能领取已冻结诊断，状态明确显示�
  assert.equal((await f.call(f.base+'?operationId=current-open')).operation.expired,true);assert.equal(f.queue.length,0);
 });
 
-test('当前聊天领取诊断并以原生执行证据建立能力，零图片文字候选按原callback回流且不进入队列',async t=>{
- const f=await nativeFixture(t);await f.service.addText(f.project.id,{content:'领取'});
+for(const continuity of [false,true])test('当前聊天领取诊断并以原生执行证据建立能力，零图片文字候选按原callback回流且不进入队列：'+continuity,async t=>{
+ let offset=continuity?-60001:0;
+ const f=await nativeFixture(t,{continuousSession:continuity,currentSessionOptions:{now:()=>Date.now()+offset,ttlMs:60000}});await f.service.addText(f.project.id,{content:'领取'});
  const prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);assert.equal(connected.operation.state,'ready');
+ offset=0;
  const diagnosticPath=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(diagnosticPath,{confirmed:true,role:'editing',operationId:'zero-edit-diagnostic',context:{kind:'editing',pageId:f.project.pages[0].id}});
  assert.equal(diagnosis.operation.state,'waiting');
  const requestId=diagnosis.operation.operationId,claim=token=>f.call(f.base+'/claim',{operationId:'current-open',sessionToken:token,requestId});

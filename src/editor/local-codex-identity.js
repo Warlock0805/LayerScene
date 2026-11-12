@@ -109,7 +109,19 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
  }
  // 此接口只核验宿主接受当前聊天的精确文件面板请求，不代表面板已显示或业务已批准。
  async function verifyCurrentSession({proof,challenge}={}){
-  if(!proof||typeof proof!=='object'||challenge?.mode!=='current-session-open-v1'||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt||now()>challenge.expiresAt)return null;
+  if(now()>challenge?.expiresAt)return null;
+  return readCurrentSessionEvidence({proof,challenge});
+ }
+ // 仅供服务核对已保存绑定。重新读取原证据及当前项目归属，原挑战时间和内容保持原样。
+ async function verifyCurrentSessionContinuity({proof,challenge,identity}={}){
+  if(!identity?.nativeEvidence)return null;
+  const actual=await readCurrentSessionEvidence({proof,challenge});
+  if(!actual||['operationId','digest','host','projectId','threadId'].some(key=>actual[key]!==identity[key])||
+   !isDeepStrictEqual(actual.nativeEvidence,identity.nativeEvidence))return null;
+  return actual;
+ }
+ async function readCurrentSessionEvidence({proof,challenge}){
+  if(!proof||typeof proof!=='object'||challenge?.mode!=='current-session-open-v1'||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt)return null;
   const expectedProject=typeof challenge.expectedProject==='string'?challenge.expectedProject:challenge.expectedProject?.projectId;
   if(!expectedProject||expectedProject!==proof.projectId||challenge.expectedHost!=='local'||(challenge.expectedProject?.host&&challenge.expectedProject.host!=='local')||(proof.host&&proof.host!=='local'))return null;
   const actual=await inspectThread(proof);if(!actual||actual.archived)return null;
@@ -166,7 +178,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    // 原挑战由服务的私有活动会话记录提供；不得从 HTTP 回调复制或接受客户端自报身份。
    const expectedProject=typeof challenge.expectedProject==='string'?challenge.expectedProject:challenge.expectedProject?.projectId;
    if(!proof||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt||now()>challenge.expiresAt||challenge.expectedHost!=='local'||!expectedProject||expectedProject!==proof.projectId||(challenge.expectedProject?.host&&challenge.expectedProject.host!=='local'))return null;
-   identity=await verifyCurrentSession({proof,challenge:challenge.currentSessionChallenge});
+   const established=challenge.currentSessionChallenge;
+   identity=established.establishedIdentity
+    ?await verifyCurrentSessionContinuity({proof,challenge:established,identity:established.establishedIdentity})
+    :await verifyCurrentSession({proof,challenge:established});
    if(!identity||identity.projectId!==expectedProject||identity.host!==challenge.expectedHost)return null;
   }else identity=await verifyIdentity({proof,challenge});
   if(!identity||typeof challenge.command!=='string'||!challenge.command||typeof challenge.code!=='string'||!challenge.code||!Array.isArray(challenge.files)||!challenge.files.length)return null;
@@ -305,5 +320,5 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return candidates.length===1?candidates[0]:null;
   }catch{return null;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyAvailability,verifyProbe,verifyTaskRecovery};
+ return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,verifyAvailability,verifyProbe,verifyTaskRecovery};
 }

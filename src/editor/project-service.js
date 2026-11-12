@@ -385,6 +385,11 @@ export class ProjectService {
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const visualDetailFork=bindingChange?.visualDetailFork;
     const projectDialogue=bindingChange?.projectDialogue;
+    const componentList=bindingChange?.componentList;
+    const applyComponentList=componentList&&(project=>{
+      project.referencePlanning=componentList.referencePlanning;
+      if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
+    });
     const dialogueBase=projectDialogue&&JSON.stringify(current);
     const visualDetailBase=visualDetailFork&&JSON.stringify(current);
     const applyVisualDetailFork=visualDetailFork&&(project=>{
@@ -399,6 +404,7 @@ export class ProjectService {
     if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
     else if(projectDialogue)p.projectDialogue=copy(projectDialogue);
+    else if(componentList)applyComponentList(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -422,6 +428,7 @@ export class ProjectService {
             if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
             else if(projectDialogue)current.projectDialogue=p.projectDialogue;
+            else if(componentList)applyComponentList(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}
@@ -442,7 +449,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork||projectDialogue)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork||projectDialogue||componentList)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

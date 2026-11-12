@@ -32,7 +32,8 @@ export function dialogueProductionAdvice(intent) {
  const result=intent.revision.result;
  const style=Object.entries(result.style??{}).map(([key,value])=>({palette:'配色',shape:'造型',material:'材质',effects:'效果'}[key]+ ' · '+value));
  const layout=Array.isArray(result.layout)?result.layout.map(item=>typeof item==='string'?item:item.description??item.requirement??item.name??JSON.stringify(item)):[];
- return [...(result.advice??[]),...layout,...style,...(result.productionRequirements??[])].join('\n');
+ const components=(result.rows??[]).map(row=>row.name+' · '+row.description);
+ return [...(result.advice??[]),...layout,...style,...(result.productionRequirements??[]),...components,result.visualNotes].filter(Boolean).join('\n');
 }
 
 function productionInputLines(kind,input) {

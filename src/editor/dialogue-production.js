@@ -75,6 +75,8 @@ export function freezeDialogueProduction(service,project,value) {
   const list=project.referencePlanning?.versions.find(item=>item.digest===input.listDigest&&item.basis.pageId===page.id);
   if(!list||!Array.isArray(input.expectedScope?.members)||!Array.isArray(input.componentIds)||!input.productionReview)
    throw service.editError('请先在组件制作中审阅当前清单、逐件制作范围和保留要求。',409);
+  if(intent.analysis.kind==='image-component-analysis'&&list.basis.dialogueRevisionId!==intent.revisionId)
+   throw service.editError('组件清单与所选看图分析版本不一致，请从原方案重新打开组件制作。',409);
   nativeInput={listDigest:list.digest,basis:list.basis,rows:list.rows.filter(row=>input.componentIds.includes(row.id)),
    ordinaryTexts:list.ordinaryTexts,scope:input.expectedScope,maxNewCalls:input.maxCalls??0,stopCondition:input.stopCondition??null,
    memberBudgets:input.memberBudgets??[],productionReview:input.productionReview};

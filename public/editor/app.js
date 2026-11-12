@@ -572,7 +572,9 @@ function dialogueHandoffOptions(path,body){
 const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,
  onProduction:async intent=>{
   const panel=activePanelContext;
-  const latest=await rawApi(`/api/projects/${intent.context.projectId}`);
+  const base=`/api/projects/${intent.context.projectId}`;
+  const latest=intent.kind==='components'&&intent.analysis.kind==='image-component-analysis'?
+   (await rawApi(base+'/project-dialogue/component-list',{revisionId:intent.revisionId,pageId:intent.context.pageId})).project:await rawApi(base);
   if(project?.id!==latest.id||activePanelContext!==panel)return;
   acceptProject(latest);
   showStylePage(intent.context.pageId);
@@ -603,6 +605,10 @@ const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawAp
  onProductionBatch:batch=>{
   showStylePage(batch.pageId);
   return openPanel('component-generation',generationPanel,$('#project-dialogue-button'),{...batch,onReturn:returnToProjectDialogue,returnLabel:'返回工程对话'});
+ },
+ onComponentList:saved=>{
+  acceptProject(saved);
+  return openPanel('reference-planning',planningPanel,$('#reference-button'));
  }
 });
 panelControllers.push(projectDialogue);
@@ -613,9 +619,9 @@ const projectOnboarding=initProjectOnboarding({api:rawApi,getProject:()=>project
 const revisionRoot=document.createElement('section');revisionRoot.id='codex-panel';
 const codexPanel=initCodexPanel({root:revisionRoot,api,conversations,getContext:()=>project&&!$('#editor').hidden?{project,page:currentPage()}:null,previewCandidate:showCandidate,getSelection:()=>{if(!project||$('#editor').hidden)return null;const page=currentPage(),instance=page.instances.find(value=>value.id===selectedId);return instance?{project,page,instance}:null;},acceptProject});
 const productionReviewRoot=document.createElement('section');productionReviewRoot.id='continuous-production-review';
-const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:()=>{
- const source=activePanelContext,trigger=$('#reference-project-dialogue');
- return openPanel('project-dialogue',projectDialogue,trigger,{onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
+const regularPlanningPanel=initReferencePlanning({onState:()=>{stylePagePanel.observe();restylePanel.observe?.();},root:$('#reference-planning'),productionRoot:productionReviewRoot,api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onDialogue:({imageReferenceId}={})=>{
+ const source=activePanelContext,trigger=$(imageReferenceId?'#reference-image-dialogue':'#reference-project-dialogue');
+ return openPanel('project-dialogue',projectDialogue,trigger,{imageReferenceId,onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
 function openLayoutPlanning() {
  const source=activePanelContext,trigger=$('#visual-project-dialogue');

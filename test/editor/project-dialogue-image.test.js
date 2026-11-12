@@ -1,0 +1,289 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {controlledSubscription} from '../../test-support/subscription.js';
+
+const result={
+ rows:[
+  {id:'C01',name:'主按钮底板',description:'蓝色按钮底板，不包含确认',outputType:'透明PNG',englishName:'confirm-button'},
+  {id:'C02',name:'艺术标题',description:'带金色轮廓的签到艺术标题',outputType:'透明PNG',englishName:'check-in-title'}
+ ],
+ ordinaryTexts:[{content:'确认',classification:'fixed',owner:'独立文字层'}],
+ artworkTexts:[{content:'签到',componentId:'C02'}],
+ completions:[],
+ ambiguities:[{question:'标题阴影是否属于标题图层？',componentIds:['C02']}],
+ annotations:[{componentId:'C01',referenceBBox:[218,230,423,287],includes:'按钮底板',excludes:'确认文字'}]
+};
+
+function event(type, properties) {
+ return 'event: '+type+'\r\ndata: '+JSON.stringify({type,...properties})+'\r\n\r\n';
+}
+function completed(output = JSON.stringify(result)) {
+ const body=event('response.created',{response:{id:'resp_components',status:'in_progress'}})
+  +event('response.output_text.delta',{output_index:0,content_index:0,delta:output})
+  +event('response.completed',{response:{id:'resp_components',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],usage:{input_tokens:12,output_tokens:17,total_tokens:29}}});
+ const bytes=new TextEncoder().encode(body);
+ return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':'text/event-stream'}});
+}
+
+async function fixture(t, responses, {subscriptionOptions={},projectFileIO}={}) {
+ const root=await mkdtemp(join(tmpdir(),'layerscene-project-dialogue-'));
+ const remote=controlledSubscription({responses,...subscriptionOptions}),servers=new Set();
+ let transportCalls=0;
+ async function start() {
+  const {origin,server}=await startTestServer(()=>createEditorServer({
+   service:new ProjectService(join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
+   subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}
+  }));
+  servers.add(server);
+  const html=await (await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
+  async function request(path,body) {
+   return fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  }
+  async function api(path,body) {
+   const response=await request(path,body);
+   assert.ok(response.ok,await response.clone().text());
+   return response.json();
+  }
+  async function close() {
+   servers.delete(server);
+   server.closeAllConnections();
+   await new Promise(resolve=>server.close(resolve));
+  }
+  return {origin,api,request,close};
+ }
+ t.after(async()=>{
+  for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  await rm(root,{recursive:true,force:true});
+ });
+ const first=await start();
+ const project=await first.api('/api/projects',{name:'签到样本',width:360,height:640});
+ await first.api('/api/subscription/authorize',{});
+ const callback=await remote.callback();
+ assert.equal(callback.status,200,await callback.text());
+ await first.api('/api/subscription/check',{});
+ return {start,...first,project,path:'/api/projects/'+project.id+'/project-dialogue',remote,transportCalls:()=>transportCalls};
+}
+
+async function openDialogue(t, origin, projectId) {
+ const page=await openEditorPage({origin,projectId});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ assert.equal(page.$('#project-dialogue-button')?.disabled,false,'工程可打开工程对话');
+ await page.click('#project-dialogue-button');
+ assert.equal(page.$('#project-dialogue').hidden,false);
+ return page;
+}
+
+async function waitForTask(api,path,predicate) {
+ let task;
+ const deadline=Date.now()+60000;
+ while(Date.now()<deadline){
+  task=(await api(path)).tasks.at(-1);
+  if(task&&predicate(task))return task;
+  await delay(100);
+ }
+ assert.fail('分析任务未进入预期状态：'+JSON.stringify({id:task?.id,status:task?.status,response:task?.response?.status,code:task?.code}));
+}
+
+
+async function sourceFixture(f,name='签到原图.png') {
+ const bytes=await readFile(new URL('../fixtures/image-component-analysis.png',import.meta.url));
+ const project=await f.api('/api/projects/'+f.project.id+'/references',
+  {pageId:f.project.pages[0].id,name,role:'structure',png:bytes.toString('base64')});
+ return {bytes,source:project.referencePlanning.references.at(-1)};
+}
+function imageRequest(context,source,operationId,extra={}) {
+ return {pageId:context.pageId,expectedPageDigest:context.pageDigest,expectedInterfaceVersionId:context.interfaceVersionId,
+  kind:'image-component-analysis',imageReferenceId:source.id,expectedImageSha256:source.sha256,
+  operationId,text:'请核对签到界面里的按钮与文字。',...extra};
+}
+
+test('从已选原图识别组件、独立文字、艺术字与疑问，沿用组件清单编辑并保存重开',async t=>{
+ const sent=[];
+ let blockListSave=true;
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();},{
+  projectFileIO:{async writeFile(path,body){
+   if(blockListSave&&JSON.parse(body).referencePlanning?.versions.some(draft=>draft.basis.dialogueRevisionId))
+    throw Object.assign(new Error('受控清单保存故障'),{code:'EIO'});
+   return writeFile(path,body);
+  }}
+ });
+ const {bytes,source}=await sourceFixture(f);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#reference-button');
+ assert.equal(page.$('#reference-planning').hidden,false);
+ assert.ok(page.$('#reference-image-dialogue'),'组件分析提供看图入口');
+ await page.click('#reference-image-dialogue');
+ assert.equal(page.$('#project-dialogue').hidden,false);
+ assert.match(page.$('#project-dialogue-image-source').textContent,/签到原图\.png.*结构.*640.*360/);
+ page.$('#project-dialogue-input').value='拆出按钮底板和签到艺术标题，标出文字。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,item=>item.status==='completed');
+ await page.poll();
+ assert.equal(task.kind,'image-component-analysis');
+ assert.equal(task.imageSource.id,source.id);
+ assert.equal(task.imageSource.sha256,source.sha256);
+ assert.equal(task.imageSource.interfaceVersionId,source.id);
+ assert.deepEqual(task.result.ordinaryTexts,result.ordinaryTexts);
+ assert.deepEqual(task.result.artworkTexts,result.artworkTexts);
+ assert.deepEqual(task.result.ambiguities,result.ambiguities);
+ assert.equal(task.result.annotations[0].sourceReferenceId,source.id);
+ assert.deepEqual(task.result.annotations[0].referenceBBox,[218,230,423,287]);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].tools,undefined);
+ const parts=sent[0].input[1].content;
+ const image=parts.find(part=>part.type==='input_image');
+ assert.deepEqual(Buffer.from(image.image_url.split(',')[1],'base64'),bytes);
+ const input=JSON.parse(parts.find(part=>part.type==='input_text').text);
+ assert.equal(input.imageSource.sha256,source.sha256);
+ assert.equal(input.target.interfaceVersionId,source.id);
+ assert.match(input.requirements,/拆出按钮底板/);
+
+ const revision=(await f.api(f.path)).revisions[0];
+ const visible=page.$('#project-dialogue-revision-'+revision.id);
+ assert.match(visible.children.map(node=>node.textContent).join(' '),/普通文字.*艺术字.*不确定项/);
+ await page.click('#project-dialogue-list-'+revision.id);
+ assert.equal(page.$('#project-dialogue').hidden,false);
+ assert.match(page.$('#project-dialogue-feedback').textContent,/保存失败/);
+ assert.deepEqual((await f.api('/api/projects/'+f.project.id)).referencePlanning.versions,[]);
+ blockListSave=false;
+ await page.click('#project-dialogue-list-'+revision.id);
+ assert.equal(page.$('#reference-planning').hidden,false);
+ assert.equal(page.$('#planning-result-step').hidden,false);
+ const name=page.$('#component-name-C01');
+ assert.equal(name.value,'主按钮底板');
+ name.value='蓝色确认按钮底板';
+ name.oninput();
+ await page.click('#continuous-save');
+ const path='/api/projects/'+f.project.id;
+ const saved=await f.api(path);
+ const draft=saved.referencePlanning.versions.at(-1);
+ assert.equal(draft.rows[0].name,'蓝色确认按钮底板');
+ assert.equal(draft.basis.dialogueRevisionId,revision.id);
+ assert.equal(draft.basis.visualBasis.referenceId,source.id);
+ assert.equal(draft.annotations[0].sourceSha256,source.sha256);
+ assert.deepEqual(saved.referencePlanning.approvals,[]);
+ assert.equal(f.transportCalls(),0);
+ await page.click('#reference-back');
+ assert.equal(page.$('#reference-planning').hidden,true);
+ await f.close();
+
+ const reopened=await f.start();
+ const after=await reopened.api(path+'/open',{});
+ assert.deepEqual(after.referencePlanning.versions.at(-1),draft);
+ const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
+ assert.ok(reopenedPage.$('#project-dialogue-list-'+revision.id));
+ assert.equal(sent.length,1);
+});
+
+test('原图无法读取、图片能力被拒和错误坐标均保全原图与原响应证据',async t=>{
+ const sent=[],badResult=JSON.stringify({...result,annotations:[{...result.annotations[0],referenceBBox:[218,230,641,287]}]});
+ const f=await fixture(t,(_,options)=>{
+  sent.push(JSON.parse(options.body));
+  if(sent.length===1)return Response.json({error:{code:'subscription_sharing_unsupported_capability',param:'input_image'}},{status:400});
+  return completed(badResult);
+ });
+ const {bytes,source}=await sourceFixture(f);
+ const state=await f.api(f.path),context=state.context;
+ const wrongSource=await f.request(f.path,imageRequest(context,source,'wrong-source',{imageReferenceId:f.project.id}));
+ assert.equal(wrongSource.status,409);
+ assert.equal((await f.api(f.path)).tasks.length,0);
+ await writeFile(source.path,Buffer.from('受控源图读取故障'));
+ await f.api(f.path,imageRequest(context,source,'unreadable'));
+ const unreadable=await waitForTask(f.api,f.path,task=>task.status==='blocked');
+ assert.equal(unreadable.code,'analysis-image-unreadable');
+ assert.equal(unreadable.usageStatus,'not-dispatched');
+ assert.equal(sent.length,0);
+ await writeFile(source.path,bytes);
+
+ await f.api(f.path,imageRequest(context,source,'unsupported'));
+ const unsupported=await waitForTask(f.api,f.path,task=>task.status==='failed');
+ assert.equal(unsupported.response.code,'subscription_sharing_unsupported_capability');
+ assert.match(unsupported.message,/未接受本次图片输入/);
+ await f.api(f.path,imageRequest(context,source,'invalid-box'));
+ const invalid=await waitForTask(f.api,f.path,task=>task.status==='failed');
+ assert.equal(invalid.validation.status,'invalid');
+ assert.equal(invalid.response.rawText,badResult);
+ assert.equal(invalid.result,undefined);
+ assert.equal(sent.length,2);
+ assert.equal(f.transportCalls(),0);
+
+ await f.close();
+ const reopened=await f.start(),path='/api/projects/'+f.project.id;
+ const project=await reopened.api(path+'/open',{});
+ assert.deepEqual(project.referencePlanning.versions,[]);
+ assert.deepEqual(project.referencePlanning.approvals,[]);
+ assert.equal(project.referencePlanning.references[0].sha256,source.sha256);
+ assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
+ const page=await openDialogue(t,reopened.origin,project.id);
+ assert.match(page.$('#project-dialogue-history').children[0].children[2].textContent,/原图读取失败/);
+ assert.match(page.$('#project-dialogue-history').children[1].children[2].textContent,/未接受本次图片输入/);
+ assert.match(page.$('#project-dialogue-history').children[2].children[2].textContent,/格式未通过校验/);
+});
+
+test('分析期间的人工清单修订保持当前，迟到的图片结果留在原图与原版本历史',async t=>{
+ const sent=[];
+ let release,notifyDispatch;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const dispatched=new Promise(resolve=>{notifyDispatch=resolve;});
+ t.after(()=>release());
+ const f=await fixture(t,async(_,options)=>{
+  sent.push(JSON.parse(options.body));
+  if(sent.length===1)return completed();
+  notifyDispatch();
+  await pending;
+  return completed(JSON.stringify({...result,rows:result.rows.map(row=>({...row,name:'迟到建议 '+row.name}))}));
+ });
+ const {source,bytes}=await sourceFixture(f),context=(await f.api(f.path)).context;
+ await f.api(f.path,imageRequest(context,source,'original-image'));
+ const initial=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ const body={revisionId:initial.revisionId,pageId:context.pageId};
+ const [applied,duplicate]=await Promise.all([f.api(f.path+'/component-list',body),f.api(f.path+'/component-list',body)]);
+ assert.equal(applied.project.referencePlanning.versions.length,1);
+ assert.equal(duplicate.project.referencePlanning.versions.length,1);
+ const draft=applied.project.referencePlanning.versions.at(-1);
+ const page=await openDialogue(t,f.origin,f.project.id);
+ await page.click('#project-dialogue-follow-'+initial.revisionId);
+ page.$('#project-dialogue-input').value='请进一步核对艺术字描边。';
+ await page.click('#project-dialogue-submit');
+ const running=await waitForTask(f.api,f.path,task=>task.status==='running');
+ assert.equal(running.sourceRevision.id,initial.revisionId);
+ assert.equal(running.imageSource.sha256,source.sha256);
+ await dispatched;
+ const followInput=JSON.parse(sent[1].input[1].content.find(part=>part.type==='input_text').text);
+ assert.equal(followInput.previousList.digest,draft.digest);
+ assert.equal(followInput.previousList.rows[0].name,'主按钮底板');
+
+ const path='/api/projects/'+f.project.id;
+ const saved=await f.api(path+'/plan',{...draft,pageId:context.pageId,baseDigest:draft.digest,
+  rows:draft.rows.map((row,index)=>index?row:{...row,name:'人工确认的按钮底板'})});
+ const manual=saved.referencePlanning.versions.at(-1);
+ release();
+ const late=await waitForTask(f.api,f.path,task=>task.id===running.id&&task.status==='completed');
+ assert.match(late.message,/历史版本/);
+ const state=await f.api(f.path);
+ assert.equal(state.heads[initial.revisionId],initial.revisionId);
+ const historical=state.revisions.find(revision=>revision.id===late.revisionId);
+ assert.equal(historical.parentRevisionId,initial.revisionId);
+ assert.equal(historical.result.rows[0].name,'迟到建议 主按钮底板');
+ const stale=await f.request(f.path+'/component-list',{revisionId:late.revisionId,pageId:context.pageId});
+ assert.equal(stale.status,409);
+ assert.equal((await f.api(path)).referencePlanning.versions.at(-1).digest,manual.digest);
+ assert.equal(sent.length,2);
+ await f.close();
+
+ const reopened=await f.start(),project=await reopened.api(path+'/open',{});
+ assert.equal(project.referencePlanning.versions.at(-1).rows[0].name,'人工确认的按钮底板');
+ assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
+ assert.equal((await reopened.api(f.path)).revisions.find(revision=>revision.id===late.revisionId).parentRevisionId,initial.revisionId);
+});

@@ -1,7 +1,7 @@
 import { requestArtifact } from './portable-project.js';
 import { scopedReferenceInput, scopedReferencePrompt } from './scoped-references.js';
 import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { pngSize } from './png.js';
@@ -85,20 +85,37 @@ export function createReferencePlanning(service) {
     if(digest(bytes)!==ref.sha256)throw new ProjectError(`参考图摘要不符：${ref.name}，请重新上传`,409);
     return bytes;
   }
-  async function storeDraft(id,input,basis) {
-    const plan=state(id),value=validatePlan(input),version=plan.versions.length+1;
+  async function storeDraft(id,input,basis,selection) {
+    const project=service.current(id),plan=state(id),value=validatePlan(input),version=plan.versions.length+1;
+    const dialogue=basis.kind==='image-component-analysis';
+    const initial=dialogue?JSON.stringify(project):null;
     const reference=plan.references.find(r=>r.id===basis.visualBasis.referenceId)||plan.references.find(r=>basis.references.some(b=>b.id===r.id));
     for(const item of value.ordinaryTexts)if(item.exclusion&&(item.exclusion.sourceReferenceId!==reference?.id||item.exclusion.sourceSha256!==reference?.sha256))fail('普通文字分类排除须属于本图已冻结的来源与摘要');
     const observations=validateObservations(input,{...value,basis,version},reference);
     const annotations=validateAnnotations(input,{...value,basis,version},reference);
     if(annotations.some(a=>observations.some(o=>o.componentId===a.componentId)))fail('同一组件的待核验标注与已确认观察不能混用，请先核对边界');
     const body={...value,observations,...(annotations.length?{annotations}:{}),basis:clone(basis),version},hash=digest(body);
-    const stem=reference.file.slice(0,-4),listFile=`${stem}(组件列表).md`;
-    const historyFile=`references/plan-${String(version).padStart(4,'0')}(组件列表).md`;
-    const historyText=markdown(value.rows);
-    try{await writeFile(join(service.directory(id),historyFile),historyText,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||await readFile(join(service.directory(id),historyFile),'utf8')!==historyText)throw error;}
-    await writeFile(join(service.directory(id),listFile),markdown(value.rows));
+    const stem=reference.file.slice(0,-4);
+    const historyFile=dialogue?`references/plan-${hash}(组件列表).md`:`references/plan-${String(version).padStart(4,'0')}(组件列表).md`;
+    const listFile=dialogue?historyFile:`${stem}(组件列表).md`;
+    const historyText=markdown(value.rows),historyPath=join(service.directory(id),historyFile);
+    let historyWritten=false;
+    try{await writeFile(historyPath,historyText,{flag:'wx'});historyWritten=true;}
+    catch(error){if(error.code!=='EEXIST'||await readFile(historyPath,'utf8')!==historyText)throw error;}
     const draft={...body,digest:hash,listFile,historyFile,createdAt:new Date().toISOString()};
+    if(dialogue){
+      const referencePlanning={...plan,versions:[...plan.versions,draft],draft};
+      try{
+        return await service.save(id,{componentList:{referencePlanning,continuousCreation:selection?.continuousCreation},validate(){
+          if(service.current(id)!==project||JSON.stringify(project)!==initial)
+            throw new ProjectError('保存清单期间工程已变化，请重新核对。',409);
+        }});
+      }catch(error){
+        if(historyWritten)await rm(historyPath,{force:true}).catch(()=>{});
+        throw error;
+      }
+    }
+    await writeFile(join(service.directory(id),listFile),markdown(value.rows));
     plan.versions.push(clone(draft));if(belongsToCurrentVersion(service.current(id),basis.pageId,basis))plan.draft=draft;service.current(id).revision++;
     await service.save(id);return clone(service.current(id));
   }

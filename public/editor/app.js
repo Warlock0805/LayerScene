@@ -587,7 +587,7 @@ const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawAp
   return openPanel('component-generation',generationPanel,$('#project-dialogue-button'),options);
  },
  onProductionDraft:draft=>pendingDraftWorkbench.review(draft.id),
- onProductionChat:(role,pageId)=>rawApi(`/api/projects/${project.id}/conversations/open`,{role,pageId,operationId:crypto.randomUUID()}),
+ onProductionChat:(role,pageId,expectedThreadId)=>rawApi(`/api/projects/${project.id}/conversations/open`,{role,pageId,expectedThreadId,operationId:crypto.randomUUID()}),
  onProductionTask:async task=>{
   const current=await rawApi(`/api/projects/${project.id}`);
   if(project?.id!==current.id)return;

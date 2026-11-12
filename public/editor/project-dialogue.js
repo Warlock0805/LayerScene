@@ -114,7 +114,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onProduc
    onDraft:draft=>act(current,()=>onProductionDraft(draft)),
    onTask:task=>act(current,()=>onProductionTask(task)),
    onBatch:batch=>act(current,()=>onProductionBatch(batch)),
-   onChat:(role,pageId)=>act(current,async()=>{const value=await onProductionChat(role,pageId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
+   onChat:(role,pageId,threadId)=>act(current,async()=>{const value=await onProductionChat(role,pageId,threadId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
    onReview:production=>beginProductionReview(current,production)
   })));
  }

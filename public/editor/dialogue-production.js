@@ -61,11 +61,11 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
   section.append(detail);
  }
  if(draft?.message||draft?.preparation?.message)section.append(productionElement('p',draft.message??draft.preparation.message));
+ const role=draft?.role??(intent.kind==='visual'?'planning':'editing');
  if(!historical){
   if(!draft)section.append(productionButton('核对制作范围','project-dialogue-production-configure-'+intent.id,()=>onConfigure(intent)));
   else if(!draft.requestId&&draft.stage!=='cancelled')section.append(productionButton('打开原交接','project-dialogue-production-draft-'+intent.id,()=>onDraft(draft)));
-  if(draft?.preparation||tasks.some(task=>task.state==='running'||task.state==='unknown')){
-   const role=draft?.role??(intent.kind==='visual'?'planning':'editing');
+  if(draft?.preparation&&!draft.requestId){
    section.append(productionButton(role==='planning'?'打开界面设计聊天':'打开组件制作聊天',
     'project-dialogue-production-chat-'+intent.id,()=>onChat(role,target.pageId)));
   }
@@ -88,6 +88,8 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
    row.append(productionElement('p',[outcome,review.phase,review.reason].filter(Boolean).join(' · ')));
   }
   if(!historical)row.append(productionButton('查看原任务与成果','project-dialogue-production-result-'+task.requestId,()=>onTask(task)));
+  if(!historical&&task.targetThreadId&&['running','unknown','queued'].includes(task.state))
+   row.append(productionButton('打开原制作聊天','project-dialogue-production-chat-'+task.requestId,()=>onChat(role,target.pageId,task.targetThreadId)));
   section.append(row);
  }
  for(const batch of batches){

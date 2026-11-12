@@ -276,3 +276,47 @@ test('既有视觉稿先排队时，同一界面后提交的分析等待原制�
  await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
  assert.equal(sent,1);
 });
+
+
+test('沿同一原图分出的独立局部修改可分析，原界面分析仍等待较早制作',async t=>{
+ let sent=0;
+ const f=await fixture(t,async()=>{sent++;return completed();});
+ const pageId=f.project.pages[0].id;
+ const input={pageId,width:360,height:640,functions:'签到进度',visualRequirements:'浅蓝纸张'};
+ const binding=await f.api('/api/visual-codex/binding');
+ async function submitVisual(requestId,requirements){
+  const {visualDrafts}=await f.api(f.base+'/visual-input',requirements),inputDigest=visualDrafts.input.digest;
+  const {approvals}=(await f.api(f.base+'/approve-visual',{inputDigest,scope:'签到视觉稿',maxCalls:1,stopCondition:'首份返回或失败即止',
+   actor:'user',purpose:'production',authorizationEvidence:'受控原批准'})).visualDrafts;
+  await f.api('/api/visual-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'受控原视觉稿',
+   context:{projectId:f.project.id,pageId,inputDigest,approvalId:approvals.at(-1).id}},{'x-layerscene-session':binding.sessionToken});
+  await eventually(()=>f.api(f.base),project=>project.visualDrafts.requests.find(record=>record.requestId===requestId)?.status==='queued');
+  return f.deliveries.find(item=>item.requestId===requestId);
+ }
+ const original=await submitVisual('source-visual',input),c=original.context;
+ const callback=(envelope,status,result)=>f.api('/api/visual-codex/callback/'+envelope.requestId,
+  {requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,result,
+   ...(status==='completed'?{response:'受控原图返回',source:{host:'controlled',interface:'test',responseId:envelope.requestId}}:
+    status==='failed'?{error:'受控原终态'}:{})},
+  {Authorization:'Bearer '+envelope.callback.token});
+ await callback(original,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const raw=Buffer.from(JSON.stringify({image:'data:image/png;base64,'+png.toString('base64')}));
+ await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
+ await callback(original,'completed',{projectId:f.project.id,pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,
+  rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'data-url',sha256:hash(png)}});
+ const source=(await f.api(f.base)).visualDrafts.candidates[0];
+ const pending=await submitVisual('pending-source-visual',{...input,creationControls:{style:'preserve',layout:'preserve'},
+  detailTarget:{kind:'description',description:'加厚按钮边框',sourceCandidateId:source.id}});
+ const fork=await f.api(f.base+'/fork-visual-detail',{operationId:'fork-analysis-target',pageId,inputDigest:pending.context.inputDigest});
+ assert.ok(fork.project.conversationBindings.interfaces.some(binding=>binding.pageIds.includes(pageId)&&binding.pageIds.includes(fork.pageId)));
+
+ await f.submit('source-page-analysis');
+ await f.submit('fork-page-analysis',fork.pageId);
+ const state=await eventually(()=>f.api(f.path),value=>value.tasks.some(task=>task.id==='fork-page-analysis'&&task.status==='completed'));
+ assert.equal(state.tasks.find(task=>task.id==='source-page-analysis').status,'queued');
+ assert.equal(sent,1);
+ await callback(pending,'failed');
+ await eventually(()=>f.api(f.path),value=>value.tasks.every(task=>task.status==='completed'));
+ assert.equal(sent,2);
+});

@@ -73,8 +73,9 @@ export function analysisControlActions(task,control,{canResume=false,interrupted
 export function overlapsTarget(project,left,right){
  const ids=value=>new Set([value.pageId,...(value.pageIds??[])].filter(Boolean));
  const l=ids(left),r=ids(right);
- return [...l].some(id=>r.has(id))||(project.conversationBindings?.interfaces??[]).some(binding=>
-  binding.pageIds.some(id=>l.has(id))&&binding.pageIds.some(id=>r.has(id)));
+ if([...l].some(id=>r.has(id)))return true;
+ const sharedTarget=(pages,binding)=>project.pages.some(page=>!page.visualDetailBranch&&pages.has(page.id)&&binding.pageIds.includes(page.id));
+ return (project.conversationBindings?.interfaces??[]).some(binding=>sharedTarget(l,binding)&&sharedTarget(r,binding));
 }
 
 export function analysisTarget(task){
@@ -161,11 +162,12 @@ export function productionWaitReason(service,project,entry){
    !['stopped','replaced'].includes(control?.state);
  }))return earlierAnalysisWait;
  const intentId=entry.record?.context?.dialogueProductionIntentId;
+ if(!intentId)return null;
  const earlier=productionRecords(project).some(other=>{
   const originalIntentId=other.record?.context?.dialogueProductionIntentId;
-  if(other.requestId===entry.requestId||intentId&&originalIntentId===intentId||!overlapsTarget(project,entry,other))return false;
+  if(other.requestId===entry.requestId||originalIntentId===intentId||!overlapsTarget(project,entry,other))return false;
   if(other.inFlight)return true;
-  return validProductionQueue(service,project,other)&&
+  return !!originalIntentId&&validProductionQueue(service,project,other)&&
    (other.createdAt<entry.createdAt||other.createdAt===entry.createdAt&&other.requestId<entry.requestId);
  });
  return earlier?earlierProductionWait:null;

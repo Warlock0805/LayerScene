@@ -120,6 +120,11 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    !isDeepStrictEqual(actual.nativeEvidence,identity.nativeEvidence))return null;
   return actual;
  }
+ // 仅供服务恢复旧绑定缺失的活动证据。证据仍须来自原挑战有效期内的同一文件请求。
+ async function recoverCurrentSessionIdentity({proof,challenge}={}){
+  if(challenge?.digest!==challenge?.artifact?.sha256)return null;
+  return readCurrentSessionEvidence({proof,challenge});
+ }
  async function readCurrentSessionEvidence({proof,challenge}){
   if(!proof||typeof proof!=='object'||challenge?.mode!=='current-session-open-v1'||typeof challenge.operationId!=='string'||!challenge.operationId||typeof challenge.digest!=='string'||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt||now()<challenge.createdAt)return null;
   const expectedProject=typeof challenge.expectedProject==='string'?challenge.expectedProject:challenge.expectedProject?.projectId;
@@ -320,5 +325,5 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return candidates.length===1?candidates[0]:null;
   }catch{return null;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,verifyAvailability,verifyProbe,verifyTaskRecovery};
+ return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyTaskRecovery};
 }

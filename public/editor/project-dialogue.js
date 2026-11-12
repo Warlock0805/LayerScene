@@ -140,6 +140,12 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    onBatch:batch=>act(current,()=>onProductionBatch(batch)),
    onChat:(role,pageId,threadId)=>act(current,async()=>{const value=await onProductionChat(role,pageId,threadId);if(scope===current)feedback.textContent=value.operation?.message??'原聊天的打开请求已保存。';}),
    onControl:input=>controlTask(current,input),replacementDrafts:current.replacementDrafts,
+   onRecovery:(task,action)=>act(current,async()=>{
+    const result=await api(base+'/'+action,{stage:task.stage,requestId:task.requestId});
+    if(scope!==current)return;
+    feedback.textContent=result.continuation?.message??'原返回已补存。';
+    await refresh(current);
+   }),
    onReview:production=>beginProductionReview(current,production)
   })));
   if(focused?.startsWith('project-dialogue-replacement-'))root.querySelector('#'+focused)?.focus();

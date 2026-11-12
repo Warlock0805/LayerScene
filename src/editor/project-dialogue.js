@@ -14,6 +14,8 @@ import {freezeLayoutPlanning, layoutPlanningOptions, layoutStyleKind, layoutStyl
 import {analysisStage,analysisControlActions,analysisTarget,overlapsTarget,productionBlocksAnalysis,saveTaskControl,taskControlFor,withWorkflowAdmission} from './workflow-task-control.js';
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
+const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
+ !task.startedAt&&task.response?.status==='not-started'&&task.response.id===null&&task.response.rawText==='';
 function analysisRevision(task) {
  return {id:task.id,lineageId:task.sourceRevision?.lineageId??task.id,parentRevisionId:task.sourceRevision?.id??null,taskId:task.id,context:task.context,
   result:task.result,kind:'analysis',createdAt:task.updatedAt??task.createdAt};
@@ -96,6 +98,7 @@ function finishResponse(service,response,task) {
 
 export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,readProductionReview,onAnalysisSettled,now=Date.now}) {
  const active=new Set(),waiting=new Map(),pendingReturns=new Map();
+ let closed=false;
  const keyFor=(id,taskId)=>id+'/'+taskId;
  const timestamp=()=>new Date(now()).toISOString();
  const controlFor=(id,taskId)=>taskControlFor(service.current(id),analysisStage,taskId);
@@ -105,18 +108,20 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const index=tasks.findIndex(item=>item.id===task.id);
   const target=analysisTarget(task);
   if(tasks.slice(0,index).some(other=>{
-   if(other.context.projectId!==id||!(other.status==='running'||other.status==='queued'&&waiting.has(keyFor(id,other.id))))return false;
+   if(other.context.projectId!==id||!(other.status==='running'||other.status==='queued'&&
+    !['stopped','replaced'].includes(controlFor(id,other.id)?.state)))return false;
    const previous=analysisTarget(other);
    return !!target.scopeDigest&&target.scopeDigest===previous.scopeDigest||overlapsTarget(project,target,previous);
   }))return '等待同一界面或整套范围的较早分析结束。';
   return productionBlocksAnalysis(project,task)?'等待同一界面或依赖的原制作任务结束。':null;
  }
  function wake(id){
+  if(closed)return;
   for(const task of tasksOf(service.current(id))){
    const key=keyFor(id,task.id),entry=waiting.get(key);
    if(!entry||active.has(key)||task.status!=='queued'||pausedOrEnded(id,task.id)||analysisBlocker(id,task))continue;
    active.add(key);
-   void run(id,task,key,entry.options).catch(()=>{});
+   void run(id,task,key,entry).catch(()=>{});
   }
  }
  function originalPath(id,task) {
@@ -160,13 +165,13 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {...task,...history,...(message?{message}:{})};
   }
   if(running)return {...task,...history};
-  if(task.status==='running')return {...task,...history,status:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
-  return {...task,...history,status:'interrupted',message:'原分析在派发前已中止。'};
+  if(!undispatched(task))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
+  return {...task,...history,status:'interrupted',message:'原分析在派发前中断，等待明确继续后核对原范围。'};
  }
  async function view(id,task,accountId){
   const value=await resultView(id,task,accountId),control=controlFor(id,task.id);
-  const liveQueued=task.status==='queued'&&waiting.has(keyFor(id,task.id));
-  const controlActions=analysisControlActions(task,control,{liveQueued:liveQueued&&(!task.accountId||task.accountId===accountId),historical:task.context.projectId!==id});
+  const canResume=undispatched(task)&&task.accountId!=null&&task.accountId===accountId&&!['save-failed','saving'].includes(value.status);
+  const controlActions=analysisControlActions(task,control,{canResume,interrupted:value.status==='interrupted',historical:task.context.projectId!==id});
   const overlay={};
   if(task.status==='queued'&&['paused','stopped','replaced'].includes(control?.state)){
    overlay.status=control.state==='paused'?'paused':'stopped';
@@ -181,22 +186,52 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const accountId=await subscription.dialogueAccountId();
   return Promise.all(tasksOf(service.current(id)).map(task=>view(id,task,accountId)));
  }
+ function originalTarget(project,task){
+  const target=project.pages.some(page=>page.id===task.context.pageId)?dialogueContext(service,project,task.context.pageId):null;
+  if(!target||!(task.kind===suiteDialogueKind?currentSuiteDialogue(project,task):sameTarget(target,task.context)&&target.pageDigest===task.context.pageDigest))
+   throw service.editError('原分析目标已更新，请核对后发起新要求。',409);
+  return target;
+ }
+ async function recoveryOptions(id,task){
+  const project=service.current(id),target=originalTarget(project,task),snapshot=JSON.stringify(project);
+  const references=await freezeDialogueReferences(service,project,target,task.input.referenceSelections??[]);
+  const suite=task.suite?await freezeSuiteDialogue(service,project,task.input.suite):null;
+  const layout=task.planning?await freezeLayoutPlanning(service,project,target,task.input.planning,references):null;
+  const review=task.productionReview?await readProductionReview(id,task.productionReview.intentId,target.pageId):null;
+  if(!isDeepStrictEqual(references,task.references??[])||!isDeepStrictEqual(suite,task.suite??null)||
+     !isDeepStrictEqual(layout?.details??null,task.planning??null)||!isDeepStrictEqual(review,task.productionReview??null)||
+     task.sourceRevision&&currentHead(dialogueVersions(project),task.sourceRevision.lineageId)!==task.sourceRevision.id||
+     task.imageSource&&!imageAnalysisIsCurrent(project,target,task)||service.current(id)!==project||JSON.stringify(project)!==snapshot)
+   throw service.editError('原分析资料、清单或方案版本已变化，请核对后发起新要求。',409);
+  return layout?{prompt:layoutStylePrompt,images:layout.images,details:{planning:task.planning}}:suite?suiteDialogueRequest(task):undefined;
+ }
  async function control(id,input){
-  const result=await service.candidateOperation(id,()=>{
+  const result=await service.candidateOperation(id,async()=>{
    const project=service.current(id),task=tasksOf(project).find(item=>item.id===input.requestId);
    if(!task||task.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
-   return saveTaskControl(service,id,input,async()=>{
-    const current=taskControlFor(project,analysisStage,task.id),liveQueued=task.status==='queued'&&waiting.has(keyFor(id,task.id));
-    if(!analysisControlActions(task,current,{liveQueued}).includes(input.action))
+   const key=keyFor(id,task.id);
+   let recovery;
+   const control=await saveTaskControl(service,id,input,async()=>{
+    const current=taskControlFor(project,analysisStage,task.id),interrupted=undispatched(task)&&!waiting.has(key)&&!active.has(key);
+    const canResume=undispatched(task)&&!!task.accountId;
+    if(!analysisControlActions(task,current,{canResume,interrupted}).includes(input.action))
      throw service.editError('原分析的当前状态不支持此控制，请刷新后核对。',409);
     if(input.action==='resume'){
-     const target=dialogueContext(service,project,task.context.pageId);
-     const valid=task.kind===suiteDialogueKind?currentSuiteDialogue(project,task):sameTarget(target,task.context)&&target.pageDigest===task.context.pageDigest;
-     if(!valid)
-      throw service.editError('原分析目标已更新，请核对后发起新要求。',409);
-     assertOriginalExecution(id,task,await subscription.dialogueAccountId());
+     originalTarget(project,task);
+     assertOriginalExecution(id,task,(await subscription.state()).account?.id??null);
+     if(interrupted){
+      if(await pendingReturn(id,task))throw service.editError('原分析已有返回，请补存同一次结果。',409);
+      const reason=analysisBlocker(id,task);
+      if(reason)throw service.editError(reason,409);
+      await recoveryOptions(id,task);
+      try{await subscription.prepareAnalysis({accountId:task.accountId});}
+      catch(error){throw service.editError(error.message,409);}
+      recovery={recovering:true};
+     }
     }
    },now);
+   if(recovery)waiting.set(key,recovery);
+   return control;
   });
   if(['stopped','replaced'].includes(result.state)){
    waiting.delete(keyFor(id,result.requestId));
@@ -216,6 +251,8 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return structuredClone({context,tasks,...versions,referenceOptions,handoff,imageSource,layoutPlanningOptions:planning});
  }
  async function replace(id,taskId,changes) {
+  const validate=()=>{if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);};
+  validate();
   const project=service.current(id),tasks=tasksOf(project);
   const previous=tasks.find(task=>task.id===taskId);
   if(!previous||previous.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
@@ -238,7 +275,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    else if(suite)suitePlanning=applySuiteDialogue(project,updated,revision);
   }
   delete updated.imageSourceReadable;
-  await service.save(id,{projectDialogue:dialogue,suitePlanning});
+  await service.save(id,{projectDialogue:dialogue,suitePlanning,validate});
   return updated;
  }
  async function preserveReturn(id,task,response) {
@@ -262,7 +299,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return saved;
  }
  async function recover(id,body) {
-  return service.candidateOperation(id,async()=>{
+  const recovered=await service.candidateOperation(id,async()=>{
    const task=tasksOf(service.current(id)).find(item=>item.id===body?.taskId);
    if(!task)throw service.editError('未找到当前工程的原分析任务。',404);
    assertOriginalExecution(id,task,(await subscription.state()).account?.id??null);
@@ -272,15 +309,19 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!pending)throw service.editError('当前工程暂无可补存的原分析返回。',409);
    return {task:await publishReturn(id,task,pending)};
   });
+  onAnalysisSettled?.(id);
+  wake(id);
+  return recovered;
  }
  function assertOriginalExecution(id,task,accountId) {
   if(task.context.projectId!==id)throw service.editError('该历史分析属于原工程，请在原工程核对原请求。副本可发起新分析。',409);
   if(task.accountId&&task.accountId!==accountId)throw service.editError('原分析属于另一订阅授权。请切回原账号核对，或发起新的分析。',409);
  }
- async function run(id,task,key,analysisOptions) {
+ async function run(id,task,key,{options:analysisOptions,recovering}) {
   let release,keepWaiting=false;
   try {
    release=await beginMutation?.();
+   if(closed)return;
    let authorization;
    try{
     if(!task.accountId)throw Object.assign(new Error('请连接 ChatGPT 订阅并检查模型目录。'),{code:'subscription-account-required'});
@@ -296,8 +337,13 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    }
    let requestOptions=analysisOptions;
    const dispatch=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
+    if(closed)return null;
     if(pausedOrEnded(id,task.id)){keepWaiting=controlFor(id,task.id)?.state==='paused';return null;}
     if(analysisBlocker(id,task)){keepWaiting=true;return null;}
+    if(recovering){
+     try{requestOptions=await recoveryOptions(id,task);}
+     catch(error){await replace(id,task.id,{status:'blocked',code:'analysis-recovery-scope',message:error.message});return null;}
+    }
     if(task.kind===imageAnalysisKind){
      try{requestOptions=await prepareImageComponentAnalysis(planning,id,task);}catch{
       await replace(id,task.id,{status:'blocked',code:'analysis-image-unreadable',message:'原图读取失败或内容已更新，请核对工程中的原图。'});
@@ -312,6 +358,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     }
     await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp()});
     const currentAuthorization=await subscription.preparedAnalysisState();
+    if(closed)return null;
     const sameAccount=currentAuthorization?.account?.id===authorization.accountId;
     if(!sameAccount||!currentAuthorization.analysis.ready){
      const code=!currentAuthorization?'subscription-storage-unavailable':sameAccount?currentAuthorization.analysis.code:'subscription-account-required';
@@ -324,12 +371,13 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!dispatch)return;
    const response=await dispatch.response;
    const record=await preserveReturn(id,task,response);
+   if(closed)return;
    await subscription.recordAnalysisOutcome({accountId:authorization.accountId,code:response.code,usage:response.usage}).catch(()=>{});
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
   }finally{
    release?.();
    active.delete(key);
-   if(!keepWaiting){waiting.delete(key);onAnalysisSettled?.(id);}
+   if(!keepWaiting){waiting.delete(key);if(!closed)onAnalysisSettled?.(id);}
    wake(id);
   }
  }
@@ -440,5 +488,5 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {task:structuredClone(task)};
   });
  }
- return {state,taskStates,control,wake,submit,recover,revise,openComponentList,async references(id,sourceProjectId){return {referenceOptions:await externalDialogueReferences(service,id,sourceProjectId)};}};
+ return {state,taskStates,control,wake,submit,recover,revise,openComponentList,close(){closed=true;waiting.clear();},async references(id,sourceProjectId){return {referenceOptions:await externalDialogueReferences(service,id,sourceProjectId)};}};
 }

@@ -1,9 +1,9 @@
 import {directionReplacementFor} from './direction-replacement.js';
 import {createHash} from 'node:crypto';
 import {deliveredComponentVersion} from './version-reuse.js';
-import {linkedProduction,productionControl,productionControlActions,productionRecords,productionWaitReason} from './workflow-task-control.js';
+import {linkedProduction,productionControl,productionControlActions,productionRecords,productionRestartRequired,productionWaitReason} from './workflow-task-control.js';
 const clone=v=>structuredClone(v);
-export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={}){
+export async function taskRecovery(project,bridges,{service,drafts=[],assemblies=[]}={}){
  const tasks=[];
  const originals=productionRecords(project);
  for(const [stage,records] of [['visual',project.visualDrafts?.requests],['analysis',project.referencePlanning?.requests],['component',project.componentGeneration?.tasks]])for(const item of records??[]){
@@ -81,6 +81,13 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
    task.state='reserved';
    task.reason='原调用许可已领取，等待实际工具开始证据。';
   }
+  if(service&&productionRestartRequired(service,entry.stage,entry.record)&&['queued','running','reserved'].includes(task.state)){
+   const waiting=task.state==='queued'&&task.status==='queued'&&!entry.inFlight&&!task.execution?.reservedAt;
+   task.state=waiting?'interrupted':'unknown';
+   task.reason=waiting?'原制作许可尚未领取。继续后核对原范围、批准与制作聊天。':'服务重开前的原执行仍待核对，保留原许可和账本。';
+   task.nextAction=waiting?'check_original_request':'verify_original_call';
+   task.actions.continueOriginal=false;
+  }
   if(!['paused','stopped','replaced'].includes(task.control?.state))continue;
   task.actions.continueOriginal=false;
   if(task.recovery)task.recovery.canContinue=false;
@@ -88,7 +95,7 @@ export async function taskRecovery(project,bridges,{drafts=[],assemblies=[]}={})
   if(entry.inFlight&&task.state!=='unknown'&&task.state!=='save_failed'){
    if(task.control.state!=='paused')task.state='stopping';
    task.reason='保留已发出的原调用，等待真实返回或终态。';
-  }else if(!entry.inFlight&&!entry.terminal&&['queued','running','stopped'].includes(task.state)){
+  }else if(!entry.inFlight&&!entry.terminal&&['interrupted','queued','running','stopped'].includes(task.state)){
    task.state=task.control.state==='paused'?'paused':'stopped';
    task.reason=task.control.state==='paused'?'原任务已暂停，等待明确继续。':'原执行安排已结束，原账本与成果保持可查。';
    task.nextAction='view_original_record';

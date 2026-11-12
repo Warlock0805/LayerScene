@@ -298,6 +298,22 @@ export function createVisualDrafts(service,planning) {
   plan.draft=[...plan.versions].reverse().find(d=>d.basis.pageId===input.pageId&&(d.basis.interfaceVersionId??plan.references.find(r=>r.id===d.basis.visualBasis?.referenceId)?.source?.candidateId)===candidate.id)??null;
   candidate.status='user-confirmed';return changed(id);
  }
+ async function checkOriginalQueue(record){
+  const c=record.context,id=c.projectId,s=state(id),attempt=s.attempts.find(item=>item.id===c.attemptId&&item.requestId===record.requestId);
+  const approval=s.approvals.find(item=>item.id===c.approvalId),project=service.current(id);
+  if(!attempt||attempt.dispatchedAt||attempt.completedAt||attempt.approvalId!==c.approvalId||attempt.requestDigest!==c.requestDigest||
+     !approval?.callAuthorized||!isDeepStrictEqual(approval,c.approval)||inputFor(s,c.pageId)?.digest!==c.inputDigest||
+     s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)
+   fail('原视觉稿、输入、批准或剩余额度待核对',409);
+  assertApprovalExecution(service,id,c.approvalId);
+  assertDirectionDispatch(project,{...c,requestId:record.requestId});
+  guardRedesignRequest(service,id,c.pageId);
+  assertVisualSource(service,id,c.input);
+  assertDetailBranchSource(project,service.pageFor(project,c.pageId),c.input);
+  await checkPreservationAssets(id,c.input);
+  for(const binding of c.referenceBindings??[])await checkScopedReference(service,planning,id,binding.reference);
+  if(inputFor(s,c.pageId)?.digest!==c.inputDigest||attempt.dispatchedAt)fail('核对期间原视觉稿范围或许可已有变化',409);
+ }
  const hooks={
   async prepareRequest(value) {
    assertApprovalExecution(service,value.context?.projectId,value.context?.approvalId);
@@ -443,7 +459,7 @@ export function createVisualDrafts(service,planning) {
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}
   return {context:frozen};
  }
- return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,hooks};
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,checkOriginalQueue,hooks};
 }
 function pointer(object,path) {
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/')))fail('请指定实际返回 PNG 的 JSON Pointer');

@@ -131,6 +131,75 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  assert.equal(f.transportCalls(),0);
 });
 
+test('服务冷重开后，仅明确继续确证未派发的原分析，保留暂停和停止',async t=>{
+ let release;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const sent=[];
+ const f=await fixture(t,async(_,options)=>{
+  sent.push(JSON.stringify(JSON.parse(options.body).input));
+  if(sent.length===1)await pending;
+  return completed();
+ });
+ t.after(release);
+ const {context}=await f.api(f.path),base='/api/projects/'+f.project.id;
+ const input=operationId=>({operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:operationId});
+ const control=(requestId,action,operationId=action+'-'+requestId)=>({stage:'dialogue-analysis',requestId,action,operationId});
+ await f.api(f.path,input('active-original'));
+ await waitForTask(f.api,f.path,task=>task.status==='running');
+ await f.api(f.path,input('paused-original'));
+ await f.api(f.path,input('stopped-original'));
+ await f.api(f.path,input('unstarted-original'));
+ await f.api(f.path,input('stale-original'));
+ await f.api(base+'/task-control',control('paused-original','pause'));
+ await f.api(base+'/task-control',control('stopped-original','stop'));
+ await f.api(base+'/save',{});
+ await f.close();
+ const reopened=await f.start();
+ const page=await openDialogue(t,reopened.origin,f.project.id);
+ const restored=(await reopened.api(f.path)).tasks;
+ assert.deepEqual(restored.map(task=>[task.status,task.usageStatus]),[
+  ['unknown','unknown'],['paused','not-dispatched'],['stopped','not-dispatched'],['interrupted','not-dispatched'],['interrupted','not-dispatched']
+ ]);
+ assert.equal(page.$('#project-dialogue-resume-active-original'),null);
+ assert.equal(page.$('#project-dialogue-resume-stopped-original'),null);
+ assert.ok(page.$('#project-dialogue-resume-paused-original'),'原排队分析有明确继续入口');
+ assert.equal((await reopened.request(base+'/task-control',control('active-original','resume'))).status,409);
+ assert.equal(sent.length,1);
+
+ assert.equal((await reopened.request(base+'/task-control',control('paused-original','resume'))).status,409);
+ release();
+ const readOriginal=async path=>({tasks:(await reopened.api(path)).tasks.slice(0,1)});
+ const late=await waitForTask(readOriginal,f.path,task=>task.status==='save-failed');
+ assert.equal(late.response.id,'resp_text');
+ assert.equal(sent.length,1);
+ await page.click('#project-dialogue-back');
+ await page.click('#task-recovery-button');
+ await page.click('#task-recovery-save-active-original');
+ const [,duplicate]=await Promise.all([
+  page.click('#task-recovery-resume-paused-original'),
+  reopened.request(base+'/task-control',control('paused-original','resume','another-page-resume'))
+ ]);
+ assert.ok([200,409].includes(duplicate.status),await duplicate.text());
+ const readPaused=async path=>({tasks:(await reopened.api(path)).tasks.slice(1,2)});
+ assert.deepEqual((await waitForTask(readPaused,f.path,task=>task.status==='completed')).result,result);
+ await page.click('#task-recovery-back');
+ assert.equal(page.$('#editor').hidden,false);
+ assert.equal(sent.length,2);
+ assert.match(sent[1],/paused-original/);
+ await page.click('#project-dialogue-button');
+ await page.click('#project-dialogue-resume-unstarted-original');
+ const readUnstarted=async path=>({tasks:(await reopened.api(path)).tasks.slice(3,4)});
+ await waitForTask(readUnstarted,f.path,task=>task.status==='completed');
+ assert.equal(sent.length,3);
+ assert.match(sent[2],/unstarted-original/);
+ await reopened.api(base+'/text',{content:'重开后的新画布编辑'});
+ const stale=await reopened.request(base+'/task-control',control('stale-original','resume'));
+ assert.equal(stale.status,409);
+ assert.match((await stale.json()).error,/原分析目标已更新/);
+ assert.deepEqual((await reopened.api(f.path)).tasks.map(task=>task.status),['completed','completed','stopped','completed','interrupted']);
+ assert.equal(sent.length,3);
+});
+
 test('双页面重复提交同一请求，保存受阻时重开并补存同次原返回',async t=>{
  let allowQueueWrite,announceQueueWrite,releaseResponse,received,failedSave=false,blockResultSave=true,blockQueueSave=true;
  const queueWait=new Promise(resolve=>{allowQueueWrite=resolve;}),queueWrite=new Promise(resolve=>{announceQueueWrite=resolve;});
@@ -157,7 +226,7 @@ test('双页面重复提交同一请求，保存受阻时重开并补存同次�
  await responseSent;
  assert.equal(sent,1);
  await firstPage.click('#project-dialogue-back');
- await secondPage.click('#project-dialogue-back');
+ secondPage.dispose();
  releaseResponse();
 
  const blocked=await waitForTask(f.api,f.path,task=>task.status==='save-failed');
@@ -176,8 +245,13 @@ test('双页面重复提交同一请求，保存受阻时重开并补存同次�
  const page=await openDialogue(t,reopened.origin,f.project.id);
  assert.equal((await reopened.api(f.path)).tasks[0].response.rawText,JSON.stringify(result));
  assert.match(page.$('#project-dialogue-history').children[0].children[1].textContent,/保存失败/);
+ const edited=await reopened.api('/api/projects/'+f.project.id+'/text',{content:'恢复前的新画布编辑'});
  await page.click('#project-dialogue-recover-shared-submission');
- assert.equal((await reopened.api(f.path)).tasks[0].status,'completed');
+ const recovered=await reopened.api(f.path);
+ assert.equal(recovered.tasks[0].status,'completed');
+ assert.equal(recovered.revisions[0].id,'shared-submission');
+ assert.deepEqual(recovered.heads,{});
+ assert.deepEqual((await reopened.api('/api/projects/'+f.project.id)).pages,edited.pages);
  assert.deepEqual((await reopened.api(f.path,input)).task.result,result);
  await reopened.close();
 

@@ -2,7 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
-import {analysisStage,earlierAnalysisWait,linkedProduction,productionControlActions,productionRecords,saveTaskControl,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
+import {analysisStage,earlierAnalysisWait,linkedProduction,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -144,8 +144,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return {context:{...context,artifactManifest:manifest},conversation:{...checked.conversation,handoff:{...checked.conversation.handoff,rulesDocuments:manifest.files.filter(f=>f.source==='installation').map(f=>f.path)}}};
   }}:{}),...hooks,...(['visual','component'].includes(namespace)?{async prepareRequest(input){
     const prepared=await hooks.prepareRequest(input),draft=draftContext.getStore();
-    if(draft?.productionIntentId&&prepared.context.projectId===draft.projectId)
+    if(draft?.productionIntentId&&prepared.context.projectId===draft.projectId){
       prepared.context={...prepared.context,dialogueProductionIntentId:draft.productionIntentId,dialogueProductionQueuedAt:draft.productionQueuedAt};
+      rememberProductionExecution(service,namespace,{context:prepared.context,requestId:input.requestId});
+    }
     return prepared;
   },async onRecordChange(record,...args){
     await hooks.onRecordChange?.(record,...args);
@@ -262,7 +264,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(terminal)return decide({status:terminal.status,claimable:false});
     return decide({status:latest.status,claimable:['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
   }
-  const taskContinuation=createTaskContinuation({service,generation,bridges:{component:componentBridge,visual:visualBridge,analysis:planningBridge},verifyTaskRecovery:codex.verifyTaskRecovery,getConnectionGeneration:clientConnection.getConnectionGeneration});
+  async function verifyProductionConnection(record,stage){
+    if(hostOperations){
+      const role=stage==='visual'?'planning':'editing';
+      const current=await hostOperations.resolveTarget({context:record.context,expectedBinding:record.context.expectedBinding},role);
+      if(current.targetThreadId!==record.targetThreadId||['hostId','codexProjectId','bindingGeneration'].some(key=>current.conversation[key]!==record.conversation?.[key]))
+        throw new ProjectError('原制作聊天身份或绑定已变化，请保留原请求并核对。',409);
+      const checked=await scopedArtifacts.verifyFrozen({id:record.context.projectId,manifest:record.context.artifactManifest,
+        binding:{id:record.conversation.bindingGeneration,host:record.conversation.hostId,projectId:record.conversation.codexProjectId,threadId:record.targetThreadId,role},input:record.context});
+      if(checked.checks.some(check=>!check.ready))throw new ProjectError('原制作聊天的素材或冻结输入待核对。',409);
+    }else if(record.targetThreadId!==codex.threadId)throw new ProjectError('原制作聊天身份待核对。',409);
+  }
+  const taskContinuation=createTaskContinuation({service,generation,visual,verifyProductionConnection,bridges:{component:componentBridge,visual:visualBridge,analysis:planningBridge},verifyTaskRecovery:codex.verifyTaskRecovery,getConnectionGeneration:clientConnection.getConnectionGeneration});
   // 仅依据真实当前成员判定本地复用；预算为零本身不构成绕过外部预检的依据。
   const localDraft=async draft=>{
     const {path,input}=draft.operation,p=service.current(draft.projectId);
@@ -356,7 +369,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return readDialogueProduction(project,{
       drafts:async()=>(await pendingDrafts.list(id,{includeCancelled:true})).drafts,
       readRecovery:drafts=>taskRecovery(project,{visual:visualBridge,analysis:planningBridge,component:componentBridge},
-        {drafts,assemblies:(project.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id))})
+        {service,drafts,assemblies:(project.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id))})
     });
   }
   service.readDialogueProductionArchive=async id=>dialogueProductionArchive(service.current(id),(await pendingDrafts.list(id,{includeCancelled:true})).drafts);
@@ -644,13 +657,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
-        const recoverySummary=async()=>{const current=service.current(id);return {...await taskRecovery(current,bridges,{drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))}),analysisTasks:await projectDialogue.taskStates(id)};};
+        const recoverySummary=async()=>{const current=service.current(id);return {...await taskRecovery(current,bridges,{service,drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))}),analysisTasks:await projectDialogue.taskStates(id)};};
         if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
         if(req.method==='POST'&&recoveryRoute[2]==='task-control'){
           const input=taskControlInput(service,body);
           if(input.stage===analysisStage)return send(200,await projectDialogue.control(id,input));
           assertRequestExecution(service,id,input.requestId);
           const {drafts}=await pendingDrafts.list(id);
+          let verifiedRestart,checkedComponent;
           const locate=project=>{
             const entry=productionRecords(project).find(item=>item.stage===input.stage&&item.requestId===input.requestId);
             if(!entry||!linkedProduction(entry,drafts))throw new ProjectError('未找到当前工程对话交接的原制作任务。',404);
@@ -662,8 +676,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
               throw new ProjectError('原制作的当前状态不支持此控制，请刷新后核对。',409);
             if(input.action==='resume'){
               const original=await bridges[input.stage].inspectRequest(input.requestId);
-              if(!original||original.context?.projectId!==id||original.restored||original.status==='unknown')
+              if(!original||original.context?.projectId!==id||original.status==='unknown')
                 throw new ProjectError('原制作请求待核对，保留暂停决定。',409);
+              if(productionRestartRequired(service,input.stage,original)){
+                if(input.stage==='component'&&checkedComponent?.requestId===original.requestId&&checkedComponent.revision===original.revision){
+                  verifiedRestart=original;
+                }else if(input.stage!=='visual'||!productionNotClaimed(original)){
+                  throw new ProjectError('原制作的领取或执行状态待核对，原暂停决定已保留。',409);
+                }else{
+                  await verifyProductionConnection(original,input.stage);
+                  await visual.checkOriginalQueue(original);
+                  verifiedRestart=original;
+                }
+              }else if(original.restored)throw new ProjectError('原制作请求待核对，保留暂停决定。',409);
             }
           };
           if(input.action==='replace'){
@@ -672,7 +697,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             else await check(p);
             return send(200,await directions.submit(id,{operationId:input.operationId,intent:'replace',confirmed:true,requirements:input.requirements,targets:[{requestId:input.requestId}]}));
           }
-          const control=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,()=>saveTaskControl(service,id,input,check)));
+          if(input.stage==='component'&&input.action==='resume'&&taskControlFor(p,input.stage,input.requestId)?.state==='paused'){
+            locate(p);
+            const original=await bridges.component.inspectRequest(input.requestId);
+            if(productionRestartRequired(service,input.stage,original)){
+              await taskContinuation.checkPausedComponentQueue(id,original);
+              checkedComponent=original;
+            }
+          }
+          const control=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
+            const result=await saveTaskControl(service,id,input,check);
+            if(verifiedRestart)rememberProductionExecution(service,input.stage,verifiedRestart);
+            return result;
+          }));
           projectDialogue.wake(id);
           return send(200,{control,dispatchGranted:false});
         }
@@ -935,7 +972,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
-  server.on('close',()=>{bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
+  server.on('close',()=>{projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timer of preparationTimers.values())clearTimeout(timer);preparationTimers.clear();});
   return server;
 }

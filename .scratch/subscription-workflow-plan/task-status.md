@@ -24,23 +24,28 @@
 | --- | --- | --- | --- |
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，受控通过，待真实账号资格、授权范围及仅订阅额度证据 |
 | [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，新增受控通过，待真实文字样本 |
-| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | `0b086d86` 已集成，受控通过，待固定编辑器新增入口复验 |
+| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | `0b086d86` 已集成，受控及固定编辑器入口复验通过，待整分支审查 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过，待真实图片输入能力和观察质量 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | `3aeac35c` 已集成，受控通过，待真实布局与风格样本 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `cf9f5bb5` 已集成，受控通过，待真实整套规划样本 |
 | [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 开放 | 无 | `6a1b8efb` 已集成，受控通过，待真实旧工程持续核验、到期维护和冷重开 |
 | [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | `14c51ab6` 已集成，受控通过，待真实宿主、平台许可、图片质量与采用 |
-| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | 独立工作树实施中 |
-| [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | 等待 S09 本地集成 |
-| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | `0d9b2f62` 已集成，受控通过，待真实个人订阅与旧聊天访问、固定编辑器复验 |
+| [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | `201619d0` 已集成，受控通过，待固定入口复验及真实分析与制作重叠 |
+| [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | 独立工作树实施中 |
+| [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | `0d9b2f62` 已集成，受控及固定编辑器入口复验通过，待真实个人订阅与旧聊天访问 |
 
 本地实现集成后可解锁下游受控开发。各票仍以自身适用验收为关闭条件。S08 若选用身份失败的旧工程作真实样本，须先满足该样本的 S07 身份条件。
 
 集成基线 `75af3385` 上，`node --test --test-concurrency=2 test/editor/two-workspaces-browser.test.js test/editor/suite-plan.test.js` 通过 13 项，涵盖既有规划、范围冻结、修订、保存重开和画布返回。测试使用临时回环服务及受控外部响应。
 
+集成提交 `201619d0` 的 23 个相关测试文件通过 383 项，失败、取消和跳过均为 0。运行前后提交及测试相关源码一致。复验范围包括订阅、工程对话、规划、原制作、保存补存、宿主适配和工程备份。详见本机[文件清单](../worktrees/subscription-regression-201619d0-1ddd7395e02e4acbb57903f42a88b280/start.json)和[测试日志](../worktrees/subscription-regression-201619d0-1ddd7395e02e4acbb57903f42a88b280/results.tap)，日志 SHA-256 为 `A8C0C778012050D6BBA7972FA4744A70236FB8F9085916D458F22FAC3CFBC144`。
+
 待授权的真实验证范围见[真实验收验证单](live-verification.md)。
 
-固定地址 `http://127.0.0.1:4325/` 曾因旧进程与新页面版本不一致而无法加载新增脚本。升级前核对 12 个工程的持久修订，沿正常保存入口保存原 QA 工程，修订 174、文件 SHA-256 保持 `E1C0D6542BE126157734313A0AA43FECE5A58119A9D1BE864E1E95EDDECD9B51`。随后以 `683062b0` 的独立运行副本在同址启动，PID 38448，工程目录仍为 `E:\LayerScene\.runtime\editor-projects`，三个应用脚本均返回 200。独立验收工程的真实浏览器门禁与保存重开证据见 [S02](issues/02-first-text-analysis.md#comments)。
+### 固定编辑器验收
+
+- 固定地址 `http://127.0.0.1:4325/` 曾因旧进程与新页面版本不一致而无法加载新增脚本。升级前核对 12 个工程的持久修订，沿正常保存入口保存原 QA 工程，修订 174、文件 SHA-256 保持 `E1C0D6542BE126157734313A0AA43FECE5A58119A9D1BE864E1E95EDDECD9B51`。随后以 `683062b0` 的独立运行副本在同址启动，PID 38448，工程目录为 `E:\LayerScene\.runtime\editor-projects`，三个应用脚本均返回 200。真实浏览器门禁与保存重开证据见 [S02](issues/02-first-text-analysis.md#comments)。
+- 验收版本 `2f3473d0` 以 PID 36928 在同址启动。重启前核对 13 个工程持久修订，仅经正常入口保存两个已知验收工程。重启前后两者摘要一致。真实浏览器验证组件分析入口、同工程页面选入及排除、实际 PNG 原图与来源版本、缺少风格依据的反馈、整套规划的正式风格要求、旧工程交接与补充历史保存重开。独立验收工程修订 8，原 QA 工程仍为修订 174 与上述摘要。独立工程仍仅有 S02 的一条 `not-dispatched` 分析任务。
 
 ## 旧开放任务：9 张均保留原暂停边界
 

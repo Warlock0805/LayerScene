@@ -2,7 +2,7 @@
 
 **Status:** ready-for-agent
 
-**实施状态：** 本地实现已集成，受控测试通过。固定编辑器的新增入口及连续对话待核对。
+**实施状态：** 本地实现已集成，受控测试与固定编辑器入口复验通过，待整分支审查。
 
 **规格：** [正式规格](../spec.md)；[新旧任务状态](../task-status.md)；[既有任务范围映射](../existing-task-reconciliation.md)。
 
@@ -29,3 +29,4 @@
 ## Comments
 
 - 2026-11-12：实施提交 `e565fe69`，合并提交 `0b086d86`。`node --test --test-concurrency=2 test/editor/project-dialogue.test.js test/editor/reference-planning.test.js test/editor/saved-styles.test.js` 通过 37 项，包含新增 5 个受控场景。核对组件分析进入并返回、资料筛选与实际输入、人工修订和续问、来源变更保护及迟到结果保存重开。固定编辑器中的新增入口和操作待集成复验。
+- 2026-11-12：固定地址以 `2f3473d0` 运行。实际浏览器从「组件分析」进入工程对话，正确显示当前页，勾选再排除另一页「补签记录」，随后返回组件分析和画布。详见[任务总览](../task-status.md#固定编辑器验收)。

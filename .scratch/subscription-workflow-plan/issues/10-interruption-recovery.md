@@ -2,7 +2,7 @@
 
 **Status:** ready-for-agent
 
-**实施状态：** 未启动；本票新增范围尚未验收。
+**实施状态：** 独立工作树实施中，新增范围待验收。
 
 **规格：** [正式规格](../spec.md)；[新旧任务状态](../task-status.md)；[既有任务范围映射](../existing-task-reconciliation.md)。
 

@@ -3,7 +3,7 @@ import { preserveDetails } from './disclosure-state.js';
 import { matchesVisualDetailSource,visualDetailCandidate,visualDetailForkFor,visualPageState,visualUnresolvedAttempt,pageSourceImage } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
-export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource}) {
+export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource,onLayoutPlanning}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(label,n)=>{const l=el('label',label);l.append(n);return l;};
  const input=(id,value='',type='text')=>{const n=el('input',null,id);n.value=value;n.type=type;return n;};
@@ -11,6 +11,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const options=(id,list)=>{const n=el('select',null,id);for(const [v,label]of list){const o=el('option',label);o.value=v;n.append(o);}n.value=list[0]?.[0]??'';return n;};
  const button=(id,text,fn)=>{const n=el('button',text,id);n.type='button';n.onclick=fn;return n;};
  const heading=el('div');heading.className='planning-heading';heading.append(el('h1','界面设计'),button('visual-back','返回画布',async()=>{cache();clearTimeout(timer);const back=returnTo;root.hidden=true;await (back??onBack)();}));
+ if(onLayoutPlanning)heading.append(button('visual-project-dialogue','布局与风格建议',onLayoutPlanning));
  const range=options('visual-range',[['single','当前一项'],['batch','导入图片中的一项或多项']]),batchChoice=options('visual-import-batch',[]),batchOpen=button('visual-open-batch','设置所选图片范围',()=>onBatch?.(batchChoice.value)),rangeTools=el('section',null,'visual-range-tools'),rangeField=field('创作数量范围',range),batchField=field('已有图片批次',batchChoice);rangeTools.append(rangeField,batchField,batchOpen);
  for(const [control,label,text]of [[range,rangeField,'创作数量范围'],[batchChoice,batchField,'已有图片批次']]){control.setAttribute('aria-label',text);label.setAttribute('for',control.id);}
  const status=el('p','填写页面内容，审阅本次探索范围后提交。','visual-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');

@@ -16,6 +16,18 @@
 
 平台授权和模型目录按官方 [注册与授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) 和 [模型与推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 核对。应用用量设置依据 [账号与用量](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)。
 
+## S02 首条文字分析
+
+| 项目 | 验证范围 |
+| --- | --- |
+| 工程 | 「订阅协作验收」中的竖屏「每日签到」界面。执行前登记工程和界面 ID。 |
+| 账号 | S01 核对通过的同一订阅账号及工作区，记录实际模型。 |
+| 输入 | 为竖屏手游的每日签到界面提出文字设计建议。给出签到进度、补签和领取反馈的层级。如果补签成本未给定，请列为待澄清项。参考图 0 张。 |
+| 操作上限 | 从该界面的工程对话明确提交一次。等待终态，核对结构化建议与待澄清项，保存后重开一次。 |
+| 调用上限 | Responses 请求 1，宿主主聊天唤起 0，业务消息 0，图片 0，额外积分及独立 API 计费 0。 |
+| 停止条件 | S01 用量边界无法核验、限额、失败、断流、未知或收到一次终态即停止派发。原状态按请求标识保留。 |
+| 证据 | 原请求标识、服务状态、模型终态、结果校验与保存、重开显示及宿主调用次数。 |
+
 ## S07 真实旧工程持续核验
 
 | 项目 | 验证范围 |

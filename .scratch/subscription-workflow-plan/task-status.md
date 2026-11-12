@@ -23,8 +23,8 @@
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，受控通过，待真实账号资格、授权范围及仅订阅额度证据 |
-| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | 独立工作树实施中 |
-| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 等待 S02 本地集成 |
+| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，新增受控通过，待真实文字样本 |
+| [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 开放 | S02 | 独立工作树实施中 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | 等待 S03 本地集成 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | 等待 S03 本地集成 |

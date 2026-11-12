@@ -152,6 +152,10 @@ test('确认页面列表后按正式素材版本规划逐页复用和新增依�
  assert.equal(task.status,'completed',task.message);
  assert.equal(task.suite.scope.confirmation.confirmed,true);
  assert.equal(revisions[0].result.phase,'components');
+ const premature=await f.request(f.base+'/project-dialogue/production',{operationId:'suite-as-canvas-handoff',
+  revisionId:revisions[0].id,pageId:f.pageId,kind:'components',source:'result-button'});
+ assert.equal(premature.status,409);
+ assert.match(await premature.text(),/实际界面/);
  await editor.click('#project-dialogue-back');
  assert.equal(editor.$('#suite-plan').hidden,false);
  assert.match(editor.$('#suite-status').textContent,/已规划 2 页/);

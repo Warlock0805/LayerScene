@@ -270,7 +270,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   source.textContent=(image?imageLabel(image):'')+(stale?' · 原图已变化，请返回组件分析核对图片。':'');
   if(image&&current.context)preview.src='/api/projects/'+current.context.projectId+'/references/'+image.id;
   else preview.removeAttribute?.('src');
-  find('input-label').textContent=isLayout(current)?'本轮布局与风格分析要求':current.imageReferenceId?'本轮图片分析要求':'本轮文字分析要求';
+  find('input-label').textContent=isLayout(current)?'本轮布局与风格分析要求':current.imageReferenceId?'本轮图片分析要求':current.suite?'本轮整套规划要求':'本轮文字分析要求';
   updateButtons(current);
  }
  function showSource(current) {
@@ -336,7 +336,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  saveRevision.onclick=revisionForm.onsubmit=submitRevision;
  function updateButtons(current) {
   const layout=isLayout(current),image=!!current?.imageReferenceId;
-  const production=!!productionIntentKind(input.value);
+  const production=!current?.suite&&!!productionIntentKind(input.value);
   submit.disabled=!current?.context||current.submitting||!production&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
    image&&!sameImage(current.imageSource,current.latestImageSource));
   submit.textContent=production?'保存制作要求':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
@@ -467,6 +467,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   if(!text){input.focus();return;}
   const kind=productionIntentKind(text);
   if(kind){
+   if(current.suite){feedback.textContent='请先从整套规划确定要制作的实际界面，再在对应界面明确制作范围与批准。';return;}
    if(!current.sourceRevisionId){feedback.textContent='请先在要制作的方案上选择“基于这版继续”。';return;}
    return recordProduction(current,{kind,revisionId:current.sourceRevisionId,source:'message',text});
   }

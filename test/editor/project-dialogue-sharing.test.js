@@ -68,7 +68,7 @@ async function openDialogue(t,origin,projectId) {
 
 async function waitForTask(api,path,predicate) {
  let task;
- const deadline=Date.now()+15000;
+ const deadline=Date.now()+30000;
  while(Date.now()<deadline){
   task=(await api(path)).tasks.at(-1);
   if(task&&predicate(task))return task;

@@ -122,12 +122,13 @@ export function createProjectDialogue({service,subscription,fetchImpl=fetch,begi
   return {...task,...history,status:'interrupted',message:'原分析在派发前已中止。'};
  }
  async function state(id,pageId) {
+  const accountId=await subscription.dialogueAccountId();
   const project=service.current(id);
   const context=dialogueContext(service,project,pageId),versions=dialogueVersions(project);
   const referenceOptions=localDialogueReferences(project,context);
-  const accountId=await subscription.dialogueAccountId();
+  const handoff=dialogueHandoff(project,context.pageId),planning=layoutPlanningOptions(project,context);
   const tasks=await Promise.all(tasksOf(project).map(task=>view(id,task,accountId)));
-  return structuredClone({context,tasks,...versions,referenceOptions,handoff:dialogueHandoff(project,context.pageId),layoutPlanningOptions:layoutPlanningOptions(project,context)});
+  return structuredClone({context,tasks,...versions,referenceOptions,handoff,layoutPlanningOptions:planning});
  }
  async function replace(id,taskId,changes) {
   const project=service.current(id),tasks=tasksOf(project);

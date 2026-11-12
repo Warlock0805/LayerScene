@@ -1,0 +1,106 @@
+const responsesURL = 'https://api.openai.com/v1/responses';
+const limitCode = 'subscription_sharing_usage_limit_exceeded';
+const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_invalid_user']);
+const maxStreamBytes = 2*1024*1024;
+
+function outcomeError(code, status) {
+ if(knownCodes.has(code))return code;
+ if(status===401)return 'subscription_sharing_invalid_user';
+ return status===429?'responses-rate-limit':'responses-error';
+}
+
+function finalText(response) {
+ if(!Array.isArray(response.output))return null;
+ return response.output.filter(item=>item?.type==='message'&&item.role==='assistant')
+  .flatMap(item=>Array.isArray(item.content)?item.content:[])
+  .filter(part=>part?.type==='output_text'||part?.type==='refusal')
+  .map(part=>part.type==='refusal'?part.refusal:part.text).filter(text=>typeof text==='string').join('\n');
+}
+
+// SSE 数据按事件读取，保留终态前已经收到的文字。
+async function readResponse(body) {
+ const decoder=new TextDecoder(),parts=new Map();
+ let buffer='',lines=[],bytes=0,id=null,malformed=false;
+ function event() {
+  const data=lines.join('\n');
+  lines=[];
+  if(!data||data==='[DONE]')return null;
+  let item;
+  try{item=JSON.parse(data);}catch{malformed=true;return null;}
+  if(!item||typeof item!=='object'){malformed=true;return null;}
+  const remote=item.response;
+  if(typeof remote?.id==='string'){
+   if(id&&id!==remote.id)malformed=true;
+   else id=remote.id;
+  }
+  if(item.type==='response.output_text.delta'||item.type==='response.refusal.delta'){
+   if(typeof item.delta==='string'){
+    const key=(item.output_index??0)+':'+(item.content_index??0);
+    parts.set(key,(parts.get(key)??'')+item.delta);
+   }
+  }
+  const status={'response.completed':'completed','response.failed':'failed','response.incomplete':'incomplete'}[item.type];
+  if(status&&remote?.status===status&&typeof remote?.id==='string'){
+   if(malformed)return null;
+   const streamed=[...parts.values()].join('\n'),rawText=finalText(remote)||streamed;
+   return {status,id,rawText,...(streamed&&streamed!==rawText?{streamedText:streamed}:{}),
+    ...(status==='failed'?{code:outcomeError(remote.error?.code)}:{}),usage:reportedUsage(remote.usage)};
+  }
+  if(status)malformed=true;
+  if(item.type==='error'&&!malformed)return {status:'failed',id,rawText:[...parts.values()].join('\n'),code:outcomeError(item.code)};
+  return null;
+ }
+ try{
+  for await(const chunk of body){
+   const accepted=chunk.subarray(0,maxStreamBytes-bytes);
+   bytes+=accepted.byteLength;
+   buffer+=decoder.decode(accepted,{stream:true});
+   for(;;){
+    const match=/\r\n|[\n\r]/.exec(buffer);
+    if(!match||match[0]==='\r'&&match.index===buffer.length-1)break;
+    const line=buffer.slice(0,match.index);
+    buffer=buffer.slice(match.index+match[0].length);
+    if(line===''){
+     const terminal=event();
+     if(terminal)return terminal;
+    }else if(line.startsWith('data:'))lines.push(line.slice(5).replace(/^ /,''));
+   }
+   if(bytes===maxStreamBytes)break;
+  }
+  // CR 可能恰好是流的最后一个字符，上一轮为跨分块的 CRLF 保留它。
+  if(buffer==='\r'){
+   const terminal=event();
+   if(terminal)return terminal;
+  }
+ }catch{/* 传输中断后仍保留已读取的原文。 */}
+ return {status:'unknown',id,rawText:[...parts.values()].join('\n'),code:'responses-terminal-unverified'};
+}
+
+function reportedUsage(usage) {
+ return Object.fromEntries(['input_tokens','output_tokens','total_tokens'].filter(key=>Number.isSafeInteger(usage?.[key])&&usage[key]>=0).map(key=>[key,usage[key]]));
+}
+
+export async function requestDialogueAnalysis(fetchImpl, authorization, task) {
+ const {model,accessToken}=authorization;
+ const {projectName,pageName,width,height}=task.context;
+ let response;
+ try{
+  response=await fetchImpl(responsesURL,{
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(120000),
+   headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json',Accept:'text/event-stream','X-Client-Request-Id':task.context.projectId+'-'+task.id},
+   body:JSON.stringify({model,store:false,stream:true,input:[
+    {role:'developer',content:'你在 LayerScene 中为游戏界面提供文字设计分析。按本轮要求给出具体建议。只有影响方案的歧义或范围变化才列为待澄清项。只输出 JSON 对象，字段 advice 为至少一项建议的字符串数组，questions 为待澄清问题的字符串数组（可为空）。每个数组最多 20 项，每项最多 2000 字。'},
+    {role:'user',content:JSON.stringify({projectName,pageName,width,height,requirements:task.input.text})}
+   ]})
+  });
+ }catch{return {status:'unknown',id:null,rawText:'',code:'responses-terminal-unverified'};}
+ if(!response.ok){
+  const error=await response.json().catch(()=>null);
+  const code=outcomeError(error?.error?.code,response.status);
+  return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code};
+ }
+ if(!response.body||!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')){
+  return {status:'unknown',id:null,rawText:'',code:'responses-terminal-unverified'};
+ }
+ return readResponse(response.body);
+}

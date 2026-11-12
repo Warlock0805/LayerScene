@@ -332,6 +332,7 @@ export class ProjectService {
     if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
     if(before.savedStyles)p.savedStyles=copy(before.savedStyles);
     if(before.styleLibrary)p.styleLibrary=copy(before.styleLibrary);
+    if(before.projectDialogue)p.projectDialogue=before.projectDialogue;
     if(before.suitePlanning)p.suitePlanning=copy(before.suitePlanning);
     if(before.instanceEditing)p.instanceEditing=before.instanceEditing;
     if(before.targetVersions)p.targetVersions=copy(before.targetVersions);
@@ -383,6 +384,8 @@ export class ProjectService {
     const current=this.current(id),revision=current.revision;
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const visualDetailFork=bindingChange?.visualDetailFork;
+    const projectDialogue=bindingChange?.projectDialogue;
+    const dialogueBase=projectDialogue&&JSON.stringify(current);
     const visualDetailBase=visualDetailFork&&JSON.stringify(current);
     const applyVisualDetailFork=visualDetailFork&&(project=>{
       const {page,input,record,interfaceId}=visualDetailFork;
@@ -395,6 +398,7 @@ export class ProjectService {
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
     if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
+    else if(projectDialogue)p.projectDialogue=copy(projectDialogue);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -411,11 +415,13 @@ export class ProjectService {
         try{
           if(bindingChange){
             bindingChange.validate?.();
+            if(projectDialogue&&(this.current(id)!==current||current.revision!==revision||JSON.stringify(current)!==dialogueBase))throw new ProjectError('工程在保存分析期间已更新，请重新核对。',409);
             if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
             if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
+            else if(projectDialogue)current.projectDialogue=p.projectDialogue;
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}
@@ -436,7 +442,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork||projectDialogue)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

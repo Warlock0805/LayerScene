@@ -1,5 +1,7 @@
 import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
+import {createSubscription} from './subscription.js';
+import {callbackPath} from './subscription-provider.js';
 import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
@@ -53,10 +55,11 @@ import { createBatchComponentProduction } from './batch-component-production.js'
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={} } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={} } = {}) {
   root=service.root;
   if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
+  const subscription=createSubscription({privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
   const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
@@ -336,6 +339,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       const url=new URL(req.url,`http://${host}`);
+      if(req.method==='GET'&&url.pathname===callbackPath){
+        if(req.headers['sec-fetch-mode']&&req.headers['sec-fetch-mode']!=='navigate')throw new ProjectError('授权结果须从浏览器页面打开',403);
+        const result=await subscription.finish(url.searchParams);
+        res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+        return send(result.status,result.message+' 你可以关闭此页面并返回原 LayerScene 工程。','text/plain; charset=utf-8');
+      }
       const deliveryLink=req.method==='GET'&&url.pathname.match(/^\/deliveries\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/(.+)$/);
       const localNavigation=deliveryLink&&req.headers['sec-fetch-mode']==='navigate'&&req.headers['sec-fetch-dest']==='document'&&req.headers['sec-fetch-user']==='?1';
       if(req.headers['sec-fetch-site']==='cross-site'&&!localNavigation) throw new ProjectError('请从本机编辑器打开工程',403);
@@ -418,6 +427,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/detail-target.js')return send(200,await readFile(new URL('../../public/editor/detail-target.js',import.meta.url)),'text/javascript; charset=utf-8');
+      if(req.method==='GET'&&url.pathname==='/subscription-settings.js')return send(200,await readFile(new URL('../../public/editor/subscription-settings.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/runtime-settings.js')return send(200,await readFile(new URL('../../public/editor/runtime-settings.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/pending-drafts.js')return send(200,await readFile(new URL('../../public/editor/pending-drafts.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
@@ -452,6 +462,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/data-location/existing'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
         return send(200,await dataLocation.selectExisting(body,service));
+      }
+      if(url.pathname==='/api/subscription'&&req.method==='GET')return send(200,await subscription.state());
+      if(req.method==='POST'){
+        if(url.pathname==='/api/subscription/authorize')return send(200,await subscription.begin('http://'+host,body?.accountId));
+        if(url.pathname==='/api/subscription/cancel')return send(200,await subscription.cancel());
+        if(url.pathname==='/api/subscription/check')return send(200,await subscription.check());
+        if(url.pathname==='/api/subscription/sign-out')return send(200,await subscription.signOut());
       }
       if(url.pathname==='/api/client-connection'&&req.method==='GET')return send(200,await clientConnection.check());
       if(url.pathname==='/api/client-connection/program'&&req.method==='POST')return send(200,await clientConnection.select(body.executable));

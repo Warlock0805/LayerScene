@@ -1,0 +1,267 @@
+import {randomUUID, timingSafeEqual} from 'node:crypto';
+import {authorizationRequest, createSubscriptionProvider, openSubscriptionBrowser, planScope, resourceScope, subscriptionError} from './subscription-provider.js';
+import {createSubscriptionStore} from './subscription-storage.js';
+
+const messages = {
+ unconfigured:'尚未连接 ChatGPT 账号。',
+ connected:'ChatGPT 账号已连接。',
+ 'signed-out':'此 ChatGPT 账号已退出。',
+ 'identity-only':'ChatGPT 身份已验证，当前授权范围缺少订阅调用权限。',
+ expired:'ChatGPT 授权已失效，请重新授权。',
+ ineligible:'当前 ChatGPT 账号、工作区或策略不符合订阅使用资格。'
+};
+const planOnlyUnknown = '无法确认 ChatGPT 对本应用的额外积分已禁用。分析已暂停，请在 ChatGPT 用量设置查看。';
+const usageLink = 'https://chatgpt.com/settings/usage';
+const officialBlocks = new Map([
+ ['subscription_sharing_user_not_eligible','subscription-ineligible'],
+ ['subscription_sharing_usage_limit_exceeded','subscription-usage-limit'],
+ ['subscription_sharing_usage_unavailable','subscription-usage-unavailable'],
+ ['subscription_sharing_invalid_user','subscription-expired']
+]);
+const usageMessages = {
+ 'subscription-usage-limit':'ChatGPT 返回订阅或应用用量已达限额。请在 ChatGPT 用量设置核对。',
+ 'subscription-usage-unavailable':'ChatGPT 暂时无法核对用量，请稍后重新检查。'
+};
+function activeAccount(data) {return data.accounts.find(account=>account.id===data.activeId);}
+function scopes(value) {return typeof value==='string'?value.split(/\s+/).filter(Boolean):[];}
+function tokenSet(value, now, previous) {
+ const accessToken = value?.access_token;
+ if (typeof accessToken!=='string' || !accessToken || value.token_type?.toLowerCase()!=='bearer' ||
+     !Number.isFinite(value.expires_in) || value.expires_in<=0) {
+  if (!previous && !scopes(value?.scope).includes(planScope)) return null;
+  throw subscriptionError('subscription-token-invalid','ChatGPT 返回的授权凭据不完整，请重新授权。',422);
+ }
+ return {
+  accessToken,
+  refreshToken:typeof value.refresh_token==='string'&&value.refresh_token?value.refresh_token:previous?.refreshToken??null,
+  idToken:typeof value.id_token==='string'?value.id_token:previous?.idToken??null,
+  scopes:value.scope===undefined?previous?.scopes??[]:scopes(value.scope),
+  expiresAt:now+value.expires_in*1000
+ };
+}
+function matchesState(returned, expected) {
+ if (typeof returned!=='string' || Buffer.byteLength(returned)!==Buffer.byteLength(expected)) return false;
+ return timingSafeEqual(Buffer.from(returned),Buffer.from(expected));
+}
+function statusFor(account, now) {
+ if (!account) return 'unconfigured';
+ if (account.status!=='connected') return account.status;
+ return account.tokens?.expiresAt<=now?'expired':'connected';
+}
+function modelState(account) {
+ return account?.models ?? {status:'unknown',items:[],checkedAt:null};
+}
+function verifiedIdentity(account, identity) {
+ return account.issuer===identity.issuer && account.subject===identity.subject;
+}
+function hasPlan(tokens) {return tokens?.scopes.includes(planScope) && tokens.scopes.includes(resourceScope);}
+function validUsage(usage) {
+ const fields = ['input_tokens','output_tokens','total_tokens'];
+ return Object.fromEntries(fields.filter(key=>Number.isSafeInteger(usage?.[key])&&usage[key]>=0).map(key=>[key,usage[key]]));
+}
+
+export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch,openBrowser=openSubscriptionBrowser,verifyPlanOnly,now=Date.now} = {}) {
+ const store = createSubscriptionStore({privateDirectory,projectRoot});
+ const provider = createSubscriptionProvider(fetchImpl);
+ let pending, feedback, queue=Promise.resolve();
+ const serial = action=>{
+  const current = queue.then(action);
+  queue = current.catch(()=>{});
+  return current;
+ };
+ function currentAttempt() {
+  if (pending && pending.expiresAt<=now()) {
+   pending = null;
+   feedback = '授权等待已过期，请重新发起授权。';
+  }
+  return pending;
+ }
+ function view(data) {
+  const account = activeAccount(data);
+  const status = statusFor(account,now()),models=modelState(account);
+  const planOnly = account?.planOnly===true;
+  const block = account?.usageBlock;
+  const message = messages[status];
+  const authorizing = !!currentAttempt();
+  const analysisBlock = status!=='connected'?'subscription-'+status:block??(!planOnly?'subscription-plan-only-unverified':models.status!=='listed'||!models.items.length?'subscription-model-unverified':null);
+  const usage = {path:'chatgpt-plan',planOnly:planOnly?'verified':'unknown',remaining:null,link:usageLink,
+   message:usageMessages[block]??(planOnly?'已核验仅使用订阅额度。ChatGPT 用量设置显示适用限额。':planOnlyUnknown),
+   lastReported:account?.lastReportedUsage??null};
+  return {
+   status,message,feedback:feedback??null,pending:authorizing,
+   account:account?{id:account.id,label:account.email??'ChatGPT 账号'}:null,
+   accounts:data.accounts.map(item=>({id:item.id,label:item.email??'ChatGPT 账号',status:statusFor(item,now())})),
+   models,usage,
+   analysis:{ready:analysisBlock===null,code:analysisBlock}
+  };
+ }
+ async function getState() {return view(await store.read());}
+ async function begin(origin, accountId) {
+  const data = await store.read();
+  if (currentAttempt()) return view(data);
+  const account = accountId?data.accounts.find(item=>item.id===accountId):undefined;
+  if (accountId && !account) throw subscriptionError('subscription-account-unknown','未找到此本机 ChatGPT 账号。',404);
+  if (!data.hostId) {
+   data.hostId = 'urn:uuid:'+randomUUID();
+   await store.write(data);
+  }
+  const attempt = authorizationRequest({origin,hostId:data.hostId,account});
+  pending = {...attempt,expiresAt:now()+10*60*1000};
+  feedback = '请在浏览器中完成 ChatGPT 授权，然后回到 LayerScene。';
+  try {await openBrowser(attempt.url);}
+  catch {
+   pending = null;
+   feedback = '无法打开 ChatGPT 授权页面，请检查系统浏览器后重试。';
+  }
+  return view(data);
+ }
+ async function finish(query) {
+  const attempt = currentAttempt();
+  if (!attempt || query.getAll('state').length!==1 || !matchesState(query.get('state'),attempt.state)) {
+   return {status:400,message:'授权回调与当前操作不匹配，请回到 LayerScene 核对授权状态。'};
+  }
+  pending = null;
+  if (query.has('error')) {
+   feedback = query.get('error')==='access_denied'?'已取消 ChatGPT 授权或拒绝授予权限。':'ChatGPT 未完成本次授权，请重新检查。';
+   return {status:200,message:feedback};
+  }
+  const code = query.get('code'), returnedId = query.get('client_id'), clientId = attempt.account?.clientId ?? returnedId;
+  try {
+   if (!code || query.getAll('code').length!==1 || query.getAll('client_id').length>1 ||
+       !/^oaiapp_[A-Za-z0-9_-]+$/.test(clientId??'') || (returnedId!==null&&returnedId!==clientId)) {
+    throw subscriptionError('subscription-callback-invalid','ChatGPT 授权回调缺少有效的应用注册，请重新发起授权。',422);
+   }
+   const result = await provider.exchange(attempt,code,clientId);
+   const identity = await provider.validateIdentity(result?.id_token,{clientId,nonce:attempt.nonce,now:now()});
+   const data = await store.read();
+   const saved = data.accounts.find(account=>account.clientId===clientId);
+   if (saved && !verifiedIdentity(saved,identity)) throw subscriptionError('subscription-account-mismatch','此次授权身份与所选账号不一致，已保留原账号。',422);
+   const tokens = tokenSet(result,now());
+   const account = {...saved,...identity,clientId,id:saved?.id??randomUUID(),tokens,
+    status:hasPlan(tokens)?'connected':'identity-only',models:null,planOnly:false};
+   if (!tokens) account.tokens = {idToken:result.id_token,scopes:[],accessToken:null,refreshToken:null,expiresAt:0};
+   if (saved) data.accounts[data.accounts.indexOf(saved)] = account;
+   else data.accounts.push(account);
+   data.activeId = account.id;
+   await store.write(data);
+   feedback = messages[account.status];
+   return {status:200,message:feedback};
+  } catch (error) {
+   feedback = error instanceof Error&&error.status?error.message:'ChatGPT 授权未完成，请回到 LayerScene 重新检查。';
+   return {status:error.status??503,message:feedback};
+  }
+ }
+ async function renew(data,account) {
+  const previous = account.tokens;
+  if (previous?.expiresAt>now()+30000) return;
+  if (!previous?.refreshToken) throw subscriptionError('subscription-expired',messages.expired,401);
+  const result = await provider.refresh(account);
+  if (result?.id_token) {
+   const identity = await provider.validateIdentity(result.id_token,{clientId:account.clientId,now:now()});
+   if (!verifiedIdentity(account,identity)) throw subscriptionError('subscription-account-mismatch','更新的授权身份与原账号不一致，请重新授权。',422);
+  }
+  account.tokens = tokenSet(result,now(),previous);
+  account.status = hasPlan(account.tokens)?'connected':'identity-only';
+  if (account.status==='identity-only') {
+   account.models = null;
+   account.planOnly = false;
+  }
+  await store.write(data);
+ }
+ function disableAccount(account, code) {
+  account.status = code==='subscription-ineligible'?'ineligible':'expired';
+  if (account.status==='expired') account.tokens = null;
+  account.models = null;
+  account.planOnly = false;
+ }
+ async function verifyUsage(account) {
+  if (!verifyPlanOnly) return false;
+  try {return await verifyPlanOnly({accessToken:account.tokens.accessToken})===true;}
+  catch {return false;}
+ }
+ async function check() {
+  const data = await store.read(), account = activeAccount(data);
+  if (!account || account.status!=='connected') return view(data);
+  try {
+   await renew(data,account);
+   if (account.status!=='connected') return view(data);
+   account.models = {status:'listed',items:await provider.models(account.tokens.accessToken),checkedAt:new Date(now()).toISOString()};
+   account.planOnly = await verifyUsage(account);
+   if (account.usageBlock==='subscription-usage-unavailable') delete account.usageBlock;
+   feedback = '已检查当前 ChatGPT 账号的模型目录。';
+  } catch (error) {
+   if (['subscription-ineligible','subscription-expired'].includes(error.code)) disableAccount(account,error.code);
+   else account.models = {status:'unavailable',items:[],checkedAt:new Date(now()).toISOString()};
+   feedback = error.status?error.message:'暂时无法检查 ChatGPT 模型目录。';
+  }
+  await store.write(data);
+  return view(data);
+ }
+ async function signOut() {
+  const data = await store.read(),account=activeAccount(data);
+  if (!account) return view(data);
+  let revoked = null;
+  if (account.tokens?.refreshToken) {
+   try {revoked = await provider.revoke(account);}
+   catch {revoked = false;}
+  }
+  account.tokens = null;
+  account.status = 'signed-out';
+  account.models = null;
+  account.planOnly = false;
+  await store.write(data);
+  pending = null;
+  feedback = revoked===false?'已退出本机账号。远端撤销尚未确认，请在 ChatGPT 设置断开连接。':messages['signed-out'];
+  return view(data);
+ }
+ async function prepareAnalysis({model, accountId}={}) {
+  const data = await store.read(),account = activeAccount(data);
+  if (!account || (accountId && accountId!==account.id)) throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
+  if (account.status!=='connected') throw subscriptionError('subscription-'+account.status,messages[account.status]);
+  if (account.usageBlock) throw subscriptionError(account.usageBlock,usageMessages[account.usageBlock]);
+  if (!account.planOnly) throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
+  try {await renew(data,account);}
+  catch (error) {
+   if (error.code==='subscription-expired') {
+    disableAccount(account,error.code);
+    await store.write(data);
+   }
+   throw error;
+  }
+  if (!hasPlan(account.tokens)) throw subscriptionError('subscription-identity-only',messages['identity-only']);
+  if (!await verifyUsage(account)) {
+   account.planOnly = false;
+   await store.write(data);
+   throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
+  }
+  const catalog = modelState(account);
+  const selected = model===undefined?catalog.items[0]:catalog.items.find(item=>item.id===model);
+  if (catalog.status!=='listed' || !selected) throw subscriptionError('subscription-model-unverified','请先检查当前账号的模型目录并选择可见模型。');
+  return {accountId:account.id,accessToken:account.tokens.accessToken,model:selected.id};
+ }
+ async function recordAnalysisOutcome({accountId,code,usage}={}) {
+  const data = await store.read(),account=data.accounts.find(item=>item.id===accountId);
+  if (!account) return;
+  const blocked = officialBlocks.get(code),counts = validUsage(usage);
+  if (!blocked && !Object.keys(counts).length) return;
+  if (blocked==='subscription-expired'||blocked==='subscription-ineligible') {
+   if (account.status==='connected') disableAccount(account,blocked);
+  }
+  else if (blocked) account.usageBlock = blocked;
+  if (Object.keys(counts).length) account.lastReportedUsage = {counts,reportedAt:new Date(now()).toISOString()};
+  await store.write(data);
+ }
+ return {
+  state:()=>serial(getState),
+  begin:(origin,id)=>serial(()=>begin(origin,id)),
+  finish:query=>serial(()=>finish(query)),
+  cancel:()=>serial(async()=>{
+   if (currentAttempt()) {pending=null;feedback='已取消本次 ChatGPT 授权。';}
+   return getState();
+  }),
+  check:()=>serial(check),
+  signOut:()=>serial(signOut),
+  prepareAnalysis:input=>serial(()=>prepareAnalysis(input)),
+  recordAnalysisOutcome:input=>serial(()=>recordAnalysisOutcome(input))
+ };
+}

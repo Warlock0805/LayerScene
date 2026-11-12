@@ -4,6 +4,7 @@ import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
 import { initBatchImageImport } from './batch-image-import.js';
 import { initClientSettings } from './client-settings.js';
+import { initSubscriptionSettings } from './subscription-settings.js';
 import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
@@ -58,6 +59,8 @@ async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path))return pendingDraftWorkbench.submit(path,body,{role:componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning'});
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
+const subscriptionSettings=initSubscriptionSettings({root:$('#subscription-settings'),api:rawApi});
+$('#subscription-settings-button').onclick=()=>subscriptionSettings.open();
 const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
 $('#client-settings-button').onclick=()=>clientSettings.open();
 const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});

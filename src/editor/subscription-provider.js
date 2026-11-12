@@ -1,0 +1,142 @@
+import {createHash, createPublicKey, randomBytes, verify} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {ProjectError} from './project-service.js';
+
+const issuer = 'https://auth.openai.com';
+const resource = 'https://api.openai.com/v1';
+const tokenEndpoint = issuer + '/api/accounts/oauth/token';
+const requestedScopes = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
+export const planScope = 'chatgpt.tokens.use.direct';
+export const resourceScope = 'resource.invoke';
+export const callbackPath = '/auth/callback';
+
+export function subscriptionError(code, message, status = 409) {
+ return Object.assign(new ProjectError(message, status), {code});
+}
+
+const run = promisify(execFile);
+export async function openSubscriptionBrowser(url) {
+ if (process.platform === 'win32') {
+  const result = run('powershell.exe',['-NoProfile','-NonInteractive','-Command','Start-Process -FilePath ([Console]::In.ReadLine()) -ErrorAction Stop'],{windowsHide:true,timeout:10000});
+  result.child.stdin.on('error',()=>{});
+  result.child.stdin.end(url+'\n');
+  await result;
+ } else {
+  await run(process.platform==='darwin'?'open':'xdg-open',[url],{timeout:10000});
+ }
+}
+
+export function authorizationRequest({origin,hostId,account}) {
+ const clientId = account?.clientId ?? 'dynamic_agent_client';
+ const nonce = randomBytes(32).toString('base64url');
+ const state = randomBytes(32).toString('base64url');
+ const verifier = randomBytes(32).toString('base64url');
+ const redirectUri = origin + callbackPath;
+ const url = new URL(issuer+'/api/accounts/authorize');
+ const fields = {
+  client_id:clientId,ext_agent_host_id:hostId,response_type:'code',redirect_uri:redirectUri,
+  scope:requestedScopes,resource,state,nonce,code_challenge_method:'S256',
+  code_challenge:createHash('sha256').update(verifier).digest('base64url')
+ };
+ if (!account) fields.agent_name_hint = 'LayerScene';
+ if (account?.tokens?.idToken) fields.id_token_hint = account.tokens.idToken;
+ if (account?.email) fields.login_hint = account.email;
+ if (account?.tokens && !account.tokens.scopes.includes(planScope)) fields.prompt = 'consent';
+ url.search = new URLSearchParams(fields);
+ return {url:url.href,state,nonce,verifier,redirectUri,account};
+}
+
+function identityFailure() {
+ return subscriptionError('subscription-identity-unverified','无法验证此次 ChatGPT 账号身份。请重新发起授权。',422);
+}
+
+export function createSubscriptionProvider(fetchImpl) {
+ let discovery, jwks;
+ async function request(url, options = {}) {
+  try {
+   return await fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(15000)});
+  } catch {
+   throw subscriptionError('subscription-service-unavailable','暂时无法连接 ChatGPT 授权服务，请稍后重试。',503);
+  }
+ }
+ async function json(response) {
+  try {return await response.json();}
+  catch {throw subscriptionError('subscription-service-unavailable','ChatGPT 授权服务返回无法读取的结果。',503);}
+ }
+ function authEndpoint(value) {
+  try {
+   const url = new URL(value);
+   if (url.origin===issuer && !url.username && !url.password && !url.hash) return url.href;
+  } catch {}
+  throw identityFailure();
+ }
+ async function configuration() {
+  if (discovery) return discovery;
+  const response = await request(issuer+'/.well-known/openid-configuration');
+  if (!response.ok) throw identityFailure();
+  const data = await json(response);
+  if (data?.issuer!==issuer) throw identityFailure();
+  return discovery = {jwks:authEndpoint(data.jwks_uri),revocation:data.revocation_endpoint};
+ }
+ async function token(fields) {
+  const response = await request(tokenEndpoint,{method:'POST',body:new URLSearchParams({...fields,resource})});
+  const body = await json(response);
+  if (response.ok) return body;
+  if (['invalid_grant','invalid_refresh_token','token_expired','refresh_token_expired','refresh_token_invalidated','refresh_token_reused'].includes(body?.error)) {
+   throw subscriptionError('subscription-expired','ChatGPT 授权已失效，请重新授权。',401);
+  }
+  if (body?.error==='invalid_client') throw subscriptionError('subscription-client-invalid','ChatGPT 未接受此应用注册，请核对账号连接。',403);
+  throw subscriptionError('subscription-service-unavailable','ChatGPT 授权暂时未完成，请稍后重试。',503);
+ }
+ async function validateIdentity(value, {clientId,nonce,now}) {
+  const parts = typeof value==='string'?value.split('.'):[];
+  if (parts.length!==3 || parts.some(part=>!/^[-_A-Za-z0-9]+$/.test(part))) throw identityFailure();
+  const decode = part=>JSON.parse(Buffer.from(part,'base64url').toString('utf8'));
+  let header, claims;
+  try {[header,claims]=parts.slice(0,2).map(decode);}catch{throw identityFailure();}
+  if (header?.alg!=='RS256' || typeof header.kid!=='string' || header.crit!==undefined) throw identityFailure();
+  const config = await configuration();
+  const loadKeys = async()=>{
+   const response = await request(config.jwks);
+   if (!response.ok) throw identityFailure();
+   const data = await json(response);
+   if (!Array.isArray(data?.keys)) throw identityFailure();
+   jwks = {keys:data.keys,until:now+5*60*1000};
+  };
+  const matchingKey = ()=>jwks.keys.filter(k=>k?.kid===header.kid && k.kty==='RSA' && (!k.alg || k.alg==='RS256') && (!k.use || k.use==='sig'));
+  if (!jwks || jwks.until<=now) await loadKeys();
+  else if (!matchingKey().length) await loadKeys();
+  const keys = matchingKey();
+  try {
+   if (keys.length!==1) throw identityFailure();
+   const key = createPublicKey({format:'jwk',key:keys[0]});
+   if (!verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),key,Buffer.from(parts[2],'base64url'))) throw identityFailure();
+  } catch {throw identityFailure();}
+  const seconds = now/1000, audience = [].concat(claims?.aud ?? []);
+  if (claims?.iss!==issuer || !audience.includes(clientId) || (audience.length>1 && claims.azp!==clientId) ||
+      (claims.azp!==undefined && claims.azp!==clientId) || typeof claims.sub!=='string' || !claims.sub.trim() ||
+      !Number.isFinite(claims.exp) || claims.exp<=seconds-5 || !Number.isFinite(claims.iat) || claims.iat>seconds+5 ||
+      (claims.nbf!==undefined && (!Number.isFinite(claims.nbf) || claims.nbf>seconds+5)) ||
+      (nonce!==undefined && claims.nonce!==nonce)) throw identityFailure();
+  return {issuer,subject:claims.sub,email:typeof claims.email==='string'?claims.email:null};
+ }
+ return {
+  exchange:(attempt,code,clientId)=>token({grant_type:'authorization_code',client_id:clientId,code,code_verifier:attempt.verifier,redirect_uri:attempt.redirectUri}),
+  refresh:account=>token({grant_type:'refresh_token',client_id:account.clientId,refresh_token:account.tokens.refreshToken}),
+  validateIdentity,
+  async revoke(account) {
+   const endpoint = authEndpoint((await configuration()).revocation);
+   const response = await request(endpoint,{method:'POST',body:new URLSearchParams({token:account.tokens.refreshToken,token_type_hint:'refresh_token',client_id:account.clientId})});
+   return response.status===200;
+  },
+  async models(accessToken) {
+   const response = await request(resource+'/models',{headers:{Authorization:'Bearer '+accessToken}});
+   if (response.status===401) throw subscriptionError('subscription-expired','ChatGPT 未接受当前授权，请重新授权。',401);
+   const data = await json(response);
+   if (data?.error?.code==='subscription_sharing_user_not_eligible') throw subscriptionError('subscription-ineligible','当前 ChatGPT 账号、工作区或策略不符合订阅使用资格。',403);
+   if (!response.ok || !Array.isArray(data?.models)) throw subscriptionError('subscription-models-unavailable','暂时无法取得这个账号的模型目录。',503);
+   return data.models.filter(model=>model?.visibility==='list' && typeof model.slug==='string' && model.slug && typeof model.display_name==='string').map(model=>({id:model.slug,name:model.display_name}));
+  }
+ };
+}

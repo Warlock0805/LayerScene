@@ -16,6 +16,8 @@
 
 平台授权和模型目录按官方 [注册与授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) 和 [模型与推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 核对。应用用量设置依据 [账号与用量](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)。
 
+2026-11-14，操作者发起一次实际授权，回调到达本机编辑器。用授权码换取凭据时，上游返回非成功状态和可解析的 JSON。该版本仅保留通用提示「ChatGPT 授权暂时未完成，请稍后重试」，没有保留上游状态或错误码，具体原因未核实。编辑器仍显示未连接，无待处理回调。模型目录和用量设置待有效授权后核对。本次模型推理、图片生成、业务投递和额外计费均为 0。
+
 ## S02 首条文字分析
 
 | 项目 | 验证范围 |

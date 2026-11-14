@@ -8,14 +8,16 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
 
-async function fixture(t, options) {
+async function fixture(t, options = {}) {
  const root = await mkdtemp(join(tmpdir(), 'layerscene-subscription-'));
  const remote = controlledSubscription(options);
  const servers = [];
  async function start(installation = 'private') {
   const {server,origin} = await startTestServer(()=>createEditorServer({
    root:join(root, 'projects'),
-   subscriptionOptions:{...remote.options, privateDirectory:join(root, installation)}
+   subscriptionOptions:{...remote.options, privateDirectory:join(root, installation),
+    fetchImpl:(input, init)=>options.tokenFailure && String(input).endsWith('/oauth/token')
+     ?options.tokenFailure():remote.options.fetchImpl(input, init)}
   }));
   servers.push(server);
   const html = await (await fetch(origin)).text();
@@ -122,6 +124,49 @@ test('取消、回调错配和账号错配保持原授权，缺少用量权限�
  await page.click('#subscription-back');
  assert.equal(page.$('#subscription-settings').hidden,true);
  assert.equal(page.document.activeElement.id,'subscription-settings-button');
+});
+
+test('授权码交换失败后展示安全诊断，保留工程且不再次交换原授权码',async t=>{
+ let exchanges=0;
+ const f=await fixture(t,{tokenFailure:()=>{
+  exchanges++;
+  if(exchanges===1)return Response.json({error:'invalid_request',error_description:'private upstream detail'},{
+   status:400,headers:{'x-request-id':'req_0123456789abcdef0123456789abcdef'}});
+  return Response.json({error:{code:'private-provider-error',message:'private upstream detail'}},{
+   status:502,headers:{'x-request-id':'Bearer confidential'}});
+ }});
+ const project=await f.api('/api/projects',{name:'授权回调失败样本',width:128,height:128});
+ const page=await openEditorPage({origin:f.origin,projectId:project.id});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#subscription-settings-button');
+ await page.click('#subscription-authorize');
+
+ const first=await f.remote.callback({code:'private-first-code'});
+ assert.equal(first.status,503);
+ const firstMessage=await first.text();
+ assert.match(firstMessage,/HTTP 400.*invalid_request.*req_0123456789abcdef0123456789abcdef/);
+ assert.doesNotMatch(firstMessage,/private upstream detail|private-first-code|oaiapp_controlled/);
+ await page.advanceTimers(800);
+ assert.match(page.$('#subscription-feedback').textContent,/HTTP 400.*invalid_request/);
+ const state=await f.api('/api/subscription');
+ assert.equal(state.pending,false);
+ assert.equal(state.account,null);
+ assert.equal(state.analysis.ready,false);
+ assert.equal((await f.remote.callback({code:'private-first-code'})).status,400);
+ assert.equal(exchanges,1);
+
+ await page.click('#subscription-authorize');
+ const second=await f.remote.callback({code:'private-second-code'});
+ assert.equal(second.status,503);
+ const secondMessage=await second.text();
+ assert.match(secondMessage,/HTTP 502/);
+ assert.doesNotMatch(secondMessage,/private|confidential|oaiapp_controlled/);
+ await page.advanceTimers(800);
+ assert.match(page.$('#subscription-feedback').textContent,/HTTP 502/);
+ assert.equal(exchanges,2);
+ await page.click('#subscription-back');
+ assert.equal(page.$('#project-title').textContent,'授权回调失败样本');
 });
 
 test('明确检查过期订阅时保留工程并显示重新授权入口',async t=>{

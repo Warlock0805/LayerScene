@@ -7,6 +7,7 @@ const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
 const tokenEndpoint = issuer + '/api/accounts/oauth/token';
 const requestedScopes = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
+const diagnosticOAuthCodes = new Set(['invalid_request','unauthorized_client','unsupported_grant_type','invalid_scope','server_error','temporarily_unavailable']);
 export const planScope = 'chatgpt.tokens.use.direct';
 export const resourceScope = 'resource.invoke';
 export const callbackPath = '/auth/callback';
@@ -87,7 +88,12 @@ export function createSubscriptionProvider(fetchImpl) {
    throw subscriptionError('subscription-expired','ChatGPT 授权已失效，请重新授权。',401);
   }
   if (body?.error==='invalid_client') throw subscriptionError('subscription-client-invalid','ChatGPT 未接受此应用注册，请核对账号连接。',403);
-  throw subscriptionError('subscription-service-unavailable','ChatGPT 授权暂时未完成，请稍后重试。',503);
+  const code = typeof body?.error==='string'?body.error:body?.error?.code;
+  const details = [`HTTP ${response.status}`];
+  if (diagnosticOAuthCodes.has(code)) details.push(code);
+  const requestId = response.headers.get('x-request-id');
+  if (/^req_[0-9a-f]{32}$/i.test(requestId??'')) details.push(`请求 ${requestId}`);
+  throw subscriptionError('subscription-service-unavailable',`ChatGPT 授权暂时未完成，请稍后重试。服务响应（${details.join('，')}）。`,503);
  }
  async function validateIdentity(value, {clientId,nonce,now}) {
   const parts = typeof value==='string'?value.split('.'):[];

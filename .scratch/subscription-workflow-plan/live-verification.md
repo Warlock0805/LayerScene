@@ -30,6 +30,8 @@
 
 2026-11-15，操作者使用与本次授权相同的账号，在 ChatGPT 用量设置中核对「允许应用使用额外积分」为关闭。此回执为操作者在官方页面的人工核对，证明核对当时的账号设置。本机只读复核显示账号已连接、模型目录保留 8 项、仅订阅额度仍为 `unknown`，分析仍因 `subscription-plan-only-unverified` 阻止。当前产品启动入口未接入可实时核对该策略的来源。待验证编辑器如何取得并在派发前核对适用于本次连接的用量证据。业务投递、推理、生图和额外计费均为 0。
 
+派发前证据核查覆盖公开的登录令牌、模型目录和 Codex 用量接口。官方文档将应用额外积分偏好及每周上限列在 ChatGPT 用量设置中。OAuth 公开字段提供授权范围；Codex `account/rateLimits/read` 的公开字段提供配额窗口、已用比例及适用余额。当前文档未说明应用可通过这些接口读取已保存的额外积分开关或取得单请求仅订阅额度保证。真实派发保持等待可复核依据。关联受控回归 3 项通过，覆盖连接和目录检查后的阻止、派发前额度未知，以及等待中额度条件失效后阻止原任务。见 [授权令牌字段](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)、[账号与应用用量](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)、[Codex 用量接口](https://learn.chatgpt.com/docs/app-server) 和本机[回归日志](../worktrees/subscription-plan-only-audit-72c25c1503ad4a96a68a6f382b913a22/results.tap)。
+
 ## S02 首条文字分析
 
 | 项目 | 验证范围 |

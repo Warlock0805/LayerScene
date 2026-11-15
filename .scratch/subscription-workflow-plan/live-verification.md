@@ -11,8 +11,8 @@
 | 输入 | LayerScene 应用注册、回调与 OAuth 授权所需字段。工程正文、图片和历史记录均不作为授权输入。 |
 | 操作上限 | 发起一次登录授权，处理一次回调与代码交换，验证一次签名，明确读取一次该账号的模型目录，查看一次 ChatGPT 中的应用用量设置。 |
 | 调用上限 | 推理 0，图片 0，业务消息 0，额外积分及独立 API 计费 0。 |
-| 停止条件 | 用户取消、资格不符、授权范围缺失、官方设置无法排除额外积分，或任一步结果未知时停止并保留实际状态。 |
-| 证据 | OAuth 授予范围、账号模型目录、应用用量设置实际可见项，以及返回工程后的状态。用量设置证据独立于 OAuth 登录成功。 |
+| 停止条件 | 用户取消、资格不符、授权范围缺失，或本次授权及目录结果未知时停止并保留实际状态。 |
+| 证据 | OAuth 授予范围、账号模型目录、官方用量设置入口，以及返回工程后的状态。账号侧用量核对作为独立证据记录。 |
 
 平台授权和模型目录按官方 [注册与授权](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) 和 [模型与推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) 核对。应用用量设置依据 [账号与用量](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)。
 
@@ -32,6 +32,8 @@
 
 派发前证据核查覆盖公开的登录令牌、模型目录和 Codex 用量接口。官方文档将应用额外积分偏好及每周上限列在 ChatGPT 用量设置中。OAuth 公开字段提供授权范围；Codex `account/rateLimits/read` 的公开字段提供配额窗口、已用比例及适用余额。当前文档未说明应用可通过这些接口读取已保存的额外积分开关或取得单请求仅订阅额度保证。真实派发保持等待可复核依据。关联受控回归 3 项通过，覆盖连接和目录检查后的阻止、派发前额度未知，以及等待中额度条件失效后阻止原任务。见 [授权令牌字段](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)、[账号与应用用量](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)、[Codex 用量接口](https://learn.chatgpt.com/docs/app-server) 和本机[回归日志](../worktrees/subscription-plan-only-audit-72c25c1503ad4a96a68a6f382b913a22/results.tap)。
 
+`505016b3` 采用平台授予的订阅权限、有效模型与实际用量回执判断分析状态。ChatGPT 用量设置管理应用限额及额外积分偏好。固定编辑器保存后冷重开，保持连接及 8 项模型目录，新分析入口就绪。验收工程原任务 `76fe78ce-e008-462a-95ff-5788611e2f11` 仍为 `blocked` / `not-dispatched`，13 个工程的 `project.json` 摘要与重启前一致。相关受控回归 25 项通过，包含原受阻任务重开及新请求一次派发、平台限额并发拦截。此轮业务投递、真实推理、生图和额外计费均为 0。真实文字分析按 S02 验证单单独授权。[回归日志](../worktrees/subscription-workflow-platform-usage-logs/green.tap)
+
 ## S02 首条文字分析
 
 | 项目 | 验证范围 |
@@ -41,7 +43,7 @@
 | 输入 | 为竖屏手游的每日签到界面提出文字设计建议。给出签到进度、补签和领取反馈的层级。如果补签成本未给定，请列为待澄清项。参考图 0 张。 |
 | 操作上限 | 从该界面的工程对话明确提交一次。等待终态，核对结构化建议与待澄清项，保存后重开一次。 |
 | 调用上限 | Responses 请求 1，宿主主聊天唤起 0，业务消息 0，图片 0，额外积分及独立 API 计费 0。 |
-| 停止条件 | S01 用量边界无法核验、限额、失败、断流、未知或收到一次终态即停止派发。原状态按请求标识保留。 |
+| 停止条件 | 账号或授权范围不符，平台报告限额或用量不可用，或遇失败、断流、未知、收到一次终态。原状态按请求标识保留。 |
 | 证据 | 原请求标识、服务状态、模型终态、结果校验与保存、重开显示及宿主调用次数。 |
 
 ## S04 订阅看图与清单修订

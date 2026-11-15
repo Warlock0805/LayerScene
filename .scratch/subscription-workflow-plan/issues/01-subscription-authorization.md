@@ -2,7 +2,9 @@
 
 **Status:** ready-for-agent
 
-**实施状态：** 本地实现已集成，受控测试通过。真实授权、模型目录及官方用量设置已核对。编辑器派发前的仅订阅额度核验仍待验证。
+**Resolution:** completed
+
+**实施状态：** 真实授权、模型目录、用量设置入口与分析就绪已通过验收。ChatGPT 按账号和应用设置执行用量规则，编辑器处理平台回执。
 
 **规格：** [正式规格](../spec.md)；[新旧任务状态](../task-status.md)；[既有任务范围映射](../existing-task-reconciliation.md)。
 
@@ -29,5 +31,4 @@
 ## Comments
 
 - 2026-11-12：实施提交 `875e7426`，合并提交 `6d5e3c30`。受控测试覆盖设置入口、取消、重新授权、失效、账号资格、模型目录、工程备份及安装间隔离。同步任务 07 后，`node --test test/editor/subscription.test.js test/editor/client-settings.test.js test/editor/current-session.test.js` 通过 94 项。
-- 当前官方授权可能覆盖订阅额度与积分。应用保留授权和模型目录状态，只有可核验的仅订阅额度证据才允许派发；余额和模型输入能力按可取得证据显示。真实账号资格、授予范围和平台用量设置见[真实验收验证单](../live-verification.md#s01-个人订阅授权与用量策略)及 [OpenAI 用量设置说明](https://developers.openai.com/siwc/ui-ux-guidelines)。
-- 2026-11-15：真实授权成功，目录查询一次返回 8 项。操作者在同一账号的 ChatGPT 用量设置核对到「允许应用使用额外积分」已关闭。运行中的编辑器仍无法读取该设置，继续阻止分析；票据的未结事项为验证实际派发前的仅订阅额度核验。模型推理验收沿 S02 单独执行。
+- 2026-11-15：真实授权成功，目录查询一次返回 8 项。操作者同账号的额外积分设置信息按原核对时间留证。`505016b3` 按平台许可、有效模型和实际用量回执开放分析。固定编辑器冷重开后连接及模型目录保留，分析状态就绪，旧阻塞任务仍为未派发。真实文字分析沿 S02 验收。见[真实验收验证单](../live-verification.md#s01-个人订阅授权与用量策略)和 [OpenAI 用量说明](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。

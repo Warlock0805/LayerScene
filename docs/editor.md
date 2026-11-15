@@ -6,6 +6,8 @@ Windows可双击项目根目录的“启动LayerScene.bat”。服务未运行�
 
 在项目目录运行 `npm start` 或 `npm run editor`，两者均启动完整编辑器，用浏览器打开 <http://127.0.0.1:4325/>。服务只监听本机。`LAYERSCENE_EDITOR_ROOT` 显式指定工程目录；未指定时，使用本机当前用户的稳定数据位置，Windows 默认为 `%LOCALAPPDATA%/LayerScene/projects`，macOS 为 `~/Library/Application Support/LayerScene/projects`，Linux 为 `${XDG_DATA_HOME:-~/.local/share}/LayerScene/projects`。
 
+需要通过本机代理访问 ChatGPT 时，在启动编辑器的环境中设置 `HTTPS_PROXY`，也可按需设置 `HTTP_PROXY`。编辑器沿用 `NO_PROXY` 中已有的排除项，`127.0.0.1`、`localhost` 和 IPv6 回环地址始终直接访问。双击 Windows 启动文件和 npm 启动命令均读取进程环境；Windows 代理设置面板中的值需提供给启动环境。启用代理需要 Node.js 22.21 或支持原生代理的更新版本。
+
 当前产品与实际页面验收统一使用 4325，由主代理维护服务；子代理沿用现有页面。升级前保存所有已打开工程并保留工程目录与素材，再由主代理在同一地址重启。端口占用时先核对现有进程，不自动改用其他端口。`LAYERSCENE_EDITOR_PORT` 保留为显式部署配置，当前工作流程使用默认值 4325；独立自动化测试可使用 `listen(0)`，且不打开浏览器。
 
 ## 数据位置

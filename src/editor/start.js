@@ -6,6 +6,7 @@ import { createConnection } from 'node:net';
 import { createEditorServer } from './server.js';
 import { openDataLocation } from './data-location.js';
 import { createQueueTransport } from '../bridge/queue-transport.js';
+import { configureEditorProxy } from './proxy-env.js';
 const port=Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('编辑器端口配置不正确。');
 // 先核对正在运行的服务，避免重复启动在端口绑定失败前发布待启用的数据位置。
@@ -15,6 +16,8 @@ try{await new Promise((accept,reject)=>{
  socket.once('error',error=>{socket.destroy();error.code==='ECONNREFUSED'?accept():reject(new Error('无法核对编辑器端口，请检查本机网络访问条件；数据位置配置保持不变。'));});
  socket.setTimeout(2000,()=>{socket.destroy();reject(new Error('核对编辑器端口超时，数据位置配置保持不变。'));});
 });}catch(error){console.error(error.message);process.exit(1);}
+try{if(!await configureEditorProxy())process.exit(process.exitCode);}
+catch(error){console.error(error.message);process.exit(1);}
 const dataLocation=await openDataLocation(),root=dataLocation.root;
 const messageDirectory=join(root,'.component-requests','queue-messages'),currentSessionDirectory=join(dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.current-sessions'),nativeIdentity=createLocalCodexIdentity({desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,requireDesktopConnection:true,codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),messageDirectory,currentSessionDirectory:join(currentSessionDirectory,'challenges'),currentSessionMessageDirectory:join(currentSessionDirectory,'delivery')});
 const createMainThread=createDesktopMainChat({codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,callerThreadId:process.env.CODEX_THREAD_ID,verifyCaller:nativeIdentity.inspectInheritedCaller});

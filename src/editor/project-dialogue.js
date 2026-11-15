@@ -48,6 +48,15 @@ const providerMessages={
  'unsupported_image_input':'当前模型未接受本次图片输入。',
  'image_input_not_supported':'当前模型未接受本次图片输入。'
 };
+const responseDiagnosticMessages=new Map([
+ ['transport','连接在收到响应前中断'],
+ ['missing-body','响应正文为空'],
+ ['unexpected-media-type','返回格式不是事件流'],
+ ['malformed-stream','事件流格式异常'],
+ ['missing-terminal','事件流结束时未收到有效终态'],
+ ['stream-read-error','事件流读取中断'],
+ ['stream-byte-limit','事件流达到读取上限']
+]);
 const operationIdPattern=/^[\w-]{1,100}$/;
 
 export function dialogueContext(service,project,pageId) {
@@ -76,6 +85,15 @@ function checkResult(service,response,task) {
  return result?{status:'valid',result}:{status:'invalid'};
 }
 
+function responseDiagnosticMessage(diagnostic) {
+ if(!diagnostic)return '';
+ const reason=responseDiagnosticMessages.get(diagnostic.reason);
+ const http=diagnostic.httpStatus?`ChatGPT 返回 HTTP ${diagnostic.httpStatus}`:null;
+ const request=diagnostic.requestId?`请求 ${diagnostic.requestId}`:null;
+ const transport=diagnostic.transportCode?`连接错误 ${diagnostic.transportCode}`:null;
+ return [reason,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
+}
+
 function finishResponse(service,response,task) {
  const {result,...validation}=checkResult(service,response,task);
  const {kind,planning}=task;
@@ -91,7 +109,7 @@ function finishResponse(service,response,task) {
     (task.planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
    providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
   completed:{[imageAnalysisKind]:'源图分析已保存，可核对组件清单。',[layoutStyleKind]:'布局建议、视觉规范和制作要求已保存。',[suiteDialogueKind]:'整套规划分析已保存，可返回核对。'}[kind]??'设计建议与待澄清项已保存。'
- }[status];
+ }[status]+responseDiagnosticMessage(response.diagnostic);
  const usageStatus=Object.keys(response.usage??{}).length?'reported':'unknown';
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
 }

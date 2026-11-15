@@ -2,12 +2,26 @@ const responsesURL = 'https://api.openai.com/v1/responses';
 const limitCode = 'subscription_sharing_usage_limit_exceeded';
 const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_invalid_user',
  'subscription_sharing_unsupported_capability','unsupported_image_input','image_input_not_supported']);
+const transportCodes = new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','TimeoutError',
+ 'UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT','ERR_TLS_CERT_ALTNAME_INVALID','CERT_HAS_EXPIRED']);
 const maxStreamBytes = 2*1024*1024;
 
 function outcomeError(code, status) {
  if(knownCodes.has(code))return code;
  if(status===401)return 'subscription_sharing_invalid_user';
  return status===429?'responses-rate-limit':'responses-error';
+}
+
+function responseDiagnostic(reason,response,error) {
+ const transportCode=[error?.cause?.code,error?.code,error?.name].find(code=>transportCodes.has(code));
+ const diagnostic={reason,...(transportCode?{transportCode}:{})};
+ if(!response)return diagnostic;
+ const requestId=response.headers.get('x-request-id');
+ return {...diagnostic,httpStatus:response.status,...(/^req_[0-9a-f]{32}$/i.test(requestId??'')?{requestId}:{})};
+}
+
+function unknownResponse(diagnostic,id=null,rawText='') {
+ return {status:'unknown',id,rawText,code:'responses-terminal-unverified',diagnostic};
 }
 
 function finalText(response) {
@@ -19,7 +33,7 @@ function finalText(response) {
 }
 
 // SSE 数据按事件读取，保留终态前已经收到的文字。
-async function readResponse(body) {
+async function readResponse(response) {
  const decoder=new TextDecoder(),parts=new Map();
  let buffer='',lines=[],bytes=0,id=null,malformed=false;
  function event() {
@@ -52,7 +66,7 @@ async function readResponse(body) {
   return null;
  }
  try{
-  for await(const chunk of body){
+  for await(const chunk of response.body){
    const accepted=chunk.subarray(0,maxStreamBytes-bytes);
    bytes+=accepted.byteLength;
    buffer+=decoder.decode(accepted,{stream:true});
@@ -73,8 +87,9 @@ async function readResponse(body) {
    const terminal=event();
    if(terminal)return terminal;
   }
- }catch{/* 传输中断后仍保留已读取的原文。 */}
- return {status:'unknown',id,rawText:[...parts.values()].join('\n'),code:'responses-terminal-unverified'};
+ }catch(error){return unknownResponse(responseDiagnostic('stream-read-error',response,error),id,[...parts.values()].join('\n'));}
+ const reason=malformed?'malformed-stream':bytes===maxStreamBytes?'stream-byte-limit':'missing-terminal';
+ return unknownResponse(responseDiagnostic(reason,response),id,[...parts.values()].join('\n'));
 }
 
 function reportedUsage(usage) {
@@ -97,14 +112,13 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
     {role:'user',content}
    ]})
   });
- }catch{return {status:'unknown',id:null,rawText:'',code:'responses-terminal-unverified'};}
+ }catch(error){return unknownResponse(responseDiagnostic('transport',null,error));}
  if(!response.ok){
   const error=await response.json().catch(()=>null);
   const code=outcomeError(error?.error?.code,response.status);
-  return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code};
+  return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code,diagnostic:responseDiagnostic('http-error',response)};
  }
- if(!response.body||!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream')){
-  return {status:'unknown',id:null,rawText:'',code:'responses-terminal-unverified'};
- }
- return readResponse(response.body);
+ if(!response.body)return unknownResponse(responseDiagnostic('missing-body',response));
+ if(!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream'))return unknownResponse(responseDiagnostic('unexpected-media-type',response));
+ return readResponse(response);
 }

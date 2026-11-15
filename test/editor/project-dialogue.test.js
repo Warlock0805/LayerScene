@@ -353,6 +353,50 @@ test('断流、未完成、格式异常与用量限额各自保留原文字和�
  assert.equal(sent,4);
 });
 
+test('未核对的响应保留可公开的诊断，重开和核对原请求均不再次派发',async t=>{
+ const requestId='req_aabbccddeeff00112233445566778899';
+ const partial='已收到的建议片段';
+ const streamHeaders={'content-type':'text/event-stream','x-request-id':requestId};
+ const cases=[
+  {kind:'transport',response:()=>{throw new Error('不应保留的传输内部详情',{cause:{code:'ECONNRESET'}});},diagnostic:{reason:'transport',transportCode:'ECONNRESET'},hint:'连接在收到响应前中断'},
+  {kind:'body',response:()=>new Response(null,{headers:streamHeaders}),diagnostic:{reason:'missing-body',httpStatus:200,requestId},hint:'响应正文为空'},
+  {kind:'media',response:()=>new Response('不应保留的页面正文',{headers:{'content-type':'text/html','x-request-id':'private_s02'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200},hint:'返回格式不是事件流'},
+  {kind:'malformed',response:()=>new Response('data: 不应保留的异常事件\r\n\r\n',{headers:streamHeaders}),diagnostic:{reason:'malformed-stream',httpStatus:200,requestId},hint:'事件流格式异常'},
+  {kind:'no-terminal',response:()=>new Response(event('response.created',{response:{id:'resp_s02',status:'in_progress'}}),{headers:streamHeaders}),diagnostic:{reason:'missing-terminal',httpStatus:200,requestId},responseId:'resp_s02',hint:'事件流结束时未收到有效终态'},
+  {kind:'interrupted',response:()=>{
+   const chunks=[event('response.created',{response:{id:'resp_s02',status:'in_progress'}}),event('response.output_text.delta',{delta:partial})];
+   return new Response(new ReadableStream({pull(controller){if(chunks.length)controller.enqueue(new TextEncoder().encode(chunks.shift()));else controller.error(new Error('不应保留的流异常',{cause:{code:'private_s02'}}));}}),{headers:streamHeaders});
+  },diagnostic:{reason:'stream-read-error',httpStatus:200,requestId},responseId:'resp_s02',partial,hint:'事件流读取中断'},
+  {kind:'http',response:()=>Response.json({error:{message:'不应保留的服务器详情'}},{status:503,headers:{'x-request-id':requestId}}),diagnostic:{reason:'http-error',httpStatus:503,requestId},hint:'ChatGPT 返回 HTTP 503'}
+ ];
+ let sent=0;
+ const f=await fixture(t,()=>cases[sent++].response());
+ const context=(await f.api(f.path)).context;
+ const inputs=cases.map(({kind})=>({operationId:'response-'+kind,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'请提出签到设计建议。'}));
+ for(const [index,input] of inputs.entries()){
+  const entry=cases[index];
+  await f.api(f.path,input);
+  const task=await waitForTask(f.api,f.path,task=>task.id===input.operationId&&task.status==='unknown');
+  assert.deepEqual(task.response.diagnostic,entry.diagnostic);
+  assert.equal(task.response.id,entry.responseId??null);
+  assert.equal(task.response.rawText,entry.partial??'');
+  assert.equal(task.usageStatus,'unknown');
+  assert.equal(task.saveStatus,'saved');
+  assert.ok(task.message.includes(entry.hint));
+  assert.doesNotMatch(JSON.stringify(task),/不应保留|private_s02/);
+ }
+ await f.close();
+ const reopened=await f.start();
+ const editor=await openDialogue(t,reopened.origin,f.project.id);
+ const cards=editor.$('#project-dialogue-history').children;
+ for(const [index,input] of inputs.entries()){
+  assert.ok(cards[index].children[2].textContent.includes(cases[index].hint));
+  assert.deepEqual((await reopened.api(f.path,input)).task.response.diagnostic,cases[index].diagnostic);
+ }
+ assert.equal(sent,cases.length);
+ assert.equal(f.transportCalls(),0);
+});
+
 test('用量保存失败仍拦住新派发，重开补存原限额后可明确试一次新分析',async t=>{
  let release,started;
  const received=new Promise(resolve=>{started=resolve;}),response=new Promise(resolve=>{release=resolve;});

@@ -22,7 +22,7 @@
 
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
-| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，真实账号授权成功，一次目录查询列出 8 个模型；应用的仅订阅额度设置待核实 |
+| [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 开放 | 无 | `6d5e3c30` 已集成，真实授权和模型目录已核对，操作者确认额外积分关闭；编辑器的派发前策略核验待验证 |
 | [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，新增受控通过，待真实文字样本 |
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 完成 | S02 | `0b086d86` 已集成，资料范围、修订及保存重开验收通过 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过，待真实图片输入能力和观察质量 |

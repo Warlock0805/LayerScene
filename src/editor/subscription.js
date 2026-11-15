@@ -10,7 +10,6 @@ const messages = {
  expired:'ChatGPT 授权已失效，请重新授权。',
  ineligible:'当前 ChatGPT 账号、工作区或策略不符合订阅使用资格。'
 };
-const planOnlyUnknown = '无法确认 ChatGPT 对本应用的额外积分已禁用。分析已暂停，请在 ChatGPT 用量设置查看。';
 const usageLink = 'https://chatgpt.com/settings/usage';
 const officialBlocks = new Map([
  ['subscription_sharing_user_not_eligible','subscription-ineligible'],
@@ -62,7 +61,7 @@ function validUsage(usage) {
  return Object.fromEntries(fields.filter(key=>Number.isSafeInteger(usage?.[key])&&usage[key]>=0).map(key=>[key,usage[key]]));
 }
 
-export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch,openBrowser=openSubscriptionBrowser,verifyPlanOnly,readOriginalOutcome,now=Date.now} = {}) {
+export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch,openBrowser=openSubscriptionBrowser,readOriginalOutcome,now=Date.now} = {}) {
  const store = createSubscriptionStore({privateDirectory,projectRoot});
  const provider = createSubscriptionProvider(fetchImpl);
  let pending,feedback,latestView,journal,usageRevision=0,queue=Promise.resolve();
@@ -108,13 +107,13 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const account = activeAccount(data);
   const usageRecordForAccount=usageRecord(account?.id);
   const status=effectiveStatus(account),models=modelState(account);
-  const planOnly = account?.planOnly===true;
   const block = usageBlock(account);
   const message = messages[status];
   const authorizing = !!currentAttempt();
-  const analysisBlock = status!=='connected'?'subscription-'+status:block??(!planOnly?'subscription-plan-only-unverified':models.status!=='listed'||!models.items.length?'subscription-model-unverified':null);
-  const usage = {path:'chatgpt-plan',planOnly:planOnly?'verified':'unknown',remaining:null,link:usageLink,canTryOnce:status==='connected'&&planOnly&&models.status==='listed'&&models.items.length>0&&boundedUsageBlocks.has(block)&&!dirty.has(account.id)&&!usageRecordForAccount?.pending.some(item=>item.retry),
-   message:usageMessages[block]??(planOnly?'已核验仅使用订阅额度。ChatGPT 用量设置显示适用限额。':planOnlyUnknown),
+  const modelsReady = models.status==='listed'&&models.items.length>0;
+  const analysisBlock = status!=='connected'?'subscription-'+status:block??(modelsReady?null:'subscription-model-unverified');
+  const usage = {path:'chatgpt-plan',remaining:null,link:usageLink,canTryOnce:status==='connected'&&modelsReady&&boundedUsageBlocks.has(block)&&!dirty.has(account.id)&&!usageRecordForAccount?.pending.some(item=>item.retry),
+   message:usageMessages[block]??'订阅限额和额外积分偏好由 ChatGPT 用量设置管理。',
    lastReported:usageRecordForAccount?.lastReportedUsage??account?.lastReportedUsage??null};
   return latestView={
    status,message,feedback:feedback??null,pending:authorizing,
@@ -167,7 +166,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    if (saved && !verifiedIdentity(saved,identity)) throw subscriptionError('subscription-account-mismatch','此次授权身份与所选账号不一致，已保留原账号。',422);
    const tokens = tokenSet(result,now());
    const account = {...saved,...identity,clientId,id:saved?.id??randomUUID(),tokens,
-    status:hasPlan(tokens)?'connected':'identity-only',models:null,planOnly:false};
+    status:hasPlan(tokens)?'connected':'identity-only',models:null};
    if (!tokens) account.tokens = {idToken:result.id_token,scopes:[],accessToken:null,refreshToken:null,expiresAt:0};
    if (saved) data.accounts[data.accounts.indexOf(saved)] = account;
    else data.accounts.push(account);
@@ -198,10 +197,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }
   account.tokens = tokenSet(result,now(),previous);
   account.status = hasPlan(account.tokens)?'connected':'identity-only';
-  if (account.status==='identity-only') {
-   account.models = null;
-   account.planOnly = false;
-  }
+  if (account.status==='identity-only') account.models = null;
   view(data);
   await store.write(data);
  }
@@ -209,12 +205,6 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   account.status = code==='subscription-ineligible'?'ineligible':'expired';
   if (account.status==='expired') account.tokens = null;
   account.models = null;
-  account.planOnly = false;
- }
- async function verifyUsage(account) {
-  if (!verifyPlanOnly) return false;
-  try {return await verifyPlanOnly({accessToken:account.tokens.accessToken})===true;}
-  catch {return false;}
  }
  async function check() {
   const data = await read(), account = activeAccount(data);
@@ -223,7 +213,6 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    await renew(data,account);
    if (account.status!=='connected') return view(data);
    account.models = {status:'listed',items:await provider.models(account.tokens.accessToken),checkedAt:new Date(now()).toISOString()};
-   account.planOnly = await verifyUsage(account);
    const usage=usageRecord(account.id);
    for(const item of usage?.pending.filter(item=>!live.has(item.key))??[]){
     const outcome=await readOriginalOutcome?.(item);
@@ -250,7 +239,6 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   account.tokens = null;
   account.status = 'signed-out';
   account.models = null;
-  account.planOnly = false;
   await store.write(data);
   pending = null;
   feedback = revoked===false?'已退出本机账号。远端撤销尚未确认，请在 ChatGPT 设置断开连接。':messages['signed-out'];
@@ -264,7 +252,6 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const block=usageBlock(account);
   const retry=boundedUsageBlocks.has(block)&&usageRetry===true&&!dirty.has(account.id)&&!usageRecord(account.id)?.pending.some(item=>item.retry&&item.key!==key);
   if(block&&!retry)throw subscriptionError(block,usageMessages[block]);
-  if(!account.planOnly)throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
   const catalog=modelState(account);
   const selected=model===undefined?catalog.items[0]:catalog.items.find(item=>item.id===model);
   if(catalog.status!=='listed'||!selected)throw subscriptionError('subscription-model-unverified','请先检查当前账号的模型目录并选择可见模型。');
@@ -284,14 +271,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    }
    throw error;
   }
-  const authorization=authorizeModel(account,{model,accountId,usageRetry});
-  if(!await verifyUsage(account)){
-   account.planOnly=false;
-   view(data);
-   await store.write(data);
-   throw subscriptionError('subscription-plan-only-unverified',planOnlyUnknown);
-  }
-  return authorization;
+  return authorizeModel(account,{model,accountId,usageRetry});
  }
  async function dispatchAnalysis(input,invoke){
   const data=await read(),account=activeAccount(data),authorization=authorizeModel(account,input);

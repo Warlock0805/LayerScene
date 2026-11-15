@@ -37,7 +37,7 @@ async function fixture(t, options = {}) {
 }
 
 test('在工程中完成授权、检查目录并返回，重开保留本机账号且工程备份隔离', async t=>{
- const f = await fixture(t, {planOnly:false});
+ const f = await fixture(t);
  const project = await f.api('/api/projects',{name:'订阅隔离样本',width:128,height:128});
  const page = await openEditorPage({origin:f.origin,projectId:project.id});
  t.after(()=>page.dispose());
@@ -58,7 +58,7 @@ test('在工程中完成授权、检查目录并返回，重开保留本机账�
  assert.match(page.$('#subscription-status').textContent,/已连接/);
  assert.match(page.$('#subscription-models').textContent,/受控模型/);
  assert.doesNotMatch(page.$('#subscription-models').textContent,/隐藏模型/);
- assert.match(page.$('#subscription-usage').textContent,/无法确认.*额外积分/);
+ assert.match(page.$('#subscription-usage').textContent,/限额.*额外积分.*ChatGPT 用量设置/);
  await page.click('#subscription-back');
  assert.equal(page.$('#editor').hidden,false);
  assert.equal(page.$('#project-title').textContent,'订阅隔离样本');
@@ -68,7 +68,7 @@ test('在工程中完成授权、检查目录并返回，重开保留本机账�
  await reopened.api('/api/projects/'+project.id+'/open',{});
  const state = await reopened.api('/api/subscription');
  assert.equal(state.status,'connected');
- assert.equal(state.analysis.code,'subscription-plan-only-unverified');
+ assert.deepEqual(state.analysis,{ready:true,code:null});
  assert.equal(state.usage.remaining,null);
  assert.equal(state.models.items[0].id,'test-model');
  const other = await f.start('other-private');

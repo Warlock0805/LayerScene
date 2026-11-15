@@ -14,11 +14,12 @@ import {controlledSubscription} from '../../test-support/subscription.js';
 
 const visibleText=node=>[node.textContent,...node.children.map(visibleText)].join(' ');
 
-async function fixture(t,{verifyPlanOnly}={}) {
+async function fixture(t,{responses}={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-sharing-'));
  const running=new Set(),calls=[];
  const remote=controlledSubscription({responses:async(_,options)=>{
   calls.push(JSON.parse(options.body));
+  if(responses)return responses();
   const response={id:'controlled-return',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'{"advice":["保留原图"],"questions":[]}'}]}],usage:{total_tokens:42}};
   return new Response('data: '+JSON.stringify({type:'response.completed',response})+'\n\n',{headers:{'content-type':'text/event-stream'}});
  }});
@@ -26,7 +27,7 @@ async function fixture(t,{verifyPlanOnly}={}) {
   const service=new ProjectService(join(root,profile,'projects'),options);
   const privateDirectory=join(root,profile,'private');
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service,subscriptionOptions:{...remote.options,privateDirectory,...(verifyPlanOnly?{verifyPlanOnly}:{})},
+   service,subscriptionOptions:{...remote.options,privateDirectory},
    codex:{transport:{async submit(){assert.fail('工程对话交接不投递旧聊天。');}},...codex}
   }));
   running.add(server);
@@ -337,11 +338,11 @@ test('运行记录保存期间更换订阅账号，原请求保留并在派发�
  assert.equal(f.calls.length,0);
 });
 
-test('等待派发期间另一工程发现仅订阅额度条件失效，原任务停止派发',async t=>{
- let announce,release,planOnly=true;
+test('等待派发期间另一工程收到 ChatGPT 用量限额，原任务停止派发',async t=>{
+ let announce,release;
  const saving=new Promise(resolve=>{announce=resolve;}),resume=new Promise(resolve=>{release=resolve;});
  t.after(()=>release());
- const f=await fixture(t,{verifyPlanOnly:async()=>planOnly}),owner=await f.start('owner',{projectFileIO:{async writeFile(path,body){
+ const f=await fixture(t,{responses:()=>Response.json({error:{code:'subscription_sharing_usage_limit_exceeded'}},{status:429})}),owner=await f.start('owner',{projectFileIO:{async writeFile(path,body){
   const task=JSON.parse(body).projectDialogue?.tasks.at(-1);
   if(task?.id==='waiting-analysis'&&task.status==='running'){announce();await resume;}
   return writeFile(path,body);
@@ -356,12 +357,12 @@ test('等待派发期间另一工程发现仅订阅额度条件失效，原任�
  }
  const firstPath=await submit(first,'waiting-analysis');
  await saving;
- planOnly=false;
  const secondPath=await submit(second,'policy-check');
- await waitForTask(owner.api,secondPath,task=>task.status==='blocked');
+ const secondTask=await waitForTask(owner.api,secondPath,task=>task.status==='limited');
+ assert.equal(secondTask.response.code,'subscription_sharing_usage_limit_exceeded');
  release();
- const task=await waitForTask(owner.api,firstPath,task=>task.status==='blocked');
- assert.equal(task.code,'subscription-plan-only-unverified');
+ const task=await waitForTask(owner.api,firstPath,task=>task.status==='limited');
+ assert.equal(task.code,'subscription-usage-limit');
  assert.equal(task.usageStatus,'not-dispatched');
- assert.equal(f.calls.length,0);
+ assert.equal(f.calls.length,1);
 });

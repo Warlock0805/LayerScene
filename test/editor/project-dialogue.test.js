@@ -430,19 +430,42 @@ test('派发前目录换成另一模型时，原冻结模型保留为待核对�
  assert.equal(sent,0);
 });
 
-test('订阅额度范围无法核实时，工程记录阻塞且没有实际派发',async t=>{
+test('重开保留原先阻塞的分析，只派发明确提交的新任务',async t=>{
  let sent=0;
- const f=await fixture(t,()=>{sent++;return completed();},{subscriptionOptions:{planOnly:false}});
- const page=await openDialogue(t,f.origin,f.project.id);
- page.$('#project-dialogue-input').value='请提出签到设计建议。';
- await page.click('#project-dialogue-submit');
- const task=await waitForTask(f.api,f.path,task=>task.status==='blocked');
- await page.poll();
- assert.equal(task.code,'subscription-plan-only-unverified');
- assert.equal(task.response.status,'not-started');
- assert.equal(task.usageStatus,'not-dispatched');
- assert.match(page.$('#project-dialogue-history').children[0].children[2].textContent,/无法确认.*额外积分/);
+ const f=await fixture(t,()=>{sent++;return completed();});
+ const projectPath='/api/projects/'+f.project.id;
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'上次计划的签到设计。'};
+ const timestamp='2026-11-12T00:00:00.000Z';
+ const historical={id:'previously-blocked',kind:'text-analysis',input,context,references:[],accountId:account.id,status:'blocked',
+  code:'subscription-plan-only-unverified',message:'上次分析未派发。',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},
+  validation:{status:'not-run'},createdAt:timestamp,updatedAt:timestamp,endedAt:timestamp,saveStatus:'saved'};
+ await f.close();
+ const projectFile=join(f.privateDirectory,'..','projects',f.project.id,'project.json');
+ const saved=JSON.parse(await readFile(projectFile,'utf8'));
+ saved.projectDialogue={...saved.projectDialogue,tasks:[historical]};
+ await writeFile(projectFile,JSON.stringify(saved));
+
+ const reopened=await f.start();
+ await reopened.api(projectPath+'/open',{});
+ const [original]=(await reopened.api(f.path)).tasks;
+ assert.equal(original.status,'blocked');
+ assert.equal(original.usageStatus,'not-dispatched');
+ assert.deepEqual((await reopened.api(f.path,{operationId:historical.id,...input})).task,original);
  assert.equal(sent,0);
+
+ const page=await openDialogue(t,reopened.origin,f.project.id);
+ page.$('#project-dialogue-input').value='请提出新的签到设计建议。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(reopened.api,f.path,task=>task.status==='completed');
+ assert.notEqual(task.id,original.id);
+ assert.deepEqual(task.result,result);
+ await reopened.close();
+ const savedAgain=await f.start();
+ await savedAgain.api(projectPath+'/open',{});
+ const tasks=(await savedAgain.api(f.path)).tasks;
+ assert.deepEqual(tasks,[original,task]);
+ assert.equal(sent,1);
 });
 
 test('从当前界面的组件分析进入工程对话，并保存带界面版本的分析结果',async t=>{

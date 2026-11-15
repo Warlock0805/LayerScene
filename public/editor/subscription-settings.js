@@ -37,7 +37,7 @@ export function initSubscriptionSettings({root,api}) {
  const signOut=button('退出当前账号','subscription-sign-out',()=>run('/sign-out',{}));
  const actions=[authorize,renew,cancel,check,signOut];
  panel.append(element('h2','ChatGPT 订阅'),back,status,feedback,accountLabel,authorize,renew,cancel,check,signOut,models,
-  element('p','分析使用个人 ChatGPT 订阅额度。额外积分和独立 API 计费需要单独选择。'),usage,manage);
+  element('p','分析使用你已授权的 ChatGPT 订阅连接。'),usage,manage);
  root.append(panel);
 
  function render(value) {

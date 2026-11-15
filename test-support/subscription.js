@@ -6,13 +6,12 @@ const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
 const scope = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 
-export function controlledSubscription({planOnly = true, responses, models} = {}) {
+export function controlledSubscription({responses, models} = {}) {
  const {publicKey, privateKey} = generateKeyPairSync('rsa', {modulusLength: 2048});
  const key = {...publicKey.export({format:'jwk'}), kid:'controlled-key', use:'sig', alg:'RS256'};
  const authorizations = [], calls = [];
  const options = {
   async openBrowser(url) { authorizations.push(new URL(url)); },
-  async verifyPlanOnly() { return planOnly; },
   async fetchImpl(input, options = {}) {
    const url = String(input);
    calls.push(url);

@@ -79,8 +79,12 @@ function normalizeTextList(value) {
 function normalizeOrdinaryTextOwner({content,owner},rows) {
  if(typeof owner!=='string'||typeof content!=='string'||owner.length>200)return owner;
  const note=/^独立文字层[：:][ \t]*([^，,\r\n\u2028\u2029]+)[，,][ \t]*不合入 (C\d{2,3})$/u.exec(owner);
- if(!note||note[1]!==content+'按钮文案'||!rows.some(row=>row?.id===note[2]))return owner;
- return '独立文字层';
+ if(!note||note[1]!==content+'按钮文案')return owner;
+ const description=rows.find(row=>row?.id===note[2])?.description;
+ if(typeof description!=='string')return owner;
+ const excludesText=description.split(/[，,。；;！？!?]/u).some(clause=>
+  /(?:不包含|去除|排除)(.*)/u.exec(clause)?.[1].includes(content));
+ return excludesText?'独立文字层':owner;
 }
 
 export function validateImageComponentResult(value,source,{modelResponse=false}={}) {

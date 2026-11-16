@@ -111,7 +111,7 @@ function imageRequest(context,source,operationId,extra={}) {
 test('原图分析的无媒体类型事件流保存组件清单，修订重开后只核对原请求',async t=>{
  const sent=[];
  const ownerWithNote='独立文字层：确认按钮文案，不合入 C01';
- const rawResult=JSON.stringify({...result,ordinaryTexts:[{
+ const rawResult=JSON.stringify({...result,rows:[{...result.rows[0],description:'蓝色按钮底板，不包含居中的白色“确认”文案'},result.rows[1]],ordinaryTexts:[{
   ...result.ordinaryTexts[0],owner:ownerWithNote
  }],annotations:[{
   ...result.annotations[0],includes:['蓝色底板','浅色描边'],excludes:['确认文字','外部阴影']
@@ -287,6 +287,10 @@ test('原图分析拒绝无效文字归属、缺少排除依据及无效说明',
  const annotation=overrides=>[{...result.annotations[0],...overrides}];
  const ordinaryTexts=owner=>[{...result.ordinaryTexts[0],owner}];
  const cases={
+  'owner-exclusion-on-different-component':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，不合入 C01'),
+   rows:[{...result.rows[0],description:'蓝色按钮底板，包含确认'},{...result.rows[1],description:'签到艺术标题，不包含确认'}]},
+  'owner-exclusion-in-different-clause':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，不合入 C01'),
+   rows:[{...result.rows[0],description:'蓝色按钮底板，不包含阴影，包含确认'},result.rows[1]]},
   'conflicting-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：实际已合入 C01，无法分离')},
   'unknown-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案')},
   'unknown-owner-component':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，不合入 C99')},

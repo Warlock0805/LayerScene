@@ -280,7 +280,7 @@ test('冷重开后核对历史已接收回执时提示桌面结果待确认，�
 });
 
 for(const [status,expected] of [
- ['accepted',new RegExp(acceptedHistoryMessage)],
+ ['accepted',new RegExp('^'+acceptedHistoryMessage+'$')],
  ['rejected',/系统无法打开链接。 可按所列项目和聊天标识在 Codex 查找/],
  ['unknown',/旧聊天打开结果尚未确认/]
 ])test('页面丢失旧聊天打开回执后，刷新可核对原系统回执且不重发 '+status,async t=>{
@@ -372,7 +372,7 @@ test('旧聊天只发出规范的本机 UUID 链接，保留已选客户端设�
  const before=await readFile(settings),input={operationId:randomUUID(),key};
  const accepted=await owner.api(path,input);
  assert.equal(accepted.operation.delivery.status,'accepted');
- assert.match(accepted.operation.message,/请在 Codex 核对当前显示的聊天/);
+ assert.equal(accepted.operation.message,acceptedHistoryMessage);
  assert.deepEqual(await owner.api(path,input),accepted);
  launch='rejected';
  const rejected=await owner.api(path,{operationId:randomUUID(),key});

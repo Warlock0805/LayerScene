@@ -23,7 +23,7 @@
 | 编号与任务 | 完成状态 | 任务依赖 | 当前执行状态 |
 | --- | --- | --- | --- |
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 完成 | 无 | 真实授权与模型目录通过。`28aee68d` 扩充平台限流保护和授权回执诊断，旧请求未派发 |
-| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，受控通过。新版编辑器真实样本收到 HTTP 200，响应缺少 `Content-Type`，已落盘为未知。待取得有效文字分析并保存重开 |
+| [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `f3a10cf2` 已集成，受控通过。真实请求结果未知，原时间窗代理规则已核对，无凭据检查确认隧道可达。待取得有效文字分析并保存重开 |
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 完成 | S02 | `0b086d86` 已集成，资料范围、修订及保存重开验收通过 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过，待真实图片输入能力和观察质量 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | `3aeac35c` 已集成，受控通过，待真实布局与风格样本 |

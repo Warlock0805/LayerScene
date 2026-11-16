@@ -16,10 +16,10 @@ const result = {advice:['顶部显示连续签到进度。'],questions:['补签�
 function event(type, properties) {
  return 'event: '+type+'\r\ndata: '+JSON.stringify({type,...properties})+'\r\n\r\n';
 }
-function completed(output = JSON.stringify(result), contentType = 'text/event-stream') {
+function completed(output = JSON.stringify(result), contentType = 'text/event-stream', usage = {input_tokens:12,output_tokens:17,total_tokens:29}) {
  const body=event('response.created',{response:{id:'resp_text',status:'in_progress'}})
   +event('response.output_text.delta',{output_index:0,content_index:0,delta:output})
-  +event('response.completed',{response:{id:'resp_text',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],usage:{input_tokens:12,output_tokens:17,total_tokens:29}}});
+  +event('response.completed',{response:{id:'resp_text',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],...(usage?{usage}:{})}});
  const bytes=new TextEncoder().encode(body);
  return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':contentType}});
 }
@@ -84,11 +84,11 @@ async function waitForTask(api,path,predicate) {
  assert.fail('分析任务未进入预期状态：'+JSON.stringify({id:task?.id,status:task?.status,response:task?.response?.status,code:task?.code}));
 }
 
-test('在工程对话明确提交一次文字分析，显示建议与待澄清项，返回并保存重开',async t=>{
+test('在工程对话提交一次文字分析，用量未知时仍显示有效结果并保存重开',async t=>{
  let release;
  const pending=new Promise(resolve=>{release=resolve;});
  const sent=[];
- const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed(undefined,'Text/Event-Stream; charset=utf-8; profile="stage,control"');});
+ const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed(undefined,'Text/Event-Stream; charset=utf-8; profile="stage,control"',null);});
  await f.api('/api/projects/'+f.project.id+'/text',{content:'待撤销的画布文字'});
  const page=await openDialogue(t,f.origin,f.project.id);
  assert.match(page.$('#project-dialogue-context').textContent,/签到样本.*页面 1.*360.*640/);
@@ -113,7 +113,9 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  assert.equal(task.response.status,'completed');
  assert.equal(task.validation.status,'valid');
  assert.equal(task.saveStatus,'saved');
+ assert.equal(task.usageStatus,'unknown');
  assert.match(page.$('#project-dialogue-history').children[0].children[1].textContent,/已保存/);
+ assert.deepEqual(page.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
  await page.click('#project-dialogue-back');
  assert.equal(page.$('#editor').hidden,false);
  assert.equal(page.$('#project-dialogue').hidden,true);
@@ -127,6 +129,7 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
  assert.deepEqual((await reopened.api(f.path)).tasks[0],task);
  assert.equal(reopenedPage.$('#project-dialogue-history').children.length,1);
+ assert.deepEqual(reopenedPage.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
  assert.equal(sent.length,1);
  assert.equal(f.transportCalls(),0);
 });

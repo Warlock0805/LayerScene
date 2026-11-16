@@ -27,6 +27,26 @@ test('稍后绑定按工程保存，重启后仍先本地编辑且不准备聊�
  const fresh=new ProjectService(f.root);await fresh.open(f.project.id);const restarted=await f.start(fresh);
  const reopened=await restarted.call(f.path);assert.equal(reopened.deferred,true);assert.equal(reopened.shouldPrompt,false);assert.equal(f.opened.length,0);
 });
+test('稍后绑定并发重试与冷重开重试只保存一次选择',async t=>{
+ const f=await setup(t),s=await f.start(),base=`/api/projects/${f.project.id}`;
+ const {revision}=await s.call(base),choice={deferred:true};
+ const [first,retry]=await Promise.all([s.call(f.path,choice),s.call(f.path,choice)]);
+ assert.equal(first.status,200);
+ assert.equal(retry.status,200);
+ assert.equal(first.projectMetadata.revision,revision+1);
+ assert.deepEqual(retry.projectMetadata,first.projectMetadata);
+ const next=await f.start(new ProjectService(f.root));
+ assert.equal((await next.call(base+'/open',{})).status,200);
+ const coldRetry=await next.call(f.path,choice);
+ assert.equal(coldRetry.status,200);
+ assert.equal(coldRetry.shouldPrompt,false);
+ assert.deepEqual(coldRetry.projectMetadata,first.projectMetadata);
+ const saved=await next.call(base);
+ assert.equal(saved.revision,revision+1);
+ assert.deepEqual(saved.onboarding,first.projectMetadata.onboarding);
+ assert.equal(f.opened.length,0);
+ assert.equal(f.envelopes.length,0);
+});
 test('首次打开展示引导，稍后返回画布并跨重开记忆，主动入口复用绑定的两次点击',async t=>{
  const f=await setup(t),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden,'工程开始引导');
@@ -145,6 +165,45 @@ test('绑定状态暂时无法读取时仍可保存稍后选择，准确显示�
  const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());assert.match(page.$('#project-onboarding-status').textContent,/核对失败/);
  await page.click('#project-onboarding-later');assert.equal(page.$('#project-onboarding').hidden,true);assert.match(page.$('#project-onboarding-summary').textContent,/绑定状态待核对/);
  await rm(blocker);assert.equal((await s.call(f.path)).deferred,true);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+});
+test('私有接入记录缺失时冷重开沿用已保存的稍后选择并直接进入画布',async t=>{
+ const f=await setup(t,{},{
+  verifyCurrentSession:async({proof,challenge})=>({
+   host:'local',projectId:challenge.expectedProject.projectId,projectName:'受控宿主项目',
+   threadId:proof.threadId,threadTitle:'既有主聊天',operationId:challenge.operationId,digest:challenge.digest
+  })
+ });
+ const s=await f.start(),base=`/api/projects/${f.project.id}`,operationId='onboarding-existing-main';
+ const initial=await s.call(f.path,{deferred:true});
+ assert.equal(initial.status,200);
+ assert.equal((await s.call(base+'/current-session/begin',{confirmed:true,role:'planning',operationId,codexProjectId:'controlled-project'})).status,200);
+ const completed=await s.call(base+'/current-session/complete',{confirmed:true,operationId,threadId:'controlled-main-chat'});
+ assert.equal(completed.status,200,JSON.stringify(completed));
+ assert.equal(completed.operation.state,'ready');
+ assert.equal((await s.call(f.path)).bindingStatus,'verified');
+ const before=await s.call(base);
+ const sessions=join(f.base,'private','.current-sessions');
+ await rename(sessions,sessions+'.retained');
+ const next=await f.start(new ProjectService(f.root));
+ const page=await openEditorPage({origin:next.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ const binding=await next.call(base+'/manual-binding');
+ assert.equal(binding.status,409);
+ assert.match(binding.error,/当前聊天私有接入记录尚未就绪/);
+ const state=await next.call(f.path);
+ assert.equal(state.status,200,JSON.stringify(state));
+ assert.equal(state.deferred,true);
+ assert.equal(state.shouldPrompt,false);
+ assert.equal(state.bindingStatus,'unavailable');
+ assert.equal(page.$('#project-onboarding').hidden,true);
+ assert.equal(Boolean(page.$('#editor').inert),false);
+ assert.match(page.$('#project-onboarding-summary').textContent,/绑定状态待核对.*已选择先本地编辑/);
+ const reopened=await next.call(base);
+ assert.equal(reopened.revision,before.revision);
+ assert.deepEqual(reopened.onboarding,before.onboarding);
+ assert.deepEqual(reopened.conversationBindings,before.conversationBindings);
+ assert.equal(f.opened.length,0);
+ assert.equal(f.envelopes.length,0);
 });
 test('浏览器模块通过公开静态地址可加载，编辑撤销保留工程级稍后选择',async t=>{
  const f=await setup(t),s=await f.start(),module=await fetch(s.origin+'/project-onboarding.js');assert.equal(module.status,200);assert.match(module.headers.get('content-type'),/javascript/);

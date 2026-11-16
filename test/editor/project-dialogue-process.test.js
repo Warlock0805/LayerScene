@@ -44,14 +44,21 @@ async function openDialogue(t,origin,projectId){
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-process-'));
- const children=[];
+ const cleanup=[()=>rm(root,{recursive:true,force:true})];
+ t.after(async()=>{
+  const errors=[];
+  for(const dispose of cleanup.reverse()){
+   try{await dispose();}catch(error){errors.push(error);}
+  }
+  if(errors.length)throw new AggregateError(errors,'隔离分析测试资源清理失败');
+ });
  const calls=[];
  const firstResponse=Promise.withResolvers();
  const firstClosed=Promise.withResolvers();
  const {origin:upstream,server}=await startTestServer(()=>createServer(async(request,response)=>{
   const chunks=[];
   for await(const chunk of request)chunks.push(chunk);
-  calls.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  calls.push({requestId:request.headers['x-client-request-id'],body:JSON.parse(Buffer.concat(chunks).toString('utf8'))});
   const isFirst=calls.length===1,id=isFirst?firstResponseId:waitingResponseId;
   response.writeHead(200,{'content-type':'text/event-stream'});
   response.write(event('response.created',{response:{id,status:'in_progress'}}));
@@ -61,6 +68,10 @@ async function fixture(t){
   }
   else finish(response,id,waitingResult,waitingUsage);
  }));
+ cleanup.push(()=>new Promise((resolve,reject)=>{
+  server.close(error=>error?reject(error):resolve());
+  server.closeAllConnections();
+ }));
 
  async function start(){
   const child=fork(childScript,[root,upstream],{execArgv:[],windowsHide:true});
@@ -69,7 +80,7 @@ async function fixture(t){
    if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
    return exited;
   };
-  children.push(stop);
+  cleanup.push(stop);
   const nextMessage=()=>once(child,'message',{signal:AbortSignal.any([t.signal,AbortSignal.timeout(15000)])});
   const [{origin,pid}]=await Promise.race([
    nextMessage(),exited.then(([code,signal])=>assert.fail(`隔离编辑器在启动前退出（${code}, ${signal}）`))
@@ -100,12 +111,6 @@ async function fixture(t){
   return {origin,pid,api,request,authorize,stop};
  }
 
- t.after(async()=>{
-  await Promise.all(children.map(stop=>stop()));
-  server.closeAllConnections();
-  await new Promise(resolve=>server.close(resolve));
-  await rm(root,{recursive:true,force:true});
- });
  const first=await start();
  const project=await first.api('/api/projects',{name:'签到恢复样本',width:360,height:640});
  const accountId=await first.authorize();
@@ -151,7 +156,8 @@ async function submitPair(t,f){
  assert.equal(waiting.accountId,f.accountId);
  assert.equal(active.accountId,f.accountId);
  assert.equal(f.calls.length,1);
- assert.match(JSON.stringify(f.calls[0].input),new RegExp(firstText));
+ assert.equal(f.calls[0].requestId,`${f.project.id}-${active.id}`);
+ assert.match(JSON.stringify(f.calls[0].body.input),new RegExp(firstText));
  return {page,active,waiting,response:await f.firstResponse};
 }
 
@@ -179,23 +185,57 @@ test('终止在途分析的编辑器进程后重开，原结果与用量待核�
  assert.equal(restored[0].startedAt,active.startedAt);
  assert.deepEqual((await restarted.api(f.base)).pages,saved.pages);
  const [originalCard,waitingCard]=reopened.$('#project-dialogue-history').children;
- assert.match(originalCard.children[1].textContent,/原分析结果未知/);
+ assert.ok(originalCard.children.some(node=>node.textContent.includes('原分析结果未知')));
  assert.ok(originalCard.children.some(node=>node.textContent.includes('此请求的订阅用量待核对')));
- assert.match(waitingCard.children[1].textContent,/派发前已中断/);
+ assert.ok(waitingCard.children.some(node=>node.textContent.includes('派发前已中断')));
  assert.equal(reopened.$('#project-dialogue-resume-'+active.id),null);
  assert.equal(f.calls.length,1);
 
- const unverified=await restarted.api('/api/subscription/check',{});
+ const usageGate='subscription-usage-receipt-unverified';
+ await reopened.click('#subscription-settings-button');
+ assert.equal(reopened.$('#subscription-settings').hidden,false);
+ assert.equal(reopened.$('#subscription-check').hidden,false);
+ await reopened.click('#subscription-check');
+ assert.match(reopened.$('#subscription-feedback').textContent,/已检查当前 ChatGPT 账号的模型目录/);
+ assert.match(reopened.$('#subscription-usage').textContent,/原分析用量回执待核对/);
+ const unverified=await restarted.api('/api/subscription');
  assert.equal(unverified.account.id,f.accountId);
- assert.deepEqual(unverified.analysis,{ready:false,code:'subscription-usage-receipt-unverified'});
+ assert.deepEqual(unverified.analysis,{ready:false,code:usageGate});
+ await reopened.click('#subscription-back');
+ assert.equal(reopened.$('#subscription-settings').hidden,true);
+ assert.equal(reopened.$('#project-dialogue').hidden,false);
  await reopened.click('#project-dialogue-resume-'+waiting.id);
  assert.match(reopened.$('#project-dialogue-feedback').textContent,/等待同一界面.*较早分析结束/);
  assert.deepEqual((await restarted.api(f.path)).tasks.map(task=>task.status),['unknown','interrupted']);
  assert.equal(f.calls.length,1);
  await reopened.click('#project-dialogue-back');
  assert.equal(reopened.$('#editor').hidden,false);
+
+ await reopened.click('#new-page-button');
+ const form=reopened.$('#page-create-form');
+ assert.equal(form.hidden,false);
+ form.elements.name.value='签到帮助';
+ await form.onsubmit({target:form,preventDefault(){}});
+ await reopened.waitFor(()=>reopened.$('#notice').textContent.includes('页面已创建并保存'),'新页面创建完成');
+ const other=(await restarted.api(f.base)).pages.find(item=>item.name==='签到帮助');
+ assert.ok(other&&other.id!==active.context.pageId);
+ await reopened.click('#project-dialogue-button');
+ assert.match(reopened.$('#project-dialogue-context').textContent,/签到帮助/);
+ const otherText='列出签到帮助页的常见问题。';
+ await submit(reopened,otherText);
+ const blocked=(await waitForTasks(f,restarted,tasks=>tasks[2]?.status==='blocked'))[2];
+ assert.equal(blocked.context.pageId,other.id);
+ assert.equal(blocked.accountId,f.accountId);
+ assert.deepEqual([blocked.code,blocked.usageStatus,blocked.response.status],[usageGate,'not-dispatched','not-started']);
+ await reopened.poll();
+ const blockedCard=reopened.$('#project-dialogue-history').children.find(card=>card.children.some(node=>node.textContent===otherText));
+ assert.ok(blockedCard?.children.some(node=>node.textContent.includes('原分析用量回执待核对')));
+ assert.equal(f.calls.length,1);
+ await reopened.click('#project-dialogue-back');
+ assert.equal(reopened.$('#editor').hidden,false);
  t.diagnostic(JSON.stringify({pids:[f.first.pid,restarted.pid],requestIds:[active.id,waiting.id],responses:f.calls.length,
-  states:['unknown/unknown','interrupted/not-dispatched'],usageGate:unverified.analysis.code}));
+  states:['unknown/unknown','interrupted/not-dispatched'],usageGate:unverified.analysis.code,
+  blocked:{pageId:other.id,requestId:blocked.id,status:blocked.status,usageStatus:blocked.usageStatus}}));
 });
 
 test('原终态与用量已保存时，重开后明确继续同一暂停请求一次并冷重开核对',{timeout:60000},async t=>{
@@ -238,10 +278,12 @@ test('原终态与用量已保存时，重开后明确继续同一暂停请求�
  assert.equal(resumed.saveStatus,'saved');
  assert.equal(resumed.control.action,'resume');
  assert.equal(f.calls.length,2);
- assert.match(JSON.stringify(f.calls[1].input),new RegExp(waitingText));
+ assert.equal(f.calls[1].requestId,`${f.project.id}-${waiting.id}`);
+ assert.match(JSON.stringify(f.calls[1].body.input),new RegExp(waitingText));
  await reopened.poll();
  assert.equal(reopened.$('#project-dialogue-resume-'+waiting.id),null);
- assert.match(reopened.$('#project-dialogue-history').children[1].children[1].textContent,/已保存/);
+ const resumedCard=reopened.$('#project-dialogue-revision-'+resumed.revisionId).parentElement;
+ assert.ok(resumedCard.children.some(node=>node.textContent.includes('已保存')));
  const control=f.base+'/task-control';
  await restarted.api(control,resumed.control.input);
  const duplicate=await restarted.request(control,{...resumed.control.input,operationId:'repeat-resume'});
@@ -264,5 +306,6 @@ test('原终态与用量已保存时，重开后明确继续同一暂停请求�
  await fresh.click('#project-dialogue-back');
  assert.equal(fresh.$('#editor').hidden,false);
  t.diagnostic(JSON.stringify({pids:[f.first.pid,restarted.pid,cold.pid],requestIds:[active.id,waiting.id],
-  responses:f.calls.length,restoredId:resumed.id,upstreamId:waitingResponseId,usage:waitingUsage,revisionId:resumed.revisionId}));
+  responses:f.calls.length,upstreamRequestIds:f.calls.map(call=>call.requestId),restoredId:resumed.id,upstreamId:waitingResponseId,
+  usage:waitingUsage,revisionId:resumed.revisionId}));
 });

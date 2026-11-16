@@ -12,6 +12,7 @@ const uuid=v=>/^[0-9a-f-]{36}$/i.test(v??'');
 const canonicalUuid=v=>typeof v==='string'&&v.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
+const acceptedHistoryOpenMessage='系统已接收旧聊天链接，桌面打开结果尚未确认。请在 Codex 核对当前显示的聊天。';
 function toolIdentity(value,depth=0,withProject=false){
  if(!value||typeof value!=='object'||depth>6||value.isError)return null;
  if(uuid(value.threadId)&&text(value.hostId)&&(!withProject||text(value.projectId)))return {threadId:value.threadId,hostId:value.hostId,...(withProject?{projectId:value.projectId}:{})};
@@ -28,7 +29,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
  const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
- const view=r=>r?{operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message:r.message??null,...(r.binding?{binding:clone(r.binding)}:{})}:null;
+ const view=r=>{
+  if(!r)return null;
+  const message=r.kind==='threads.open-history'&&r.delivery?.status==='accepted'?acceptedHistoryOpenMessage:r.message??null;
+  return {operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message,...(r.binding?{binding:clone(r.binding)}:{})};
+ };
  const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':r.state==='pending-save'?'pending-save':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
  async function prepare(operationId,request){
   if(!text(operationId))fail('请提供稳定宿主操作标识',400);
@@ -231,7 +236,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   let receipt;
   try{receipt=await openHistoryLink('codex://threads/'+record.threadId);}catch{}
   if(receipt?.status==='accepted'){
-   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:'系统已接收旧聊天打开请求，请在 Codex 核对当前显示的聊天。'});
+   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:acceptedHistoryOpenMessage});
   }else if(receipt?.status==='rejected'){
    const detail=text(receipt.message)?receipt.message+' ':'';
    Object.assign(record,{state:'failed',delivery:{status:'failed'},message:detail+'可按所列项目和聊天标识在 Codex 查找。'});

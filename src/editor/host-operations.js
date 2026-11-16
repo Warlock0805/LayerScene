@@ -9,6 +9,7 @@ const hash=v=>createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v
 const clone=v=>structuredClone(v);
 const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<1001;
 const uuid=v=>/^[0-9a-f-]{36}$/i.test(v??'');
+const canonicalUuid=v=>typeof v==='string'&&v.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
 function toolIdentity(value,depth=0,withProject=false){
@@ -20,16 +21,8 @@ function toolIdentity(value,depth=0,withProject=false){
  if(!identities.length||identities.some(i=>i.threadId!==identities[0].threadId||i.hostId!==identities[0].hostId||withProject&&i.projectId!==identities[0].projectId))return null;
  return identities[0];
 }
-function navigationAccepted(receipt,threadId){
- if(receipt?.isError!==false||!Array.isArray(receipt.content))return false;
- const echoed=[receipt,receipt.structuredContent];
- for(const block of receipt.content)if(block?.type==='text')try{echoed.push(JSON.parse(block.text));}catch{}
- return echoed.every(value=>!value||typeof value!=='object'||
-  ((value.threadId===undefined||value.threadId===threadId)&&(value.hostId===undefined||value.hostId==='local')));
-}
-
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,inspectThread,navigateHistoryThread,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,inspectThread,openHistoryLink,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -213,11 +206,12 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const {record,shouldNavigate}=await serial(async()=>{
    if(!text(input?.operationId))fail('请提供稳定宿主操作标识',400);
    const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
-   if(!chat||!uuid(chat.threadId))fail('未找到可核对的旧聊天。',404);
+   if(!chat||!text(chat.codexProjectId))fail('未找到可核对的旧聊天。',404);
    const request={kind:'threads.open-history',workspaceId:id,role:chat.role==='界面设计'?'planning':'editing',interfaceId:null,projectId:chat.codexProjectId,expectedHostId:chat.host,threadId:chat.threadId};
    const inputDigest=hash(request),old=await read(input.operationId);
    if(old){if(old.inputDigest!==inputDigest)fail('操作标识已有其他宿主请求');return {record:old};}
-   if(chat.host!=='local'||!inspectThread||!navigateHistoryThread)fail('当前 Codex 连接未提供该聊天的桌面导航能力。');
+   if(!canonicalUuid(chat.threadId))fail('旧聊天标识无法用于 Codex 桌面链接。',400);
+   if(chat.host!=='local'||!inspectThread||!openHistoryLink)fail('此旧聊天需要当前本机 Codex 中可核对的项目与聊天归属。');
    const target=await inspectThread({threadId:chat.threadId,projectId:chat.codexProjectId});
    if(target?.host!=='local'||target.threadId!==chat.threadId||target.projectId!==chat.codexProjectId)fail('当前本机 Codex 未能核对旧聊天和原项目归属。');
    const record={operationId:input.operationId,...request,inputDigest,createdAt:new Date().toISOString(),state:'unknown',delivery:{status:'unknown'},message:'旧聊天打开结果尚未确认，请在 Codex 核对所列聊天。'};
@@ -226,13 +220,13 @@ export function createHostOperations({service,availability,knownConnectionGenera
    return {record,shouldNavigate:true};
   });
   if(!shouldNavigate)return state(record);
-  let receipt,rejected=false;
-  try{receipt=await navigateHistoryThread({threadId:record.threadId});}
-  catch(error){rejected=error?.delivery==='rejected';}
-  if(navigationAccepted(receipt,record.threadId)){
-   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:'Codex 已接收旧聊天打开请求，请核对当前显示的聊天。'});
-  }else if(rejected||receipt?.isError===true){
-   Object.assign(record,{state:'failed',delivery:{status:'failed'},message:'Codex 未接收旧聊天打开请求。可按所列项目和聊天标识在 Codex 查找。'});
+  let receipt;
+  try{receipt=await openHistoryLink('codex://threads/'+record.threadId);}catch{}
+  if(receipt?.status==='accepted'){
+   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:'系统已接收旧聊天打开请求，请在 Codex 核对当前显示的聊天。'});
+  }else if(receipt?.status==='rejected'){
+   const detail=text(receipt.message)?receipt.message+' ':'';
+   Object.assign(record,{state:'failed',delivery:{status:'failed'},message:detail+'可按所列项目和聊天标识在 Codex 查找。'});
   }
   await serial(()=>save(record));
   return state(record);

@@ -23,11 +23,11 @@ async function fixture(t,{responses}={}) {
   const response={id:'controlled-return',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'{"advice":["保留原图"],"questions":[]}'}]}],usage:{total_tokens:42}};
   return new Response('data: '+JSON.stringify({type:'response.completed',response})+'\n\n',{headers:{'content-type':'text/event-stream'}});
  }});
- async function start(profile='owner',options={},codex={}) {
+ async function start(profile='owner',options={},codex={},clientOptions={}) {
   const service=new ProjectService(join(root,profile,'projects'),options);
   const privateDirectory=join(root,profile,'private');
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service,subscriptionOptions:{...remote.options,privateDirectory},
+   service,subscriptionOptions:{...remote.options,privateDirectory},clientOptions:{privateDirectory,...clientOptions},
    codex:{transport:{async submit(){assert.fail('工程对话交接不投递旧聊天。');}},...codex}
   }));
   running.add(server);
@@ -118,17 +118,17 @@ test('旧工程交接显示已保存需求与原素材，用户核对后保存�
  assert.match(visibleText(next.$('#project-dialogue-handoff-notes')),/每日一次/);
 });
 
-test('旧聊天入口直接发起桌面导航，副本沿当前桌面访问原聊天',async t=>{
+test('旧聊天入口仅交给系统打开准确的现有聊天链接，副本沿当前权限访问',async t=>{
  const threadId=randomUUID(),codexProjectId='controlled-codex-project',inspections=[],navigations=[],messages=[];
  const codex={
   async inspectThread(target){
    inspections.push(target);
    if(target.threadId===threadId&&target.projectId===codexProjectId)return {...target,host:'local',archived:true};
   },
-  async navigateHistoryThread(target){navigations.push(target);return {isError:false,content:[{type:'text',text:'桌面已接收导航'}]};},
   transport:{async submit(envelope){messages.push(envelope);return {receipt:'queued'};}}
  };
- const f=await fixture(t),owner=await f.start('owner',{},codex);
+ const client={async openLink(url){navigations.push(url);return {status:'accepted'};}};
+ const f=await fixture(t),owner=await f.start('owner',{},codex,client);
  const project=await owner.api('/api/projects',{name:'旧聊天样本',width:360,height:640}),base='/api/projects/'+project.id;
  await owner.service.selectCodexProject(project.id,{host:'local',projectId:'controlled-codex-project',name:'旧项目',actor:'user'});
  const input={role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控历史聊天',
@@ -138,9 +138,9 @@ test('旧聊天入口直接发起桌面导航，副本沿当前桌面访问原�
  assert.match(visibleText(chats),/旧界面设计聊天.*旧项目/);
  assert.equal(navigations.length,0);
  await page.click('#'+chats.querySelector('button').id);
- assert.match(page.$('#project-dialogue-handoff-feedback').textContent,/Codex 已接收旧聊天打开请求/);
+ assert.match(page.$('#project-dialogue-handoff-feedback').textContent,/系统已接收旧聊天打开请求，请在 Codex 核对/);
  assert.deepEqual(inspections,[{threadId,projectId:codexProjectId}]);
- assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(navigations,['codex://threads/'+threadId]);
  assert.deepEqual(messages,[]);
  assert.deepEqual(f.calls,[]);
  await page.click('#project-dialogue-back');
@@ -149,7 +149,7 @@ test('旧聊天入口直接发起桌面导航，副本沿当前桌面访问原�
  let recipientHasAccess=false;
  const recipient=await f.start('recipient',{},{
   ...codex,inspectThread:target=>recipientHasAccess?codex.inspectThread(target):null
- });
+ },client);
  const {project:copy}=await recipient.api('/api/project-import',{archive});
  assert.equal(copy.conversationBindings.planning.current,null);
  const copyPage=await openDialogue(t,recipient.origin,copy.id);
@@ -158,63 +158,66 @@ test('旧聊天入口直接发起桌面导航，副本沿当前桌面访问原�
  await copyPage.click('#'+archivedChats.querySelector('button').id);
  assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/按所列项目和聊天标识在 Codex 查找/);
  assert.deepEqual(inspections,[{threadId,projectId:codexProjectId}]);
- assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(navigations,['codex://threads/'+threadId]);
  assert.deepEqual(messages,[]);
  recipientHasAccess=true;
  await copyPage.click('#'+archivedChats.querySelector('button').id);
- assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/Codex 已接收旧聊天打开请求/);
+ assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/系统已接收旧聊天打开请求，请在 Codex 核对/);
  assert.deepEqual(inspections,[{threadId,projectId:codexProjectId},{threadId,projectId:codexProjectId}]);
- assert.deepEqual(navigations,[{threadId},{threadId}]);
+ assert.deepEqual(navigations,['codex://threads/'+threadId,'codex://threads/'+threadId]);
  assert.deepEqual(messages,[]);
 });
 
-test('旧聊天只沿原项目访问，打开回执身份不符时保存未知状态供同一操作核对',async t=>{
+test('旧聊天只沿冻结的项目与聊天访问，系统打开未知时重开只核对同一操作',async t=>{
  const threadId=randomUUID(),otherThreadId=randomUUID(),codexProjectId='original-desktop-project';
  const navigations=[],inspections=[];
  const entered=Promise.withResolvers(),release=Promise.withResolvers();
- let matchProject=false;
+ let identity={host:'local',threadId,projectId:'another-project'};
  const codex={
   async inspectThread(target){
    inspections.push(target);
-   return {...target,host:'local',projectId:matchProject?codexProjectId:'another-project'};
-  },
-  async navigateHistoryThread(target){
-   navigations.push(target);
-   entered.resolve();
-   await release.promise;
-   return {isError:false,content:[{type:'text',text:JSON.stringify({threadId:otherThreadId})}]};
+   return identity;
   }
  };
- const f=await fixture(t),owner=await f.start('owner',{},codex);
+ const client={async openLink(url){
+  navigations.push(url);
+  entered.resolve();
+  await release.promise;
+  return {status:'unknown'};
+ }};
+ const f=await fixture(t),owner=await f.start('owner',{},codex,client);
  const project=await owner.api('/api/projects',{name:'原聊天归属样本',width:360,height:640});
  const path='/api/projects/'+project.id+'/project-dialogue';
  await owner.service.selectCodexProject(project.id,{host:'local',projectId:codexProjectId,name:'原项目',actor:'user'});
  await owner.service.bindConversation(project.id,{role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控旧聊天',
   binding:{host:'local',projectId:codexProjectId,threadId,title:'原界面设计聊天'}});
- const {handoff}=await owner.api(path),operationId=randomUUID(),input={operationId,key:handoff.chats[0].key};
+ const {handoff}=await owner.api(path),operationId=randomUUID(),input={operationId,key:handoff.chats[0].key,threadId:otherThreadId,prompt:'任意消息',model:'任意模型'};
  const rejected=await owner.request(path+'/open-history-chat',input);
  assert.equal(rejected.status,409);
  assert.match((await rejected.json()).error,/原项目归属/);
  assert.deepEqual(navigations,[]);
 
- matchProject=true;
+ identity={host:'local',threadId:otherThreadId,projectId:codexProjectId};
+ assert.equal((await owner.request(path+'/open-history-chat',input)).status,409);
+ assert.deepEqual(navigations,[]);
+ identity={host:'local',threadId,projectId:codexProjectId};
  const opening=owner.api(path+'/open-history-chat',input);
  await entered.promise;
  try{
   const replay=await Promise.race([owner.api(path+'/open-history-chat',input),delay(5000,null,{ref:false})]);
   assert.equal(replay?.state,'unknown');
-  assert.deepEqual(navigations,[{threadId}]);
+  assert.deepEqual(navigations,['codex://threads/'+threadId]);
  }finally{release.resolve();}
  const uncertain=await opening;
  assert.equal(uncertain.state,'unknown');
  assert.match(uncertain.operation.message,/打开结果尚未确认/);
  await owner.close();
- const resumed=await f.start('owner',{},codex);
+ const resumed=await f.start('owner',{},codex,client);
  await resumed.api('/api/projects/'+project.id+'/open',{});
  assert.deepEqual(await resumed.api(path+'/open-history-chat',input),uncertain);
  assert.deepEqual(await resumed.api('/api/host/operations/'+operationId),uncertain);
- assert.deepEqual(inspections,[{threadId,projectId:codexProjectId},{threadId,projectId:codexProjectId}]);
- assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(inspections,Array.from({length:3},()=>({threadId,projectId:codexProjectId})));
+ assert.deepEqual(navigations,['codex://threads/'+threadId]);
  assert.deepEqual(f.calls,[]);
 });
 
@@ -222,9 +225,10 @@ test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷�
  const threadId=randomUUID(),navigations=[],storage=new Map(),f=await fixture(t);
  const owner=await f.start('owner',{},{
   async inspectThread(target){return {...target,host:'local'};},
-  async navigateHistoryThread(target){
-   navigations.push(target);
-   return {isError:false,content:[{type:'text',text:'桌面已接收导航'}]};
+ },{
+  async openLink(url){
+   navigations.push(url);
+   return {status:'accepted'};
   }
  });
  const project=await owner.api('/api/projects',{name:'旧聊天响应中断样本',width:360,height:640});
@@ -249,7 +253,56 @@ test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷�
  assert.equal(reloaded.$(selector).disabled,true);
  assert.match(reloaded.$('#project-dialogue-handoff-feedback').textContent,/打开结果尚未确认/);
  await reloaded.click(selector);
- assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(navigations,['codex://threads/'+threadId]);
+});
+
+test('旧聊天只发出规范的本机 UUID 链接，并遵循已选客户端的协议关联',async t=>{
+ const codexProjectId='original-desktop-project',threadId=randomUUID();
+ const opened=[],inspected=[];
+ let protocol='unavailable',launch='rejected';
+ const f=await fixture(t),owner=await f.start('owner',{},{
+  async inspectThread(target){inspected.push(target);return {...target,host:'local'};}
+ },{
+  async inspectProgram(executable){
+   return {executable,reachable:true,identity:'受控客户端',version:'1',capabilities:{open:{status:protocol,detail:'核对系统链接关联。'}}};
+  },
+  async openLink(url){
+   opened.push(url);
+   return launch==='accepted'?{status:'accepted'}:{status:'rejected',message:'系统无法打开链接。'};
+  }
+ });
+ const createHistory=async(host,id)=>{
+  const project=await owner.api('/api/projects',{name:'本机协议样本',width:360,height:640});
+  await owner.service.selectCodexProject(project.id,{host,projectId:codexProjectId,name:'原项目',actor:'user'});
+  await owner.service.bindConversation(project.id,{role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控旧聊天',
+   binding:{host,projectId:codexProjectId,threadId:id,title:'旧界面设计聊天'}});
+  const path='/api/projects/'+project.id+'/project-dialogue';
+  return {path:path+'/open-history-chat',key:(await owner.api(path)).handoff.chats[0].key};
+ };
+ for(const [host,id,expected] of [['local','-'.repeat(36),400],['remote',threadId,409],['local',threadId+'?prompt=新聊天',400]]){
+  const {path,key}=await createHistory(host,id);
+  assert.equal((await owner.request(path,{operationId:randomUUID(),key})).status,expected);
+ }
+ assert.deepEqual(inspected,[]);
+ assert.deepEqual(opened,[]);
+ const {path,key}=await createHistory('local',threadId);
+ await owner.api('/api/client-connection/program',{executable:join(owner.privateDirectory,'Codex.exe')});
+ const disconnected={operationId:randomUUID(),key};
+ const unavailable=await owner.api(path,disconnected);
+ assert.equal(unavailable.state,'failed');
+ assert.match(unavailable.operation.message,/核对系统链接关联/);
+ assert.deepEqual(opened,[]);
+ protocol='verified';
+ assert.deepEqual(await owner.api(path,disconnected),unavailable);
+ const rejected=await owner.api(path,{operationId:randomUUID(),key});
+ assert.equal(rejected.state,'failed');
+ assert.match(rejected.operation.message,/系统无法打开链接/);
+ launch='accepted';
+ const accepted=await owner.api(path,{operationId:randomUUID(),key});
+ assert.equal(accepted.operation.delivery.status,'accepted');
+ assert.match(accepted.operation.message,/请在 Codex 核对当前显示的聊天/);
+ assert.deepEqual(opened,['codex://threads/'+threadId,'codex://threads/'+threadId]);
+ assert.deepEqual(f.calls,[]);
 });
 
 test('本机订阅设置暂不可读取时，旧工程资料和本地编辑仍可使用',async t=>{

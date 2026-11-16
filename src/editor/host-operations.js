@@ -20,9 +20,16 @@ function toolIdentity(value,depth=0,withProject=false){
  if(!identities.length||identities.some(i=>i.threadId!==identities[0].threadId||i.hostId!==identities[0].hostId||withProject&&i.projectId!==identities[0].projectId))return null;
  return identities[0];
 }
+function navigationAccepted(receipt,threadId){
+ if(receipt?.isError!==false||!Array.isArray(receipt.content))return false;
+ const echoed=[receipt,receipt.structuredContent];
+ for(const block of receipt.content)if(block?.type==='text')try{echoed.push(JSON.parse(block.text));}catch{}
+ return echoed.every(value=>!value||typeof value!=='object'||
+  ((value.threadId===undefined||value.threadId===threadId)&&(value.hostId===undefined||value.hostId==='local')));
+}
 
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,inspectThread,navigateHistoryThread,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
@@ -202,13 +209,34 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!binding)fail(input.expectedThreadId===undefined?'此角色聊天尚未建立':'原请求的聊天归属与当前工程连接不匹配，请核对原聊天记录');
   return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:binding.host,threadId:binding.threadId}));
  });}
- async function openHistory(id,input){return serial(async()=>{
-  const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
-  if(!chat||!uuid(chat.threadId))fail('未找到可核对的旧聊天。',404);
-  const management=await checkedManagementBinding(id);
-  if(chat.host!==management.host)fail('当前 Codex 连接无法打开旧聊天所在宿主。');
-  return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:chat.role==='界面设计'?'planning':'editing',interfaceId:null,projectId:chat.codexProjectId,expectedHostId:chat.host,threadId:chat.threadId}));
- });}
+ async function openHistory(id,input){
+  const {record,shouldNavigate}=await serial(async()=>{
+   if(!text(input?.operationId))fail('请提供稳定宿主操作标识',400);
+   const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
+   if(!chat||!uuid(chat.threadId))fail('未找到可核对的旧聊天。',404);
+   const request={kind:'threads.open-history',workspaceId:id,role:chat.role==='界面设计'?'planning':'editing',interfaceId:null,projectId:chat.codexProjectId,expectedHostId:chat.host,threadId:chat.threadId};
+   const inputDigest=hash(request),old=await read(input.operationId);
+   if(old){if(old.inputDigest!==inputDigest)fail('操作标识已有其他宿主请求');return {record:old};}
+   if(chat.host!=='local'||!inspectThread||!navigateHistoryThread)fail('当前 Codex 连接未提供该聊天的桌面导航能力。');
+   const target=await inspectThread({threadId:chat.threadId,projectId:chat.codexProjectId});
+   if(target?.host!=='local'||target.threadId!==chat.threadId||target.projectId!==chat.codexProjectId)fail('当前本机 Codex 未能核对旧聊天和原项目归属。');
+   const record={operationId:input.operationId,...request,inputDigest,createdAt:new Date().toISOString(),state:'unknown',delivery:{status:'unknown'},message:'旧聊天打开结果尚未确认，请在 Codex 核对所列聊天。'};
+   // 先保存原操作。同一标识遇到进程中断或响应遗失时沿原记录查询。
+   await save(record);
+   return {record,shouldNavigate:true};
+  });
+  if(!shouldNavigate)return state(record);
+  let receipt,rejected=false;
+  try{receipt=await navigateHistoryThread({threadId:record.threadId});}
+  catch(error){rejected=error?.delivery==='rejected';}
+  if(navigationAccepted(receipt,record.threadId)){
+   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:'Codex 已接收旧聊天打开请求，请核对当前显示的聊天。'});
+  }else if(rejected||receipt?.isError===true){
+   Object.assign(record,{state:'failed',delivery:{status:'failed'},message:'Codex 未接收旧聊天打开请求。可按所列项目和聊天标识在 Codex 查找。'});
+  }
+  await serial(()=>save(record));
+  return state(record);
+ }
  async function reconcile(id,input){return serial(async()=>{
   const {selected,slot,interfaceId}=selection(id,input);
   const original=await read(input.creationOperationId);

@@ -2,6 +2,7 @@ export function initDialogueHandoff({find,api,refresh,isCurrent}) {
  const panel=find('handoff'),summary=find('handoff-summary'),notes=find('handoff-notes'),chats=find('handoff-chats');
  const source=find('history-source'),text=find('history-text'),save=find('save-history'),form=find('history-form'),feedback=find('handoff-feedback');
  const node=(tag,content)=>Object.assign(document.createElement(tag),{textContent:content});
+ const unknownOpening='旧聊天打开结果尚未确认，请在 Codex 核对所列聊天。';
  let current=null;
  function set(state,scope) {
   current=scope;
@@ -27,13 +28,30 @@ export function initDialogueHandoff({find,api,refresh,isCurrent}) {
    const open=node('button','打开旧聊天');
    open.type='button';
    open.id='project-dialogue-open-history-'+chat.key;
+   const openingKey='layerscene-history-open:'+scope.path+'/'+chat.key;
+   open.disabled=!!sessionStorage.getItem(openingKey);
+   if(open.disabled&&!feedback.textContent)feedback.textContent=unknownOpening;
    open.onclick=async()=>{
+    if(sessionStorage.getItem(openingKey))return;
+    const operationId=crypto.randomUUID();
+    sessionStorage.setItem(openingKey,operationId);
     open.disabled=true;
+    let unconfirmed=true;
     try{
-     await api(scope.path+'/open-history-chat',{operationId:crypto.randomUUID(),key:chat.key});
-     if(isCurrent(scope))feedback.textContent='已提交旧聊天打开请求，请在 Codex 核对结果。';
-    }catch(error){if(isCurrent(scope))feedback.textContent=error.message+' 可按所列项目和聊天标识在 Codex 查找。';}
-    finally{open.disabled=false;}
+     const result=await api(scope.path+'/open-history-chat',{operationId,key:chat.key});
+     unconfirmed=!['completed','failed'].includes(result?.state);
+     if(current?.path===scope.path)feedback.textContent=result?.operation?.message??unknownOpening;
+    }catch(error){
+     unconfirmed=!error.status||error.status>=500;
+     if(current?.path===scope.path)feedback.textContent=unconfirmed?unknownOpening:error.message+' 可按所列项目和聊天标识在 Codex 查找。';
+    }finally{
+     if(!unconfirmed){
+      sessionStorage.removeItem(openingKey);
+      open.disabled=false;
+      const next=current?.path===scope.path&&chats.querySelector('#'+open.id);
+      if(next)next.disabled=false;
+     }
+    }
    };
    row.append(open);
    return row;

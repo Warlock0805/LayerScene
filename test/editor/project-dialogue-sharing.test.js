@@ -58,8 +58,8 @@ async function fixture(t,{responses}={}) {
  return {start,calls};
 }
 
-async function openDialogue(t,origin,projectId) {
- const page=await openEditorPage({origin,projectId});
+async function openDialogue(t,origin,projectId,storage) {
+ const page=await openEditorPage({origin,projectId,storage});
  t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('#project-dialogue-button');
@@ -118,34 +118,38 @@ test('旧工程交接显示已保存需求与原素材，用户核对后保存�
  assert.match(visibleText(next.$('#project-dialogue-handoff-notes')),/每日一次/);
 });
 
-test('旧聊天入口沿冻结的历史聊天发起只读导航，复制后历史标识继续可查',async t=>{
- const envelopes=[],f=await fixture(t),owner=await f.start('owner',{},{
-  routing:true,
-  verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),
-  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','callback'].map(key=>[key,{status:'verified'}])),
-  transport:{async submit(envelope){envelopes.push(envelope);return {receipt:'queued'};}}
- });
+test('旧聊天入口直接发起桌面导航，副本沿当前桌面访问原聊天',async t=>{
+ const threadId=randomUUID(),codexProjectId='controlled-codex-project',inspections=[],navigations=[],messages=[];
+ const codex={
+  async inspectThread(target){
+   inspections.push(target);
+   if(target.threadId===threadId&&target.projectId===codexProjectId)return {...target,host:'local',archived:true};
+  },
+  async navigateHistoryThread(target){navigations.push(target);return {isError:false,content:[{type:'text',text:'桌面已接收导航'}]};},
+  transport:{async submit(envelope){messages.push(envelope);return {receipt:'queued'};}}
+ };
+ const f=await fixture(t),owner=await f.start('owner',{},codex);
  const project=await owner.api('/api/projects',{name:'旧聊天样本',width:360,height:640}),base='/api/projects/'+project.id;
  await owner.service.selectCodexProject(project.id,{host:'local',projectId:'controlled-codex-project',name:'旧项目',actor:'user'});
- const threadId=randomUUID(),input={role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控历史聊天',
+ const input={role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控历史聊天',
   binding:{host:'local',projectId:'controlled-codex-project',threadId,title:'旧界面设计聊天'}};
  await owner.service.bindConversation(project.id,input);
  const page=await openDialogue(t,owner.origin,project.id),chats=page.$('#project-dialogue-handoff-chats');
  assert.match(visibleText(chats),/旧界面设计聊天.*旧项目/);
- assert.equal(envelopes.length,0);
+ assert.equal(navigations.length,0);
  await page.click('#'+chats.querySelector('button').id);
- assert.match(page.$('#project-dialogue-handoff-feedback').textContent,/已提交旧聊天打开请求/);
- const [envelope]=envelopes;
- const claim=await fetch(owner.origin+envelope.management.url+'/claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.management.token},body:JSON.stringify({inputDigest:envelope.management.inputDigest})});
- assert.equal(claim.status,200,await claim.clone().text());
- const {request}=await claim.json();
- assert.equal(request.kind,'threads.open');
- assert.equal(request.threadId,threadId);
- assert.equal(request.projectId,'controlled-codex-project');
- assert.equal(envelopes.length,1);
+ assert.match(page.$('#project-dialogue-handoff-feedback').textContent,/Codex 已接收旧聊天打开请求/);
+ assert.deepEqual(inspections,[{threadId,projectId:codexProjectId}]);
+ assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(messages,[]);
+ assert.deepEqual(f.calls,[]);
  await page.click('#project-dialogue-back');
+ assert.equal(page.$('#editor').hidden,false);
  const archive=await owner.api(base+'/backup',{});
- const recipient=await f.start('recipient');
+ let recipientHasAccess=false;
+ const recipient=await f.start('recipient',{},{
+  ...codex,inspectThread:target=>recipientHasAccess?codex.inspectThread(target):null
+ });
  const {project:copy}=await recipient.api('/api/project-import',{archive});
  assert.equal(copy.conversationBindings.planning.current,null);
  const copyPage=await openDialogue(t,recipient.origin,copy.id);
@@ -153,7 +157,99 @@ test('旧聊天入口沿冻结的历史聊天发起只读导航，复制后历�
  assert.match(visibleText(archivedChats),new RegExp(threadId));
  await copyPage.click('#'+archivedChats.querySelector('button').id);
  assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/按所列项目和聊天标识在 Codex 查找/);
- assert.equal(envelopes.length,1);
+ assert.deepEqual(inspections,[{threadId,projectId:codexProjectId}]);
+ assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(messages,[]);
+ recipientHasAccess=true;
+ await copyPage.click('#'+archivedChats.querySelector('button').id);
+ assert.match(copyPage.$('#project-dialogue-handoff-feedback').textContent,/Codex 已接收旧聊天打开请求/);
+ assert.deepEqual(inspections,[{threadId,projectId:codexProjectId},{threadId,projectId:codexProjectId}]);
+ assert.deepEqual(navigations,[{threadId},{threadId}]);
+ assert.deepEqual(messages,[]);
+});
+
+test('旧聊天只沿原项目访问，打开回执身份不符时保存未知状态供同一操作核对',async t=>{
+ const threadId=randomUUID(),otherThreadId=randomUUID(),codexProjectId='original-desktop-project';
+ const navigations=[],inspections=[];
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ let matchProject=false;
+ const codex={
+  async inspectThread(target){
+   inspections.push(target);
+   return {...target,host:'local',projectId:matchProject?codexProjectId:'another-project'};
+  },
+  async navigateHistoryThread(target){
+   navigations.push(target);
+   entered.resolve();
+   await release.promise;
+   return {isError:false,content:[{type:'text',text:JSON.stringify({threadId:otherThreadId})}]};
+  }
+ };
+ const f=await fixture(t),owner=await f.start('owner',{},codex);
+ const project=await owner.api('/api/projects',{name:'原聊天归属样本',width:360,height:640});
+ const path='/api/projects/'+project.id+'/project-dialogue';
+ await owner.service.selectCodexProject(project.id,{host:'local',projectId:codexProjectId,name:'原项目',actor:'user'});
+ await owner.service.bindConversation(project.id,{role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控旧聊天',
+  binding:{host:'local',projectId:codexProjectId,threadId,title:'原界面设计聊天'}});
+ const {handoff}=await owner.api(path),operationId=randomUUID(),input={operationId,key:handoff.chats[0].key};
+ const rejected=await owner.request(path+'/open-history-chat',input);
+ assert.equal(rejected.status,409);
+ assert.match((await rejected.json()).error,/原项目归属/);
+ assert.deepEqual(navigations,[]);
+
+ matchProject=true;
+ const opening=owner.api(path+'/open-history-chat',input);
+ await entered.promise;
+ try{
+  const replay=await Promise.race([owner.api(path+'/open-history-chat',input),delay(5000,null,{ref:false})]);
+  assert.equal(replay?.state,'unknown');
+  assert.deepEqual(navigations,[{threadId}]);
+ }finally{release.resolve();}
+ const uncertain=await opening;
+ assert.equal(uncertain.state,'unknown');
+ assert.match(uncertain.operation.message,/打开结果尚未确认/);
+ await owner.close();
+ const resumed=await f.start('owner',{},codex);
+ await resumed.api('/api/projects/'+project.id+'/open',{});
+ assert.deepEqual(await resumed.api(path+'/open-history-chat',input),uncertain);
+ assert.deepEqual(await resumed.api('/api/host/operations/'+operationId),uncertain);
+ assert.deepEqual(inspections,[{threadId,projectId:codexProjectId},{threadId,projectId:codexProjectId}]);
+ assert.deepEqual(navigations,[{threadId}]);
+ assert.deepEqual(f.calls,[]);
+});
+
+test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷新浏览器均不重发',async t=>{
+ const threadId=randomUUID(),navigations=[],storage=new Map(),f=await fixture(t);
+ const owner=await f.start('owner',{},{
+  async inspectThread(target){return {...target,host:'local'};},
+  async navigateHistoryThread(target){
+   navigations.push(target);
+   return {isError:false,content:[{type:'text',text:'桌面已接收导航'}]};
+  }
+ });
+ const project=await owner.api('/api/projects',{name:'旧聊天响应中断样本',width:360,height:640});
+ const codexProjectId='original-desktop-project';
+ await owner.service.selectCodexProject(project.id,{host:'local',projectId:codexProjectId,name:'原项目',actor:'user'});
+ await owner.service.bindConversation(project.id,{role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控旧聊天',
+  binding:{host:'local',projectId:codexProjectId,threadId,title:'原界面设计聊天'}});
+ const page=await openDialogue(t,owner.origin,project.id,storage);
+ const selector='#'+page.$('#project-dialogue-handoff-chats').querySelector('button').id;
+ const response=page.delayNextResponse({path:'/api/projects/'+project.id+'/project-dialogue/open-history-chat'});
+ const opening=page.click(selector);
+ await response.arrived;
+ try{
+  await page.click('#project-dialogue-back');
+  await page.click('#project-dialogue-button');
+  assert.equal(page.$(selector).disabled,true);
+ }finally{
+  response.disconnect();
+  await opening;
+ }
+ const reloaded=await openDialogue(t,owner.origin,project.id,storage);
+ assert.equal(reloaded.$(selector).disabled,true);
+ assert.match(reloaded.$('#project-dialogue-handoff-feedback').textContent,/打开结果尚未确认/);
+ await reloaded.click(selector);
+ assert.deepEqual(navigations,[{threadId}]);
 });
 
 test('本机订阅设置暂不可读取时，旧工程资料和本地编辑仍可使用',async t=>{

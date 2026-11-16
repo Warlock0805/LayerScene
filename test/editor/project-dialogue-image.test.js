@@ -21,16 +21,18 @@ const result={
  ambiguities:[{question:'标题阴影是否属于标题图层？',componentIds:['C02']}],
  annotations:[{componentId:'C01',referenceBBox:[218,230,423,287],includes:'按钮底板',excludes:'确认文字'}]
 };
+const sourceSha256='bf1d5342905ab1187149db787325419ec40f649343cb52f444429fce504746da';
+const missingMediaDiagnostic={reason:'missing-media-type',httpStatus:200,mediaType:'missing'};
 
 function event(type, properties) {
  return 'event: '+type+'\r\ndata: '+JSON.stringify({type,...properties})+'\r\n\r\n';
 }
-function completed(output = JSON.stringify(result)) {
+function completed(output = JSON.stringify(result), headers={'content-type':'text/event-stream'}) {
  const body=event('response.created',{response:{id:'resp_components',status:'in_progress'}})
   +event('response.output_text.delta',{output_index:0,content_index:0,delta:output})
   +event('response.completed',{response:{id:'resp_components',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],usage:{input_tokens:12,output_tokens:17,total_tokens:29}}});
  const bytes=new TextEncoder().encode(body);
- return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':'text/event-stream'}});
+ return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers});
 }
 
 async function fixture(t, responses, {subscriptionOptions={},projectFileIO}={}) {
@@ -106,10 +108,10 @@ function imageRequest(context,source,operationId,extra={}) {
   operationId,text:'请核对签到界面里的按钮与文字。',...extra};
 }
 
-test('从已选原图识别组件、独立文字、艺术字与疑问，沿用组件清单编辑并保存重开',async t=>{
+test('原图分析的无媒体类型事件流保存组件清单，修订重开后只核对原请求',async t=>{
  const sent=[];
  let blockListSave=true;
- const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();},{
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed(undefined,{});},{
   projectFileIO:{async writeFile(path,body){
    if(blockListSave&&JSON.parse(body).referencePlanning?.versions.some(draft=>draft.basis.dialogueRevisionId))
     throw Object.assign(new Error('受控清单保存故障'),{code:'EIO'});
@@ -128,11 +130,17 @@ test('从已选原图识别组件、独立文字、艺术字与疑问，沿用�
  assert.match(page.$('#project-dialogue-image-source').textContent,/签到原图\.png.*结构.*640.*360/);
  page.$('#project-dialogue-input').value='拆出按钮底板和签到艺术标题，标出文字。';
  await page.click('#project-dialogue-submit');
- const task=await waitForTask(f.api,f.path,item=>item.status==='completed');
+ const task=await waitForTask(f.api,f.path,item=>['completed','failed','unknown','blocked','limited'].includes(item.status));
+ assert.equal(task.status,'completed',JSON.stringify(task.response.diagnostic));
+ assert.equal(task.response.id,'resp_components');
+ assert.deepEqual(task.response.diagnostic,missingMediaDiagnostic);
+ assert.deepEqual(task.response.usage,{input_tokens:12,output_tokens:17,total_tokens:29});
+ assert.equal(task.validation.status,'valid');
+ assert.equal(task.saveStatus,'saved');
  await page.poll();
  assert.equal(task.kind,'image-component-analysis');
  assert.equal(task.imageSource.id,source.id);
- assert.equal(task.imageSource.sha256,source.sha256);
+ assert.equal(task.imageSource.sha256,sourceSha256);
  assert.equal(task.imageSource.interfaceVersionId,source.id);
  assert.deepEqual(task.result.ordinaryTexts,result.ordinaryTexts);
  assert.deepEqual(task.result.artworkTexts,result.artworkTexts);
@@ -142,7 +150,9 @@ test('从已选原图识别组件、独立文字、艺术字与疑问，沿用�
  assert.equal(sent.length,1);
  assert.equal(sent[0].tools,undefined);
  const parts=sent[0].input[1].content;
- const image=parts.find(part=>part.type==='input_image');
+ const images=parts.filter(part=>part.type==='input_image');
+ assert.equal(images.length,1);
+ const [image]=images;
  assert.deepEqual(Buffer.from(image.image_url.split(',')[1],'base64'),bytes);
  const input=JSON.parse(parts.find(part=>part.type==='input_text').text);
  assert.equal(input.imageSource.sha256,source.sha256);
@@ -181,17 +191,24 @@ test('从已选原图识别组件、独立文字、艺术字与疑问，沿用�
  const reopened=await f.start();
  const after=await reopened.api(path+'/open',{});
  assert.deepEqual(after.referencePlanning.versions.at(-1),draft);
+ assert.equal(after.referencePlanning.references.find(reference=>reference.id===source.id).sha256,sourceSha256);
+ assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
  const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
  assert.ok(reopenedPage.$('#project-dialogue-list-'+revision.id));
+ assert.deepEqual((await reopened.api(f.path)).tasks,[task]);
+ const recovered=(await reopened.api(f.path+'/recover',{taskId:task.id})).task;
+ assert.equal(recovered.id,task.id);
+ assert.equal(recovered.status,'completed');
+ assert.deepEqual(recovered.response,task.response);
  assert.equal(sent.length,1);
 });
 
-test('原图无法读取、图片能力被拒和错误坐标均保全原图与原响应证据',async t=>{
+test('原图读取失败、图片能力被拒和无媒体类型流的越界坐标均保全原图',async t=>{
  const sent=[],badResult=JSON.stringify({...result,annotations:[{...result.annotations[0],referenceBBox:[218,230,641,287]}]});
  const f=await fixture(t,(_,options)=>{
   sent.push(JSON.parse(options.body));
   if(sent.length===1)return Response.json({error:{code:'subscription_sharing_unsupported_capability',param:'input_image'}},{status:400});
-  return completed(badResult);
+  return completed(badResult,{});
  });
  const {bytes,source}=await sourceFixture(f);
  const state=await f.api(f.path),context=state.context;
@@ -211,8 +228,11 @@ test('原图无法读取、图片能力被拒和错误坐标均保全原图与�
  assert.equal(unsupported.response.code,'subscription_sharing_unsupported_capability');
  assert.match(unsupported.message,/未接受本次图片输入/);
  await f.api(f.path,imageRequest(context,source,'invalid-box'));
- const invalid=await waitForTask(f.api,f.path,task=>task.status==='failed');
+ const invalid=await waitForTask(f.api,f.path,task=>task.id!==unsupported.id&&['failed','unknown','completed'].includes(task.status));
+ assert.equal(invalid.status,'failed');
  assert.equal(invalid.validation.status,'invalid');
+ assert.equal(invalid.response.status,'completed');
+ assert.deepEqual(invalid.response.diagnostic,missingMediaDiagnostic);
  assert.equal(invalid.response.rawText,badResult);
  assert.equal(invalid.result,undefined);
  assert.equal(sent.length,2);
@@ -225,6 +245,8 @@ test('原图无法读取、图片能力被拒和错误坐标均保全原图与�
  assert.deepEqual(project.referencePlanning.approvals,[]);
  assert.equal(project.referencePlanning.references[0].sha256,source.sha256);
  assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
+ assert.deepEqual((await reopened.api(f.path)).tasks.at(-1).response,invalid.response);
+ assert.equal(sent.length,2);
  const page=await openDialogue(t,reopened.origin,project.id);
  assert.match(page.$('#project-dialogue-history').children[0].children[2].textContent,/原图读取失败/);
  assert.match(page.$('#project-dialogue-history').children[1].children[2].textContent,/未接受本次图片输入/);

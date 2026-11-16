@@ -1,3 +1,5 @@
+import {imageAnalysisKind} from './image-component-analysis.js';
+
 const responsesURL = 'https://api.openai.com/v1/responses';
 const limitCode = 'subscription_sharing_usage_limit_exceeded';
 const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','subscription_sharing_user_not_eligible','subscription_sharing_invalid_user',
@@ -169,8 +171,12 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
   return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code,diagnostic:responseDiagnostic('http-error',response)};
  }
  const contentType=response.headers.get('content-type');
+ const kind=task.kind??'text-analysis';
+ const imageSource=task.imageSource;
+ const singleFrozenImage=kind===imageAnalysisKind&&images.length===1&&
+  typeof imageSource?.id==='string'&&imageSource.id.length>0&&/^[a-f0-9]{64}$/.test(imageSource.sha256??'');
  const withoutMediaType=response.status===200&&!response.headers.has('content-type')&&
-  (task.kind??'text-analysis')==='text-analysis'&&!images.length;
+  (kind==='text-analysis'&&!images.length||singleFrozenImage);
  if(!response.body)return unknownResponse({...responseDiagnostic('missing-body',response),...(withoutMediaType?{mediaType:'missing'}:{})});
  if(withoutMediaType)return readResponse(response,true);
  const type=contentType&&singleContentType.test(contentType)?contentType.split(';',1)[0].trim().toLowerCase():null;

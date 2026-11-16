@@ -4,6 +4,7 @@ const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','
  'subscription_sharing_unsupported_capability','unsupported_image_input','image_input_not_supported']);
 const transportCodes = new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','TimeoutError',
  'UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT','ERR_TLS_CERT_ALTNAME_INVALID','CERT_HAS_EXPIRED']);
+export const knownResponseMediaTypes = new Set(['application/json','application/problem+json','text/html','text/plain']);
 const maxStreamBytes = 2*1024*1024;
 
 function outcomeError(code, status) {
@@ -119,6 +120,12 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
   return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code,diagnostic:responseDiagnostic('http-error',response)};
  }
  if(!response.body)return unknownResponse(responseDiagnostic('missing-body',response));
- if(!response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream'))return unknownResponse(responseDiagnostic('unexpected-media-type',response));
+ const type=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
+ if(type!=='text/event-stream'){
+  const mediaType=knownResponseMediaTypes.has(type)?type:type?'other':'missing';
+  // 释放本地未读的响应流，模型终态仍待核对。
+  void response.body.cancel().catch(()=>{});
+  return unknownResponse({...responseDiagnostic('unexpected-media-type',response),mediaType});
+ }
  return readResponse(response);
 }

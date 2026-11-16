@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {requestDialogueAnalysis} from './dialogue-responses.js';
+import {knownResponseMediaTypes, requestDialogueAnalysis} from './dialogue-responses.js';
 import {digest} from './reference-planning.js';
 import {dialoguePageVersion, externalDialogueReferences, freezeDialogueReferences, localDialogueReferences, normalizeDialogueSelections} from './project-dialogue-references.js';
 import {dialogueHandoff} from './project-dialogue-history.js';
@@ -89,10 +89,13 @@ function checkResult(service,response,task) {
 function responseDiagnosticMessage(diagnostic) {
  if(!diagnostic)return '';
  const reason=responseDiagnosticMessages.get(diagnostic.reason);
- const http=diagnostic.httpStatus?`ChatGPT 返回 HTTP ${diagnostic.httpStatus}`:null;
+ const mediaType=knownResponseMediaTypes.has(diagnostic.mediaType)?`响应媒体类型为 ${diagnostic.mediaType}`:
+  diagnostic.mediaType==='missing'?'响应缺少媒体类型':diagnostic.mediaType==='other'?'响应媒体类型为其他格式':null;
+ const httpOrigin=diagnostic.reason==='unexpected-media-type'?'收到':'ChatGPT 返回';
+ const http=diagnostic.httpStatus?`${httpOrigin} HTTP ${diagnostic.httpStatus}`:null;
  const request=diagnostic.requestId?`请求 ${diagnostic.requestId}`:null;
  const transport=diagnostic.transportCode?`连接错误 ${diagnostic.transportCode}`:null;
- return [reason,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
+ return [reason,mediaType,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
 }
 
 function finishResponse(service,response,task) {

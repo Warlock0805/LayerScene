@@ -16,12 +16,12 @@ const result = {advice:['顶部显示连续签到进度。'],questions:['补签�
 function event(type, properties) {
  return 'event: '+type+'\r\ndata: '+JSON.stringify({type,...properties})+'\r\n\r\n';
 }
-function completed(output = JSON.stringify(result)) {
+function completed(output = JSON.stringify(result), contentType = 'text/event-stream') {
  const body=event('response.created',{response:{id:'resp_text',status:'in_progress'}})
   +event('response.output_text.delta',{output_index:0,content_index:0,delta:output})
   +event('response.completed',{response:{id:'resp_text',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],usage:{input_tokens:12,output_tokens:17,total_tokens:29}}});
  const bytes=new TextEncoder().encode(body);
- return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':'text/event-stream'}});
+ return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':contentType}});
 }
 
 async function fixture(t, responses, {subscriptionOptions={},projectFileIO,projectDirectory,existingProjectId}={}) {
@@ -88,7 +88,7 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  let release;
  const pending=new Promise(resolve=>{release=resolve;});
  const sent=[];
- const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed();});
+ const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed(undefined,'Text/Event-Stream; charset=utf-8');});
  await f.api('/api/projects/'+f.project.id+'/text',{content:'待撤销的画布文字'});
  const page=await openDialogue(t,f.origin,f.project.id);
  assert.match(page.$('#project-dialogue-context').textContent,/签到样本.*页面 1.*360.*640/);
@@ -423,7 +423,12 @@ test('未核对的响应保留可公开的诊断，重开和核对原请求均�
  const cases=[
   {kind:'transport',response:()=>{throw new Error('不应保留的传输内部详情',{cause:{code:'ECONNRESET'}});},diagnostic:{reason:'transport',transportCode:'ECONNRESET'},hint:'连接在收到响应前中断'},
   {kind:'body',response:()=>new Response(null,{headers:streamHeaders}),diagnostic:{reason:'missing-body',httpStatus:200,requestId},hint:'响应正文为空'},
-  {kind:'media',response:()=>new Response('不应保留的页面正文',{headers:{'content-type':'text/html','x-request-id':'private_s02'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200},hint:'返回格式不是事件流'},
+  {kind:'html',response:()=>new Response('不应保留的页面正文',{headers:{'content-type':'Text/HTML; profile="private_s02"','x-request-id':'private_s02'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'text/html'},hint:'响应媒体类型为 text/html'},
+  {kind:'json',response:()=>Response.json({text:'不应保留的 JSON 正文'}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'application/json'},hint:'响应媒体类型为 application/json'},
+  {kind:'problem',response:()=>new Response('不应保留的问题详情',{headers:{'content-type':'application/problem+json'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'application/problem+json'},hint:'响应媒体类型为 application/problem+json'},
+  {kind:'plain',response:()=>new Response('不应保留的纯文本正文'),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'text/plain'},hint:'响应媒体类型为 text/plain'},
+  {kind:'missing-media',response:()=>new Response(new Uint8Array([1])),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'missing'},hint:'响应缺少媒体类型'},
+  {kind:'other-media',response:()=>new Response('不应保留的其他正文',{headers:{'content-type':'application/private_s02+json'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'other'},hint:'响应媒体类型为其他格式'},
   {kind:'malformed',response:()=>new Response('data: 不应保留的异常事件\r\n\r\n',{headers:streamHeaders}),diagnostic:{reason:'malformed-stream',httpStatus:200,requestId},hint:'事件流格式异常'},
   {kind:'no-terminal',response:()=>new Response(event('response.created',{response:{id:'resp_s02',status:'in_progress'}}),{headers:streamHeaders}),diagnostic:{reason:'missing-terminal',httpStatus:200,requestId},responseId:'resp_s02',hint:'事件流结束时未收到有效终态'},
   {kind:'interrupted',response:()=>{
@@ -458,6 +463,34 @@ test('未核对的响应保留可公开的诊断，重开和核对原请求均�
  }
  assert.equal(sent,cases.length);
  assert.equal(f.transportCalls(),0);
+});
+
+test('事件流媒体类型的后缀伪装保留未知状态并释放未读正文',async t=>{
+ let sent=0,released=0,finishRelease;
+ const release=new Promise(resolve=>{finishRelease=resolve;});
+ t.after(()=>finishRelease());
+ const f=await fixture(t,()=>{
+  if(++sent===1)return completed(undefined,'text/event-stream-private_s02; charset=utf-8');
+  const body=new ReadableStream({
+   start(controller){controller.enqueue(new TextEncoder().encode('不应保留的未读正文'));},
+   cancel(){released++;return release;}
+  });
+  return new Response(body,{headers:{'content-type':'text/html'}});
+ });
+ const {context}=await f.api(f.path);
+ for(const [operationId,mediaType] of [['disguised-stream','other'],['unread-body','text/html']]){
+  const input={operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'请提出签到设计建议。'};
+  await f.api(f.path,input);
+  const task=await waitForTask(f.api,f.path,task=>task.id===operationId&&(task.status==='unknown'||task.status==='completed'));
+  assert.equal(task.status,'unknown');
+  assert.equal(task.response.rawText,'');
+  assert.deepEqual(task.response.diagnostic,{reason:'unexpected-media-type',httpStatus:200,mediaType});
+  assert.match(task.message,/收到 HTTP 200/);
+  assert.equal(task.saveStatus,'saved');
+  assert.deepEqual((await f.api(f.path,input)).task,task);
+ }
+ assert.equal(released,1);
+ assert.equal(sent,2);
 });
 
 test('用量保存失败仍拦住新派发，重开补存原限额后可明确试一次新分析',async t=>{

@@ -256,15 +256,16 @@ test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷�
  assert.deepEqual(navigations,['codex://threads/'+threadId]);
 });
 
-test('旧聊天只发出规范的本机 UUID 链接，并遵循已选客户端的协议关联',async t=>{
+test('旧聊天只发出规范的本机 UUID 链接，保留已选客户端设置',async t=>{
  const codexProjectId='original-desktop-project',threadId=randomUUID();
  const opened=[],inspected=[];
- let protocol='unavailable',launch='rejected';
+ let inspections=0,launch='accepted';
  const f=await fixture(t),owner=await f.start('owner',{},{
   async inspectThread(target){inspected.push(target);return {...target,host:'local'};}
  },{
   async inspectProgram(executable){
-   return {executable,reachable:true,identity:'受控客户端',version:'1',capabilities:{open:{status:protocol,detail:'核对系统链接关联。'}}};
+   inspections++;
+   return {executable,reachable:true,identity:'受控客户端',version:'1',capabilities:{open:{status:'unavailable',detail:'经典注册表未登记。'}}};
   },
   async openLink(url){
    opened.push(url);
@@ -286,21 +287,20 @@ test('旧聊天只发出规范的本机 UUID 链接，并遵循已选客户端�
  assert.deepEqual(inspected,[]);
  assert.deepEqual(opened,[]);
  const {path,key}=await createHistory('local',threadId);
- await owner.api('/api/client-connection/program',{executable:join(owner.privateDirectory,'Codex.exe')});
- const disconnected={operationId:randomUUID(),key};
- const unavailable=await owner.api(path,disconnected);
- assert.equal(unavailable.state,'failed');
- assert.match(unavailable.operation.message,/核对系统链接关联/);
- assert.deepEqual(opened,[]);
- protocol='verified';
- assert.deepEqual(await owner.api(path,disconnected),unavailable);
+ const selected=await owner.api('/api/client-connection/program',{executable:join(owner.privateDirectory,'Codex.exe')});
+ assert.equal(selected.capabilities.open.status,'unavailable');
+ const settings=join(owner.privateDirectory,'client-connection.json');
+ const before=await readFile(settings),input={operationId:randomUUID(),key};
+ const accepted=await owner.api(path,input);
+ assert.equal(accepted.operation.delivery.status,'accepted');
+ assert.match(accepted.operation.message,/请在 Codex 核对当前显示的聊天/);
+ assert.deepEqual(await owner.api(path,input),accepted);
+ launch='rejected';
  const rejected=await owner.api(path,{operationId:randomUUID(),key});
  assert.equal(rejected.state,'failed');
  assert.match(rejected.operation.message,/系统无法打开链接/);
- launch='accepted';
- const accepted=await owner.api(path,{operationId:randomUUID(),key});
- assert.equal(accepted.operation.delivery.status,'accepted');
- assert.match(accepted.operation.message,/请在 Codex 核对当前显示的聊天/);
+ assert.equal(inspections,1);
+ assert.deepEqual(await readFile(settings),before);
  assert.deepEqual(opened,['codex://threads/'+threadId,'codex://threads/'+threadId]);
  assert.deepEqual(f.calls,[]);
 });

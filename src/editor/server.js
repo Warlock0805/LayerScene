@@ -110,11 +110,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     async readProductionReview(id,intentId,pageId){
       return dialogueProductionReview(service,(await productionState(id)).find(entry=>entry.intent.id===intentId),pageId);
     }});
-  const openHistoryLink=async url=>{
-    try{await clientConnection.prepareOpen();}
-    catch(error){return {status:'rejected',message:error instanceof ProjectError?error.message:'无法核对当前 Codex 客户端连接。'};}
-    return (clientOptions.openLink??openCodexLink)(url);
-  };
+  // 已有聊天由系统处理协议关联，包括系统登记的打包版应用。
+  const openHistoryLink=clientOptions.openLink??openCodexLink;
   const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,inspectThread:codex.inspectThread,openHistoryLink,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope){

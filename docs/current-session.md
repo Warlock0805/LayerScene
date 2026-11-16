@@ -45,7 +45,7 @@
 
 当前聊天直接交付保存冻结信封后，通过既有 `codex queue` 向同一聊天发送限定通知。发送前核对本次交付的持久领取记录和权威当前状态；普通业务或诊断已结束、未知，或本次交付已领取时，不再发送其通知。凭据保存在私有消息文件，只允许核对和领取这一个限定交付。编辑器直接领取与通知领取共用持久互斥；队列回执、唯一领取和实际业务开始分别记录，实际业务仍以原 callback 的认证回写为准。
 
-接收新通知时，先使用 `Authorization: Bearer <限定领取凭据>` 访问通知的 `currentSessionStatus.url`：`GET /api/projects/:projectId/current-session/request-status?operationId=...&role=...&requestId=...`。三个选择器均须显式提供且包含非空白内容，查询只接受这三个字段，不接受查询参数凭据或重复键；响应仅包含 `sessionId`、`requestId`、`claimed`、`claimable`、`status`。仅在明确 `claimable:true` 时，使用原 `currentSessionClaim` 向 `current-session/claim` POST `operationId`、`role`、`requestId`。
+接收新通知时，先使用 `Authorization: Bearer <限定领取凭据>` 访问通知的 `currentSessionStatus.url`：`GET /api/projects/:projectId/current-session/request-status?operationId=...&role=...&requestId=...`。三个选择器均须显式提供且包含非空白内容，查询只接受这三个字段，不接受查询参数凭据或重复键。响应包含 `sessionId`、`requestId`、`claimed`、`claimable`、`status`。用直接整体稿的原领取凭据在同一请求核对接收结果时，还可取得 `acknowledgement.receivedAt` 和 `acknowledgement.expiresAt`。仅在明确 `claimable:true` 时，使用原 `currentSessionClaim` 向 `current-session/claim` POST `operationId`、`role`、`requestId`。
 
 本次交付已领取、过期、未知或无法核对，以及普通业务或诊断已结束时，结束本条通知；`claimGranted:false` 同样结束通知。终态但尚未领取的原请求返回 HTTP 200、`claimGranted:false`，不附交接文件或执行代码。POST 在持久领取互斥区内重新核对当前状态，GET 后状态变化也不能取得无效许可。该 GET 不执行原生身份核验、诊断 finalize、工程恢复或打开、写入及续租，不提供全局编辑器查询权限，也不返回交接文件、执行代码、callback、凭据或 owner 锁。
 
@@ -103,7 +103,9 @@
 
 受控HTTP、界面模块和服务冷重开回归属于软件验证；真实关闭视图后台执行，以及宿主退出重开后同一原owner恢复原候选、审核交付和释放已取得专项证据。观察器未采到离线窗口的范围单独保留，不由重开推断实际离线提示。
 
-初始聊天响应等待只覆盖尚未成功登记执行开始的阶段。原限定 callback 的 `execution-start` 经服务端身份、原领取及图级 owner 检查成功后解除该等待；排队、仅领取或自报进度继续受初始超时约束。`reasonCode:"response-timeout"` 与实际执行未知的 `execution-unknown` 分别记录，解除初始等待不证明模型持续在线，也不续租原 skill 锁。
+原限定 callback 的 `execution-start` 经服务端身份、原领取及图级 owner 检查成功后解除初始等待。普通队列的排队、仅领取或自报进度继续受原初始超时约束。`reasonCode:"response-timeout"` 与实际执行未知的 `execution-unknown` 分别记录，解除初始等待不证明模型持续在线，也不续租原 skill 锁。
+
+直接交付的整体视觉稿从提交起等待两分钟。首个成功直接领取的回执包含 `acknowledgement.url` 时，原工程主聊天核对原信封身份和字节摘要，用原领取的 Bearer 凭据向该回环地址 `POST`，正文为 `operationId`、`role`、`requestId`、`sessionId`、`sha256`。同一身份、请求及摘要在原窗口内有效，回执返回 `receivedAt` 和原提交后八分钟的绝对 `expiresAt`，显示仍为排队。重复或冷重开沿原期限核对。实际开始仍由原执行者登记，图片调用须另取唯一许可。停后、过期或结果未知时沿同一原请求核对并保留执行记录。
 
 当前 attempt 的原 PNG、完整返回、候选摘要和原阶段保存状态全部核验成功且没有在途调用时，真实 completed 证明可允许同 owner 审核已有候选。原请求仍未知时，接续范围为 `candidate-review`，普通检查或运行回写保持未知；只有同 attempt、同候选摘要的有效 `commit-reviewed` 或 `reject-reviewed` 服务端回执才解除对应未知。后续阶段继续经过原 `advance`、原批准额度和隔离门禁，不重发原 attempt。
 

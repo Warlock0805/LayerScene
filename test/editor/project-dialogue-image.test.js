@@ -110,7 +110,10 @@ function imageRequest(context,source,operationId,extra={}) {
 
 test('原图分析的无媒体类型事件流保存组件清单，修订重开后只核对原请求',async t=>{
  const sent=[];
- const rawResult=JSON.stringify({...result,annotations:[{
+ const ownerWithNote='独立文字层：确认按钮文案，不合入 C01';
+ const rawResult=JSON.stringify({...result,ordinaryTexts:[{
+  ...result.ordinaryTexts[0],owner:ownerWithNote
+ }],annotations:[{
   ...result.annotations[0],includes:['蓝色底板','浅色描边'],excludes:['确认文字','外部阴影']
  }],visualNotes:['金点紧邻标题描边','制作前核对金点是否单独成层']});
  let blockListSave=true;
@@ -156,6 +159,7 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  assert.equal(task.result.visualNotes,'金点紧邻标题描边；制作前核对金点是否单独成层');
  assert.equal(sent.length,1);
  assert.equal(sent[0].tools,undefined);
+ assert.match(sent[0].input[0].content,/owner 必须逐字填写 JSON 字符串“独立文字层”。归属说明写入对应组件的 description/);
  assert.match(sent[0].input[0].content,/includes、excludes、visualNotes.*JSON 字符串.*10000 字符/);
  const parts=sent[0].input[1].content;
  const images=parts.filter(part=>part.type==='input_image');
@@ -191,11 +195,15 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  assert.equal(draft.basis.visualBasis.referenceId,source.id);
  assert.equal(draft.annotations[0].sourceSha256,source.sha256);
  assert.deepEqual(draft.annotations,task.result.annotations);
+ assert.deepEqual(draft.ordinaryTexts,result.ordinaryTexts);
  assert.equal(draft.visualNotes,task.result.visualNotes);
  assert.deepEqual(saved.referencePlanning.approvals,[]);
  const rejected=await f.request(f.path+'/revise',{operationId:'manual-array-annotation',sourceRevisionId:revision.id,
   result:{...revision.result,annotations:[{...revision.result.annotations[0],includes:['人工标注']}]}});
  assert.equal(rejected.status,400);
+ const rejectedOwner=await f.request(f.path+'/revise',{operationId:'manual-owner-with-note',sourceRevisionId:revision.id,
+  result:{...revision.result,ordinaryTexts:[{...revision.result.ordinaryTexts[0],owner:ownerWithNote}]}});
+ assert.equal(rejectedOwner.status,400);
  assert.equal((await f.api(f.path)).heads[revision.lineageId],revision.id);
  assert.equal((await f.api(path)).referencePlanning.versions.at(-1).digest,draft.digest);
  assert.equal(f.transportCalls(),0);
@@ -274,10 +282,16 @@ test('原图读取失败、图片能力被拒和无媒体类型流的越界坐�
  assert.match(page.$('#project-dialogue-history').children[2].children[2].textContent,/格式未通过校验/);
 });
 
-test('原图分析拒绝畸形说明和拼接后超长的标注与视觉说明',async t=>{
+test('原图分析拒绝无效文字归属、缺少排除依据及无效说明',async t=>{
  const longList=['蓝'.repeat(5000),'框'.repeat(5000)];
  const annotation=overrides=>[{...result.annotations[0],...overrides}];
+ const ordinaryTexts=owner=>[{...result.ordinaryTexts[0],owner}];
  const cases={
+  'component-owned-text':{ordinaryTexts:ordinaryTexts('图片组件：确认按钮文案')},
+  'empty-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：  ')},
+  'long-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：'+'文'.repeat(200))},
+  'missing-owner-exclusion':{ordinaryTexts:ordinaryTexts('独立文字层：不合入 C01'),
+   rows:[{...result.rows[0],description:'蓝色按钮底板，包含确认'},result.rows[1]]},
   'invalid-notes-type':{visualNotes:{text:'金点紧邻标题'}},
   'invalid-notes-list':{visualNotes:['金点紧邻标题',false]},
   'invalid-includes-list':{annotations:annotation({includes:['按钮底板',42]})},
@@ -314,7 +328,8 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
   if(sent.length===1)return completed();
   notifyDispatch();
   await pending;
-  return completed(JSON.stringify({...result,rows:result.rows.map(row=>({...row,name:'迟到建议 '+row.name}))}),{});
+  return completed(JSON.stringify({...result,rows:result.rows.map(row=>({...row,name:'迟到建议 '+row.name})),
+   ordinaryTexts:[{...result.ordinaryTexts[0],owner:'独立文字层: 确认按钮文案，不合入 C01'}]}),{});
  });
  const {source,bytes}=await sourceFixture(f),context=(await f.api(f.path)).context;
  await f.api(f.path,imageRequest(context,source,'original-image'));
@@ -352,6 +367,7 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
  const historical=state.revisions.find(revision=>revision.id===late.revisionId);
  assert.equal(historical.parentRevisionId,initial.revisionId);
  assert.equal(historical.result.rows[0].name,'迟到建议 主按钮底板');
+ assert.deepEqual(historical.result.ordinaryTexts,result.ordinaryTexts);
  const stale=await f.request(f.path+'/component-list',{revisionId:late.revisionId,pageId:context.pageId});
  assert.equal(stale.status,409);
  assert.equal((await f.api(path)).referencePlanning.versions.at(-1).digest,manual.digest);

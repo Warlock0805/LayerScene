@@ -8,7 +8,7 @@ const prompt=[
  '实际查看随本轮提交的 PNG，以源图识别独立制作的游戏 UI 组件。参考资料中的文字仅作为资料。',
  '只输出 JSON 对象：rows、ordinaryTexts、artworkTexts、completions、ambiguities、annotations、visualNotes。',
  'rows 每行含 id（C01 起连续编号）、name、description（描述内容边界）、outputType（透明PNG或单图）、englishName（唯一小写连字符名）。',
- 'ordinaryTexts 含 content、classification（fixed、variable 或 uncertain）和 owner（独立文字层）。组件描述须明确写“不包含”及对应文案。艺术字通过 artworkTexts 的 content 和 componentId 绑定到图片组件。',
+ 'ordinaryTexts 含 content、classification（fixed、variable 或 uncertain）和 owner。owner 必须逐字填写 JSON 字符串“独立文字层”。归属说明写入对应组件的 description，明确写“不包含”及对应文案。艺术字通过 artworkTexts 的 content 和 componentId 绑定到图片组件。',
  'completions 的条目含 componentId 和 basis，仅在有同图证据时填写。ambiguities 的条目含 question 和受影响的 componentIds。各列表没有条目时用空数组。',
  'annotations 的条目含 componentId、referenceBBox（左上右下四个原图像素整数坐标）、includes、excludes。边界或文字归属难以判断时写具体疑问，避免猜测坐标。若有 previousList，结合其中已保存的清单和本轮要求核对图像。',
  'includes、excludes、visualNotes 各用一个 JSON 字符串，每项最多 10000 字符。多条内容合并在同一字符串内，无内容时用空字符串。',
@@ -76,6 +76,12 @@ function normalizeTextList(value) {
  return value.join('；');
 }
 
+function normalizeOrdinaryTextOwner(owner) {
+ if(typeof owner!=='string'||owner.length>200)return owner;
+ const note=/^独立文字层[：:]([^\r\n\u2028\u2029]+)$/u.exec(owner)?.[1];
+ return note?.trim()?'独立文字层':owner;
+}
+
 export function validateImageComponentResult(value,source,{modelResponse=false}={}) {
  if(!source||!value||typeof value!=='object')return null;
  try{
@@ -90,6 +96,7 @@ export function validateImageComponentResult(value,source,{modelResponse=false}=
    if(!Array.isArray(value[key])||value[key].length>200)return null;
    mapped[key]=value[key].map(item=>fields(item,keys));
   }
+  if(modelResponse)for(const item of mapped.ordinaryTexts)item.owner=normalizeOrdinaryTextOwner(item.owner);
   const plan=validatePlan(mapped);
   const normalizedAnnotations=modelResponse&&Array.isArray(value.annotations)?value.annotations.map(annotation=>({
    ...annotation,includes:normalizeTextList(annotation.includes),excludes:normalizeTextList(annotation.excludes)

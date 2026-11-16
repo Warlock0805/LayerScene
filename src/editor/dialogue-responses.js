@@ -35,6 +35,20 @@ function finalText(response) {
   .map(part=>part.type==='refusal'?part.refusal:part.text).filter(text=>typeof text==='string').join('\n');
 }
 
+function validCompletedOutput(response) {
+ if(!Object.hasOwn(response,'output'))return true;
+ if(!Array.isArray(response.output))return false;
+ return response.output.every(item=>{
+  if(item?.type!=='message'||item.role!=='assistant')return true;
+  if(!Array.isArray(item.content))return false;
+  return item.content.every(part=>{
+   if(part?.type==='output_text')return typeof part.text==='string';
+   if(part?.type==='refusal')return typeof part.refusal==='string';
+   return true;
+  });
+ });
+}
+
 // SSE 数据按事件读取，保留终态前已经收到的文字。
 async function readResponse(response, withoutMediaType=false) {
  const decoder=new TextDecoder(),parts=new Map();
@@ -72,7 +86,7 @@ async function readResponse(response, withoutMediaType=false) {
   }
   const status={'response.completed':'completed','response.failed':'failed','response.incomplete':'incomplete'}[item.type];
   if(status&&remote?.status===status&&typeof remote?.id==='string'){
-   if(withoutMediaType&&status==='completed'&&Object.hasOwn(remote,'output')&&!Array.isArray(remote.output))malformed=true;
+   if(withoutMediaType&&status==='completed'&&!validCompletedOutput(remote))malformed=true;
    if(malformed)return null;
    const streamed=[...parts.values()].join('\n'),rawText=finalText(remote)||streamed;
    return {status,id,rawText,...(streamed&&streamed!==rawText?{streamedText:streamed}:{}),

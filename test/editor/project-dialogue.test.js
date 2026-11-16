@@ -196,10 +196,16 @@ test('文字分析缺少媒体类型时保留无法核对的响应与结构校�
  const validDelta=event('response.output_text.delta',{delta:JSON.stringify(result)});
  const inconsistent=event('response.output_text.delta',{response_id:'resp_different',delta:partial});
  const requestId='req_aabbccddeeff00112233445566778899';
+ const invalidOutputs=[
+  ['invalid-terminal-output',{}],
+  ['invalid-assistant-content',[{type:'message',role:'assistant',content:{}}]],
+  ['invalid-output-text',[{type:'message',role:'assistant',content:[{type:'output_text',text:42}]}]],
+  ['invalid-refusal',[{type:'message',role:'assistant',content:[{type:'refusal',refusal:[]}]}]]
+ ];
  const cases=[
-  {id:'invalid-terminal-output',response:()=>body(started+validDelta+
-   event('response.completed',{response:{id:'resp_text',status:'completed',output:{}}})),
-   reason:'malformed-stream',responseId:'resp_text',partial:JSON.stringify(result)},
+  ...invalidOutputs.map(([id,output])=>({id,response:()=>body(started+validDelta+
+   event('response.completed',{response:{id:'resp_text',status:'completed',output}})),
+   reason:'malformed-stream',responseId:'resp_text',partial:JSON.stringify(result)})),
   {id:'empty',response:()=>body(''),reason:'missing-body'},
   {id:'json-body',response:()=>body('{"error":"上游未完成"}\r\n\r\n'+done),reason:'malformed-stream'},
   {id:'html-body',response:()=>body('<html>\r\n\r\n'+done+'</html>'),reason:'malformed-stream'},

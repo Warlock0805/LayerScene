@@ -76,10 +76,11 @@ function normalizeTextList(value) {
  return value.join('；');
 }
 
-function normalizeOrdinaryTextOwner(owner) {
- if(typeof owner!=='string'||owner.length>200)return owner;
- const note=/^独立文字层[：:]([^\r\n\u2028\u2029]+)$/u.exec(owner)?.[1];
- return note?.trim()?'独立文字层':owner;
+function normalizeOrdinaryTextOwner({content,owner},rows) {
+ if(typeof owner!=='string'||typeof content!=='string'||owner.length>200)return owner;
+ const note=/^独立文字层[：:][ \t]*([^，,\r\n\u2028\u2029]+)[，,][ \t]*不合入 (C\d{2,3})$/u.exec(owner);
+ if(!note||note[1]!==content+'按钮文案'||!rows.some(row=>row?.id===note[2]))return owner;
+ return '独立文字层';
 }
 
 export function validateImageComponentResult(value,source,{modelResponse=false}={}) {
@@ -96,7 +97,7 @@ export function validateImageComponentResult(value,source,{modelResponse=false}=
    if(!Array.isArray(value[key])||value[key].length>200)return null;
    mapped[key]=value[key].map(item=>fields(item,keys));
   }
-  if(modelResponse)for(const item of mapped.ordinaryTexts)item.owner=normalizeOrdinaryTextOwner(item.owner);
+  if(modelResponse)for(const item of mapped.ordinaryTexts)item.owner=normalizeOrdinaryTextOwner(item,mapped.rows);
   const plan=validatePlan(mapped);
   const normalizedAnnotations=modelResponse&&Array.isArray(value.annotations)?value.annotations.map(annotation=>({
    ...annotation,includes:normalizeTextList(annotation.includes),excludes:normalizeTextList(annotation.excludes)

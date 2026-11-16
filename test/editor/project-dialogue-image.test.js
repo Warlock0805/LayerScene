@@ -287,10 +287,13 @@ test('原图分析拒绝无效文字归属、缺少排除依据及无效说明',
  const annotation=overrides=>[{...result.annotations[0],...overrides}];
  const ordinaryTexts=owner=>[{...result.ordinaryTexts[0],owner}];
  const cases={
+  'conflicting-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：实际已合入 C01，无法分离')},
+  'unknown-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案')},
+  'unknown-owner-component':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，不合入 C99')},
   'component-owned-text':{ordinaryTexts:ordinaryTexts('图片组件：确认按钮文案')},
   'empty-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：  ')},
-  'long-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：'+'文'.repeat(200))},
-  'missing-owner-exclusion':{ordinaryTexts:ordinaryTexts('独立文字层：不合入 C01'),
+  'long-owner-note':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，'+' '.repeat(200)+'不合入 C01')},
+  'missing-owner-exclusion':{ordinaryTexts:ordinaryTexts('独立文字层：确认按钮文案，不合入 C01'),
    rows:[{...result.rows[0],description:'蓝色按钮底板，包含确认'},result.rows[1]]},
   'invalid-notes-type':{visualNotes:{text:'金点紧邻标题'}},
   'invalid-notes-list':{visualNotes:['金点紧邻标题',false]},

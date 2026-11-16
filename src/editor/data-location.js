@@ -71,11 +71,11 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
   if(index.operationId!=='scope-'+scope||actual.scope!==undefined&&actual.scope!==scope||!legacy&&(index.scope!==scope||index.workspaceId!==actual.workspaceId||index.role!==actual.role||index.bindingId!==actual.binding.id||index.connectionGeneration!==actual.connectionGeneration))bad();
   return actual;
  };
- const inspectRecords=async(path,depth=0)=>{
+ const inspectRecords=async(path,{hostOperations=false,depth=0}={})=>{
   let entries;try{entries=await fs.readdir(path,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}
   for(const entry of entries){
    if(entry.isSymbolicLink())fail('原请求目录包含无法核对的位置，请保留原目录并核对。');
-   if(entry.isDirectory()){if(depth<1&&entry.name!=='queue-messages')await inspectRecords(join(path,entry.name),depth+1);continue;}
+   if(entry.isDirectory()){if(depth<1&&entry.name!=='queue-messages')await inspectRecords(join(path,entry.name),{depth:depth+1});continue;}
    if(entry.name.endsWith('.tmp'))fail('有尚未完成保存的原操作，请先核对原请求。');
    if(!entry.name.endsWith('.json'))continue;
    const value=JSON.parse(await fs.readFile(join(path,entry.name),'utf8'));
@@ -85,11 +85,13 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
    if(r.kind==='host-diagnostic-scope'||/^scope-/.test(r.operationId??''))r=await diagnosticIndex(r,path,entry.name);
    // 退役回执已使该根中的工程及回写失效；保留原记录的未知事实，不冒充操作终态。
    if(await retiredRecord(r,path))continue;
-   if(r.pendingReturn||r.inFlight||(!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
+   // 旧聊天链接只交给系统打开，回执未知时仍原样保存，没有业务结果等待写回。
+   const historyOpen=hostOperations&&r===value&&r.kind==='threads.open-history'&&r.state==='unknown'&&r.delivery?.status==='unknown'&&typeof r.operationId==='string'&&entry.name===hash(r.operationId)+'.json';
+   if(r.pendingReturn||r.inFlight||(!historyOpen&&!['completed','failed','bound','cancelled','closed'].includes(r.status??r.state)&&!(r.state==='verified'&&/^(?:probe-|evidence-)/.test(r.operationId??''))))fail('服务有在途、结果未确认或待保存的原操作，请先核对原请求。');
   }
  };
- if(directory)for(const name of ['.host-operations','.host-diagnostics','.routed-requests','.component-requests','.planning-requests'])await inspectRecords(join(directory,name));
- if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'));await inspectRecords(join(privateDirectory,'.connection-orders'));await inspectRecords(join(privateDirectory,'.host-diagnostics'));}
+ if(directory)for(const name of ['.host-operations','.host-diagnostics','.routed-requests','.component-requests','.planning-requests'])await inspectRecords(join(directory,name),{hostOperations:name==='.host-operations'});
+ if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'),{hostOperations:true});await inspectRecords(join(privateDirectory,'.connection-orders'));await inspectRecords(join(privateDirectory,'.host-diagnostics'));}
 }
 
 const markerName='.layerscene-migration.json';
@@ -196,6 +198,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
   },
   async beginMutation(){
    if(migrating)fail('数据正在复制校验，请等待完成后再编辑或核对原请求。');
+   if(selecting)fail('正在设置数据位置，请等待完成后再编辑。');
    activeWrites++;
    try{
     if(config?.migration&&pendingDirectory&&!config.migration.invalidated){
@@ -301,6 +304,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     if(target.directory!==root&&await fs.stat(join(target.directory,markerName)).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))fail('所选位置包含迁移记录，请通过“核对未完成迁移”核对源与目标，不能直接接入迁移快照。');
     await assertSourceSafe(fs,root,service,privateDirectory,target.directory);
     await assertSafe(fs,target.directory);
+    if(activeWrites)fail('工程或原请求正在处理，请等待完成后重新核对。');
     const selected={schemaVersion:1,directory:root,pendingDirectory:target.directory};await save(selected);config=selected;
     pendingDirectory=target.directory;return {...state(),message:'数据位置已保存，将在下次启动时核对并启用。当前服务继续使用原位置，请先保存工程并完成任务核对。'};
    }catch(error){if(error.status)throw error;fail('既有目录不可读取、格式不符或无法写入，请检查所选目录及权限；原配置已保留。');}

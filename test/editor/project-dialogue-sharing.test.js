@@ -192,6 +192,9 @@ test('旧聊天只沿冻结的项目与聊天访问，系统打开未知时重�
  await owner.service.bindConversation(project.id,{role:'planning',operationId:randomUUID(),actor:'user',evidence:'受控旧聊天',
   binding:{host:'local',projectId:codexProjectId,threadId,title:'原界面设计聊天'}});
  const {handoff}=await owner.api(path),operationId=randomUUID(),input={operationId,key:handoff.chats[0].key,threadId:otherThreadId,prompt:'任意消息',model:'任意模型'};
+ const receiptPath=path+'/open-history-chat?operationId='+operationId+'&key='+input.key;
+ assert.equal((await fetch(owner.origin+receiptPath)).status,403);
+ assert.equal((await owner.request(receiptPath)).status,404);
  const rejected=await owner.request(path+'/open-history-chat',input);
  assert.equal(rejected.status,409);
  assert.match((await rejected.json()).error,/原项目归属/);
@@ -206,29 +209,43 @@ test('旧聊天只沿冻结的项目与聊天访问，系统打开未知时重�
  try{
   const replay=await Promise.race([owner.api(path+'/open-history-chat',input),delay(5000,null,{ref:false})]);
   assert.equal(replay?.state,'unknown');
+  assert.deepEqual(await owner.api(receiptPath),replay);
+  assert.equal((await owner.request(receiptPath.replace(input.key,'different-chat'))).status,404);
+  const {operations}=await owner.api('/api/projects/'+project.id+'/conversations/operations');
+  assert.equal(operations.some(operation=>operation.operationId===operationId),false,'旧聊天打开回执由工程对话交接区显示');
   assert.deepEqual(navigations,['codex://threads/'+threadId]);
  }finally{release.resolve();}
  const uncertain=await opening;
  assert.equal(uncertain.state,'unknown');
  assert.match(uncertain.operation.message,/打开结果尚未确认/);
+ const archive=await owner.api('/api/projects/'+project.id+'/backup',{});
+ const {project:copy}=await owner.api('/api/project-import',{archive});
+ const copyPath=path.replace(project.id,copy.id);
+ assert.equal((await owner.api(copyPath)).handoff.chats[0].key,input.key);
+ assert.equal((await owner.request(receiptPath.replace(project.id,copy.id))).status,404);
  await owner.close();
  const resumed=await f.start('owner',{},codex,client);
  await resumed.api('/api/projects/'+project.id+'/open',{});
  assert.deepEqual(await resumed.api(path+'/open-history-chat',input),uncertain);
+ assert.deepEqual(await resumed.api(receiptPath),uncertain);
  assert.deepEqual(await resumed.api('/api/host/operations/'+operationId),uncertain);
  assert.deepEqual(inspections,Array.from({length:3},()=>({threadId,projectId:codexProjectId})));
  assert.deepEqual(navigations,['codex://threads/'+threadId]);
  assert.deepEqual(f.calls,[]);
 });
 
-test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷新浏览器均不重发',async t=>{
+for(const [status,expected] of [
+ ['accepted',/系统已接收旧聊天打开请求，请在 Codex 核对当前显示的聊天/],
+ ['rejected',/系统无法打开链接。 可按所列项目和聊天标识在 Codex 查找/],
+ ['unknown',/旧聊天打开结果尚未确认/]
+])test('页面丢失旧聊天打开回执后，刷新可核对原系统回执且不重发 '+status,async t=>{
  const threadId=randomUUID(),navigations=[],storage=new Map(),f=await fixture(t);
  const owner=await f.start('owner',{},{
   async inspectThread(target){return {...target,host:'local'};},
  },{
   async openLink(url){
    navigations.push(url);
-   return {status:'accepted'};
+   return {status,message:'系统无法打开链接。'};
   }
  });
  const project=await owner.api('/api/projects',{name:'旧聊天响应中断样本',width:360,height:640});
@@ -253,6 +270,23 @@ test('页面丢失旧聊天打开回执后保留原操作，重开交接和刷�
  assert.equal(reloaded.$(selector).disabled,true);
  assert.match(reloaded.$('#project-dialogue-handoff-feedback').textContent,/打开结果尚未确认/);
  await reloaded.click(selector);
+ assert.deepEqual(navigations,['codex://threads/'+threadId]);
+ const check=selector.replace('open-history-','check-history-');
+ assert.equal(reloaded.$(check)?.textContent,'核对原打开请求');
+ const openingKey=[...storage.keys()].find(key=>key.startsWith('layerscene-history-open:'));
+ const originalId=storage.get(openingKey),missingId=randomUUID();
+ storage.set(openingKey,missingId);
+ await reloaded.click(check);
+ assert.match(reloaded.$('#project-dialogue-handoff-feedback').textContent,/打开结果尚未确认/);
+ assert.equal(reloaded.$(selector).disabled,true);
+ assert.equal(reloaded.$(check).hidden,false);
+ assert.equal(storage.get(openingKey),missingId);
+ storage.set(openingKey,originalId);
+ await reloaded.click(check);
+ assert.match(reloaded.$('#project-dialogue-handoff-feedback').textContent,expected);
+ assert.equal(reloaded.$(selector).disabled,status==='unknown');
+ assert.equal(reloaded.$(check).hidden,status!=='unknown');
+ assert.equal(storage.get(openingKey),status==='unknown'?originalId:undefined);
  assert.deepEqual(navigations,['codex://threads/'+threadId]);
 });
 

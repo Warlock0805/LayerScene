@@ -86,6 +86,56 @@ test('迁移核对工程范围容量权限，确认后真实复制，当前服�
  assert.equal((await(await reopened.request('/api/data-location')).json()).pendingDirectory,null);
 });
 
+test('旧聊天打开请求进行中阻止切换数据目录，结束后保留未知回执并可迁移启用',async t=>{
+ const f=await setup(t),entered=Promise.withResolvers(),release=Promise.withResolvers(),opened=[];
+ const serverOptions={
+  codex:{async inspectThread(target){return {...target,host:'local'};}},
+  clientOptions:{async openLink(url){opened.push(url);entered.resolve();await release.promise;return {status:'unknown'};}}
+ };
+ const first=await f.start({serverOptions}),target=join(f.temporary,'旧聊天未知后迁移');
+ const project=await(await first.request('/api/projects',{name:'保留未知旧聊天回执',width:512,height:512})).json();
+ await managed(first,project);
+ const path='/api/projects/'+project.id+'/project-dialogue',handoff=(await(await first.request(path)).json()).handoff;
+ const operationId='unknown-history-open',key=handoff.chats[0].key,query='?operationId='+operationId+'&key='+key;
+ const existing=join(f.temporary,'旧聊天进行中不能切换');
+ await new ProjectService(existing).create({name:'另一个已存在的工程',width:512,height:512});
+ const plan=await inspect(first,target);
+ const opening=first.request(path+'/open-history-chat',{operationId,key});await entered.promise;
+ try{
+  const move=await first.request('/api/data-location/migrate',{directory:target,inspectionId:plan.inspectionId,confirmed:true});
+  assert.equal(move.status,409);
+  assert.match((await move.json()).error,/工程或原请求正在处理/);
+  assert.equal((await first.request('/api/data-location/existing',{directory:existing})).status,409);
+ }finally{release.resolve();}
+ const response=await opening;assert.equal(response.status,200);
+ const original=await response.json();assert.equal(original.state,'unknown');
+ const filename=createHash('sha256').update(operationId).digest('hex')+'.json';
+ const receipt=join(first.location.privateDirectory,'.host-operations',filename),bytes=await fs.readFile(receipt);
+ const legacy=join(first.location.root,'.host-operations',filename);
+ await fs.mkdir(join(first.location.root,'.host-operations'),{recursive:true});await fs.copyFile(receipt,legacy);
+ const routed=join(first.location.root,'.routed-requests');
+ await fs.mkdir(routed,{recursive:true});await fs.copyFile(receipt,join(routed,filename));
+ assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
+ await fs.unlink(join(routed,filename));
+ await fs.writeFile(legacy,JSON.stringify({...JSON.parse(bytes),kind:'threads.open-history-extra'}));
+ assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
+ await fs.writeFile(legacy,JSON.stringify({...JSON.parse(bytes),pendingReturn:{status:'completed'}}));
+ assert.equal((await first.request('/api/data-location/migration/inspect',{directory:target})).status,409);
+ await fs.writeFile(legacy,bytes);
+
+ const moved=await migrate(first,target);assert.equal(moved.status,200,await moved.clone().text());
+ assert.deepEqual(await fs.readFile(join(target,'.host-operations',filename)),bytes);
+ const before=await fs.readFile(first.location.configFile);
+ assert.deepEqual(await(await first.request(path+'/open-history-chat'+query)).json(),original);
+ assert.deepEqual(await fs.readFile(first.location.configFile),before);
+ const cold=await f.start({serverOptions});
+ assert.equal(cold.location.root,target);
+ assert.equal((await cold.request('/api/projects/'+project.id+'/open',{})).status,200);
+ assert.deepEqual(await(await cold.request(path+'/open-history-chat'+query)).json(),original);
+ assert.deepEqual(await fs.readFile(receipt),bytes);
+ assert.deepEqual(opened,['codex://threads/00000000-0000-0000-0000-000000000001']);
+});
+
 test('复制期间的新编辑被明确阻止，复制完成后的未保存编辑使待启用迁移失效，重开保持源根',async t=>{
  const f=await setup(t),first=await f.start();
  const p=await(await first.request('/api/projects',{name:'并发保护',width:512,height:512})).json();

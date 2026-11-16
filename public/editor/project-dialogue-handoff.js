@@ -25,35 +25,59 @@ export function initDialogueHandoff({find,api,refresh,isCurrent}) {
   }));
   chats.replaceChildren(...(state?.chats??[]).map(chat=>{
    const row=node('li',chat.role+' · '+chat.title+' · '+(chat.codexProjectName??chat.codexProjectId)+' · 聊天 '+chat.threadId);
-   const open=node('button','打开旧聊天');
-   open.type='button';
+   const open=node('button','打开旧聊天'),check=node('button','核对原打开请求');
+   open.type=check.type='button';
    open.id='project-dialogue-open-history-'+chat.key;
+   check.id='project-dialogue-check-history-'+chat.key;
+   const openingPath=scope.path+'/open-history-chat';
    const openingKey='layerscene-history-open:'+scope.path+'/'+chat.key;
    open.disabled=!!sessionStorage.getItem(openingKey);
+   check.hidden=!open.disabled;
    if(open.disabled&&!feedback.textContent)feedback.textContent=unknownOpening;
+   let checking=false;
+   function showReceipt(operationId,message,confirmed){
+    if(sessionStorage.getItem(openingKey)!==operationId)return;
+    if(confirmed)sessionStorage.removeItem(openingKey);
+    if(current?.path!==scope.path)return;
+    feedback.textContent=message;
+    const visibleOpen=chats.querySelector('#'+open.id),visibleCheck=chats.querySelector('#'+check.id);
+    if(visibleOpen&&visibleCheck){
+     visibleOpen.disabled=!confirmed;
+     visibleCheck.hidden=confirmed;
+     if(confirmed&&document.activeElement===visibleCheck)visibleOpen.focus();
+    }
+   }
+   function applyReceipt(operationId,result){
+    showReceipt(operationId,result?.operation?.message??unknownOpening,['completed','failed'].includes(result?.state));
+   }
    open.onclick=async()=>{
     if(sessionStorage.getItem(openingKey))return;
     const operationId=crypto.randomUUID();
     sessionStorage.setItem(openingKey,operationId);
     open.disabled=true;
-    let unconfirmed=true;
+    check.hidden=false;
     try{
-     const result=await api(scope.path+'/open-history-chat',{operationId,key:chat.key});
-     unconfirmed=!['completed','failed'].includes(result?.state);
-     if(current?.path===scope.path)feedback.textContent=result?.operation?.message??unknownOpening;
+     applyReceipt(operationId,await api(openingPath,{operationId,key:chat.key}));
     }catch(error){
-     unconfirmed=!error.status||error.status>=500;
-     if(current?.path===scope.path)feedback.textContent=unconfirmed?unknownOpening:error.message+' 可按所列项目和聊天标识在 Codex 查找。';
-    }finally{
-     if(!unconfirmed){
-      sessionStorage.removeItem(openingKey);
-      open.disabled=false;
-      const next=current?.path===scope.path&&chats.querySelector('#'+open.id);
-      if(next)next.disabled=false;
-     }
+     const unconfirmed=!error.status||error.status>=500;
+     showReceipt(operationId,unconfirmed?unknownOpening:error.message+' 可按所列项目和聊天标识在 Codex 查找。',!unconfirmed);
     }
    };
-   row.append(open);
+   check.onclick=async()=>{
+    const operationId=sessionStorage.getItem(openingKey);
+    if(!operationId||checking)return;
+    checking=true;
+    if(current?.path===scope.path)feedback.textContent='正在核对原打开请求…';
+    try{
+     const query='?operationId='+encodeURIComponent(operationId)+'&key='+encodeURIComponent(chat.key);
+     applyReceipt(operationId,await api(openingPath+query));
+    }catch{
+     showReceipt(operationId,unknownOpening,false);
+    }finally{
+     checking=false;
+    }
+   };
+   row.append(open,check);
    return row;
   }));
  }

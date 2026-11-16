@@ -5,6 +5,7 @@ import {digest} from './reference-planning.js';
 import {suiteStyle} from './suite-plan.js';
 import {directionReplacementFor, visualPageState, visualUnresolvedAttempt} from './page-state.js';
 import {assertApprovalExecution} from './portable-project.js';
+import {assertNewProductionApproval} from './workflow-task-control.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
 
 const identity=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
@@ -98,6 +99,7 @@ export function freezeDialogueProduction(service,project,value) {
   if(!visual.input||visual.input.digest!==body.inputDigest||approval?.inputDigest!==body.inputDigest||
      approval.actor!=='user'||approval.purpose!=='production'||approval.callAuthorized!==true||directionReplacementFor(project,{pageId:page.id,approvalId:approval.id}))
    throw service.editError('当前视觉稿范围缺少适用的用户批准，请在整体视觉稿中确认范围、预算和停止条件。',409);
+  assertNewProductionApproval(service,project,'visual',input.requestId,approval.id);
   if(suite&&(visual.input.width!==suite.page.width||visual.input.height!==suite.page.height))
    throw service.editError('原视觉稿批准的输入尺寸与规划页不一致，请核对实际制作范围。',409);
   if(visualUnresolvedAttempt(project,page.id))

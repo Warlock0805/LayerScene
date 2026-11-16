@@ -433,6 +433,134 @@ test('从指定方案复用原视觉批准，一次派发并回流原图，采�
  assert.equal(f.deliveries.length,1);
 });
 
+test('停止未开始的未知整体稿后，同一方案的新制作要求须另行批准且只交接一次',async t=>{
+ const f=await fixture(t),{pageId}=f;
+ const {visualDrafts}=await f.api(f.base+'/visual-input',{pageId,width:360,height:640,functions:'每日签到',visualRequirements:'蓝灰底色'});
+ const inputDigest=visualDrafts.input.digest;
+ const approve=async()=> (await f.api(f.base+'/approve-visual',{inputDigest,scope:'一份签到整体视觉稿',maxCalls:1,
+  stopCondition:'首份返回或失败即停止核对',actor:'user',purpose:'production',authorizationEvidence:'受控用户明确批准'})).visualDrafts.approvals.at(-1);
+ const operation=(requestId,approvalId)=>({requestId,targetThreadId:'00000000-0000-0000-0000-000000000001',
+  text:'制作冻结范围内的签到整体视觉稿',context:{projectId:f.project.id,pageId,inputDigest,approvalId}});
+ const callback=(envelope,status,result)=>f.request('/api/visual-codex/callback/'+envelope.requestId,{
+  requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,result,
+  ...(status==='unknown'?{error:'受控原请求结果待核对'}:{}),
+  ...(status==='completed'?{response:'受控原图',source:{host:'controlled',interface:'test',responseId:envelope.requestId}}:{})
+ },{Authorization:'Bearer '+envelope.callback.token});
+ const claim=envelope=>callback(envelope,'running',{operation:'claim-dispatch',attemptId:envelope.context.attemptId,
+  inputDigest,parameters:envelope.context.parameters});
+
+ // 同一页已有保存的原图，未知请求本身尚未获得图片调用许可。
+ const artworkApproval=await approve();
+ const {sessionToken}=await f.api('/api/visual-codex/binding');
+ await f.api('/api/visual-codex/requests',operation('preserved-visual',artworkApproval.id),{'X-LayerScene-Session':sessionToken});
+ const artwork=f.deliveries[0];
+ assert.equal((await (await claim(artwork)).json()).application.dispatchGranted,true);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const raw=Buffer.from(JSON.stringify({image:'data:image/png;base64,'+png.toString('base64')}));
+ await writeFile(artwork.context.storage.rawResultPath,raw,{flag:'wx'});
+ const completed=await callback(artwork,'completed',{projectId:f.project.id,pageId,inputDigest,requestDigest:artwork.context.requestDigest,
+  attemptId:artwork.context.attemptId,rawResultPath:artwork.context.storage.rawResultPath,rawResultSha256:hash(raw),
+  png:{pointer:'/image',encoding:'data-url',sha256:hash(png)}});
+ assert.equal((await completed.json()).application.status,'applied');
+ const [candidate]=(await f.api(f.base)).visualDrafts.candidates;
+ const savedImage=async server=>Buffer.from(await (await server.request(f.base+'/visual-original-images/'+candidate.id)).arrayBuffer());
+ assert.deepEqual(await savedImage(f),png);
+
+ const oldApproval=await approve(),page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#project-dialogue-button');
+ const chooseVisual=()=>page.click('#project-dialogue-make-visual-'+f.revisionId);
+ await chooseVisual();
+ const [original]=(await f.api(f.path)).production;
+ const pending=f.base+'/pending-drafts',originalDraft=pending+'/'+original.intent.id;
+ const oldRequestId='dialogue-production-'+original.intent.id;
+ await f.api(pending,{productionIntentId:original.intent.id,role:'planning',operation:{path:'/api/visual-codex/requests',
+  input:operation(oldRequestId,oldApproval.id)}});
+ const {draft}=await f.api(originalDraft+'/review',{confirmed:true});
+ assert.equal((await f.api(originalDraft+'/submit',{confirmed:true,revision:draft.revision})).draft.stage,'submitted');
+ const oldEnvelope=f.deliveries.at(-1);
+ assert.equal(oldEnvelope.requestId,oldRequestId);
+ assert.equal((await callback(oldEnvelope,'unknown')).status,200);
+ const oldVisual=(await f.api(f.base)).visualDrafts;
+ const oldAttempt=oldVisual.attempts.find(item=>item.requestId===oldRequestId);
+ const oldRequest=oldVisual.requests.find(item=>item.requestId===oldRequestId);
+ assert.equal(oldAttempt.status,'unknown');
+ assert.equal(oldAttempt.startedAt,undefined);
+ assert.equal(oldAttempt.dispatchedAt,undefined);
+ assert.equal(oldRequest.execution?.startedAt??null,null);
+
+ await page.click('#project-dialogue-back');
+ await page.click('#project-dialogue-button');
+ await page.click('#project-dialogue-stop-'+oldRequestId);
+ const [stopped]=(await f.api(f.path)).production;
+ assert.equal(stopped.tasks[0].control.state,'stopped');
+ assert.equal(stopped.tasks[0].state,'unknown');
+ assert.equal(stopped.tasks[0].budgetTransferable,false);
+ assert.deepEqual(stopped.tasks[0].budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:0,remainingCalls:1});
+ assert.deepEqual(stopped.handoff.approvals,[oldApproval]);
+ assert.equal((await claim(oldEnvelope)).status,409);
+ await chooseVisual();
+ await chooseVisual();
+ assert.deepEqual((await f.api(f.path)).production.map(entry=>entry.intent),[original.intent]);
+ assert.deepEqual(f.deliveries.map(item=>item.requestId),['preserved-visual',oldRequestId]);
+
+ await page.click('#project-dialogue-follow-'+f.revisionId);
+ const requirements='按这版方案生成整体视觉稿。';
+ page.$('#project-dialogue-input').value=requirements;
+ await page.click('#project-dialogue-submit');
+ const entries=(await f.api(f.path)).production;
+ assert.equal(entries.length,2);
+ const next=entries[1].intent,nextDraft=pending+'/'+next.id,nextRequestId='dialogue-production-'+next.id;
+ assert.notEqual(next.id,original.intent.id);
+ assert.equal(next.revisionId,original.intent.revisionId);
+ assert.equal(next.context.pageId,pageId);
+ assert.equal(next.source,'message');
+ assert.equal(next.text,requirements);
+ assert.equal(entries[1].draft,null);
+
+ const stale=await f.request(pending,{productionIntentId:next.id,role:'planning',operation:{path:'/api/visual-codex/requests',
+  input:operation(nextRequestId,oldApproval.id)}});
+ assert.equal(stale.status,409);
+ assert.match((await stale.json()).error,/原批准对应的执行安排已结束/);
+ assert.equal((await f.request(nextDraft)).status,404);
+ await page.click('#project-dialogue-production-configure-'+next.id);
+ await page.click('#visual-step-approval');
+ await page.click('#visual-approve');
+ const newApproval=(await f.api(f.base)).visualDrafts.approvals.at(-1);
+ assert.notEqual(newApproval.id,oldApproval.id);
+ assert.equal(newApproval.inputDigest,inputDigest);
+ assert.equal(newApproval.maxCalls,1);
+ assert.equal(page.$('#visual-submit').disabled,false,page.$('#visual-submit').title);
+ assert.equal(f.deliveries.length,2);
+ await page.click('#visual-submit');
+ await page.click('#pending-draft-review-'+next.id);
+ await page.click('#pending-draft-start-'+next.id);
+ const submitted=await f.api(nextDraft);
+ assert.equal(submitted.draft.stage,'submitted');
+ assert.equal(submitted.draft.requestId,nextRequestId);
+ assert.deepEqual(submitted.draft.productionHandoff.approvals,[newApproval]);
+ const duplicate=await f.api(nextDraft+'/submit',{confirmed:true,revision:submitted.draft.revision});
+ assert.equal(duplicate.draft.requestId,nextRequestId);
+ assert.deepEqual(f.deliveries.map(item=>item.requestId),['preserved-visual',oldRequestId,nextRequestId]);
+ assert.equal(f.deliveries.at(-1).context.approvalId,newApproval.id);
+
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const after=(await reopened.api(f.base)).visualDrafts;
+ assert.deepEqual(after.attempts.find(item=>item.requestId===oldRequestId),oldAttempt);
+ assert.deepEqual(after.requests.find(item=>item.requestId===oldRequestId),oldRequest);
+ assert.deepEqual(after.approvals.slice(0,2),[artworkApproval,oldApproval]);
+ assert.deepEqual(await savedImage(reopened),png);
+ const [oldEntry,newEntry]=(await reopened.api(f.path)).production;
+ assert.deepEqual(oldEntry.tasks[0].control,stopped.tasks[0].control);
+ assert.deepEqual(oldEntry.tasks[0].budget,stopped.tasks[0].budget);
+ assert.equal(newEntry.tasks[0].approvalId,newApproval.id);
+ assert.equal(newEntry.tasks[0].budget.remainingCalls,1);
+ assert.equal(f.analyses.length,1);
+ assert.equal(f.deliveries.length,3);
+});
+
 test('较新修订使未派发的旧交接重新核对，旧方案和批准记录仍可查看',async t=>{
  const f=await fixture(t),intentRequest={operationId:'original-handoff',source:'result-button',kind:'visual',revisionId:f.revisionId,pageId:f.pageId};
  const {intent}=await f.api(f.path+'/production',intentRequest);

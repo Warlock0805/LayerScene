@@ -23,10 +23,16 @@ export function directionReplacementFor(project,target){
   a.stage==='component'&&a.approvalId===approvalId&&a.pageId===target.pageId&&a.componentId===target.componentId||
   a.stage==='visual'&&a.approvalId===approvalId&&a.pageId===target.pageId));
 }
+export function visualStoppedBeforeExecution(project,requestId){
+ const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===requestId);
+ const request=project.visualDrafts?.requests?.find(item=>item.requestId===requestId);
+ return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&!request?.execution?.startedAt&&
+  project.projectDialogue?.controls?.findLast(control=>control.stage==='visual'&&control.requestId===requestId)?.state==='stopped';
+}
 export function visualUnresolvedAttempt(project,pageId){
  return visualPageState(project,pageId).attempts.some(a=>
   !['completed','failed','result-rejected'].includes(a.status)&&!directionReplacementFor(project,{...a.context,requestId:a.requestId})&&
-  (a.dispatchedAt||project.projectDialogue?.controls?.findLast(control=>control.stage==='visual'&&control.requestId===a.requestId)?.state!=='stopped'));
+  !visualStoppedBeforeExecution(project,a.requestId));
 }
 export function visualDetailForkFor(project,pageId,inputDigest){
  return (project.pageOperations??[]).find(record=>record.kind==='fork-visual-detail'&&record.input.pageId===pageId&&record.input.inputDigest===inputDigest);

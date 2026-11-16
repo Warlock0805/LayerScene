@@ -14,10 +14,10 @@ const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(value);
 const fields=['projectId','bindingId','threadId','hostId','role'];
 const sessionView=({sessionId,operationId,scope,expiresAt,createdAt})=>({sessionId,operationId,scope:structuredClone(scope),expiresAt,createdAt});
 const marker='LAYERSCENE_REQUEST_JSON\n';
-const receipt=route=>({accepted:true,delivery:'direct',requestId:route.requestId,sessionId:route.sessionId,status:'accepted',...(route.diagnosticMessage?{diagnosticMessage:structuredClone(route.diagnosticMessage)}:{})});
+const receipt=route=>({accepted:true,delivery:'direct',requestId:route.requestId,sessionId:route.sessionId,status:'accepted',...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{}),...(route.diagnosticMessage?{diagnosticMessage:structuredClone(route.diagnosticMessage)}:{})});
 
 // 仅由本机服务在独立核验原生身份后注册；此模块不接受 HTTP 自报身份。
-export function createCurrentSessionDelivery({directory,transport,wake,withRequestState,now=()=>Date.now()}={}) {
+export function createCurrentSessionDelivery({directory,transport,wake,withRequestState,acknowledgeRequest,now=()=>Date.now()}={}) {
  if(!isAbsolute(directory??''))fail('当前会话交付需要独立私有绝对目录',400);
  directory=resolve(directory);
  const registry=join(directory,'registry.json');
@@ -69,7 +69,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   try{return await pending;}finally{if(transactions.get(directory)===pending)transactions.delete(directory);}
  }
  async function wakeRoute(requestId){
-  const pending=await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);return requestState(route,session,async status=>{if(status.claimable!==true)return null;const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};await save();return {session:sessionView(session),requestId,token};});});
+  const pending=await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);return requestState(route,session,async status=>{if(status.claimable!==true)return null;const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};await save();return {session:sessionView(session),requestId,token,...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};});});
   if(!pending)return;
   let result;try{const receipt=await wake(pending);if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now()};}catch(error){result={status:error.delivery==='rejected'?'unavailable':'unknown',message:error.delivery==='rejected'?'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。':'宿主唤醒接收结果待核对；请核对原请求，避免重复执行。'};}
   await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(route?.wake){Object.assign(route.wake,result);await save();}});
@@ -145,6 +145,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      try{if(await read(path)!==text)fail('原请求文件已有不同冻结信封');}catch(error){if(error.code!=='ENOENT')throw error;await write(path,text);}
      const route={requestId:frozen.requestId,inputDigest,digest,mode:'direct',sessionId:session.sessionId,state:'accepted',claimed:false};
      if(frozen.context?.kind==='visual-draft'&&frozen.executionContract?.protocol==='planning-execution-v1')route.executionProtocol=frozen.executionContract.protocol;
+     if(acknowledgeRequest&&route.executionProtocol&&!frozen.context.input?.detailTarget)route.handoffAcknowledgement=true;
      if(frozen.context?.kind==='host-diagnostic'){
       route.diagnosticMessage={path,sha256:digest};
       Object.assign(route.diagnosticMessage,diagnosticExecution({...route.diagnosticMessage,requestId:frozen.requestId,targetThreadId:frozen.targetThreadId,diagnostic:frozen.diagnostic}));
@@ -166,13 +167,30 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     if(!route.claimed&&status.claimable!==true)return {sessionId,requestId,claimGranted:false,status:status.status};
     const path=join(directory,requestId+'.envelope.json');
     const claimGranted=!route.claimed;
-    if(claimGranted){route.claimed=true;await save();}
+    if(claimGranted){
+     route.claimed=true;
+     if(route.handoffAcknowledgement)route.claimTokenDigest=sha(input.token);
+     await save();
+    }
     return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
-     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope)}:{}),
+     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement)}:{}),
+     ...(claimGranted&&route.handoffAcknowledgement?{acknowledgement:true}:{}),
     };
     });
    });
+  },
+  async acknowledge({sha256,...selector},verifyScope) {
+   const {envelope,sessionId}=await locked(async state=>{
+    const {session,route}=authenticated(state,selector);
+    requireValid(session);
+    if(!acknowledgeRequest||!route.handoffAcknowledgement||!route.claimed||typeof sha256!=='string'||sha256!==route.digest)
+     fail('接收回执需要本次已领取的原整体视觉稿及冻结信封摘要');
+    if(!route.claimTokenDigest||!timingSafeEqual(Buffer.from(route.claimTokenDigest),Buffer.from(sha(selector.token))))
+     fail('接收回执需要本次领取所用的原主聊天凭据',403);
+    return {envelope:await frozenRequest(route,session),sessionId:session.sessionId};
+   });
+   return acknowledgeRequest(envelope,{sessionId,sha256},verifyScope);
   },
   async requestStatus(input={}){
    return locked(async state=>{

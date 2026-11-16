@@ -2,7 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
-import {analysisStage,earlierAnalysisWait,linkedProduction,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
+import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduction,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -37,7 +37,7 @@ import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
-import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertBatchExecution } from './portable-project.js';
+import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution } from './portable-project.js';
 import { retireUnstartedBatch, unstartedBatchRetirementState } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
@@ -66,7 +66,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const subscription=createSubscription({readOriginalOutcome:input=>projectDialogue.readOriginalOutcome(input),privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),acknowledgeRequest:acknowledgeVisualHandoff,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -246,6 +246,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
   }};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
+  async function acknowledgeVisualHandoff(envelope,proof,verifyScope){
+    const {projectId}=envelope.context;
+    await clientConnection.getConnectionGeneration();
+    return service.candidateOperation(projectId,()=>withWorkflowAdmission(service,projectId,()=>visualBridge.acknowledgeDirectHandoff(envelope,proof,record=>{
+      verifyScope();
+      assertRequestExecution(service,projectId,record.requestId);
+      assertApprovalExecution(service,projectId,record.context.approvalId);
+      assertProductionDispatch(service,'visual',record,{wait:false});
+      const mirrored=service.current(projectId).visualDrafts?.requests.find(item=>item.requestId===record.requestId);
+      return !isDeepStrictEqual(mirrored?.responseWait,record.responseWait);
+    })));
+  }
   async function businessRequestState(envelope,decide){
     const production=envelope.context?.kind==='component-generation-continue',continuation=production||envelope.context?.kind==='component-generation-resume',requestId=continuation?envelope.context.originalRequestId:envelope.requestId;
     const sources=[['editing','codex',bridge],['planning','planning-codex',planningBridge],['suite','suite-codex',suiteBridge],['visual','visual-codex',visualBridge],['component','component-codex',componentBridge]];
@@ -275,6 +287,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }
     const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
     if(terminal)return decide({status:terminal.status,claimable:false});
+    const wait=latest.responseWait;
+    if(wait?.directHandoff&&wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt)))
+      return decide({status:'unknown',claimable:false});
     return decide({status:latest.status,claimable:['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
   }
   async function verifyProductionConnection(record,stage){
@@ -429,6 +444,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const result=await currentSession.completeSelected(nativeSessionComplete[1],/^Bearer (.+)$/.exec(req.headers.authorization)?.[1],input);wakePreparations(nativeSessionComplete[1]);return send(200,result);
       }
       const nativeSessionClaim=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/claim$/);
+      const nativeSessionAcknowledgement=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/acknowledge$/);
       const nativeSessionStatus=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session\/request-status$/);
       if(nativeSessionStatus&&req.method==='GET'){
         if(!/^Bearer (.+)$/.test(req.headers.authorization??''))throw new ProjectError('原请求状态查询需要受限认证',403);
@@ -443,6 +459,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('当前聊天领取格式无效');}
         if(Object.hasOwn(input,'sessionToken'))throw new ProjectError('原生领取凭据仅使用认证头',400);
         return send(200,await currentSession.claim(nativeSessionClaim[1],{...input,sessionToken:/^Bearer (.+)$/.exec(req.headers.authorization)?.[1]}));
+      }
+      if(nativeSessionAcknowledgement&&req.method==='POST'){
+        const bearer=/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1];
+        if(!bearer)throw new ProjectError('接收回执需要原主聊天认证',403);
+        if(req.headers['content-type']?.split(';')[0]!=='application/json')throw new ProjectError('请使用 JSON 提交接收回执',415);
+        const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>4096)throw new ProjectError('接收回执过大',413);chunks.push(chunk);}
+        let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('接收回执格式无效',400);}
+        releaseMutation=await beginMutation();
+        return send(200,await currentSession.acknowledge(nativeSessionAcknowledgement[1],input,bearer));
       }
       const diagnosticReturn=url.pathname.match(/^\/api\/host\/diagnostics\/(probe-[a-f0-9]{64})\/result$/);
       if(diagnosticReturn&&req.method==='POST'){

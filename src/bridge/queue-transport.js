@@ -57,9 +57,11 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
   ];
 }
 
-export function currentSessionVisualExecutionInstructions(envelope) {
+export function currentSessionVisualExecutionInstructions(envelope,acknowledgement) {
   return [
-    '原界面设计聊天先核对本次直接领取回执 claimGranted=true，再核对 handoff.path 原字节 SHA-256 等于 handoff.sha256 及原信封的 requestId、targetThreadId、工程、界面和版本。核对通过即按下述步骤立即委派，将完整原信封及执行说明交给同一次实际临时执行者。主聊天的资料核对止于该冻结信封。仅在确有零容量且需回写 execution-wait 时，主聊天先按下述回环说明核对原回写连接。',
+    '原界面设计聊天先核对本次直接领取回执 claimGranted=true，再核对 handoff.path 原字节 SHA-256 等于 handoff.sha256 及原信封的 requestId、targetThreadId、工程、界面和版本。',
+    ...(acknowledgement?['原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 和 expiresAt 确认送达，expiresAt 是原提交起实际开始的绝对上限。收到确认后立即委派；拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
+    '按下述步骤立即委派，将完整原信封及执行说明交给同一次实际临时执行者。主聊天的资料核对止于该冻结信封。仅在确有零容量且需回写 execution-wait 时，主聊天先按下述回环说明核对原回写连接。',
     ...planningExecutionInstructions('界面设计聊天', [
       '以下由同一次委派的实际执行者处理。核对冻结资料、实际宿主与原回写连接，再按原协议领取执行名额及登记实际开始。图片调用前仍须取得本次唯一图片许可。',
       ...artifactInstructionsFor(envelope),
@@ -95,7 +97,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
         ...(envelope.currentSessionStatus?['先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。']:[]),
-        '对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。',
+        `对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取${envelope.handoffAcknowledgement?'及首次领取回执对应的接收确认':''}，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。`,
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
         '领取响应含executionInstructions时，核对原冻结信封后依次遵循该说明，并将同一说明与原冻结信封一并转交给原职责聊天实际委派的临时执行者。',
         '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始和完成须由原认证callback回写；本通知或队列接收不能作为执行证明。',

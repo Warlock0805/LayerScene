@@ -13,12 +13,12 @@ const validId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(valu
 const marker='current-session-open-v1:';
 
 // 当前聊天身份只由本机原生索引核验；会话凭据及交付记录均在工程之外。
-export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,inspectThread,createMainThread,transport,withRequestState,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
+export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,inspectThread,createMainThread,transport,withRequestState,acknowledgeRequest,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
  directory=resolve(directory);
  const challengeDirectory=join(directory,'challenges');
  let serial=Promise.resolve(),origin;const creating=new Set(),creationReturns=new Map();
  const lock=fn=>{const next=serial.catch(()=>{}).then(fn);serial=next;return next;};
- const delivery=createCurrentSessionDelivery({directory:join(directory,'delivery'),transport,withRequestState,now,...(transport?.wake?{wake:async({session,requestId,token})=>{if(!origin)fail('宿主唤醒服务地址尚未就绪');const record=await ensureConnection(session.scope.projectId,session.scope.bindingId);if(verifyAvailability){const checked=await verifyAvailability({binding:record.binding,connectionGeneration:record.connectionGeneration});if(checked?.status!=='available')throw Object.assign(new Error(checked?.message??'当前宿主连接尚未核实'),{delivery:'rejected'});}assertFrozen(record,{bound:true});const selectors=new URLSearchParams({operationId:record.operationId,role:session.scope.role,requestId});return delivery.notifyIfPending({sessionId:session.sessionId,requestId,token},()=>transport.wake({requestId:'wake-'+requestId,targetThreadId:session.scope.threadId,text:'处理工程主聊天已保存的原请求',context:{kind:'current-session-wake',projectId:session.scope.projectId},currentSessionStatus:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/request-status?'+selectors},currentSessionClaim:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/claim',operationId:record.operationId,role:session.scope.role,sessionToken:token,requestId}}));}}:{})});
+ const delivery=createCurrentSessionDelivery({directory:join(directory,'delivery'),transport,withRequestState,acknowledgeRequest,now,...(transport?.wake?{wake:async({session,requestId,token,handoffAcknowledgement})=>{if(!origin)fail('宿主唤醒服务地址尚未就绪');const record=await ensureConnection(session.scope.projectId,session.scope.bindingId);if(verifyAvailability){const checked=await verifyAvailability({binding:record.binding,connectionGeneration:record.connectionGeneration});if(checked?.status!=='available')throw Object.assign(new Error(checked?.message??'当前宿主连接尚未核实'),{delivery:'rejected'});}assertFrozen(record,{bound:true});const selectors=new URLSearchParams({operationId:record.operationId,role:session.scope.role,requestId});return delivery.notifyIfPending({sessionId:session.sessionId,requestId,token},()=>transport.wake({requestId:'wake-'+requestId,targetThreadId:session.scope.threadId,text:'处理工程主聊天已保存的原请求',...(handoffAcknowledgement?{handoffAcknowledgement:true}:{}),context:{kind:'current-session-wake',projectId:session.scope.projectId},currentSessionStatus:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/request-status?'+selectors},currentSessionClaim:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/claim',operationId:record.operationId,role:session.scope.role,sessionToken:token,requestId}}));}}:{})});
  const file=id=>join(directory,hash(id)+'.json');
  async function read(id){try{return JSON.parse(await readFile(file(id),'utf8'));}catch(error){if(error.code==='ENOENT')return null;fail('当前聊天接入记录无法核对，请保留原操作');}}
  async function save(record){record.updatedAt=now();await mkdir(directory,{recursive:true,mode:0o700});const temporary=file(record.operationId)+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(record),{mode:0o600,flag:'wx'});const waits=[20,40,80,160,200];for(let attempt=0;;attempt++)try{await renameFile(temporary,file(record.operationId));break;}catch(error){if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;await delay(waits[attempt]);}}
@@ -164,7 +164,19 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   await delivery.requestStatus(selector).catch(error=>{if(error.reasonCode==='current-session-rejected')fail(error.message,error.status);throw error;});
   r=await ensureConnection(id,r.binding.id);
   await getConnectionGeneration();assertFrozen(r,{bound:true});
-  return delivery.claim(selector).catch(error=>{if(error.reasonCode==='current-session-rejected')fail(error.message,error.status);throw error;});
+  const {acknowledgement,...result}=await delivery.claim(selector).catch(error=>{if(error.reasonCode==='current-session-rejected')fail(error.message,error.status);throw error;});
+  return acknowledgement?{...result,acknowledgement:{url:origin+'/api/projects/'+id+'/current-session/acknowledge'}}:result;
+ }
+ async function acknowledge(id,input,bearer){
+  if(!input||typeof input!=='object'||Array.isArray(input)||
+    Object.keys(input).some(key=>!['operationId','role','requestId','sessionId','sha256'].includes(key))||
+    input.role!==undefined&&input.role!=='planning')fail('整体视觉稿接收回执格式无效',400);
+  const original=await load(id,input.operationId),r=input.role===undefined?original:scopedRecord(original,input.role);
+  if(r?.role!=='planning'||r.state!=='ready'||r.session?.sessionId!==input.sessionId||!r.session)
+   fail('整体视觉稿接收回执与原会话不匹配',403);
+  const verifyScope=()=>assertFrozen(r,{bound:true});
+  try{return await delivery.acknowledge({sessionId:input.sessionId,token:bearer,requestId:input.requestId,sha256:input.sha256},verifyScope);}
+  catch(error){if(error.reasonCode==='current-session-rejected')fail(error.message,error.status);throw error;}
  }
  async function requestStatus(id,input){
   rejectClientIdentity(input);if(Object.keys(input).some(key=>!['operationId','role','sessionToken','requestId'].includes(key)))fail('原请求状态查询选择器无效',400);
@@ -282,5 +294,5 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  }
  async function completeSelected(id,bearer,input){const r=await load(id,input.operationId);if(!r.selection||typeof bearer!=='string'||!timingSafeEqual(Buffer.from(r.selection.tokenDigest),Buffer.from(hash(bearer))))fail('所选主聊天核验凭据不匹配',403);if(input.threadId!==r.selection.threadId)fail('核验回写不是原先选择的主聊天',403);return complete(id,input);}
  async function inspectBinding(projectId,bindingId){let r=await trustedRecord(projectId,bindingId);if(!r)return null;try{r=await ensureConnection(projectId,bindingId);await getConnectionGeneration();assertFrozen(r,{bound:true});if(r.state!=='ready')fail('当前聊天直接交付尚未就绪，请核对原接入操作');return {verified:true,expiresAt:r.expiresAt,operationId:r.operationId};}catch(error){return {verified:false,operationId:r.operationId,message:error.message+'；请沿原接入记录重新核验。'};}}
- return {begin,complete,inspect,claim,requestStatus,submit,probeChallenge,inspectBinding,create,prepareSelected,completeSelected,inspectSelection,selectionHistory,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
+ return {begin,complete,inspect,claim,acknowledge,requestStatus,submit,probeChallenge,inspectBinding,create,prepareSelected,completeSelected,inspectSelection,selectionHistory,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
 }

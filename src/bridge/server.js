@@ -7,6 +7,8 @@ const secret = () => randomBytes(32).toString('hex');
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const bad = (status, message) => Object.assign(new Error(message), { status });
 const nonempty = (v, max = 12000) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+const directHandoffInitialMs = 120000;
+const directHandoffStartMs = 480000;
 const preDispatchRejections=new WeakMap();
 export function preDispatchRejection(error){const value=error&&typeof error==='object'?preDispatchRejections.get(error):null;return value?structuredClone(value):null;}
 
@@ -38,7 +40,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const coordinationTransactions = new Map();
   const timers = new Set();
   let origin;
-  const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, retrying, ...value }) => value;
+  const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, retrying, acknowledging, acknowledgementMirrorPending, ...value }) => value;
   const digest = (token) => createHash('sha256').update(token).digest('hex');
   const credentials = (saved) => {
     if (!/^[a-f0-9]{64}$/i.test(saved.tokenDigest ?? '') || (saved.tokenDigests !== undefined && (!Array.isArray(saved.tokenDigests) || saved.tokenDigests.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))))) throw bad(409, '原请求认证记录不完整，请核对原请求。');
@@ -51,13 +53,36 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!saved) return undefined;
       if (saved.record?.requestId !== id) throw bad(409, '原请求认证记录不完整，请核对原请求。');
       const record = { ...view(saved.record), ...credentials(saved) };
-      if (!requests.has(id)){requests.set(id, record);restoredRequests.add(id);}
+      if (!requests.has(id)){
+        requests.set(id, record);restoredRequests.add(id);
+        if (record.responseWait?.directHandoff && record.responseWait.status === 'waiting') scheduleResponseWait(record);
+      }
       return requests.get(id);
     }).finally(() => restoring.delete(id)));
     return restoring.get(id);
   }
   const queueReason = (value) => ['busy', 'not-loaded'].includes(value) ? value : 'unverified';
   const terminal = (r) => ['completed', 'failed', 'closed'].includes(r.status);
+  function clearResponseTimer(record) {
+    clearTimeout(record.timer);
+    timers.delete(record.timer);
+  }
+  function scheduleResponseWait(record) {
+    clearResponseTimer(record);
+    if (terminal(record) || record.responseWait.status !== 'waiting') return;
+    const expire = () => {
+      clearResponseTimer(record);
+      const error = record.responseWait.handoffReceived
+        ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
+        : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
+      finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
+    };
+    const remaining = Date.parse(record.responseWait.expiresAt) - Date.now();
+    if (!(remaining > 0)) return expire();
+    record.timer = setTimeout(expire, remaining);
+    timers.add(record.timer);
+    record.timer.unref();
+  }
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
     const reviewed=patch.application?.unknownReconciled,unknownReconciled=reviewed&&!r.reconciledUnknown?.appliedAt&&reviewed.reviewOperationId===r.reconciledUnknown?.reviewOperationId&&reviewed.attemptId===r.reconciledUnknown?.attemptId;
@@ -72,7 +97,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if(status==='queued')r.queuedAt??=r.updatedAt;
     if(r.executionContract&&['completed','failed'].includes(status)&&r.execution?.reservedAt&&!r.execution.endedAt){r.execution.endedAt=r.updatedAt;r.execution.state=status;r.execution.endEvidence=structuredClone(r.source??{error:r.error});}
     if (status !== 'unknown') { r.lastConfirmedStatus = status; r.error = patch.error ?? null; }
-    if (terminal(r)) { clearTimeout(r.timer); timers.delete(r.timer); }
+    if (terminal(r)) clearResponseTimer(r);
     if (saveRequest || onRecordChange) {
       const snapshot = structuredClone(view(r));
       delete snapshot.persistenceError;
@@ -122,19 +147,71 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     }
     if (onRecordChange) await onRecordChange(view(record));
     record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
-    record.timer = setTimeout(() => finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error: '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。' }), timeoutMs);
-    timers.add(record.timer);
-    record.timer.unref();
+    scheduleResponseWait(record);
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
       return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
     }).then((receipt) => {
+      const directHandoff = receipt?.delivery === 'direct' && receipt.handoffAcknowledgement === true;
+      if (directHandoff) {
+        const expiresAt = new Date(Date.parse(record.createdAt) + directHandoffInitialMs).toISOString();
+        record.responseWait = {...record.responseWait, directHandoff:true, expiresAt };
+      }
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
       else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: record.reasonCode==='response-timeout'?'response-timeout':queueReason(receipt?.reasonCode) });
+      if (directHandoff) scheduleResponseWait(record);
     }).catch((error) => {
       if (record.lastConfirmedStatus === 'submitting') finish(record, error.delivery === 'rejected' ? 'failed' : 'unknown', { reasonCode: error.reasonCode ?? 'delivery-unknown', error: `提交结果${error.delivery === 'rejected' ? '未接收' : '待核实'}：${error.message}` });
     });
     return view(record);
+  }
+  async function acknowledgeDirectHandoff(envelope, { sessionId, sha256 }, verify) {
+    const record = await loadRequest(envelope.requestId);
+    if (!record || !validTarget(record) || record.targetThreadId !== envelope.targetThreadId ||
+        record.context?.kind !== 'visual-draft' || record.context.input?.detailTarget ||
+        record.executionContract?.protocol !== 'planning-execution-v1' ||
+        !record.conversation || !isDeepStrictEqual(JSON.parse(JSON.stringify(record.conversation)), envelope.conversation) ||
+        record.context.requestDigest !== envelope.context.requestDigest || record.context.attemptId !== envelope.context.attemptId ||
+        !(same(envelope.callback.token, record.token) || same(digest(envelope.callback.token), record.tokenDigest)))
+      throw bad(409, '接收回执与原整体视觉稿不匹配。');
+    if (record.persisting) await record.persisting;
+    if (record.persistenceError) throw bad(503, record.persistenceError);
+    const repairMirror = verify(record);
+    const responseWait = record.responseWait, previous = responseWait?.handoffReceived;
+    if (previous && (previous.sessionId !== sessionId || previous.sha256 !== sha256))
+      throw bad(409, '原接收回执范围不匹配。');
+    const now = Date.now(), submittedAt = Date.parse(record.createdAt);
+    if (record.status !== 'queued' || record.processing || record.execution?.startedAt || !responseWait?.directHandoff || responseWait.status !== 'waiting' ||
+        !(now < Date.parse(responseWait.expiresAt)) || !previous && !(now < submittedAt + directHandoffInitialMs))
+      throw bad(409, '原整体视觉稿已超出接收确认窗口，请核对原请求。');
+
+    const receivedAt = previous?.receivedAt ?? new Date(now).toISOString();
+    const expiresAt = previous ? responseWait.expiresAt : new Date(submittedAt + directHandoffStartMs).toISOString();
+    if (previous && !repairMirror && !record.acknowledgementMirrorPending) return { receivedAt, expiresAt };
+    const patch = previous ? {} : {
+      responseWait:{...responseWait,expiresAt,handoffReceived:{sessionId,sha256,receivedAt}},
+      revision:record.revision+1,
+      updatedAt:receivedAt,
+    };
+    const snapshot = structuredClone({...view(record),...patch});
+    clearResponseTimer(record);
+    record.acknowledging = Promise.resolve().then(async () => {
+      if (!previous) {
+        try { await saveRequest(snapshot); }
+        catch { throw bad(503, '接收回执保存失败，请核对原请求。'); }
+        Object.assign(record, patch);
+      }
+      if (onRecordChange) {
+        record.acknowledgementMirrorPending = true;
+        await onRecordChange(snapshot);
+        delete record.acknowledgementMirrorPending;
+      }
+      return { receivedAt, expiresAt };
+    }).finally(() => {
+      delete record.acknowledging;
+      scheduleResponseWait(record);
+    });
+    return record.acknowledging;
   }
   async function closeAnalysis(requestId, { projectId, operationId, confirmed } = {}) {
     if (confirmed !== true || !/^[\w-]{1,100}$/.test(operationId ?? '')) throw bad(400, '请明确确认结束此次分析等待。');
@@ -299,6 +376,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if (event.status === 'completed' && (!nonempty(event.response) || !nonempty(event.source?.host, 500) || !nonempty(event.source?.interface, 500) || !nonempty(event.source?.responseId, 500))) throw bad(400, '完成回写需要实际回复及来源证据。');
         if (['failed','unknown'].includes(event.status) && !nonempty(event.error, 2000)) throw bad(400, '失败或未知回写需要原因。');
         releaseMutation=await beginMutation?.();
+        if(record.acknowledging)await record.acknowledging.catch(()=>{});
         if(record.retrying)await record.retrying;
         if (record.processing) await record.processing;
         if (terminal(record)) {
@@ -340,7 +418,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           record.processing = Promise.resolve().then(() => progressRequest(record, event));
           try { application = await record.processing; } finally { record.processing = null; }
           if(event.result?.operation==='execution-start'&&application?.status==='execution-started'&&record.execution?.startedAt&&record.execution.executorId===event.result.executorId){
-            clearTimeout(record.timer);timers.delete(record.timer);
+            clearResponseTimer(record);
             record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
           }
         }
@@ -396,6 +474,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     snapshotRequest(id){const record=requests.get(id);return record?structuredClone(view(record)):null;},
     async inspectRequest(id){const record=await loadRequest(id);if(record?.persisting)await record.persisting;return record?{...structuredClone(view(record)),restored:restoredRequests.has(id)}:null;},
     submit,
+    acknowledgeDirectHandoff,
     closeAnalysis,
     restoreCoordination,
     continueCoordination,

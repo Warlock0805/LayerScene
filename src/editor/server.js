@@ -2,7 +2,7 @@ import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue} from './project-dialogue.js';
-import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduction,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
+import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduction,productionControl,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -66,7 +66,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const subscription=createSubscription({readOriginalOutcome:input=>projectDialogue.readOriginalOutcome(input),privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide),acknowledgeRequest:acknowledgeVisualHandoff,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide,handoffExpiresAt)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide,handoffExpiresAt),acknowledgeRequest:acknowledgeVisualHandoff,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -114,7 +114,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const openHistoryLink=clientOptions.openLink??openCodexLink;
   const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,inspectThread:codex.inspectThread,openHistoryLink,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
-  const businessTransport=codex.transport?{async submit(envelope){
+  const businessTransport=codex.transport?{async submit(envelope,options){
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
     const result=await scopedArtifacts.verifyFrozen({id:envelope.context?.projectId,binding:c?{id:c.bindingGeneration,host:c.hostId,projectId:c.codexProjectId,threadId:c.targetThreadId,role:c.role}:null,manifest,input:envelope.context});
     const invalid=result.checks.filter(check=>!check.ready);if(invalid.length)throw Object.assign(new ProjectError(invalid.map(check=>check.detail+'；'+check.files.map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(check.action??'重新检查')).join('。'),409),{delivery:'rejected',reasonCode:'scoped-artifacts-unavailable'});
@@ -127,7 +127,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(!isDeepStrictEqual(page,context.page))throw new ProjectError('已有素材设计派发的起点画布已变化',409);
       }catch(error){throw Object.assign(error,{delivery:'rejected'});}
     }
-    return effectiveTransport.submit(envelope);
+    return effectiveTransport.submit(envelope,options);
   }}:undefined;
   const routing=(role,namespace,hooks)=>{
    const store=routedRequestStore(service,namespace);
@@ -138,6 +138,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
      if(a.requestId!==b.requestId||a.targetThreadId!==b.targetThreadId||a.context.projectId!==b.context.projectId||a.context.inputDigest!==b.context.inputDigest||!tokens.includes(original.tokenDigest))throw new ProjectError('原请求认证存储身份冲突，请核对原请求',409);
     }
     const saved=routed??original;
+    if(namespace==='visual'&&['submitting','unknown'].includes(saved?.record.status)&&!saved.record.responseWait?.directHandoff&&hostOperations&&saved.record.executionContract?.protocol==='planning-execution-v1'){
+     const handoffExpiresAt=await currentSession.handoffDeadline(saved.record);
+     if(Number.isSafeInteger(handoffExpiresAt))return {...saved,record:{...saved.record,responseWait:{status:'waiting',directHandoff:true,expiresAt:new Date(handoffExpiresAt).toISOString()}}};
+    }
     if(namespace==='editing'&&saved&&!['completed','failed','closed'].includes(saved.record.status)){
      const known=await hooks.lookupRequest?.(id);
      if(known?.reasonCode==='service-restarted')return {...saved,record:{...saved.record,status:known.status,lastConfirmedStatus:known.lastConfirmedStatus,reasonCode:known.reasonCode,error:known.error}};
@@ -258,7 +262,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       return !isDeepStrictEqual(mirrored?.responseWait,record.responseWait);
     })));
   }
-  async function businessRequestState(envelope,decide){
+  async function businessRequestState(envelope,decide,handoffExpiresAt){
     const production=envelope.context?.kind==='component-generation-continue',continuation=production||envelope.context?.kind==='component-generation-resume',requestId=continuation?envelope.context.originalRequestId:envelope.requestId;
     const sources=[['editing','codex',bridge],['planning','planning-codex',planningBridge],['suite','suite-codex',suiteBridge],['visual','visual-codex',visualBridge],['component','component-codex',componentBridge]];
     const callbackPath=new URL(envelope.callback.url).pathname,source=sources.find(([,prefix])=>callbackPath===`/api/${prefix}/callback/${requestId}`);
@@ -285,12 +289,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
       return decide({status:terminal?.status??latest.status,claimable:!terminal&&pending&&scope&&bound&&context.canContinue===true&&['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
     }
-    const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
-    if(terminal)return decide({status:terminal.status,claimable:false});
     const wait=latest.responseWait;
-    if(wait?.directHandoff&&wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt)))
-      return decide({status:'unknown',claimable:false});
-    return decide({status:latest.status,claimable:['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status))});
+    const handoffReceived=wait?.handoffReceived;
+    const reply=(status,claimable)=>decide({status,claimable,...(handoffReceived?{handoffReceived,expiresAt:wait.expiresAt}:{})});
+    const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
+    if(terminal)return reply(terminal.status,false);
+    if(Number.isSafeInteger(handoffExpiresAt)){
+      const project=service.projects.get(envelope.context.projectId),entry=project&&productionRecords(project).find(item=>item.stage==='visual'&&item.requestId===requestId);
+      const control=entry&&productionControl(project,entry);
+      if(['paused','stopped','replaced'].includes(control?.state))return reply(control.state,false);
+      if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
+       return reply('unknown',false);
+    }
+    return reply(latest.status,['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status)));
   }
   async function verifyProductionConnection(record,stage){
     if(hostOperations){

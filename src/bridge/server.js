@@ -70,18 +70,18 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   function scheduleResponseWait(record) {
     clearResponseTimer(record);
     if (terminal(record) || record.responseWait.status !== 'waiting') return;
-    const expire = () => {
-      clearResponseTimer(record);
-      const error = record.responseWait.handoffReceived
-        ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
-        : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
-      finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
-    };
     const remaining = Date.parse(record.responseWait.expiresAt) - Date.now();
-    if (!(remaining > 0)) return expire();
-    record.timer = setTimeout(expire, remaining);
+    if (!(remaining > 0)) return expireResponseWait(record);
+    record.timer = setTimeout(() => expireResponseWait(record), remaining);
     timers.add(record.timer);
     record.timer.unref();
+  }
+  function expireResponseWait(record) {
+    clearResponseTimer(record);
+    const error = record.responseWait.handoffReceived
+      ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
+      : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
+    finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
   }
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
@@ -150,7 +150,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     scheduleResponseWait(record);
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
-      return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } });
+      return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } },
+        {handoffExpiresAt:Date.parse(record.createdAt)+directHandoffInitialMs});
     }).then((receipt) => {
       const directHandoff = receipt?.delivery === 'direct' && receipt.handoffAcknowledgement === true;
       if (directHandoff) {
@@ -379,6 +380,15 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if(record.acknowledging)await record.acknowledging.catch(()=>{});
         if(record.retrying)await record.retrying;
         if (record.processing) await record.processing;
+        const wait=record.responseWait;
+        if(wait?.directHandoff&&!record.execution?.startedAt&&!terminal(record)){
+          if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt)))expireResponseWait(record);
+          if(record.responseWait.status==='expired'&&(event.status==='queued'||event.status==='running'&&event.result?.operation==='execution-wait')){
+            if(record.persisting)await record.persisting;
+            if(saveRequest&&record.persistenceError)throw bad(503,record.persistenceError);
+            return send(200,view(record));
+          }
+        }
         if (terminal(record)) {
           if (record.status === 'closed') throw bad(409, '用户已结束此次分析等待；迟到回写不会自动应用，请核对原聊天。');
           if (event.status === 'running' && event.result?.operation === 'accept-return' && terminalProgressRequest) {

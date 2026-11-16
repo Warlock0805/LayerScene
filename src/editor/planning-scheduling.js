@@ -7,11 +7,12 @@ import {assertProductionDispatch,withWorkflowAdmission} from './workflow-task-co
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
 const fail=message=>{throw new ProjectError(message,409);};
-function assertHandoffStartWindow(record){
- const wait=record.responseWait;
+function executionTime(record){
+ const wait=record.responseWait,now=Date.now();
  if(wait?.directHandoff&&!record.execution?.startedAt&&
-    (record.status==='unknown'||wait.status!=='waiting'||!(Date.now()<Date.parse(wait.expiresAt))))
+    (record.status==='unknown'||wait.status!=='waiting'||!(now<Date.parse(wait.expiresAt))))
   fail('原整体视觉稿已超出实际开始时限，请核对原请求。');
+ return new Date(now).toISOString();
 }
 
 // 队列接收不占执行名额；未知执行继续占用原名额。
@@ -47,13 +48,13 @@ export function createPlanningScheduling(service) {
    if(!e.startedAt)fail('请先由原职责聊天安排执行者，领取名额并回写实际开始');
    return null;
   }
-  assertHandoffStartWindow(record);
+  executionTime(record);
   if(r.coordinatorThreadId!==record.targetThreadId||typeof r.executorId!=='string'||!/^[-\w/]{1,180}$/.test(r.executorId)||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('执行证据须包含原职责聊天、真实执行者及实际依据');
   if(r.operation==='execution-start'){
    if(e.executorId!==r.executorId||!e.reservedAt)fail('执行开始须属于原已领取名额的执行者');
    if(!e.startedAt){
     if(record.responseWait?.directHandoff)assertProductionDispatch(service,'visual',record,{wait:false});
-    e.startedAt=new Date().toISOString();e.startEvidence=r.evidence;e.state='running';delete e.queueReason;
+    e.startedAt=executionTime(record);e.startEvidence=r.evidence;e.state='running';delete e.queueReason;
    }
    return {requestStatus:'running',executionGranted:false,status:'execution-started',message:'实际执行者已开始处理冻结任务'};
   }
@@ -65,9 +66,8 @@ export function createPlanningScheduling(service) {
   if(active.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
   const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
-  assertHandoffStartWindow(record);
   if(dependent||active.length>=r.capacity||capacity.occupied.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主设计与组件制作共享执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
-  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt:new Date().toISOString()});delete e.queueReason;
+  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt:executionTime(record)});delete e.queueReason;
   return {requestStatus:'queued',executionGranted:true,status:'execution-reserved',message:'仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可'};
  }
  function hooks(original){return {

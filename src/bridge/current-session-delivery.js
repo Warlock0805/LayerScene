@@ -27,12 +27,12 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    if(dirname(cursor)===cursor)break;
   }
  }
- async function read(path) {
+ async function read(path,encoding='utf8') {
   await checkDirectories();
   const info=await lstat(path);
   if(info.isSymbolicLink()||!info.isFile()||info.nlink!==1)fail('当前会话交付记录必须是独立普通文件');
   const file=await open(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
-  try{const actual=await file.stat();if(!actual.isFile()||actual.dev!==info.dev||actual.ino!==info.ino)fail('当前会话交付文件已变化');return await file.readFile('utf8');}finally{await file.close();}
+  try{const actual=await file.stat();if(!actual.isFile()||actual.dev!==info.dev||actual.ino!==info.ino)fail('当前会话交付文件已变化');return await file.readFile(encoding);}finally{await file.close();}
  }
  async function write(path,text) {
   await checkDirectories();
@@ -82,17 +82,22 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   return scope;
  }
  async function frozenRequest(route,session){
-  const path=join(directory,route.requestId+'.envelope.json'),text=await read(path);
-  if(sha(text)!==route.digest||!text.startsWith(marker))fail('原冻结信封范围或摘要不匹配');
+  const path=join(directory,route.requestId+'.envelope.json'),bytes=await read(path,null);
+  if(sha(bytes)!==route.digest)fail('原冻结信封范围或摘要不匹配');
+  const text=bytes.toString('utf8');
+  if(!text.startsWith(marker))fail('原冻结信封范围或摘要不匹配');
   const envelope=JSON.parse(text.slice(marker.length));
   if(envelope.requestId!==route.requestId||!isDeepStrictEqual(scopeOf(envelope),session.scope))fail('原冻结信封范围或摘要不匹配');
   return envelope;
  }
  async function requestState(route,session,decide){
+  if(!route.claimed&&route.handoffExpiresAt&&!(now()<route.handoffExpiresAt))
+   return decide({status:'unknown',claimable:false});
   const envelope=await frozenRequest(route,session);
   const respond=status=>decide(status,envelope);
-  return withRequestState?withRequestState(envelope,respond):respond({status:'pending',claimable:true});
+  return withRequestState?withRequestState(envelope,respond,route.handoffExpiresAt):respond({status:'pending',claimable:true});
  }
+ const sameClaimToken=(route,token)=>/^[a-f0-9]{64}$/.test(route.claimTokenDigest??'')&&timingSafeEqual(Buffer.from(route.claimTokenDigest),Buffer.from(sha(token)));
  function authenticated(state,input){
   if(!input||Object.keys(input).some(key=>!['sessionId','token','requestId'].includes(key)))fail('当前会话交付领取参数无效',400);
   const {sessionId,token,requestId}=input;
@@ -119,7 +124,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    });
   },
   async renew({sessionId,scope,expiresAt}){return locked(async(state,save)=>{const session=state.sessions.find(s=>s.sessionId===sessionId);if(!session||!isDeepStrictEqual(session.scope,scope)||!Number.isSafeInteger(expiresAt)||expiresAt<=now())fail('当前会话续期范围无效');if(expiresAt<session.expiresAt)fail('当前会话续期不能缩短原有效期');session.expiresAt=expiresAt;await save();return sessionView(session);});},
-  async submit(envelope) {
+  async submit(envelope,{handoffExpiresAt}={}) {
    const inputText=JSON.stringify(envelope),frozen=JSON.parse(inputText);
    if(!id(frozen.requestId))fail('原请求标识无效',400);
    return locked(async(state,save)=>{
@@ -128,7 +133,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      if(prior.inputDigest!==inputDigest)fail('原请求标识已经用于不同信封');
      if(prior.mode==='direct'){
       const session=state.sessions.find(s=>s.sessionId===prior.sessionId);requireValid(session);
-      if(sha(await read(join(directory,prior.requestId+'.envelope.json')))!==prior.digest)fail('原冻结信封摘要不匹配');
+      if(sha(await read(join(directory,prior.requestId+'.envelope.json'),null))!==prior.digest)fail('原冻结信封摘要不匹配');
       return receipt(prior);
      }
      if(prior.state!=='accepted')fail('原队列交付结果待核对，不可重新投递');
@@ -142,10 +147,12 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      if(frozen.context?.kind==='host-diagnostic')frozen.diagnostic={...frozen.diagnostic,runner:await diagnosticRunner(),executionProtocol:diagnosticProtocol};
      const text=marker+JSON.stringify(frozen),digest=sha(text);
      const path=join(directory,frozen.requestId+'.envelope.json');
-     try{if(await read(path)!==text)fail('原请求文件已有不同冻结信封');}catch(error){if(error.code!=='ENOENT')throw error;await write(path,text);}
+     try{if(sha(await read(path,null))!==digest)fail('原请求文件已有不同冻结信封');}catch(error){if(error.code!=='ENOENT')throw error;await write(path,text);}
      const route={requestId:frozen.requestId,inputDigest,digest,mode:'direct',sessionId:session.sessionId,state:'accepted',claimed:false};
      if(frozen.context?.kind==='visual-draft'&&frozen.executionContract?.protocol==='planning-execution-v1')route.executionProtocol=frozen.executionContract.protocol;
-     if(acknowledgeRequest&&route.executionProtocol&&!frozen.context.input?.detailTarget)route.handoffAcknowledgement=true;
+     if(acknowledgeRequest&&route.executionProtocol&&!frozen.context.input?.detailTarget&&Number.isSafeInteger(handoffExpiresAt)){
+      route.handoffAcknowledgement=true;route.handoffExpiresAt=handoffExpiresAt;
+     }
      if(frozen.context?.kind==='host-diagnostic'){
       route.diagnosticMessage={path,sha256:digest};
       Object.assign(route.diagnosticMessage,diagnosticExecution({...route.diagnosticMessage,requestId:frozen.requestId,targetThreadId:frozen.targetThreadId,diagnostic:frozen.diagnostic}));
@@ -186,7 +193,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     requireValid(session);
     if(!acknowledgeRequest||!route.handoffAcknowledgement||!route.claimed||typeof sha256!=='string'||sha256!==route.digest)
      fail('接收回执需要本次已领取的原整体视觉稿及冻结信封摘要');
-    if(!route.claimTokenDigest||!timingSafeEqual(Buffer.from(route.claimTokenDigest),Buffer.from(sha(selector.token))))
+    if(!sameClaimToken(route,selector.token))
      fail('接收回执需要本次领取所用的原主聊天凭据',403);
     return {envelope:await frozenRequest(route,session),sessionId:session.sessionId};
    });
@@ -196,9 +203,23 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    return locked(async state=>{
     const {session,route}=authenticated(state,input),base={sessionId:session.sessionId,requestId:route.requestId,claimed:!!route.claimed,claimable:false};
     if(now()>=session.expiresAt)return {...base,status:'expired'};
-    if(route.claimed)return {...base,status:'claimed'};
+    if(route.claimed){
+     if(!route.handoffAcknowledgement||!sameClaimToken(route,input.token))return {...base,status:'claimed'};
+     return requestState(route,session,status=>{
+      const proof=status.handoffReceived;
+      return {...base,status:'claimed',...(proof?.sessionId===session.sessionId&&proof.sha256===route.digest?
+       {acknowledgement:{receivedAt:proof.receivedAt,expiresAt:status.expiresAt}}:{})};
+     });
+    }
     return requestState(route,session,status=>({...base,status:status.status,claimable:status.claimable===true}));
    });
+  },
+  async handoffDeadline({requestId,scope}){
+   let state;
+   try{state=JSON.parse(await read(registry));}catch(error){if(error.code==='ENOENT')return undefined;throw error;}
+   const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.handoffAcknowledgement);
+   const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
+   if(session&&isDeepStrictEqual(session.scope,scope))return route.handoffExpiresAt;
   },
   async notifyIfPending(input,send){
    const result=await locked(async state=>{

@@ -626,7 +626,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -646,7 +646,12 @@ async function directVisualFixture(t,requestId,{fromDialogue=false}={}){
  const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可'});
  assert.equal(approved.httpStatus,200,approved.error);
  const approval=approved.visualDrafts.approvals.at(-1);
- const visualInput={requestId,text:'制作已批准的签到视觉稿',context:{projectId,pageId,inputDigest,approvalId:approval.id}};
+ const visualInput={requestId,text,context:{projectId,pageId,inputDigest,approvalId:approval.id}};
+ if(failQueuedSave)f.service.requestFileIO={async rename(source,destination){
+  const {record}=JSON.parse(await readFile(source,'utf8'));
+  if(record?.requestId===requestId&&record.status==='queued')throw Object.assign(new Error('受控排队快照写入失败'),{code:'EIO'});
+  await rename(source,destination);
+ }};
  if(subscription){
   const dialogue=base+'/project-dialogue',revisionId='direct-handoff-plan';
   assert.equal((await f.call('/api/subscription/authorize',{})).httpStatus,200);
@@ -693,9 +698,15 @@ async function directVisualFixture(t,requestId,{fromDialogue=false}={}){
   return {httpStatus:response.status,...await response.json()};
  };
  const readHandoff=async granted=>JSON.parse((await readFile(granted.handoff.path,'utf8')).slice('LAYERSCENE_REQUEST_JSON\n'.length));
+ const status=async (editor=f,bearer=sessionToken)=>{
+  const original=new URL(notice.currentSessionStatus.url);
+  const result=await fetch(new URL(original.pathname+original.search,editor.origin),{headers:{Authorization:'Bearer '+bearer}});
+  assert.equal(result.status,200);
+  return result.json();
+ };
  const progress=(envelope,result,editor=f)=>editor.call(new URL(envelope.callback.url).pathname,
   {requestId,targetThreadId:currentThread,status:'running',result},{Authorization:'Bearer '+envelope.callback.token});
- return {...f,base,claim,inputDigest,notice,requestId,request,acknowledge,wakes,readHandoff,progress,connected};
+ return {...f,base,claim,inputDigest,notice,requestId,request,acknowledge,wakes,readHandoff,progress,connected,status};
 }
 
 const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/controlled-visual-worker',evidence:'受控外部执行者真实名额与开始的边界替身'};
@@ -727,6 +738,13 @@ test('主聊天确认当前整体稿原信封后保留排队状态和原提交�
  const project=await f.call(f.base);
  assert.equal(project.visualDrafts.attempts[0].dispatchedAt,undefined);
  assert.equal(project.visualDrafts.requests[0].responseWait.expiresAt,accepted.expiresAt);
+ const task=(await f.call(f.base+'/task-recovery')).tasks.find(item=>item.requestId===f.requestId);
+ assert.equal(task.state,'queued');
+ assert.equal(task.reason,'主聊天已接收，等待实际开始。');
+ assert.equal(task.budget.usedCalls,0);
+ const checked=await f.status();
+ assert.deepEqual(checked.acknowledgement,{receivedAt:accepted.receivedAt,expiresAt:accepted.expiresAt});
+ assert.equal((await f.status(f,f.connected.sessionToken)).acknowledgement,undefined);
  assert.equal(JSON.stringify(persisted).includes(f.notice.currentSessionClaim.sessionToken),false);
  assert.equal(JSON.stringify(accepted).includes(f.notice.currentSessionClaim.sessionToken),false);
  t.mock.timers.setTime(submitted+200000);
@@ -765,15 +783,23 @@ for(const received of [false,true])test('直接整体稿首次等待到绝对时
  assert.equal(original.responseWait.status,'expired');
  assert.equal(!!original.responseWait.handoffReceived,received);
  assert.equal(original.execution.startedAt,undefined);
+ const delayedWait=await f.progress(envelope,{operation:'execution-wait',coordinatorThreadId:currentThread,capacity:0,evidence:'迟到的零名额'},cold);
+ assert.equal(delayedWait.status,'unknown');
+ const delayedQueued=await cold.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'queued'},{Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(delayedQueued.status,'unknown');
+ assert.deepEqual(delayedQueued.responseWait,original.responseWait);
  assert.equal((await f.progress(envelope,directVisualReserve,cold)).httpStatus,409);
  const {attempts}=((await cold.call(f.base)).visualDrafts);
  assert.equal(attempts[0].dispatchedAt,undefined);
  assert.equal(f.wakes.length,1);
 });
 
-test('未领取的直接整体稿冷重开到原时限后拒绝迟到唤醒',async t=>{
+for(const failQueuedSave of [false,true])test('未领取的直接整体稿冷重开到原时限后拒绝迟到唤醒：'+(failQueuedSave?'排队快照写入失败':'排队快照已存'),async t=>{
  t.mock.timers.enable({apis:['Date']});
- const f=await directVisualFixture(t,'direct-visual-unclaimed-cutoff'),submitted=Date.parse((await f.request()).createdAt);
+ const f=await directVisualFixture(t,'direct-visual-unclaimed-cutoff',{failQueuedSave}),submitted=Date.parse((await f.request()).createdAt);
+ const saved=await routedRequestStore(f.service,'visual').snapshotRequest(f.requestId);
+ assert.equal(saved.status,failQueuedSave?'submitting':'queued');
+ const envelope=await f.readHandoff({handoff:{path:join(f.sessionDirectory,'delivery',f.requestId+'.envelope.json')}});
  await f.close();
  t.mock.timers.setTime(submitted+120000);
  const cold=await f.reopen(),{url,sessionToken,...selector}=f.notice.currentSessionClaim;
@@ -787,7 +813,21 @@ test('未领取的直接整体稿冷重开到原时限后拒绝迟到唤醒',asy
  const selected=await claim.json();
  assert.equal(selected.claimGranted,false);
  assert.equal(selected.handoff,undefined);
+ assert.equal((await f.progress(envelope,directVisualReserve,cold)).httpStatus,409);
  assert.equal(f.wakes.length,1);
+});
+
+test('接收回执依据原信封字节摘要，拒绝解码成相同文本的改写',async t=>{
+ const f=await directVisualFixture(t,'direct-visual-byte-proof',{text:'制作签到视觉稿 �'}),granted=await f.claim(),original=await f.request();
+ const bytes=await readFile(granted.handoff.path),replacement=Buffer.from('�'),offset=bytes.indexOf(replacement);
+ assert.ok(offset>=0);
+ const altered=Buffer.concat([bytes.subarray(0,offset),Buffer.from([0xff]),bytes.subarray(offset+replacement.length)]);
+ assert.equal(altered.toString('utf8'),bytes.toString('utf8'));
+ await writeFile(granted.handoff.path,altered);
+ assert.equal((await f.acknowledge(granted)).httpStatus,409);
+ assert.deepEqual((await f.request()).responseWait,original.responseWait);
+ await writeFile(granted.handoff.path,bytes);
+ assert.equal((await f.acknowledge(granted)).httpStatus,200);
 });
 
 test('工程对话的直接整体稿暂停时拒绝接收，停止与回执同时完成仍不授予执行',async t=>{
@@ -817,6 +857,28 @@ test('工程对话的直接整体稿暂停时拒绝接收，停止与回执同�
  assert.equal(restored.control.state,'stopped');
  assert.equal(restored.budget.usedCalls,0);
  assert.deepEqual((await f.request(cold)).responseWait,persisted);
+ assert.equal(f.wakes.length,1);
+});
+
+for(const reserved of [false,true])test('工程对话中收到直接整体稿后冷重开，按原执行预约继续：'+(reserved?'已有预约待核对':'未预约可明确继续'),async t=>{
+ const f=await directVisualFixture(t,'dialogue-visual-restart-ack',{fromDialogue:true}),granted=await f.claim(),envelope=await f.readHandoff(granted);
+ const receipt=await f.acknowledge(granted);
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ if(reserved)assert.equal((await f.progress(envelope,directVisualReserve)).application?.executionGranted,true);
+ const control=(editor,action)=>editor.call(f.base+'/task-control',{stage:'visual',requestId:f.requestId,action,operationId:'direct-visual-restart-'+action});
+ assert.equal((await control(f,'pause')).httpStatus,200);
+ await f.close();
+ const cold=await f.reopen(),original=await f.request(cold);
+ assert.equal(original.responseWait.expiresAt,receipt.expiresAt);
+ assert.equal(!!original.execution.reservedAt,reserved);
+ assert.equal(original.execution.startedAt,undefined);
+ assert.equal((await f.acknowledge(granted,{},undefined,cold)).httpStatus,409);
+ const resumed=await control(cold,'resume');
+ assert.equal(resumed.httpStatus,reserved?409:200,resumed.error);
+ if(!reserved)assert.equal((await f.progress(envelope,directVisualReserve,cold)).application?.executionGranted,true);
+ const started=await f.progress(envelope,directVisualStart,cold);
+ assert.equal(started.httpStatus,reserved?409:200,started.error);
+ assert.equal((await f.request(cold)).responseWait.expiresAt,receipt.expiresAt);
  assert.equal(f.wakes.length,1);
 });
 

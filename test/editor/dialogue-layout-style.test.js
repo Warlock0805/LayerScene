@@ -18,9 +18,10 @@ const plan = {
  questions:[]
 };
 
-function completed(result=plan) {
+function completed(result=plan, headers={'content-type':'text/event-stream'}) {
  const response={id:'resp_layout',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(result)}]}]};
- return new Response('data: '+JSON.stringify({type:'response.completed',response})+'\n\n',{headers:{'content-type':'text/event-stream'}});
+ const body=new TextEncoder().encode('event: response.completed\r\ndata: '+JSON.stringify({type:'response.completed',response})+'\r\n\r\n');
+ return new Response(body,{headers});
 }
 
 async function planningFixture(t, source, respond=()=>completed()) {
@@ -93,11 +94,12 @@ function shownText(node) {
  return node.hidden?'':[node.textContent,...node.children.map(shownText)].join(' ');
 }
 
-test('从界面设计核对结构原图、正式风格与保留内容，保存可修订建议后返回并重开',async t=>{
+test('从界面设计核对结构原图、正式风格与保留内容，保存无媒体类型事件流中的建议后返回并重开',async t=>{
  const source=await formalStyleFixture(t);
  const formal=await source.service.finalizeStyle(source.id,source.input);
- const f=await planningFixture(t,source);
- const uploaded=await f.api(f.path+'/references',{pageId:source.pageId,role:'structure',name:'签到结构.png',png:source.png.toString('base64')});
+ const f=await planningFixture(t,source,()=>completed(plan,{}));
+ const structurePng=await readFile(new URL('../fixtures/image-component-analysis.png',import.meta.url));
+ const uploaded=await f.api(f.path+'/references',{pageId:source.pageId,role:'structure',name:'签到结构.png',png:structurePng.toString('base64')});
  const structure=uploaded.referencePlanning.references.at(-1);
  const canvas=uploaded.pages;
  const page=await openPlanning(t,f.origin,source.id);
@@ -108,9 +110,14 @@ test('从界面设计核对结构原图、正式风格与保留内容，保存�
  page.$('#project-dialogue-input').value='优化竖屏签到的视觉动线。';
  await page.click('#project-dialogue-submit');
  assert.equal(page.$('#project-dialogue-feedback').textContent,'');
- const state=await waitFor(f.api,f.dialogue,s=>s.tasks[0]?.status==='completed');
+ const state=await waitFor(f.api,f.dialogue,s=>['completed','failed','unknown'].includes(s.tasks[0]?.status));
  await page.poll();
  const [task]=state.tasks,[revision]=state.revisions;
+ assert.equal(task.status,'completed',JSON.stringify(task.response.diagnostic));
+ assert.equal(task.response.id,'resp_layout');
+ assert.deepEqual(task.response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+ assert.equal(task.validation.status,'valid');
+ assert.equal(task.saveStatus,'saved');
  assert.equal(task.kind,'layout-style-planning');
  assert.deepEqual(revision.result,plan);
  assert.equal(revision.context.interfaceVersionId,structure.id);
@@ -121,9 +128,9 @@ test('从界面设计核对结构原图、正式风格与保留内容，保存�
  const actual=JSON.parse(sent[0].text);
  assert.deepEqual(actual.planning,task.planning);
  assert.deepEqual(actual.references,task.references);
- assert.deepEqual(actual.planning.images.map(image=>[image.role,image.sha256]),[['structure',structure.sha256],['style',source.reference.sha256]]);
- assert.equal(sent[1].image_url,'data:image/png;base64,'+source.png.toString('base64'));
- assert.equal(sent[2].type,'input_image');
+ assert.deepEqual(actual.planning.images.map(image=>[image.imageIndex,image.role,image.sha256]),[[1,'structure',structure.sha256],[2,'style',source.reference.sha256]]);
+ assert.deepEqual(sent.slice(1).map(image=>[image.type,image.image_url]),[
+  ['input_image','data:image/png;base64,'+structurePng.toString('base64')],['input_image','data:image/png;base64,'+source.png.toString('base64')]]);
  assert.match(shownText(page.$('#project-dialogue-history')),/布局建议.*视觉规范.*制作要求/s);
  await page.click('#project-dialogue-edit-'+revision.id);
  page.$('#project-dialogue-layout-edit-layout').value='将奖励说明放在领取按钮的上方。';
@@ -142,7 +149,12 @@ test('从界面设计核对结构原图、正式风格与保留内容，保存�
  const reopened=await f.start();
  const reopenedPage=await openPlanning(t,reopened.origin,source.id);
  assert.match(shownText(reopenedPage.$('#project-dialogue-history')),/签到结构\.png.*将奖励说明放在领取按钮的上方/s);
- assert.deepEqual((await reopened.api(f.dialogue)).tasks[0].planning,task.planning);
+ const saved=await reopened.api(f.dialogue);
+ assert.deepEqual(saved.tasks,[task]);
+ assert.deepEqual(saved.revisions,[revision,revised]);
+ assert.deepEqual(Buffer.from(await (await reopened.request(f.path+'/references/'+structure.id)).arrayBuffer()),structurePng);
+ const original=(await reopened.api(f.dialogue,{...task.input,operationId:task.id,kind:task.kind})).task;
+ assert.deepEqual(original,task);
  assert.equal(f.sent.length,1);
  assert.equal(f.productionCalls(),0);
 });
@@ -187,12 +199,14 @@ test('缺失结构原图或风格方向时给出可恢复反馈，所选模型�
 test('从方案继续讨论时保留来源，迟到结果和格式异常各自保全',async t=>{
  let release;
  const pending=new Promise(resolve=>{release=resolve;});
+ const invalidPlan={layout:['缺少制作要求和视觉规范']};
  let requests=0;
  const f=await planningFixture(t,null,()=>{
   requests++;
   if(requests===2)return pending;
-  if(requests===3)return completed({layout:['缺少制作要求和视觉规范']});
-  return completed();
+  if(requests===3)return completed(invalidPlan);
+  if(requests===4)return completed(invalidPlan,{});
+  return completed(plan,{});
  });
  const current=await f.api(f.path+'/text',{content:'每日签到'});
  const page=await openPlanning(t,f.origin,f.project.id);
@@ -204,6 +218,11 @@ test('从方案继续讨论时保留来源，迟到结果和格式异常各自�
  const state=await waitFor(f.api,f.dialogue,s=>s.tasks[0]?.status==='completed');
  await page.poll();
  const original=state.revisions[0];
+ assert.deepEqual(original.result,plan);
+ assert.deepEqual(state.tasks[0].response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+ assert.deepEqual(state.tasks[0].planning.images,[]);
+ assert.equal(state.tasks[0].planning.structure.kind,'page');
+ assert.equal(typeof f.sent[0].input[1].content,'string');
  await page.click('#project-dialogue-follow-'+original.id);
  page.$('#project-dialogue-input').value='再给出更紧凑的布局。';
  await page.click('#project-dialogue-submit');
@@ -228,7 +247,24 @@ test('从方案继续讨论时保留来源，迟到结果和格式异常各自�
  assert.equal(invalid.tasks[2].validation.status,'invalid');
  assert.match(shownText(page.$('#project-dialogue-history')),/返回格式未通过校验.*缺少制作要求和视觉规范/s);
  assert.equal(invalid.heads[original.lineageId],manual.id);
+
+ await page.click('#project-dialogue-follow-'+manual.id);
+ page.$('#project-dialogue-input').value='检查该方案是否仍需补充制作要求。';
+ await page.click('#project-dialogue-submit');
+ const preserved=await waitFor(f.api,f.dialogue,s=>['completed','failed','unknown'].includes(s.tasks[3]?.status));
+ const failed=preserved.tasks[3];
+ assert.equal(failed.status,'failed');
+ assert.equal(failed.validation.status,'invalid');
+ assert.equal(failed.saveStatus,'saved');
+ assert.equal(failed.response.status,'completed');
+ assert.equal(failed.response.rawText,JSON.stringify(invalidPlan));
+ assert.deepEqual(failed.response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+ assert.equal(failed.sourceRevision.id,manual.id);
+ assert.deepEqual(preserved.revisions,invalid.revisions);
+ assert.deepEqual(preserved.heads,invalid.heads);
+ await page.poll();
+ assert.match(shownText(page.$('#project-dialogue-history')),/返回格式未通过校验.*响应缺少媒体类型.*缺少制作要求和视觉规范/s);
  assert.deepEqual((await f.api(f.path)).pages,current.pages);
- assert.equal(f.sent.length,3);
+ assert.equal(f.sent.length,4);
  assert.equal(f.productionCalls(),0);
 });

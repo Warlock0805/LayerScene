@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-16",
+  "environment": "Node.js 24.22.2；本机 HTTPS 服务与 HTTP CONNECT 代理；仅合成响应",
+  "sourceBlobs": {
+    "src/editor/dialogue-layout-style.js": "f33d82789aa5cf774cf0a8d5be33b9587b8f922d",
+    "src/editor/dialogue-responses.js": "7229027d3dc71e8a856e51ede263860e3f9c4784"
+  },
+  "requests": 21,
+  "requestsPerCase": 1,
+  "upstreamRequests": 0,
+  "resultFields": ["sample", "httpStatus", "recordedMediaType", "status", "reason"],
+  "results": [
+    ["style-only-as-structure",200,"missing","unknown","unexpected-media-type"],
+    ["wrong-digest",200,"missing","unknown","unexpected-media-type"],
+    ["wrong-index",200,"missing","unknown","unexpected-media-type"],
+    ["s05-image",200,"missing","completed","missing-media-type"],
+    ["s05-layered",200,"missing","completed","missing-media-type"],
+    ["s05-mismatch",200,"missing","unknown","unexpected-media-type"],
+    ["s05-unfrozen",200,"missing","unknown","unexpected-media-type"],
+    ["explicit-json",200,"application/json","unknown","unexpected-media-type"],
+    ["conflict",200,"other","unknown","unexpected-media-type"],
+    ["image-delta-only",200,"missing","unknown","missing-terminal"],
+    ["headerless-suite",200,"missing","unknown","unexpected-media-type"],
+    ["headerless-text",200,"missing","completed","missing-media-type"],
+    ["mismatched-response-id",200,"missing","unknown","malformed-stream"],
+    ["empty-body",200,"missing","unknown","missing-body"],
+    ["headerless-json",200,"missing","unknown","missing-terminal"],
+    ["headerless-html",200,"missing","unknown","malformed-stream"],
+    ["explicit-html",200,"text/html","unknown","unexpected-media-type"],
+    ["explicit-empty",200,"missing","unknown","unexpected-media-type"],
+    ["non-200",201,"missing","unknown","unexpected-media-type"],
+    ["stalled-stream",200,"missing","unknown","stream-read-error"],
+    ["s05-asset",200,"missing","completed","missing-media-type"]
+  ]
+}

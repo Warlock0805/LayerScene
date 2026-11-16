@@ -85,7 +85,7 @@ function normalizeOrdinaryTextOwner({content,owner},rows) {
  const quotedContent=`“${content}”`;
  const exclusionClauses=[`不包含${content}`,`不包含${quotedContent}`,`不包含${quotedContent}文案`,
   `不包含居中的白色${quotedContent}文案`];
- const excludesText=description.split(/[，,。；;！？!?]/u).some(clause=>exclusionClauses.includes(clause.trim()));
+ const excludesText=description.split(/[，,。；;！!]/u).some(clause=>exclusionClauses.includes(clause.trim()));
  return excludesText?'独立文字层':owner;
 }
 

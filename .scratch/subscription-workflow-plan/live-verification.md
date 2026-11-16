@@ -62,6 +62,10 @@
 
 新请求可凭 `X-Client-Request-Id` `35facd5a-0504-480d-b71d-76711fda5b1a-73a9cac6-960a-493b-ad12-ef717138cefe` 核对平台收件及返回格式。现有诊断只证明客户端收到 HTTP 200 和与预期不符的响应格式，未定位响应的产生环节。
 
+本地核对确认该版本仍使用 `POST https://api.openai.com/v1/responses`、现有订阅授权、`store:false` 和 `stream:true`。用合成 HTTPS 服务和本机 CONNECT 代理，当前 Node 与编辑器网络代理配置经一次隧道送达一次 POST，完整收到 `text/event-stream; charset=utf-8` 与测试结束事件。该项验证覆盖编辑器代理转发路径，真实响应的来源和媒体类型仍待核对。两条真实请求均未重发。[订阅推理接口说明](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+
+集成修复 `6bd75f9a`、`d0185ab5` 对异常响应保留标准媒体类型分类和状态，释放本机未读流，模型终态及用量仍为未知。正常事件流接受合法参数，带相似前缀及冲突合并的媒体类型归为待核对，历史记录保留原实际证据。固定编辑器运行 `40ccf1ea` 保留本次验收现场。确认真实响应来源需要核对上列同一次请求的追踪编号。
+
 ## S04 订阅看图与清单修订
 
 | 项目 | 验证范围 |

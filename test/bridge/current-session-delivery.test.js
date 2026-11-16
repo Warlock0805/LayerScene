@@ -104,6 +104,27 @@ test('原队列接收结果未知时保存原路由，注册会话或重启均�
  assert.deepEqual(state.deliveries,[{requestId:'request-1',delivery:'queue',sessionId:null,status:'unknown',claimed:false}]);
 });
 
+test('旧版直接交付的整体视觉稿沿用原冻结信封和原领取响应',async()=>{
+ const {adapter,options,directory}=await setup();
+ const scopeForVisual={...scope,role:'planning'};
+ const session=await adapter.register({operationId:'verify-1',scope:scopeForVisual,expiresAt:5000});
+ const original=envelope('old-visual');
+ original.context.kind='visual-draft';
+ original.conversation.role='planning';
+ original.executionContract={protocol:'planning-execution-v1',maxConcurrency:2,owner:'project-planning-conversation'};
+ const receipt=await adapter.submit(original);
+ const registry=join(directory,'registry.json'),legacy=JSON.parse(await readFile(registry,'utf8'));
+ delete legacy.routes[0].executionProtocol;
+ await writeFile(registry,JSON.stringify(legacy));
+ const originalFile=join(directory,'old-visual.envelope.json'),bytes=await readFile(originalFile);
+ const restarted=createCurrentSessionDelivery(options);
+ assert.deepEqual(await restarted.submit(original),receipt);
+ const granted=await restarted.claim({sessionId:session.sessionId,token:session.token,requestId:original.requestId});
+ assert.deepEqual(granted,{sessionId:session.sessionId,requestId:original.requestId,claimGranted:true,
+  handoff:{path:originalFile,sha256:createHash('sha256').update(bytes).digest('hex')}});
+ assert.deepEqual(await readFile(originalFile),bytes);
+});
+
 test('错工程、绑定目标、职责、令牌、过期及信封重放拒绝且不降级到队列',async()=>{
  const {adapter,options,queued,setTime}=await setup();
  const session=await adapter.register({operationId:'verify-1',scope,expiresAt:5000});

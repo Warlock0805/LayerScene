@@ -35,6 +35,8 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.match(current.commandMessage,wakeHandoff);
  assert.match(current.instructions,/先对currentSessionStatus\.url.*认证GET/);assert.match(current.instructions,/claimable=true.*继续领取/);assert.match(current.instructions,/claimed.*expired.*unknown.*立即结束.*不POST.*不执行.*不续租.*不重复领取/);
  assert.match(current.instructions,/正文仅为\{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId\}/);
+ assert.match(current.instructions,/领取响应含executionInstructions时.*核对原冻结信封后.*一并转交.*实际委派的临时执行者/);
+ assert.doesNotMatch(current.instructions,/operation:"execution-claim"|operation:"claim-dispatch"/);
  assert.equal(current.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
 });
 

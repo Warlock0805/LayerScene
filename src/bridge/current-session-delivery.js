@@ -5,6 +5,7 @@ import {resolve,dirname,join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {diagnosticExecution,diagnosticRunner,diagnosticProtocol} from './diagnostic-loader.js';
+import {currentSessionVisualExecutionInstructions} from './queue-transport.js';
 
 const transactions=new Map();
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -89,7 +90,8 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
  }
  async function requestState(route,session,decide){
   const envelope=await frozenRequest(route,session);
-  return withRequestState?withRequestState(envelope,decide):decide({status:'pending',claimable:true});
+  const respond=status=>decide(status,envelope);
+  return withRequestState?withRequestState(envelope,respond):respond({status:'pending',claimable:true});
  }
  function authenticated(state,input){
   if(!input||Object.keys(input).some(key=>!['sessionId','token','requestId'].includes(key)))fail('当前会话交付领取参数无效',400);
@@ -142,6 +144,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      const path=join(directory,frozen.requestId+'.envelope.json');
      try{if(await read(path)!==text)fail('原请求文件已有不同冻结信封');}catch(error){if(error.code!=='ENOENT')throw error;await write(path,text);}
      const route={requestId:frozen.requestId,inputDigest,digest,mode:'direct',sessionId:session.sessionId,state:'accepted',claimed:false};
+     if(frozen.context?.kind==='visual-draft'&&frozen.executionContract?.protocol==='planning-execution-v1')route.executionProtocol=frozen.executionContract.protocol;
      if(frozen.context?.kind==='host-diagnostic'){
       route.diagnosticMessage={path,sha256:digest};
       Object.assign(route.diagnosticMessage,diagnosticExecution({...route.diagnosticMessage,requestId:frozen.requestId,targetThreadId:frozen.targetThreadId,diagnostic:frozen.diagnostic}));
@@ -159,12 +162,15 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    return locked(async(state,save)=>{
     const {session,route}=authenticated(state,input),{sessionId,requestId}=input;
     requireValid(session);
-    return requestState(route,session,async status=>{
+    return requestState(route,session,async(status,envelope)=>{
     if(!route.claimed&&status.claimable!==true)return {sessionId,requestId,claimGranted:false,status:status.status};
     const path=join(directory,requestId+'.envelope.json');
     const claimGranted=!route.claimed;
     if(claimGranted){route.claimed=true;await save();}
-    return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{})};
+    return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},
+     ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
+     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope)}:{}),
+    };
     });
    });
   },

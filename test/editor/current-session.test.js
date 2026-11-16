@@ -625,6 +625,129 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
+async function directVisualFixture(t,requestId){
+ const wakes=[],f=await nativeFixture(t,{codex:{...verifiedBusinessHost,transport:{
+  async submit(){assert.fail('直接交付不应进入普通队列');},
+  async wake(notice){wakes.push(notice);return {accepted:true};},
+ }}});
+ const connected=await connectRole(f,'planning','original-visual-planning');
+ assert.equal(connected.httpStatus,200,connected.error);
+ const {id:projectId,pages:[{id:pageId}]}=f.project,base=`/api/projects/${projectId}`;
+ const input=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色'});
+ assert.equal(input.httpStatus,200,input.error);
+ const inputDigest=input.visualDrafts.input.digest;
+ const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可'});
+ assert.equal(approved.httpStatus,200,approved.error);
+ const approval=approved.visualDrafts.approvals.at(-1);
+ const binding=await f.call('/api/visual-codex/binding');
+ const queued=await f.call('/api/visual-codex/requests',{requestId,text:'制作已批准的签到视觉稿',context:{projectId,pageId,inputDigest,approvalId:approval.id}},{'X-LayerScene-Session':binding.sessionToken});
+ assert.equal(queued.httpStatus,202,queued.error);
+ for(let n=0;n<100&&!wakes.length;n++)await new Promise(r=>setTimeout(r,5));
+ assert.equal(wakes.length,1);
+ assert.equal(wakes[0].targetThreadId,currentThread);
+ const notice=wakes[0],{url,sessionToken,...selector}=notice.currentSessionClaim;
+ const claim=async()=>{
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(selector)});
+  assert.equal(r.status,200);
+  return r.json();
+ };
+ return {...f,base,claim,inputDigest,notice,requestId};
+}
+
+test('同一主聊天直接领取整体视觉稿后，按原执行合同取得唯一图片许可并保存原返回',async t=>{
+ const f=await directVisualFixture(t,'direct-visual-execution-contract'),{claim,inputDigest,requestId}=f;
+ const granted=await claim();
+ assert.equal(granted.claimGranted,true);
+ const bytes=await readFile(granted.handoff.path);
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),granted.handoff.sha256);
+ const envelope=JSON.parse(bytes.toString('utf8').slice('LAYERSCENE_REQUEST_JSON\n'.length));
+ const {context,callback}=envelope;
+ assert.equal(envelope.targetThreadId,currentThread);
+ assert.equal(envelope.executionContract.protocol,'planning-execution-v1');
+ assert.equal(context.inputDigest,inputDigest);
+ const instructions=granted.executionInstructions?.join('\n')??'';
+ assert.match(instructions,/planning-execution-v1/);
+ assert.match(instructions,/collaboration\.spawn_agent/);
+ assert.match(instructions,/context\.artifactManifest.*原字节 SHA-256/);
+ assert.match(instructions,/原生宿主的 hostId.*envelope\.conversation\.hostId/);
+ assert.match(instructions,/GET 连接检查[\s\S]*operation:"execution-claim"[\s\S]*operation:"execution-start"[\s\S]*operation:"claim-dispatch"/);
+ assert.match(instructions,/interface:"current-session direct handoff \+ authenticated HTTP callback"/);
+ assert.equal(instructions.includes(callback.token),false);
+ const duplicate=await claim();
+ assert.equal(duplicate.claimGranted,false);
+ assert.equal(duplicate.executionInstructions,undefined);
+ const progress=result=>f.call(callback.url,{requestId,targetThreadId:currentThread,status:'running',result},{Authorization:'Bearer '+callback.token});
+ const executor={coordinatorThreadId:currentThread,executorId:'/root/controlled-visual-worker',evidence:'受控外部执行者真实名额与开始的边界替身'};
+ const start={...executor,operation:'execution-start'};
+ const reserve={...executor,capacity:1,operation:'execution-claim'};
+ const dispatch={operation:'claim-dispatch',attemptId:context.attemptId,inputDigest,parameters:context.parameters};
+ assert.equal((await progress(dispatch)).httpStatus,409);
+ assert.equal((await progress(start)).httpStatus,409);
+ const reserved=await progress(reserve);
+ assert.equal(reserved.httpStatus,200,reserved.error);
+ assert.equal(reserved.application?.executionGranted,true);
+ assert.equal(reserved.status,'queued');
+ assert.equal((await progress(dispatch)).httpStatus,409);
+ const started=await progress(start);
+ assert.equal(started.httpStatus,200,started.error);
+ assert.equal(started.application?.status,'execution-started');
+ assert.equal(started.status,'running');
+ assert.equal((await progress(reserve)).application?.executionGranted,false);
+ const dispatched=await progress(dispatch);
+ assert.equal(dispatched.httpStatus,200,dispatched.error);
+ assert.equal(dispatched.application?.dispatchGranted,true);
+ assert.equal((await progress(dispatch)).application?.dispatchGranted,false);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
+ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+ await writeFile(context.storage.rawResultPath,raw,{flag:'wx'});
+ const source={host:envelope.conversation.hostId,interface:'current-session direct handoff + authenticated HTTP callback',responseId:'controlled-direct-visual-return'};
+ const complete=source=>f.call(callback.url,{requestId,targetThreadId:currentThread,status:'completed',response:'受控夹具原图回流',source,
+  result:{projectId:context.projectId,pageId:context.pageId,inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,
+   rawResultPath:context.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/png',encoding:'base64',sha256:sha(png)}}},{Authorization:'Bearer '+callback.token});
+ assert.equal((await complete({...source,host:'wrong-host'})).httpStatus,409);
+ const finished=await complete(source);
+ assert.equal(finished.httpStatus,200,finished.error);
+ assert.equal(finished.application?.status,'applied');
+ assert.deepEqual(await readFile(granted.handoff.path),bytes);
+ await f.close();
+ const reopened=await f.reopen(),saved=(await reopened.call(f.base)).visualDrafts;
+ const candidate=saved.candidates.find(candidate=>candidate.requestId===requestId);
+ assert.equal(candidate?.status,'pending-user-review');
+ assert.deepEqual(candidate.source,source);
+ assert.equal(candidate.sha256,sha(png));
+ assert.equal(candidate.rawResultSha256,sha(raw));
+ assert.deepEqual(await readFile(candidate.path),png);
+ assert.deepEqual(await readFile(candidate.rawResultPath),raw);
+});
+
+test('整体视觉稿交付结果未知时，迟到唤醒不返回执行说明或调用许可',async t=>{
+ const f=await directVisualFixture(t,'direct-visual-unknown'),{notice,requestId}=f;
+ const file=join(f.sessionDirectory,'delivery',requestId+'.envelope.json'),bytes=await readFile(file);
+ const {callback,context}=JSON.parse(bytes.toString('utf8').slice('LAYERSCENE_REQUEST_JSON\n'.length));
+ const status=async()=>{
+  const response=await fetch(notice.currentSessionStatus.url,{headers:{Authorization:'Bearer '+notice.currentSessionClaim.sessionToken}});
+  assert.equal(response.status,200);
+  return response.json();
+ };
+ assert.equal((await status()).claimable,true);
+ const unknown=await f.call(callback.url,{requestId,targetThreadId:currentThread,status:'unknown',error:'受控原窗口返回未知'}, {Authorization:'Bearer '+callback.token});
+ assert.equal(unknown.httpStatus,200,unknown.error);
+ assert.equal(unknown.status,'unknown');
+ const unavailable=await status();
+ assert.equal(unavailable.status,'unknown');
+ assert.equal(unavailable.claimable,false);
+ assert.equal(unavailable.claimed,false);
+ const denied=await f.claim();
+ assert.equal(denied.claimGranted,false);
+ assert.equal(denied.handoff,undefined);
+ assert.equal(denied.executionInstructions,undefined);
+ const saved=(await f.call(f.base)).visualDrafts;
+ assert.equal(saved.requests.find(request=>request.requestId===requestId).status,'unknown');
+ assert.equal(saved.attempts.find(attempt=>attempt.id===context.attemptId).dispatchedAt,undefined);
+ assert.deepEqual(await readFile(file),bytes);
+});
+
 test('诊断verified后的已排队通知仅查询最小只读状态，未claimed也不再授予执行权',async t=>{
  const f=await terminalWakeFixture(t),path=`/api/projects/${f.project.id}/conversations/diagnostics`,diagnosis=await f.call(path,{confirmed:true,role:'editing',operationId:'verified-before-notice'}),requestId=diagnosis.operation.operationId,notice=await f.waitNotice(requestId),envelope=await f.readEnvelope(requestId);
  const completed=await f.call(envelope.callback.url,{operationId:requestId,digest:envelope.diagnostic.digest},{Authorization:'Bearer '+envelope.callback.token});assert.equal(completed.operation.state,'verified');

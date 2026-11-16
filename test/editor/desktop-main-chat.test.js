@@ -3,35 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import * as desktopChat from '../../src/editor/desktop-main-chat.js';
-const {createDesktopMainChat}=desktopChat;
-
-test('旧聊天使用继承桌面包装的唯一导航调用及冻结目标',async t=>{
- const root=await mkdtemp(join(tmpdir(),'ls-history-desktop-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const serverPath=join(root,'official-wrapper-peer.mjs'),log=join(root,'calls.jsonl');
- const caller='00000000-0000-0000-0000-000000000151',target='00000000-0000-0000-0000-000000000152';
- await writeFile(serverPath,`
-  import {createInterface} from 'node:readline';
-  import {appendFile} from 'node:fs/promises';
-  for await(const line of createInterface({input:process.stdin})){
-   const request=JSON.parse(line);
-   if(request.id===undefined)continue;
-   let result={};
-   if(request.method==='tools/list')result={tools:[{name:'navigate_to_codex_page'},{name:'send_message_to_thread'}]};
-   if(request.method==='tools/call'){
-    await appendFile(${JSON.stringify(log)},JSON.stringify({pipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,...request.params})+'\\n');
-    result={isError:false,content:[{type:'text',text:'已接收导航'}]};
-   }
-   process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:request.id,result})+'\\n');
-  }`);
- const navigate=desktopChat.createDesktopHistoryNavigation({desktopPipe:'controlled-inherited-pipe',callerThreadId:caller,serverPath});
- const result=await navigate({threadId:target,callerThreadId:target,text:'这段文字不交给桌面'});
- assert.equal(result.isError,false);
- assert.deepEqual((await readFile(log,'utf8')).trim().split('\n').map(JSON.parse),[{
-  pipe:'controlled-inherited-pipe',name:'navigate_to_codex_page',arguments:{threadId:target},_meta:{'openai/threadId':caller}
- }]);
- assert.equal(desktopChat.createDesktopHistoryNavigation({serverPath,callerThreadId:caller}),undefined);
-});
+import {createDesktopMainChat} from '../../src/editor/desktop-main-chat.js';
 
 test('自动创建沿正式MCP包装使用独立核验的继承caller，目标项目与新身份保持分离',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-main-desktop-'));t.after(()=>rm(root,{recursive:true,force:true}));const serverPath=join(root,'official-wrapper-peer.mjs'),log=join(root,'calls.jsonl'),caller='00000000-0000-0000-0000-000000000151',target='00000000-0000-0000-0000-000000000152';

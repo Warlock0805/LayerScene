@@ -14,13 +14,23 @@ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
 const safeEqual=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const execute=promisify(execFile);
-// 只交给系统打开预填链接；系统接受打开不代表客户端已保留输入或用户已发送。
-export async function openCodexDraft(url){
+// 系统只确认打开请求已交给协议处理程序。
+export async function openCodexLink(url){
  try{
   if(process.platform==='win32')await execute('powershell.exe',['-NoProfile','-NonInteractive','-Command','Start-Process -FilePath $env:LAYERSCENE_CODEX_LINK -ErrorAction Stop'],{windowsHide:true,timeout:10000,env:{...process.env,LAYERSCENE_CODEX_LINK:url}});
   else await execute(process.platform==='darwin'?'open':'xdg-open',[url],{timeout:10000});
-  return {status:'opened'};
- }catch(error){if(error.killed||error.signal)return {status:'unknown'};fail('无法打开Codex，请检查客户端安装及 codex:// 链接关联；连接单已保留。',503);}
+  return {status:'accepted'};
+ }catch(error){
+  if(error.killed||error.signal)return {status:'unknown'};
+  return {status:'rejected',message:'无法打开 Codex，请检查客户端安装及 codex:// 链接关联。'};
+ }
+}
+
+export async function openCodexDraft(url){
+ const receipt=await openCodexLink(url);
+ if(receipt.status==='accepted')return {status:'opened'};
+ if(receipt.status==='rejected')fail('无法打开Codex，请检查客户端安装及 codex:// 链接关联；连接单已保留。',503);
+ return receipt;
 }
 
 // verifyIdentity 是宿主信任边界：只允许本机服务适配器提供，HTTP正文不能选择验证器或信任根。

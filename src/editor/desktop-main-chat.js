@@ -41,11 +41,3 @@ export function createDesktopMainChat({verifyCaller,...desktop}={}){
   });
  };
 }
-
-export function createDesktopHistoryNavigation(desktop={}){
- if(!desktop.desktopPipe||!desktop.callerThreadId)return undefined;
- return ({threadId})=>withDesktopTools(desktop,({hasTool,invoke})=>{
-  if(!hasTool('navigate_to_codex_page'))throw rejected('当前正式桌面工具缺少聊天导航能力。');
-  return invoke('navigate_to_codex_page',{threadId});
- });
-}

@@ -246,6 +246,10 @@ test('原图读取失败、图片能力被拒和无媒体类型流的越界坐�
  assert.equal(project.referencePlanning.references[0].sha256,source.sha256);
  assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
  assert.deepEqual((await reopened.api(f.path)).tasks.at(-1).response,invalid.response);
+ const recovered=(await reopened.api(f.path+'/recover',{taskId:invalid.id})).task;
+ assert.equal(recovered.id,invalid.id);
+ assert.equal(recovered.status,'failed');
+ assert.deepEqual(recovered.response,invalid.response);
  assert.equal(sent.length,2);
  const page=await openDialogue(t,reopened.origin,project.id);
  assert.match(page.$('#project-dialogue-history').children[0].children[2].textContent,/原图读取失败/);
@@ -264,7 +268,7 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
   if(sent.length===1)return completed();
   notifyDispatch();
   await pending;
-  return completed(JSON.stringify({...result,rows:result.rows.map(row=>({...row,name:'迟到建议 '+row.name}))}));
+  return completed(JSON.stringify({...result,rows:result.rows.map(row=>({...row,name:'迟到建议 '+row.name}))}),{});
  });
  const {source,bytes}=await sourceFixture(f),context=(await f.api(f.path)).context;
  await f.api(f.path,imageRequest(context,source,'original-image'));
@@ -292,6 +296,7 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
  const manual=saved.referencePlanning.versions.at(-1);
  release();
  const late=await waitForTask(f.api,f.path,task=>task.id===running.id&&task.status==='completed');
+ assert.deepEqual(late.response.diagnostic,missingMediaDiagnostic);
  assert.match(late.message,/历史版本/);
  const state=await f.api(f.path);
  assert.equal(state.heads[initial.revisionId],initial.revisionId);

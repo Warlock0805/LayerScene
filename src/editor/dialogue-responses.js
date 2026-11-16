@@ -5,6 +5,8 @@ const knownCodes = new Set([limitCode,'subscription_sharing_usage_unavailable','
 const transportCodes = new Set(['ECONNRESET','ECONNREFUSED','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','TimeoutError',
  'UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT','ERR_TLS_CERT_ALTNAME_INVALID','CERT_HAS_EXPIRED']);
 export const knownResponseMediaTypes = new Set(['application/json','application/problem+json','text/html','text/plain']);
+// 逗号只能出现在带引号的参数值中，顶层逗号表示多个媒体类型。
+const singleContentType = /^(?:[^",]|"(?:[^"\\]|\\.)*")*$/;
 const maxStreamBytes = 2*1024*1024;
 
 function outcomeError(code, status) {
@@ -120,9 +122,10 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
   return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code,diagnostic:responseDiagnostic('http-error',response)};
  }
  if(!response.body)return unknownResponse(responseDiagnostic('missing-body',response));
- const type=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
+ const contentType=response.headers.get('content-type');
+ const type=contentType&&singleContentType.test(contentType)?contentType.split(';',1)[0].trim().toLowerCase():null;
  if(type!=='text/event-stream'){
-  const mediaType=knownResponseMediaTypes.has(type)?type:type?'other':'missing';
+  const mediaType=knownResponseMediaTypes.has(type)?type:contentType?'other':'missing';
   // 释放本地未读的响应流，模型终态仍待核对。
   void response.body.cancel().catch(()=>{});
   return unknownResponse({...responseDiagnostic('unexpected-media-type',response),mediaType});

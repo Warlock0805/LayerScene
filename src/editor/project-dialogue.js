@@ -104,7 +104,8 @@ function finishResponse(service,response,task) {
  const status=response.status==='unknown'?'unknown':response.code===limitCode||response.code==='responses-rate-limit'?'limited':
   validation.status==='valid'?'completed':'failed';
  const message={
-  unknown:'未能核对原分析的终态，已保留原请求和收到的内容。',
+  unknown:response.diagnostic?.reason==='unexpected-media-type'?
+   '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
   limited:response.code==='responses-rate-limit'?'ChatGPT 返回速率限制，请稍后通过订阅设置核对。':'ChatGPT 返回用量限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
    validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':

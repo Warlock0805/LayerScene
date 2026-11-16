@@ -88,7 +88,7 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  let release;
  const pending=new Promise(resolve=>{release=resolve;});
  const sent=[];
- const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed(undefined,'Text/Event-Stream; charset=utf-8');});
+ const f=await fixture(t,async(_,options)=>{sent.push({headers:new Headers(options.headers),body:JSON.parse(options.body)});await pending;return completed(undefined,'Text/Event-Stream; charset=utf-8; profile="stage,control"');});
  await f.api('/api/projects/'+f.project.id+'/text',{content:'待撤销的画布文字'});
  const page=await openDialogue(t,f.origin,f.project.id);
  assert.match(page.$('#project-dialogue-context').textContent,/签到样本.*页面 1.*360.*640/);
@@ -465,32 +465,38 @@ test('未核对的响应保留可公开的诊断，重开和核对原请求均�
  assert.equal(f.transportCalls(),0);
 });
 
-test('事件流媒体类型的后缀伪装保留未知状态并释放未读正文',async t=>{
+test('事件流媒体类型的后缀和重复值保留未知状态并释放未读正文',async t=>{
  let sent=0,released=0,finishRelease;
  const release=new Promise(resolve=>{finishRelease=resolve;});
  t.after(()=>finishRelease());
+ const cases=[
+  ['combined-stream','text/event-stream; charset=utf-8, text/html','other'],
+  ['disguised-stream','text/event-stream-private_s02; charset=utf-8','other'],
+  ['unread-body','text/html','text/html']
+ ];
  const f=await fixture(t,()=>{
-  if(++sent===1)return completed(undefined,'text/event-stream-private_s02; charset=utf-8');
+  const [,contentType]=cases[sent++];
+  if(sent<cases.length)return completed(undefined,contentType);
   const body=new ReadableStream({
    start(controller){controller.enqueue(new TextEncoder().encode('不应保留的未读正文'));},
    cancel(){released++;return release;}
   });
-  return new Response(body,{headers:{'content-type':'text/html'}});
+  return new Response(body,{headers:{'content-type':contentType}});
  });
  const {context}=await f.api(f.path);
- for(const [operationId,mediaType] of [['disguised-stream','other'],['unread-body','text/html']]){
+ for(const [operationId,,mediaType] of cases){
   const input={operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'请提出签到设计建议。'};
   await f.api(f.path,input);
   const task=await waitForTask(f.api,f.path,task=>task.id===operationId&&(task.status==='unknown'||task.status==='completed'));
   assert.equal(task.status,'unknown');
   assert.equal(task.response.rawText,'');
   assert.deepEqual(task.response.diagnostic,{reason:'unexpected-media-type',httpStatus:200,mediaType});
-  assert.match(task.message,/收到 HTTP 200/);
+  assert.match(task.message,/已保留原请求和响应诊断.*收到 HTTP 200/);
   assert.equal(task.saveStatus,'saved');
   assert.deepEqual((await f.api(f.path,input)).task,task);
  }
  assert.equal(released,1);
- assert.equal(sent,2);
+ assert.equal(sent,cases.length);
 });
 
 test('用量保存失败仍拦住新派发，重开补存原限额后可明确试一次新分析',async t=>{

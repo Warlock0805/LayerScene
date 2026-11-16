@@ -3,7 +3,7 @@ import {dialogueContext, dialogueVersions} from './project-dialogue.js';
 import {suiteDialogueKind} from './dialogue-suite-planning.js';
 import {digest} from './reference-planning.js';
 import {suiteStyle} from './suite-plan.js';
-import {directionReplacementFor, visualPageState, visualUnresolvedAttempt} from './page-state.js';
+import {directionReplacementFor, visualPageState, visualRequestAlreadyUsedMessage, visualUnresolvedAttempt} from './page-state.js';
 import {assertApprovalExecution} from './portable-project.js';
 import {assertNewProductionApproval} from './workflow-task-control.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
@@ -95,6 +95,9 @@ export function freezeDialogueProduction(service,project,value) {
  const page=service.pageFor(project,body.pageId);
  let nativeInput,approvals,role;
  if(intent.kind==='visual'&&path==='/api/visual-codex/requests'){
+  const allVisual=visualPageState(project);
+  if(input.requestId&&(allVisual.requests.some(item=>item.requestId===input.requestId)||allVisual.attempts.some(item=>item.requestId===input.requestId)))
+   throw service.editError(visualRequestAlreadyUsedMessage,409);
   const visual=visualPageState(project,page.id),approval=visual.approvals.find(item=>item.id===body.approvalId);
   if(!visual.input||visual.input.digest!==body.inputDigest||approval?.inputDigest!==body.inputDigest||
      approval.actor!=='user'||approval.purpose!=='production'||approval.callAuthorized!==true||directionReplacementFor(project,{pageId:page.id,approvalId:approval.id}))

@@ -1,6 +1,6 @@
 import { initScopedReferences } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { matchesVisualDetailSource,visualDetailCandidate,visualDetailForkFor,visualPageState,visualStoppedBeforeExecution,visualUnresolvedAttempt,pageSourceImage } from './page-state.js';
+import { matchesVisualDetailSource,pageSourceImage,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualPageState,visualStoppedBeforeExecution,visualUnresolvedAttempt } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource,onLayoutPlanning}) {
@@ -137,7 +137,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   forkDetail.textContent=existingFork?'继续此原图的独立局部修改':'基于此原图另建独立局部修改';
   detailBranchNote.textContent=existingFork?'此原图和修改范围已有独立页面，可打开继续。':'原请求仍待核对。可保留原请求和原图，另建局部修改页面并单独审阅新预算。';
   const v=approvalValue(),budgetChanged=a&&['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]);
-  const submitReason=readOnly||(active?'原请求仍在途或结果待核实，请在任务中心核对。':visualDetailSourceConflict(s.input)||(!s.input?'请先保存创作需求。':!a?.callAuthorized?'请先确认当前输入的视觉稿范围与预算。':used>=a.maxCalls?(resultContext?'当前候选原批准的视觉稿预算已用尽，请返回正常创作入口另行审阅范围与预算。':'当前批准的视觉稿预算已用尽，请重新审阅范围与预算。'):inputReason||budgetChanged?'需求或批准范围已有修改，请保存并重新审阅确认。':!binding?'聊天连接尚未就绪，请等待状态读取。':''));
+  const approvalReason=!a?.callAuthorized?'请先确认当前输入的视觉稿范围与预算。':
+   visualApprovalStopped(project,a.id)?stoppedProductionApprovalMessage:'';
+  const submitReason=readOnly||(active?'原请求仍在途或结果待核实，请在任务中心核对。':visualDetailSourceConflict(s.input)||(!s.input?'请先保存创作需求。':approvalReason||(used>=a.maxCalls?(resultContext?'当前候选原批准的视觉稿预算已用尽，请返回正常创作入口另行审阅范围与预算。':'当前批准的视觉稿预算已用尽，请重新审阅范围与预算。'):inputReason||budgetChanged?'需求或批准范围已有修改，请保存并重新审阅确认。':!binding?'聊天连接尚未就绪，请等待状态读取。':'')));
   const candidateReason=!s.candidates.length?'当前没有已保存候选，请先明确提交并等待结果。':!candidate?'请选择本界面的已保存候选。':'';
   const batchCandidateReason=batchResult()&&candidate?.approvalId!==resultContext.range.approvalId?'候选不属于本批次原批准，请选择本图范围内的版本。':'';
   const selectReason=readOnly||candidateReason||batchCandidateReason||inputReason||(candidate?.inputDigest!==s.input?.digest?'请先恢复所选候选的原始输入，再核对选用。':'');

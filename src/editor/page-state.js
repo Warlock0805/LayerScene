@@ -23,11 +23,20 @@ export function directionReplacementFor(project,target){
   a.stage==='component'&&a.approvalId===approvalId&&a.pageId===target.pageId&&a.componentId===target.componentId||
   a.stage==='visual'&&a.approvalId===approvalId&&a.pageId===target.pageId));
 }
+function visualExecutionStopped(project,requestId){
+ return project.projectDialogue?.controls?.findLast(control=>control.stage==='visual'&&control.requestId===requestId)?.state==='stopped';
+}
+export const stoppedProductionApprovalMessage='原批准对应的执行安排已结束，请为新任务明确确认制作范围与预算。';
+export const visualRequestAlreadyUsedMessage='此请求标识已用于其他视觉稿，请核对原请求。';
+export function visualApprovalStopped(project,approvalId,requestId){
+ return (project.visualDrafts?.attempts??[]).some(attempt=>attempt.approvalId===approvalId&&attempt.requestId&&
+  attempt.requestId!==requestId&&!project.portableRecovery?.requestIds?.includes(attempt.requestId)&&visualExecutionStopped(project,attempt.requestId));
+}
 export function visualStoppedBeforeExecution(project,requestId){
+ if(!visualExecutionStopped(project,requestId))return false;
  const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===requestId);
- const request=project.visualDrafts?.requests?.find(item=>item.requestId===requestId);
- return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&!request?.execution?.startedAt&&
-  project.projectDialogue?.controls?.findLast(control=>control.stage==='visual'&&control.requestId===requestId)?.state==='stopped';
+ const execution=project.visualDrafts?.requests?.find(item=>item.requestId===requestId)?.execution;
+ return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&!execution?.reservedAt&&!execution?.executorId&&!execution?.startedAt;
 }
 export function visualUnresolvedAttempt(project,pageId){
  return visualPageState(project,pageId).attempts.some(a=>

@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {directionReplacementFor} from './page-state.js';
+import {directionReplacementFor,stoppedProductionApprovalMessage,visualApprovalStopped} from './page-state.js';
 import {executionStopped} from './unstarted-batch-retirement.js';
 
 export const analysisStage='dialogue-analysis';
@@ -115,9 +115,10 @@ export function productionControlStopsDispatch(project,stage,requestId){
 }
 
 export function assertNewProductionApproval(service,project,stage,requestId,approvalId,componentId){
- if(productionRecords(project).some(entry=>entry.stage===stage&&entry.requestId!==requestId&&entry.approvalId===approvalId&&
-    (stage==='visual'||entry.componentId===componentId)&&taskControlFor(project,stage,entry.requestId)?.state==='stopped'))
-  throw service.editError('原批准对应的执行安排已结束，请为新任务明确确认制作范围与预算。',409);
+ const stopped=stage==='visual'?visualApprovalStopped(project,approvalId,requestId):productionRecords(project).some(entry=>
+  entry.stage===stage&&entry.requestId!==requestId&&entry.approvalId===approvalId&&entry.componentId===componentId&&
+  taskControlFor(project,stage,entry.requestId)?.state==='stopped');
+ if(stopped)throw service.editError(stoppedProductionApprovalMessage,409);
 }
 
 export function linkedProduction(entry,drafts){

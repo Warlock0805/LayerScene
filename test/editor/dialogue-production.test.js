@@ -525,6 +525,11 @@ test('停止未开始的未知整体稿后，同一方案的新制作要求须�
  assert.match((await stale.json()).error,/原批准对应的执行安排已结束/);
  assert.equal((await f.request(nextDraft)).status,404);
  await page.click('#project-dialogue-production-configure-'+next.id);
+ await page.click('#visual-step-execution');
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.equal(page.$('#visual-submit').disabled,true);
+ assert.equal(page.$('#visual-revise').disabled,true);
+ assert.match(page.$('#visual-execution-availability').textContent,/原批准对应的执行安排已结束.*明确确认制作范围与预算/);
  await page.click('#visual-step-approval');
  await page.click('#visual-approve');
  const newApproval=(await f.api(f.base)).visualDrafts.approvals.at(-1);
@@ -533,6 +538,13 @@ test('停止未开始的未知整体稿后，同一方案的新制作要求须�
  assert.equal(newApproval.maxCalls,1);
  assert.equal(page.$('#visual-submit').disabled,false,page.$('#visual-submit').title);
  assert.equal(f.deliveries.length,2);
+ for(const occupiedRequestId of [oldRequestId,artwork.requestId]){
+  const conflict=await f.request(pending,{productionIntentId:next.id,role:'planning',operation:{path:'/api/visual-codex/requests',
+   input:operation(occupiedRequestId,newApproval.id)}});
+  assert.equal(conflict.status,409);
+  assert.match((await conflict.json()).error,/请求标识已用于其他视觉稿/);
+  assert.equal((await f.request(nextDraft)).status,404);
+ }
  await page.click('#visual-submit');
  await page.click('#pending-draft-review-'+next.id);
  await page.click('#pending-draft-start-'+next.id);
@@ -559,6 +571,51 @@ test('停止未开始的未知整体稿后，同一方案的新制作要求须�
  assert.equal(newEntry.tasks[0].budget.remainingCalls,1);
  assert.equal(f.analyses.length,1);
  assert.equal(f.deliveries.length,3);
+});
+
+test('并发视觉交接保留先保存的请求标识，原宿主名额领取后阻止新交接',async t=>{
+ const f=await fixture(t,{codexOptions:{executionScheduling:true}}),{pageId,revisionId}=f;
+ const {visualDrafts}=await f.api(f.base+'/visual-input',{pageId,width:360,height:640,functions:'每日签到',visualRequirements:'蓝灰底色'});
+ const inputDigest=visualDrafts.input.digest;
+ const approve=async()=> (await f.api(f.base+'/approve-visual',{inputDigest,scope:'一份签到整体视觉稿',maxCalls:1,
+  stopCondition:'首份返回或失败即停止核对',actor:'user',purpose:'production',authorizationEvidence:'受控用户明确批准'})).visualDrafts.approvals.at(-1);
+ const oldApproval=await approve(),pending=f.base+'/pending-drafts',requestId='reserved-visual-request';
+ const makeIntent=(operationId,source,text)=>f.api(f.path+'/production',{operationId,source,text,kind:'visual',pageId,revisionId});
+ const [button,message]=await Promise.all([makeIntent('reserve-result','result-button'),makeIntent('reserve-message','message','按这版方案生成整体视觉稿。')]);
+ const handoff=(intent,requestId,approvalId)=>({productionIntentId:intent.id,role:'planning',operation:{path:'/api/visual-codex/requests',
+  input:{requestId,targetThreadId:'00000000-0000-0000-0000-000000000001',text:'制作已冻结的签到视觉稿',
+   context:{projectId:f.project.id,pageId,inputDigest,approvalId}}}});
+ const inputs=[button.intent,message.intent].map(intent=>handoff(intent,requestId,oldApproval.id));
+ const attempts=await Promise.all(inputs.map(input=>f.request(pending,input)));
+ assert.deepEqual(attempts.map(response=>response.status).sort(),[200,409]);
+ const winner=attempts.findIndex(response=>response.ok),saved=(await attempts[winner].json()).draft,loser=inputs[1-winner];
+ assert.match((await attempts[1-winner].json()).error,/请求标识已用于其他视觉稿/);
+ assert.equal((await f.request(pending+'/'+loser.productionIntentId)).status,404);
+ assert.deepEqual((await f.api(pending,inputs[winner])).draft,saved);
+ const draftPath=pending+'/'+saved.id,{draft}=await f.api(draftPath+'/review',{confirmed:true});
+ const submitted=await f.api(draftPath+'/submit',{confirmed:true,revision:draft.revision});
+ assert.equal(submitted.draft.stage,'submitted');
+ assert.deepEqual(f.deliveries.map(envelope=>envelope.requestId),[requestId]);
+ const [envelope]=f.deliveries,callback='/api/visual-codex/callback/'+requestId;
+ const progress=(status,result,extra={})=>f.api(callback,{requestId,targetThreadId:envelope.targetThreadId,status,result,...extra},
+  {Authorization:'Bearer '+envelope.callback.token});
+ const reserved=await progress('running',{operation:'execution-claim',capacity:1,coordinatorThreadId:envelope.targetThreadId,
+  executorId:'controlled-reserved-visual',evidence:'受控宿主仅领取原执行名额'});
+ assert.equal(reserved.application.executionGranted,true);
+ assert.ok(reserved.execution.reservedAt);
+ assert.equal(reserved.execution.startedAt,undefined);
+ await progress('unknown',undefined,{error:'受控已领取名额的原请求结果待核对'});
+ const {control}=await f.api(f.base+'/task-control',{stage:'visual',requestId,action:'stop',operationId:'stop-reserved-visual'});
+ assert.equal(control.state,'stopped');
+ const after=(await f.api(f.base)).visualDrafts;
+ assert.ok(after.requests[0].execution.reservedAt);
+ assert.equal(after.requests[0].execution.startedAt,undefined);
+ assert.equal(after.attempts[0].dispatchedAt,undefined);
+ const newApproval=await approve(),blocked=await f.request(pending,handoff({id:loser.productionIntentId},'new-reserved-visual',newApproval.id));
+ assert.equal(blocked.status,409);
+ assert.match((await blocked.json()).error,/原视觉稿请求仍待核对/);
+ assert.equal((await f.request(pending+'/'+loser.productionIntentId)).status,404);
+ assert.deepEqual(f.deliveries.map(item=>item.requestId),[requestId]);
 });
 
 test('较新修订使未派发的旧交接重新核对，旧方案和批准记录仍可查看',async t=>{

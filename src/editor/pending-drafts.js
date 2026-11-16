@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
-import {componentPageItems,visualPageState} from './page-state.js';
+import {componentPageItems,visualPageState,visualRequestAlreadyUsedMessage} from './page-state.js';
 import {componentAnalysisOperation,continuousProductionOperation} from '../../public/editor/business-operation.js';
 
 const clone=value=>structuredClone(value);
@@ -58,6 +58,9 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const approvals=[...(input.approvalRefs??[]),body.approvalId,body.context?.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
   const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};
   if(input.productionIntentId){
+   if(operation.path==='/api/visual-codex/requests'&&body.requestId&&(await list(id)).drafts.some(draft=>
+    draft.operation.path===operation.path&&(draft.requestId===body.requestId||draft.operation.input.requestId===body.requestId)))
+    throw new ProjectError(visualRequestAlreadyUsedMessage,409);
    value.productionHandoff=freezeHandoff(p,value);
    value.approvalRefs=value.productionHandoff.approvals.map(approval=>approval.id);
   }

@@ -11,6 +11,7 @@ const prompt=[
  'ordinaryTexts 含 content、classification（fixed、variable 或 uncertain）和 owner（独立文字层）。组件描述须明确写“不包含”及对应文案。艺术字通过 artworkTexts 的 content 和 componentId 绑定到图片组件。',
  'completions 的条目含 componentId 和 basis，仅在有同图证据时填写。ambiguities 的条目含 question 和受影响的 componentIds。各列表没有条目时用空数组。',
  'annotations 的条目含 componentId、referenceBBox（左上右下四个原图像素整数坐标）、includes、excludes。边界或文字归属难以判断时写具体疑问，避免猜测坐标。若有 previousList，结合其中已保存的清单和本轮要求核对图像。',
+ 'includes、excludes、visualNotes 各用一个 JSON 字符串，每项最多 10000 字符。多条内容合并在同一字符串内，无内容时用空字符串。',
  '提供可供用户核对的分析草稿。'
 ].join('\n');
 
@@ -69,10 +70,19 @@ export async function analysisImageReadable(planning,projectId,task) {
 }
 
 const fields=(value,keys)=>Object.fromEntries(keys.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]));
-export function validateImageComponentResult(value,source) {
+function normalizeTextList(value) {
+ if(!Array.isArray(value))return value;
+ if(value.some(item=>typeof item!=='string'||!item.trim()))throw new TypeError('说明列表只能包含非空字符串');
+ return value.join('；');
+}
+
+export function validateImageComponentResult(value,source,{modelResponse=false}={}) {
  if(!source||!value||typeof value!=='object')return null;
  try{
-  const mapped={rows:value.rows,visualNotes:value.visualNotes};
+  const visualNotes=modelResponse?(normalizeTextList(value.visualNotes)??''):value.visualNotes;
+  if(modelResponse&&typeof visualNotes!=='string')return null;
+  if(typeof visualNotes==='string'&&visualNotes.length>10000)return null;
+  const mapped={rows:value.rows,visualNotes};
   for(const [key,keys] of Object.entries({
    ordinaryTexts:['content','classification','owner'],artworkTexts:['content','componentId'],
    completions:['componentId','basis'],ambiguities:['question','componentIds']
@@ -80,9 +90,11 @@ export function validateImageComponentResult(value,source) {
    if(!Array.isArray(value[key])||value[key].length>200)return null;
    mapped[key]=value[key].map(item=>fields(item,keys));
   }
-  if(typeof mapped.visualNotes==='string'&&mapped.visualNotes.length>10000)return null;
   const plan=validatePlan(mapped);
-  const annotations=validateAnnotations({annotations:value.annotations},plan,source);
+  const normalizedAnnotations=modelResponse&&Array.isArray(value.annotations)?value.annotations.map(annotation=>({
+   ...annotation,includes:normalizeTextList(annotation.includes),excludes:normalizeTextList(annotation.excludes)
+  })):value.annotations;
+  const annotations=validateAnnotations({annotations:normalizedAnnotations},plan,source);
   if(plan.rows.some(row=>!annotations.some(item=>item.componentId===row.id)&&
    !plan.ambiguities.some(item=>item.componentIds.includes(row.id))))return null;
   return {...plan,annotations};

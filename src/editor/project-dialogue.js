@@ -70,8 +70,8 @@ export function dialogueContext(service,project,pageId) {
  };
 }
 
-function validatedResult(kind,value,task) {
- if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource);
+function validatedResult(kind,value,task,options) {
+ if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource,options);
  if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
  if((kind??'text-analysis')!=='text-analysis'||!value||!valid(value.advice)||!value.advice.length||!valid(value.questions))return null;
@@ -82,7 +82,7 @@ function checkResult(service,response,task) {
  if(response.status!=='completed')return {status:'not-run'};
  let parsed;
  try{parsed=JSON.parse(response.rawText);}catch{return {status:'invalid'};}
- const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed):validatedResult(task.kind,parsed,task);
+ const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed):validatedResult(task.kind,parsed,task,{modelResponse:true});
  return result?{status:'valid',result}:{status:'invalid'};
 }
 

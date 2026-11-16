@@ -110,8 +110,11 @@ function imageRequest(context,source,operationId,extra={}) {
 
 test('原图分析的无媒体类型事件流保存组件清单，修订重开后只核对原请求',async t=>{
  const sent=[];
+ const rawResult=JSON.stringify({...result,annotations:[{
+  ...result.annotations[0],includes:['蓝色底板','浅色描边'],excludes:['确认文字','外部阴影']
+ }],visualNotes:['金点紧邻标题描边','制作前核对金点是否单独成层']});
  let blockListSave=true;
- const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed(undefined,{});},{
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed(rawResult,{});},{
   projectFileIO:{async writeFile(path,body){
    if(blockListSave&&JSON.parse(body).referencePlanning?.versions.some(draft=>draft.basis.dialogueRevisionId))
     throw Object.assign(new Error('受控清单保存故障'),{code:'EIO'});
@@ -133,6 +136,7 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  const task=await waitForTask(f.api,f.path,item=>['completed','failed','unknown','blocked','limited'].includes(item.status));
  assert.equal(task.status,'completed',JSON.stringify(task.response.diagnostic));
  assert.equal(task.response.id,'resp_components');
+ assert.equal(task.response.rawText,rawResult);
  assert.deepEqual(task.response.diagnostic,missingMediaDiagnostic);
  assert.deepEqual(task.response.usage,{input_tokens:12,output_tokens:17,total_tokens:29});
  assert.equal(task.validation.status,'valid');
@@ -147,8 +151,12 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  assert.deepEqual(task.result.ambiguities,result.ambiguities);
  assert.equal(task.result.annotations[0].sourceReferenceId,source.id);
  assert.deepEqual(task.result.annotations[0].referenceBBox,[218,230,423,287]);
+ assert.equal(task.result.annotations[0].includes,'蓝色底板；浅色描边');
+ assert.equal(task.result.annotations[0].excludes,'确认文字；外部阴影');
+ assert.equal(task.result.visualNotes,'金点紧邻标题描边；制作前核对金点是否单独成层');
  assert.equal(sent.length,1);
  assert.equal(sent[0].tools,undefined);
+ assert.match(sent[0].input[0].content,/includes、excludes、visualNotes.*JSON 字符串.*10000 字符/);
  const parts=sent[0].input[1].content;
  const images=parts.filter(part=>part.type==='input_image');
  assert.equal(images.length,1);
@@ -182,7 +190,14 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  assert.equal(draft.basis.dialogueRevisionId,revision.id);
  assert.equal(draft.basis.visualBasis.referenceId,source.id);
  assert.equal(draft.annotations[0].sourceSha256,source.sha256);
+ assert.deepEqual(draft.annotations,task.result.annotations);
+ assert.equal(draft.visualNotes,task.result.visualNotes);
  assert.deepEqual(saved.referencePlanning.approvals,[]);
+ const rejected=await f.request(f.path+'/revise',{operationId:'manual-array-annotation',sourceRevisionId:revision.id,
+  result:{...revision.result,annotations:[{...revision.result.annotations[0],includes:['人工标注']}]}});
+ assert.equal(rejected.status,400);
+ assert.equal((await f.api(f.path)).heads[revision.lineageId],revision.id);
+ assert.equal((await f.api(path)).referencePlanning.versions.at(-1).digest,draft.digest);
  assert.equal(f.transportCalls(),0);
  await page.click('#reference-back');
  assert.equal(page.$('#reference-planning').hidden,true);
@@ -204,7 +219,9 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
 });
 
 test('原图读取失败、图片能力被拒和无媒体类型流的越界坐标均保全原图',async t=>{
- const sent=[],badResult=JSON.stringify({...result,annotations:[{...result.annotations[0],referenceBBox:[218,230,641,287]}]});
+ const sent=[],badResult=JSON.stringify({...result,annotations:[{
+  ...result.annotations[0],referenceBBox:[218,230,641,287],includes:['底板'],excludes:['确认文字']
+ }]});
  const f=await fixture(t,(_,options)=>{
   sent.push(JSON.parse(options.body));
   if(sent.length===1)return Response.json({error:{code:'subscription_sharing_unsupported_capability',param:'input_image'}},{status:400});
@@ -257,6 +274,35 @@ test('原图读取失败、图片能力被拒和无媒体类型流的越界坐�
  assert.match(page.$('#project-dialogue-history').children[2].children[2].textContent,/格式未通过校验/);
 });
 
+test('原图分析拒绝畸形说明和拼接后超长的标注与视觉说明',async t=>{
+ const longList=['蓝'.repeat(5000),'框'.repeat(5000)];
+ const annotation=overrides=>[{...result.annotations[0],...overrides}];
+ const cases={
+  'invalid-notes-type':{visualNotes:{text:'金点紧邻标题'}},
+  'invalid-notes-list':{visualNotes:['金点紧邻标题',false]},
+  'invalid-includes-list':{annotations:annotation({includes:['按钮底板',42]})},
+  'invalid-excludes-list':{annotations:annotation({excludes:['确认文字','  ']})},
+  'long-annotation-list':{annotations:annotation({includes:longList})},
+  'long-notes-list':{visualNotes:longList}
+ };
+ let rawResult;
+ const f=await fixture(t,()=>completed(rawResult,{}));
+ const {source}=await sourceFixture(f);
+ const context=(await f.api(f.path)).context;
+ let lastTaskId;
+ for(const [operationId,overrides] of Object.entries(cases)){
+  rawResult=JSON.stringify({...result,...overrides});
+  await f.api(f.path,imageRequest(context,source,operationId));
+  const task=await waitForTask(f.api,f.path,item=>item.id!==lastTaskId&&['failed','unknown','completed'].includes(item.status));
+  assert.equal(task.status,'failed',operationId);
+  assert.equal(task.validation.status,'invalid',operationId);
+  assert.equal(task.response.rawText,rawResult,operationId);
+  assert.equal(task.result,undefined,operationId);
+  lastTaskId=task.id;
+ }
+ assert.deepEqual((await f.api(f.path)).revisions,[]);
+});
+
 test('分析期间的人工清单修订保持当前，迟到的图片结果留在原图与原版本历史',async t=>{
  const sent=[];
  let release,notifyDispatch;
@@ -273,6 +319,9 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
  const {source,bytes}=await sourceFixture(f),context=(await f.api(f.path)).context;
  await f.api(f.path,imageRequest(context,source,'original-image'));
  const initial=await waitForTask(f.api,f.path,task=>task.status==='completed');
+ assert.equal(initial.result.annotations[0].includes,'按钮底板');
+ assert.equal(initial.result.annotations[0].excludes,'确认文字');
+ assert.equal(initial.result.visualNotes,'');
  const body={revisionId:initial.revisionId,pageId:context.pageId};
  const [applied,duplicate]=await Promise.all([f.api(f.path+'/component-list',body),f.api(f.path+'/component-list',body)]);
  assert.equal(applied.project.referencePlanning.versions.length,1);

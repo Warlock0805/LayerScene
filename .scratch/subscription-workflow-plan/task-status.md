@@ -27,7 +27,7 @@
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 完成 | S02 | `0b086d86` 已集成，资料范围、修订及保存重开验收通过 |
 | [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | 已收到真实完成事件。`f0691a22` 修复返回字段类型并在固定地址就绪，受控通过。待真实有效清单、质量及修订重开 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 完成 | S03 | `49785b3f` 通过真实布局请求。方案 `f8dcb3e0-08b6-41d4-a39d-3854a5849ffa` 的布局、视觉规范和制作要求保存重开一致 |
-| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `cf9f5bb5` 已集成，受控通过。真实样本前置缺少竖屏正式风格和同规格合格背景 |
+| [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `23dbaf2f` 两阶段缺媒体类型兼容受控通过。真实验收需竖屏正式风格和同规格合格背景 |
 | [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 完成 | 无 | `6a1b8efb` 已集成，真实旧工程原活动证据、双职责到期维护和保存冷重开均通过 |
 | [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | `14c51ab6` 已集成，受控通过。整体视觉稿的真实方案和目标页已核对，待指定专用主聊天、真实宿主、平台许可、图片质量与采用 |
 | [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | `201619d0` 已集成，受控及任务中心复验通过，待真实分析与制作重叠 |

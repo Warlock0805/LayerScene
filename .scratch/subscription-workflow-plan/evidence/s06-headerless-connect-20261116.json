@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-16",
+  "environment": "Node.js 24.22.2，本机 HTTPS 和 HTTP CONNECT 代理，合成响应",
+  "sourceBlobs": {
+    "src/editor/dialogue-suite-planning.js": "34f1326a9ad18b8e26e4ee93419edac33534bac7",
+    "src/editor/dialogue-responses.js": "7615db9381ffc5f81c25bb2a034a498bcedc5c1d"
+  },
+  "requests": 22,
+  "requestsPerCase": 1,
+  "upstreamRequests": 0,
+  "resultFields": [
+    "sample",
+    "httpStatus",
+    "recordedMediaType",
+    "status",
+    "reason"
+  ],
+  "redBaseline": {
+    "commit": "5866b6d8",
+    "samples": [
+      "page-draft",
+      "confirmed-components"
+    ],
+    "status": "unknown",
+    "reason": "unexpected-media-type"
+  },
+  "results": [
+    ["page-draft",200,"missing","completed","missing-media-type"],
+    ["confirmed-components",200,"missing","completed","missing-media-type"],
+    ["non-string-scope-digest",200,"missing","unknown","unexpected-media-type"],
+    ["non-string-style-id",200,"missing","unknown","unexpected-media-type"],
+    ["style-digest-mismatch",200,"missing","unknown","unexpected-media-type"],
+    ["unconfirmed-components",200,"missing","unknown","unexpected-media-type"],
+    ["no-frozen-suite",200,"missing","unknown","unexpected-media-type"],
+    ["unexpected-image",200,"missing","unknown","unexpected-media-type"],
+    ["changed-input",200,"missing","unknown","unexpected-media-type"],
+    ["changed-request-snapshot",200,"missing","unknown","unexpected-media-type"],
+    ["invalid-phase",200,"missing","unknown","unexpected-media-type"],
+    ["delivery-authorized",200,"missing","unknown","unexpected-media-type"],
+    ["explicit-json",200,"application/json","unknown","unexpected-media-type"],
+    ["explicit-html",200,"text/html","unknown","unexpected-media-type"],
+    ["explicit-empty",200,"missing","unknown","unexpected-media-type"],
+    ["conflict",200,"other","unknown","unexpected-media-type"],
+    ["non-200",201,"missing","unknown","unexpected-media-type"],
+    ["mismatched-response-id",200,"missing","unknown","malformed-stream"],
+    ["delta-only",200,"missing","unknown","missing-terminal"],
+    ["empty-body",200,"missing","unknown","missing-body"],
+    ["headerless-json",200,"missing","unknown","missing-terminal"],
+    ["headerless-html",200,"missing","unknown","malformed-stream"]
+  ]
+}

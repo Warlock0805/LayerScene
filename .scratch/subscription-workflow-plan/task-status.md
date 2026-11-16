@@ -29,7 +29,7 @@
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | `3aeac35c` 已集成，受控通过，待真实布局与风格样本 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `cf9f5bb5` 已集成，受控通过。真实样本前置缺少竖屏正式风格和同规格合格背景 |
 | [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 完成 | 无 | `6a1b8efb` 已集成，真实旧工程原活动证据、双职责到期维护和保存冷重开均通过 |
-| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | `14c51ab6` 已集成，受控通过，待真实宿主、平台许可、图片质量与采用 |
+| [S08：工程方案交接制作并回流成果](issues/08-production-handoff-return.md) | 开放 | S03 | `14c51ab6` 已集成，受控通过。整体视觉稿的真实方案和目标页已核对，待指定专用主聊天、真实宿主、平台许可、图片质量与采用 |
 | [S09：双通道排队与执行控制](issues/09-dual-channel-controls.md) | 开放 | S08 | `201619d0` 已集成，受控及任务中心复验通过，待真实分析与制作重叠 |
 | [S10：服务中断后的原任务恢复](issues/10-interruption-recovery.md) | 开放 | S09 | `aad5285c` 已集成，`0c4a6fab` 受控验证切页期间完成和保存。待实际后台继续、服务中断恢复及宿主退出 |
 | [S11：旧工程对话交接与本地分享隔离](issues/11-dialogue-migration-sharing.md) | 开放 | S03 | `63a9ac49` 已明确区分系统接收与桌面待确认，历史回执可按原标识查询。真实复验桌面未切换，待实际打开原主聊天 |

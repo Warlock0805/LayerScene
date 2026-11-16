@@ -131,6 +131,69 @@ test('在工程对话明确提交一次文字分析，显示建议与待澄清�
  assert.equal(f.transportCalls(),0);
 });
 
+test('离开原页面后在另一页继续完成同一次订阅分析，返回和冷重开均保留原结果',async t=>{
+ const terminal=Promise.withResolvers();
+ t.after(terminal.resolve);
+ const responseId='resp_page_departure',usage={input_tokens:12,output_tokens:17,total_tokens:29};
+ let sent=0,streamStarted=false;
+ const f=await fixture(t,()=>{
+  sent++;
+  const encoder=new TextEncoder();
+  const body=ReadableStream.from((async function*(){
+   yield encoder.encode(event('response.created',{response:{id:responseId,status:'in_progress'}}));
+   streamStarted=true;
+   await terminal.promise;
+   yield encoder.encode(event('response.completed',{response:{id:responseId,status:'completed',usage,
+    output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(result)}]}]}}));
+  })());
+  return new Response(body,{headers:{'content-type':'text/event-stream'}});
+ });
+ const base='/api/projects/'+f.project.id;
+ const {pages:[first,second]}=await f.api(base+'/pages',{operationId:'departure-page',name:'签到规则',width:360,height:640});
+ const page=await openDialogue(t,f.origin,f.project.id);
+ const request='请检查页面 1 的签到进度和补签入口。';
+ assert.match(page.$('#project-dialogue-context').textContent,/页面 1/);
+ page.$('#project-dialogue-input').value=request;
+ await page.click('#project-dialogue-submit');
+ const running=await waitForTask(f.api,f.path,task=>task.status==='running'&&streamStarted);
+ assert.equal(running.context.pageId,first.id);
+ assert.equal(sent,1);
+
+ await page.click('#project-dialogue-back');
+ await page.$('#page-list').children.find(button=>button.dataset.pageId===second.id).onclick();
+ assert.match(page.$('#page-size').textContent,/签到规则/);
+ assert.equal(page.$('#project-dialogue').hidden,true);
+ assert.equal((await f.api(f.path)).tasks[0].status,'running');
+
+ terminal.resolve();
+ const saved=await waitForTask(f.api,f.path,task=>task.status==='completed'&&task.saveStatus==='saved');
+ assert.equal(saved.id,running.id);
+ assert.equal(saved.context.pageId,first.id);
+ assert.equal(saved.response.id,responseId);
+ assert.equal(saved.usageStatus,'reported');
+ assert.deepEqual(saved.response.usage,usage);
+ assert.deepEqual(saved.result,result);
+ assert.match(page.$('#page-size').textContent,/签到规则/);
+ assert.equal(page.$('#project-dialogue').hidden,true);
+ assert.deepEqual((await f.api(base)).pages.find(item=>item.id===second.id),second);
+
+ await page.$('#page-list').children.find(button=>button.dataset.pageId===first.id).onclick();
+ await page.click('#project-dialogue-button');
+ assert.match(page.$('#project-dialogue-context').textContent,/页面 1/);
+ const [entry]=page.$('#project-dialogue-history').children;
+ assert.equal(entry.children[0].textContent,request);
+ assert.match(entry.children[1].textContent,/已保存/);
+
+ await f.close();
+ const reopened=await f.start();
+ const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
+ assert.match(reopenedPage.$('#project-dialogue-context').textContent,/页面 1/);
+ assert.deepEqual((await reopened.api(f.path)).tasks,[saved]);
+ assert.equal(reopenedPage.$('#project-dialogue-history').children.length,1);
+ assert.equal(sent,1);
+ assert.equal(f.transportCalls(),0);
+});
+
 test('服务冷重开后，仅明确继续确证未派发的原分析，保留暂停和停止',async t=>{
  let release;
  const pending=new Promise(resolve=>{release=resolve;});

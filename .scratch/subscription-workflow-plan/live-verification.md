@@ -60,11 +60,13 @@
 
 2026-11-16 11:24（UTC+8），获准后从固定编辑器 `40ccf1ea` 的「订阅协作验收 → 页面 1 → 工程对话」提交上列纯文字样本一次。新请求 `73a9cac6-960a-493b-ad12-ef717138cefe`，模型 `gpt-6.1-sol`，参考资料 0 项，图片输入 0 张。11:24:03.914 开始，11:24:08.029 在修订 15 保存为 `unknown`，诊断 `unexpected-media-type`，HTTP 200。响应未提供预期的事件流，实际媒体类型、上游请求编号、模型终态、输出及用量均未取得。原请求 `626b7329-b6db-499f-a876-c5dbb035ecca` 仍为 `unknown`；受阻的既有记录仍未派发。本次新增 Responses 派发一次，未再次提交，宿主唤起、业务消息、图片生成及独立计费调用为 0。成功结果和保存后重开尚未验收。[Responses 流式响应说明](https://developers.openai.com/api/docs/guides/streaming-responses)
 
-新请求可凭 `X-Client-Request-Id` `35facd5a-0504-480d-b71d-76711fda5b1a-73a9cac6-960a-493b-ad12-ef717138cefe` 核对平台收件及返回格式。现有诊断只证明客户端收到 HTTP 200 和与预期不符的响应格式，未定位响应的产生环节。
+新请求的 `X-Client-Request-Id` 为 `35facd5a-0504-480d-b71d-76711fda5b1a-73a9cac6-960a-493b-ad12-ef717138cefe`。现有诊断证明客户端收到 HTTP 200 和与预期不符的响应格式，产生环节待核对。
 
 本地核对确认该版本仍使用 `POST https://api.openai.com/v1/responses`、现有订阅授权、`store:false` 和 `stream:true`。用合成 HTTPS 服务和本机 CONNECT 代理，当前 Node 与编辑器网络代理配置经一次隧道送达一次 POST，完整收到 `text/event-stream; charset=utf-8` 与测试结束事件。该项验证覆盖编辑器代理转发路径，真实响应的来源和媒体类型仍待核对。两条真实请求均未重发。[订阅推理接口说明](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
 
-集成修复 `6bd75f9a`、`d0185ab5` 对异常响应保留标准媒体类型分类和状态，释放本机未读流，模型终态及用量仍为未知。正常事件流接受合法参数，带相似前缀及冲突合并的媒体类型归为待核对，历史记录保留原实际证据。固定编辑器运行 `40ccf1ea` 保留本次验收现场。确认真实响应来源需要核对上列同一次请求的追踪编号。
+集成修复 `6bd75f9a`、`d0185ab5` 对异常响应保留标准媒体类型分类和状态，释放本机未读流，模型终态及用量仍为未知。正常事件流接受合法参数，带相似前缀及冲突合并的媒体类型归为待核对，历史记录保留原实际证据。固定编辑器运行 `40ccf1ea` 保留本次验收现场。
+
+2026-11-16 用户转交的 OpenAI AI 辅助支持回复确认流式接口应返回 SSE，并表示仅凭已提供的 `X-Client-Request-Id` 无法核实收件、实际媒体类型或用量。本次缺少上游 `x-request-id`、响应头明细和单笔用量回执，两条原记录保持未知。LayerScene 此路径使用 ChatGPT 订阅连接，相关用量可在同账号的 ChatGPT「设置 → 用量」按应用及时间范围核对。应用级用量可能缺少单笔明细，无法匹配到原请求时继续保留未知。后续如另行获准取样，应先在保存现有工程后启动已合入媒体类型诊断的编辑器版本，沿新请求保留实际收到的媒体类型分类和可用服务器追踪编号。[订阅应用用量说明](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
 
 ## S04 订阅看图与清单修订
 

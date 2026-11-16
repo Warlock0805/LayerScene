@@ -682,8 +682,8 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  assert.equal(wakes.length,1);
  assert.equal(wakes[0].targetThreadId,currentThread);
  const notice=wakes[0],{url,sessionToken,...selector}=notice.currentSessionClaim;
- const claim=async()=>{
-  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(selector)});
+ const claim=async (editor=f)=>{
+  const r=await fetch(new URL(new URL(url).pathname,editor.origin),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(selector)});
   assert.equal(r.status,200);
   return r.json();
  };
@@ -817,6 +817,28 @@ for(const failQueuedSave of [false,true])test('未领取的直接整体稿冷重
  assert.equal(f.wakes.length,1);
 });
 
+test('直接整体稿排队快照写入失败后，在原两分钟内冷重开仍可确认同一冻结信封',async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directVisualFixture(t,'direct-visual-recover-submitting',{failQueuedSave:true});
+ const original=await routedRequestStore(f.service,'visual').snapshotRequest(f.requestId),submitted=Date.parse(original.createdAt);
+ assert.equal(original.status,'submitting');
+ await f.close();
+ t.mock.timers.setTime(submitted+110000);
+ const cold=await f.reopen();
+ assert.equal((await f.status(cold)).claimable,true);
+ const granted=await f.claim(cold);
+ assert.equal(granted.claimGranted,true);
+ const accepted=await f.acknowledge(granted,{},undefined,cold);
+ assert.equal(accepted.httpStatus,200,accepted.error);
+ assert.equal(Date.parse(accepted.expiresAt),submitted+480000);
+ const recovered=await f.request(cold);
+ assert.equal(recovered.status,'queued');
+ assert.equal(recovered.revision,original.revision+1);
+ assert.equal(recovered.execution.reservedAt,undefined);
+ assert.equal(recovered.execution.startedAt,undefined);
+ assert.equal(f.wakes.length,1);
+});
+
 test('接收回执依据原信封字节摘要，拒绝解码成相同文本的改写',async t=>{
  const f=await directVisualFixture(t,'direct-visual-byte-proof',{text:'制作签到视觉稿 �'}),granted=await f.claim(),original=await f.request();
  const bytes=await readFile(granted.handoff.path),replacement=Buffer.from('�'),offset=bytes.indexOf(replacement);
@@ -831,9 +853,14 @@ test('接收回执依据原信封字节摘要，拒绝解码成相同文本的�
 });
 
 test('工程对话的直接整体稿暂停时拒绝接收，停止与回执同时完成仍不授予执行',async t=>{
- const f=await directVisualFixture(t,'direct-visual-controlled-ack',{fromDialogue:true}),granted=await f.claim(),envelope=await f.readHandoff(granted);
- const control=action=>f.call(f.base+'/task-control',{stage:'visual',requestId:f.requestId,action,operationId:'direct-visual-'+action});
+ const f=await directVisualFixture(t,'direct-visual-controlled-ack',{fromDialogue:true});
+ const control=(action,suffix='')=>f.call(f.base+'/task-control',{stage:'visual',requestId:f.requestId,action,operationId:'direct-visual-'+action+suffix});
  const readTask=async editor=>(await editor.call(f.base+'/task-recovery')).tasks.find(item=>item.requestId===f.requestId);
+ assert.equal((await control('pause','-before-claim')).httpStatus,200);
+ assert.equal((await f.status()).claimable,false);
+ assert.equal((await f.claim()).claimGranted,false);
+ assert.equal((await control('resume','-before-claim')).httpStatus,200);
+ const granted=await f.claim(),envelope=await f.readHandoff(granted);
  const initial=await f.request();
  assert.equal((await control('pause')).httpStatus,200);
  assert.equal((await f.acknowledge(granted)).httpStatus,409);

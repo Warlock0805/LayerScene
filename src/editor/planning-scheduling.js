@@ -40,6 +40,7 @@ export function createPlanningScheduling(service) {
   rememberHostPlanning(service,record);
   const r=event.result,e=record.execution??={state:'queued',queueReason:`等待${role(record.context)}安排实际执行者`};
   if(r?.operation==='execution-wait'){
+   if(record.responseWait?.directHandoff)executionTime(record);
    if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原职责聊天，且当前任务尚未领取执行名额');
    Object.assign(e,{state:'queued',capacity:0,capacityReportedAt:new Date().toISOString(),capacityEvidence:r.evidence,queueReason:'执行容量受限：'+r.evidence});
    return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};
@@ -66,8 +67,9 @@ export function createPlanningScheduling(service) {
   if(active.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
   const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
+  const reservedAt=executionTime(record);
   if(dependent||active.length>=r.capacity||capacity.occupied.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主设计与组件制作共享执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
-  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt:executionTime(record)});delete e.queueReason;
+  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt});delete e.queueReason;
   return {requestStatus:'queued',executionGranted:true,status:'execution-reserved',message:'仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可'};
  }
  function hooks(original){return {

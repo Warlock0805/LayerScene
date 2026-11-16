@@ -295,11 +295,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
     if(terminal)return reply(terminal.status,false);
     if(Number.isSafeInteger(handoffExpiresAt)){
+      if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
+       return reply('unknown',false);
       const project=service.projects.get(envelope.context.projectId),entry=project&&productionRecords(project).find(item=>item.stage==='visual'&&item.requestId===requestId);
       const control=entry&&productionControl(project,entry);
       if(['paused','stopped','replaced'].includes(control?.state))return reply(control.state,false);
-      if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
-       return reply('unknown',false);
+      if(['submitting','queued'].includes(latest.status)&&productionRestartRequired(service,'visual',latest))return reply('interrupted',false);
     }
     return reply(latest.status,['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status)));
   }

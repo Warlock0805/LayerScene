@@ -145,7 +145,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const own=currentScope();if(!own.projectId)return;
   const value=await api(base(own.projectId)+'/operations');if(!sameScope(own)||root.hidden)return;
   for(const operation of value.operations)rememberOperation({state:operation.state,operation,binding:operation.binding??null},own);
-  if(wait&&[...operations.values()].some(o=>o.scope.projectId===own.projectId)&&!waitingEnabled)startForeground();
+  if(wait&&[...operations.values()].some(o=>o.scope.projectId===own.projectId&&!o.result.operation.selectedThreadId)&&!waitingEnabled)startForeground();
   paint();
  }
  async function readState(id,pageId,viewEpoch=epoch){

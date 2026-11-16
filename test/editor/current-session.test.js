@@ -898,6 +898,10 @@ test('所选主聊天在返回画布后完成迟到核验，当前画布同步�
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);
  const node=page.$('.instance');await page.click('.instance');page.$('#text-form').elements.content.value='当前编辑输入';
  assert.doesNotMatch(page.$('#conversation-summary').textContent,/受控聊天/);
+ const other=await f.call(base+'/associate',{role:'editing',threadId:'00000000-0000-0000-0000-000000000151',operationId:'editing-still-awaiting'});
+ assert.equal(other.state,'pending');await page.waitFor(()=>f.queue.length===2,'另一职责保留自己的待核验通知');
+ const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#project-onboarding-bind');
  const {challenge,completion}=f.queue[0].currentSessionPreparation;await f.open({challenge});
  const connected=await f.call(completion.url,completion.body,{Authorization:'Bearer '+completion.token});
  assert.equal(connected.operation.state,'ready');
@@ -906,7 +910,9 @@ test('所选主聊天在返回画布后完成迟到核验，当前画布同步�
  assert.match(page.$('#project-onboarding-summary').textContent,/已保存核验绑定/);
  assert.equal(page.$('.instance'),node);assert.equal(page.$('#text-form').elements.content.value,'当前编辑输入');
  assert.equal(page.$('#conversation-workbench').hidden,true);
- assert.equal(f.queue.length,1);
+ await reopened.advanceTimers(3000);assert.match(reopened.$('#conversation-status').textContent,/核验并保存/);
+ await reopened.advanceTimers(30000);assert.match(reopened.$('#conversation-status').textContent,/核验并保存/);
+ assert.deepEqual(f.queue.map(notice=>notice.currentSessionPreparation.completion.body.role),['planning','editing']);
 });
 
 test('并发确认同一候选时保留接收结果未知的原通知',async t=>{

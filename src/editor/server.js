@@ -140,7 +140,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const saved=routed??original;
     if(namespace==='visual'&&['submitting','unknown'].includes(saved?.record.status)&&!saved.record.responseWait?.directHandoff&&hostOperations&&saved.record.executionContract?.protocol==='planning-execution-v1'){
      const handoffExpiresAt=await currentSession.handoffDeadline(saved.record);
-     if(Number.isSafeInteger(handoffExpiresAt))return {...saved,record:{...saved.record,responseWait:{status:'waiting',directHandoff:true,expiresAt:new Date(handoffExpiresAt).toISOString()}}};
+     if(Number.isSafeInteger(handoffExpiresAt)){
+      const accepted=saved.record.status==='submitting'&&Date.now()<handoffExpiresAt;
+      return {...saved,record:{...saved.record,...(accepted?{status:'queued',lastConfirmedStatus:'queued',reasonCode:'unverified'}:{}),
+       responseWait:{status:'waiting',directHandoff:true,expiresAt:new Date(handoffExpiresAt).toISOString()}}};
+     }
     }
     if(namespace==='editing'&&saved&&!['completed','failed','closed'].includes(saved.record.status)){
      const known=await hooks.lookupRequest?.(id);

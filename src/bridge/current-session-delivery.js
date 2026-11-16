@@ -217,7 +217,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   async handoffDeadline({requestId,scope}){
    let state;
    try{state=JSON.parse(await read(registry));}catch(error){if(error.code==='ENOENT')return undefined;throw error;}
-   const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.handoffAcknowledgement);
+   const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.state==='accepted'&&r.handoffAcknowledgement);
    const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
    if(session&&isDeepStrictEqual(session.scope,scope))return route.handoffExpiresAt;
   },

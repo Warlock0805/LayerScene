@@ -817,14 +817,22 @@ for(const failQueuedSave of [false,true])test('未领取的直接整体稿冷重
  assert.equal(f.wakes.length,1);
 });
 
-test('直接整体稿排队快照写入失败后，在原两分钟内冷重开仍可确认同一冻结信封',async t=>{
+for(const fromDialogue of [false,true])test('直接整体稿排队快照写入失败后，在原两分钟内冷重开仍可确认同一冻结信封：'+(fromDialogue?'工程对话原继续':'直接领取'),async t=>{
  t.mock.timers.enable({apis:['Date']});
- const f=await directVisualFixture(t,'direct-visual-recover-submitting',{failQueuedSave:true});
+ const f=await directVisualFixture(t,'direct-visual-recover-submitting',{failQueuedSave:true,fromDialogue});
  const original=await routedRequestStore(f.service,'visual').snapshotRequest(f.requestId),submitted=Date.parse(original.createdAt);
  assert.equal(original.status,'submitting');
  await f.close();
  t.mock.timers.setTime(submitted+110000);
  const cold=await f.reopen();
+ if(fromDialogue){
+  assert.equal((await f.status(cold)).claimable,false);
+  assert.equal((await f.claim(cold)).claimGranted,false);
+  const resumed=await cold.call(f.base+'/continue-task',{stage:'visual',requestId:f.requestId});
+  assert.equal(resumed.httpStatus,200,resumed.error);
+  assert.equal(resumed.continuation?.status,'waiting_original');
+  assert.equal(resumed.dispatchGranted,false);
+ }
  assert.equal((await f.status(cold)).claimable,true);
  const granted=await f.claim(cold);
  assert.equal(granted.claimGranted,true);

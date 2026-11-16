@@ -182,8 +182,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if (previous && (previous.sessionId !== sessionId || previous.sha256 !== sha256))
       throw bad(409, '原接收回执范围不匹配。');
     const now = Date.now(), submittedAt = Date.parse(record.createdAt);
-    const recoveredSubmission = record.status === 'submitting' && restoredRequests.has(record.requestId);
-    if ((record.status !== 'queued' && !recoveredSubmission) || record.processing || record.execution?.startedAt ||
+    if (record.status !== 'queued' || record.processing || record.execution?.startedAt ||
         !responseWait?.directHandoff || responseWait.status !== 'waiting' ||
         !(now < Date.parse(responseWait.expiresAt)) || !previous && !(now < submittedAt + directHandoffInitialMs))
       throw bad(409, '原整体视觉稿已超出接收确认窗口，请核对原请求。');
@@ -195,7 +194,6 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       responseWait:{...responseWait,expiresAt,handoffReceived:{sessionId,sha256,receivedAt}},
       revision:record.revision+1,
       updatedAt:receivedAt,
-      ...(recoveredSubmission?{status:'queued',lastConfirmedStatus:'queued',queuedAt:receivedAt,reasonCode:'unverified'}:{}),
     };
     const snapshot = structuredClone({...view(record),...patch});
     clearResponseTimer(record);

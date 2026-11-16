@@ -195,8 +195,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const {current,selected,slot,interfaceId}=selection(id,input);
   if(slot.creations.some(c=>['creating','unknown'].includes(c.status)))fail('原聊天创建待核对，请先核对原创建结果');
   if(!uuid(input.threadId))fail('请选择真实聊天',400);
+  const nativeInput={confirmed:true,role:input.role,operationId:input.operationId,threadId:input.threadId};
+  const nativeEligible=prepareSelectedCurrentSession&&(!current.planning.current&&!current.editing.current||slot.current?.currentSession?.operationId===input.operationId);
+  if(prepareSelectedCurrentSession&&!nativeEligible){const original=await prepareSelectedCurrentSession(id,nativeInput,{existingOnly:true});if(original)return original;}
   if(!await availableThread(id,input.role,interfaceId,selected.host,input.threadId))fail('该聊天已有其他工程或职责归属');
-  if(prepareSelectedCurrentSession&&(!current.planning.current&&!current.editing.current||slot.current?.currentSession?.operationId===input.operationId))return prepareSelectedCurrentSession(id,{confirmed:true,role:input.role,operationId:input.operationId,threadId:input.threadId});
+  if(nativeEligible)return prepareSelectedCurrentSession(id,nativeInput);
   if(!await read(input.operationId)&&slot.current&&input.previousBindingId!==slot.current.id)fail('请明确确认原聊天后接续');
   return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
  });}

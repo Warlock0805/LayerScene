@@ -4,7 +4,7 @@
 
 **Resolution:** completed
 
-**实施状态：** 本地实现已集成，受控测试通过。真实旧工程仍待验收。
+**实施状态：** 本地实现已集成，受控测试与原 QA 工程的原活动核对、到期维护和保存冷重开均已通过。
 
 **规格：** [正式规格](../spec.md)；[新旧任务状态](../task-status.md)；[既有任务范围映射](../existing-task-reconciliation.md)。
 

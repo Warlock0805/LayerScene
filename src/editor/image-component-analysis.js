@@ -82,8 +82,10 @@ function normalizeOrdinaryTextOwner({content,owner},rows) {
  if(!note||note[1]!==content+'按钮文案')return owner;
  const description=rows.find(row=>row?.id===note[2])?.description;
  if(typeof description!=='string')return owner;
- const excludesText=description.split(/[，,。；;！？!?]/u).some(clause=>
-  /(?:不包含|去除|排除)(.*)/u.exec(clause)?.[1].includes(content));
+ const quotedContent=`“${content}”`;
+ const exclusionClauses=[`不包含${content}`,`不包含${quotedContent}`,`不包含${quotedContent}文案`,
+  `不包含居中的白色${quotedContent}文案`];
+ const excludesText=description.split(/[，,。；;！？!?]/u).some(clause=>exclusionClauses.includes(clause.trim()));
  return excludesText?'独立文字层':owner;
 }
 

@@ -11,16 +11,18 @@ const messages = {
  ineligible:'当前 ChatGPT 账号、工作区或策略不符合订阅使用资格。'
 };
 const usageLink = 'https://chatgpt.com/settings/usage';
-const officialBlocks = new Map([
+const responseBlocks = new Map([
  ['subscription_sharing_user_not_eligible','subscription-ineligible'],
  ['subscription_sharing_usage_limit_exceeded','subscription-usage-limit'],
  ['subscription_sharing_usage_unavailable','subscription-usage-unavailable'],
- ['subscription_sharing_invalid_user','subscription-expired']
+ ['subscription_sharing_invalid_user','subscription-expired'],
+ ['responses-rate-limit','subscription-platform-rate-limit']
 ]);
-const boundedUsageBlocks=new Set(['subscription-usage-limit','subscription-usage-unavailable']);
+const boundedUsageBlocks=new Set(['subscription-usage-limit','subscription-usage-unavailable','subscription-platform-rate-limit']);
 const usageMessages = {
  'subscription-usage-limit':'ChatGPT 返回订阅或应用用量已达限额。请在 ChatGPT 用量设置核对。',
  'subscription-usage-unavailable':'ChatGPT 暂时无法核对用量，请稍后重新检查。',
+ 'subscription-platform-rate-limit':'ChatGPT 返回速率限制，已暂停此账号的分析派发。请稍后尝试。',
  'subscription-usage-receipt-unverified':'原分析用量回执待核对。请在订阅设置重新检查，原记录会继续保留。'
 };
 function activeAccount(data) {return data.accounts.find(account=>account.id===data.activeId);}
@@ -291,7 +293,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }
  }
  function applyUsageOutcome(account,entry,{code,status,usage}){
-  const record=usageRecord(account.id,true),blocked=officialBlocks.get(code);
+  const record=usageRecord(account.id,true),blocked=responseBlocks.get(code);
   if(boundedUsageBlocks.has(blocked)){
    record.block=blocked;
    record.blockReceipt=entry.key;

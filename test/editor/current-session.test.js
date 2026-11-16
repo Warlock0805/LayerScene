@@ -666,6 +666,11 @@ test('同一主聊天直接领取整体视觉稿后，按原执行合同取得�
  assert.equal(envelope.executionContract.protocol,'planning-execution-v1');
  assert.equal(context.inputDigest,inputDigest);
  const instructions=granted.executionInstructions?.join('\n')??'';
+ const [coordination,execution]=instructions.split('\n以下由同一次委派的实际执行者处理。');
+ assert.ok(execution,'领取回执明确区分原主聊天协调与实际执行者的职责');
+ assert.match(coordination,/原界面设计聊天先核对本次直接领取回执[\s\S]*handoff\.sha256[\s\S]*立即委派[\s\S]*collaboration\.spawn_agent[\s\S]*operation:"execution-wait"/);
+ assert.doesNotMatch(coordination,/context\.artifactManifest|operation:"(?:execution-claim|execution-start|claim-dispatch)"/);
+ assert.match(execution,/context\.artifactManifest[\s\S]*GET 连接检查[\s\S]*operation:"execution-claim"/);
  assert.match(instructions,/planning-execution-v1/);
  assert.match(instructions,/collaboration\.spawn_agent/);
  assert.match(instructions,/context\.artifactManifest.*原字节 SHA-256/);

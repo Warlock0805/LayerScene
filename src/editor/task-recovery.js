@@ -67,8 +67,10 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   if(!entry||!linkedProduction(entry,drafts)||task.historical||stop)continue;
   task.control=productionControl(project,entry);
   task.controlActions=productionControlActions(project,entry);
-  task.startedAt=entry.startedAt;
-  task.endedAt=entry.endedAt;
+  // 展示整体稿执行者的实际区间，图片调用状态仍取原图片尝试。
+  const visualExecution=task.stage==='visual'?task.execution:null;
+  task.startedAt=visualExecution?.startedAt??entry.startedAt;
+  task.endedAt=visualExecution?.endedAt??entry.endedAt;
   const wait=productionWaitReason(service,project,entry);
   if(wait&&task.state==='queued')task.reason=wait;
   if(task.stage==='visual'){

@@ -940,9 +940,10 @@ test('接收回执权威记录保存失败保留原时限，工程镜像可补�
  assert.equal(f.wakes.length,1);
 });
 
-test('同一主聊天直接领取整体视觉稿后，按原执行合同取得唯一图片许可并保存原返回',async t=>{
+test('对话整体稿按原合同取得唯一图片许可，冷重开显示已认证的实际执行区间',async t=>{
  t.mock.timers.enable({apis:['Date']});
- const f=await directVisualFixture(t,'direct-visual-execution-contract'),{claim,inputDigest,requestId}=f;
+ const f=await directVisualFixture(t,'direct-visual-execution-contract',{fromDialogue:true}),{claim,inputDigest,requestId}=f;
+ const getTask=async(editor=f)=>(await editor.call(f.base+'/task-recovery')).tasks.find(task=>task.requestId===requestId);
  const granted=await claim();
  assert.equal(granted.claimGranted,true);
  const bytes=await readFile(granted.handoff.path);
@@ -984,6 +985,7 @@ test('同一主聊天直接领取整体视觉稿后，按原执行合同取得�
  assert.equal(reserved.httpStatus,200,reserved.error);
  assert.equal(reserved.application?.executionGranted,true);
  assert.equal(reserved.status,'queued');
+ assert.equal((await getTask()).startedAt,null);
  assert.equal((await progress(dispatch)).httpStatus,409);
  const started=await progress(start);
  assert.equal(started.httpStatus,200,started.error);
@@ -996,6 +998,13 @@ test('同一主聊天直接领取整体视觉稿后，按原执行合同取得�
  assert.equal(dispatched.httpStatus,200,dispatched.error);
  assert.equal(dispatched.application?.dispatchGranted,true);
  assert.equal((await progress(dispatch)).application?.dispatchGranted,false);
+ const permitted=await getTask();
+ assert.equal(permitted.state,'reserved');
+ assert.deepEqual(permitted.budget,{maxCalls:1,usedCalls:0,reservedCalls:1,unknownCalls:0,remainingCalls:0});
+ const startedAt=new Date(submitted+479999).toISOString();
+ assert.equal(started.execution.startedAt,startedAt);
+ assert.equal(permitted.startedAt,startedAt);
+ assert.equal(permitted.endedAt,null);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
  const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -1008,6 +1017,8 @@ test('同一主聊天直接领取整体视觉稿后，按原执行合同取得�
  const finished=await complete(source);
  assert.equal(finished.httpStatus,200,finished.error);
  assert.equal(finished.application?.status,'applied');
+ const endedAt=new Date(submitted+480001).toISOString();
+ assert.equal(finished.execution.endedAt,endedAt);
  assert.deepEqual(await readFile(granted.handoff.path),bytes);
  await f.close();
  const reopened=await f.reopen(),saved=(await reopened.call(f.base)).visualDrafts;
@@ -1018,6 +1029,27 @@ test('同一主聊天直接领取整体视觉稿后，按原执行合同取得�
  assert.equal(candidate.rawResultSha256,sha(raw));
  assert.deepEqual(await readFile(candidate.path),png);
  assert.deepEqual(await readFile(candidate.rawResultPath),raw);
+ assert.equal(saved.attempts.find(attempt=>attempt.requestId===requestId).startedAt,undefined);
+ const task=await getTask(reopened);
+ assert.equal(task.startedAt,startedAt);
+ assert.equal(task.endedAt,endedAt);
+ assert.equal(task.state,'awaiting_review');
+ assert.deepEqual(task.budget,{maxCalls:1,usedCalls:1,reservedCalls:0,unknownCalls:0,remainingCalls:0});
+
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:reopened.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#project-dialogue-button');
+ const row=page.$('#project-dialogue-production-result-'+requestId).parentElement;
+ const interval=`开始 ${startedAt} · 结束 ${endedAt}`;
+ assert.ok(row.querySelectorAll('p').some(line=>line.textContent===interval));
+ await page.click('#project-dialogue-back');
+ await page.click('#task-recovery-button');
+ const detail=page.$('#task-recovery-open-'+requestId).parentElement.querySelector('details');
+ detail.open=true;
+ assert.ok(detail.querySelectorAll('p').some(line=>line.textContent===interval));
+ await page.click('#task-recovery-back');
+ assert.equal(page.$('#workflow-panel').hidden,true);
 });
 
 test('整体视觉稿交付结果未知时，迟到唤醒不返回执行说明或调用许可',async t=>{

@@ -25,7 +25,7 @@
 | [S01：个人订阅接入与用量边界](issues/01-subscription-authorization.md) | 完成 | 无 | 真实授权与模型目录通过。`28aee68d` 扩充平台限流保护和授权回执诊断，旧请求未派发 |
 | [S02：工程内首条文字分析闭环](issues/02-first-text-analysis.md) | 开放 | S01 | `9d366807` 已集成缺失媒体类型的 HTTP 200 文字分析兼容路径，受控验证通过。真实旧请求结果未知，新样本待取得有效分析并保存重开 |
 | [S03：连续对话、资料范围与方案修订](issues/03-continuous-project-dialogue.md) | 完成 | S02 | `0b086d86` 已集成，资料范围、修订及保存重开验收通过 |
-| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过，待真实图片输入能力和观察质量 |
+| [S04：订阅看图与组件清单修订](issues/04-image-component-analysis.md) | 开放 | S03 | `797c322b` 已集成，受控通过。真实图片请求收到 HTTP 200、无媒体类型，已落盘为未知。待有效分析、质量核对及清单修订重开 |
 | [S05：布局与风格建议进入工程方案](issues/05-layout-style-planning.md) | 开放 | S03 | `3aeac35c` 已集成，受控通过，待真实布局与风格样本 |
 | [S06：订阅整套 UI 规划闭环](issues/06-ui-suite-planning.md) | 开放 | S03 | `cf9f5bb5` 已集成，受控通过。真实样本前置缺少竖屏正式风格和同规格合格背景 |
 | [S07：旧工程持续身份兼容修复](issues/07-historical-identity-continuity.md) | 完成 | 无 | `6a1b8efb` 已集成，真实旧工程原活动证据、双职责到期维护和保存冷重开均通过 |

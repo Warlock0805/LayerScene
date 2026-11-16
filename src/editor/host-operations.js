@@ -202,18 +202,26 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!binding)fail(input.expectedThreadId===undefined?'此角色聊天尚未建立':'原请求的聊天归属与当前工程连接不匹配，请核对原聊天记录');
   return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:binding.host,threadId:binding.threadId}));
  });}
+ function historyOpenRequest(id,input){
+  if(!text(input?.operationId))fail('请提供稳定宿主操作标识',400);
+  const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
+  if(!chat||!text(chat.codexProjectId))fail('未找到可核对的旧聊天。',404);
+  return {kind:'threads.open-history',workspaceId:id,role:chat.role==='界面设计'?'planning':'editing',interfaceId:null,projectId:chat.codexProjectId,expectedHostId:chat.host,threadId:chat.threadId};
+ }
+ async function inspectHistoryOpen(id,input){
+  const request=historyOpenRequest(id,input),record=await read(input.operationId);
+  if(!record||record.operationId!==input.operationId||record.kind!==request.kind||record.workspaceId!==id||record.inputDigest!==hash(request))fail('未找到同一工程和旧聊天的原打开记录。',404);
+  return state(record);
+ }
  async function openHistory(id,input){
   const {record,shouldNavigate}=await serial(async()=>{
-   if(!text(input?.operationId))fail('请提供稳定宿主操作标识',400);
-   const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
-   if(!chat||!text(chat.codexProjectId))fail('未找到可核对的旧聊天。',404);
-   const request={kind:'threads.open-history',workspaceId:id,role:chat.role==='界面设计'?'planning':'editing',interfaceId:null,projectId:chat.codexProjectId,expectedHostId:chat.host,threadId:chat.threadId};
+   const request=historyOpenRequest(id,input);
    const inputDigest=hash(request),old=await read(input.operationId);
    if(old){if(old.inputDigest!==inputDigest)fail('操作标识已有其他宿主请求');return {record:old};}
-   if(!canonicalUuid(chat.threadId))fail('旧聊天标识无法用于 Codex 桌面链接。',400);
-   if(chat.host!=='local'||!inspectThread||!openHistoryLink)fail('此旧聊天需要当前本机 Codex 中可核对的项目与聊天归属。');
-   const target=await inspectThread({threadId:chat.threadId,projectId:chat.codexProjectId});
-   if(target?.host!=='local'||target.threadId!==chat.threadId||target.projectId!==chat.codexProjectId)fail('当前本机 Codex 未能核对旧聊天和原项目归属。');
+   if(!canonicalUuid(request.threadId))fail('旧聊天标识无法用于 Codex 桌面链接。',400);
+   if(request.expectedHostId!=='local'||!inspectThread||!openHistoryLink)fail('此旧聊天需要当前本机 Codex 中可核对的项目与聊天归属。');
+   const target=await inspectThread({threadId:request.threadId,projectId:request.projectId});
+   if(target?.host!=='local'||target.threadId!==request.threadId||target.projectId!==request.projectId)fail('当前本机 Codex 未能核对旧聊天和原项目归属。');
    const record={operationId:input.operationId,...request,inputDigest,createdAt:new Date().toISOString(),state:'unknown',delivery:{status:'unknown'},message:'旧聊天打开结果尚未确认，请在 Codex 核对所列聊天。'};
    // 先保存原操作。同一标识遇到进程中断或响应遗失时沿原记录查询。
    await save(record);
@@ -248,7 +256,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const operations=await currentSessionSelectionHistory?.(workspaceId)??[];
   for(const name of names.filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
    let record;try{record=JSON.parse(await readFile(join(directory,name),'utf8'));}catch{fail('宿主管理记录损坏，请核对原操作');}
-   if(record.workspaceId===workspaceId&&typeof record.kind==='string')operations.push(view(record));
+   if(record.workspaceId===workspaceId&&typeof record.kind==='string'&&record.kind!=='threads.open-history')operations.push(view(record));
   }
   operations.sort((a,b)=>Date.parse(b.updatedAt??b.createdAt)-Date.parse(a.updatedAt??a.createdAt));
   return {operations};
@@ -361,5 +369,5 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const handoff={...(readiness.artifacts?{artifacts:readiness.artifacts}:{}),schemaVersion:1,projectFile:join(service.directory(id),'project.json'),workspaceId:id,revision:project.revision,pageId,interfaceId:s.current.interfaceId,role,planningBindingId:s.current.planning.current?.id??null,editingBindingId:s.current.editing?.current?.id??null,rulesDocuments:['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],formalStyleVersionId:project.styleLibrary?.selectedVersionId??null,referenceIds:(project.referencePlanning?.references??[]).map(r=>r.id),planDigests:(project.referencePlanning?.versions??[]).filter(v=>!pageId||v.basis?.pageId===pageId).map(v=>v.digest),approvalIds:(project.referencePlanning?.approvals??[]).filter(a=>!pageId||a.pageId===pageId).map(a=>a.id),assetVersionIds:(project.pages.find(p=>p.id===pageId)?.instances??[]).filter(i=>i.versionId).map(i=>i.versionId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>!pageId||t.pageId===pageId).map(t=>({id:t.id,requestId:t.requestId,status:t.status,approvalId:t.approval?.id}))};
   return {targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,interfaceId:s.current.interfaceId,role,bindingGeneration:binding.id,pageId,handoff}};
  }
- return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,openHistory,reconcile,inspect,history,receive,resolveTarget,preflight,assertExpectedBinding,candidates,refreshCandidates};
+ return {setOrigin:v=>{origin=v;},projects,refresh,select,ensure,continue:(id,input)=>ensure(id,input,true),associate,open,openHistory,inspectHistoryOpen,reconcile,inspect,history,receive,resolveTarget,preflight,assertExpectedBinding,candidates,refreshCandidates};
 }

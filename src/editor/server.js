@@ -519,6 +519,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(!hostOperations)throw new ProjectError('当前 Codex 连接未提供聊天打开能力。',409);
           return send(200,await hostOperations.openHistory(id,body));
         }
+        if(req.method==='GET'&&dialogueRoute[2]==='open-history-chat'){
+          if(!hostOperations)throw new ProjectError('当前 Codex 连接未提供旧聊天打开记录。',409);
+          return send(200,await hostOperations.inspectHistoryOpen(id,{operationId:url.searchParams.get('operationId'),key:url.searchParams.get('key')}));
+        }
         if(req.method==='POST'&&dialogueRoute[2]==='component-list')return send(200,await projectDialogue.openComponentList(id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='recover')return send(200,await projectDialogue.recover(id,body));
         if(req.method==='GET'&&dialogueRoute[2]==='references')return send(200,await projectDialogue.references(id,url.searchParams.get('sourceProjectId')));

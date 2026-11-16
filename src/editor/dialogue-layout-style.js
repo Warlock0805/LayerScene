@@ -15,6 +15,20 @@ const selection=(value,kinds)=>value&&kinds.includes(value.kind)&&typeof value.i
  typeof value.digest==='string'&&/^[0-9a-f]{64}$/.test(value.digest);
 const selectFields=({kind,id,digest})=>({kind,id,digest});
 
+export function hasFrozenLayoutImages(task,imageCount) {
+ const {structure,images}=task.planning??{};
+ if(task.kind!==layoutStyleKind||!Array.isArray(images)||images.length!==imageCount||
+  !images.every((image,index)=>image?.imageIndex===index+1))return false;
+ const isStyleImage=image=>image.role==='style'&&(image.kind==='reference'||image.kind==='style-version');
+ if(structure?.kind==='page')return images.every(isStyleImage);
+ if(structure?.kind!=='asset'&&structure?.kind!=='reference')return false;
+ const [first,...styleImages]=images;
+ return first?.role==='structure'&&first.kind===structure.kind&&
+  typeof structure.id==='string'&&!!structure.id&&first.id===structure.id&&
+  typeof structure.sha256==='string'&&/^[a-f0-9]{64}$/.test(structure.sha256)&&first.sha256===structure.sha256&&
+  styleImages.every(isStyleImage);
+}
+
 export function validateLayoutStyleResult(value) {
  if(!lines(value?.layout)||!value.layout.length||!lines(value.productionRequirements)||!value.productionRequirements.length||
   !lines(value.questions)||!styleKeys.every(key=>text(value.style?.[key],2000,key!=='effects')))return null;

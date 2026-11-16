@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProjectService} from '../../src/editor/project-service.js';
+import {requestDialogueAnalysis} from '../../src/editor/dialogue-responses.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
@@ -23,6 +24,29 @@ function completed(result=plan, headers={'content-type':'text/event-stream'}) {
  const body=new TextEncoder().encode('event: response.completed\r\ndata: '+JSON.stringify({type:'response.completed',response})+'\r\n\r\n');
  return new Response(body,{headers});
 }
+
+test('缺少媒体类型时，布局规划只有冻结的结构与风格图片范围才能确认事件流',async t=>{
+ const structure={kind:'reference',id:'structure-reference',sha256:'a'.repeat(64)};
+ const structureImage={...structure,imageIndex:1,role:'structure'};
+ const styleImage={imageIndex:1,role:'style',kind:'reference',id:'style-reference',sha256:'b'.repeat(64)};
+ const cases=[
+  ['只有风格图片',structure,[styleImage]],
+  ['结构原图类型不符',structure,[{...structureImage,kind:'asset'}]],
+  ['结构原图标识不符',structure,[{...structureImage,id:'other-reference'}]],
+  ['结构原图摘要不符',structure,[{...structureImage,sha256:'b'.repeat(64)}]],
+  ['图层结构夹带结构图片',{kind:'page',id:'page'},[structureImage]],
+  ['结构原图后夹带其他用途图片',structure,[structureImage,{...styleImage,imageIndex:2,role:'structure'}]]
+ ];
+ for(const [label,structure,manifest] of cases){
+  await t.test(label,async()=>{
+   const response=await requestDialogueAnalysis(()=>completed(plan,{}),{model:'test-model',accessToken:'test-token'},
+    {kind:'layout-style-planning',id:'invalid-frozen-layout',context:{projectId:'project'},input:{text:'规划当前界面'},planning:{structure,images:manifest}},
+    {images:manifest.map(()=>'data:image/png;base64,AA==')});
+   assert.equal(response.status,'unknown');
+   assert.deepEqual(response.diagnostic,{reason:'unexpected-media-type',httpStatus:200,mediaType:'missing'});
+  });
+ }
+});
 
 async function planningFixture(t, source, respond=()=>completed()) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-layout-dialogue-'));
@@ -194,6 +218,45 @@ test('缺失结构原图或风格方向时给出可恢复反馈，所选模型�
  await page.click('#project-dialogue-back');
  assert.equal(page.$('#visual-drafts').hidden,false);
  assert.deepEqual((await f.api(f.path)).pages,restored.pages);
+});
+
+test('重开后继续原布局规划，用当前图层和冻结风格图保存无媒体类型事件流中的建议',async t=>{
+ let release;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const f=await planningFixture(t,null,body=>body.input[1].content instanceof Array?completed(plan,{}):pending);
+ await f.api(f.path+'/text',{content:'每日签到'});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await f.api(f.path+'/references',{pageId:f.project.pages[0].id,role:'style',name:'签到风格.png',png:png.toString('base64')});
+ const {context,layoutPlanningOptions}=await f.api(f.dialogue);
+ const target={pageId:context.pageId,expectedPageDigest:context.pageDigest};
+ await f.api(f.dialogue,{...target,operationId:'prior-layout-analysis',text:'先整理签到说明。'});
+ await waitFor(f.api,f.dialogue,state=>state.tasks[0]?.status==='running');
+ const {task:original}=await f.api(f.dialogue,{...target,operationId:'original-layout-analysis',kind:'layout-style-planning',text:'调整签到页面的奖励布局。',
+  planning:{structure:layoutPlanningOptions.structure.find(option=>option.kind==='page'),styleImage:layoutPlanningOptions.styleImages[0],preserve:[],styleDirection:''}});
+ await f.api(f.path+'/task-control',{stage:'dialogue-analysis',requestId:original.id,action:'pause',operationId:'pause-layout-analysis'});
+ release(completed({advice:['在标题下显示签到说明。'],questions:[]}));
+ await waitFor(f.api,f.dialogue,state=>state.tasks[0]?.status==='completed');
+ await f.api(f.path+'/save',{});
+ await f.close();
+
+ const reopened=await f.start();
+ const page=await openPlanning(t,reopened.origin,f.project.id);
+ const before=await reopened.api(f.dialogue);
+ assert.equal(before.tasks[1].status,'paused');
+ assert.equal(before.tasks[1].usageStatus,'not-dispatched');
+ assert.equal(f.sent.length,1);
+ await page.click('#project-dialogue-resume-'+original.id);
+ const state=await waitFor(reopened.api,f.dialogue,state=>['completed','failed','unknown'].includes(state.tasks[1]?.status));
+ const task=state.tasks[1];
+ assert.equal(task.status,'completed');
+ assert.equal(task.id,original.id);
+ assert.deepEqual(task.planning,original.planning);
+ assert.deepEqual(task.response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+ assert.deepEqual(state.revisions.at(-1).result,plan);
+ assert.equal(f.sent.length,2);
+ assert.deepEqual(task.planning.images.map(image=>[image.imageIndex,image.role]),[[1,'style']]);
+ assert.equal(f.sent[1].input[1].content[1].image_url,'data:image/png;base64,'+png.toString('base64'));
+ assert.equal(f.productionCalls(),0);
 });
 
 test('从方案继续讨论时保留来源，迟到结果和格式异常各自保全',async t=>{

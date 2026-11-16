@@ -16,12 +16,23 @@ const result = {advice:['顶部显示连续签到进度。'],questions:['补签�
 function event(type, properties) {
  return 'event: '+type+'\r\ndata: '+JSON.stringify({type,...properties})+'\r\n\r\n';
 }
-function completed(output = JSON.stringify(result), contentType = 'text/event-stream', usage = {input_tokens:12,output_tokens:17,total_tokens:29}) {
+function analysisCompletedEvent(output,id='resp_text',usage) {
+ return event('response.completed',{response:{id,status:'completed',
+  output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],...(usage?{usage}:{})}});
+}
+function completed(output = JSON.stringify(result), contentType = 'text/event-stream', usage = {input_tokens:12,output_tokens:17,total_tokens:29},
+ {keepOpen=false,newline='\r\n',headers:initialHeaders,...init}={}) {
  const body=event('response.created',{response:{id:'resp_text',status:'in_progress'}})
   +event('response.output_text.delta',{output_index:0,content_index:0,delta:output})
-  +event('response.completed',{response:{id:'resp_text',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],...(usage?{usage}:{})}});
- const bytes=new TextEncoder().encode(body);
- return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers:{'content-type':contentType}});
+  +analysisCompletedEvent(output,'resp_text',usage);
+ const bytes=new TextEncoder().encode(body.replaceAll('\r\n',newline));
+ const headers=new Headers(initialHeaders);
+ if(contentType!==null)headers.set('content-type',contentType);
+ const bodyStream=new ReadableStream({start(controller){
+  for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));
+  if(!keepOpen)controller.close();
+ }});
+ return new Response(bodyStream,{...init,headers});
 }
 
 async function fixture(t, responses, {subscriptionOptions={},projectFileIO,projectDirectory,existingProjectId}={}) {
@@ -131,6 +142,123 @@ test('在工程对话提交一次文字分析，用量未知时仍显示有效�
  assert.equal(reopenedPage.$('#project-dialogue-history').children.length,1);
  assert.deepEqual(reopenedPage.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
  assert.equal(sent.length,1);
+ assert.equal(f.transportCalls(),0);
+});
+
+test('文字分析的 HTTP 200 缺少媒体类型时，完整事件流只派发一次并保存重开',async t=>{
+ const requestId='req_aabbccddeeff00112233445566778899';
+ const request='请为每日签到页设计进度和补签方式。';
+ let sent=0;
+ const f=await fixture(t,()=>{
+  sent++;
+  const response=completed(undefined,null,null,{headers:{'x-request-id':requestId},keepOpen:true,newline:'\r'});
+  assert.equal(response.headers.has('content-type'),false);
+  return response;
+ });
+ const page=await openDialogue(t,f.origin,f.project.id);
+ page.$('#project-dialogue-input').value=request;
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,task=>task.saveStatus==='saved'&&['completed','failed','unknown','blocked','limited'].includes(task.status));
+ assert.equal(task.status,'completed');
+ assert.equal(task.response.status,'completed');
+ assert.equal(task.response.id,'resp_text');
+ assert.deepEqual(task.response.diagnostic,{reason:'missing-media-type',httpStatus:200,requestId,mediaType:'missing'});
+ assert.equal(task.validation.status,'valid');
+ assert.equal(task.saveStatus,'saved');
+ assert.equal(task.usageStatus,'unknown');
+ assert.deepEqual(task.result,result);
+ for(let i=0;i<2;i++)await page.poll();
+ assert.deepEqual(page.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
+ await page.click('#project-dialogue-back');
+ assert.equal(page.$('#editor').hidden,false);
+
+ await f.api('/api/projects/'+f.project.id+'/save',{});
+ await f.close();
+ const reopened=await f.start();
+ const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
+ assert.deepEqual((await reopened.api(f.path)).tasks,[task]);
+ assert.deepEqual(reopenedPage.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
+ assert.deepEqual((await reopened.api(f.path,{operationId:task.id,...task.input})).task,task);
+ const recovered=(await reopened.api(f.path+'/recover',{taskId:task.id})).task;
+ assert.equal(recovered.id,task.id);
+ assert.deepEqual(recovered.response,task.response);
+ assert.equal(sent,1);
+ assert.equal(f.transportCalls(),0);
+});
+
+test('文字分析缺少媒体类型时保留无法核对的响应与结构校验结果，重开后可查询原任务',async t=>{
+ const encode=text=>new TextEncoder().encode(text);
+ const body=(text,init)=>new Response(encode(text),init);
+ const started=event('response.created',{response:{id:'resp_text',status:'in_progress'}});
+ const done=analysisCompletedEvent(JSON.stringify(result));
+ const partial='已收到的文字片段';
+ const delta=event('response.output_text.delta',{delta:partial});
+ const validDelta=event('response.output_text.delta',{delta:JSON.stringify(result)});
+ const inconsistent=event('response.output_text.delta',{response_id:'resp_different',delta:partial});
+ const requestId='req_aabbccddeeff00112233445566778899';
+ const cases=[
+  {id:'invalid-terminal-output',response:()=>body(started+validDelta+
+   event('response.completed',{response:{id:'resp_text',status:'completed',output:{}}})),
+   reason:'malformed-stream',responseId:'resp_text',partial:JSON.stringify(result)},
+  {id:'empty',response:()=>body(''),reason:'missing-body'},
+  {id:'json-body',response:()=>body('{"error":"上游未完成"}\r\n\r\n'+done),reason:'malformed-stream'},
+  {id:'html-body',response:()=>body('<html>\r\n\r\n'+done+'</html>'),reason:'malformed-stream'},
+  {id:'disconnected',response:()=>new Response(ReadableStream.from((async function*(){
+   yield encode(started+delta);
+   throw new Error('受控断流',{cause:{code:'ECONNRESET'}});
+  })())),reason:'stream-read-error',responseId:'resp_text',partial,transportCode:'ECONNRESET'},
+  {id:'missing-completed',response:()=>body(started+delta+'data: [DONE]\r\n\r\n'),reason:'missing-terminal',responseId:'resp_text',partial},
+  {id:'unfinished-event',response:()=>body(started+done.slice(0,-2)),reason:'missing-terminal',responseId:'resp_text'},
+  {id:'mismatched-response',response:()=>body(started+analysisCompletedEvent(JSON.stringify(result),'resp_different')),
+   reason:'malformed-stream',responseId:'resp_text'},
+  {id:'mismatched-delta',response:()=>body(started+inconsistent+done),reason:'malformed-stream',responseId:'resp_text'},
+  {id:'blank-response-id',response:()=>body(analysisCompletedEvent(JSON.stringify(result),'')),reason:'malformed-stream'},
+  {id:'mismatched-event',response:()=>body(done.replace('event: response.completed','event: response.created')),reason:'malformed-stream'},
+  {id:'oversized',response:()=>body(':'+ 'a'.repeat(2*1024*1024)+'\r\n\r\n'+done),reason:'stream-byte-limit'},
+  {id:'invalid-result',response:()=>completed('{"advice":[],"questions":[]}',null,undefined,{headers:{'x-request-id':requestId}}),
+   reason:'missing-media-type',requestId,
+   responseId:'resp_text',partial:'{"advice":[],"questions":[]}',invalid:true},
+  {id:'created-status',response:()=>body(done,{status:201}),reason:'unexpected-media-type',httpStatus:201},
+  {id:'empty-header',response:()=>body(done,{headers:{'content-type':''}}),reason:'unexpected-media-type'},
+  {id:'invalid-header',response:()=>body(done,{headers:{'content-type':'no-media-type'}}),reason:'unexpected-media-type',mediaType:'other'},
+  {id:'json-header',response:()=>body(done,{headers:{'content-type':'application/json'}}),reason:'unexpected-media-type',mediaType:'application/json'},
+  {id:'html-header',response:()=>body(done,{headers:{'content-type':'text/html'}}),reason:'unexpected-media-type',mediaType:'text/html'},
+  {id:'conflicting-header',response:()=>body(done,{headers:[['content-type','text/event-stream'],['content-type','text/html']]}),
+   reason:'unexpected-media-type',mediaType:'other'}
+ ];
+ let sent=0;
+ const f=await fixture(t,()=>cases[sent++].response());
+ const {context}=await f.api(f.path),saved=[];
+ for(const entry of cases){
+  const input={operationId:entry.id,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'请提出签到设计建议。'};
+  await f.api(f.path,input);
+  const task=await waitForTask(f.api,f.path,task=>task.id===entry.id&&task.saveStatus==='saved'&&['unknown','failed','completed'].includes(task.status));
+  const {invalid,transportCode}=entry;
+  assert.equal(task.status,invalid?'failed':'unknown',entry.id);
+  assert.equal(task.response.status,invalid?'completed':'unknown',entry.id);
+  assert.equal(task.validation.status,invalid?'invalid':'not-run',entry.id);
+  assert.equal(task.usageStatus,invalid?'reported':'unknown',entry.id);
+  assert.deepEqual(task.response.diagnostic,{reason:entry.reason,httpStatus:entry.httpStatus??200,mediaType:entry.mediaType??'missing',
+   ...(transportCode?{transportCode}:{}),...(entry.requestId?{requestId:entry.requestId}:{})},entry.id);
+  assert.equal(task.response.id,entry.responseId??null,entry.id);
+  assert.equal(task.response.rawText,entry.partial??'',entry.id);
+  assert.equal(task.result,undefined,entry.id);
+  saved.push(task);
+ }
+ await f.close();
+ const reopened=await f.start();
+ const page=await openDialogue(t,reopened.origin,f.project.id);
+ assert.deepEqual((await reopened.api(f.path)).tasks,saved);
+ const messages=[...page.$('#project-dialogue-history').children].map(card=>card.children[2].textContent);
+ assert.ok(messages.some(message=>message.includes('事件流读取中断')));
+ assert.ok(messages.some(message=>message.includes('返回格式未通过校验')&&message.includes(requestId)));
+ for(const task of saved){
+  assert.deepEqual((await reopened.api(f.path,{operationId:task.id,...task.input})).task,task);
+  const recovered=(await reopened.api(f.path+'/recover',{taskId:task.id})).task;
+  assert.equal(recovered.id,task.id);
+  assert.deepEqual(recovered.response,task.response);
+ }
+ assert.equal(sent,cases.length);
  assert.equal(f.transportCalls(),0);
 });
 
@@ -430,7 +558,6 @@ test('未核对的响应保留可公开的诊断，重开和核对原请求均�
   {kind:'json',response:()=>Response.json({text:'不应保留的 JSON 正文'}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'application/json'},hint:'响应媒体类型为 application/json'},
   {kind:'problem',response:()=>new Response('不应保留的问题详情',{headers:{'content-type':'application/problem+json'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'application/problem+json'},hint:'响应媒体类型为 application/problem+json'},
   {kind:'plain',response:()=>new Response('不应保留的纯文本正文'),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'text/plain'},hint:'响应媒体类型为 text/plain'},
-  {kind:'missing-media',response:()=>new Response(new Uint8Array([1])),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'missing'},hint:'响应缺少媒体类型'},
   {kind:'other-media',response:()=>new Response('不应保留的其他正文',{headers:{'content-type':'application/private_s02+json'}}),diagnostic:{reason:'unexpected-media-type',httpStatus:200,mediaType:'other'},hint:'响应媒体类型为其他格式'},
   {kind:'malformed',response:()=>new Response('data: 不应保留的异常事件\r\n\r\n',{headers:streamHeaders}),diagnostic:{reason:'malformed-stream',httpStatus:200,requestId},hint:'事件流格式异常'},
   {kind:'no-terminal',response:()=>new Response(event('response.created',{response:{id:'resp_s02',status:'in_progress'}}),{headers:streamHeaders}),diagnostic:{reason:'missing-terminal',httpStatus:200,requestId},responseId:'resp_s02',hint:'事件流结束时未收到有效终态'},
@@ -768,7 +895,7 @@ test('人工修订与后续要求保留原任务，迟到结果存为历史版�
   sent.push(JSON.parse(options.body));
   if(sent.length===2){
    await pending;
-   return completed(JSON.stringify({advice:['迟到的续问建议'],questions:[],productionAuthorized:true}));
+   return completed(JSON.stringify({advice:['迟到的续问建议'],questions:[],productionAuthorized:true}),null);
   }
   return completed();
  });
@@ -799,6 +926,8 @@ test('人工修订与后续要求保留原任务，迟到结果存为历史版�
 
  release();
  const late=await waitForTask(f.api,f.path,task=>task.id===inFlight.id&&task.status==='completed');
+ assert.deepEqual(late.response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+ assert.deepEqual(late.response.usage,{input_tokens:12,output_tokens:17,total_tokens:29});
  await page.poll();
  const final=await f.api(f.path),historical=final.revisions.find(item=>item.taskId===late.id);
  assert.equal(final.heads[initial.lineageId],revised.id);

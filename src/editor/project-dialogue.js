@@ -86,8 +86,8 @@ function checkResult(service,response,task) {
  return result?{status:'valid',result}:{status:'invalid'};
 }
 
-function responseDiagnosticMessage(diagnostic) {
- if(!diagnostic)return '';
+function responseDiagnosticMessage(diagnostic,status) {
+ if(!diagnostic||status==='completed'&&diagnostic.reason==='missing-media-type')return '';
  const reason=responseDiagnosticMessages.get(diagnostic.reason);
  const mediaType=knownResponseMediaTypes.has(diagnostic.mediaType)?`响应媒体类型为 ${diagnostic.mediaType}`:
   diagnostic.mediaType==='missing'?'响应缺少媒体类型':diagnostic.mediaType==='other'?'响应媒体类型为其他格式':null;
@@ -114,7 +114,7 @@ function finishResponse(service,response,task) {
     (task.planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
    providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
   completed:{[imageAnalysisKind]:'源图分析已保存，可核对组件清单。',[layoutStyleKind]:'布局建议、视觉规范和制作要求已保存。',[suiteDialogueKind]:'整套规划分析已保存，可返回核对。'}[kind]??'设计建议与待澄清项已保存。'
- }[status]+responseDiagnosticMessage(response.diagnostic);
+ }[status]+responseDiagnosticMessage(response.diagnostic,status);
  const usageStatus=Object.keys(response.usage??{}).length?'reported':'unknown';
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
 }

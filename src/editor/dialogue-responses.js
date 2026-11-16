@@ -36,18 +36,31 @@ function finalText(response) {
 }
 
 // SSE 数据按事件读取，保留终态前已经收到的文字。
-async function readResponse(response) {
+async function readResponse(response, withoutMediaType=false) {
  const decoder=new TextDecoder(),parts=new Map();
- let buffer='',lines=[],bytes=0,id=null,malformed=false;
+ const diagnostic=(reason,error)=>({...responseDiagnostic(reason,response,error),...(withoutMediaType?{mediaType:'missing'}:{})});
+ const unknown=(reason,error)=>unknownResponse(diagnostic(reason,error),id,[...parts.values()].join('\n'));
+ let buffer='',lines=[],eventType='',bytes=0,id=null,malformed=false,skipLF=false;
  function event() {
-  const data=lines.join('\n');
+  const data=lines.join('\n'),namedType=eventType;
   lines=[];
-  if(!data||data==='[DONE]')return null;
+  eventType='';
+  if(!data)return null;
+  if(data==='[DONE]')return withoutMediaType?unknown('missing-terminal'):null;
   let item;
   try{item=JSON.parse(data);}catch{malformed=true;return null;}
   if(!item||typeof item!=='object'){malformed=true;return null;}
+  if(withoutMediaType&&(typeof item.type!=='string'||!(/^(?:response\.[\w.]+|error)$/.test(item.type))||namedType&&namedType!==item.type)){
+   malformed=true;return null;
+  }
   const remote=item.response;
-  if(typeof remote?.id==='string'){
+  if(withoutMediaType){
+   const ids=[...(remote&&Object.hasOwn(remote,'id')?[remote.id]:[]),...(Object.hasOwn(item,'response_id')?[item.response_id]:[])];
+   for(const observedId of ids){
+    if(typeof observedId!=='string'||!observedId.trim()||id!==null&&id!==observedId){malformed=true;return null;}
+    id=observedId;
+   }
+  }else if(typeof remote?.id==='string'){
    if(id&&id!==remote.id)malformed=true;
    else id=remote.id;
   }
@@ -59,29 +72,47 @@ async function readResponse(response) {
   }
   const status={'response.completed':'completed','response.failed':'failed','response.incomplete':'incomplete'}[item.type];
   if(status&&remote?.status===status&&typeof remote?.id==='string'){
+   if(withoutMediaType&&status==='completed'&&Object.hasOwn(remote,'output')&&!Array.isArray(remote.output))malformed=true;
    if(malformed)return null;
    const streamed=[...parts.values()].join('\n'),rawText=finalText(remote)||streamed;
    return {status,id,rawText,...(streamed&&streamed!==rawText?{streamedText:streamed}:{}),
+    ...(withoutMediaType?{diagnostic:diagnostic('missing-media-type')}:{}),
     ...(status==='failed'?{code:outcomeError(remote.error?.code)}:{}),usage:reportedUsage(remote.usage)};
   }
   if(status)malformed=true;
-  if(item.type==='error'&&!malformed)return {status:'failed',id,rawText:[...parts.values()].join('\n'),code:outcomeError(item.code)};
+  if(item.type==='error'&&!malformed)return {status:'failed',id,rawText:[...parts.values()].join('\n'),code:outcomeError(item.code),
+   ...(withoutMediaType?{diagnostic:diagnostic('missing-media-type')}:{})};
   return null;
  }
  try{
   for await(const chunk of response.body){
    const accepted=chunk.subarray(0,maxStreamBytes-bytes);
    bytes+=accepted.byteLength;
-   buffer+=decoder.decode(accepted,{stream:true});
+   const decoded=decoder.decode(accepted,{stream:true});
+   if(decoded){
+    buffer+=skipLF&&decoded.startsWith('\n')?decoded.slice(1):decoded;
+    skipLF=false;
+   }
    for(;;){
     const match=/\r\n|[\n\r]/.exec(buffer);
-    if(!match||match[0]==='\r'&&match.index===buffer.length-1)break;
+    if(!match)break;
+    if(match[0]==='\r'&&match.index===buffer.length-1){
+     if(!withoutMediaType)break;
+     // CR 已结束本行，下一分块开头的 LF 属于同一个换行。
+     skipLF=true;
+    }
     const line=buffer.slice(0,match.index);
     buffer=buffer.slice(match.index+match[0].length);
     if(line===''){
      const terminal=event();
      if(terminal)return terminal;
     }else if(line.startsWith('data:'))lines.push(line.slice(5).replace(/^ /,''));
+    else if(withoutMediaType){
+     // 缺少媒体类型时，正文的每一行都必须符合事件流格式。
+     if(line.startsWith('event:'))eventType=line.slice(6).replace(/^ /,'');
+     else if(!/^(?::|(?:id|retry):)/.test(line))malformed=true;
+    }
+    if(withoutMediaType&&malformed)return unknown('malformed-stream');
    }
    if(bytes===maxStreamBytes)break;
   }
@@ -90,9 +121,11 @@ async function readResponse(response) {
    const terminal=event();
    if(terminal)return terminal;
   }
- }catch(error){return unknownResponse(responseDiagnostic('stream-read-error',response,error),id,[...parts.values()].join('\n'));}
- const reason=malformed?'malformed-stream':bytes===maxStreamBytes?'stream-byte-limit':'missing-terminal';
- return unknownResponse(responseDiagnostic(reason,response),id,[...parts.values()].join('\n'));
+ }catch(error){return unknown('stream-read-error',error);}
+ if(malformed)return unknown('malformed-stream');
+ if(bytes===maxStreamBytes)return unknown('stream-byte-limit');
+ const reason=withoutMediaType&&bytes===0?'missing-body':'missing-terminal';
+ return unknown(reason);
 }
 
 function reportedUsage(usage) {
@@ -121,8 +154,11 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
   const code=outcomeError(error?.error?.code,response.status);
   return {status:response.status>=500?'unknown':'failed',id:null,rawText:'',code,diagnostic:responseDiagnostic('http-error',response)};
  }
- if(!response.body)return unknownResponse(responseDiagnostic('missing-body',response));
  const contentType=response.headers.get('content-type');
+ const withoutMediaType=response.status===200&&!response.headers.has('content-type')&&
+  (task.kind??'text-analysis')==='text-analysis'&&!images.length;
+ if(!response.body)return unknownResponse({...responseDiagnostic('missing-body',response),...(withoutMediaType?{mediaType:'missing'}:{})});
+ if(withoutMediaType)return readResponse(response,true);
  const type=contentType&&singleContentType.test(contentType)?contentType.split(';',1)[0].trim().toLowerCase():null;
  if(type!=='text/event-stream'){
   const mediaType=knownResponseMediaTypes.has(type)?type:contentType?'other':'missing';

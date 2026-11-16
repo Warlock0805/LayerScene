@@ -32,3 +32,4 @@
 
 - 2026-11-12：实施提交 `875e7426`，合并提交 `6d5e3c30`。受控测试覆盖设置入口、取消、重新授权、失效、账号资格、模型目录、工程备份及安装间隔离。同步任务 07 后，`node --test test/editor/subscription.test.js test/editor/client-settings.test.js test/editor/current-session.test.js` 通过 94 项。
 - 2026-11-15：真实授权成功，目录查询一次返回 8 项。操作者同账号的额外积分设置信息按原核对时间留证。`505016b3` 按平台许可、有效模型和实际用量回执开放分析。固定编辑器冷重开后连接及模型目录保留，分析状态就绪，旧阻塞任务仍为未派发。真实文字分析沿 S02 验收。见[真实验收验证单](../live-verification.md#s01-个人订阅授权与用量策略)和 [OpenAI 用量说明](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)。
+- 2026-11-16：`28aee68d` 保留非 JSON 授权错误页的 HTTP 状态和合规请求编号。受控通用 HTTP 429 与流式 `rate_limit_exceeded` 均暂停同账号后续分析，冷重开保留限流，之后只接受明确新分析的有界尝试。原请求未重发。

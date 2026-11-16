@@ -82,8 +82,8 @@ export function createSubscriptionProvider(fetchImpl) {
  }
  async function token(fields) {
   const response = await request(tokenEndpoint,{method:'POST',body:new URLSearchParams({...fields,resource})});
-  const body = await json(response);
-  if (response.ok) return body;
+  if (response.ok) return json(response);
+  const body = await response.json().catch(()=>null);
   if (['invalid_grant','invalid_refresh_token','token_expired','refresh_token_expired','refresh_token_invalidated','refresh_token_reused'].includes(body?.error)) {
    throw subscriptionError('subscription-expired','ChatGPT 授权已失效，请重新授权。',401);
   }

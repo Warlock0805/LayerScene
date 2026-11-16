@@ -9,7 +9,7 @@ const maxStreamBytes = 2*1024*1024;
 function outcomeError(code, status) {
  if(knownCodes.has(code))return code;
  if(status===401)return 'subscription_sharing_invalid_user';
- return status===429?'responses-rate-limit':'responses-error';
+ return status===429||code==='rate_limit_exceeded'?'responses-rate-limit':'responses-error';
 }
 
 function responseDiagnostic(reason,response,error) {

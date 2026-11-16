@@ -26,9 +26,17 @@ export async function configureEditorProxy(){
  const child=spawn(process.execPath,[...process.execArgv.filter(arg=>arg!==flag),flag,...process.argv.slice(1)],{
   env:{...forwardedEnv,...settings},stdio:'inherit'
  });
- process.exitCode=await new Promise((resolve,reject)=>{
-  child.once('error',()=>reject(new Error('无法启动启用代理的编辑器。')));
-  child.once('exit',(code,signal)=>resolve(code??(signal==='SIGINT'?130:1)));
- });
+ const forwardSignal=signal=>child.kill(signal);
+ process.on('SIGINT',forwardSignal);
+ process.on('SIGTERM',forwardSignal);
+ try{
+  process.exitCode=await new Promise((resolve,reject)=>{
+   child.once('error',()=>reject(new Error('无法启动启用代理的编辑器。')));
+   child.once('exit',(code,signal)=>resolve(code??({SIGINT:130,SIGTERM:143}[signal]??1)));
+  });
+ }finally{
+  process.off('SIGINT',forwardSignal);
+  process.off('SIGTERM',forwardSignal);
+ }
  return false;
 }

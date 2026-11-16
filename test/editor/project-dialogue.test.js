@@ -508,6 +508,65 @@ test('用量保存失败仍拦住新派发，重开补存原限额后可明确�
  assert.equal(sent,2);
 });
 
+test('平台直接返回 429 时暂停同一订阅账号的派发，只有明确的新分析可尝试一次',async t=>{
+ let release,started;
+ const received=new Promise(resolve=>{started=resolve;}),response=new Promise(resolve=>{release=resolve;});
+ t.after(()=>release());
+ const sent=[];
+ const f=await fixture(t,async(_,options)=>{
+  sent.push(new Headers(options.headers).get('x-client-request-id'));
+  if(sent.length===2)return new Response(event('response.failed',{
+   response:{id:'resp_platform_limited',status:'failed',error:{code:'rate_limit_exceeded'}}
+  }),{headers:{'content-type':'text/event-stream'}});
+  if(sent.length>2)return completed();
+  started();
+  await response;
+  return new Response(null,{status:429});
+ });
+ const {context}=await f.api(f.path);
+ const submit=(server,operationId,extra={})=>server.api(f.path,{
+  operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'为签到设计奖励 '+operationId,...extra
+ });
+ await submit(f,'platform-limit-original');
+ await received;
+ const queued=await submit(f,'platform-limit-queued');
+ assert.equal(queued.task.status,'queued');
+ release();
+
+ const blocked=await waitForTask(f.api,f.path,task=>['completed','limited','blocked'].includes(task.status));
+ const [original]=(await f.api(f.path)).tasks;
+ assert.equal(original.status,'limited');
+ assert.equal(original.response.code,'responses-rate-limit');
+ assert.equal(original.response.diagnostic.httpStatus,429);
+ assert.equal(blocked.id,'platform-limit-queued');
+ assert.equal(blocked.code,'subscription-platform-rate-limit');
+ assert.equal(blocked.usageStatus,'not-dispatched');
+ assert.equal(sent.length,1);
+ assert.equal((await submit(f,original.id)).task.id,original.id);
+ assert.equal((await submit(f,blocked.id)).task.id,blocked.id);
+
+ await f.close();
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+f.project.id+'/open',{});
+ const checked=await reopened.api('/api/subscription/check',{});
+ assert.equal(checked.status,'connected');
+ assert.deepEqual(checked.analysis,{ready:false,code:'subscription-platform-rate-limit'});
+ assert.match(checked.usage.message,/速率/);
+ assert.equal(checked.usage.canTryOnce,true);
+ assert.equal(sent.length,1);
+ await submit(reopened,'platform-limit-retry',{usageRetry:true});
+ const retry=await waitForTask(reopened.api,f.path,task=>task.id==='platform-limit-retry'&&['limited','failed'].includes(task.status));
+ assert.equal(retry.status,'limited');
+ assert.equal(retry.response.code,'responses-rate-limit');
+ assert.equal(retry.response.id,'resp_platform_limited');
+ assert.equal((await reopened.api('/api/subscription')).analysis.code,'subscription-platform-rate-limit');
+ assert.equal((await submit(reopened,retry.id,{usageRetry:true})).task.id,retry.id);
+ await submit(reopened,'platform-limit-recovery',{usageRetry:true});
+ await waitForTask(reopened.api,f.path,task=>task.id==='platform-limit-recovery'&&task.status==='completed');
+ assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+ assert.deepEqual(sent,[original.id,retry.id,'platform-limit-recovery'].map(id=>f.project.id+'-'+id));
+});
+
 test('派发前目录换成另一模型时，原冻结模型保留为待核对且没有调用',async t=>{
  let release,writing,replaceModel=false;
  const wait=new Promise(resolve=>{release=resolve;}),ready=new Promise(resolve=>{writing=resolve;});

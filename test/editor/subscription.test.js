@@ -169,6 +169,23 @@ test('授权码交换失败后展示安全诊断，保留工程且不再次交�
  assert.equal(page.$('#project-title').textContent,'授权回调失败样本');
 });
 
+test('授权服务的非 JSON 403 仅公开 HTTP 状态和安全请求编号',async t=>{
+ const requestId='req_abcdef0123456789abcdef0123456789';
+ const f=await fixture(t,{tokenFailure:()=>new Response('<html>private gateway details</html>',{
+  status:403,headers:{'content-type':'text/html','x-request-id':requestId}
+ })});
+ await f.api('/api/subscription/authorize',{});
+ const callback=await f.remote.callback({code:'private-authorization-code'});
+ assert.equal(callback.status,503);
+ const state=await f.api('/api/subscription');
+ for(const message of [await callback.text(),state.feedback]){
+  assert.match(message,new RegExp('HTTP 403.*'+requestId));
+  assert.doesNotMatch(message,/private gateway|private-authorization-code|oaiapp_controlled/);
+ }
+ assert.equal(state.status,'unconfigured');
+ assert.equal(state.pending,false);
+});
+
 test('明确检查过期订阅时保留工程并显示重新授权入口',async t=>{
  const f=await fixture(t);
  const project=await f.api('/api/projects',{name:'授权续期样本',width:128,height:128});

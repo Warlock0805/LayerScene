@@ -40,6 +40,7 @@ const sameTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interf
  (a.interfaceVersionId??null)===(b.interfaceVersionId??null);
 
 const limitCode='subscription_sharing_usage_limit_exceeded';
+const dispatchLimitCodes=new Set(['subscription-usage-limit','subscription-platform-rate-limit']);
 const providerMessages={
  'subscription_sharing_usage_unavailable':'ChatGPT 暂时无法核对本次用量，请在订阅设置重新检查。',
  'subscription_sharing_user_not_eligible':'当前 ChatGPT 账号或工作区不符合订阅使用资格。',
@@ -101,7 +102,7 @@ function finishResponse(service,response,task) {
   validation.status==='valid'?'completed':'failed';
  const message={
   unknown:'未能核对原分析的终态，已保留原请求和收到的内容。',
-  limited:'ChatGPT 返回用量或速率限额，请在订阅设置中核对。',
+  limited:response.code==='responses-rate-limit'?'ChatGPT 返回速率限制，请稍后通过订阅设置核对。':'ChatGPT 返回用量限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
    validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':
    task.kind===imageAnalysisKind&&response.code==='subscription_sharing_unsupported_capability'?'当前 ChatGPT 模型或订阅授权未接受本次图片输入。':
@@ -354,7 +355,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     const code=typeof error.code==='string'&&error.code.startsWith('subscription-')?error.code:'subscription-unavailable';
     await service.candidateOperation(id,()=>{
      if(pausedOrEnded(id,task.id)){keepWaiting=controlFor(id,task.id)?.state==='paused';return;}
-     return replace(id,task.id,{status:code==='subscription-usage-limit'?'limited':'blocked',code,
+     return replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
       endedAt:timestamp(),message:code==='subscription-unavailable'?'暂时无法检查订阅授权。':error.message});
     });
     return;
@@ -390,7 +391,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       });
     }catch(error){
      const code=error.code??'subscription-unavailable';
-     await replace(id,task.id,{status:code==='subscription-usage-limit'?'limited':'blocked',code,
+     await replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
       message:error.status?error.message:'订阅条件在派发前已变化，请在订阅设置重新核对。',usageStatus:'not-dispatched',startedAt:null,endedAt:timestamp()});
      return null;
     }

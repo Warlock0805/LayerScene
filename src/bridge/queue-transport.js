@@ -23,12 +23,13 @@ const callbackInstructions = [
   'EACCES/EPERM且未取得HTTP响应表示本机连接受限，不等于平台审批拒绝。明确平台审批拒绝时保留原任务与结果，不得通过更换工具、通道或反复转述授权执行被拒动作。领取POST已发送但响应未知时先核对原记录，不得盲目重领、替换执行者或建立新任务；缺少查询权限时由原协调者核对同一请求。',
 ];
 
-function planningExecutionInstructions(coordinatorRole, executorPreparation = []) {
+function planningExecutionInstructions(coordinatorRole, directExecutorPreparation) {
+  const directHandoffScope = directExecutorPreparation ? '、本次直接领取回执随附的原执行说明' : '';
   return [
     `本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程${coordinatorRole}；临时执行者不是用户可见聊天，不建立新职责聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。`,
-    `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
+    `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封${directHandoffScope}、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
     `只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
-    ...executorPreparation,
+    ...(directExecutorPreparation??[]),
     '临时执行者就绪后向原callback.url认证回写status="running",result={operation:"execution-claim",executorId:实际临时执行者标识,coordinatorThreadId:原targetThreadId,capacity:原协调者核对的真实并发容量,evidence:"实际可用槽及委派依据"}。HTTP200且application.executionGranted===true的唯一直接回执才可开始处理；这只是执行名额，不是图片调用许可。',
     '明确executionGranted=false且application.status="execution-queued"时尚未领取，可保持等待并稍后对同一任务申请名额；already-claimed、超时、回执未知均不得再次开始。领取响应未知先回写unknown，沿原任务核对，禁止重新领取、另建任务或消费图片。',
     '收到唯一名额后，由实际执行者在开始处理冻结输入时回写status="running",result={operation:"execution-start",executorId:原实际执行者标识,coordinatorThreadId:原targetThreadId,evidence:"实际开始处理的输入、动作及宿主依据"}；只有此回写形成实际开始时间。随后执行本信封业务。视觉仍须原claim-dispatch唯一许可；图片预算与冻结参数完全保持。',

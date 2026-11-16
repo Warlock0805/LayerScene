@@ -4,6 +4,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {requestDialogueAnalysis} from '../../src/editor/dialogue-responses.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
@@ -11,20 +12,25 @@ import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t, respond, {allowProduction=false}={}) {
+function suiteResponse(text,id,contentType=null) {
+ const event='event: response.completed\r\ndata: '+JSON.stringify({type:'response.completed',response:{
+  id,status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}]
+ }})+'\r\n\r\n';
+ return new Response(Buffer.from(event),{headers:contentType===null?{}:{'content-type':contentType}});
+}
+
+async function fixture(t, respond, {allowProduction=false,contentType='text/event-stream'}={}) {
  const formal=await formalStyleFixture(t);
  const {version:style}=await formal.service.finalizeStyle(formal.id,formal.input);
  const privateDirectory=await mkdtemp(join(tmpdir(),'layerscene-suite-subscription-'));
  t.after(()=>rm(privateDirectory,{recursive:true,force:true,maxRetries:5,retryDelay:25}));
- const requests=[],production=[];
+ const requests=[],requestIds=[],production=[];
  const remote=controlledSubscription({async responses(_,options){
   const body=JSON.parse(options.body),input=JSON.parse(body.input.at(-1).content);
   requests.push(input);
+  requestIds.push(options.headers['X-Client-Request-Id']);
   const text=JSON.stringify(await respond(input));
-  return new Response('data: '+JSON.stringify({type:'response.completed',response:{
-   id:'suite-response-'+requests.length,status:'completed',
-   output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}]
-  }})+'\n\n',{headers:{'content-type':'text/event-stream'}});
+  return suiteResponse(text,'suite-response-'+requests.length,contentType);
  }});
  const base='/api/projects/'+formal.id;
  async function start(service) {
@@ -50,7 +56,7 @@ async function fixture(t, respond, {allowProduction=false}={}) {
  await server.api('/api/subscription/authorize',{});
  assert.equal((await remote.callback()).status,200);
  await server.api('/api/subscription/check',{});
- return {...formal,...server,base,style,requests,production,
+ return {...formal,...server,base,style,requests,requestIds,production,
   async reopen(){const restarted=await start(new ProjectService(formal.root,{styleAdapter:formal.adapter,reuseAdapter:formal.adapter}));
    await restarted.api(base+'/open',{});
    return restarted;
@@ -77,7 +83,7 @@ async function waitForTask(f, count=1) {
  for(let i=0;i<250;i++){
   const state=await f.api(f.base+'/project-dialogue');
   const task=state.tasks[count-1];
-  if(task&&['completed','failed','blocked','limited','save-failed'].includes(task.status))return {task,...state};
+  if(task&&['completed','failed','blocked','limited','save-failed','unknown'].includes(task.status))return {task,...state};
   await delay(30);
  }
  assert.fail('原分析未达到可核对的状态');
@@ -134,6 +140,85 @@ function componentPlan({suite}) {
  ],stateSuggestions:[{pageId:reward.id,componentId:'C02',state:'已领取',reason:'可进一步核对是否需独立角标'}],
  dependencies:[{resourceKey:'new:reward-icon',requires:['version:'+version.id],reason:'先确认底板的视觉间距'}]};
 }
+
+test('缺少响应媒体类型时，整套规划在同一工程完成两阶段、保留原操作并保存重开',async t=>{
+ const proposedPages=[
+  {name:'签到奖励',width:360,height:640,description:'领取当日奖励'},
+  {name:'补签记录',width:360,height:640,description:'回看本月补签'}
+ ];
+ const f=await fixture(t,input=>input.suite.phase==='pages'?{pages:proposedPages}:componentPlan(input),{contentType:null});
+ const editor=await openSuite(t,f),path=f.base+'/project-dialogue',scopePath=f.base+'/suite-state';
+ await setInput(editor,'#suite-mode','game-description');
+ await setInput(editor,'#suite-description','海岛签到活动包含奖励领取和补签历史。');
+ await editor.click('#suite-save-scope');
+ const initialScope=(await f.api(scopePath)).scope;
+ await editor.click('#suite-dialogue-pages');
+ await editor.click('#project-dialogue-submit');
+ const pages=(await waitForTask(f)).task;
+ assert.equal(pages.status,'completed',pages.message);
+ assert.equal(pages.suite.scope.digest,initialScope.digest);
+ assert.deepEqual(JSON.parse(pages.response.rawText).pages,proposedPages);
+ await editor.click('#project-dialogue-back');
+ assert.equal(editor.$('#suite-plan').hidden,false);
+ const proposedScope=(await f.api(scopePath)).scope;
+ assert.equal(proposedScope.confirmation,null);
+ assert.equal(editor.$('#suite-dialogue-components').disabled,true);
+ await editor.click('#suite-confirm-scope');
+ await editor.click('#suite-dialogue-components');
+ await editor.click('#project-dialogue-submit');
+ const components=(await waitForTask(f,2)).task;
+ assert.equal(components.status,'completed',components.message);
+ assert.equal(components.suite.scope.digest,proposedScope.digest);
+ assert.equal(components.suite.scope.confirmation.confirmed,true);
+ assert.equal(f.requests[1].suite.style.components[0].version.id,f.binding.versionId);
+ assert.match(components.response.rawText,/正式风格尚无奖品标记/);
+ await editor.click('#project-dialogue-back');
+ assert.match(editor.$('#suite-status').textContent,/已规划 2 页/);
+ await editor.click('#suite-back');
+ await f.api(f.base+'/save',{});
+ const reopened=await f.reopen(),saved=await reopened.api(path),{plan}=await reopened.api(f.base+'/suite-export');
+ assert.equal(saved.tasks.length,2);
+ assert.equal(saved.revisions.length,2);
+ assert.deepEqual(plan.pages.map(page=>page.name),['签到奖励','补签记录']);
+ assert.equal(plan.sharedResources.find(item=>item.source).uses.length,2);
+ assert.deepEqual(plan.dependencies,[{resourceKey:'new:reward-icon',requires:['version:'+f.binding.versionId],reason:'先确认底板的视觉间距'}]);
+ assert.equal(plan.maxCalls,0);
+ assert.equal(plan.productionAuthorized,false);
+ for(const [index,task] of [pages,components].entries()){
+  const restored=saved.tasks[index];
+  assert.equal(restored.id,task.id);
+  assert.equal(restored.validation.status,'valid');
+  assert.deepEqual(restored.response,task.response);
+  assert.equal(restored.response.id,'suite-response-'+(index+1));
+  assert.deepEqual(restored.response.diagnostic,{reason:'missing-media-type',httpStatus:200,mediaType:'missing'});
+  assert.deepEqual(f.requests[index].suite,task.suite);
+  const replay=await reopened.api(path,{...task.input,kind:task.kind,operationId:task.id});
+  assert.equal(replay.task.id,task.id);
+  assert.equal(replay.task.status,'completed');
+ }
+ assert.deepEqual(f.requestIds,[f.id+'-'+pages.id,f.id+'-'+components.id]);
+ assert.equal(saved.production.length,0);
+ assert.equal(f.production.length,0);
+
+ // 工程入口不允许构建这些请求，沿保存的真实任务核对 Responses 边界的兼容条件。
+ const stored=saved.tasks[1],authorization={model:'test-model',accessToken:'controlled-access'};
+ const variants=[
+  ['范围未确认',({task})=>{task.suite.scope.confirmation=null;}],
+  ['范围摘要不一致',({task})=>{task.input.suite.scopeDigest='0'.repeat(64);}],
+  ['详情与冻结任务不一致',request=>{request.options.details.suite={...request.task.suite,maxCalls:1};}],
+  ['携带图片',({options})=>{options.images=['data:image/png;base64,'+f.png.toString('base64')];}],
+  ['阶段不受支持',({task})=>{task.suite.phase=task.input.suite.phase='other';}]
+ ];
+ for(const [name,change] of variants)await t.test(name,async()=>{
+  const task=structuredClone(stored),options={details:{suite:task.suite}};
+  change({task,options});
+  const response=await requestDialogueAnalysis(async()=>suiteResponse(stored.response.rawText,'suite-unaccepted'),authorization,task,options);
+  assert.equal(response.status,'unknown');
+  assert.equal(response.id,null);
+  assert.equal(response.rawText,'');
+  assert.deepEqual(response.diagnostic,{reason:'unexpected-media-type',httpStatus:200,mediaType:'missing'});
+ });
+});
 
 async function confirmedTwoPages(editor) {
  await setInput(editor,'#suite-pages','签到奖励 | 360×640\n补签记录 | 360×640');
@@ -279,14 +364,14 @@ test('从现有整套规划保存人工修订，迟到部分结果保留在原�
  assert.equal(f.production.length,0);
 });
 
-test('工程对话可设置整套范围并回看局部成功，范围外返回失败后保留原清单',async t=>{
+test('缺少响应媒体类型时保留整套规划的局部成功，拒绝范围外结果并保留原文',async t=>{
  let calls=0;
  const f=await fixture(t,input=>{
   const plan=componentPlan(input);
   if(++calls===1)plan.mapping[1].versionId='错误素材版本';
   else plan.pages.push({...plan.pages[1],pageId:'范围外的商店页'});
   return plan;
- });
+ },{contentType:null});
  const editor=await openEditorPage({origin:f.origin,projectId:f.id});
  t.after(()=>editor.dispose());
  if(!editor.$('#project-onboarding').hidden)await editor.click('#project-onboarding-later');
@@ -308,6 +393,8 @@ test('工程对话可设置整套范围并回看局部成功，范围外返回�
  await editor.click('#project-dialogue-submit');
  const second=await waitForTask(f,2);
  assert.equal(second.task.status,'failed');
+ assert.equal(second.task.validation.status,'invalid');
+ assert.equal(second.task.response.id,'suite-response-2');
  assert.match(second.task.response.rawText,/范围外的商店页/);
  await editor.click('#project-dialogue-back');
  await editor.click('#suite-back');
@@ -315,7 +402,9 @@ test('工程对话可设置整套范围并回看局部成功，范围外返回�
  assert.match(editor.$('#project-dialogue-history').children[1].children[1].textContent,/未完成/);
  const restarted=await f.reopen();
  assert.equal((await restarted.api(f.base+'/suite-state')).draft.digest,partial.digest);
- assert.equal((await restarted.api(f.base+'/project-dialogue')).tasks[1].status,'failed');
+ const saved=(await restarted.api(f.base+'/project-dialogue')).tasks[1];
+ assert.equal(saved.status,'failed');
+ assert.deepEqual(saved.response,second.task.response);
  assert.equal(f.requests.length,2);
  assert.equal(f.production.length,0);
 });

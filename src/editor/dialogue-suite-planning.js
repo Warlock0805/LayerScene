@@ -1,7 +1,9 @@
+import {isDeepStrictEqual} from 'node:util';
 import {digest} from './reference-planning.js';
 import {normalizeSuitePlan, proposedSuiteScope, suitePages, suitePlanDraft, suiteStyle} from './suite-plan.js';
 
 export const suiteDialogueKind='ui-suite-planning';
+const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 
 export function normalizeSuiteDialogueInput(service, body) {
  const value=body.suite;
@@ -27,6 +29,19 @@ export async function freezeSuiteDialogue(service, project, input) {
    id:version.id,componentId:version.componentId,sha256:version.sha256,width:version.width,height:version.height
   }}))};
  return structuredClone({phase:input.phase,scope,style,basePlanDigest:input.basePlanDigest,maxCalls:0,productionAuthorized:false});
+}
+
+export function hasFrozenSuiteRequest(task, requestSuite) {
+ const {suite}=task,input=task.input?.suite;
+ if(task.kind!==suiteDialogueKind||!suite||!input||!isDeepStrictEqual(requestSuite,suite))return false;
+ const {phase,scope,style,basePlanDigest}=suite;
+ if(phase!==input.phase||!isDigest(scope?.digest)||scope.digest!==input.scopeDigest||
+  basePlanDigest!==input.basePlanDigest||basePlanDigest!==null&&!isDigest(basePlanDigest)||
+  typeof style?.id!=='string'||!style.id||style.id!==scope.styleVersionId||style.digest!==scope.styleDigest||!isDigest(style.digest)||
+  !Array.isArray(style.components)||!Array.isArray(scope.pages)||suite.maxCalls!==0||suite.productionAuthorized!==false)return false;
+ if(phase==='pages')return scope.sourceMode==='game-description';
+ return phase==='components'&&['page-list','game-description'].includes(scope.sourceMode)&&
+  scope.confirmation?.confirmed===true&&scope.pages.length>0;
 }
 
 export function validateSuiteDialogue(service, task, value) {

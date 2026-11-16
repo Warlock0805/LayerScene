@@ -1,5 +1,6 @@
 import {imageAnalysisKind} from './image-component-analysis.js';
 import {hasFrozenLayoutImages} from './dialogue-layout-style.js';
+import {hasFrozenSuiteRequest} from './dialogue-suite-planning.js';
 
 const responsesURL = 'https://api.openai.com/v1/responses';
 const limitCode = 'subscription_sharing_usage_limit_exceeded';
@@ -177,7 +178,8 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
  const singleFrozenImage=kind===imageAnalysisKind&&images.length===1&&
   typeof imageSource?.id==='string'&&imageSource.id.length>0&&/^[a-f0-9]{64}$/.test(imageSource.sha256??'');
  const withoutMediaType=response.status===200&&!response.headers.has('content-type')&&
-  (kind==='text-analysis'&&!images.length||singleFrozenImage||hasFrozenLayoutImages(task,images.length));
+  (!images.length&&(kind==='text-analysis'||hasFrozenSuiteRequest(task,details?.suite))||
+   singleFrozenImage||hasFrozenLayoutImages(task,images.length));
  if(!response.body)return unknownResponse({...responseDiagnostic('missing-body',response),...(withoutMediaType?{mediaType:'missing'}:{})});
  if(withoutMediaType)return readResponse(response,true);
  const type=contentType&&singleContentType.test(contentType)?contentType.split(';',1)[0].trim().toLowerCase():null;

@@ -205,37 +205,30 @@ test('终止在途分析的编辑器进程后重开，原结果与用量待核�
  assert.equal(reopened.$('#subscription-settings').hidden,true);
  assert.equal(reopened.$('#project-dialogue').hidden,false);
  await reopened.click('#project-dialogue-resume-'+waiting.id);
- assert.match(reopened.$('#project-dialogue-feedback').textContent,/等待同一界面.*较早分析结束/);
+ assert.match(reopened.$('#project-dialogue-feedback').textContent,/原分析用量回执待核对/);
  assert.deepEqual((await restarted.api(f.path)).tasks.map(task=>task.status),['unknown','interrupted']);
  assert.equal(f.calls.length,1);
  await reopened.click('#project-dialogue-back');
  assert.equal(reopened.$('#editor').hidden,false);
 
- await reopened.click('#new-page-button');
- const form=reopened.$('#page-create-form');
- assert.equal(form.hidden,false);
- form.elements.name.value='签到帮助';
- await form.onsubmit({target:form,preventDefault(){}});
- await reopened.waitFor(()=>reopened.$('#notice').textContent.includes('页面已创建并保存'),'新页面创建完成');
- const other=(await restarted.api(f.base)).pages.find(item=>item.name==='签到帮助');
- assert.ok(other&&other.id!==active.context.pageId);
  await reopened.click('#project-dialogue-button');
- assert.match(reopened.$('#project-dialogue-context').textContent,/签到帮助/);
- const otherText='列出签到帮助页的常见问题。';
- await submit(reopened,otherText);
+ assert.match(reopened.$('#project-dialogue-context').textContent,/页面 1/);
+ const newText='核对签到页的常见问题。';
+ await submit(reopened,newText);
  const blocked=(await waitForTasks(f,restarted,tasks=>tasks[2]?.status==='blocked'))[2];
- assert.equal(blocked.context.pageId,other.id);
+ assert.equal(blocked.context.pageId,active.context.pageId);
+ assert.ok(![active.id,waiting.id].includes(blocked.id));
  assert.equal(blocked.accountId,f.accountId);
  assert.deepEqual([blocked.code,blocked.usageStatus,blocked.response.status],[usageGate,'not-dispatched','not-started']);
  await reopened.poll();
- const blockedCard=reopened.$('#project-dialogue-history').children.find(card=>card.children.some(node=>node.textContent===otherText));
+ const blockedCard=reopened.$('#project-dialogue-history').children.find(card=>card.children.some(node=>node.textContent===newText));
  assert.ok(blockedCard?.children.some(node=>node.textContent.includes('原分析用量回执待核对')));
  assert.equal(f.calls.length,1);
  await reopened.click('#project-dialogue-back');
  assert.equal(reopened.$('#editor').hidden,false);
  t.diagnostic(JSON.stringify({pids:[f.first.pid,restarted.pid],requestIds:[active.id,waiting.id],responses:f.calls.length,
   states:['unknown/unknown','interrupted/not-dispatched'],usageGate:unverified.analysis.code,
-  blocked:{pageId:other.id,requestId:blocked.id,status:blocked.status,usageStatus:blocked.usageStatus}}));
+  blocked:{pageId:active.context.pageId,requestId:blocked.id,status:blocked.status,usageStatus:blocked.usageStatus}}));
 });
 
 test('原终态与用量已保存时，重开后明确继续同一暂停请求一次并冷重开核对',{timeout:60000},async t=>{

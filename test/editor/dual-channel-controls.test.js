@@ -89,6 +89,46 @@ test('同一分析目标顺序执行且重复提交只派发一次',async t=>{
  assert.deepEqual((await reopened.api(f.path)).tasks,finished.tasks);
 });
 
+test('冷重开后继续较早分析时，等待较新同页分析的实际执行结束',async t=>{
+ const first=Promise.withResolvers(),newer=Promise.withResolvers();
+ const calls=[];
+ const f=await fixture(t,async(_,options)=>{
+  calls.push(new Headers(options.headers).get('x-client-request-id'));
+  if(calls.length===1)await first.promise;
+  if(calls.length===2)await newer.promise;
+  return completed();
+ });
+ try{
+  await f.submit('first');
+  await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='running'&&calls.length===1);
+  await f.submit('original-waiting');
+  const input={stage:'dialogue-analysis',requestId:'original-waiting'};
+  await f.api(f.base+'/task-control',{...input,action:'pause',operationId:'pause-original'});
+  first.resolve();
+  await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
+  await f.api(f.base+'/save',{});
+  const reopened=await f.start();
+  await reopened.api(f.base+'/open',{});
+  const read=()=>reopened.api(f.path);
+  const {context,tasks}=await read();
+  assert.equal(tasks[1].status,'paused');
+  await reopened.api(f.path,{operationId:'newer',pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'新一轮签到建议'});
+  await eventually(read,state=>state.tasks[2]?.status==='running'&&calls.length===2);
+  const resume={...input,action:'resume',operationId:'resume-original'};
+  const denied=await reopened.request(f.base+'/task-control',resume);
+  assert.equal(denied.status,409,await denied.clone().text());
+  assert.match((await denied.json()).error,/等待同一界面.*分析结束/);
+  assert.equal((await read()).tasks[1].status,'paused');
+  assert.equal(calls.length,2);
+  newer.resolve();
+  await eventually(read,state=>state.tasks[2]?.status==='completed');
+  await reopened.api(f.base+'/task-control',resume);
+  const finished=await eventually(read,state=>state.tasks[1]?.status==='completed');
+  assert.ok(finished.tasks[2].endedAt<=finished.tasks[1].startedAt);
+  assert.deepEqual(calls.map(id=>id.replace(f.project.id+'-','')),['first','newer','original-waiting']);
+ }finally{first.resolve();newer.resolve();}
+});
+
 test('任务中心暂停原排队任务，工程对话沿同一记录停止，重开保留决定',async t=>{
  let release;
  const pending=new Promise(resolve=>{release=resolve;});
@@ -117,9 +157,16 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
   release();
   await eventually(()=>f.api(f.path),state=>state.tasks[0]?.status==='completed');
   assert.equal((await f.api(f.path)).tasks[2].status,'paused');
+  await f.submit('behind-paused-analysis');
+  const waiting=(await f.api(f.path)).tasks[3];
+  assert.equal(waiting.status,'queued');
+  assert.match(waiting.message,/等待同一界面.*分析结束/);
+  assert.equal(calls.length,1);
   await page.click('#project-dialogue-resume-continue-analysis');
  }finally{release();}
- await eventually(()=>f.api(f.path),state=>state.tasks[2]?.status==='completed');
+ const finished=await eventually(()=>f.api(f.path),state=>state.tasks[3]?.status==='completed');
+ assert.equal(finished.tasks[2].status,'completed');
+ assert.ok(finished.tasks[2].endedAt<=finished.tasks[3].startedAt);
  await f.api(f.base+'/save',{});
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});
@@ -127,7 +174,7 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
  assert.equal(tasks[1].status,'stopped');
  assert.equal(tasks[1].usageStatus,'not-dispatched');
  assert.equal(tasks[2].control.state,'active');
- assert.equal(calls.length,2);
+ assert.equal(calls.length,3);
 });
 
 test('同目标先完成分析，独立界面在原图片调用期间分析，停止后原图与原消耗继续回流',async t=>{

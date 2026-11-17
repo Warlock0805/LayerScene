@@ -8,6 +8,19 @@ const idPattern=/^[\w-]{1,100}$/;
 const records=project=>project.projectDialogue?.controls??[];
 const projectAdmissions=new WeakMap();
 const liveProduction=new WeakMap();
+const liveAnalysis=new WeakMap();
+
+export function registerAnalysisLiveness(service,isLive){
+ liveAnalysis.set(service,isLive);
+}
+
+export function analysisSchedulingState(service,project,task){
+ // 同页调度以本次服务持有的队列和执行为准，原持久状态用于恢复。
+ if(task.context.projectId!==project.id||!liveAnalysis.get(service)?.(project.id,task))return null;
+ if(task.status==='running')return 'running';
+ const control=taskControlFor(project,analysisStage,task.id);
+ return task.status==='queued'&&!['stopped','replaced'].includes(control?.state)?'queued':null;
+}
 
 const productionKey=(stage,record)=>`${stage}:${record.context.projectId}:${record.requestId}`;
 export function rememberProductionExecution(service,stage,record){
@@ -156,11 +169,8 @@ const earlierProductionWait='等待同一界面的较早制作结束。';
 export function productionWaitReason(service,project,entry){
  const tasks=project.projectDialogue?.tasks??[];
  if(tasks.some(task=>{
-  if(task.context.projectId!==project.id||!overlapsTarget(project,analysisTarget(task),entry))return false;
-  if(task.status==='running')return true;
-  const control=taskControlFor(project,analysisStage,task.id);
-  return task.status==='queued'&&task.createdAt<entry.createdAt&&
-   !['stopped','replaced'].includes(control?.state);
+  const state=analysisSchedulingState(service,project,task);
+  return (state==='running'||state==='queued'&&task.createdAt<entry.createdAt)&&overlapsTarget(project,analysisTarget(task),entry);
  }))return earlierAnalysisWait;
  const intentId=entry.record?.context?.dialogueProductionIntentId;
  if(!intentId)return null;

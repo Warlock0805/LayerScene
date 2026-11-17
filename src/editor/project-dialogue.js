@@ -11,7 +11,7 @@ import {applySuiteDialogue,currentSuiteDialogue,freezeSuiteDialogue,normalizeSui
 import {analysisImageReadable, freezeAnalysisImage, imageAnalysisBase, imageAnalysisIsCurrent, imageAnalysisKind,
  prepareImageComponentAnalysis, previousImageList, saveImageAnalysisList, selectedAnalysisImage, validateImageComponentResult} from './image-component-analysis.js';
 import {freezeLayoutPlanning, layoutPlanningOptions, layoutStyleKind, layoutStylePrompt, normalizeLayoutPlanning, validateLayoutStyleResult} from './dialogue-layout-style.js';
-import {analysisStage,analysisControlActions,analysisTarget,overlapsTarget,productionBlocksAnalysis,saveTaskControl,taskControlFor,withWorkflowAdmission} from './workflow-task-control.js';
+import {analysisStage,analysisControlActions,analysisSchedulingState,analysisTarget,overlapsTarget,productionBlocksAnalysis,registerAnalysisLiveness,saveTaskControl,taskControlFor,withWorkflowAdmission} from './workflow-task-control.js';
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
@@ -123,6 +123,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  const active=new Set(),waiting=new Map(),pendingReturns=new Map();
  let closed=false;
  const keyFor=(id,taskId)=>id+'/'+taskId;
+ registerAnalysisLiveness(service,(id,task)=>!closed&&(task.status==='running'?active:waiting).has(keyFor(id,task.id)));
  const timestamp=()=>new Date(now()).toISOString();
  const controlFor=(id,taskId)=>taskControlFor(service.current(id),analysisStage,taskId);
  const pausedOrEnded=(id,taskId)=>['paused','stopped','replaced'].includes(controlFor(id,taskId)?.state);
@@ -130,12 +131,13 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const project=service.current(id),tasks=tasksOf(project);
   const index=tasks.findIndex(item=>item.id===task.id);
   const target=analysisTarget(task);
-  if(tasks.slice(0,index).some(other=>{
-   if(other.context.projectId!==id||!(other.status==='running'||other.status==='queued'&&
-    !['stopped','replaced'].includes(controlFor(id,other.id)?.state)))return false;
+  if(tasks.some((other,otherIndex)=>{
+   if(other.id===task.id)return false;
+   const state=analysisSchedulingState(service,project,other);
+   if(state!=='running'&&!(state==='queued'&&otherIndex<index))return false;
    const previous=analysisTarget(other);
    return !!target.scopeDigest&&target.scopeDigest===previous.scopeDigest||overlapsTarget(project,target,previous);
-  }))return '等待同一界面或整套范围的较早分析结束。';
+  }))return '等待同一界面或整套范围的其他分析结束。';
   return productionBlocksAnalysis(service,project,task)?'等待同一界面或依赖的原制作任务结束。':null;
  }
  function wake(id){

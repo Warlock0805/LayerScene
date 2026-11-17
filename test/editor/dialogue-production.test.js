@@ -330,6 +330,54 @@ test('组件领取等待较早分析时保存等待依据，暂停后继续只�
  assert.equal(task.budget.usedCalls,0);
 });
 
+test('冷重开后同页未知与中断的分析保留原记录，独立批准的组件可继续领取',{timeout:60000},async t=>{
+ const inFlight=Promise.withResolvers(),release=Promise.withResolvers();
+ t.after(()=>release.resolve());
+ const {f,entry,approval}=await fixtureComponentHandoff(t,{codexOptions:{componentExecution:true},
+  async onAnalysis(body){if(JSON.stringify(body.input).includes('cold-active-analysis')){inFlight.resolve();await release.promise;}},
+  async beforeProduction(f){
+   const {context}=await f.api(f.path);
+   const submit=operationId=>f.api(f.path,{operationId,pageId:f.pageId,expectedPageDigest:context.pageDigest,text:operationId});
+   await submit('cold-active-analysis');
+   await inFlight.promise;
+   await submit('cold-waiting-analysis');
+  }
+ });
+ const requestId=entry.tasks[0].requestId,original=f.deliveries.find(item=>item.requestId===requestId);
+ const tasks=async editor=>(await editor.api(f.path)).tasks.slice(1);
+ const before=await tasks(f);
+ assert.deepEqual(before.map(task=>task.status),['running','queued']);
+ const control=action=>({stage:'component',requestId,action,operationId:action+'-independent-component'});
+ await f.api(f.base+'/task-control',control('pause'));
+ await f.api(f.base+'/save',{});
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const restored=await tasks(reopened);
+ assert.deepEqual(restored.map(({id,status,usageStatus})=>[id,status,usageStatus]),[
+  ['cold-active-analysis','unknown','unknown'],['cold-waiting-analysis','interrupted','not-dispatched']
+ ]);
+ assert.deepEqual(restored.map(task=>task.accountId),before.map(task=>task.accountId));
+ const production=async()=> (await reopened.api(f.path)).production[0].tasks[0];
+ const initial=await production();
+ assert.deepEqual(initial.budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:0,remainingCalls:1});
+ await reopened.api(f.base+'/task-control',control('resume'));
+ const executorId='/root/controlled-cold-analysis-owner';
+ const claim={operation:'execution-claim',taskId:original.context.id,coordinatorThreadId:original.targetThreadId,executorId,forkTurns:'none',
+  delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}};
+ const callback=()=>reopened.api('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId:original.targetThreadId,status:'running',result:claim},{Authorization:'Bearer '+original.callback.token});
+ const {application}=await callback();
+ assert.equal(application.executionGranted,true,application.message);
+ assert.equal((await callback()).application.executionGranted,false);
+ const current=await production();
+ assert.equal(current.requestId,requestId);
+ assert.equal(current.approvalId,approval.id);
+ assert.deepEqual(current.budget,initial.budget);
+ assert.equal(current.execution.executorId,executorId);
+ assert.deepEqual(await tasks(reopened),restored);
+ assert.equal(f.analyses.length,2);
+});
+
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{
  const f=await fixture(t);
  const input={pageId:f.pageId,width:360,height:640,functions:'每日签到，连续签到进度和补签交互',visualRequirements:'浅蓝色纸张'};

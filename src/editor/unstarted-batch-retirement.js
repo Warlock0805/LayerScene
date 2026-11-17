@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from './reference-planning.js';
 import {createComponentRequestStore} from './component-request-store.js';
+import {earlierAnalysisWait} from './workflow-task-control.js';
 
 const copy=value=>structuredClone(value);
 const rows=value=>Array.isArray(value)?value:[];
@@ -12,9 +13,19 @@ const validId=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
 const fail=(service,message)=>{throw service.editError(`不能停止未开始批次：${message}`,409);};
 const observedReservations=new WeakMap();
 
+function unclaimedExecution(execution){
+ if(execution?.state!=='queued')return false;
+ const {queueReason,claimWait}=execution,queued={state:'queued',...(typeof queueReason==='string'?{queueReason}:{})};
+ if(!Object.hasOwn(execution,'claimWait'))return isDeepStrictEqual(execution,queued);
+ if(queueReason!==earlierAnalysisWait||typeof claimWait?.queuedAt!=='string')return false;
+ const time=Date.parse(claimWait.queuedAt);
+ if(!Number.isFinite(time)||new Date(time).toISOString()!==claimWait.queuedAt)return false;
+ return isDeepStrictEqual(execution,{...queued,claimWait:{reason:earlierAnalysisWait,queuedAt:claimWait.queuedAt}});
+}
+
 // 桥在领取回调返回后才保存回执；本机已经观察到的领取不能退回旧 queued 快照。
 export function retainObservedExecution(service,record){
- if(record.execution&&Object.keys(record.execution).some(k=>!['state','queueReason'].includes(k))){
+ if(record.execution&&!unclaimedExecution(record.execution)){
   let requests=observedReservations.get(service);if(!requests)observedReservations.set(service,requests=new Set());
   requests.add(`${record.context.projectId}:${record.requestId}`);
  }
@@ -34,15 +45,20 @@ export function unstartedBatchRetirementState(service,id,batchId){
 function queuedExecution(service,record,task){
  const execution=record?.execution;
  if(record?.requestId!==task.requestId||record.context?.id!==task.id||record.context?.projectId!==task.projectId||record.context?.approval?.id!==task.approval.id||record.context?.pageId!==task.pageId||record.context?.componentId!==task.componentId||record.context?.assemblyScope?.batchId!==task.assemblyScope?.batchId)fail(service,'原请求与任务冻结身份不符');
- if(!['component-execution-v1','component-image-coordination-v1'].includes(record.executionContract?.protocol)||execution?.state!=='queued'||Object.keys(execution).some(k=>!['state','queueReason'].includes(k)))fail(service,'缺少明确的未领取执行权记录，或已有执行者');
+ if(!['component-execution-v1','component-image-coordination-v1'].includes(record.executionContract?.protocol)||!unclaimedExecution(execution))fail(service,'缺少明确的未领取执行权记录，或已有执行者');
  // 消息响应超时可以是 unknown；其执行权必须仍由双份原持久记录证明从未领取。
- if(!['queued','unknown'].includes(record.status)||present(record.result)||present(record.response)||rows(record.progress).length)fail(service,'原请求已有结果或执行状态待核对');
+ if(!['queued','unknown'].includes(record.status)||present(record.result)||present(record.response)||present(record.pendingReturn)||present(record.persistenceError)||present(record.progress)&&!isDeepStrictEqual(record.progress,[]))fail(service,'原请求已有结果或执行状态待核对');
+ if(execution.claimWait&&present(record.application)&&!isDeepStrictEqual(record.application,{requestStatus:'queued',status:'execution-queued',executionGranted:false,message:earlierAnalysisWait}))fail(service,'原请求的领取等待回执待核对');
 }
 function unstartedTask(service,task){
  if(task.status!=='queued'||!['queued','unknown'].includes(task.requestStatus)||!['events','operations','executors'].every(k=>Array.isArray(task[k])&&task[k].length===0))fail(service,'任务已有操作或状态无法证明从未开始');
  for(const key of ['initialized','initialization','identity','identitySha256','contractSha256','attempt','inFlight','binding','candidate','candidateId','deliveredVersionId','deferredApplication','supplementalDeliveries','lateReturns','recovery'])if(present(task[key]))fail(service,`任务含执行或结果证据：${key}`);
- if(task.scheduling&&Object.keys(task.scheduling).length)fail(service,'任务已有图片调度记录');
  queuedExecution(service,task.request,task);
+ if(present(task.scheduling)&&!isDeepStrictEqual(task.scheduling,{})){
+  const wait=task.request.execution.claimWait,waiting={state:'waiting',queuedAt:wait?.queuedAt,queueReason:earlierAnalysisWait};
+  const unknownWaiting={...waiting,queueReason:'原请求结果未知，先核对原执行者与调用；保留原任务和额度'};
+  if(!wait||!isDeepStrictEqual(task.scheduling,waiting)&&!(task.requestStatus==='unknown'&&isDeepStrictEqual(task.scheduling,unknownWaiting)))fail(service,'任务已有图片调度记录');
+ }
 }
 async function absent(service,path){
  try{await lstat(path);}catch(error){if(error.code==='ENOENT')return;throw error;}

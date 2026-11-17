@@ -40,7 +40,7 @@ async function fixture(t,{setup,componentOptions,projectFileIO,codexOptions,onAn
   async function api(path,body,headers){const response=await request(path,body,headers);assert.ok(response.ok,await response.clone().text());return response.json();}
   return {origin,api,request};
  }
- t.after(async()=>{if(active){active.closeAllConnections();await new Promise(resolve=>active.close(resolve));}await rm(root,{recursive:true,force:true});});
+ t.after(async()=>{if(active){active.closeAllConnections();await new Promise(resolve=>active.close(resolve));}await rm(root,{recursive:true,force:true,maxRetries:5});});
  const first=await start();
  const project=await first.api('/api/projects',{name:'签到交接',width:360,height:640});
  const base='/api/projects/'+project.id,path=base+'/project-dialogue',pageId=project.pages[0].id;
@@ -167,8 +167,9 @@ async function fixtureComponentHandoff(t,options={}){
    {Authorization:'Bearer '+request.callback.token});
  }});
  const {draft}=await f.api(f.base+'/continuous-state/'+f.pageId);
- const approved=await f.api(f.base+'/approve-plan',{digest:draft.digest,componentIds:['C01','C02'],route:'transparent-first-v3',maxCalls:2,
-  memberBudgets:[{componentId:'C01',maxCalls:1},{componentId:'C02',maxCalls:1}],stopCondition:'逐件一次，合格即停',actor:'user',purpose:'production'});
+ const componentIds=options.componentIds??['C01','C02'];
+ const approved=await f.api(f.base+'/approve-plan',{digest:draft.digest,componentIds,route:'transparent-first-v3',maxCalls:componentIds.length,
+  memberBudgets:componentIds.map(componentId=>({componentId,maxCalls:1})),stopCondition:'逐件一次，合格即停',actor:'user',purpose:'production'});
  const approval=approved.referencePlanning.approvals[0];
  const state=await f.api(f.base+'/continuous-state/'+f.pageId);
  const {members,blockedComponentIds,newComponentIds}=state.scope;
@@ -176,7 +177,9 @@ async function fixtureComponentHandoff(t,options={}){
  const {intent}=await f.api(f.path+'/production',{operationId:'component-handoff',source:'result-button',kind:'components',revisionId:f.revisionId,pageId:f.pageId});
  const pending=f.base+'/pending-drafts';
  const operation={path:f.base+'/continuous-create',input:{pageId:f.pageId,listDigest:draft.digest,expectedPageDigest:state.pageDigest,
-  expectedScope:{members,blockedComponentIds,newComponentIds},componentIds:['C01','C02'],maxCalls:0,memberBudgets:[],productionReview:fixtureProductionReview(draft)}};
+  expectedScope:{members:members.filter(m=>componentIds.includes(m.componentId)),blockedComponentIds:blockedComponentIds.filter(id=>componentIds.includes(id)),
+   newComponentIds:newComponentIds.filter(id=>componentIds.includes(id))},componentIds,maxCalls:0,memberBudgets:[],
+  productionReview:fixtureProductionReview(draft,{coverage:componentIds.length===draft.rows.length?'full':'partial'})}};
  await f.api(pending,{productionIntentId:intent.id,role:'editing',operation});
  const reviewed=await f.api(pending+'/'+intent.id+'/review',{confirmed:true});
  assert.equal(reviewed.canStart,true,JSON.stringify(reviewed.changes));
@@ -475,6 +478,82 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
  assert.equal(finished.accountId,originalAnalysis.accountId);
  assert.equal(f.analyses.length,3);
  assert.match(JSON.stringify(f.analyses.at(-1).input),new RegExp(analysisId));
+});
+
+test('组件领取被同页分析拦截后可永久停止原批次，重开仅使用独立新批准',async t=>{
+ let release,started;
+ const waiting=new Promise(resolve=>{release=resolve;}),active=new Promise(resolve=>{started=resolve;});
+ t.after(()=>release());
+ const {f,entry,approval}=await fixtureComponentHandoff(t,{componentIds:['C01'],codexOptions:{componentExecution:true},
+  async onAnalysis(body){if(JSON.stringify(body.input).includes('before-retirement')){started();await waiting;}},
+  async beforeProduction(f){
+   const {context}=await f.api(f.path);
+   await f.api(f.path,{operationId:'before-retirement',pageId:f.pageId,expectedPageDigest:context.pageDigest,text:'before-retirement'});
+   await active;
+  }
+ });
+ const [{requestId}]=entry.tasks,{batchId}=entry.batches[0],original=f.deliveries.find(item=>item.requestId===requestId),executorId='/root/controlled-waiting-owner';
+ const callback=(server,event)=>server.request('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId:original.targetThreadId,...event},{Authorization:'Bearer '+original.callback.token});
+ const claim={status:'running',result:{operation:'execution-claim',taskId:original.context.id,coordinatorThreadId:original.targetThreadId,
+  executorId,forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}}};
+ const refused=await callback(f,claim);
+ assert.equal(refused.status,200,await refused.clone().text());
+ const queued=await refused.json();
+ assert.equal(queued.application.executionGranted,false);
+ assert.match(queued.application.message,/同一界面的较早订阅分析/);
+ const control={stage:'component',requestId,action:'stop',operationId:'stop-ordered-component'};
+ await f.api(f.base+'/task-control',control);
+ const unknown=await callback(f,{status:'unknown',error:'原聊天响应待核对'});
+ assert.equal(unknown.status,200,await unknown.clone().text());
+ assert.equal((await unknown.json()).status,'unknown');
+
+ const retirement=f.base+'/retire-unstarted-batch';
+ const stopInput=async()=>({...await f.api(retirement+'?batchId='+batchId),operationId:'retire-ordered-component',evidence:'原领取仅被排序拦截，无开始和图片调用，明确永久停止'});
+ const enabled=await f.request(retirement,await stopInput());
+ assert.equal(enabled.status,409);
+ assert.match((await enabled.json()).error,/精确暂停/);
+ await f.api(f.base+'/advance-assembly',{batchId,enabled:false});
+ const before=await f.api(f.base+'/save',{});
+ const originalTask=before.componentGeneration.tasks.find(t=>t.requestId===requestId);
+ assert.equal(originalTask.requestStatus,'unknown');
+ assert.deepEqual(originalTask.events,[]);
+ const stopped=await f.api(retirement,await stopInput());
+ assert.equal(stopped.stop.batchId,batchId);
+ assert.equal(stopped.stop.members[0].requestId,requestId);
+ assert.deepEqual(stopped.stop.approvals[0].original,approval);
+ const late=await callback(f,claim);
+ assert.equal(late.status,409);
+ assert.match((await late.json()).error,/永久停止/);
+
+ await f.api(f.base+'/save',{});
+ const reopened=await f.start();
+ const saved=await reopened.api(f.base+'/open',{});
+ assert.deepEqual(saved.executionStops,[stopped.stop]);
+ assert.deepEqual(saved.componentGeneration.tasks.find(t=>t.requestId===requestId),originalTask);
+ assert.deepEqual(saved.referencePlanning.approvals,[approval]);
+ assert.deepEqual(saved.projectDialogue.controls,before.projectDialogue.controls);
+ const state=await reopened.api(f.base+'/continuous-state/'+f.pageId);
+ assert.equal(state.batch,null);
+ assert.deepEqual(state.scope.newComponentIds,['C01','C02']);
+ assert.deepEqual(state.scope.existingComponentIds,[]);
+ const fresh=await reopened.api(f.base+'/continuous-create',{pageId:f.pageId,listDigest:state.draft.digest,componentIds:['C01'],
+  maxCalls:1,memberBudgets:[{componentId:'C01',maxCalls:1}],stopCondition:'本次独立批准，一次即停',actor:'user',purpose:'production',
+  productionReview:fixtureProductionReview(state.draft,{coverage:'partial'})});
+ assert.notEqual(fresh.batch.id,batchId);
+ const [member]=fresh.batch.members;
+ assert.notEqual(member.approvalId,approval.id);
+ assert.notEqual(member.requestId,requestId);
+ assert.equal(member.maxCalls,1);
+ assert.deepEqual(fresh.project.referencePlanning.approvals.find(a=>a.id===approval.id),approval);
+ const freshTask=async()=>(await reopened.api(f.base+'/continuous-state/'+f.pageId)).details.tasks.find(t=>t.requestId===member.requestId);
+ const deadline=Date.now()+15000;
+ let savedFresh=await freshTask();
+ while(Date.now()<deadline&&savedFresh?.requestStatus!=='queued'){await delay(30);savedFresh=await freshTask();}
+ assert.equal(savedFresh?.requestStatus,'queued');
+ assert.deepEqual(savedFresh.events,[]);
+ await reopened.api(f.base+'/save',{});
+ assert.equal(f.deliveries.filter(item=>item.requestId===requestId).length,1);
 });
 
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{

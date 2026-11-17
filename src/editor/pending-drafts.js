@@ -16,7 +16,7 @@ export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|vis
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnosticWake,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
@@ -150,6 +150,13 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);
   return inspectRecord(id,value.id);
  }
+ async function stopForDiagnosticWake(id,value,result){
+  const {operation}=result;
+  value.stage='ready';
+  Object.assign(value.preparation,{operation:result,status:operation.state,message:operation.message});
+  await write(id,value);
+  return inspectRecord(id,value.id);
+ }
  async function submitPrepared(id,value){
   try{return await submitRecord(id,value.id,{confirmed:true,revision:value.revision});}
   catch(error){
@@ -174,7 +181,13 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(!ready.ready){
    try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??value.preparation.operation?.operation?.message??ready.message??'等待聊天准备与核验';}
    catch(error){value.preparation.status='blocked';value.preparation.message=error.message;}
+   if(value.preparation.operation?.operation?.wakeOutcome)return stopForDiagnosticWake(id,value,value.preparation.operation);
    await write(id,value);ready=await preflight(value);if(!ready.ready)return inspectRecord(id,draftId);
+  }
+  const original=value.preparation.operation?.operation;
+  if(value.preparation.status!=='preparing'&&original?.kind==='host-diagnostic'){
+   const outcome=await inspectDiagnosticWake?.(id,original.operationId);
+   if(outcome)return stopForDiagnosticWake(id,value,outcome);
   }
   const latest=basis(await project(id),value.scope,value.operation),latestChanges=preparationChanges(value.preparation.basis,latest,selected);
   if(latestChanges.length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅：'+latestChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}

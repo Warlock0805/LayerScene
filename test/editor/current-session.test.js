@@ -598,10 +598,127 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const wakes=[];const f=await nativeFixture(t,{codex:{transport:{async submit(){throw new Error('当前主聊天业务不走普通队列');},async wake(value){wakes.push(value);return {accepted:true,interface:'controlled-existing-desktop-queue'};}}}}),prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f);
  const diagnosis=await f.call(`/api/projects/${f.project.id}/conversations/diagnostics`,{confirmed:true,role:'editing',operationId:'auto-wake-diagnostic'});
  for(let n=0;n<50&&!wakes.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(wakes.length,1,'已登记原请求必须向同一真实主聊天发送领取通知');const notice=wakes[0];assert.equal(notice.targetThreadId,currentThread);assert.equal(notice.context.kind,'current-session-wake');assert.equal(notice.currentSessionClaim.requestId,diagnosis.operation.operationId);assert.equal(notice.callback,undefined);assert.equal(notice.diagnostic,undefined);
+ let wakeStatus;
+ for(let n=0;n<100&&wakeStatus!=='queued';n++){
+  wakeStatus=(await f.call(f.base+'?operationId=current-open')).delivery.deliveries[0]?.wake?.status;
+  if(wakeStatus!=='queued')await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.equal(wakeStatus,'queued');
+ assert.equal((await f.call(`/api/projects/${f.project.id}/conversations/diagnostics/${diagnosis.operation.operationId}`)).operation.state,'waiting');
  const claim=notice.currentSessionClaim;assert.equal(claim.url,f.origin+f.base+'/claim');const {url,...body}=claim;
  const {sessionToken,...nativeBody}=body;const nativeClaim=async()=>{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(nativeBody)});return {...await r.json(),httpStatus:r.status};};
  const both=await Promise.all([nativeClaim(),f.call(f.base+'/claim',{operationId:'current-open',sessionToken:connected.sessionToken,requestId:diagnosis.operation.operationId})]);assert.equal(both.filter(r=>r.claimGranted).length,1);assert.match(both.find(r=>r.claimGranted).instructions?.code??'',/tools.exec_command/);assert.equal(both.find(r=>!r.claimGranted).instructions,undefined);assert.equal(both.every(r=>r.httpStatus===200),true);assert.deepEqual(both[0].handoff,both[1].handoff);const original=JSON.parse((await readFile(both[0].handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);assert.equal(original.requestId,diagnosis.operation.operationId);assert.equal(original.targetThreadId,currentThread);
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
+});
+
+for(const {failure,routeStatus,state,reasonCode,message} of [
+ {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/},
+ {failure:'unknown',routeStatus:'unknown',state:'unknown',reasonCode:'wake-outcome-unknown',message:/唤醒接收结果未知/}
+])test('组件制作的只读诊断唤醒'+(failure==='rejected'?'被拒':'结果未知')+'后保留原批准草稿，保存重开可核对且不派发',async t=>{
+ const wakes=[],ordinary=[];
+ const wakeResult=Promise.withResolvers();
+ let independentHostEvidence=false;
+ const f=await nativeFixture(t,{codex:{
+  checkCapabilities:context=>independentHostEvidence?verifiedBusinessHost.checkCapabilities(context):{},
+  verifyHostAccess:context=>independentHostEvidence?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
+  transport:{
+  async submit(envelope){ordinary.push(envelope);return {accepted:true};},
+  async wake(envelope){
+   wakes.push(envelope);
+   await wakeResult.promise;
+   throw Object.assign(new Error('受控宿主私有错误'),{delivery:failure,reasonCode:failure==='rejected'?reasonCode:'受控宿主私有码'});
+  }
+ }}});
+ t.after(wakeResult.resolve);
+ const connected=await connectRole(f,'editing','wake-rejected-editing');
+ assert.equal(connected.operation.state,'ready');
+ const base=`/api/projects/${f.project.id}`,pageId=f.project.pages[0].id;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const imported=await f.call(base+'/import',{pageId,name:'原按钮底板',png:png.toString('base64')});
+ assert.equal(imported.httpStatus,200,imported.error);
+ const instance=imported.pages[0].instances.find(row=>row.type==='image');
+ const requirements='只加厚按钮底板边框';
+ const proposal=await f.call(base+'/revision-proposal',{pageId,instanceId:instance.id,requirements,maxCalls:1,stopCondition:'收到首份返回即停止'});
+ assert.equal(proposal.httpStatus,200,proposal.error);
+ const approval=await f.call(base+'/approve-revision',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'明确批准该实例一次'});
+ assert.equal(approval.httpStatus,200,approval.error);
+ const draftId='rejected-component-wake',drafts=base+'/pending-drafts',draftPath=drafts+'/'+draftId;
+ const operation={path:'/api/component-codex/requests',input:{requestId:'original-component-wake',text:requirements,
+  context:{projectId:f.project.id,pageId,instanceId:instance.id,componentId:proposal.row.id,approvalId:approval.id,maxCalls:1}}};
+ assert.equal((await f.call(drafts,{id:draftId,role:'editing',operation})).httpStatus,200);
+ const reviewed=await f.call(draftPath+'/review',{confirmed:true});
+ const start={confirmed:true,revision:reviewed.draft.revision};
+ const started=await f.call(draftPath+'/prepare-start',start);
+ assert.equal(started.httpStatus,200,started.error);
+ const probeId=started.draft.preparation.operation.operation.operationId;
+ const diagnostic=base+'/conversations/diagnostics/'+probeId;
+ assert.equal((await f.call(diagnostic)).operation.state,'waiting','唤醒通知仍在提交时应继续等待');
+ await f.close();
+ const checking=await f.reopen();
+ wakeResult.resolve();
+ const originalRoute=async current=>(await current.call(f.base+'?operationId=wake-rejected-editing')).delivery.deliveries.find(route=>route.requestId===probeId);
+ let route;
+ for(let n=0;n<100;n++){
+  route=await originalRoute(checking);
+  if(route?.wake?.status===routeStatus&&route.wake.message)break;
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.equal(route?.wake?.status,routeStatus);
+ assert.ok(route.wake.message,'唤醒回执已落盘');
+ assert.equal(route.claimed,false);
+ const outcome=(await checking.call(diagnostic)).operation;
+ assert.equal(outcome.state,state);
+ assert.deepEqual(outcome.wakeOutcome,{status:routeStatus,reasonCode});
+ assert.match(outcome.message,message);
+ assert.doesNotMatch(JSON.stringify(outcome),/受控宿主私有/);
+ const assertDraft=async current=>{
+  const {draft,request}=await current.call(draftPath);
+  assert.equal(draft.stage,'ready');
+  assert.equal(draft.preparation.status,state);
+  assert.equal(draft.preparation.operation.operation.operationId,probeId);
+  assert.match(draft.preparation.message,message);
+  assert.deepEqual(draft.operation,operation);
+  assert.deepEqual(draft.approvalRefs,[approval.id]);
+  assert.deepEqual(draft.requestRefs,[]);
+  assert.equal(draft.intent,undefined);
+  assert.equal(request,null);
+  const project=await current.call(base);
+  const {status,httpStatus,...approved}=approval;
+  assert.deepEqual(project.componentGeneration.revisionApprovals,[approved]);
+  assert.deepEqual(project.componentGeneration.tasks,[]);
+ };
+ if(failure==='rejected'){
+  independentHostEvidence=true;
+  const preflight=await checking.call(base+'/conversations/preflight',{role:'editing',kind:'component-generation',...operation.input.context});
+  assert.equal(preflight.ready,true,'其他宿主证据已就绪时也不能自动续交此草稿');
+ }
+ await assertDraft(checking);
+ assert.equal((await checking.call(draftPath+'/prepare-start',start)).draft.preparation.status,state);
+ assert.equal((await checking.call(base+'/save',{})).httpStatus,200);
+ await checking.close();
+ const cold=await f.reopen();
+ await assertDraft(cold);
+ assert.deepEqual((await cold.call(diagnostic)).operation,outcome);
+ assert.equal((await originalRoute(cold)).claimed,false);
+ const claim=await cold.call(f.base+'/claim',{operationId:'wake-rejected-editing',sessionToken:connected.sessionToken,requestId:probeId});
+ assert.equal(claim.claimGranted,false);
+ assert.equal(claim.instructions,undefined);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const editor=await openEditorPage({origin:cold.origin,projectId:f.project.id});
+ t.after(()=>editor.dispose());
+ if(!editor.$('#project-onboarding').hidden)await editor.click('#project-onboarding-later');
+ await editor.click('#conversation-button');
+ await editor.click('#pending-draft-continue-'+draftId);
+ await editor.click('#pending-draft-prepare-'+draftId);
+ assert.match(editor.$('#pending-drafts-status').textContent,message);
+ if(failure==='unknown'){
+  const retryReview=await cold.call(draftPath+'/review',{confirmed:true});
+  const rechecked=await cold.call(draftPath+'/prepare-start',{confirmed:true,revision:retryReview.draft.revision});
+  assert.equal(rechecked.draft.preparation.operation.operation.operationId,probeId,'原诊断接收未知时应核对同一操作');
+  assert.equal(rechecked.draft.preparation.status,'unknown');
+ }
+ assert.equal(wakes.length,1);
+ assert.deepEqual(ordinary,[]);
 });
 
 test('原诊断已结束且尚未领取时，迟到唤醒不得授予首次执行权',async t=>{

@@ -1243,19 +1243,23 @@ const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
 
-async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false}={}){
+async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false,withQualifiedReuse=false}={}){
  const ordinary=[],wakes=[];
+ const projectFixture=withQualifiedReuse?await formalStyleFixture(t):undefined;
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_component_plan',status:'completed',output:[{type:'message',role:'assistant',
    content:[{type:'output_text',text:JSON.stringify({advice:['独立制作确认底板'],questions:[]})}]}],
    usage:{input_tokens:12,output_tokens:17,total_tokens:29}};
   return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
  }}):undefined;
- const f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,executionScheduling:false,transport:{
+ const f=await nativeFixture(t,{projectFixture,subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,executionScheduling:false,transport:{
   async submit(envelope){ordinary.push(envelope);return {accepted:true};},
   async wake(notice){wakes.push(notice);return {accepted:true};},
  }}});
- const {id:projectId,pages:[{id:pageId}]}=f.project,base='/api/projects/'+projectId;
+ const {id:projectId,pages:[{id:originalPageId}]}=f.project,base='/api/projects/'+projectId;
+ const target=withQualifiedReuse?await f.call(base+'/pages',{operationId:'add-reuse-target',name:'确认底板目标界面',width:256,height:256}):null;
+ if(withQualifiedReuse)assert.equal(target.httpStatus,200,target.error);
+ const pageId=target?.pages.at(-1).id??originalPageId;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const uploaded=await f.call(base+'/references',{name:'签到截图.png',role:'structure',pageId,png:png.toString('base64')});
  const ref=uploaded.referencePlanning.references.at(-1);
@@ -1266,7 +1270,8 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  assert.ok(analysis,'原清单分析已投递');
  const rows=[
   {id:'C01',name:'确认底板',description:'独立底板，排除普通文字',outputType:'透明PNG',englishName:'confirm-plate'},
-  {id:'C02',name:'关闭图标',description:'独立图标，排除普通文字',outputType:'透明PNG',englishName:'close-icon'},
+  withQualifiedReuse?{id:'C02',name:'背景',description:'沿用已审核的完整页面背景',outputType:'单图',englishName:'background'}
+   :{id:'C02',name:'关闭图标',description:'独立图标，排除普通文字',outputType:'透明PNG',englishName:'close-icon'},
  ];
  const completed=await f.call(new URL(analysis.callback.url).pathname,{
   requestId:analysis.requestId,targetThreadId:analysis.targetThreadId,status:'completed',response:'受控原图分析',
@@ -1277,12 +1282,19 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  },{Authorization:'Bearer '+analysis.callback.token});
  assert.equal(completed.httpStatus,200,completed.error);
  const state=await f.call(base+'/continuous-state/'+pageId),{draft}=state;
+ if(withQualifiedReuse){
+  const picked=await f.call(base+'/continuous-reuse',{pageId,listDigest:draft.digest,pageDigest:state.pageDigest,componentId:'C02',
+   sourceComponentId:projectFixture.binding.componentId,versionId:projectFixture.binding.versionId,sha256:projectFixture.reference.sha256,
+   assessment:'沿用合格完整背景，核对既有造型、功能、固定内容、颜色、材质和普通状态。'});
+  assert.equal(picked.httpStatus,200,picked.error);
+ }
  const ready=direct?await connectRole(f,'editing','direct-component-editing'):null;
  if(ready)assert.equal(ready.operation?.state,'ready',ready.error);
- const componentIds=rows.slice(0,componentCount).map(row=>row.id);
+ const productionIds=rows.slice(0,componentCount).map(row=>row.id);
+ const componentIds=withQualifiedReuse?[...productionIds,'C02']:productionIds;
  const operation={path:base+'/continuous-create',input:{pageId,listDigest:draft.digest,componentIds,
-  memberBudgets:componentIds.map(componentId=>({componentId,maxCalls:1})),maxCalls:componentCount,
-  productionReview:fixtureProductionReview(draft,{coverage:componentCount===rows.length?'full':'partial'}),
+  memberBudgets:productionIds.map(componentId=>({componentId,maxCalls:1})),maxCalls:componentCount,
+  productionReview:fixtureProductionReview(draft,{coverage:componentIds.length===rows.length?'full':'partial'}),
   actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'}};
  let created;
  if(fromDialogue){
@@ -1314,7 +1326,7 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   created=await f.call(operation.path,operation.input);
   assert.equal(created.httpStatus,200,created.error);
  }
- const {requestId}=created.batch.members[0];
+ const {requestId}=created.batch.members.find(member=>member.kind!=='qualified-version');
  const request=async(editor=f)=>{
   const binding=await editor.call('/api/component-codex/binding');
   return editor.call('/api/component-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});
@@ -1341,7 +1353,7 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   {Authorization:'Bearer '+envelope.callback.token});
  const task=async(editor=f)=>(await editor.call(base+'/task-recovery')).tasks.find(item=>item.requestId===requestId);
  const control=(action,editor=f,suffix='')=>editor.call(base+'/task-control',{stage:'component',requestId,action,operationId:'direct-component-'+action+suffix});
- return {...f,base,requestId,request,notice,claim,acknowledge,readEnvelope,progress,task,control,wakes,ordinary,ready};
+ return {...f,base,requestId,request,notice,claim,acknowledge,readEnvelope,progress,task,control,wakes,ordinary,ready,batch:created.batch};
 }
 
 const directComponentReserve={operation:'execution-claim',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',
@@ -1490,6 +1502,20 @@ test('单件组件普通队列和多件直接交付沿既有领取流程',async 
  assert.equal((await multi.acknowledge(granted)).httpStatus,409);
  const envelope=await multi.readEnvelope(granted);
  assert.equal((await multi.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+});
+
+test('单件直接制作可同时复用既有合格版本，签收仍只绑定唯一新组件',async t=>{
+ const f=await directComponentFixture(t,{withQualifiedReuse:true}),granted=await f.claim();
+ assert.equal(f.batch.members.length,2);
+ assert.equal(f.batch.members.filter(member=>member.kind==='qualified-version'&&!member.requestId).length,1);
+ assert.equal(granted.claimGranted,true,granted.error);
+ assert.ok(granted.acknowledgement?.url,'合格版本复用仍是单件新制作交付');
+ const receipt=await f.acknowledge(granted);
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ const frozen=await f.readEnvelope(granted);
+ assert.equal(frozen.context.componentId,'C01');
+ assert.deepEqual(frozen.context.approval.componentIds,['C01']);
+ assert.equal((await f.task()).budget.usedCalls,0);
 });
 
 test('主聊天确认当前整体稿原信封后保留排队状态和原提交起八分钟上限',async t=>{

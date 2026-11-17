@@ -97,7 +97,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
    const inBatchProduction=batchId&&project.batchComponentProduction?.batches.some(batch=>batch.reviews.some(review=>review.members.some(member=>member.assemblyBatchId===batchId)));
    const singleCreation=context.kind==='component-generation'&&!context.instance&&!context.detailTarget&&!context.predecessor&&!context.continuationKind&&
     context.approval?.componentIds?.length===1&&image.members.length===1&&!image.confirmation.fullBatch&&
-    (!batchId||assembly?.members.length===1)&&!inBatchProduction;
+    (!batchId||assembly?.members.filter(member=>member.kind!=='qualified-version').length===1)&&!inBatchProduction;
    return {...prepared,executionContract:{protocol:'component-image-coordination-v1',owner:'image-coordinator',submissionOwner:'image-coordinator',
     workerScope:['image-queue','original-workflow-operations','generation','actual-observation','preserve-original-return','component-delivery'],
     forkTurns:'none',imageCoordinationId:image.id,taskPackage:image.taskPackage,

@@ -161,16 +161,20 @@ function validProductionQueue(service,project,entry) {
   productionIsLive(service,entry.stage,entry.record);
 }
 
+function productionHasExecution(service,entry){
+ // 领取在工程镜像写回前已获得执行权，同一调度锁的后继任务也要看到它。
+ const reserved=liveProduction.get(service)?.get(productionKey(entry.stage,entry.record));
+ const execution=entry.record.execution;
+ return reserved===true||!!(execution?.reservedAt||execution?.startedAt||entry.startedAt);
+}
+
 export function productionBlocksAnalysis(service,project,task){
  return productionRecords(project).some(entry=>{
   const dependent=task.productionReview?.tasks?.some(item=>item.requestId===entry.requestId);
   if(!dependent&&!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(entry.inFlight)return true;
   if(!validProductionQueue(service,project,entry))return false;
-  // 领取在工程镜像写回前已获得执行权，同一调度锁的后继任务也要看到它。
-  const reserved=liveProduction.get(service)?.get(productionKey(entry.stage,entry.record));
-  const execution=entry.record.execution;
-  return dependent||reserved||!!(execution?.reservedAt||execution?.startedAt||entry.startedAt)||entry.createdAt<=task.createdAt;
+  return dependent||productionHasExecution(service,entry)||entry.createdAt<=task.createdAt;
  });
 }
 
@@ -178,9 +182,11 @@ const earlierProductionWait='等待同一界面的较早制作结束。';
 
 export function productionWaitReason(service,project,entry){
  const tasks=project.projectDialogue?.tasks??[];
+ // 原执行权恢复后，排队分析等原制作收尾，已派发的分析先收尾。
+ const ownsExecution=validProductionQueue(service,project,entry)&&productionHasExecution(service,entry);
  if(tasks.some(task=>{
   const state=analysisSchedulingState(service,project,task);
-  return (state==='running'||state==='queued'&&task.createdAt<entry.createdAt)&&overlapsTarget(project,analysisTarget(task),entry);
+  return (state==='running'||!ownsExecution&&state==='queued'&&task.createdAt<entry.createdAt)&&overlapsTarget(project,analysisTarget(task),entry);
  }))return earlierAnalysisWait;
  const intentId=entry.record?.context?.dialogueProductionIntentId;
  if(!intentId)return null;

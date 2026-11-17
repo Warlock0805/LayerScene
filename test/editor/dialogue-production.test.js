@@ -387,20 +387,38 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
  const inFlight=Promise.withResolvers(),release=Promise.withResolvers();
  t.after(()=>release.resolve());
  const analysisId='original-analysis-before-production';
+ const queuedId='queued-analysis-before-production';
+ const activeAnalysis=Promise.withResolvers(),releaseAnalysis=Promise.withResolvers();
+ t.after(()=>releaseAnalysis.resolve());
  const resume={stage:'dialogue-analysis',requestId:analysisId,action:'resume',operationId:'resume-original-analysis'};
+ const queuedResume={...resume,requestId:queuedId,operationId:'resume-queued-analysis'};
+ async function waitForAnalysis(f,id,status){
+  const deadline=Date.now()+22000;
+  let task;
+  do{
+   task=(await f.api(f.path)).tasks.find(task=>task.id===id);
+   if(task.status===status)return task;
+   await delay(30);
+  }while(Date.now()<deadline);
+  assert.equal(task.status,status);
+ }
  const {f,entry}=await fixtureComponentHandoff(t,{codexOptions:{componentExecution:true},
-  async onAnalysis(body){if(JSON.stringify(body.input).includes('analysis-before-restart')){inFlight.resolve();await release.promise;}},
+  async onAnalysis(body){
+   const input=JSON.stringify(body.input);
+   if(input.includes('analysis-before-restart')){inFlight.resolve();await release.promise;}
+   if(input.includes(analysisId)){activeAnalysis.resolve();await releaseAnalysis.promise;}
+  },
   async beforeProduction(f){
    const {context}=await f.api(f.path);
    const submit=operationId=>f.api(f.path,{operationId,pageId:f.pageId,expectedPageDigest:context.pageDigest,text:operationId});
    await submit('analysis-before-restart');
    await inFlight.promise;
    await submit(analysisId);
+   await submit(queuedId);
    await f.api(f.base+'/task-control',{...resume,action:'pause',operationId:'pause-original-analysis'});
+   await f.api(f.base+'/task-control',{...queuedResume,action:'pause',operationId:'pause-queued-analysis'});
    release.resolve();
-   const deadline=Date.now()+22000;
-   while(Date.now()<deadline&&(await f.api(f.path)).tasks[1].status!=='completed')await delay(30);
-   assert.equal((await f.api(f.path)).tasks[1].status,'completed');
+   await waitForAnalysis(f,'analysis-before-restart','completed');
    await f.api(f.base+'/save',{});
    const reopened=await f.start();
    await reopened.api(f.base+'/open',{});
@@ -415,7 +433,7 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
  const requestId=entry.tasks[0].requestId,original=f.deliveries.find(item=>item.requestId===requestId);
  const coordinatorThreadId=original.targetThreadId,executorId='/root/controlled-before-resume-owner';
  const execution={taskId:original.context.id,coordinatorThreadId,executorId,imageCoordinationId:original.context.imageCoordinationId};
- const callback=result=>f.api('/api/component-codex/callback/'+requestId,
+ const requestCallback=(result,send=f.api)=>send('/api/component-codex/callback/'+requestId,
   {requestId,targetThreadId:coordinatorThreadId,status:'running',result:{...execution,...result}},{Authorization:'Bearer '+original.callback.token});
  async function assertWaitingForProduction(){
   const rejected=await f.request(f.base+'/task-control',resume);
@@ -434,7 +452,7 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
   return rename(from,to);
  });
  syncBuiltinESMExports();
- const claiming=callback({operation:'execution-claim',forkTurns:'none',
+ const claiming=requestCallback({operation:'execution-claim',forkTurns:'none',
   delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}});
  try{
   await Promise.race([beforeRecordMirror.promise,claiming.then(()=>assert.fail('原领取未经过受控写回窗口'))]);
@@ -448,36 +466,59 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
  const claimed=await claiming;
  assert.equal(claimed.application.executionGranted,true);
  await assertWaitingForProduction();
- const componentControl=action=>f.api(f.base+'/task-control',{stage:'component',requestId,action,operationId:action+'-before-image'});
+ const componentControl=(action,round=1)=>f.api(f.base+'/task-control',{stage:'component',requestId,action,operationId:action+'-before-image-'+round});
  await componentControl('pause');
  const start={operation:'execution-start',evidence:'受控原执行者已开始，未申请图片许可'};
- const pausedStart=await f.request('/api/component-codex/callback/'+requestId,
-  {requestId,targetThreadId:coordinatorThreadId,status:'running',result:{...execution,...start}},{Authorization:'Bearer '+original.callback.token});
+ const pausedStart=await requestCallback(start,f.request);
  assert.equal(pausedStart.status,409,await pausedStart.clone().text());
  assert.match((await pausedStart.json()).error,/原任务已暂停/);
  assert.equal((await f.api(f.path)).production[0].tasks[0].execution.startedAt,undefined);
+ await f.api(f.base+'/task-control',resume);
+ await activeAnalysis.promise;
  await componentControl('resume');
- const started=await callback(start);
- assert.equal(started.application.status,'execution-started');
+ const runningConflict=await requestCallback(start,f.request);
+ assert.equal(runningConflict.status,409,await runningConflict.clone().text());
+ assert.match((await runningConflict.json()).error,/等待同一界面.*订阅分析结束/);
+ releaseAnalysis.resolve();
+ const finished=await waitForAnalysis(f,analysisId,'completed');
+ assert.equal(finished.accountId,originalAnalysis.accountId);
+ await componentControl('pause',2);
+
+ const prepareWaiting=Promise.withResolvers(),allowPrepare=Promise.withResolvers();
+ const connectionPath=join('.subscription','connection.json');
+ const read=fs.readFile;
+ let reads=0;
+ const readMock=t.mock.method(fs,'readFile',async(path,...args)=>{
+  // 先放行明确继续的身份与用量核对，再挂住后台派发准备。
+  if(String(path).endsWith(connectionPath)&&++reads===3){
+   prepareWaiting.resolve();
+   await allowPrepare.promise;
+  }
+  return read(path,...args);
+ });
+ syncBuiltinESMExports();
+ try{
+  await f.api(f.base+'/task-control',queuedResume);
+  await prepareWaiting.promise;
+  await componentControl('resume',2);
+  const started=await requestCallback(start);
+  assert.equal(started.application.status,'execution-started');
+ }finally{
+  allowPrepare.resolve();
+  readMock.mock.restore();
+  syncBuiltinESMExports();
+ }
  const [production]=(await f.api(f.path)).production[0].tasks;
  assert.ok(production.execution.startedAt);
  assert.deepEqual(production.budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:0,remainingCalls:1});
- await assertWaitingForProduction();
- const waiting=(await f.api(f.path)).tasks.find(task=>task.id===analysisId);
- assert.deepEqual(waiting,originalAnalysis);
- await f.api(f.base+'/task-control',{stage:'component',requestId,action:'stop',operationId:'stop-component-before-image'});
- await f.api(f.base+'/task-control',resume);
- const deadline=Date.now()+22000;
- let finished;
- do{
-  finished=(await f.api(f.path)).tasks.find(task=>task.id===analysisId);
-  if(finished.status==='completed')break;
-  await delay(30);
- }while(Date.now()<deadline);
- assert.equal(finished.status,'completed');
- assert.equal(finished.accountId,originalAnalysis.accountId);
+ const waiting=await waitForAnalysis(f,queuedId,'queued');
+ assert.match(waiting.message,/等待同一界面或依赖的原制作任务结束/);
  assert.equal(f.analyses.length,3);
- assert.match(JSON.stringify(f.analyses.at(-1).input),new RegExp(analysisId));
+ await componentControl('stop',2);
+ const continued=await waitForAnalysis(f,queuedId,'completed');
+ assert.equal(continued.accountId,originalAnalysis.accountId);
+ assert.equal(f.analyses.length,4);
+ assert.match(JSON.stringify(f.analyses.at(-1).input),new RegExp(queuedId));
 });
 
 test('组件领取被同页分析拦截后可永久停止原批次，重开仅使用独立新批准',async t=>{

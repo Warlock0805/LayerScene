@@ -42,6 +42,12 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const timers = new Set();
   let origin;
   const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, retrying, acknowledging, acknowledgementMirrorPending, ...value }) => value;
+  const replayView = record => {
+    const value=view(record),application=value.application;
+    if(directHandoffKind(record)==='component'&&record.responseWait?.directHandoff&&(application?.executionGranted||application?.dispatchGranted))
+      return {...value,application:{...application,...(application.executionGranted?{executionGranted:false}:{}),...(application.dispatchGranted?{dispatchGranted:false}:{})}};
+    return value;
+  };
   const digest = (token) => createHash('sha256').update(token).digest('hex');
   const credentials = (saved) => {
     if (!/^[a-f0-9]{64}$/i.test(saved.tokenDigest ?? '') || (saved.tokenDigests !== undefined && (!Array.isArray(saved.tokenDigests) || saved.tokenDigests.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))))) throw bad(409, '原请求认证记录不完整，请核对原请求。');
@@ -429,7 +435,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           if(record.responseWait.status==='expired'&&(event.status==='queued'||event.status==='running'&&event.result?.operation==='execution-wait')){
             await updateRecord(record, () => record.persisting);
             if(saveRequest&&record.persistenceError)throw bad(503,record.persistenceError);
-            return send(200,view(record));
+            return send(200,replayView(record));
           }
         }
         if (terminal(record)) {
@@ -461,11 +467,11 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           if (['queued', 'running'].includes(event.status) || sameCompletion || sameFailure) {
             if (record.persisting) await record.persisting;
             if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
-            return send(200, view(record));
+            return send(200, replayView(record));
           }
           throw bad(409, '请求已有确定结果；冲突回写不会覆盖原结果。');
         }
-        if (event.status === 'queued' && record.lastConfirmedStatus === 'running') return send(200, view(record));
+        if (event.status === 'queued' && record.lastConfirmedStatus === 'running') return send(200, replayView(record));
         let application, waitingExecution;
         if (event.status === 'running' && progressRequest) {
           // 排队回执先在副本上计算，工程锁通过后才写回原记录。

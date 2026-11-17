@@ -1243,7 +1243,7 @@ const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
 
-async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false,withQualifiedReuse=false}={}){
+async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false,withQualifiedReuse=false,duringQueueSave}={}){
  const ordinary=[],wakes=[];
  const projectFixture=withQualifiedReuse?await formalStyleFixture(t):undefined;
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
@@ -1290,6 +1290,15 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  }
  const ready=direct?await connectRole(f,'editing','direct-component-editing'):null;
  if(ready)assert.equal(ready.operation?.state,'ready',ready.error);
+ let queueSaveCheck;
+ if(duringQueueSave)f.service.requestFileIO={async rename(source,destination){
+  const {record}=JSON.parse(await readFile(source,'utf8'));
+  if(!queueSaveCheck&&record?.context?.kind==='component-generation'&&record.status==='queued'){
+   queueSaveCheck=Promise.resolve(duringQueueSave(f,ready,record,wakes));
+   await queueSaveCheck.catch(()=>{});
+  }
+  await rename(source,destination);
+ }};
  const productionIds=rows.slice(0,componentCount).map(row=>row.id);
  const componentIds=withQualifiedReuse?[...productionIds,'C02']:productionIds;
  const operation={path:base+'/continuous-create',input:{pageId,listDigest:draft.digest,componentIds,
@@ -1336,6 +1345,7 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   await new Promise(resolve=>setTimeout(resolve,10));
  }
  const notice=wakes.find(w=>w.currentSessionClaim.requestId===requestId);
+ await queueSaveCheck;
  if(direct)assert.ok(notice,'原组件收到直接通知');
  const claim=async(editor=f)=>{
   const {url,sessionToken,...selector}=notice.currentSessionClaim;
@@ -1516,6 +1526,64 @@ test('单件直接制作可同时复用既有合格版本，签收仍只绑定�
  assert.equal(frozen.context.componentId,'C01');
  assert.deepEqual(frozen.context.approval.componentIds,['C01']);
  assert.equal((await f.task()).budget.usedCalls,0);
+});
+
+test('单件直投排队快照保存期间，原主聊天不能提前领取信封或业务凭据',async t=>{
+ const f=await directComponentFixture(t,{async duringQueueSave(editor,ready,record,wakes){
+  assert.equal(record.responseWait.directHandoff,true);
+  const early=await editor.call(editor.base+'/claim',{operationId:ready.operation.operationId,role:'editing',
+   requestId:record.requestId,sessionToken:ready.sessionToken});
+  assert.equal(early.httpStatus,200,early.error);
+  assert.equal(early.claimGranted,false);
+  assert.equal(early.handoff,undefined);
+  assert.equal(wakes.some(notice=>notice.currentSessionClaim.requestId===record.requestId),false);
+ }});
+ const granted=await f.claim();
+ assert.equal(granted.claimGranted,true,granted.error);
+ const envelope=await f.readEnvelope(granted);
+ const documents=envelope.conversation.handoff.artifacts.files.filter(file=>file.source==='installation');
+ for(const path of ['docs/component-generation.md','docs/component-image-coordination.md'])
+  assert.match(documents.find(file=>file.relativePath===path)?.sha256??'',/^[0-9a-f]{64}$/);
+ assert.equal((await f.acknowledge(granted)).httpStatus,200);
+ assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
+});
+
+for(const phase of ['预约','实际开始'])test('单件直投冷重开保留截止前的原图级执行证据：'+phase,async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directComponentFixture(t),granted=await f.claim(),envelope=await f.readEnvelope(granted);
+ const submitted=Date.parse((await f.request()).createdAt),started=phase==='实际开始',receipt=await f.acknowledge(granted);
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ t.mock.timers.setTime(submitted+300000);
+ if(started)assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+ const deadline=Date.parse(receipt.expiresAt),operationTime=new Date(deadline-1).toISOString();
+ t.mock.timers.setTime(deadline-1);
+ f.service.requestFileIO={async rename(source,destination){
+  const {record}=JSON.parse(await readFile(source,'utf8'));
+  if(record?.requestId===f.requestId&&(started?record.execution?.startedAt:record.execution?.reservedAt))
+   throw Object.assign(new Error('受控原桥执行快照保存中断'),{code:'EIO'});
+  await rename(source,destination);
+ }};
+ const operation=await f.progress(envelope,started?directComponentStart:directComponentReserve);
+ assert.equal(operation.httpStatus,503,operation.error);
+ await f.close();
+ t.mock.timers.setTime(deadline);
+ const cold=await f.reopen(),original=await f.request(cold);
+ assert.equal(original.execution?.[started?'startedAt':'reservedAt'],operationTime);
+ assert.equal(original.execution.executorId,'/root/controlled-component-worker');
+ assert.equal(original.responseWait.handoffReceived.sha256,granted.handoff.sha256);
+ assert.equal(original.responseWait.expiresAt,receipt.expiresAt);
+ assert.equal(original.responseWait.status,started?'acknowledged':'expired');
+ const delayed=await cold.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:envelope.targetThreadId,status:'queued'},
+  {Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(delayed.httpStatus,200,delayed.error);
+ assert.notEqual(delayed.application?.executionGranted,true);
+ assert.deepEqual((await f.request(cold)).application,original.application);
+ const replay=await f.progress(envelope,directComponentReserve,cold);
+ assert.equal(replay.application?.executionGranted,false,replay.error);
+ if(!started)assert.equal((await f.progress(envelope,directComponentStart,cold)).httpStatus,409);
+ const image=await f.progress(envelope,{operation:'advance',operationId:'recover-direct-image',arguments:{ready:{executor:'/root/controlled-component-worker',storage_verified:true}}},cold);
+ assert.ok(image.httpStatus===409||image.application?.dispatchGranted===false,image.error);
+ assert.equal((await f.task(cold)).budget.usedCalls,0);
 });
 
 test('主聊天确认当前整体稿原信封后保留排队状态和原提交起八分钟上限',async t=>{

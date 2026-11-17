@@ -143,8 +143,25 @@ export function createEditorServer({ root, service = new ProjectService(root), c
      const handoffExpiresAt=await currentSession.handoffDeadline(saved.record);
      if(Number.isSafeInteger(handoffExpiresAt)){
       const accepted=saved.record.status==='submitting'&&Date.now()<handoffExpiresAt;
-      return {...saved,record:{...saved.record,...(accepted?{status:'queued',lastConfirmedStatus:'queued',reasonCode:'unverified'}:{}),
-       responseWait:{status:'waiting',directHandoff:true,expiresAt:new Date(handoffExpiresAt).toISOString()}}};
+      const record={...saved.record,...(accepted?{status:'queued',lastConfirmedStatus:'queued',reasonCode:'unverified'}:{}),
+       responseWait:{status:'waiting',directHandoff:true,expiresAt:new Date(handoffExpiresAt).toISOString()}};
+      if(namespace==='component'){
+       await store.saveRequest(record);
+       if(accepted)currentSession.activateComponentHandoff(id);
+      }
+      return {...saved,record};
+     }
+    }
+    if(namespace==='component'&&saved?.record.status==='queued'&&saved.record.responseWait?.directHandoff&&!saved.record.responseWait.handoffReceived)
+     currentSession.activateComponentHandoff(id);
+    if(namespace==='component'&&saved){
+     const record=componentImages.restoreHandoffExecution(saved.record);
+     if(record){
+      await hooks.saveRequest(record);
+      await store.saveRequest(record);
+      const projectId=record.context.projectId;
+      if(!requestExecutionStopped(service.current(projectId),id))await generation.hooks.onRecordChange(record);
+      return {...saved,record};
      }
     }
     if(namespace==='editing'&&saved&&!['completed','failed','closed'].includes(saved.record.status)){
@@ -165,6 +182,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     rememberProductionExecution(service,namespace,{context:prepared.context,requestId:input.requestId});
     return prepared;
   },async onRecordChange(record,...args){
+    if(namespace==='component'&&record.status==='queued'&&record.responseWait?.directHandoff&&!record.responseWait.handoffReceived)
+     currentSession.activateComponentHandoff(record.requestId);
     await hooks.onRecordChange?.(record,...args);
     projectDialogue.wake(record.context.projectId);
     if(['completed','failed','closed'].includes(record.status))wakeComponentQueue(record.context.projectId,task=>!!task.request?.execution?.claimWait);
@@ -309,6 +328,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
        return reply('unknown',false);
       const stage=source[0],project=service.projects.get(envelope.context.projectId);
+      if(stage==='component'&&!(persisted?.responseWait?.directHandoff&&['queued','running'].includes(persisted.status)))
+       return reply(latest.status,false);
       if(stage==='component'&&project&&requestExecutionStopped(project,requestId))return reply('stopped',false);
       const entry=project&&productionRecords(project).find(item=>item.stage===stage&&item.requestId===requestId);
       const control=entry&&productionControl(project,entry);
@@ -779,7 +800,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           }
           const control=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
             const result=await saveTaskControl(service,id,input,check);
-            if(verifiedRestart)rememberProductionExecution(service,input.stage,verifiedRestart);
+            if(verifiedRestart){
+              rememberProductionExecution(service,input.stage,verifiedRestart);
+              if(directHandoffKind(verifiedRestart)==='component'&&verifiedRestart.responseWait?.directHandoff&&!verifiedRestart.responseWait.handoffReceived)
+                currentSession.activateComponentHandoff(input.requestId);
+            }
             return result;
           }));
           projectDialogue.wake(id);

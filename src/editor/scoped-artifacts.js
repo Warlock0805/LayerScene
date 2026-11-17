@@ -46,6 +46,7 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   }
   const kind=input.kind??input.context?.kind??(input.role==='planning'?'planning':'editing'),protocol=protocols[kind];
   for(const path of ['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md','docs/adr/0006-design-and-component-conversations.md','docs/adr/0008-current-chat-coordination.md',...(protocol?['docs/'+protocol+'.md']:[])])await add(resolve(root,path),'installation',path);
+  if(kind==='component-generation')await add(resolve(root,'docs/component-image-coordination.md'),'installation','docs/component-image-coordination.md');
   const context=input.context??input,materials=[],seen=new Set();
   let workflow;
   if(context.workflow||kind==='reference-analysis'||kind.startsWith('component-generation')){

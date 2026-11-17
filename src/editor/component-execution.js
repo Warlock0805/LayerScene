@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {awaitingComponentHandoffStart} from '../bridge/direct-handoff.js';
+import {awaitingComponentHandoffStart,directHandoffKind} from '../bridge/direct-handoff.js';
 import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
@@ -35,6 +35,9 @@ export function componentExecutionHooks(service,original,{images=createComponent
   const r=event.result,e=record.execution??={state:'queued'};
   if(!['execution-claim','execution-start','execution-wait'].includes(r?.operation)){
    if(!e.startedAt)fail('请先由组件制作聊天派发无历史执行者并登记实际开始');
+   if(record.status==='unknown'&&record.reasonCode==='service-restarted'&&record.responseWait?.directHandoff&&
+    directHandoffKind(record)==='component'&&['advance','image-started'].includes(r.operation))
+    fail('原单件执行结果待核对，保留原开始记录与调用账本。');
    coordinatorSubmission(record,event);
    if(record.context.imageCoordinationId&&r.operation!=='accept-return'&&r.operation!=='return-blocked')await images.validate(record);
    if(record.context.imageCoordinationId&&r.operation==='advance'&&r.arguments?.ready){
@@ -80,13 +83,15 @@ export function componentExecutionHooks(service,original,{images=createComponent
   }
   const tasks=await store.tasks();
   if(record.context.imageCoordinationId&&tasks.some(t=>t.request?.execution?.executorId===r.executorId&&t.imageCoordinationId!==record.context.imageCoordinationId))fail('该执行者已属于另一张源图，不能复用图片级协调者');
-  let image;
-  if(record.context.imageCoordinationId)({image}=await images.claim(record,r,()=>componentAdmissionTime(record)));
+  let image,first;
+  if(record.context.imageCoordinationId)({image,first}=await images.claim(record,r,()=>componentAdmissionTime(record)));
   if(!image&&(claimedExecutors.has(r.executorId)||(await store.tasks()).some(t=>t.request?.execution?.executorId===r.executorId)))fail('该执行者已用于其他组件，请派发新的无历史执行者');
-  const reservedAt=awaitingComponentHandoffStart(record)&&image?image.owner.claimedAt:componentAdmissionTime(record);
+  const boundedImage=awaitingComponentHandoffStart(record)&&image;
+  const reservedAt=boundedImage?image.owner.claimedAt:componentAdmissionTime(record);
   claimedExecutors.add(r.executorId);
   Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt,...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;delete e.claimWait;
   rememberProductionReservation(service,'component',record);
+  if(boundedImage&&!first)return {requestStatus:'queued',status:'already-claimed',executionGranted:false,message:'原图级预约已保留；沿原记录核对执行权。'};
   return {requestStatus:'queued',status:'execution-reserved',executionGranted:true,message:'本件执行权已领取；图片调用仍须原账本直接授予许可'};
  }
  return {...original,

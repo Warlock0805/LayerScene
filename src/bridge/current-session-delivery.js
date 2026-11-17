@@ -198,7 +198,9 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
       route.diagnosticMessage={path,sha256:digest};
       Object.assign(route.diagnosticMessage,diagnosticExecution({...route.diagnosticMessage,requestId:frozen.requestId,targetThreadId:frozen.targetThreadId,diagnostic:frozen.diagnostic}));
      }
-     state.routes.push(route);await save();if(wake)setImmediate(()=>{void wakeRoute(route.requestId).catch(()=>{});});return receipt(route);
+     state.routes.push(route);await save();
+     if(wake&&!(route.handoffAcknowledgement&&handoffKind==='component'))setImmediate(()=>{void wakeRoute(route.requestId).catch(()=>{});});
+     return receipt(route);
     }
     const route={requestId:frozen.requestId,inputDigest,mode:'queue',state:'unknown'};
     state.routes.push(route);await save();
@@ -206,6 +208,9 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     const result=await transport.submit(frozen);
     route.state='accepted';route.receipt=result;await save();return result;
    });
+  },
+  activateComponentHandoff(requestId){
+   if(wake)setImmediate(()=>{void wakeRoute(requestId).catch(()=>{});});
   },
   async claim(input={}) {
    return locked(async(state,save)=>{

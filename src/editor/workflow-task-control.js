@@ -160,7 +160,9 @@ export function productionBlocksAnalysis(service,project,task){
   const dependent=task.productionReview?.tasks?.some(item=>item.requestId===entry.requestId);
   if(!dependent&&!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(entry.inFlight)return true;
-  return validProductionQueue(service,project,entry)&&(dependent||entry.createdAt<=task.createdAt);
+  if(!validProductionQueue(service,project,entry))return false;
+  const execution=entry.record.execution;
+  return dependent||!!(execution?.reservedAt||execution?.startedAt||entry.startedAt)||entry.createdAt<=task.createdAt;
  });
 }
 

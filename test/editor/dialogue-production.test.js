@@ -146,7 +146,7 @@ test('工程对话明确按方案制作，沿原制作审批进入审阅并在�
 
 async function fixtureComponentHandoff(t,options={}){
  let source;
- const f=await fixture(t,{...options,async setup(f){
+ let f=await fixture(t,{...options,async setup(f){
   const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
   const uploaded=await f.api(f.base+'/references',{name:'签到原图.png',role:'structure',png:png.toString('base64')});
   source=uploaded.referencePlanning.references[0];
@@ -170,7 +170,7 @@ async function fixtureComponentHandoff(t,options={}){
  const approval=approved.referencePlanning.approvals[0];
  const state=await f.api(f.base+'/continuous-state/'+f.pageId);
  const {members,blockedComponentIds,newComponentIds}=state.scope;
- await options.beforeProduction?.(f);
+ f={...f,...await options.beforeProduction?.(f)};
  const {intent}=await f.api(f.path+'/production',{operationId:'component-handoff',source:'result-button',kind:'components',revisionId:f.revisionId,pageId:f.pageId});
  const pending=f.base+'/pending-drafts';
  const operation={path:f.base+'/continuous-create',input:{pageId:f.pageId,listDigest:draft.digest,expectedPageDigest:state.pageDigest,
@@ -376,6 +376,73 @@ test('冷重开后同页未知与中断的分析保留原记录，独立批准�
  assert.equal(current.execution.executorId,executorId);
  assert.deepEqual(await tasks(reopened),restored);
  assert.equal(f.analyses.length,2);
+});
+
+test('继续较早分析时等待已领取并开始的同页组件，图片许可仍由原批准管理',async t=>{
+ const inFlight=Promise.withResolvers(),release=Promise.withResolvers();
+ t.after(()=>release.resolve());
+ const analysisId='original-analysis-before-production';
+ const resume={stage:'dialogue-analysis',requestId:analysisId,action:'resume',operationId:'resume-original-analysis'};
+ const {f,entry}=await fixtureComponentHandoff(t,{codexOptions:{componentExecution:true},
+  async onAnalysis(body){if(JSON.stringify(body.input).includes('analysis-before-restart')){inFlight.resolve();await release.promise;}},
+  async beforeProduction(f){
+   const {context}=await f.api(f.path);
+   const submit=operationId=>f.api(f.path,{operationId,pageId:f.pageId,expectedPageDigest:context.pageDigest,text:operationId});
+   await submit('analysis-before-restart');
+   await inFlight.promise;
+   await submit(analysisId);
+   await f.api(f.base+'/task-control',{...resume,action:'pause',operationId:'pause-original-analysis'});
+   release.resolve();
+   const deadline=Date.now()+22000;
+   while(Date.now()<deadline&&(await f.api(f.path)).tasks[1].status!=='completed')await delay(30);
+   assert.equal((await f.api(f.path)).tasks[1].status,'completed');
+   await f.api(f.base+'/save',{});
+   const reopened=await f.start();
+   await reopened.api(f.base+'/open',{});
+   return reopened;
+  }
+ });
+ const ready=await f.api('/api/subscription');
+ assert.equal(ready.analysis.ready,true);
+ const originalAnalysis=(await f.api(f.path)).tasks.find(task=>task.id===analysisId);
+ assert.equal(originalAnalysis.status,'paused');
+ assert.equal(originalAnalysis.accountId,ready.account.id);
+ const requestId=entry.tasks[0].requestId,original=f.deliveries.find(item=>item.requestId===requestId);
+ const coordinatorThreadId=original.targetThreadId,executorId='/root/controlled-before-resume-owner';
+ const execution={taskId:original.context.id,coordinatorThreadId,executorId,imageCoordinationId:original.context.imageCoordinationId};
+ const callback=result=>f.api('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId:coordinatorThreadId,status:'running',result:{...execution,...result}},{Authorization:'Bearer '+original.callback.token});
+ async function assertWaitingForProduction(){
+  const rejected=await f.request(f.base+'/task-control',resume);
+  assert.equal(rejected.status,409,await rejected.clone().text());
+  assert.match((await rejected.json()).error,/等待同一界面或依赖的原制作任务结束/);
+  assert.equal(f.analyses.length,2);
+ }
+ const claimed=await callback({operation:'execution-claim',forkTurns:'none',
+  delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}});
+ assert.equal(claimed.application.executionGranted,true);
+ await assertWaitingForProduction();
+ const started=await callback({operation:'execution-start',evidence:'受控原执行者已开始，未申请图片许可'});
+ assert.equal(started.application.status,'execution-started');
+ const [production]=(await f.api(f.path)).production[0].tasks;
+ assert.ok(production.execution.startedAt);
+ assert.deepEqual(production.budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:0,remainingCalls:1});
+ await assertWaitingForProduction();
+ const waiting=(await f.api(f.path)).tasks.find(task=>task.id===analysisId);
+ assert.deepEqual(waiting,originalAnalysis);
+ await f.api(f.base+'/task-control',{stage:'component',requestId,action:'stop',operationId:'stop-component-before-image'});
+ await f.api(f.base+'/task-control',resume);
+ const deadline=Date.now()+22000;
+ let finished;
+ do{
+  finished=(await f.api(f.path)).tasks.find(task=>task.id===analysisId);
+  if(finished.status==='completed')break;
+  await delay(30);
+ }while(Date.now()<deadline);
+ assert.equal(finished.status,'completed');
+ assert.equal(finished.accountId,originalAnalysis.accountId);
+ assert.equal(f.analyses.length,3);
+ assert.match(JSON.stringify(f.analyses.at(-1).input),new RegExp(analysisId));
 });
 
 test('从指定方案复用原视觉批准，一次派发并回流原图，采用和重开保持各自记录',async t=>{

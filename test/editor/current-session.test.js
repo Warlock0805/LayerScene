@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,mkdir,writeFile,readFile,rename,readdir} from 'node:fs/promises';
+import {mkdtemp,rm,mkdir,writeFile,readFile,rename,readdir,chmod} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -8,7 +8,8 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
@@ -611,12 +612,13 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
 });
 
-for(const {failure,routeStatus,state,reasonCode,message} of [
+for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false} of [
  {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/},
- {failure:'unknown',routeStatus:'unknown',state:'unknown',reasonCode:'wake-outcome-unknown',message:/唤醒接收结果未知/}
-])test('组件制作的只读诊断唤醒'+(failure==='rejected'?'被拒':'结果未知')+'后保留原批准草稿，保存重开可核对且不派发',async t=>{
+ {failure:'unknown',routeStatus:'unknown',state:'unknown',reasonCode:'wake-outcome-unknown',message:/唤醒接收结果未知/},
+ {failure:'rejected',routeStatus:'unavailable',state:'cancelled',reasonCode:'interface-unavailable',message:/只读诊断已停止/,legacyStopped:true}
+])test('组件制作的只读诊断唤醒'+(legacyStopped?'被拒且旧记录已停止':failure==='rejected'?'被拒':'结果未知')+'后保留原批准草稿，保存重开可核对且不派发',async t=>{
  const wakes=[],ordinary=[];
- const wakeResult=Promise.withResolvers();
+ const wakeResult=Promise.withResolvers(),wakeStarted=Promise.withResolvers();
  let independentHostEvidence=false;
  const f=await nativeFixture(t,{codex:{
   checkCapabilities:context=>independentHostEvidence?verifiedBusinessHost.checkCapabilities(context):{},
@@ -625,6 +627,7 @@ for(const {failure,routeStatus,state,reasonCode,message} of [
   async submit(envelope){ordinary.push(envelope);return {accepted:true};},
   async wake(envelope){
    wakes.push(envelope);
+   wakeStarted.resolve();
    await wakeResult.promise;
    throw Object.assign(new Error('受控宿主私有错误'),{delivery:failure,reasonCode:failure==='rejected'?reasonCode:'受控宿主私有码'});
   }
@@ -652,7 +655,21 @@ for(const {failure,routeStatus,state,reasonCode,message} of [
  assert.equal(started.httpStatus,200,started.error);
  const probeId=started.draft.preparation.operation.operation.operationId;
  const diagnostic=base+'/conversations/diagnostics/'+probeId;
+ await wakeStarted.promise;
  assert.equal((await f.call(diagnostic)).operation.state,'waiting','唤醒通知仍在提交时应继续等待');
+ if(failure==='unknown'){
+  independentHostEvidence=true;
+  const preflight=await f.call(base+'/conversations/preflight',{role:'editing',kind:'component-generation',...operation.input.context});
+  assert.equal(preflight.ready,true);
+  assert.equal((await f.call(draftPath)).draft.preparation.status,'waiting');
+  const rereview=await f.call(draftPath+'/review',{confirmed:true});
+  const confirmation={confirmed:true,revision:rereview.draft.revision};
+  assert.equal((await f.call(draftPath+'/submit',confirmation)).httpStatus,409);
+  const resumed=await f.call(draftPath+'/prepare-start',confirmation);
+  assert.equal(resumed.draft.preparation.operation.operation.operationId,probeId);
+  assert.equal(resumed.draft.preparation.status,'waiting');
+  assert.equal(resumed.request,null);
+ }
  await f.close();
  const checking=await f.reopen();
  wakeResult.resolve();
@@ -666,6 +683,16 @@ for(const {failure,routeStatus,state,reasonCode,message} of [
  assert.equal(route?.wake?.status,routeStatus);
  assert.ok(route.wake.message,'唤醒回执已落盘');
  assert.equal(route.claimed,false);
+ const claimInput={operationId:'wake-rejected-editing',sessionToken:connected.sessionToken,requestId:probeId};
+ const lateClaim=await checking.call(f.base+'/claim',claimInput);
+ assert.equal(lateClaim.claimGranted,false,'首次领取必须直接遵守已落盘的诊断唤醒结果');
+ assert.equal(lateClaim.instructions,undefined);
+ assert.equal((await checking.call(diagnostic+'/instructions')).operation.state,'waiting','领取核对不更新诊断记录');
+ if(legacyStopped){
+  const stopped=(await checking.call(diagnostic+'/cancel',{confirmed:true})).operation;
+  assert.equal(stopped.state,'cancelled');
+  assert.equal(stopped.wakeOutcome,undefined,'模拟升级前已停止、尚未核对交付结果的旧记录');
+ }
  const outcome=(await checking.call(diagnostic)).operation;
  assert.equal(outcome.state,state);
  assert.deepEqual(outcome.wakeOutcome,{status:routeStatus,reasonCode});
@@ -700,7 +727,7 @@ for(const {failure,routeStatus,state,reasonCode,message} of [
  await assertDraft(cold);
  assert.deepEqual((await cold.call(diagnostic)).operation,outcome);
  assert.equal((await originalRoute(cold)).claimed,false);
- const claim=await cold.call(f.base+'/claim',{operationId:'wake-rejected-editing',sessionToken:connected.sessionToken,requestId:probeId});
+ const claim=await cold.call(f.base+'/claim',claimInput);
  assert.equal(claim.claimGranted,false);
  assert.equal(claim.instructions,undefined);
  const {openEditorPage}=await import('../../test-support/editor-page.js');
@@ -716,9 +743,136 @@ for(const {failure,routeStatus,state,reasonCode,message} of [
   const rechecked=await cold.call(draftPath+'/prepare-start',{confirmed:true,revision:retryReview.draft.revision});
   assert.equal(rechecked.draft.preparation.operation.operation.operationId,probeId,'原诊断接收未知时应核对同一操作');
   assert.equal(rechecked.draft.preparation.status,'unknown');
+  assert.equal((await cold.call(diagnostic+'/cancel',{confirmed:true})).operation.state,'cancelled');
+  const stoppedReview=await cold.call(draftPath+'/review',{confirmed:true});
+  const stopped=await cold.call(draftPath+'/prepare-start',{confirmed:true,revision:stoppedReview.draft.revision});
+  assert.equal(stopped.draft.preparation.status,'cancelled');
+  assert.equal(stopped.draft.preparation.operation.operation.operationId,probeId);
  }
  assert.equal(wakes.length,1);
  assert.deepEqual(ordinary,[]);
+ if(failure==='rejected'){
+  independentHostEvidence=false;
+  const remediation=await cold.call(draftPath+'/review',{confirmed:true});
+  const retried=await cold.call(draftPath+'/prepare-start',{confirmed:true,revision:remediation.draft.revision});
+  const nextProbeId=retried.draft.preparation.operation.operation.operationId;
+  assert.notEqual(nextProbeId,probeId,'明确未送达后，新授权可以重新准备宿主诊断');
+  let nextWake;
+  for(let n=0;n<100;n++){
+   const deliveries=(await cold.call(f.base+'?operationId=wake-rejected-editing')).delivery.deliveries;
+   nextWake=deliveries.find(route=>route.requestId===nextProbeId)?.wake;
+   if(nextWake?.status==='unavailable')break;
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(nextWake?.status,'unavailable');
+  assert.deepEqual(wakes.map(wake=>wake.currentSessionClaim.requestId),[probeId,nextProbeId]);
+  assert.deepEqual((await cold.call(diagnostic)).operation,outcome);
+  assert.equal(retried.request,null);
+  assert.deepEqual(ordinary,[]);
+ }
+});
+
+test('诊断记录无法原子替换时，原领取状态与冷重开一致', {skip:process.platform!=='win32'},async t=>{
+ const f=await nativeFixture(t),prepared=await begin(f);
+ await f.open(prepared.operation);
+ const connected=await complete(f);
+ const path=`/api/projects/${f.project.id}/conversations/diagnostics`;
+ const {operation}=await f.call(path,{confirmed:true,role:'editing',operationId:'read-only-diagnostic-file'});
+ const requestId=operation.operationId,diagnostic=path+'/'+requestId;
+ const query=f.base+'/request-status?'+new URLSearchParams({operationId:'current-open',role:'editing',requestId});
+ const auth={Authorization:'Bearer '+connected.sessionToken};
+ const before=await f.call(query,undefined,auth);
+ assert.equal(before.status,'waiting');assert.equal(before.claimable,true);
+ const file=join(f.root,'.host-diagnostics',createHash('sha256').update(requestId).digest('hex')+'.json');
+ await chmod(file,0o444);
+ try{
+  assert.equal((await f.call(diagnostic+'/cancel',{confirmed:true})).httpStatus,500);
+  assert.deepEqual(await f.call(query,undefined,auth),before);
+  await f.close();
+  const cold=await f.reopen();
+  assert.equal((await cold.call(diagnostic)).operation.state,'waiting');
+  assert.deepEqual(await cold.call(query,undefined,auth),before);
+  await chmod(file,0o600);
+  assert.equal((await cold.call(diagnostic+'/cancel',{confirmed:true})).operation.state,'cancelled');
+  assert.equal((await cold.call(query,undefined,auth)).claimable,false);
+ }finally{await chmod(file,0o600);}
+});
+
+test('诊断在唤醒回执落盘前已被原聊天领取时，随后唤醒被拒仍保留原领取',async t=>{
+ const started=Promise.withResolvers(),receipt=Promise.withResolvers();
+ t.after(receipt.resolve);
+ const f=await nativeFixture(t,{codex:{transport:{async wake(input){started.resolve(input);await receipt.promise;return {accepted:false};}}}});
+ const connected=await connectRole(f,'editing','claim-before-rejection');
+ const path=`/api/projects/${f.project.id}/conversations/diagnostics`;
+ const {operation}=await f.call(path,{confirmed:true,role:'editing',operationId:'claim-before-rejection-probe'});
+ assert.equal((await started.promise).currentSessionClaim.requestId,operation.operationId);
+ const input={requestId:operation.operationId,operationId:'claim-before-rejection',sessionToken:connected.sessionToken};
+ const claim=await f.call(f.base+'/claim',input);
+ assert.equal(claim.claimGranted,true);
+ assert.ok(claim.instructions?.code);
+ receipt.resolve();
+ let route;
+ for(let n=0;n<100;n++){
+  route=(await f.call(f.base+'?operationId=claim-before-rejection')).delivery.deliveries[0];
+  if(route?.wake?.status==='unavailable')break;
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.equal(route.wake.status,'unavailable');
+ assert.equal(route.claimed,true);
+ const result=(await f.call(path+'/'+operation.operationId)).operation;
+ assert.equal(result.state,'waiting');
+ assert.equal(result.wakeOutcome,undefined);
+ assert.equal((await f.call(f.base+'/claim',input)).instructions,undefined);
+});
+
+test('提交唤醒的进程中断后只核对原诊断，状态查询不落盘也不重新投递', {timeout:15000},async t=>{
+ const wakes=[];
+ const f=await nativeFixture(t,{codex:{transport:{async submit(){assert.fail('原诊断不能转普通队列');},async wake(input){wakes.push(input);return {accepted:true};}}}});
+ const connected=await connectRole(f,'editing','interrupted-diagnostic');
+ await f.close();
+ const script=`
+  import {createEditorServer} from ${JSON.stringify(new URL('../../src/editor/server.js',import.meta.url).href)};
+  import {ProjectService} from ${JSON.stringify(new URL('../../src/editor/project-service.js',import.meta.url).href)};
+  import {startTestServer} from ${JSON.stringify(new URL('../../test-support/test-server.js',import.meta.url).href)};
+  const [root,directory,projectId]=process.argv.slice(1),service=new ProjectService(root);
+  await service.open(projectId);
+  const {origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:root+'/.private'},currentSessionOptions:{directory},codex:{routing:true,
+   verifyCurrentSession:()=>null,verifyHostProbe:()=>({status:'pending-native'}),transport:{submit(){throw Error('unexpected queue');},wake(){process.send('wake');return new Promise(()=>{});}}
+  }}));
+  process.send(origin);
+ `;
+ const child=spawn(process.execPath,['--input-type=module','--eval',script,f.root,f.sessionDirectory,f.project.id],{stdio:['ignore','inherit','inherit','ipc'],windowsHide:true});
+ const exited=once(child,'exit');
+ t.after(async()=>{child.kill();await exited;});
+ const nextMessage=()=>Promise.race([once(child,'message').then(([message])=>message),exited.then(([code])=>assert.fail(`临时测试服务提前退出 ${code}`))]);
+ const origin=await nextMessage(),token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const diagnosisPath=`/api/projects/${f.project.id}/conversations/diagnostics`;
+ const wakeStarted=nextMessage();
+ const response=await fetch(origin+diagnosisPath,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify({confirmed:true,role:'editing',operationId:'interrupted-wake'})});
+ const diagnosed=await response.json();
+ assert.equal(response.status,200,JSON.stringify(diagnosed));
+ const requestId=diagnosed.operation.operationId,diagnostic=diagnosisPath+'/'+requestId;
+ assert.equal(await wakeStarted,'wake');
+ const query=f.base+'/request-status?'+new URLSearchParams({operationId:'interrupted-diagnostic',role:'editing',requestId});
+ const auth={Authorization:'Bearer '+connected.sessionToken};
+ const inProgress=await(await fetch(origin+query,{headers:auth})).json();
+ assert.equal(inProgress.claimable,true,JSON.stringify(inProgress));
+ child.kill();await exited;
+ const cold=await f.reopen();
+ const readonly=await cold.call(query,undefined,auth);
+ assert.equal(readonly.status,'unknown');
+ assert.equal(readonly.claimable,false);
+ assert.equal((await cold.call(diagnostic+'/instructions')).operation.state,'waiting','只读状态查询不落盘诊断状态');
+ const late=await cold.call(f.base+'/claim',{operationId:'interrupted-diagnostic',requestId,sessionToken:connected.sessionToken});
+ assert.equal(late.claimGranted,false);
+ assert.equal(late.instructions,undefined);
+ const {operation}=await cold.call(diagnostic);
+ assert.equal(operation.state,'unknown');
+ assert.deepEqual(operation.wakeOutcome,{status:'unknown',reasonCode:'wake-outcome-unknown'});
+ assert.equal((await cold.call(diagnosisPath,{confirmed:true,role:'editing',operationId:'interrupted-wake'})).operation.operationId,requestId);
+ await cold.close();
+ assert.deepEqual((await (await f.reopen()).call(diagnostic)).operation,operation);
+ assert.deepEqual(wakes,[]);
 });
 
 test('原诊断已结束且尚未领取时，迟到唤醒不得授予首次执行权',async t=>{

@@ -386,7 +386,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(hostDiagnostics)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId,context:preparationContext(draft)});
       return {message:'聊天已保存，当前任务所需能力仍待实际宿主核验'};
     },
-    inspectDiagnosticWake:hostDiagnostics?.inspectWakeOutcome,
+    inspectDiagnostic:hostDiagnostics?.inspect,
     preflight:async draft=>{if(!hostOperations||await localDraft(draft))return {ready:true};if(draft.role==='editing'&&!componentAnalysisOperation(draft.operation.path)&&draft.scope.selectedPageIds.length>1){if(!draft.batchReadinessId)throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);await batchReadiness.validateScope(draft.projectId,draft.batchReadinessId,draft.scope.readyPageIds,draft.scope.selectedPageIds);}const context=preparationContext(draft);for(const pageId of draft.scope.readyPageIds.length?draft.scope.readyPageIds:[undefined]){const result=await hostOperations.preflight(draft.projectId,{...context,pageId});if(!result.ready)return result;}return {ready:true};},
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId,

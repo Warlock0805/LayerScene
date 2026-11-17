@@ -11,12 +11,14 @@ const clone=value=>structuredClone(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const checked=value=>{if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(value))throw new ProjectError('草稿标识无效');return value;};
 const terminal=new Set(['submitted','unknown','cancelled','rejected']);
+const stoppedDiagnostic=new Set(['failed','unknown','cancelled','expired','blocked']);
+const originalDiagnostic=value=>{const original=value.preparation?.operation?.operation;return original?.kind==='host-diagnostic'?original:null;};
 const credentials=/^(?:authorization|token|bearer|bearerToken|callbackToken|sessionToken|tokenDigest|tokenDigests|password|apiKey|accessToken|refreshToken)$/i;
 export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path)||/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path);
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnosticWake,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
@@ -105,6 +107,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
   validate?.(value);
+  if(originalDiagnostic(value)){
+   const {operation}=await checkOriginalDiagnostic(id,value);
+   if(operation.state!=='verified')throw new ProjectError(operation.message??'请先核对原只读诊断',409);
+  }
   const prepared=await preflight(value);if(!prepared.ready){const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);error.conversationWait=prepared.conversationWait;throw error;}
   const reserve=()=>reserveIntent(id,value),production=continuousProductionOperation(value.operation.path);
   const original=production?await service.candidateOperation(id,reserve):await reserve();
@@ -144,17 +150,27 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope,value.operation));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
   validate?.(value);validateProduction(value);
   value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
-  return resumeRecord(id,draftId);
+  return resumeRecord(id,draftId,{remediate:true});
  });}
  async function blockPreparation(id,value,error){
   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);
   return inspectRecord(id,value.id);
  }
- async function stopForDiagnosticWake(id,value,result){
-  const {operation}=result;
-  value.stage='ready';
-  Object.assign(value.preparation,{operation:result,status:operation.state,message:operation.message});
-  await write(id,value);
+ async function checkOriginalDiagnostic(id,value){
+  const {operationId}=originalDiagnostic(value),result=await inspectDiagnostic?.(id,operationId);
+  if(result?.operation?.operationId!==operationId)throw new ProjectError('无法核对原只读诊断',409);
+  return result;
+ }
+ function updateDiagnostic(value,result){
+  Object.assign(value.preparation,{operation:result,status:result.operation.state,message:result.operation.message});
+ }
+ async function awaitDiagnostic(id,value,result,message=result.operation.message){
+  const stage=stoppedDiagnostic.has(result.operation.state)?'ready':'preparing';
+  if(value.stage!==stage||value.preparation.status!==result.operation.state||value.preparation.message!==message||!isDeepStrictEqual(value.preparation.operation,result)){
+   value.stage=stage;updateDiagnostic(value,result);
+   value.preparation.message=message;
+   await write(id,value);
+  }
   return inspectRecord(id,value.id);
  }
  async function submitPrepared(id,value){
@@ -164,31 +180,42 @@ export function createPendingDrafts({service,validate,validateProductionReservat
    return blockPreparation(id,value,error);
   }
  }
- async function resumeRecord(id,draftId){
+ async function resumeRecord(id,draftId,{remediate=false}={}){
   const value=await read(id,draftId),prepared=value.preparation?.status==='prepared'&&value.stage==='ready';
   if(!value.preparation||value.requestId||(!prepared&&value.stage!=='preparing'))return inspectRecord(id,draftId);
   try{validate?.(value);validateProduction(value);}catch(error){
    if(!(error instanceof ProjectError))throw error;
    return blockPreparation(id,value,error);
   }
-  if(prepared)return submitPrepared(id,value);
   const current=basis(await project(id),value.scope,value.operation),selected=value.preparation.summary.codexProject,changed=preparationChanges(value.preparation.basis,current,selected);
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
+  let diagnostic=originalDiagnostic(value)?await checkOriginalDiagnostic(id,value):null;
+  const original=diagnostic?.operation,verified=original?.state==='verified';
+  const retryUnsent=remediate&&['failed','cancelled'].includes(original?.state)&&original.wakeOutcome?.status==='unavailable';
+  if(diagnostic&&!verified&&!retryUnsent)return awaitDiagnostic(id,value,diagnostic);
+  if(prepared)return submitPrepared(id,value);
   let ready=await preflight(value);
   try{validateProduction(value);}catch(error){if(!(error instanceof ProjectError))throw error;return blockPreparation(id,value,error);}
   const afterPreflight=basis(await project(id),value.scope,value.operation),changedAfterPreflight=preparationChanges(value.preparation.basis,afterPreflight,selected);
   if(changedAfterPreflight.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changedAfterPreflight.join('；');await write(id,value);return inspectRecord(id,draftId);}
-  if(!ready.ready){
-   try{value.preparation.operation=await prepare?.(clone(value));value.preparation.status=value.preparation.operation?.operation?.state??'waiting';value.preparation.message=value.preparation.operation?.message??value.preparation.operation?.operation?.message??ready.message??'等待聊天准备与核验';}
-   catch(error){value.preparation.status='blocked';value.preparation.message=error.message;}
-   if(value.preparation.operation?.operation?.wakeOutcome)return stopForDiagnosticWake(id,value,value.preparation.operation);
+  if(retryUnsent&&ready.ready)return awaitDiagnostic(id,value,diagnostic);
+  if(!ready.ready&&(!diagnostic||remediate)){
+   let result;
+   try{result=await prepare?.(clone(value));}
+   catch(error){value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);return inspectRecord(id,draftId);}
+   if(result?.operation?.kind==='host-diagnostic'){
+    if(diagnostic&&(result.operation.operationId===original.operationId||retryUnsent&&result.operation.state==='verified'))
+     return awaitDiagnostic(id,value,diagnostic,retryUnsent?undefined:ready.message);
+    diagnostic=result;
+    if(result.operation.state!=='verified')return awaitDiagnostic(id,value,result);
+   }else if(diagnostic)return awaitDiagnostic(id,value,diagnostic,ready.message);
+   value.preparation.operation=result;
+   value.preparation.status=result?.operation?.state??'waiting';
+   value.preparation.message=result?.message??result?.operation?.message??ready.message??'等待聊天准备与核验';
    await write(id,value);ready=await preflight(value);if(!ready.ready)return inspectRecord(id,draftId);
   }
-  const original=value.preparation.operation?.operation;
-  if(value.preparation.status!=='preparing'&&original?.kind==='host-diagnostic'){
-   const outcome=await inspectDiagnosticWake?.(id,original.operationId);
-   if(outcome)return stopForDiagnosticWake(id,value,outcome);
-  }
+  if(!ready.ready)return awaitDiagnostic(id,value,diagnostic,ready.message);
+  if(diagnostic)updateDiagnostic(value,diagnostic);
   const latest=basis(await project(id),value.scope,value.operation),latestChanges=preparationChanges(value.preparation.basis,latest,selected);
   if(latestChanges.length){value.preparation.status='blocked';value.preparation.message='聊天准备期间原任务依据已变化，请返回审阅：'+latestChanges.join('；');await write(id,value);return inspectRecord(id,draftId);}
   try{validateProduction(value);}catch(error){if(!(error instanceof ProjectError))throw error;return blockPreparation(id,value,error);}

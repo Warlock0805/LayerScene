@@ -8,6 +8,7 @@ import {diagnosticExecution,diagnosticRunner,diagnosticProtocol} from './diagnos
 import {currentSessionVisualExecutionInstructions} from './queue-transport.js';
 
 const transactions=new Map();
+const submittingDiagnosticWakes=new Set();
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status,delivery:'rejected',reasonCode:'current-session-rejected'});};
 const id=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(value);
@@ -16,12 +17,21 @@ const sessionView=({sessionId,operationId,scope,expiresAt,createdAt})=>({session
 const marker='LAYERSCENE_REQUEST_JSON\n';
 const receipt=route=>({accepted:true,delivery:'direct',requestId:route.requestId,sessionId:route.sessionId,status:'accepted',...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{}),...(route.diagnosticMessage?{diagnosticMessage:structuredClone(route.diagnosticMessage)}:{})});
 const wakeRejectionReasons=new Set(['message-storage-unavailable','interface-unavailable','current-session-rejected']);
+const unknownWake={status:'unknown',reasonCode:'wake-outcome-unknown'};
 
 // 仅由本机服务在独立核验原生身份后注册；此模块不接受 HTTP 自报身份。
 export function createCurrentSessionDelivery({directory,transport,wake,withRequestState,acknowledgeRequest,now=()=>Date.now()}={}) {
  if(!isAbsolute(directory??''))fail('当前会话交付需要独立私有绝对目录',400);
  directory=resolve(directory);
  const registry=join(directory,'registry.json');
+ const wakeKey=requestId=>join(directory,requestId);
+ function diagnosticWakeOutcome(route){
+  if(!route?.diagnosticMessage||route.claimed||!route.wake)return;
+  const wake=route.wake;
+  // 进程中断后无法从 submitting 判断宿主是否接收，仍沿原请求核对。
+  if(wake.status==='submitting'&&!submittingDiagnosticWakes.has(wakeKey(route.requestId)))return unknownWake;
+  if(['unavailable','unknown'].includes(wake.status))return {status:wake.status,reasonCode:wake.reasonCode};
+ }
  async function checkDirectories() {
   for(let cursor=directory;;cursor=dirname(cursor)){
    try{const info=await lstat(cursor);if(info.isSymbolicLink()||!info.isDirectory())fail('当前会话交付目录必须是普通目录');}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -70,19 +80,34 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   try{return await pending;}finally{if(transactions.get(directory)===pending)transactions.delete(directory);}
  }
  async function wakeRoute(requestId){
-  const pending=await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);return requestState(route,session,async status=>{if(status.claimable!==true)return null;const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};await save();return {session:sessionView(session),requestId,token,...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};});});
-  if(!pending)return;
-  let result;
+  let activeWake;
   try{
-   const receipt=await wake(pending);
-   if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});
-   result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now()};
-  }catch(error){
-   result=error.delivery==='rejected'?
-    {status:'unavailable',reasonCode:wakeRejectionReasons.has(error.reasonCode)?error.reasonCode:'wake-rejected',message:'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。'}:
-    {status:'unknown',reasonCode:'wake-outcome-unknown',message:'宿主唤醒接收结果待核对；请核对原请求，避免重复执行。'};
+   const pending=await locked(async(state,save)=>{
+    const route=state.routes.find(r=>r.requestId===requestId);
+    if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;
+    const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);
+    return requestState(route,session,async status=>{
+     if(status.claimable!==true)return null;
+     const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};
+     if(route.diagnosticMessage){activeWake=wakeKey(requestId);submittingDiagnosticWakes.add(activeWake);}
+     await save();return {session:sessionView(session),requestId,token,...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};
+    });
+   });
+   if(!pending)return;
+   let result;
+   try{
+    const receipt=await wake(pending);
+    if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});
+    result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now()};
+   }catch(error){
+    result=error.delivery==='rejected'?
+     {status:'unavailable',reasonCode:wakeRejectionReasons.has(error.reasonCode)?error.reasonCode:'wake-rejected',message:'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。'}:
+     {...unknownWake,message:'宿主唤醒接收结果待核对；请核对原请求，避免重复执行。'};
+   }
+   await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(route?.wake){Object.assign(route.wake,result);await save();}});
+  }finally{
+   if(activeWake)submittingDiagnosticWakes.delete(activeWake);
   }
-  await locked(async(state,save)=>{const route=state.routes.find(r=>r.requestId===requestId);if(route?.wake){Object.assign(route.wake,result);await save();}});
  }
  const requireValid=session=>{if(now()>=session.expiresAt)fail('当前会话交付身份已过期，请重新核验');};
  function scopeOf(envelope) {
@@ -104,7 +129,10 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   if(!route.claimed&&route.handoffExpiresAt&&!(now()<route.handoffExpiresAt))
    return decide({status:'unknown',claimable:false});
   const envelope=await frozenRequest(route,session);
-  const respond=status=>decide(status,envelope);
+  const respond=status=>{
+   const outcome=status.claimable&&diagnosticWakeOutcome(route);
+   return decide(outcome?{status:outcome.status==='unavailable'?'failed':'unknown',claimable:false}:status,envelope);
+  };
   return withRequestState?withRequestState(envelope,respond,route.handoffExpiresAt):respond({status:'pending',claimable:true});
  }
  const sameClaimToken=(route,token)=>/^[a-f0-9]{64}$/.test(route.claimTokenDigest??'')&&timingSafeEqual(Buffer.from(route.claimTokenDigest),Buffer.from(sha(token)));
@@ -236,9 +264,8 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    return locked(async state=>{
     const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.diagnosticMessage&&!r.claimed);
     const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
-    const wake=route?.wake;
-    if(session&&isDeepStrictEqual(session.scope,scope)&&['unavailable','unknown'].includes(wake?.status))
-     return decide({status:wake.status,reasonCode:wake.reasonCode});
+    const outcome=diagnosticWakeOutcome(route);
+    if(outcome&&session&&isDeepStrictEqual(session.scope,scope))return decide(outcome);
    });
   },
   async notifyIfPending(input,send){

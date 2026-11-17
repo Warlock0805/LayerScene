@@ -958,11 +958,12 @@ for(const scenario of ['unknown','recovery','competing','consent-save'])test({un
   const newProbe=resumed.draft.preparation.operation.operation.operationId;
   assert.notEqual(newProbe,oldProbe);
   assert.equal(newProbe,await settled(cold,'queued'));
-  assert.equal(resumed.draft.preparation.status,'waiting');
-  assert.equal(resumed.request,null);
-  assert.deepEqual(resumed.draft.operation,operation);
-  assert.deepEqual(resumed.draft.approvalRefs,[approval.id]);
-  assert.equal((await cold.call(draftPath)).draft.preparation.operation.operation.operationId,newProbe);
+  const checked=await cold.call(draftPath);
+  assert.equal(checked.draft.preparation.operation.operation.operationId,newProbe);
+  assert.equal(checked.draft.preparation.status,'waiting');
+  assert.equal(checked.request,null);
+  assert.deepEqual(checked.draft.operation,operation);
+  assert.deepEqual(checked.draft.approvalRefs,[approval.id]);
   assert.deepEqual((await deliveries(cold)).map(route=>route.requestId),[oldProbe,newProbe]);
   assert.deepEqual(ordinary,[]);
   return;

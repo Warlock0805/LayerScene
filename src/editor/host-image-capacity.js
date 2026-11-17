@@ -1,11 +1,47 @@
 import {readdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {createComponentRequestStore} from './component-request-store.js';
 import {ProjectError} from './project-service.js';
+import {taskControlFor} from './workflow-task-control.js';
 
 const locks=new WeakMap();
 const planningRecords=new WeakMap();
 export function rememberHostPlanning(service,record){let records=planningRecords.get(service);if(!records)planningRecords.set(service,records=new Map());records.set(record.requestId,record);}
 export async function withHostImageAdmission(service,fn){const previous=locks.get(service)??Promise.resolve(),operation=previous.catch(()=>{}).then(fn);locks.set(service,operation);try{return await operation;}finally{if(locks.get(service)===operation)locks.delete(service);}}
+
+function matchesStartedOwner(record,task,image){
+ const {owner}=image,context=record?.context,execution=record?.execution;
+ return record?.requestId===task.requestId&&record.targetThreadId===owner.coordinatorThreadId&&
+  record.executionContract?.protocol==='component-image-coordination-v1'&&record.executionContract.imageCoordinationId===image.id&&
+  context?.id===task.id&&context.projectId===image.projectId&&context.pageId===image.pageId&&
+  context.componentId===task.componentId&&context.approval?.id===task.approval?.id&&context.imageCoordinationId===image.id&&
+  execution?.state==='running'&&execution.requestId===task.requestId&&execution.taskId===task.id&&execution.imageCoordinationId===image.id&&
+  execution.executorId===owner.executorId&&execution.runId===owner.runId&&execution.coordinatorThreadId===owner.coordinatorThreadId&&
+  execution.reservedAt&&execution.startedAt&&execution.startEvidence===owner.startEvidence&&
+  !record.pendingReturn&&!record.persistenceError&&!record.response&&!record.result&&!record.application?.work&&!record.application?.dispatchGranted;
+}
+
+async function stoppedBeforeImageDispatch(project,image,tasks,requests){
+ if(image.projectId!==project.id||image.members?.length!==1||image.confirmation?.fullBatch||image.receipt||
+  image.owner?.state!=='held'||!image.owner.startedAt||tasks.length!==1)return false;
+ const [task]=tasks,[member]=image.members,control=taskControlFor(project,'component',task.requestId);
+ if(!task.requestId||member.requestId!==task.requestId||member.taskId!==task.id||member.componentId!==task.componentId||
+  member.approvalId!==task.approval?.id||control?.state!=='stopped'||control.action!=='stop'||
+  !(Date.parse(control.createdAt)>=Date.parse(image.owner.startedAt))||!matchesStartedOwner(task.request,task,image))return false;
+ // 图片许可先写 advance 日志，再交给原工作流。仅有参考和初始化时才可证明从未派发。
+ const preparation=['reference','initialize'];
+ if(!['queued','prepared'].includes(task.status)||task.inFlight||task.attempt||task.scheduling||task.returnBlock||task.binding||
+  task.candidate||task.candidateId||task.deliveredVersionId||task.deferredApplication||task.lateReturns?.length||task.supplementalDeliveries?.length||
+  !Array.isArray(task.executors)||task.executors.length||!Array.isArray(task.operations)||!Array.isArray(task.events)||
+  !task.operations.every(operation=>preparation.includes(operation?.operation))||
+  !task.events.every(event=>preparation.includes(event?.input?.operation)&&event.application?.dispatchGranted===false&&!event.application.work&&!event.rawResultSha256))return false;
+ try{
+  const original=await requests.read(task.requestId);
+  return /^[a-f0-9]{64}$/.test(original?.tokenDigest??'')&&matchesStartedOwner(original.record,task,image)&&
+   original.record.execution.startedAt===task.request.execution.startedAt;
+ }catch{return false;}
+}
+
 // 许可和未知在途占用安全容量，只有真实开始/结束记录用于并发结论。
 export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,excludeVisualId,excludePlanningRequestId}={}){
  const projects=[...service.projects.values()];
@@ -13,7 +49,7 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   if(!entry.isDirectory()||!/^[-0-9a-f]{36}$/.test(entry.name)||service.projects.has(entry.name))continue;
   try{projects.push(JSON.parse(await readFile(join(service.root,entry.name,'project.json'),'utf8')));}catch{throw new ProjectError('宿主工程的图片占用记录待核对，停止新派发',409);}
  }
- const occupied=[],intervals=[],planning=new Map(),remember=r=>{const prior=planning.get(r.requestId);if(!prior||(r.revision??0)>=(prior.revision??0))planning.set(r.requestId,r);};
+ const requests=createComponentRequestStore(service),occupied=[],intervals=[],planning=new Map(),remember=r=>{const prior=planning.get(r.requestId);if(!prior||(r.revision??0)>=(prior.revision??0))planning.set(r.requestId,r);};
  for(const directory of ['.planning-requests','.routed-requests/planning','.routed-requests/visual']){
   let entries;try{entries=await readdir(join(service.root,directory));}catch(error){if(error.code==='ENOENT')continue;throw error;}
   for(const file of entries.filter(f=>/^[a-f0-9]{64}\.json$/.test(f))){const r=JSON.parse(await readFile(join(service.root,directory,file),'utf8')).record;if(r?.executionContract?.protocol==='planning-execution-v1')remember(r);}
@@ -29,9 +65,11 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   const tasks=(p.componentGeneration?.tasks??[]).filter(t=>!p.portableRecovery?.taskIds?.includes(t.id)&&!historicalRequest(t.requestId));
   const images=(p.componentImageCoordination?.images??[]).filter(i=>!i.members?.some(m=>historicalRequest(m.requestId))||tasks.some(t=>t.imageCoordinationId===i.id));
   for(const image of images){
-   const startedAt=image.owner?.startedAt??tasks.find(t=>t.imageCoordinationId===image.id&&t.request?.execution?.startedAt)?.request.execution.startedAt;
+   const imageTasks=tasks.filter(t=>t.imageCoordinationId===image.id);
+   const startedAt=image.owner?.startedAt??imageTasks.find(t=>t.request?.execution?.startedAt)?.request.execution.startedAt;
    if(startedAt)intervals.push({kind:'component-image',projectId:p.id,id:image.id,startedAt,endedAt:image.receipt?.createdAt??null,evidence:image.owner?.startEvidence??null});
-   if(image.id!==excludeImageId&&startedAt&&!image.receipt?.workflowEnded)occupied.push({kind:'component-image',projectId:p.id,id:image.id,state:'running'});
+   if(image.id!==excludeImageId&&startedAt&&!image.receipt?.workflowEnded&&!await stoppedBeforeImageDispatch(p,image,imageTasks,requests))
+    occupied.push({kind:'component-image',projectId:p.id,id:image.id,state:'running'});
   }
   for(const task of tasks){
    if(task.id===excludeTaskId||excludeImageId&&task.imageCoordinationId===excludeImageId)continue;

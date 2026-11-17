@@ -1505,6 +1505,63 @@ for(const mode of ['未签收','已签收未开始','停止'])test('单件直接
  assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
 });
 
+for(const [variant,available] of [['当前单件无许可',2],['旧流程单件无许可',2],['本图还有成员',1],['已领取原图片许可',1],['已登记原图片实际开始',1]])test('原组件实际开始后停止并冷重开的图片容量：'+variant,async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const direct=variant!=='旧流程单件无许可',multi=variant==='本图还有成员';
+ const f=await directComponentFixture(t,{fromDialogue:true,direct,componentCount:multi?2:1});
+ const request=await f.request(),submitted=Date.parse(request.createdAt);
+ const granted=direct?await f.claim():null;
+ const envelope=granted?await f.readEnvelope(granted):f.ordinary.find(item=>item.requestId===f.requestId);
+ const extended=direct&&!multi,imageId=envelope.context.imageCoordinationId;
+ t.mock.timers.setTime(submitted+110000);
+ if(extended){
+  assert.equal((await f.acknowledge(granted)).httpStatus,200);
+  t.mock.timers.setTime(submitted+300000);
+ }else assert.equal(request.responseWait.directHandoff,undefined);
+ assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+ const started=await f.progress(envelope,directComponentStart);
+ assert.equal(started.application?.status,'execution-started',started.error);
+ assert.deepEqual((await f.task()).budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:0,remainingCalls:1});
+ const execute=async(operation,args)=>{
+  const response=await f.progress(envelope,{operation,operationId:'stopped-component-'+operation,arguments:args});
+  assert.equal(response.httpStatus,200,response.error);
+  return response.application;
+ };
+ const reference=(await execute('reference',{box:[0,0,40,40]})).authority;
+ const identity={...reference,observation:{status:'observed',location:'受控确认底板位置',reference_sha256:reference.reference_sha256},
+  visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(field=>[field,field==='exclusions'?'排除普通文字':'受控夹具底板的已知外观'])),effects_kind:'none'};
+ assert.equal((await execute('initialize',{identity,fallback:{background:'black',reason:'受控夹具的浅色边缘在黑底可辨'}})).dispatchGranted,false);
+ const ready={executor:'/root/controlled-component-worker',storage_verified:true};
+ const grantedImage=variant.startsWith('已')?await execute('advance',{ready}):null;
+ if(grantedImage)assert.equal(grantedImage.dispatchGranted,true);
+ if(variant==='已登记原图片实际开始')assert.equal((await execute('image-started',{attempt_id:grantedImage.work.attempt_id,executor:ready.executor,
+  evidence:'受控原图片工具已经开始'})).authority?.image_started,true);
+ const capacityPath=f.base+'/image-coordination/capacity',imagePath=f.base+'/image-coordination/'+imageId;
+ const originalImage=await f.call(imagePath),originalTask=await f.task();
+ assert.equal(originalImage.members.length,multi?2:1);
+ assert.equal(originalImage.owner.state,'held');
+ assert.equal(originalImage.owner.startedAt,started.execution.startedAt);
+ assert.deepEqual((await f.call(capacityPath)).occupied,[{kind:'component-image',projectId:f.project.id,id:imageId,state:'running'}]);
+ assert.equal((await f.control('pause')).control?.state,'paused');
+ assert.equal((await f.call(capacityPath)).available,1);
+ assert.equal((await f.control('stop')).control?.state,'stopped');
+ assert.equal((await f.progress(envelope,{operation:'advance',operationId:'late-stopped-component-image',
+  arguments:{ready}})).httpStatus,409);
+ const saved=await f.call(f.base+'/save',{});
+ assert.equal(saved.httpStatus,200,saved.error);
+ await f.close();
+ const cold=await f.reopen(),restored=await f.task(cold),capacity=await cold.call(capacityPath);
+ assert.equal(restored.control?.state,'stopped');
+ if(!grantedImage)assert.deepEqual(restored.budget,originalTask.budget);
+ else assert.equal(restored.budget.usedCalls+restored.budget.reservedCalls+restored.budget.unknownCalls,1);
+ assert.deepEqual((await cold.call(imagePath)).owner,originalImage.owner);
+ assert.equal((await f.request(cold)).execution.startedAt,started.execution.startedAt);
+ assert.deepEqual(capacity.intervals.filter(interval=>interval.id===imageId),[{kind:'component-image',projectId:f.project.id,
+  id:imageId,startedAt:started.execution.startedAt,endedAt:null,evidence:directComponentStart.evidence}]);
+ assert.equal(capacity.available,available);
+ assert.deepEqual(capacity.occupied.map(item=>item.id),available===2?[]:[imageId]);
+});
+
 test('单件组件普通队列和多件直接交付沿既有领取流程',async t=>{
  const queued=await directComponentFixture(t,{direct:false});
  assert.equal((await queued.request()).responseWait.directHandoff,undefined);

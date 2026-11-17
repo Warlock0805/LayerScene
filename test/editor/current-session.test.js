@@ -18,6 +18,7 @@ import {createCurrentSessionDelivery} from '../../src/bridge/current-session-del
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
 import {fixtureProductionReview} from '../../test-support/production-review.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
 test('旧工程从活动挑战的原生事件恢复连接，保留待续期挑战及原交付，冷重开后仍可延续',async t=>{
@@ -1505,7 +1506,7 @@ for(const mode of ['未签收','已签收未开始','停止'])test('单件直接
  assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
 });
 
-for(const [variant,available] of [['当前单件无许可',2],['旧流程单件无许可',2],['本图还有成员',1],['已领取原图片许可',1],['已登记原图片实际开始',1]])test('原组件实际开始后停止并冷重开的图片容量：'+variant,async t=>{
+for(const [variant,available] of [['当前单件无许可',2],['旧流程单件无许可',2],['只读检查未领取许可',2],['本图还有成员',1],['已领取原图片许可',1],['已登记原图片实际开始',1]])test('原组件实际开始后停止并冷重开的图片容量：'+variant,async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.now()});
  const direct=variant!=='旧流程单件无许可',multi=variant==='本图还有成员';
  const f=await directComponentFixture(t,{fromDialogue:true,direct,componentCount:multi?2:1});
@@ -1531,6 +1532,11 @@ for(const [variant,available] of [['当前单件无许可',2],['旧流程单件�
  const identity={...reference,observation:{status:'observed',location:'受控确认底板位置',reference_sha256:reference.reference_sha256},
   visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(field=>[field,field==='exclusions'?'排除普通文字':'受控夹具底板的已知外观'])),effects_kind:'none'};
  assert.equal((await execute('initialize',{identity,fallback:{background:'black',reason:'受控夹具的浅色边缘在黑底可辨'}})).dispatchGranted,false);
+ if(variant==='只读检查未领取许可'){
+  const inspected=await execute('inspect',{});
+  assert.equal(inspected.dispatchGranted,false);
+  assert.equal(inspected.authority.result.summary.reserved_calls,0);
+ }
  const ready={executor:'/root/controlled-component-worker',storage_verified:true};
  const grantedImage=variant.startsWith('已')?await execute('advance',{ready}):null;
  if(grantedImage)assert.equal(grantedImage.dispatchGranted,true);
@@ -1552,6 +1558,20 @@ for(const [variant,available] of [['当前单件无许可',2],['旧流程单件�
  await f.close();
  const cold=await f.reopen(),restored=await f.task(cold),capacity=await cold.call(capacityPath);
  assert.equal(restored.control?.state,'stopped');
+ if(variant==='当前单件无许可'){
+  assert.equal(restored.state,'unknown');
+  const page=await openEditorPage({origin:cold.origin,projectId:f.project.id});
+  t.after(()=>page.dispose());
+  await page.click('#task-recovery-button');
+  const openOriginal=page.$('#task-recovery-open-'+f.requestId);
+  assert.ok(openOriginal);
+  const labels=openOriginal.parentElement.children.map(item=>item.textContent);
+  assert.ok(labels.includes('结果未知，先核对原调用'));
+  assert.ok(labels.includes('已停止'));
+  assert.equal(!!page.$('#task-recovery-resume-'+f.requestId),false);
+  await page.click('#task-recovery-back');
+  assert.equal(page.$('#workflow-panel').hidden,true);
+ }
  if(!grantedImage)assert.deepEqual(restored.budget,originalTask.budget);
  else assert.equal(restored.budget.usedCalls+restored.budget.reservedCalls+restored.budget.unknownCalls,1);
  assert.deepEqual((await cold.call(imagePath)).owner,originalImage.owner);
@@ -1560,6 +1580,33 @@ for(const [variant,available] of [['当前单件无许可',2],['旧流程单件�
   id:imageId,startedAt:started.execution.startedAt,endedAt:null,evidence:directComponentStart.evidence}]);
  assert.equal(capacity.available,available);
  assert.deepEqual(capacity.occupied.map(item=>item.id),available===2?[]:[imageId]);
+ if(!direct){
+  await cold.close();
+  const projectPath=join(f.root,f.project.id,'project.json');
+  const requestPath=join(f.root,'.component-requests',createHash('sha256').update(f.requestId).digest('hex')+'.json');
+  const originalProject=JSON.parse(await readFile(projectPath,'utf8')),originalRequest=JSON.parse(await readFile(requestPath,'utf8'));
+  // 模拟历史上图级投影与请求投影先后保存，以及两份持久证据都受损的工程。
+  for(const [scenario,expected] of [['图级开始略早于原请求开始',2],['缺少运行标识',1],['停止早于原请求开始',1]]){
+   const project=structuredClone(originalProject),request=structuredClone(originalRequest);
+   const owner=project.componentImageCoordination.images.find(item=>item.id===imageId).owner;
+   const execution=project.componentGeneration.tasks.find(item=>item.requestId===f.requestId).request.execution;
+   if(scenario==='缺少运行标识'){
+    delete owner.runId;
+    delete execution.runId;
+    delete request.record.execution.runId;
+   }else{
+    const laterStart=new Date(Date.parse(started.execution.startedAt)+7).toISOString();
+    execution.startedAt=laterStart;
+    request.record.execution.startedAt=laterStart;
+    if(expected===2)project.projectDialogue.controls.findLast(item=>item.requestId===f.requestId).createdAt=laterStart;
+   }
+   await writeFile(projectPath,JSON.stringify(project));
+   await writeFile(requestPath,JSON.stringify(request));
+   const damaged=await f.reopen();
+   assert.equal((await damaged.call(capacityPath)).available,expected,scenario);
+   await damaged.close();
+  }
+ }
 });
 
 test('单件组件普通队列和多件直接交付沿既有领取流程',async t=>{

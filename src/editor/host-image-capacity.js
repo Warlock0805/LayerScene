@@ -9,35 +9,60 @@ const planningRecords=new WeakMap();
 export function rememberHostPlanning(service,record){let records=planningRecords.get(service);if(!records)planningRecords.set(service,records=new Map());records.set(record.requestId,record);}
 export async function withHostImageAdmission(service,fn){const previous=locks.get(service)??Promise.resolve(),operation=previous.catch(()=>{}).then(fn);locks.set(service,operation);try{return await operation;}finally{if(locks.get(service)===operation)locks.delete(service);}}
 
+const nonempty=value=>typeof value==='string'&&!!value.trim();
+const preparation=['reference','initialize'];
+function validExecutionTimes(owner,execution,control){
+ // 旧请求先保存图级领取和开始，随后分别写入请求，两份时间可相差数毫秒。
+ const times=[owner.claimedAt,execution.reservedAt,owner.startedAt,execution.startedAt,control.createdAt];
+ return times.every((value,index)=>{
+  if(typeof value!=='string')return false;
+  const time=Date.parse(value);
+  return Number.isFinite(time)&&new Date(time).toISOString()===value&&
+   (index===0||time>=Date.parse(times[index-1]));
+ });
+}
+
 function matchesStartedOwner(record,task,image){
  const {owner}=image,context=record?.context,execution=record?.execution;
  return record?.requestId===task.requestId&&record.targetThreadId===owner.coordinatorThreadId&&
   record.executionContract?.protocol==='component-image-coordination-v1'&&record.executionContract.imageCoordinationId===image.id&&
-  context?.id===task.id&&context.projectId===image.projectId&&context.pageId===image.pageId&&
+  context?.id===task.id&&context.requestId===task.requestId&&context.projectId===image.projectId&&context.pageId===image.pageId&&
   context.componentId===task.componentId&&context.approval?.id===task.approval?.id&&context.imageCoordinationId===image.id&&
   execution?.state==='running'&&execution.requestId===task.requestId&&execution.taskId===task.id&&execution.imageCoordinationId===image.id&&
   execution.executorId===owner.executorId&&execution.runId===owner.runId&&execution.coordinatorThreadId===owner.coordinatorThreadId&&
-  execution.reservedAt&&execution.startedAt&&execution.startEvidence===owner.startEvidence&&
+  execution.startEvidence===owner.startEvidence&&
   !record.pendingReturn&&!record.persistenceError&&!record.response&&!record.result&&!record.application?.work&&!record.application?.dispatchGranted;
+}
+
+function noImageDispatch(event){
+ const {application,input}=event??{};
+ if(application?.dispatchGranted!==false||application.work||event.rawResultSha256)return false;
+ if(preparation.includes(input?.operation))return true;
+ const authority=application.authority;
+ return input?.operation==='inspect'&&authority?.dispatchGranted===false&&!authority.error&&
+  authority.result?.summary?.reserved_calls===0&&Array.isArray(authority.stages)&&authority.stages.length===0;
 }
 
 async function stoppedBeforeImageDispatch(project,image,tasks,requests){
  if(image.projectId!==project.id||image.members?.length!==1||image.confirmation?.fullBatch||image.receipt||
   image.owner?.state!=='held'||!image.owner.startedAt||tasks.length!==1)return false;
  const [task]=tasks,[member]=image.members,control=taskControlFor(project,'component',task.requestId);
- if(!task.requestId||member.requestId!==task.requestId||member.taskId!==task.id||member.componentId!==task.componentId||
-  member.approvalId!==task.approval?.id||control?.state!=='stopped'||control.action!=='stop'||
-  !(Date.parse(control.createdAt)>=Date.parse(image.owner.startedAt))||!matchesStartedOwner(task.request,task,image))return false;
- // 图片许可先写 advance 日志，再交给原工作流。仅有参考和初始化时才可证明从未派发。
- const preparation=['reference','initialize'];
+ const {owner}=image;
+ if(![task.requestId,task.id,task.componentId,task.approval?.id,image.id,image.pageId,
+  owner.executorId,owner.coordinatorThreadId,owner.runId,owner.startEvidence,control?.operationId].every(nonempty)||
+  task.projectId!==project.id||task.pageId!==image.pageId||
+  member?.requestId!==task.requestId||member.taskId!==task.id||member.componentId!==task.componentId||
+  member.approvalId!==task.approval.id||control.state!=='stopped'||control.action!=='stop'||
+  !matchesStartedOwner(task.request,task,image)||!validExecutionTimes(owner,task.request.execution,control))return false;
+ // 图片许可先写 advance 日志，再交给原工作流。只读核对必须明确账本尚无预留。
  if(!['queued','prepared'].includes(task.status)||task.inFlight||task.attempt||task.scheduling||task.returnBlock||task.binding||
   task.candidate||task.candidateId||task.deliveredVersionId||task.deferredApplication||task.lateReturns?.length||task.supplementalDeliveries?.length||
   !Array.isArray(task.executors)||task.executors.length||!Array.isArray(task.operations)||!Array.isArray(task.events)||
-  !task.operations.every(operation=>preparation.includes(operation?.operation))||
-  !task.events.every(event=>preparation.includes(event?.input?.operation)&&event.application?.dispatchGranted===false&&!event.application.work&&!event.rawResultSha256))return false;
+  !task.operations.every(operation=>preparation.includes(operation?.operation))||!task.events.every(noImageDispatch))return false;
  try{
   const original=await requests.read(task.requestId);
   return /^[a-f0-9]{64}$/.test(original?.tokenDigest??'')&&matchesStartedOwner(original.record,task,image)&&
+   original.record.execution.reservedAt===task.request.execution.reservedAt&&
    original.record.execution.startedAt===task.request.execution.startedAt;
  }catch{return false;}
 }

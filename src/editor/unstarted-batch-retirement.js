@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from './reference-planning.js';
 import {createComponentRequestStore} from './component-request-store.js';
-import {earlierAnalysisWait} from './workflow-task-control.js';
+import {earlierAnalysisWait,taskControlFor} from './workflow-task-control.js';
 
 const copy=value=>structuredClone(value);
 const rows=value=>Array.isArray(value)?value:[];
@@ -17,6 +17,7 @@ function unclaimedExecution(execution){
  if(execution?.state!=='queued')return false;
  const {queueReason,claimWait}=execution,queued={state:'queued',...(typeof queueReason==='string'?{queueReason}:{})};
  if(!Object.hasOwn(execution,'claimWait'))return isDeepStrictEqual(execution,queued);
+ // 同页分析等待原因已随原领取回执持久保存。
  if(queueReason!==earlierAnalysisWait||typeof claimWait?.queuedAt!=='string')return false;
  const time=Date.parse(claimWait.queuedAt);
  if(!Number.isFinite(time)||new Date(time).toISOString()!==claimWait.queuedAt)return false;
@@ -48,14 +49,27 @@ function queuedExecution(service,record,task){
  if(!['component-execution-v1','component-image-coordination-v1'].includes(record.executionContract?.protocol)||!unclaimedExecution(execution))fail(service,'缺少明确的未领取执行权记录，或已有执行者');
  // 消息响应超时可以是 unknown；其执行权必须仍由双份原持久记录证明从未领取。
  if(!['queued','unknown'].includes(record.status)||present(record.result)||present(record.response)||present(record.pendingReturn)||present(record.persistenceError)||present(record.progress)&&!isDeepStrictEqual(record.progress,[]))fail(service,'原请求已有结果或执行状态待核对');
- if(execution.claimWait&&present(record.application)&&!isDeepStrictEqual(record.application,{requestStatus:'queued',status:'execution-queued',executionGranted:false,message:earlierAnalysisWait}))fail(service,'原请求的领取等待回执待核对');
+ if(!execution.claimWait)return;
+ if(record.lastConfirmedStatus!=='queued'||!isDeepStrictEqual(record.application,{requestStatus:'queued',status:'execution-queued',executionGranted:false,message:earlierAnalysisWait}))fail(service,'原请求的领取等待回执待核对');
+ if(!validId(task.imageCoordinationId)||record.executionContract.protocol!=='component-image-coordination-v1'||record.executionContract.imageCoordinationId!==task.imageCoordinationId||record.context.imageCoordinationId!==task.imageCoordinationId)fail(service,'原请求的图片级执行范围不符');
 }
-function unstartedTask(service,task){
+function unstartedTask(service,project,task){
  if(task.status!=='queued'||!['queued','unknown'].includes(task.requestStatus)||!['events','operations','executors'].every(k=>Array.isArray(task[k])&&task[k].length===0))fail(service,'任务已有操作或状态无法证明从未开始');
  for(const key of ['initialized','initialization','identity','identitySha256','contractSha256','attempt','inFlight','binding','candidate','candidateId','deliveredVersionId','deferredApplication','supplementalDeliveries','lateReturns','recovery'])if(present(task[key]))fail(service,`任务含执行或结果证据：${key}`);
  queuedExecution(service,task.request,task);
+ const wait=task.request.execution.claimWait;
+ if(wait){
+  const control=taskControlFor(project,'component',task.requestId);
+  if(control?.state!=='stopped'||control.action!=='stop')fail(service,'须先停止原组件任务，再永久停止暂停批次');
+  const images=rows(project.componentImageCoordination?.images).filter(image=>image?.id===task.imageCoordinationId),image=images[0];
+  if(images.length!==1||image.projectId!==task.projectId||image.pageId!==task.pageId||image.confirmation?.batchId!==task.assemblyScope?.batchId)fail(service,'原图片级协调记录与批次不符');
+  if(image.owner!=null||image.receipt!=null)fail(service,'图片级协调记录已有执行者或结果');
+  const members=rows(image.members).filter(member=>member?.requestId===task.requestId),member=members[0];
+  if(members.length!==1||member.taskId!==task.id||member.componentId!==task.componentId||member.approvalId!==task.approval.id)fail(service,'原图片级协调成员与任务不符');
+ }
  if(present(task.scheduling)&&!isDeepStrictEqual(task.scheduling,{})){
-  const wait=task.request.execution.claimWait,waiting={state:'waiting',queuedAt:wait?.queuedAt,queueReason:earlierAnalysisWait};
+  const waiting={state:'waiting',queuedAt:wait?.queuedAt,queueReason:earlierAnalysisWait};
+  // 旧请求超时后，调度会沿用原排队时间并保存这条提示。
   const unknownWaiting={...waiting,queueReason:'原请求结果未知，先核对原执行者与调用；保留原任务和额度'};
   if(!wait||!isDeepStrictEqual(task.scheduling,waiting)&&!(task.requestStatus==='unknown'&&isDeepStrictEqual(task.scheduling,unknownWaiting)))fail(service,'任务已有图片调度记录');
  }
@@ -91,7 +105,7 @@ export async function retireUnstartedBatch(service,id,input){
    if(matches.length>1||m.taskId&&!matches.some(t=>t.id===m.taskId))fail(service,'原任务已移除或归属不唯一');
    const task=matches[0];
    if(task&&(task.projectId!==id||task.pageId!==batch.pageId||task.componentId!==m.componentId||task.approval.id!==m.approvalId||task.maxCalls!==m.maxCalls||task.assemblyScope?.batchId!==batch.id))fail(service,'原任务与批次成员不符');
-   if(task)unstartedTask(service,task);
+   if(task)unstartedTask(service,p,task);
    return {componentId:m.componentId,approvalId:m.approvalId,requestId:m.requestId,taskId:task?.id??null,maxCalls:m.maxCalls};
   });
   if(affected.some(t=>!members.some(m=>m.taskId===t.id)))fail(service,'原批准仍被其他任务共享');

@@ -502,11 +502,6 @@ test('组件领取被同页分析拦截后可永久停止原批次，重开仅�
  const queued=await refused.json();
  assert.equal(queued.application.executionGranted,false);
  assert.match(queued.application.message,/同一界面的较早订阅分析/);
- const control={stage:'component',requestId,action:'stop',operationId:'stop-ordered-component'};
- await f.api(f.base+'/task-control',control);
- const unknown=await callback(f,{status:'unknown',error:'原聊天响应待核对'});
- assert.equal(unknown.status,200,await unknown.clone().text());
- assert.equal((await unknown.json()).status,'unknown');
 
  const retirement=f.base+'/retire-unstarted-batch';
  const stopInput=async()=>({...await f.api(retirement+'?batchId='+batchId),operationId:'retire-ordered-component',evidence:'原领取仅被排序拦截，无开始和图片调用，明确永久停止'});
@@ -514,6 +509,22 @@ test('组件领取被同页分析拦截后可永久停止原批次，重开仅�
  assert.equal(enabled.status,409);
  assert.match((await enabled.json()).error,/精确暂停/);
  await f.api(f.base+'/advance-assembly',{batchId,enabled:false});
+ const activeRequest=await f.request(retirement,await stopInput());
+ assert.equal(activeRequest.status,409);
+ assert.match((await activeRequest.json()).error,/先停止原组件任务/);
+ const unknown=await callback(f,{status:'unknown',error:'原聊天响应待核对'});
+ assert.equal(unknown.status,200,await unknown.clone().text());
+ assert.equal((await unknown.json()).status,'unknown');
+ const originalTaskView=async()=>(await f.api(f.path)).production[0].tasks[0];
+ const waitDeadline=Date.now()+15000;
+ let waitingTask=await originalTaskView();
+ while(Date.now()<waitDeadline&&!waitingTask.imageExecution?.queueReason.includes('原请求结果未知')){
+  await delay(30);waitingTask=await originalTaskView();
+ }
+ assert.match(waitingTask.imageExecution?.queueReason,/原请求结果未知/);
+ await f.api(f.base+'/save',{});
+ const control={stage:'component',requestId,action:'stop',operationId:'stop-ordered-component'};
+ await f.api(f.base+'/task-control',control);
  const before=await f.api(f.base+'/save',{});
  const originalTask=before.componentGeneration.tasks.find(t=>t.requestId===requestId);
  assert.equal(originalTask.requestStatus,'unknown');

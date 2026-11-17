@@ -176,10 +176,10 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  async function acknowledge(id,input,bearer){
   if(!input||typeof input!=='object'||Array.isArray(input)||
     Object.keys(input).some(key=>!['operationId','role','requestId','sessionId','sha256'].includes(key))||
-    input.role!==undefined&&input.role!=='planning')fail('整体视觉稿接收回执格式无效',400);
+    input.role!==undefined&&!['planning','editing'].includes(input.role))fail('原请求接收回执格式无效',400);
   const original=await load(id,input.operationId),r=input.role===undefined?original:scopedRecord(original,input.role);
-  if(r?.role!=='planning'||r.state!=='ready'||r.session?.sessionId!==input.sessionId||!r.session)
-   fail('整体视觉稿接收回执与原会话不匹配',403);
+  if(!r||r.state!=='ready'||r.session?.sessionId!==input.sessionId||!r.session)
+   fail('接收回执与原会话不匹配',403);
   const verifyScope=()=>assertFrozen(r,{bound:true});
   try{return await delivery.acknowledge({sessionId:input.sessionId,token:bearer,requestId:input.requestId,sha256:input.sha256},verifyScope);}
   catch(error){if(error.reasonCode==='current-session-rejected')fail(error.message,error.status);throw error;}

@@ -71,6 +71,18 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
   ];
 }
 
+export function currentSessionComponentExecutionInstructions(envelope) {
+  return [
+    '原组件制作聊天核对本次 claimGranted=true、handoff.path 原字节 SHA-256 与 handoff.sha256，以及原冻结 requestId、targetThreadId、工程、界面、单件和批准。',
+    '立即向本次 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取所用原主聊天凭据。JSON 只含原领取的 operationId、role、requestId，本次回执的 sessionId 和实测 sha256。HTTP 200 的 receivedAt 确认送达，expiresAt 是自原提交起的实际开始绝对时限。拒绝或接收未知时只核对原请求。主聊天凭据留在主聊天。',
+    '签收后立即用 collaboration.spawn_agent、fork_turns="none" 委派本图唯一组件协调者。转交完整原冻结任务、任务包、下列执行说明和本件限定 callback。原主聊天把实际委派回写 execution-claim。result 含 taskId、imageCoordinationId、coordinatorThreadId、实际 executorId、forkTurns:"none"、delegation:{tool:"collaboration.spawn_agent",toolResult:原结构化工具返回,evidence:实际依据}。仅本次直接 HTTP200 的 application.executionGranted=true 才能让同一执行者开始。容量不足按原 execution-wait 记录。',
+    '实际执行者在时限内登记 execution-start。result 含 taskId、imageCoordinationId、coordinatorThreadId、同一 executorId 和实际开始 evidence。只持原请求权限及批准预算，先核对冻结资料和原工作流，沿逐件 callback 处理 reference、initialize、advance、image-started、accept-return 与实际审核。只有原 advance 本次直接 dispatchGranted=true 并成功回写 image-started 后才调用图片工具。签收、执行权和实际开始均不授予图片调用。超时、停止或回执未知只核对原请求，不再替换执行者或重新派发。',
+    '保全同一次原返回、原 PNG 和实际审核证据。按 docs/component-generation.md、docs/component-image-coordination.md、冻结 context.workflow.skillFile 处理完整返回、审核及交付。所有业务回写使用原冻结 requestId、targetThreadId、callback 及原实际执行者身份。',
+    ...artifactInstructionsFor(envelope),
+    ...callbackInstructions,
+  ];
+}
+
 export function createQueueTransport({ executable = 'codex', prefixArgs = [], commandTimeoutMs = 15000, messageDirectory } = {}) {
   return {
     name: 'Codex 既有聊天消息队列',

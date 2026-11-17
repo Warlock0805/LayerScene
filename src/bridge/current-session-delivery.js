@@ -5,7 +5,8 @@ import {resolve,dirname,join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {diagnosticExecution,diagnosticRunner,diagnosticProtocol} from './diagnostic-loader.js';
-import {currentSessionVisualExecutionInstructions} from './queue-transport.js';
+import {currentSessionComponentExecutionInstructions,currentSessionVisualExecutionInstructions} from './queue-transport.js';
+import {directHandoffKind} from './direct-handoff.js';
 
 const transactions=new Map();
 const submittingDiagnosticWakes=new Set();
@@ -188,8 +189,10 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      try{if(sha(await read(path,null))!==digest)fail('原请求文件已有不同冻结信封');}catch(error){if(error.code!=='ENOENT')throw error;await write(path,text);}
      const route={requestId:frozen.requestId,inputDigest,digest,mode:'direct',sessionId:session.sessionId,state:'accepted',claimed:false};
      if(frozen.context?.kind==='visual-draft'&&frozen.executionContract?.protocol==='planning-execution-v1')route.executionProtocol=frozen.executionContract.protocol;
-     if(acknowledgeRequest&&route.executionProtocol&&!frozen.context.input?.detailTarget&&Number.isSafeInteger(handoffExpiresAt)){
+     const handoffKind=directHandoffKind(frozen);
+     if(acknowledgeRequest&&handoffKind&&Number.isSafeInteger(handoffExpiresAt)){
       route.handoffAcknowledgement=true;route.handoffExpiresAt=handoffExpiresAt;
+      if(handoffKind==='component')route.executionProtocol=frozen.executionContract.protocol;
      }
      if(frozen.context?.kind==='host-diagnostic'){
       route.diagnosticMessage={path,sha256:digest};
@@ -220,6 +223,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
      ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement)}:{}),
+     ...(claimGranted&&route.handoffAcknowledgement&&route.executionProtocol==='component-image-coordination-v1'?{executionInstructions:currentSessionComponentExecutionInstructions(envelope)}:{}),
      ...(claimGranted&&route.handoffAcknowledgement?{acknowledgement:true}:{}),
     };
     });
@@ -230,7 +234,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     const {session,route}=authenticated(state,selector);
     requireValid(session);
     if(!acknowledgeRequest||!route.handoffAcknowledgement||!route.claimed||typeof sha256!=='string'||sha256!==route.digest)
-     fail('接收回执需要本次已领取的原整体视觉稿及冻结信封摘要');
+     fail('接收回执需要本次已领取的原请求及冻结信封摘要');
     if(!sameClaimToken(route,selector.token))
      fail('接收回执需要本次领取所用的原主聊天凭据',403);
     return {envelope:await frozenRequest(route,session),sessionId:session.sessionId};

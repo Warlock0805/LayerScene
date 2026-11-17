@@ -2,6 +2,7 @@ import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { awaitingComponentHandoffStart, directHandoffKind } from './direct-handoff.js';
 
 const secret = () => randomBytes(32).toString('hex');
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -79,6 +80,9 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   function expireResponseWait(record) {
     clearResponseTimer(record);
+    if(awaitingComponentHandoffStart(record)&&record.processing){
+      return record.processing.catch(()=>{}).then(()=>scheduleResponseWait(record));
+    }
     return updateRecord(record, () => {
       if (terminal(record) || record.responseWait.status !== 'waiting') return;
       const error = record.responseWait.handoffReceived
@@ -187,13 +191,16 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   async function acknowledgeDirectHandoff(envelope, { sessionId, sha256 }, verify) {
     const record = await loadRequest(envelope.requestId);
+    const kind = record && directHandoffKind(record);
+    const scope = kind === 'visual' ? '原整体视觉稿' : '原单件组件制作';
+    const exactContext = kind === 'visual'
+      ? record.context.requestDigest === envelope.context?.requestDigest && record.context.attemptId === envelope.context?.attemptId
+      : kind === 'component' && isDeepStrictEqual(JSON.parse(JSON.stringify(record.context)), envelope.context);
     if (!record || !validTarget(record) || record.targetThreadId !== envelope.targetThreadId ||
-        record.context?.kind !== 'visual-draft' || record.context.input?.detailTarget ||
-        record.executionContract?.protocol !== 'planning-execution-v1' ||
+        !kind || directHandoffKind(envelope) !== kind || !exactContext ||
         !record.conversation || !isDeepStrictEqual(JSON.parse(JSON.stringify(record.conversation)), envelope.conversation) ||
-        record.context.requestDigest !== envelope.context.requestDigest || record.context.attemptId !== envelope.context.attemptId ||
         !(same(envelope.callback.token, record.token) || same(digest(envelope.callback.token), record.tokenDigest)))
-      throw bad(409, '接收回执与原整体视觉稿不匹配。');
+      throw bad(409, `接收回执与${scope}不匹配。`);
     if (record.persisting) await record.persisting;
     if (record.persistenceError) throw bad(503, record.persistenceError);
     const repairMirror = verify(record);
@@ -204,7 +211,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if (record.status !== 'queued' || record.processing || record.execution?.startedAt ||
         !responseWait?.directHandoff || responseWait.status !== 'waiting' ||
         !(now < Date.parse(responseWait.expiresAt)) || !previous && !(now < submittedAt + directHandoffInitialMs))
-      throw bad(409, '原整体视觉稿已超出接收确认窗口，请核对原请求。');
+      throw bad(409, `${scope}已超出接收确认窗口，请核对原请求。`);
 
     const receivedAt = previous?.receivedAt ?? new Date(now).toISOString();
     const expiresAt = previous ? responseWait.expiresAt : new Date(submittedAt + directHandoffStartMs).toISOString();

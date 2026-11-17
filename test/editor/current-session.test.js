@@ -17,6 +17,7 @@ import {createBridge} from '../../src/bridge/server.js';
 import {createCurrentSessionDelivery} from '../../src/bridge/current-session-delivery.js';
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
+import {fixtureProductionReview} from '../../test-support/production-review.js';
 
 const currentThread='00000000-0000-0000-0000-000000000152';
 test('旧工程从活动挑战的原生事件恢复连接，保留待续期挑战及原交付，冷重开后仍可延续',async t=>{
@@ -1241,6 +1242,255 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
 const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/controlled-visual-worker',evidence:'受控外部执行者真实名额与开始的边界替身'};
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
+
+async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false}={}){
+ const ordinary=[],wakes=[];
+ const subscription=fromDialogue?controlledSubscription({responses:()=>{
+  const type='response.completed',response={id:'resp_component_plan',status:'completed',output:[{type:'message',role:'assistant',
+   content:[{type:'output_text',text:JSON.stringify({advice:['独立制作确认底板'],questions:[]})}]}],
+   usage:{input_tokens:12,output_tokens:17,total_tokens:29}};
+  return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
+ }}):undefined;
+ const f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,executionScheduling:false,transport:{
+  async submit(envelope){ordinary.push(envelope);return {accepted:true};},
+  async wake(notice){wakes.push(notice);return {accepted:true};},
+ }}});
+ const {id:projectId,pages:[{id:pageId}]}=f.project,base='/api/projects/'+projectId;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const uploaded=await f.call(base+'/references',{name:'签到截图.png',role:'structure',pageId,png:png.toString('base64')});
+ const ref=uploaded.referencePlanning.references.at(-1);
+ const analyzed=await f.call(base+'/continuous-analysis',{pageId,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}});
+ assert.equal(analyzed.httpStatus,200,analyzed.error);
+ for(let n=0;n<100&&!ordinary.some(e=>e.context.kind==='reference-analysis');n++)await new Promise(resolve=>setTimeout(resolve,10));
+ const analysis=ordinary.find(e=>e.context.kind==='reference-analysis');
+ assert.ok(analysis,'原清单分析已投递');
+ const rows=[
+  {id:'C01',name:'确认底板',description:'独立底板，排除普通文字',outputType:'透明PNG',englishName:'confirm-plate'},
+  {id:'C02',name:'关闭图标',description:'独立图标，排除普通文字',outputType:'透明PNG',englishName:'close-icon'},
+ ];
+ const completed=await f.call(new URL(analysis.callback.url).pathname,{
+  requestId:analysis.requestId,targetThreadId:analysis.targetThreadId,status:'completed',response:'受控原图分析',
+  source:{host:'local',interface:'test',responseId:analysis.requestId},
+  result:{projectId,pageId,inputDigest:analysis.context.inputDigest,rows,ordinaryTexts:[],artworkTexts:[],completions:[],ambiguities:[],
+   observations:rows.map((r,i)=>({componentId:r.id,sourceReferenceId:ref.id,sourceSha256:ref.sha256,
+    referenceBBox:[i*40,0,i*40+40,40],includes:r.name,excludes:'普通文字',evidence:'受控原图观察',observationMethod:'actual-image-review',status:'observed'}))},
+ },{Authorization:'Bearer '+analysis.callback.token});
+ assert.equal(completed.httpStatus,200,completed.error);
+ const state=await f.call(base+'/continuous-state/'+pageId),{draft}=state;
+ const ready=direct?await connectRole(f,'editing','direct-component-editing'):null;
+ if(ready)assert.equal(ready.operation?.state,'ready',ready.error);
+ const componentIds=rows.slice(0,componentCount).map(row=>row.id);
+ const operation={path:base+'/continuous-create',input:{pageId,listDigest:draft.digest,componentIds,
+  memberBudgets:componentIds.map(componentId=>({componentId,maxCalls:1})),maxCalls:componentCount,
+  productionReview:fixtureProductionReview(draft,{coverage:componentCount===rows.length?'full':'partial'}),
+  actor:'user',purpose:'production',stopCondition:'本件一次，合格即停'}};
+ let created;
+ if(fromDialogue){
+  const dialogue=base+'/project-dialogue',revisionId='direct-single-component-plan';
+  assert.equal((await f.call('/api/subscription/authorize',{})).httpStatus,200);
+  assert.equal((await subscription.callback()).status,200);
+  assert.equal((await f.call('/api/subscription/check',{})).httpStatus,200);
+  const {context}=await f.call(dialogue+'?pageId='+pageId);
+  assert.equal((await f.call(dialogue,{operationId:revisionId,pageId,expectedPageDigest:context.pageDigest,text:'独立制作确认底板'})).httpStatus,202);
+  for(let n=0;n<100;n++){
+   if((await f.call(dialogue)).revisions.some(item=>item.id===revisionId))break;
+   await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  const {intent,error}=await f.call(dialogue+'/production',{operationId:'direct-single-component-intent',kind:'components',source:'result-button',revisionId,pageId});
+  assert.ok(intent,error);
+  const pending=base+'/pending-drafts';
+  const {members,blockedComponentIds,newComponentIds}=state.scope;
+  operation.input.expectedPageDigest=state.pageDigest;
+  operation.input.expectedScope={members:members.filter(m=>componentIds.includes(m.componentId)),
+   blockedComponentIds:blockedComponentIds.filter(id=>componentIds.includes(id)),
+   newComponentIds:newComponentIds.filter(id=>componentIds.includes(id))};
+  const stored=await f.call(pending,{productionIntentId:intent.id,role:'editing',operation});
+  assert.equal(stored.httpStatus,200,stored.error);
+  const path=pending+'/'+intent.id,reviewed=await f.call(path+'/review',{confirmed:true});
+  const submitted=await f.call(path+'/submit',{confirmed:true,revision:reviewed.draft?.revision});
+  assert.equal(submitted.draft?.stage,'submitted',JSON.stringify(submitted));
+  created=submitted.result;
+ }else{
+  created=await f.call(operation.path,operation.input);
+  assert.equal(created.httpStatus,200,created.error);
+ }
+ const {requestId}=created.batch.members[0];
+ const request=async(editor=f)=>{
+  const binding=await editor.call('/api/component-codex/binding');
+  return editor.call('/api/component-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});
+ };
+ for(let n=0;n<100;n++){
+  if((direct?wakes.some(w=>w.currentSessionClaim.requestId===requestId):ordinary.some(e=>e.requestId===requestId))&&(await request()).status==='queued')break;
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ const notice=wakes.find(w=>w.currentSessionClaim.requestId===requestId);
+ if(direct)assert.ok(notice,'原组件收到直接通知');
+ const claim=async(editor=f)=>{
+  const {url,sessionToken,...selector}=notice.currentSessionClaim;
+  return editor.call(new URL(url).pathname,selector,{Authorization:'Bearer '+sessionToken});
+ };
+ const acknowledge=(granted,patch={},editor=f,bearer=notice.currentSessionClaim.sessionToken)=>{
+  const {url,sessionToken,...selector}=notice.currentSessionClaim;
+  return editor.call(new URL(url).pathname.replace(/\/claim$/,'/acknowledge'),
+   {...selector,sessionId:granted.sessionId,sha256:granted.handoff.sha256,...patch},{Authorization:'Bearer '+bearer});
+ };
+ const readEnvelope=async granted=>JSON.parse((await readFile(granted.handoff.path,'utf8')).slice('LAYERSCENE_REQUEST_JSON\n'.length));
+ const progress=(envelope,result,editor=f)=>editor.call(new URL(envelope.callback.url).pathname,
+  {requestId,targetThreadId:envelope.targetThreadId,status:'running',result:{taskId:envelope.context.id,
+   imageCoordinationId:envelope.context.imageCoordinationId,coordinatorThreadId:envelope.targetThreadId,executorId:'/root/controlled-component-worker',...result}},
+  {Authorization:'Bearer '+envelope.callback.token});
+ const task=async(editor=f)=>(await editor.call(base+'/task-recovery')).tasks.find(item=>item.requestId===requestId);
+ const control=(action,editor=f,suffix='')=>editor.call(base+'/task-control',{stage:'component',requestId,action,operationId:'direct-component-'+action+suffix});
+ return {...f,base,requestId,request,notice,claim,acknowledge,readEnvelope,progress,task,control,wakes,ordinary,ready};
+}
+
+const directComponentReserve={operation:'execution-claim',forkTurns:'none',delegation:{tool:'collaboration.spawn_agent',
+ toolResult:{agent_id:'/root/controlled-component-worker'},evidence:'受控外部委派工具返回'}};
+const directComponentStart={operation:'execution-start',evidence:'受控外部执行者实际开始依据'};
+
+test('单件组件直接交付签收后仍待实际开始，原时限与证据冷重开一致',async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directComponentFixture(t),granted=await f.claim();
+ assert.equal(granted.claimGranted,true,granted.error);
+ assert.ok(granted.acknowledgement?.url,'组件主聊天领取时收到认证签收地址');
+ const before=await f.request(),submitted=Date.parse(before.createdAt);
+ assert.equal(Date.parse(before.responseWait.expiresAt),submitted+120000);
+ t.mock.timers.setTime(submitted+110000);
+ assert.equal((await f.acknowledge(granted,{sha256:'0'.repeat(64)})).httpStatus,409);
+ assert.equal((await f.acknowledge(granted,{role:'planning'})).httpStatus,403);
+ assert.equal((await f.acknowledge(granted,{},f,f.ready.sessionToken)).httpStatus,403);
+ const [receipt,duplicate]=await Promise.all([f.acknowledge(granted),f.acknowledge(granted)]);
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ assert.deepEqual(duplicate,receipt);
+ assert.equal(Date.parse(receipt.expiresAt),submitted+480000);
+ const waiting=await f.request(),task=await f.task();
+ assert.equal(waiting.status,'queued');
+ assert.equal(waiting.execution.reservedAt,undefined);
+ assert.equal(waiting.execution.startedAt,undefined);
+ assert.equal(waiting.responseWait.handoffReceived.sha256,granted.handoff.sha256);
+ assert.equal(task.reason,'主聊天已接收，等待实际开始。');
+ assert.equal(task.budget.usedCalls,0);
+ assert.equal(task.budget.reservedCalls,0);
+ t.mock.timers.setTime(submitted+200000);
+ await f.close();
+ const cold=await f.reopen();
+ assert.deepEqual((await f.request(cold)).responseWait,waiting.responseWait);
+ assert.deepEqual(await f.acknowledge(granted,{},cold),receipt);
+ assert.equal((await f.request(cold)).revision,waiting.revision);
+ assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
+});
+
+test('工程对话单件签收后暂停再继续，在原两分钟以后登记同一实际执行者',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const f=await directComponentFixture(t,{fromDialogue:true}),granted=await f.claim(),envelope=await f.readEnvelope(granted);
+ assert.match(granted.executionInstructions.join('\n'),/签收后立即[\s\S]*execution-claim[\s\S]*execution-start[\s\S]*dispatchGranted/);
+ const {createdAt,responseWait}=await f.request(),submitted=Date.parse(createdAt);
+ const premature=await f.progress(envelope,directComponentReserve);
+ assert.equal(premature.httpStatus,409);
+ assert.match(premature.error,/签收/);
+ assert.equal((await f.control('pause')).httpStatus,200);
+ assert.equal((await f.acknowledge(granted)).httpStatus,409);
+ assert.deepEqual((await f.request()).responseWait,responseWait);
+ assert.equal((await f.control('resume')).httpStatus,200);
+ t.mock.timers.setTime(submitted+110000);
+ const receipt=await f.acknowledge(granted);
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ assert.equal((await f.control('pause',f,'-received')).httpStatus,200);
+ t.mock.timers.setTime(submitted+180000);
+ const paused=await f.progress(envelope,directComponentReserve);
+ assert.equal(paused.httpStatus,409);
+ assert.equal((await f.control('resume',f,'-received')).httpStatus,200);
+ assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+ assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,false);
+ assert.equal((await f.request()).execution.startedAt,undefined);
+ t.mock.timers.setTime(submitted+479999);
+ const started=await f.progress(envelope,directComponentStart);
+ assert.equal(started.application?.status,'execution-started',started.error);
+ assert.equal(started.execution.startedAt,new Date(submitted+479999).toISOString());
+ assert.equal(started.responseWait.status,'acknowledged');
+ assert.equal(started.responseWait.evidence,'authenticated-execution-start');
+ assert.equal(started.responseWait.expiresAt,receipt.expiresAt);
+ assert.equal((await f.task()).state,'running');
+ assert.equal((await f.task()).budget.usedCalls,0);
+ t.mock.timers.setTime(submitted+480000);
+ assert.equal((await f.progress(envelope,directComponentStart)).execution.startedAt,started.execution.startedAt);
+ const execute=async(operation,args)=>{
+  const response=await f.progress(envelope,{operation,operationId:'bounded-component-'+operation,arguments:args});
+  assert.equal(response.httpStatus,200,response.error);
+  return response.application;
+ };
+ const reference=(await execute('reference',{box:[0,0,40,40]})).authority;
+ const identity={...reference,observation:{status:'observed',location:'受控确认底板位置',reference_sha256:reference.reference_sha256},
+  visual_spec:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(field=>[field,field==='exclusions'?'排除普通文字':'受控夹具底板的已知外观'])),effects_kind:'none'};
+ assert.equal((await execute('initialize',{identity,fallback:{background:'black',reason:'受控夹具的浅色边缘在黑底可辨'}})).dispatchGranted,false);
+ const ready={executor:'/root/controlled-component-worker',storage_verified:true};
+ const permission=await execute('advance',{ready});
+ assert.equal(permission.dispatchGranted,true);
+ assert.ok(permission.work?.attempt_id);
+ assert.equal((await execute('advance',{ready})).dispatchGranted,false);
+ assert.equal((await f.task()).budget.usedCalls,0);
+ const persisted=await f.request();
+ await f.close();
+ const cold=await f.reopen(),original=await f.request(cold);
+ assert.deepEqual(original.responseWait,started.responseWait);
+ assert.deepEqual(original.execution,persisted.execution);
+ assert.equal((await f.task(cold)).budget.usedCalls,0);
+ assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
+});
+
+for(const mode of ['未签收','已签收未开始','停止'])test('单件直接制作拒绝逾期或停止后的新许可：'+mode,async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directComponentFixture(t,{fromDialogue:mode==='停止'}),granted=await f.claim(),envelope=await f.readEnvelope(granted);
+ const submitted=Date.parse((await f.request()).createdAt);
+ const received=mode!=='未签收',deadline=submitted+(received?480000:120000);
+ if(received){
+  const receipt=await f.acknowledge(granted);
+  assert.equal(receipt.httpStatus,200,receipt.error);
+  assert.equal(Date.parse(receipt.expiresAt),deadline);
+ }
+ if(mode==='已签收未开始'){
+  t.mock.timers.setTime(deadline-1);
+  assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+ }
+ if(mode==='停止')assert.equal((await f.control('stop')).httpStatus,200);
+ else t.mock.timers.setTime(deadline);
+ assert.equal((await f.acknowledge(granted)).httpStatus,409);
+ const claim=await f.progress(envelope,directComponentReserve);
+ if(mode==='已签收未开始')assert.equal(claim.application?.executionGranted,false,claim.error);
+ else assert.equal(claim.httpStatus,409,claim.error);
+ assert.equal((await f.progress(envelope,directComponentStart)).httpStatus,409);
+ assert.equal((await f.progress(envelope,{operation:'advance',operationId:'late-image',arguments:{ready:{executor:'/root/controlled-component-worker',storage_verified:true}}})).httpStatus,409);
+ await f.close();
+ const cold=await f.reopen(),original=await f.request(cold),task=await f.task(cold);
+ assert.equal(Date.parse(original.responseWait.expiresAt),deadline);
+ assert.equal(!!original.responseWait.handoffReceived,received);
+ assert.equal(original.execution.startedAt,undefined);
+ assert.equal(task.budget.usedCalls,0);
+ assert.equal(task.budget.reservedCalls,0);
+ assert.equal(task.state,mode==='停止'?'stopped':'unknown');
+ if(mode!=='停止')assert.equal(original.reasonCode,'response-timeout');
+ const unrelated=f.wakes.filter(w=>w.currentSessionClaim.requestId!==f.requestId);
+ for(const notice of unrelated){
+  const {requestId}=notice.currentSessionClaim;
+  const delivered=await f.readEnvelope({handoff:{path:join(f.sessionDirectory,'delivery',requestId+'.envelope.json')}});
+  assert.notEqual(delivered.context.originalRequestId,f.requestId,JSON.stringify({requestId,kind:delivered.context.kind}));
+ }
+ assert.equal(f.wakes.filter(w=>w.currentSessionClaim.requestId===f.requestId).length,1);
+});
+
+test('单件组件普通队列和多件直接交付沿既有领取流程',async t=>{
+ const queued=await directComponentFixture(t,{direct:false});
+ assert.equal((await queued.request()).responseWait.directHandoff,undefined);
+ const queuedEnvelope=queued.ordinary.find(e=>e.requestId===queued.requestId);
+ assert.equal((await queued.progress(queuedEnvelope,directComponentReserve)).application?.executionGranted,true);
+ const multi=await directComponentFixture(t,{componentCount:2}),granted=await multi.claim();
+ assert.equal(granted.claimGranted,true,granted.error);
+ assert.equal(granted.acknowledgement,undefined);
+ assert.equal((await multi.request()).responseWait.directHandoff,undefined);
+ assert.equal((await multi.acknowledge(granted)).httpStatus,409);
+ const envelope=await multi.readEnvelope(granted);
+ assert.equal((await multi.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+});
 
 test('主聊天确认当前整体稿原信封后保留排队状态和原提交起八分钟上限',async t=>{
  t.mock.timers.enable({apis:['Date']});

@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import { ProjectService, ProjectError } from './project-service.js';
 import { createBridge } from '../bridge/server.js';
+import { directHandoffKind } from '../bridge/direct-handoff.js';
 import { createCodexEditing, validateEditingInput } from './codex-editing.js';
 import { createReferencePlanning } from './reference-planning.js';
 import { createComponentGeneration } from './component-generation.js';
@@ -37,7 +38,7 @@ import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
-import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution, updateComponentRequest } from './portable-project.js';
+import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution, requestExecutionStopped, updateComponentRequest } from './portable-project.js';
 import { retireUnstartedBatch, unstartedBatchRetirementState } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
@@ -66,7 +67,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const subscription=createSubscription({readOriginalOutcome:input=>projectDialogue.readOriginalOutcome(input),privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
-  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide,handoffExpiresAt)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide,handoffExpiresAt),acknowledgeRequest:acknowledgeVisualHandoff,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
+  const currentSession=createCurrentSession({service,verifyCurrentSession:codex.verifyCurrentSession,verifyCurrentSessionContinuity:codex.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:codex.recoverCurrentSessionIdentity,verifyAvailability:codex.verifyAvailability,inspectThread:codex.inspectThread,createMainThread:codex.createMainThread,transport:codex.transport,withRequestState:(envelope,decide,handoffExpiresAt)=>envelope.context?.kind==='host-diagnostic'?hostDiagnostics?.snapshotRequest(envelope,decide)??decide({status:'unknown',claimable:false}):businessRequestState(envelope,decide,handoffExpiresAt),acknowledgeRequest:acknowledgeProductionHandoff,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,directory:join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:bindingOptions.privateDirectory??root,'.current-sessions'),...currentSessionOptions});
   const effectiveTransport=codex.transport?{submit:currentSession.submit}:undefined;
   let hostDiagnostics;
   const checkCapabilities=async context=>codex.checkCapabilities?codex.checkCapabilities(context):hostDiagnostics?.checkCapabilities(context)??{};
@@ -138,7 +139,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
      if(a.requestId!==b.requestId||a.targetThreadId!==b.targetThreadId||a.context.projectId!==b.context.projectId||a.context.inputDigest!==b.context.inputDigest||!tokens.includes(original.tokenDigest))throw new ProjectError('原请求认证存储身份冲突，请核对原请求',409);
     }
     const saved=routed??original;
-    if(namespace==='visual'&&['submitting','unknown'].includes(saved?.record.status)&&!saved.record.responseWait?.directHandoff&&hostOperations&&saved.record.executionContract?.protocol==='planning-execution-v1'){
+    if(saved&&['submitting','unknown'].includes(saved.record.status)&&!saved.record.responseWait?.directHandoff&&hostOperations&&directHandoffKind(saved.record)===namespace){
      const handoffExpiresAt=await currentSession.handoffDeadline(saved.record);
      if(Number.isSafeInteger(handoffExpiresAt)){
       const accepted=saved.record.status==='submitting'&&Date.now()<handoffExpiresAt;
@@ -255,15 +256,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }};
   const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks)),
    runRecordUpdate:(record,update,options)=>updateComponentRequest(service,record,update,options)});
-  async function acknowledgeVisualHandoff(envelope,proof,verifyScope){
+  async function acknowledgeProductionHandoff(envelope,proof,verifyScope){
     const {projectId}=envelope.context;
+    const stage=directHandoffKind(envelope);
+    if(!stage)throw new ProjectError('接收回执与原制作范围不匹配',409);
+    const producer=stage==='visual'?visualBridge:componentBridge;
     await clientConnection.getConnectionGeneration();
-    return service.candidateOperation(projectId,()=>withWorkflowAdmission(service,projectId,()=>visualBridge.acknowledgeDirectHandoff(envelope,proof,record=>{
+    return service.candidateOperation(projectId,()=>withWorkflowAdmission(service,projectId,()=>producer.acknowledgeDirectHandoff(envelope,proof,record=>{
       verifyScope();
       assertRequestExecution(service,projectId,record.requestId);
-      assertApprovalExecution(service,projectId,record.context.approvalId);
-      assertProductionDispatch(service,'visual',record,{wait:false});
-      const mirrored=service.current(projectId).visualDrafts?.requests.find(item=>item.requestId===record.requestId);
+      assertApprovalExecution(service,projectId,stage==='visual'?record.context.approvalId:record.context.approval.id);
+      assertProductionDispatch(service,stage,record,{wait:false});
+      const project=service.current(projectId);
+      const mirrored=stage==='visual'?project.visualDrafts?.requests.find(item=>item.requestId===record.requestId)
+        :project.componentGeneration?.tasks.find(item=>item.requestId===record.requestId)?.request;
       return !isDeepStrictEqual(mirrored?.responseWait,record.responseWait);
     })));
   }
@@ -302,10 +308,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(Number.isSafeInteger(handoffExpiresAt)){
       if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
        return reply('unknown',false);
-      const project=service.projects.get(envelope.context.projectId),entry=project&&productionRecords(project).find(item=>item.stage==='visual'&&item.requestId===requestId);
+      const stage=source[0],project=service.projects.get(envelope.context.projectId);
+      if(stage==='component'&&project&&requestExecutionStopped(project,requestId))return reply('stopped',false);
+      const entry=project&&productionRecords(project).find(item=>item.stage===stage&&item.requestId===requestId);
       const control=entry&&productionControl(project,entry);
       if(['paused','stopped','replaced'].includes(control?.state))return reply(control.state,false);
-      if(['submitting','queued'].includes(latest.status)&&productionRestartRequired(service,'visual',latest))return reply('interrupted',false);
+      if(['submitting','queued'].includes(latest.status)&&productionRestartRequired(service,stage,latest))return reply('interrupted',false);
     }
     return reply(latest.status,['submitting','queued'].includes(latest.status)&&!records.some(r=>['unknown','running'].includes(r.status)));
   }

@@ -10,6 +10,7 @@ import {hostImageCapacity} from './host-image-capacity.js';
 
 const copy=value=>structuredClone(value),sha=value=>createHash('sha256').update(value).digest('hex');
 const fail=message=>{throw new ProjectError(message,409);};
+const timestamp=()=>new Date().toISOString();
 const canonical=value=>JSON.stringify(value&&typeof value==='object'?(Array.isArray(value)?value.map(v=>JSON.parse(canonical(v))):Object.fromEntries(Object.keys(value).sort().map(k=>[k,JSON.parse(canonical(value[k]))]))):value);
 
 // 图片任务保存职责、原逐件映射和交接；图片调用次数只存在原 skill 事务中。
@@ -60,7 +61,7 @@ export function createComponentImageCoordination(service){
   if(position<0)fail('原请求不属于当前图片级任务');
   for(const previous of image.members.slice(0,position))if(!finished(taskOf(image,previous)))fail('同图须按权威清单顺序处理，先保存并审核原成员或登记真实终态');
  }
- async function claim(record,result){
+ async function claim(record,result,claimTime=timestamp){
   const image=imageOf(record.context.projectId,record.context.imageCoordinationId);assertTaskExecution(service,image.projectId,record.context.id);ordered(image,record.context);assertDirectionDispatch(service.current(image.projectId),record.context);
   const full=componentBatchBinding(service,record.context);if(full)await confirmation(image.projectId,{imageCoordinationId:image.id,confirmation:{path:full.path,sha256:full.sha256,listingPath:full.listingPath,revision:full.revision}});
   await validate(record);
@@ -73,7 +74,7 @@ export function createComponentImageCoordination(service){
    return {image,first:false};
   }
   if(state(image.projectId).images.some(i=>i.id!==image.id&&i.owner?.executorId===result.executorId))fail('图片级协调者只能负责一张源图');
-  image.owner={executorId:result.executorId,coordinatorThreadId:record.targetThreadId,runId:randomUUID(),delegation:copy(result.delegation),claimedAt:new Date().toISOString(),state:'held'};
+  image.owner={executorId:result.executorId,coordinatorThreadId:record.targetThreadId,runId:randomUUID(),delegation:copy(result.delegation),claimedAt:claimTime(),state:'held'};
   await publish(image);return {image,first:true};
  }
  function assertOwner(record,result,{orderedWrite=true}={}){
@@ -82,11 +83,12 @@ export function createComponentImageCoordination(service){
   if(orderedWrite)ordered(image,record.context);
   return image;
  }
- async function started(record,result){
+ async function started(record,result,startTime=timestamp){
   assertDirectionDispatch(service.current(record.context.projectId),record.context);
   const image=assertOwner(record,result),reason=componentBatchReason(service,record.context);if(reason)fail(reason);
   await validateComponentBatchDependencies(service,record.context);
-  if(!image.owner.startedAt){if(!(await hostImageCapacity(service,{excludeImageId:image.id,excludeTaskId:record.context.id})).available)fail('设计与组件制作共享的两个执行位置已占用，原图片协调者等待实际容量');image.owner.startedAt=new Date().toISOString();image.owner.startEvidence=result.evidence;await publish(image);}
+  if(!image.owner.startedAt){if(!(await hostImageCapacity(service,{excludeImageId:image.id,excludeTaskId:record.context.id})).available)fail('设计与组件制作共享的两个执行位置已占用，原图片协调者等待实际容量');image.owner.startedAt=startTime();image.owner.startEvidence=result.evidence;await publish(image);}
+  return image.owner.startedAt;
  }
  async function validate(record){
   const image=imageOf(record.context.projectId,record.context.imageCoordinationId);

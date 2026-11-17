@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {awaitingComponentHandoffStart} from '../bridge/direct-handoff.js';
 import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
@@ -7,6 +8,17 @@ import {assertProductionDispatch,productionRecords,productionWaitReason,remember
 
 const fail=message=>{throw new ProjectError(message,409);};
 const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
+
+function componentAdmissionTime(record){
+ const now=Date.now();
+ if(awaitingComponentHandoffStart(record)){
+  const wait=record.responseWait;
+  if(record.status==='unknown'||wait.status!=='waiting'||!(now<Date.parse(wait.expiresAt)))
+   fail('原单件组件已超出实际开始时限，请核对原请求。');
+  if(!wait.handoffReceived)fail('请先由原组件制作聊天签收冻结信封。');
+ }
+ return new Date(now).toISOString();
+}
 
 // 职责聊天协调、临时执行者处理单件；图片容量与许可仍由原组件账本管理。
 export function componentExecutionHooks(service,original,{images=createComponentImageCoordination(service)}={}){
@@ -42,9 +54,11 @@ export function componentExecutionHooks(service,original,{images=createComponent
    if(record.context.imageCoordinationId)images.assertOwner(record,r);
    if(e.executorId!==r.executorId||!e.reservedAt||!nonempty(r.evidence))fail('实际开始须属于原已领取任务的执行者并记录依据');
    if(!e.startedAt){
+    const bounded=awaitingComponentHandoffStart(record);
+    if(bounded)componentAdmissionTime(record);
     assertProductionDispatch(service,'component',record);
-    if(record.context.imageCoordinationId)await images.started(record,r);
-    Object.assign(e,{state:'running',startedAt:new Date().toISOString(),startEvidence:r.evidence});
+    const imageStart=record.context.imageCoordinationId?await images.started(record,r,bounded?()=>componentAdmissionTime(record):undefined):null;
+    Object.assign(e,{state:'running',startedAt:bounded&&imageStart?imageStart:componentAdmissionTime(record),startEvidence:r.evidence});
    }
    return {requestStatus:'running',status:'execution-started',executionGranted:false,message:'组件执行者已开始处理本件冻结输入'};
   }
@@ -54,6 +68,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
    if(e.executorId!==r.executorId||!isDeepStrictEqual(e.delegation,d))fail('原任务已有执行者，先核对原委派；不能替换执行者重做');
    return {requestStatus:e.startedAt?'running':'queued',status:'already-claimed',executionGranted:false,message:'原执行者已领取；重复回执不授予再次执行'};
   }
+  componentAdmissionTime(record);
   assertProductionDispatch(service,'component',record,{wait:false});
   const project=service.current(record.context.projectId);
   const entry=productionRecords(project).find(item=>item.stage==='component'&&item.requestId===record.requestId);
@@ -66,15 +81,29 @@ export function componentExecutionHooks(service,original,{images=createComponent
   const tasks=await store.tasks();
   if(record.context.imageCoordinationId&&tasks.some(t=>t.request?.execution?.executorId===r.executorId&&t.imageCoordinationId!==record.context.imageCoordinationId))fail('该执行者已属于另一张源图，不能复用图片级协调者');
   let image;
-  if(record.context.imageCoordinationId)({image}=await images.claim(record,r));
+  if(record.context.imageCoordinationId)({image}=await images.claim(record,r,()=>componentAdmissionTime(record)));
   if(!image&&(claimedExecutors.has(r.executorId)||(await store.tasks()).some(t=>t.request?.execution?.executorId===r.executorId)))fail('该执行者已用于其他组件，请派发新的无历史执行者');
+  const reservedAt=awaitingComponentHandoffStart(record)&&image?image.owner.claimedAt:componentAdmissionTime(record);
   claimedExecutors.add(r.executorId);
-  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt:new Date().toISOString(),...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;delete e.claimWait;
+  Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt,...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;delete e.claimWait;
   rememberProductionReservation(service,'component',record);
   return {requestStatus:'queued',status:'execution-reserved',executionGranted:true,message:'本件执行权已领取；图片调用仍须原账本直接授予许可'};
  }
  return {...original,
-  async prepareRequest(input){const prepared=await original.prepareRequest(input),image=await images.prepare(prepared.context);return {...prepared,executionContract:{protocol:'component-image-coordination-v1',owner:'image-coordinator',submissionOwner:'image-coordinator',workerScope:['image-queue','original-workflow-operations','generation','actual-observation','preserve-original-return','component-delivery'],forkTurns:'none',imageCoordinationId:image.id,taskPackage:image.taskPackage},execution:{state:'queued',queueReason:image.owner?'等待原图片级协调者顺序接续':'等待工程主聊天派发本图唯一协调者'}};},
+  async prepareRequest(input){
+   const prepared=await original.prepareRequest(input),context=prepared.context,image=await images.prepare(context);
+   const project=service.current(context.projectId),batchId=context.assemblyScope?.batchId;
+   const assembly=batchId&&project.sceneAssembly?.batches.find(batch=>batch.id===batchId);
+   const inBatchProduction=batchId&&project.batchComponentProduction?.batches.some(batch=>batch.reviews.some(review=>review.members.some(member=>member.assemblyBatchId===batchId)));
+   const singleCreation=context.kind==='component-generation'&&!context.instance&&!context.detailTarget&&!context.predecessor&&!context.continuationKind&&
+    context.approval?.componentIds?.length===1&&image.members.length===1&&!image.confirmation.fullBatch&&
+    (!batchId||assembly?.members.length===1)&&!inBatchProduction;
+   return {...prepared,executionContract:{protocol:'component-image-coordination-v1',owner:'image-coordinator',submissionOwner:'image-coordinator',
+    workerScope:['image-queue','original-workflow-operations','generation','actual-observation','preserve-original-return','component-delivery'],
+    forkTurns:'none',imageCoordinationId:image.id,taskPackage:image.taskPackage,
+    ...(singleCreation?{directHandoffAcknowledgement:'single-component'}:{})},
+    execution:{state:'queued',queueReason:image.owner?'等待原图片级协调者顺序接续':'等待工程主聊天派发本图唯一协调者'}};
+  },
   async progressRequest(record,event){
    if(!record.executionContract)return original.progressRequest?.(record,event);
    const isAdmission=['execution-claim','execution-start','execution-wait'].includes(event.result?.operation),operation=transaction.catch(()=>{}).then(()=>isAdmission?withHostImageAdmission(service,()=>withWorkflowAdmission(service,record.context.projectId,()=>execution(record,event))):execution(record,event));transaction=operation;return operation;

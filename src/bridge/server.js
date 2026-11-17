@@ -456,7 +456,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
                 await record.persisting;
                 if (record.persistenceError) throw bad(503, record.persistenceError);
               }
-              return view(record);
+              return replayView(record);
             });
             record.processing = processing;
             try { return send(200, await processing); }
@@ -523,7 +523,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         try { await updating; }
         finally { if (runRecordUpdate && record.processing === updating) record.processing = null; }
         if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
-        return send(200, { ...view(record), ...(application === undefined ? {} : { application }) });
+        return send(200, { ...replayView(record), ...(application === undefined ? {} : { application }) });
       }
       if (path.startsWith('/api/')) {
         if (!same(req.headers['x-layerscene-session'], sessionToken)) throw bad(403, '页面连接已失效，请刷新后重试。');

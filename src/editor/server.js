@@ -131,7 +131,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return effectiveTransport.submit(envelope,options);
   }}:undefined;
   const routing=(role,namespace,hooks)=>{
-   const store=routedRequestStore(service,namespace);
+   const store=routedRequestStore(service,namespace),projectMirrorPending=new Set();
    const restoreRequest=async id=>{
     const routed=await store.restoreRequest(id),original=await hooks.restoreRequest?.(id);
     if(routed&&original){
@@ -155,14 +155,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(namespace==='component'&&saved?.record.status==='queued'&&saved.record.responseWait?.directHandoff&&!saved.record.responseWait.handoffReceived)
      currentSession.activateComponentHandoff(id);
     if(namespace==='component'&&saved){
-     const record=componentImages.restoreHandoffExecution(saved.record);
-     if(record){
+     const recovered=componentImages.restoreHandoffExecution(saved.record),record=recovered??saved.record;
+     if(recovered){
       await hooks.saveRequest(record);
       await store.saveRequest(record);
-      const projectId=record.context.projectId;
-      if(!requestExecutionStopped(service.current(projectId),id))await generation.hooks.onRecordChange(record);
-      return {...saved,record};
      }
+     if(directHandoffKind(record)==='component'&&record.responseWait?.handoffReceived&&record.execution?.reservedAt){
+      const project=service.current(record.context.projectId),task=project.componentGeneration?.tasks.find(item=>item.requestId===id);
+      if(task&&!requestExecutionStopped(project,id)&&(projectMirrorPending.has(id)||(task.request?.revision??0)<record.revision)){
+       projectMirrorPending.add(id);
+       await generation.hooks.onRecordChange(record);
+       projectMirrorPending.delete(id);
+      }
+     }
+     if(recovered)return {...saved,record};
     }
     if(namespace==='editing'&&saved&&!['completed','failed','closed'].includes(saved.record.status)){
      const known=await hooks.lookupRequest?.(id);

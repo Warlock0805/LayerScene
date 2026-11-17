@@ -1423,6 +1423,11 @@ test('工程对话单件签收后暂停再继续，在原两分钟以后登记�
  assert.equal(paused.httpStatus,409);
  assert.equal((await f.control('resume',f,'-received')).httpStatus,200);
  assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,true);
+ const delayed=await f.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:envelope.targetThreadId,status:'queued'},
+  {Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(delayed.httpStatus,200,delayed.error);
+ assert.equal(delayed.application?.executionGranted,false);
+ assert.equal((await f.request()).application?.executionGranted,true);
  assert.equal((await f.progress(envelope,directComponentReserve)).application?.executionGranted,false);
  assert.equal((await f.request()).execution.startedAt,undefined);
  t.mock.timers.setTime(submitted+479999);
@@ -1567,23 +1572,44 @@ for(const phase of ['预约','实际开始'])test('单件直投冷重开保留�
  assert.equal(operation.httpStatus,503,operation.error);
  await f.close();
  t.mock.timers.setTime(deadline);
- const cold=await f.reopen(),original=await f.request(cold);
+ const cold=await f.reopen();
+ if(started){
+  const writeProject=cold.service.projectFileIO.writeFile;
+  cold.service.projectFileIO.writeFile=async(path,content)=>{
+   const stored=JSON.parse(content).componentGeneration.tasks.find(item=>item.requestId===f.requestId);
+   if(stored?.request?.execution?.startedAt)throw Object.assign(new Error('受控原工程执行投影保存中断'),{code:'EIO'});
+   return writeProject(path,content);
+  };
+  assert.equal((await f.request(cold)).httpStatus,500);
+  cold.service.projectFileIO.writeFile=writeProject;
+  await cold.close();
+ }
+ const recovery=started?await f.reopen():cold,original=await f.request(recovery);
+ if(started){
+  const projected=await recovery.call(f.base);
+  assert.equal(projected.componentGeneration.tasks.find(item=>item.requestId===f.requestId).request.execution.startedAt,operationTime);
+ }
  assert.equal(original.execution?.[started?'startedAt':'reservedAt'],operationTime);
  assert.equal(original.execution.executorId,'/root/controlled-component-worker');
  assert.equal(original.responseWait.handoffReceived.sha256,granted.handoff.sha256);
  assert.equal(original.responseWait.expiresAt,receipt.expiresAt);
  assert.equal(original.responseWait.status,started?'acknowledged':'expired');
- const delayed=await cold.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:envelope.targetThreadId,status:'queued'},
+ const delayed=await recovery.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:envelope.targetThreadId,status:'queued'},
   {Authorization:'Bearer '+envelope.callback.token});
  assert.equal(delayed.httpStatus,200,delayed.error);
  assert.notEqual(delayed.application?.executionGranted,true);
- assert.deepEqual((await f.request(cold)).application,original.application);
- const replay=await f.progress(envelope,directComponentReserve,cold);
+ assert.deepEqual((await f.request(recovery)).application,original.application);
+ const replay=await f.progress(envelope,directComponentReserve,recovery);
  assert.equal(replay.application?.executionGranted,false,replay.error);
- if(!started)assert.equal((await f.progress(envelope,directComponentStart,cold)).httpStatus,409);
- const image=await f.progress(envelope,{operation:'advance',operationId:'recover-direct-image',arguments:{ready:{executor:'/root/controlled-component-worker',storage_verified:true}}},cold);
+ if(!started)assert.equal((await f.progress(envelope,directComponentStart,recovery)).httpStatus,409);
+ const image=await f.progress(envelope,{operation:'advance',operationId:'recover-direct-image',arguments:{ready:{executor:'/root/controlled-component-worker',storage_verified:true}}},recovery);
  assert.ok(image.httpStatus===409||image.application?.dispatchGranted===false,image.error);
- assert.equal((await f.task(cold)).budget.usedCalls,0);
+ assert.equal((await f.task(recovery)).budget.usedCalls,0);
+ if(started){
+  await recovery.close();
+  const reopened=await f.reopen(),project=await reopened.call(f.base);
+  assert.equal(project.componentGeneration.tasks.find(item=>item.requestId===f.requestId).request.execution.startedAt,operationTime);
+ }
 });
 
 test('主聊天确认当前整体稿原信封后保留排队状态和原提交起八分钟上限',async t=>{

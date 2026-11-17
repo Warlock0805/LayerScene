@@ -4,6 +4,8 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
@@ -418,11 +420,41 @@ test('继续较早分析时等待已领取并开始的同页组件，图片许�
   assert.match((await rejected.json()).error,/等待同一界面或依赖的原制作任务结束/);
   assert.equal(f.analyses.length,2);
  }
- const claimed=await callback({operation:'execution-claim',forkTurns:'none',
+ const beforeRecordMirror=Promise.withResolvers(),allowRecordMirror=Promise.withResolvers();
+ const requestFile=join('.component-requests',hash(requestId)+'.json');
+ const rename=fs.rename;
+ const renameMock=t.mock.method(fs,'rename',async(from,to)=>{
+  if(String(to).endsWith(requestFile)&&JSON.parse(await readFile(from,'utf8')).record.execution?.reservedAt){
+   beforeRecordMirror.resolve();
+   await allowRecordMirror.promise;
+  }
+  return rename(from,to);
+ });
+ syncBuiltinESMExports();
+ const claiming=callback({operation:'execution-claim',forkTurns:'none',
   delegation:{tool:'collaboration.spawn_agent',toolResult:{agent_id:executorId},evidence:'受控原制作执行者'}});
+ try{
+  await Promise.race([beforeRecordMirror.promise,claiming.then(()=>assert.fail('原领取未经过受控写回窗口'))]);
+  await assertWaitingForProduction();
+ }finally{
+  allowRecordMirror.resolve();
+  renameMock.mock.restore();
+  syncBuiltinESMExports();
+  await claiming;
+ }
+ const claimed=await claiming;
  assert.equal(claimed.application.executionGranted,true);
  await assertWaitingForProduction();
- const started=await callback({operation:'execution-start',evidence:'受控原执行者已开始，未申请图片许可'});
+ const componentControl=action=>f.api(f.base+'/task-control',{stage:'component',requestId,action,operationId:action+'-before-image'});
+ await componentControl('pause');
+ const start={operation:'execution-start',evidence:'受控原执行者已开始，未申请图片许可'};
+ const pausedStart=await f.request('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId:coordinatorThreadId,status:'running',result:{...execution,...start}},{Authorization:'Bearer '+original.callback.token});
+ assert.equal(pausedStart.status,409,await pausedStart.clone().text());
+ assert.match((await pausedStart.json()).error,/原任务已暂停/);
+ assert.equal((await f.api(f.path)).production[0].tasks[0].execution.startedAt,undefined);
+ await componentControl('resume');
+ const started=await callback(start);
  assert.equal(started.application.status,'execution-started');
  const [production]=(await f.api(f.path)).production[0].tasks;
  assert.ok(production.execution.startedAt);
@@ -719,6 +751,12 @@ test('并发视觉交接保留先保存的请求标识，原宿主名额领取�
  assert.equal(reserved.application.executionGranted,true);
  assert.ok(reserved.execution.reservedAt);
  assert.equal(reserved.execution.startedAt,undefined);
+ await f.api(f.base+'/task-control',{stage:'visual',requestId,action:'pause',operationId:'pause-reserved-visual'});
+ const starting=await f.request(callback,{requestId,targetThreadId:envelope.targetThreadId,status:'running',
+  result:{operation:'execution-start',coordinatorThreadId:envelope.targetThreadId,executorId:'controlled-reserved-visual',evidence:'受控执行者开始回执'}},
+ {Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(starting.status,409,await starting.clone().text());
+ assert.match((await starting.json()).error,/原任务已暂停/);
  await progress('unknown',undefined,{error:'受控已领取名额的原请求结果待核对'});
  const {control}=await f.api(f.base+'/task-control',{stage:'visual',requestId,action:'stop',operationId:'stop-reserved-visual'});
  assert.equal(control.state,'stopped');

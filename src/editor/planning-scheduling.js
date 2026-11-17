@@ -2,7 +2,7 @@ import { ProjectError } from './project-service.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
-import {assertProductionDispatch,withWorkflowAdmission} from './workflow-task-control.js';
+import {assertProductionDispatch,rememberProductionReservation,withWorkflowAdmission} from './workflow-task-control.js';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
@@ -54,7 +54,7 @@ export function createPlanningScheduling(service) {
   if(r.operation==='execution-start'){
    if(e.executorId!==r.executorId||!e.reservedAt)fail('执行开始须属于原已领取名额的执行者');
    if(!e.startedAt){
-    if(record.responseWait?.directHandoff)assertProductionDispatch(service,'visual',record,{wait:false});
+    if(record.context.kind==='visual-draft')assertProductionDispatch(service,'visual',record);
     e.startedAt=executionTime(record);e.startEvidence=r.evidence;e.state='running';delete e.queueReason;
    }
    return {requestStatus:'running',executionGranted:false,status:'execution-started',message:'实际执行者已开始处理冻结任务'};
@@ -70,6 +70,7 @@ export function createPlanningScheduling(service) {
   const reservedAt=executionTime(record);
   if(dependent||active.length>=r.capacity||capacity.occupied.length>=r.capacity){e.state='queued';e.queueReason=dependent?'同一界面的原任务尚未结束':'当前宿主设计与组件制作共享执行容量已满';return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:e.queueReason};}
   Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt});delete e.queueReason;
+  if(record.context.kind==='visual-draft')rememberProductionReservation(service,'visual',record);
   return {requestStatus:'queued',executionGranted:true,status:'execution-reserved',message:'仅本次直接回执授予一个执行名额；开始后另行回写实际开始。视觉调用仍须原claim-dispatch许可'};
  }
  function hooks(original){return {

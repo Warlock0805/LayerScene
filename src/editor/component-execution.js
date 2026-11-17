@@ -3,7 +3,7 @@ import {ProjectError} from './project-service.js';
 import {createComponentRequestStore} from './component-request-store.js';
 import {createComponentImageCoordination} from './component-image-coordination.js';
 import {withHostImageAdmission} from './host-image-capacity.js';
-import {assertProductionDispatch,productionRecords,productionWaitReason,withWorkflowAdmission} from './workflow-task-control.js';
+import {assertProductionDispatch,productionRecords,productionWaitReason,rememberProductionReservation,withWorkflowAdmission} from './workflow-task-control.js';
 
 const fail=message=>{throw new ProjectError(message,409);};
 const nonempty=value=>typeof value==='string'&&value.trim()&&value.length<=2000;
@@ -41,8 +41,11 @@ export function componentExecutionHooks(service,original,{images=createComponent
   if(r.operation==='execution-start'){
    if(record.context.imageCoordinationId)images.assertOwner(record,r);
    if(e.executorId!==r.executorId||!e.reservedAt||!nonempty(r.evidence))fail('实际开始须属于原已领取任务的执行者并记录依据');
-   if(record.context.imageCoordinationId)await images.started(record,r);
-   if(!e.startedAt)Object.assign(e,{state:'running',startedAt:new Date().toISOString(),startEvidence:r.evidence});
+   if(!e.startedAt){
+    assertProductionDispatch(service,'component',record);
+    if(record.context.imageCoordinationId)await images.started(record,r);
+    Object.assign(e,{state:'running',startedAt:new Date().toISOString(),startEvidence:r.evidence});
+   }
    return {requestStatus:'running',status:'execution-started',executionGranted:false,message:'组件执行者已开始处理本件冻结输入'};
   }
   const d=r.delegation;
@@ -67,6 +70,7 @@ export function componentExecutionHooks(service,original,{images=createComponent
   if(!image&&(claimedExecutors.has(r.executorId)||(await store.tasks()).some(t=>t.request?.execution?.executorId===r.executorId)))fail('该执行者已用于其他组件，请派发新的无历史执行者');
   claimedExecutors.add(r.executorId);
   Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,requestId:record.requestId,taskId:record.context.id,forkTurns:'none',delegation:structuredClone(d),evidenceKind:'reported-tool-result',reservedAt:new Date().toISOString(),...(image?{imageCoordinationId:image.id,runId:image.owner.runId}:{})});delete e.queueReason;delete e.claimWait;
+  rememberProductionReservation(service,'component',record);
   return {requestStatus:'queued',status:'execution-reserved',executionGranted:true,message:'本件执行权已领取；图片调用仍须原账本直接授予许可'};
  }
  return {...original,

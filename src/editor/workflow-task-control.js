@@ -26,8 +26,14 @@ const productionKey=(stage,record)=>`${stage}:${record.context.projectId}:${reco
 export function rememberProductionExecution(service,stage,record){
  if(!record?.context?.projectId)return;
  let live=liveProduction.get(service);
- if(!live)liveProduction.set(service,live=new Set());
- live.add(productionKey(stage,record));
+ if(!live)liveProduction.set(service,live=new Map());
+ const key=productionKey(stage,record);
+ if(!live.has(key))live.set(key,false);
+}
+
+export function rememberProductionReservation(service,stage,record){
+ const live=liveProduction.get(service),key=productionKey(stage,record);
+ if(live?.has(key))live.set(key,true);
 }
 
 export function productionIsLive(service,stage,record){
@@ -161,8 +167,10 @@ export function productionBlocksAnalysis(service,project,task){
   if(!dependent&&!overlapsTarget(project,analysisTarget(task),entry))return false;
   if(entry.inFlight)return true;
   if(!validProductionQueue(service,project,entry))return false;
+  // 领取在工程镜像写回前已获得执行权，同一调度锁的后继任务也要看到它。
+  const reserved=liveProduction.get(service)?.get(productionKey(entry.stage,entry.record));
   const execution=entry.record.execution;
-  return dependent||!!(execution?.reservedAt||execution?.startedAt||entry.startedAt)||entry.createdAt<=task.createdAt;
+  return dependent||reserved||!!(execution?.reservedAt||execution?.startedAt||entry.startedAt)||entry.createdAt<=task.createdAt;
  });
 }
 

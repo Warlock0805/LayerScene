@@ -231,7 +231,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return layout?{prompt:layoutStylePrompt,images:layout.images,details:{planning:task.planning}}:suite?suiteDialogueRequest(task):undefined;
  }
  async function control(id,input){
-  const result=await service.candidateOperation(id,async()=>{
+  const apply=async()=>{
    const project=service.current(id),task=tasksOf(project).find(item=>item.id===input.requestId);
    if(!task||task.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
    const key=keyFor(id,task.id);
@@ -257,7 +257,8 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    },now);
    if(recovery)waiting.set(key,recovery);
    return control;
-  });
+  };
+  const result=await service.candidateOperation(id,()=>input.action==='resume'?withWorkflowAdmission(service,id,apply):apply());
   if(['stopped','replaced'].includes(result.state)){
    waiting.delete(keyFor(id,result.requestId));
    onAnalysisSettled?.(id);

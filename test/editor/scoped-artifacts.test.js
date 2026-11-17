@@ -52,8 +52,10 @@ test('新安装位置使用当前协议；历史交接保留原位置与指纹�
 test('组件任务交接真实随附规则的全部文件及发布指纹，指定历史版本缺失时阻止替用',async t=>{
  const f=await setup(t),runtime=createWorkflowRuntime(),rules=await runtime.requireWorkflow();f.input={kind:'component-generation',context:{workflow:rules}};
  await writeFile(join(f.install,'docs/component-generation.md'),'组件执行协议');
+ await writeFile(join(f.install,'docs/component-image-coordination.md'),'图片级组件执行协议');
  const checker=createScopedArtifacts({service:f.service,installationRoot:f.install,workflowRuntime:runtime,verifyHostAccess:allowed});
  const checked=await checker.check(f);assert.ok(checked.checks.every(c=>c.ready));assert.equal(checked.manifest.workflow.fingerprint,rules.fingerprint);assert.ok(checked.manifest.files.some(file=>file.path===rules.skillFile));
+ assert.match(checked.manifest.files.find(file=>file.relativePath==='docs/component-image-coordination.md')?.sha256??'',/^[a-f0-9]{64}$/);
  f.input.context.workflow={...rules,version:'历史未提供版本'};const missing=await checker.check(f);assert.equal(missing.checks[0].ready,false);assert.match(missing.checks[0].files.at(-1).message,/历史未提供版本/);
 });
 test('独立恢复副本的新交接使用校验后的当前素材，原参考和历史交接保持原路径',async t=>{

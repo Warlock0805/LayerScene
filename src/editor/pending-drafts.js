@@ -203,7 +203,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
  }
  async function retainReadableDiagnostic(id,value){
   let exact;
-  try{exact=await linkedDiagnostic(id,value,{settle:false});}catch{}
+  try{exact=await linkedDiagnostic(id,value,{settle:false});}catch{
+   const message='无法读取原只读诊断记录，草稿已保留，核对期间不会重复发起诊断。';
+   if(value.preparation.message!==message){value.preparation.message=message;await write(id,value);}
+  }
   if(!exact)return inspectRecord(id,value.id);
   return awaitDiagnostic(id,value,exact);
  }

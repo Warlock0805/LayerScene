@@ -1079,11 +1079,14 @@ for(const failure of ['scope-save','result-save','result-unreadable'])test('制�
   const started=await f.call(draftPath+'/prepare-start',await review(f));
   assert.equal(started.httpStatus,200,started.error);
   let original=started.draft.preparation.operation?.operation;
+  const unreadableMessage='无法读取原只读诊断记录，草稿已保留，核对期间不会重复发起诊断。';
   if(failure==='result-unreadable'){
    assert.equal(started.draft.stage,'preparing');
    assert.equal(started.draft.preparation.status,'preparing');
+   assert.equal(started.draft.preparation.message,unreadableMessage);
    const rechecked=await f.call(draftPath);
    assert.equal(rechecked.draft.preparation.status,'preparing');
+   assert.equal(rechecked.draft.preparation.message,unreadableMessage);
    assert.equal(rechecked.request,null);
   }else{
    assert.ok(original,'原草稿应当立即显示已登记的诊断');
@@ -1099,13 +1102,25 @@ for(const failure of ['scope-save','result-save','result-unreadable'])test('制�
   assert.equal(calls.length,1);
   assert.equal((await f.call(base+'/save',{})).httpStatus,200);
   await f.close();
+  const cold=await f.reopen();
+  if(failure==='result-unreadable'){
+   const listed=(await cold.call(drafts)).drafts.find(draft=>draft.id===started.draft.id);
+   assert.equal(listed.preparation.message,unreadableMessage);
+   const stillUnreadable=await cold.call(draftPath);
+   assert.equal(stillUnreadable.draft.stage,'preparing');
+   assert.equal(stillUnreadable.draft.preparation.operationId,started.draft.preparation.operationId);
+   assert.equal(stillUnreadable.draft.preparation.message,unreadableMessage);
+   assert.equal(stillUnreadable.request,null);
+   assert.equal(calls.length,1);
+  }
   await chmod(protectedFile,0o600);
   if(diagnosticBytes)await writeFile(protectedFile,diagnosticBytes);
-  const cold=await f.reopen(),reopened=await cold.call(draftPath);
+  const reopened=await cold.call(draftPath);
   if(failure==='result-unreadable'){
    original=reopened.draft.preparation.operation.operation;
    assert.equal(original.operationId,calls[0].requestId);
    assert.equal(original.state,'submitting');
+   assert.equal(reopened.draft.preparation.message,'原只读诊断已登记，等待核对提交结果');
   }
   assert.equal(reopened.draft.preparation.operation.operation.operationId,original.operationId);
   assert.deepEqual(reopened.draft.operation,operation);

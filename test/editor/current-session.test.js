@@ -692,7 +692,8 @@ for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false,past
  if(pastExpiry){
   const diagnosticFile=join(f.root,'.host-diagnostics',createHash('sha256').update(probeId).digest('hex')+'.json');
   const saved=JSON.parse(await readFile(diagnosticFile,'utf8'));
-  await writeFile(diagnosticFile,JSON.stringify({...saved,expiresAt:Date.now()-1}));
+  delete saved.deliveryMessage;
+  await writeFile(diagnosticFile,JSON.stringify({...saved,state:'expired',expiresAt:Date.now()-1}));
  }
  if(legacyStopped){
   const stopped=(await checking.call(diagnostic+'/cancel',{confirmed:true})).operation;
@@ -892,7 +893,7 @@ test('原诊断已结束且尚未领取时，迟到唤醒不得授予首次执�
  assert.equal(claim.handoff,undefined);assert.equal(claim.instructions,undefined);
 });
 
-for(const scenario of ['unknown','recovery','competing'])test({unknown:'诊断已登记而草稿状态保存失败后冷开继续核对接收未知的原探针',recovery:'诊断已登记而草稿状态保存失败后冷开继承新授权的原探针',competing:'草稿重新准备时保留原探针并明确阻止复用同范围其他探针'}[scenario],{skip:scenario!=='competing'&&process.platform!=='win32'},async t=>{
+for(const scenario of ['unknown','recovery','competing','consent-save'])test({unknown:'诊断已登记而草稿状态保存失败后冷开继续核对接收未知的原探针',recovery:'诊断已登记而草稿状态保存失败后冷开继承新授权的原探针',competing:'草稿重新准备时保留原探针并明确阻止复用同范围其他探针','consent-save':'新诊断授权保存后在首个探针登记前中断，冷重开沿已授权意图准备一次'}[scenario],{skip:scenario!=='competing'&&process.platform!=='win32'},async t=>{
  const wakes=[],ordinary=[],recovery=scenario!=='unknown';
  let protectDraft,hasIndependentEvidence=false;
  const f=await nativeFixture(t,{codex:{
@@ -939,6 +940,33 @@ for(const scenario of ['unknown','recovery','competing'])test({unknown:'诊断�
   assert.equal(retained.request,null);
  }
  const confirmation=await review(f),draftFile=join(f.service.directory(f.project.id),'.pending-drafts',draftId+'.json');
+ if(scenario==='consent-save'){
+  const directory=join(f.root,'.conversation-availability'),files=(await readdir(directory)).filter(name=>name.endsWith('.json'));
+  assert.equal(files.length,1);
+  const availability=join(directory,files[0]);
+  await chmod(availability,0o444);
+  try{
+   assert.equal((await f.call(draftPath+'/prepare-start',confirmation)).httpStatus,500);
+   const pending=(await f.call(base+'/pending-drafts')).drafts.find(draft=>draft.id===draftId);
+   assert.equal(pending.stage,'preparing');
+   assert.equal(pending.preparation.operation.operation.operationId,oldProbe);
+   assert.deepEqual((await deliveries(f)).map(route=>route.requestId),[oldProbe]);
+   assert.equal((await f.call(base+'/save',{})).httpStatus,200);
+   await f.close();
+  }finally{await chmod(availability,0o600);}
+  const cold=await f.reopen(),resumed=await cold.call(draftPath);
+  const newProbe=resumed.draft.preparation.operation.operation.operationId;
+  assert.notEqual(newProbe,oldProbe);
+  assert.equal(newProbe,await settled(cold,'queued'));
+  assert.equal(resumed.draft.preparation.status,'waiting');
+  assert.equal(resumed.request,null);
+  assert.deepEqual(resumed.draft.operation,operation);
+  assert.deepEqual(resumed.draft.approvalRefs,[approval.id]);
+  assert.equal((await cold.call(draftPath)).draft.preparation.operation.operation.operationId,newProbe);
+  assert.deepEqual((await deliveries(cold)).map(route=>route.requestId),[oldProbe,newProbe]);
+  assert.deepEqual(ordinary,[]);
+  return;
+ }
  if(scenario==='competing'){
   const competing=await f.call(base+'/conversations/diagnostics',{confirmed:true,role:'editing',operationId:'another-diagnostic',context:{kind:'component-generation',...operation.input.context}});
   assert.equal(competing.httpStatus,200,competing.error);
@@ -1006,6 +1034,98 @@ for(const scenario of ['unknown','recovery','competing'])test({unknown:'诊断�
   }
   assert.deepEqual(wakes.filter(wake=>wake.currentSessionClaim.requestId!==requestId).map(wake=>wake.currentSessionClaim.requestId),recovery?[oldProbe,probe]:[probe]);
  }finally{await chmod(draftFile,0o600);}
+});
+
+for(const failure of ['scope-save','result-save','result-unreadable'])test('制作草稿保留诊断磁盘故障边界：'+failure,{skip:process.platform!=='win32'},async t=>{
+ const calls=[];
+ let protectedFile,diagnosticBytes;
+ const f=await fixture(t,{codex:{
+  verifyAvailability:verifiedBusinessHost.verifyAvailability,
+  verifyHostProbe:()=>({status:'pending-native'}),
+  transport:{async submit(envelope){
+   calls.push(envelope);
+   if(failure==='scope-save')throw Object.assign(new Error('受控宿主拒绝'),{delivery:'rejected'});
+   protectedFile=diagnosticFile(envelope.requestId);
+   if(failure==='result-unreadable'){
+    diagnosticBytes=await readFile(protectedFile);
+    await writeFile(protectedFile,'受控不可读诊断记录');
+   }
+   await chmod(protectedFile,0o444);
+   return {accepted:true};
+  }}
+ }});
+ const base='/api/projects/'+f.project.id,pageId=f.project.pages[0].id,drafts=base+'/pending-drafts',draftPath=drafts+'/diagnostic-file-failure',diagnostics=base+'/conversations/diagnostics';
+ const directory=join(f.root,'.host-diagnostics');
+ const diagnosticFile=requestId=>join(directory,createHash('sha256').update(requestId).digest('hex')+'.json');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const imported=await f.call(base+'/import',{pageId,name:'原按钮底板',png:png.toString('base64')});
+ const instance=imported.pages[0].instances.find(row=>row.type==='image');
+ const text='只加厚按钮底板边框';
+ const proposal=await f.call(base+'/revision-proposal',{pageId,instanceId:instance.id,requirements:text,maxCalls:1,stopCondition:'收到首份返回即停止'});
+ const approval=await f.call(base+'/approve-revision',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'明确批准该实例一次'});
+ const operation={path:'/api/component-codex/requests',input:{requestId:'diagnostic-file-original-business',text,context:{projectId:f.project.id,pageId,instanceId:instance.id,componentId:proposal.row.id,approvalId:approval.id,maxCalls:1}}};
+ assert.equal((await f.call(drafts,{id:'diagnostic-file-failure',role:'editing',operation})).httpStatus,200);
+ const review=async editor=>({confirmed:true,revision:(await editor.call(draftPath+'/review',{confirmed:true})).draft.revision});
+ let firstProbe;
+ if(failure==='scope-save'){
+  const first=await f.call(diagnostics,{confirmed:true,role:'editing',operationId:'seed-diagnostic-scope',context:{kind:'component-generation',...operation.input.context}});
+  assert.equal(first.operation.state,'failed');
+  firstProbe=first.operation.operationId;
+  const record=JSON.parse(await readFile(diagnosticFile(firstProbe),'utf8'));
+  protectedFile=diagnosticFile('scope-'+record.scope);
+  await chmod(protectedFile,0o444);
+ }
+ try{
+  const started=await f.call(draftPath+'/prepare-start',await review(f));
+  assert.equal(started.httpStatus,200,started.error);
+  let original=started.draft.preparation.operation?.operation;
+  if(failure==='result-unreadable'){
+   assert.equal(started.draft.stage,'preparing');
+   assert.equal(started.draft.preparation.status,'preparing');
+   const rechecked=await f.call(draftPath);
+   assert.equal(rechecked.draft.preparation.status,'preparing');
+   assert.equal(rechecked.request,null);
+  }else{
+   assert.ok(original,'原草稿应当立即显示已登记的诊断');
+   assert.notEqual(original.operationId,firstProbe);
+   if(failure==='scope-save'){
+    assert.equal(original.state,'failed');
+    assert.match(original.message,/尚未发送/);
+   }else{
+    assert.equal(original.operationId,calls[0].requestId);
+    assert.equal(original.state,'submitting');
+   }
+  }
+  assert.equal(calls.length,1);
+  assert.equal((await f.call(base+'/save',{})).httpStatus,200);
+  await f.close();
+  await chmod(protectedFile,0o600);
+  if(diagnosticBytes)await writeFile(protectedFile,diagnosticBytes);
+  const cold=await f.reopen(),reopened=await cold.call(draftPath);
+  if(failure==='result-unreadable'){
+   original=reopened.draft.preparation.operation.operation;
+   assert.equal(original.operationId,calls[0].requestId);
+   assert.equal(original.state,'submitting');
+  }
+  assert.equal(reopened.draft.preparation.operation.operation.operationId,original.operationId);
+  assert.deepEqual(reopened.draft.operation,operation);
+  assert.deepEqual(reopened.draft.approvalRefs,[approval.id]);
+  assert.equal(reopened.request,null);
+  assert.equal(calls.length,1);
+  const confirmation=await review(cold);
+  assert.equal((await cold.call(draftPath+'/submit',confirmation)).httpStatus,409);
+  const next=await cold.call(draftPath+'/prepare-start',confirmation);
+  const nextProbe=next.draft.preparation.operation.operation.operationId;
+  assert.equal(next.request,null);
+  if(failure==='scope-save'){
+   assert.notEqual(nextProbe,original.operationId);
+   assert.deepEqual(calls.map(call=>call.requestId),[firstProbe,nextProbe]);
+   assert.equal((await cold.call(diagnostics+'/'+original.operationId)).operation.state,'failed');
+  }else{
+   assert.equal(nextProbe,original.operationId);
+   assert.equal(calls.length,1);
+  }
+ }finally{if(protectedFile)await chmod(protectedFile,0o600).catch(()=>{});}
 });
 
 async function terminalWakeFixture(t,options={}){

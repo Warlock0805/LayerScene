@@ -163,7 +163,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const p=await project(id),changed=changes(value.sourceBasis,basis(p,value.scope,value.operation));if(changed.length)throw new ProjectError('原任务需要重新审阅：'+changed.join('；'),409);
   validate?.(value);validateProduction(value);
   value.stage='preparing';value.preparation={...value.preparation,authorizedAt:new Date().toISOString(),operationId:'draft-'+value.id+'-revision-'+value.revision,summary:preparationSummary(p,value),basis:clone(value.sourceBasis),status:'preparing'};delete value.preparation.message;await write(id,value);
-  return resumeRecord(id,draftId,{remediate:true});
+  return resumeRecord(id,draftId);
  });}
  async function blockPreparation(id,value,error){
   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);
@@ -185,7 +185,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
  function updateDiagnostic(value,result){
   Object.assign(value.preparation,{operation:result,status:result.operation.state,message:result.operation.message});
  }
- async function awaitDiagnostic(id,value,result,message=result.operation.message){
+ async function awaitDiagnostic(id,value,result,message=result.operation.message??'原只读诊断已登记，等待核对提交结果'){
   const stage=stoppedDiagnostic.has(result.operation.state)?'ready':'preparing';
   if(value.stage!==stage||value.preparation.status!==result.operation.state||value.preparation.message!==message||!isDeepStrictEqual(value.preparation.operation,result)){
    value.stage=stage;updateDiagnostic(value,result);
@@ -201,7 +201,13 @@ export function createPendingDrafts({service,validate,validateProductionReservat
    return blockPreparation(id,value,error);
   }
  }
- async function resumeRecord(id,draftId,{remediate=false}={}){
+ async function retainReadableDiagnostic(id,value){
+  let exact;
+  try{exact=await linkedDiagnostic(id,value,{settle:false});}catch{}
+  if(!exact)return inspectRecord(id,value.id);
+  return awaitDiagnostic(id,value,exact);
+ }
+ async function resumeRecord(id,draftId){
   const value=await read(id,draftId),prepared=value.preparation?.status==='prepared'&&value.stage==='ready';
   if(!value.preparation||value.requestId||(!prepared&&value.stage!=='preparing'))return inspectRecord(id,draftId);
   try{validate?.(value);validateProduction(value);}catch(error){
@@ -210,10 +216,15 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   }
   const current=basis(await project(id),value.scope,value.operation),selected=value.preparation.summary.codexProject,changed=preparationChanges(value.preparation.basis,current,selected);
   if(changed.length){value.preparation.status='blocked';value.preparation.message='原任务依据已变化，请返回审阅：'+changed.join('；');await write(id,value);return inspectRecord(id,draftId);}
-  const linked=await linkedDiagnostic(id,value);
+  let linked;
+  try{linked=await linkedDiagnostic(id,value);}
+  catch{return retainReadableDiagnostic(id,value);}
   let diagnostic=linked??await checkOriginalDiagnostic(id,value);
   const original=diagnostic?.operation,verified=original?.state==='verified';
-  const retryUnsent=remediate&&!linked&&['failed','cancelled'].includes(original?.state)&&original.wakeOutcome?.status==='unavailable';
+  // 新授权已先于探针保存，重开可按同一意图继续；已有探针始终只核对原记录。
+  const remediate=value.preparation.status==='preparing'&&!linked;
+  const retryUnsent=remediate&&['failed','cancelled'].includes(original?.state)&&
+   (original.wakeOutcome?.status==='unavailable'||original.deliveryOutcome==='not-sent');
   if(diagnostic&&!verified&&!retryUnsent)return awaitDiagnostic(id,value,diagnostic);
   if(prepared)return submitPrepared(id,value);
   let ready=await preflight(value);
@@ -224,7 +235,12 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(!ready.ready&&(!diagnostic||remediate)){
    let result;
    try{result=await prepare?.(clone(value));}
-   catch(error){value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);return inspectRecord(id,draftId);}
+   catch(error){
+    try{result=await linkedDiagnostic(id,value);}
+    catch{return retainReadableDiagnostic(id,value);}
+    if(!result)return blockPreparation(id,value,error);
+    return awaitDiagnostic(id,value,result);
+   }
    if(result?.diagnosticBlocked)return blockPreparation(id,value,result);
    if(result?.operation?.kind==='host-diagnostic'){
     if(diagnostic&&(result.operation.operationId===original.operationId||retryUnsent&&result.operation.state==='verified'))

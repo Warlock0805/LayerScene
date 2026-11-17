@@ -259,13 +259,13 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
    if(session&&isDeepStrictEqual(session.scope,scope))return route.handoffExpiresAt;
   },
-  async withUnclaimedDiagnosticWake({requestId,scope},decide){
-   // 原诊断状态写入与交付领取共用同一排他区间。
-   return locked(async state=>{
+  async unclaimedDiagnosticWake({requestId,scope}){
+   // 交付门禁直接拒绝未送达或结果未知的首次领取，诊断记录可在区间外保存。
+   return locked(state=>{
     const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.diagnosticMessage&&!r.claimed);
     const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
     const outcome=diagnosticWakeOutcome(route);
-    if(outcome&&session&&isDeepStrictEqual(session.scope,scope))return decide(outcome);
+    if(outcome&&session&&isDeepStrictEqual(session.scope,scope))return outcome;
    });
   },
   async notifyIfPending(input,send){

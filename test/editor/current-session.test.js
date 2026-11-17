@@ -612,11 +612,12 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
 });
 
-for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false} of [
+for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false,pastExpiry=false} of [
  {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/},
+ {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/,pastExpiry:true},
  {failure:'unknown',routeStatus:'unknown',state:'unknown',reasonCode:'wake-outcome-unknown',message:/唤醒接收结果未知/},
  {failure:'rejected',routeStatus:'unavailable',state:'cancelled',reasonCode:'interface-unavailable',message:/只读诊断已停止/,legacyStopped:true}
-])test('组件制作的只读诊断唤醒'+(legacyStopped?'被拒且旧记录已停止':failure==='rejected'?'被拒':'结果未知')+'后保留原批准草稿，保存重开可核对且不派发',async t=>{
+])test('组件制作的只读诊断唤醒'+(legacyStopped?'被拒且旧记录已停止':pastExpiry?'被拒且过期后才核对':failure==='rejected'?'被拒':'结果未知')+'，保留原批准草稿，保存重开可核对且不派发',async t=>{
  const wakes=[],ordinary=[];
  const wakeResult=Promise.withResolvers(),wakeStarted=Promise.withResolvers();
  let independentHostEvidence=false;
@@ -688,6 +689,11 @@ for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false} of 
  assert.equal(lateClaim.claimGranted,false,'首次领取必须直接遵守已落盘的诊断唤醒结果');
  assert.equal(lateClaim.instructions,undefined);
  assert.equal((await checking.call(diagnostic+'/instructions')).operation.state,'waiting','领取核对不更新诊断记录');
+ if(pastExpiry){
+  const diagnosticFile=join(f.root,'.host-diagnostics',createHash('sha256').update(probeId).digest('hex')+'.json');
+  const saved=JSON.parse(await readFile(diagnosticFile,'utf8'));
+  await writeFile(diagnosticFile,JSON.stringify({...saved,expiresAt:Date.now()-1}));
+ }
  if(legacyStopped){
   const stopped=(await checking.call(diagnostic+'/cancel',{confirmed:true})).operation;
   assert.equal(stopped.state,'cancelled');
@@ -884,6 +890,122 @@ test('原诊断已结束且尚未领取时，迟到唤醒不得授予首次执�
  const {url,sessionToken,...input}=wakes[0].currentSessionClaim,r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessionToken},body:JSON.stringify(input)}),claim=await r.json();
  assert.equal(claim.claimGranted,false,'原诊断已结束；迟到通知不得重新授予执行权');
  assert.equal(claim.handoff,undefined);assert.equal(claim.instructions,undefined);
+});
+
+for(const scenario of ['unknown','recovery','competing'])test({unknown:'诊断已登记而草稿状态保存失败后冷开继续核对接收未知的原探针',recovery:'诊断已登记而草稿状态保存失败后冷开继承新授权的原探针',competing:'草稿重新准备时保留原探针并明确阻止复用同范围其他探针'}[scenario],{skip:scenario!=='competing'&&process.platform!=='win32'},async t=>{
+ const wakes=[],ordinary=[],recovery=scenario!=='unknown';
+ let protectDraft,hasIndependentEvidence=false;
+ const f=await nativeFixture(t,{codex:{
+  async checkCapabilities(context){if(protectDraft){await chmod(protectDraft,0o444);protectDraft=undefined;}return hasIndependentEvidence?verifiedBusinessHost.checkCapabilities(context):{};},
+  verifyHostAccess:context=>hasIndependentEvidence?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
+  verifyHostProbe:({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),
+  transport:{
+   async submit(envelope){ordinary.push(envelope);return {accepted:true};},
+   async wake(notice){wakes.push(notice);if(recovery&&wakes.length===1)return {accepted:false};if(recovery)return {accepted:true};throw new Error('受控宿主私有错误');}
+  }
+ }});
+ const operationId='diagnostic-disk-boundary';
+ await connectRole(f,'editing',operationId);
+ const base=`/api/projects/${f.project.id}`,pageId=f.project.pages[0].id,draftId='diagnostic-disk-draft',draftPath=base+'/pending-drafts/'+draftId;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const imported=await f.call(base+'/import',{pageId,name:'原按钮底板',png:png.toString('base64')});
+ const instance=imported.pages[0].instances.find(row=>row.type==='image');
+ const requirements='只加厚按钮底板边框';
+ const proposal=await f.call(base+'/revision-proposal',{pageId,instanceId:instance.id,requirements,maxCalls:1,stopCondition:'收到首份返回即停止'});
+ const approval=await f.call(base+'/approve-revision',{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'明确批准该实例一次'});
+ const requestId='original-diagnostic-disk-business';
+ const operation={path:'/api/component-codex/requests',input:{requestId,text:requirements,context:{projectId:f.project.id,pageId,instanceId:instance.id,componentId:proposal.row.id,approvalId:approval.id,maxCalls:1}}};
+ assert.equal((await f.call(base+'/pending-drafts',{id:draftId,role:'editing',operation})).httpStatus,200);
+ const review=async editor=>({confirmed:true,revision:(await editor.call(draftPath+'/review',{confirmed:true})).draft.revision});
+ const deliveries=async editor=>(await editor.call(f.base+'?operationId='+operationId)).delivery.deliveries;
+ async function settled(editor,status){
+  for(let n=0;n<100;n++){
+   const probe=wakes.at(-1)?.currentSessionClaim.requestId;
+   const delivery=(await deliveries(editor)).find(route=>route.requestId===probe);
+   if(delivery?.wake?.status===status&&(status==='queued'||delivery.wake.message))return probe;
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.fail('诊断唤醒回执未保存');
+ }
+ let oldProbe;
+ if(recovery){
+  const first=await f.call(draftPath+'/prepare-start',await review(f));
+  oldProbe=await settled(f,'unavailable');
+  const diagnostic=base+'/conversations/diagnostics/'+oldProbe;
+  assert.equal(first.draft.preparation.operation.operation.operationId,oldProbe);
+  assert.equal((await f.call(diagnostic+'/cancel',{confirmed:true})).operation.state,'cancelled');
+  const retained=await f.call(draftPath);
+  assert.equal(retained.draft.preparation.operation.operation.operationId,oldProbe);
+  assert.equal(retained.request,null);
+ }
+ const confirmation=await review(f),draftFile=join(f.service.directory(f.project.id),'.pending-drafts',draftId+'.json');
+ if(scenario==='competing'){
+  const competing=await f.call(base+'/conversations/diagnostics',{confirmed:true,role:'editing',operationId:'another-diagnostic',context:{kind:'component-generation',...operation.input.context}});
+  assert.equal(competing.httpStatus,200,competing.error);
+  const otherProbe=await settled(f,'queued');
+  assert.equal(competing.operation.operationId,otherProbe);
+  const blocked=await f.call(draftPath+'/prepare-start',confirmation);
+  assert.equal(blocked.draft.preparation.status,'blocked');
+  assert.match(blocked.draft.preparation.message,/相同资料范围已有其他只读诊断/);
+  assert.equal(blocked.draft.preparation.operation.operation.operationId,oldProbe);
+  hasIndependentEvidence=true;
+  await f.close();
+  const cold=await f.reopen();
+  assert.equal((await cold.call(draftPath)).draft.preparation.status,'blocked');
+  assert.equal((await cold.call(draftPath+'/submit',confirmation)).httpStatus,409);
+  assert.deepEqual((await deliveries(cold)).map(route=>route.requestId),[oldProbe,otherProbe]);
+  assert.deepEqual(wakes.map(wake=>wake.currentSessionClaim.requestId),[oldProbe,otherProbe]);
+  assert.deepEqual(ordinary,[]);
+  return;
+ }
+ try{
+  protectDraft=draftFile;
+  assert.equal((await f.call(draftPath+'/prepare-start',confirmation)).httpStatus,500);
+  const probe=await settled(f,recovery?'queued':'unknown');
+  assert.notEqual(probe,oldProbe);
+  const saved=JSON.parse(await readFile(draftFile,'utf8'));
+  assert.equal(saved.preparation.operation?.operation.operationId,oldProbe);
+  await f.close();
+  await chmod(draftFile,0o600);
+  const cold=await f.reopen();
+  hasIndependentEvidence=true;
+  assert.equal((await cold.call(base+'/conversations/preflight',{...operation.input.context,role:'editing',kind:'component-generation'})).ready,true);
+  const resumed=await cold.call(draftPath);
+  assert.equal(resumed.draft.preparation.operation.operation.operationId,probe);
+  assert.equal(resumed.draft.preparation.status,recovery?'waiting':'unknown');
+  assert.equal(resumed.request,null);
+  assert.deepEqual(resumed.draft.operation,operation);
+  assert.deepEqual(resumed.draft.approvalRefs,[approval.id]);
+  assert.deepEqual((await deliveries(cold)).map(route=>route.requestId),recovery?[oldProbe,probe]:[probe]);
+  assert.deepEqual(ordinary,[]);
+  assert.doesNotMatch(JSON.stringify(resumed),/draftIntent|tokenDigest|sessionToken|callbackToken|受控宿主私有/);
+  if(recovery){
+   const claim=await cold.call(f.base+'/claim',{operationId,requestId:probe,sessionToken:wakes.at(-1).currentSessionClaim.sessionToken});
+   assert.equal(claim.claimGranted,true);
+   const envelope=JSON.parse((await readFile(claim.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
+   assert.ok(!JSON.stringify(resumed).includes(envelope.callback.token));
+   const callback=await cold.call(new URL(envelope.callback.url).pathname,{operationId:probe,digest:envelope.diagnostic.digest},{Authorization:'Bearer '+envelope.callback.token});
+   assert.equal(callback.httpStatus,200,callback.error);
+   const completed=await cold.call(draftPath);
+   assert.equal(completed.draft.requestId,requestId);
+   assert.equal(completed.draft.preparation.operation.operation.operationId,probe);
+   assert.equal(completed.draft.stage,'submitted');
+   const countDispatches=async()=> (await deliveries(cold)).filter(route=>route.requestId===requestId).length+ordinary.filter(envelope=>envelope.requestId===requestId).length;
+   for(let n=0;n<100&&(await countDispatches())===0;n++)await new Promise(resolve=>setTimeout(resolve,10));
+   assert.equal(await countDispatches(),1);
+   assert.equal((await cold.call(draftPath+'/prepare-start',confirmation)).draft.requestId,requestId);
+   assert.equal(await countDispatches(),1);
+  }else{
+   const rereviewed=await review(cold);
+   assert.equal((await cold.call(draftPath+'/submit',rereviewed)).httpStatus,409);
+   const rechecked=await cold.call(draftPath+'/prepare-start',rereviewed);
+   assert.equal(rechecked.draft.preparation.operation.operation.operationId,probe);
+   assert.equal(rechecked.draft.preparation.status,'unknown');
+   assert.deepEqual(ordinary,[]);
+   assert.deepEqual((await deliveries(cold)).map(route=>route.requestId),[probe]);
+  }
+  assert.deepEqual(wakes.filter(wake=>wake.currentSessionClaim.requestId!==requestId).map(wake=>wake.currentSessionClaim.requestId),recovery?[oldProbe,probe]:[probe]);
+ }finally{await chmod(draftFile,0o600);}
 });
 
 async function terminalWakeFixture(t,options={}){

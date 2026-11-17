@@ -10,39 +10,40 @@ const clone=value=>structuredClone(value);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 
 // 诊断只登记宿主实际执行的只读证据；浏览器与聊天回写均不能自报能力。
-export function createHostDiagnostics({service,transport,verifyProbe,checkArtifacts,getConnectionGeneration,withUnclaimedDiagnosticWake,directory=join(service.root,'.host-diagnostics'),now=()=>Date.now()}){
+export function createHostDiagnostics({service,transport,verifyProbe,checkArtifacts,getConnectionGeneration,unclaimedDiagnosticWake,directory=join(service.root,'.host-diagnostics'),now=()=>Date.now()}){
  let origin='',serial=Promise.resolve();const snapshots=new Map();
  const lock=fn=>{const next=serial.catch(()=>{}).then(fn);serial=next;return next;};
  const file=id=>join(directory,hash(id)+'.json');
+ // 草稿先保存准备意图。用该意图定位诊断文件，重开时无需重新计算资料范围。
+ const draftProbeId=(id,role,draftIntent)=>'probe-'+hash({id,role,draftIntent});
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(error){if(error.code==='ENOENT')return null;throw new ProjectError('宿主诊断记录无法读取，请核对原操作',409);}};
  async function save(value){await mkdir(directory,{recursive:true});const temp=file(value.operationId)+'.'+randomUUID()+'.tmp';await writeFile(temp,JSON.stringify(value),{mode:0o600});await rename(temp,file(value.operationId));snapshots.set(value.operationId,clone(value));}
  function selection(id,role){const s=service.conversationState(id);if(!['planning','editing'].includes(role))throw new ProjectError('聊天职责无效');const binding=s[role]?.current;if(!binding||!s.codexProject)throw new ProjectError('请先核验并保存本工程的职责聊天',409);return {binding,codexProject:s.codexProject};}
  const view=r=>r?{operationId:r.operationId,kind:'host-diagnostic',workspaceId:r.workspaceId,role:r.role,bindingId:r.binding.id,state:r.state,createdAt:r.createdAt,message:r.message??null,...(r.wakeOutcome?{wakeOutcome:r.wakeOutcome}:{}),requiredFiles:r.files.map(f=>({path:f.path,sha256:f.sha256})),capabilities:r.capabilities??{}}:null;
  async function evidence(id,role,binding){const generation=await getConnectionGeneration(),r=await read('evidence-'+id+'-'+role);return r?.binding.id===binding.id&&r.connectionGeneration===generation?r:null;}
- async function recordWakeOutcome(r){
+ async function recordWakeOutcome(r,expired){
   const stopped=r.state==='cancelled',state=stopped?r.cancelledFrom:r.state;
-  if(r.callbackReceived||r.wakeOutcome||state!=='submitting'&&(state!=='waiting'||!r.deliveryMessage))return;
+  if(r.callbackReceived||r.wakeOutcome||state!=='submitting'&&(!['waiting','expired'].includes(state)||!r.deliveryMessage))return;
   const {id:bindingId,threadId,host:hostId}=r.binding;
   const scope={projectId:r.workspaceId,bindingId,threadId,hostId,role:r.role};
-  await withUnclaimedDiagnosticWake?.({requestId:r.operationId,scope},async wake=>{
-   r.wakeOutcome=wake;
-   if(!stopped){
-    r.state=wake.status==='unavailable'?'failed':'unknown';
-    r.message=wake.status==='unavailable'?
-     '宿主未接收唤醒通知。原任务与批准保留，请恢复连接后重新审阅。':
-     '宿主唤醒接收结果未知。原任务与批准保留，请核对原诊断。';
-   }
-   await save(r);
-  });
+  const wake=await unclaimedDiagnosticWake?.({requestId:r.operationId,scope});
+  if(!wake||!stopped&&(expired||state==='expired')&&wake.status!=='unavailable')return;
+  r.wakeOutcome=wake;
+  if(!stopped){
+   r.state=wake.status==='unavailable'?'failed':'unknown';
+   r.message=wake.status==='unavailable'?
+    '宿主未接收唤醒通知。原任务与批准保留，请恢复连接后重新审阅。':
+    '宿主唤醒接收结果未知。原任务与批准保留，请核对原诊断。';
+  }
+  await save(r);
  }
  async function finalize(r){
-  if(r?.state==='cancelled')await recordWakeOutcome(r);
-  if(!r||['verified','cancelled','expired','blocked','failed'].includes(r.state))return r;
-  if(now()>=r.expiresAt){r.state='expired';r.message='只读诊断已过期，原任务与实际执行状态保留；不会重复投递';await save(r);return r;}
-  if(!r.callbackReceived){
-   await recordWakeOutcome(r);
-   return r;
-  }
+  if(!r)return r;
+  const expired=now()>=r.expiresAt;
+  await recordWakeOutcome(r,expired);
+  if(['verified','cancelled','expired','blocked','failed'].includes(r.state))return r;
+  if(expired){r.state='expired';r.message='只读诊断已过期，原任务与实际执行状态保留；不会重复投递';await save(r);return r;}
+  if(!r.callbackReceived)return r;
   const current=selection(r.workspaceId,r.role);if(current.binding.id!==r.binding.id||await getConnectionGeneration()!==r.connectionGeneration){r.state='blocked';r.message='聊天或本机连接已变化，诊断证据保留在原归属';await save(r);return r;}
   const verified=await verifyProbe?.({workspaceId:r.workspaceId,bindingId:r.binding.id,proof:{threadId:r.binding.threadId,projectId:r.binding.projectId},challenge:{operationId:r.operationId,digest:r.digest,createdAt:r.createdAt,expiresAt:r.expiresAt,expectedProject:r.binding.projectId,expectedHost:r.binding.host,command:r.command,code:r.code,...(r.executionProtocol?{executionProtocol:r.executionProtocol,runner:clone(r.runner)}:{}),...(r.loaderCode?{loaderCode:r.loaderCode}:{}),files:clone(r.files),images:clone(r.images),...(r.deliveryMessage?{deliveryMessage:clone(r.deliveryMessage)}:{})}});
   if(verified?.status!=='verified'){r.state='pending-native';r.message='已收到诊断回写，等待核对当前聊天的实际执行记录';await save(r);return r;}
@@ -56,6 +57,12 @@ export function createHostDiagnostics({service,transport,verifyProbe,checkArtifa
   await save({...r,operationId:'evidence-'+r.workspaceId+'-'+r.role,files:[...files.values()]});await save(r);return r;
  }
  async function inspect(id,operationId){return lock(async()=>{const r=await read(operationId);if(!r||r.workspaceId!==id)throw new ProjectError('未找到本工程宿主诊断',404);return {operation:view(await finalize(r))};});}
+ async function inspectDraftIntent(id,role,draftIntent,{settle=true}={}){return lock(async()=>{
+  const operationId=draftProbeId(id,role,draftIntent),r=await read(operationId);
+  if(!r)return null;
+  if(r.operationId!==operationId||r.workspaceId!==id||r.role!==role||r.draftIntent!==draftIntent)throw new ProjectError('原草稿准备与只读诊断归属不符',409);
+  return {operation:view(settle?await finalize(r):r)};
+ });}
  // 状态核对不完成诊断、不核验原生证据；最终缓存复核与领取决定之间不让出执行权。
  async function snapshotRequest(envelope,decide){
   const saved=await read(envelope.requestId),cached=snapshots.get(envelope.requestId),terminal=r=>['verified','cancelled','expired','blocked','failed'].includes(r?.state),r=terminal(saved)?saved:cached??saved,c=envelope.conversation;
@@ -63,19 +70,25 @@ export function createHostDiagnostics({service,transport,verifyProbe,checkArtifa
   const status=now()>=r.expiresAt&&!['verified','cancelled','blocked','failed'].includes(r.state)?'expired':r.state;
   return decide({status,claimable:['prepared','submitting','waiting'].includes(status)&&!r.callbackReceived});
  }
- async function prepare(id,input){return lock(async()=>{
+ async function prepare(id,input,{draftIntent}={}){return lock(async()=>{
   if(input.confirmed!==true)throw new ProjectError('请明确确认当前任务的只读宿主准备',409);
   const {binding,codexProject}=selection(id,input.role),raw=clone(input.context??input),context={...raw.context,...raw};delete context.context;if(context.kind==='visual-draft'&&context.pageId){const visual=visualPageState(service.current(id),context.pageId);if(visual.input?.digest===context.inputDigest)context.visualInput=clone(visual.input);}const artifacts=await checkArtifacts({id,input:context,binding}),manifest=artifacts.manifest;
   const blocked=artifacts.checks.find(c=>c.id==='artifacts'&&!c.ready);
   if(blocked)throw new ProjectError(blocked.detail||'必要资料尚未就绪，请恢复原任务资料',409);
   const previous=await evidence(id,input.role,binding),files=manifest.files.filter(f=>!previous?.files.some(old=>old.path===f.path&&old.sha256===f.sha256));
-  const connectionGeneration=await getConnectionGeneration(),scope=hash({executionProtocol:diagnosticProtocol,id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)}),key='probe-'+(input.operationId?hash({scope,intent:input.operationId}):scope);
+  const connectionGeneration=await getConnectionGeneration(),scope=hash({executionProtocol:diagnosticProtocol,id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)}),key=draftIntent?draftProbeId(id,input.role,draftIntent):'probe-'+(input.operationId?hash({scope,intent:input.operationId}):scope);
   const prior=await read(key);if(prior)return {operation:view(await finalize(prior))};
-  if(!files.length&&previous)return {operation:view(previous)};
+  if(!files.length&&previous){
+   if(draftIntent)return {diagnosticBlocked:true,message:'原资料已有核验记录，请核对当前任务缺少的宿主能力'};
+   return {operation:view(previous)};
+  }
   // 操作身份用于重入，资料范围仅用于合并在途核对；结束的原操作不会被重新投递。
   const active=await read('scope-'+scope),scoped=await finalize(await read(active?.currentOperationId??'probe-'+scope));
-  if(scoped&&!['failed','cancelled','expired','blocked'].includes(scoped.state))return {operation:view(scoped)};
-  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken)};
+  if(scoped&&!['failed','cancelled','expired','blocked'].includes(scoped.state)){
+   if(draftIntent)return {diagnosticBlocked:true,message:'相同资料范围已有其他只读诊断，请先核对该操作'};
+   return {operation:view(scoped)};
+  }
+  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken),...(draftIntent?{draftIntent}:{})};
   r.digest=hash({operationId:key,workspaceId:id,role:r.role,binding:r.binding,connectionGeneration,files:r.files,createdAt});
   const callbackUrl=origin+`/api/host/diagnostics/${key}/result`;
   await save(r);await save({schemaVersion:1,kind:'host-diagnostic-scope',operationId:'scope-'+scope,scope,workspaceId:id,role:r.role,bindingId:binding.id,connectionGeneration,currentOperationId:key});r.state='submitting';await save(r);
@@ -88,5 +101,5 @@ export function createHostDiagnostics({service,transport,verifyProbe,checkArtifa
  async function checkCapabilities({workspaceId,role,binding}){if(!binding)return {};const r=await evidence(workspaceId,role,binding);return clone(r?.capabilities??{});}
  async function verifyHostAccess({id,input,binding,manifest}){const role=input.role??binding.role,r=await evidence(id,role,binding);return {status:r?'verified':'unverified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:(r?.files??[]).map(f=>({...f,readable:true})),message:r?undefined:'当前资料尚未由本职责聊天实际读取；确认开始后自动核对'};}
  async function instructions(id,operationId){const r=await read(operationId);if(!r||r.workspaceId!==id)throw new ProjectError('未找到本工程宿主诊断',404);return {operation:view(r),code:r.executionProtocol===diagnosticProtocol?r.code:undefined};}
- return {setOrigin:value=>{origin=value;},prepare,inspect,snapshotRequest,receive,cancel,checkCapabilities,verifyHostAccess,instructions};
+ return {setOrigin:value=>{origin=value;},prepare,inspect,inspectDraftIntent,snapshotRequest,receive,cancel,checkCapabilities,verifyHostAccess,instructions};
 }

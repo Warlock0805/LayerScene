@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createReferencePlanning,digest} from '../../src/editor/reference-planning.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
@@ -129,7 +133,7 @@ test('永久停止后重新审阅只使用新批准，旧批准与其未开始�
  assert.match(page.$('#page-list').children.find(button=>button.dataset.pageId===f.pageId).textContent,/排队中/);
 });
 
-async function fixture(t){
+async function fixture(t,{prepare=true}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-unstarted-stop-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const service=new ProjectService(root),p=await service.create({name:'独立停止验收',width:512,height:512}),id=p.id,pageId=p.pages[0].id,planning=createReferencePlanning(service);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -142,8 +146,11 @@ async function fixture(t){
  const batch=await service.createAssemblyBatch(id,{operationId:'old-batch',pageId,listDigest:d.digest,confirmation:{productionReview:fixtureProductionReview(d)},members:['C01','C02'].map(componentId=>({componentId,approvalId:a.id,maxCalls:2}))});
  const hooks=portableHooks(service,componentExecutionHooks(service,createComponentGeneration(service,{adapter:async()=>{throw new Error('零图片验收不得调用工作流');}}).hooks));
  const input={requestId:batch.members[0].requestId,text:'制作底板',context:{projectId:id,pageId,batchId:batch.id,approvalId:a.id,componentId:'C01',maxCalls:2}};
- const record={...input,targetThreadId:coordinator,...await hooks.prepareRequest(input),status:'queued'};
- await hooks.onRecordChange(record);await hooks.saveRequest(record,'controlled-secret');
+ let record;
+ if(prepare){
+  record={...input,targetThreadId:coordinator,...await hooks.prepareRequest(input),status:'queued'};
+  await hooks.onRecordChange(record);await hooks.saveRequest(record,'controlled-secret');
+ }
  const current=service.current(id),liveBatch=current.sceneAssembly.batches[0];liveBatch.enabled=false;await service.save(id);
  const stopInput=()=>({batchId:batch.id,operationId:'stop-original',evidence:'已核对原执行权从未领取，停止原批次供当前范围重新审阅',expectedPageId:pageId,expectedBatchDigest:digest(liveBatch),expectedMemberRequestIds:liveBatch.members.map(m=>m.requestId)});
  return {root,service,id,pageId,planning,a,batch:liveBatch,record,hooks,input,stopInput};
@@ -276,4 +283,148 @@ test('公开停止接口认证后撤回原许可，迟到claim先被组件最外
  const resubmit=await post('/api/component-codex/requests',{...f.input,targetThreadId:coordinator,requestId:'resubmit-old-approval'},{'X-LayerScene-Session':binding.sessionToken});assert.equal(resubmit.status,409);assert.match(resubmit.body.error,/永久停止/);
  const restored=await post(`/api/projects/${f.id}/check-generation`,{requestId:f.record.requestId});assert.equal(restored.status,409);assert.match(restored.body.error,/永久停止/);
  assert.equal(f.service.current(f.id).componentGeneration.tasks[0].request.execution.state,'queued');assert.equal(f.service.current(f.id).referencePlanning.approvals.length,1);assert.equal(f.service.current(f.id).executionStops.length,1);
+});
+
+test('永久停止后迟到的终态回写保留原请求及工程存档，冷重开仍保持停止',async t=>{
+ const f=await fixture(t),base=`/api/projects/${f.id}`,requestId=f.record.requestId;
+ const requestFile=join(f.root,'.component-requests',createHash('sha256').update(requestId).digest('hex')+'.json');
+ const projectFile=join(f.root,f.id,'project.json');
+ let server;
+ async function restart(service){
+  if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  const running=await startTestServer(()=>createEditorServer({root:f.root,service,codex:{routing:false,componentExecution:true,
+   threadId:coordinator,transport:{async submit(){assert.fail('迟到回写验收不得重新派发');}}}}));
+  server=running.server;
+  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  return (path,body,headers={})=>fetch(running.origin+path,{method:body===undefined?'GET':'POST',
+   headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});
+ }
+ t.after(async()=>{if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}});
+ let request=await restart(f.service);
+ const stopped=await request(base+'/retire-unstarted-batch',f.stopInput());
+ assert.equal(stopped.status,200,await stopped.clone().text());
+ const {stop}=await stopped.json(),beforeRequest=await readFile(requestFile),beforeProject=await readFile(projectFile);
+ async function checkLateReturn(status,evidence={error:'迟到的执行状态'}){
+  const response=await request('/api/component-codex/callback/'+requestId,{requestId,targetThreadId:coordinator,status,...evidence},
+    {Authorization:'Bearer controlled-secret'});
+  const body=await response.json();
+  const currentRequest=await readFile(requestFile);
+  assert.equal(currentRequest.equals(beforeRequest),true,'原服务端请求改变为 '+JSON.parse(currentRequest).record.status);
+  assert.equal((await readFile(projectFile)).equals(beforeProject),true,'原工程归档不得被迟到回写修改');
+  assert.equal(response.status,409,JSON.stringify(body));
+  assert.match(body.error,/永久停止/);
+ }
+ await checkLateReturn('unknown');
+ await checkLateReturn('failed');
+ await checkLateReturn('completed',{response:'迟到的回复',source:{host:'controlled',interface:'test',responseId:'late'}});
+ const recovery=await request(base+'/generation-recovery');
+ assert.equal(recovery.status,200,await recovery.clone().text());
+ const [task]=(await recovery.json()).tasks;
+ assert.equal(task.nextAction,'view_original_record');
+ assert.equal(task.canContinue,false);
+ assert.deepEqual(task.request,JSON.parse(beforeRequest).record);
+ const mutation=await request(base+'/recover-generation',{requestId,evidence:'读取原记录'});
+ assert.equal(mutation.status,409,await mutation.clone().text());
+ assert.match((await mutation.json()).error,/永久停止/);
+ assert.equal((await readFile(requestFile)).equals(beforeRequest),true);
+ assert.equal((await readFile(projectFile)).equals(beforeProject),true);
+ request=await restart();
+ const reopen=await request(base+'/open',{});
+ assert.equal(reopen.status,200,await reopen.clone().text());
+ const project=await reopen.json();
+ assert.deepEqual(project.executionStops,[stop]);
+ assert.deepEqual(project.componentGeneration.tasks[0].request,JSON.parse(beforeRequest).record);
+ await checkLateReturn('failed');
+});
+
+test('永久停止冻结在途响应计时，普通暂停仍会超时并接受同一原请求的终态回写',async t=>{
+ const stopped=await fixture(t,{prepare:false}),paused=await fixture(t,{prepare:false});
+ const originals=[];
+ const timeoutMs=2000;
+ for(const f of [stopped,paused]){
+  const sent=[];
+  const running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,componentExecution:true,
+   threadId:coordinator,timeoutMs,transport:{async submit(envelope){sent.push(envelope);return {};}}}}));
+  t.after(async()=>{running.server.closeAllConnections();await new Promise(resolve=>running.server.close(resolve));});
+  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const session=(await(await fetch(running.origin+'/api/component-codex/binding')).json()).sessionToken;
+  async function api(path,body,headers={}){
+   const response=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',
+    headers:{'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Session':session,...headers},body:body===undefined?undefined:JSON.stringify(body)});
+   assert.ok(response.ok,await response.clone().text());return response.json();
+  }
+  const requestId=f.input.requestId,requestPath='/api/component-codex/requests/'+requestId,projectFile=join(f.root,f.id,'project.json');
+  const requestFile=join(f.root,'.component-requests',createHash('sha256').update(requestId).digest('hex')+'.json');
+  await api('/api/component-codex/requests',{...f.input,targetThreadId:coordinator});
+  const original=await api(requestPath);
+  assert.equal(original.status,'queued');
+  assert.equal(original.responseWait.status,'waiting');
+  assert.equal(sent.length,1);
+  if(f===stopped)await api(`/api/projects/${f.id}/retire-unstarted-batch`,f.stopInput());
+  const beforeRequest=await readFile(requestFile),beforeProject=await readFile(projectFile);
+  originals.push({api,original,requestPath,requestFile,projectFile,beforeRequest,beforeProject,envelope:sent[0]});
+ }
+ const [retired,ordinary]=originals;
+ const deadline=Date.parse(ordinary.original.responseWait.expiresAt)+2000;
+ let timedOut;
+ do{
+  timedOut=await ordinary.api(ordinary.requestPath);
+  if(timedOut.reasonCode==='response-timeout')break;
+  await delay(30);
+ }while(Date.now()<deadline);
+ assert.equal(timedOut.status,'unknown');
+ assert.equal(timedOut.reasonCode,'response-timeout');
+ assert.deepEqual(await retired.api(retired.requestPath),retired.original);
+ assert.equal((await readFile(retired.requestFile)).equals(retired.beforeRequest),true);
+ assert.equal((await readFile(retired.projectFile)).equals(retired.beforeProject),true);
+ const {requestId,callback,targetThreadId}=ordinary.envelope;
+ const late=await ordinary.api('/api/component-codex/callback/'+requestId,
+  {requestId,targetThreadId,status:'failed',error:'原执行者回报失败'},{Authorization:'Bearer '+callback.token});
+ assert.equal(late.status,'failed');
+ assert.equal(late.reasonCode,'execution-failed');
+ assert.deepEqual(JSON.parse(await readFile(ordinary.requestFile)).record,late);
+ assert.deepEqual(JSON.parse(await readFile(ordinary.projectFile)).componentGeneration.tasks[0].request,late);
+});
+
+test('原返回暂存失败时，并发永久停止保留待补存的原回写', {timeout:10000}, async t=>{
+ const f=await fixture(t),requestId=f.record.requestId,base=`/api/projects/${f.id}`;
+ const requestFile=join(f.root,'.component-requests',createHash('sha256').update(requestId).digest('hex')+'.json');
+ const beforeRequest=await readFile(requestFile),projectFile=join(f.root,f.id,'project.json'),beforeProject=await readFile(projectFile);
+ const running=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,componentExecution:true,
+  threadId:coordinator,transport:{async submit(){assert.fail('保存原回复不得重新派发');}}}}));
+ t.after(async()=>{running.server.closeAllConnections();await new Promise(resolve=>running.server.close(resolve));});
+ const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const session=(await(await fetch(running.origin+'/api/component-codex/binding')).json()).sessionToken;
+ const request=(path,body,headers={})=>fetch(running.origin+path,{method:body===undefined?'GET':'POST',
+  headers:{'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Session':session,...headers},
+  body:body===undefined?undefined:JSON.stringify(body)});
+ const staged=Promise.withResolvers(),rejectWrite=Promise.withResolvers();
+ const rename=fs.rename,controlled=t.mock.method(fs,'rename',async(from,to)=>{
+  if(to===requestFile&&JSON.parse(await readFile(from,'utf8')).record.pendingReturn){
+   staged.resolve();
+   await rejectWrite.promise;
+   throw Object.assign(new Error('受控原返回暂存失败'),{code:'EIO'});
+  }
+  return rename(from,to);
+ });
+ syncBuiltinESMExports();
+ try{
+  const returned=request('/api/component-codex/callback/'+requestId,{requestId,targetThreadId:coordinator,status:'completed',
+   response:'待补存的原回复',source:{host:'controlled',interface:'test',responseId:'original-return'}},{Authorization:'Bearer controlled-secret'});
+  await staged.promise;
+  const stopping=request(base+'/retire-unstarted-batch',f.stopInput());
+  rejectWrite.resolve();
+  const [result,stop]=await Promise.all([returned,stopping]);
+  assert.ok(result.status>=500,await result.clone().text());
+  assert.equal(stop.status,409);
+  assert.match((await stop.json()).error,/原返回.*待补存/);
+  assert.equal((await readFile(requestFile)).equals(beforeRequest),true);
+  assert.equal((await readFile(projectFile)).equals(beforeProject),true);
+  const original=await(await request('/api/component-codex/requests/'+requestId)).json();
+  assert.equal(original.pendingReturn.event.source.responseId,'original-return');
+ }finally{
+  rejectWrite.resolve();
+  controlled.mock.restore();
+  syncBuiltinESMExports();
+ }
 });

@@ -28,7 +28,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -63,6 +63,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   const queueReason = (value) => ['busy', 'not-loaded'].includes(value) ? value : 'unverified';
   const terminal = (r) => ['completed', 'failed', 'closed'].includes(r.status);
+  const updateRecord = (record, update, options) => runRecordUpdate ? runRecordUpdate(record, update, options) : update();
   function clearResponseTimer(record) {
     clearTimeout(record.timer);
     timers.delete(record.timer);
@@ -78,10 +79,14 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   function expireResponseWait(record) {
     clearResponseTimer(record);
-    const error = record.responseWait.handoffReceived
-      ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
-      : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
-    finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
+    return updateRecord(record, () => {
+      if (terminal(record) || record.responseWait.status !== 'waiting') return;
+      const error = record.responseWait.handoffReceived
+        ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
+        : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
+      finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
+      return record.persisting;
+    }, { background: true });
   }
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
@@ -107,6 +112,18 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         delete r.persistenceError;
       }).catch(() => { r.persistenceError = '请求记录保存失败，请保留当前页面并检查工程目录权限。'; });
     }
+  }
+  async function processProgress(record, event) {
+    const application = await progressRequest(record, event);
+    if(event.result?.operation==='execution-start'&&application?.status==='execution-started'&&record.execution?.startedAt&&record.execution.executorId===event.result.executorId){
+      clearResponseTimer(record);
+      record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
+    }
+    return application;
+  }
+  function persistCallback(record, event, application) {
+    finish(record, application?.requestStatus??event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
+    return record.persisting;
   }
   async function submit(input) {
     if (!input || (!resolveTarget&&input.targetThreadId !== threadId)) throw bad(409, '提交目标与绑定聊天不匹配。');
@@ -152,7 +169,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
       return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } },
         {handoffExpiresAt:Date.parse(record.createdAt)+directHandoffInitialMs});
-    }).then((receipt) => {
+    }).then((receipt) => updateRecord(record, () => {
       const directHandoff = receipt?.delivery === 'direct' && receipt.handoffAcknowledgement === true;
       if (directHandoff) {
         const expiresAt = new Date(Date.parse(record.createdAt) + directHandoffInitialMs).toISOString();
@@ -161,9 +178,11 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
       else if (record.status === 'unknown' && record.lastConfirmedStatus === 'submitting') finish(record, 'unknown', { receipt, lastConfirmedStatus: 'queued', reasonCode: record.reasonCode==='response-timeout'?'response-timeout':queueReason(receipt?.reasonCode) });
       if (directHandoff) scheduleResponseWait(record);
-    }).catch((error) => {
+      return record.persisting;
+    }, { background: true })).catch((error) => updateRecord(record, () => {
       if (record.lastConfirmedStatus === 'submitting') finish(record, error.delivery === 'rejected' ? 'failed' : 'unknown', { reasonCode: error.reasonCode ?? 'delivery-unknown', error: `提交结果${error.delivery === 'rejected' ? '未接收' : '待核实'}：${error.message}` });
-    });
+      return record.persisting;
+    }, { background: true }));
     return view(record);
   }
   async function acknowledgeDirectHandoff(envelope, { sessionId, sha256 }, verify) {
@@ -342,7 +361,17 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     const record=await loadRequest(requestId);if(!record)throw bad(404,'原请求认证记录不存在，请核对原聊天。');
     if(record.processing)await record.processing;
     if(record.persisting)await record.persisting;
-    if(terminal(record)){if(record.persistenceError){const snapshot=structuredClone(view(record));delete snapshot.persistenceError;if(saveRequest)await saveRequest(snapshot);if(onRecordChange)await onRecordChange(snapshot);delete record.persistenceError;}return view(record);}
+    if(terminal(record)){
+      if(record.persistenceError)await updateRecord(record, async () => {
+        if(!record.persistenceError)return;
+        const snapshot=structuredClone(view(record));
+        delete snapshot.persistenceError;
+        if(saveRequest)await saveRequest(snapshot);
+        if(onRecordChange)await onRecordChange(snapshot);
+        delete record.persistenceError;
+      });
+      return view(record);
+    }
     if(!record.pendingReturn)throw bad(409,'尚无已收到的原返回；请先核对原调用，禁止重新生成。');
     if(!completeRequest)throw bad(409,'该任务尚无返回保存入口。');
     if(!record.retrying)record.retrying=(async()=>{
@@ -380,12 +409,18 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         releaseMutation=await beginMutation?.();
         if(record.acknowledging)await record.acknowledging.catch(()=>{});
         if(record.retrying)await record.retrying;
-        if (record.processing) await record.processing;
+        while (record.processing) await record.processing;
         const wait=record.responseWait;
         if(wait?.directHandoff&&!record.execution?.startedAt&&!terminal(record)){
-          if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt)))expireResponseWait(record);
+          if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt))){
+            const expiring=expireResponseWait(record);
+            if(runRecordUpdate){
+              await expiring;
+              while(record.processing)await record.processing;
+            }
+          }
           if(record.responseWait.status==='expired'&&(event.status==='queued'||event.status==='running'&&event.result?.operation==='execution-wait')){
-            if(record.persisting)await record.persisting;
+            await updateRecord(record, () => record.persisting);
             if(saveRequest&&record.persistenceError)throw bad(503,record.persistenceError);
             return send(200,view(record));
           }
@@ -424,25 +459,56 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           throw bad(409, '请求已有确定结果；冲突回写不会覆盖原结果。');
         }
         if (event.status === 'queued' && record.lastConfirmedStatus === 'running') return send(200, view(record));
-        let application;
+        let application, waitingExecution;
         if (event.status === 'running' && progressRequest) {
-          record.processing = Promise.resolve().then(() => progressRequest(record, event));
-          try { application = await record.processing; } finally { record.processing = null; }
-          if(event.result?.operation==='execution-start'&&application?.status==='execution-started'&&record.execution?.startedAt&&record.execution.executorId===event.result.executorId){
-            clearResponseTimer(record);
-            record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
-          }
+          // 排队回执先在副本上计算，工程锁通过后才写回原记录。
+          const progressRecord = runRecordUpdate && ['execution-claim','execution-wait'].includes(event.result?.operation)
+            ? {...record,execution:structuredClone(record.execution)} : record;
+          record.processing = Promise.resolve().then(() => processProgress(progressRecord, event));
+          try {
+            application = await record.processing;
+            if (progressRecord !== record) {
+              if (progressRecord.execution?.reservedAt) record.execution = progressRecord.execution;
+              else waitingExecution = progressRecord.execution;
+            }
+          } finally { record.processing = null; }
         }
         if (event.status === 'completed' && completeRequest) {
-          if(record.pendingReturn&&!isDeepStrictEqual(record.pendingReturn.event,event))throw bad(409,'原返回尚待保存，禁止用其他结果替换。');
-          record.pendingReturn={event:structuredClone(event),receivedAt:record.pendingReturn?.receivedAt??new Date().toISOString()};
-          record.processing = Promise.resolve().then(async()=>{if(record.persisting)await record.persisting;if(saveRequest)await saveRequest(structuredClone(view(record)));return completeRequest(record,event);});
+          let admitted = false;
+          record.processing = Promise.resolve().then(async () => {
+            await updateRecord(record, async () => {
+              if (record.pendingReturn && !isDeepStrictEqual(record.pendingReturn.event, event)) throw bad(409,'原返回尚待保存，禁止用其他结果替换。');
+              record.pendingReturn={event:structuredClone(event),receivedAt:record.pendingReturn?.receivedAt??new Date().toISOString()};
+              admitted = true;
+              if(record.persisting)await record.persisting;
+              if(saveRequest)await saveRequest(structuredClone(view(record)));
+            });
+            return completeRequest(record,event);
+          });
           try { application = await record.processing; delete record.pendingReturn; }
-          catch(error){if(error.status&&error.status<500){delete record.pendingReturn;if(saveRequest)await saveRequest(structuredClone(view(record)));}else{record.pendingReturn.error=error.message;finish(record,'unknown',{reasonCode:'return-save-failed',error:'原返回保存未完成，请恢复保存同一返回。'});if(record.persisting)await record.persisting;}throw error;}
+          catch(error){
+            if(!admitted)throw error;
+            await updateRecord(record, async () => {
+              if(error.status&&error.status<500){
+                delete record.pendingReturn;
+                if(saveRequest)await saveRequest(structuredClone(view(record)));
+              }else{
+                record.pendingReturn.error=error.message;
+                finish(record,'unknown',{reasonCode:'return-save-failed',error:'原返回保存未完成，请恢复保存同一返回。'});
+                if(record.persisting)await record.persisting;
+              }
+            });
+            throw error;
+          }
           finally { record.processing = null; }
         }
-        finish(record, application?.requestStatus??event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
-        if (record.persisting) await record.persisting;
+        const updating = updateRecord(record, () => {
+          if(waitingExecution)record.execution=waitingExecution;
+          return persistCallback(record,event,application);
+        });
+        if (runRecordUpdate) record.processing = updating;
+        try { await updating; }
+        finally { if (runRecordUpdate && record.processing === updating) record.processing = null; }
         if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
         return send(200, { ...view(record), ...(application === undefined ? {} : { application }) });
       }

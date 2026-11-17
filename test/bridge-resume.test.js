@@ -107,6 +107,74 @@ test('重启后直接重提原请求沿用完整完成记录，相同完成幂�
   assert.equal((await (await restarted.read(input.requestId)).json()).application.versionId, 'version-one');
 });
 
+test('并发的不同完成回写只保存、应用一份原返回', {timeout:10000}, async (t) => {
+  const hooks = await storage(t);
+  const progressReady = Promise.withResolvers(), resumeProgress = Promise.withResolvers(), bothCallbacks = Promise.withResolvers();
+  let delivered, mutations = 0, updates = Promise.resolve();
+  const applied = [];
+  const bridge = await launch(t, {
+    ...hooks,
+    beginMutation() { if (++mutations === 4) bothCallbacks.resolve(); },
+    runRecordUpdate(record, update) {
+      const operation = updates.then(update);
+      updates = operation.catch(() => {});
+      return operation;
+    },
+    async progressRequest() { progressReady.resolve(); await resumeProgress.promise; },
+    async completeRequest(record, event) { applied.push(event.response); return { versionId: 'original-version' }; },
+    transport: { async submit(envelope) { delivered = envelope; return { receipt: 'accepted' }; } },
+  });
+  const id = 'concurrent-completion';
+  assert.equal((await bridge.submit({ requestId: id, text: '冻结的制作请求' })).status, 202);
+  const callback = event => bridge.callback(id, delivered.callback.token, event);
+  const progress = callback({status:'running'});
+  await progressReady.promise;
+  const complete = response => callback({status:'completed',response,source:{host:'controlled',interface:'test',responseId:response}});
+  const first = complete('第一份回执'), second = complete('第二份回执');
+  await bothCallbacks.promise;
+  resumeProgress.resolve();
+  assert.equal((await progress).status,200);
+  const callbacks = await Promise.all([first,second]);
+  assert.deepEqual(callbacks.map(value=>value.status).sort(),[200,409]);
+  const accepted = await callbacks.find(value=>value.ok).json();
+  assert.deepEqual(applied,[accepted.response]);
+  const {record} = await hooks.restoreRequest(id);
+  assert.equal(record.status,'completed');
+  assert.equal(record.response,accepted.response);
+  assert.deepEqual(record.source,accepted.source);
+});
+
+test('直接交接到期时，并发失败回写只有一份成为终态', {timeout:10000}, async t=>{
+  const hooks=await storage(t),bothCallbacks=Promise.withResolvers();
+  let delivered,callbacks=0,updates=Promise.resolve();
+  const bridge=await launch(t,{
+    ...hooks,
+    async beginMutation(){
+      if(!delivered)return;
+      if(++callbacks===2)bothCallbacks.resolve();
+      await bothCallbacks.promise;
+    },
+    runRecordUpdate(record,update){
+      const operation=updates.then(update);
+      updates=operation.catch(()=>{});
+      return operation;
+    },
+    transport:{async submit(envelope){delivered=envelope;return {delivery:'direct',handoffAcknowledgement:true};}},
+  });
+  const id='concurrent-failure-after-deadline';
+  assert.equal((await bridge.submit({requestId:id,text:'原冻结交接'})).status,202);
+  const before=await(await bridge.read(id)).json();
+  assert.equal(before.responseWait.directHandoff,true);
+  t.mock.method(Date,'now',()=>Date.parse(before.responseWait.expiresAt)+1);
+  const fail=error=>bridge.callback(id,delivered.callback.token,{status:'failed',error});
+  const results=await Promise.all([fail('第一份失败回报'),fail('第二份失败回报')]);
+  assert.deepEqual(results.map(value=>value.status).sort(),[200,409]);
+  const accepted=await results.find(value=>value.ok).json();
+  const {record}=await hooks.restoreRequest(id);
+  assert.equal(record.status,'failed');
+  assert.equal(record.error,accepted.error);
+});
+
 test('历史请求经显式证据恢复协调凭据，保存后可回写且始终没有新增派发', async (t) => {
   const hooks = await storage(t);
   const bridge = await launch(t, { ...hooks, transport: { async submit() { assert.fail('恢复协调不能派发'); } } });

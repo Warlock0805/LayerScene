@@ -3,7 +3,7 @@ import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { copyConversationSources } from './conversation-bindings.js';
 import { rebindProductionExperienceImages } from './production-experience.js';
-import { executionStopped, retainObservedExecution } from './unstarted-batch-retirement.js';
+import { executionStopped, retainObservedExecution, retainUnsettledRequest } from './unstarted-batch-retirement.js';
 
 export const PORTABLE_LIMIT = 256 * 1024 * 1024;
 const digest = b => createHash('sha256').update(b).digest('hex');
@@ -46,10 +46,30 @@ export function assertApprovalExecution(s, id, approvalId) {
  if (executionStopped(s.current(id),'approval',approvalId)) fail(s,'该原批准已永久停止，不再授予执行或图片调用许可。');
  if (portable(s,id)?.approvalIds?.includes(approvalId)) fail(s, '原工程的历史批准不授予副本派发权；请为副本当前范围另行确认新增预算。');
 }
+export function requestExecutionStopped(project,requestId) {
+ const task=project.componentGeneration?.tasks.find(t=>t.requestId===requestId);
+ return executionStopped(project,'request',requestId)||executionStopped(project,'approval',task?.approval?.id);
+}
 export function assertRequestExecution(s,id,requestId) {
- const project=s.current(id),task=project.componentGeneration?.tasks.find(t=>t.requestId===requestId);
- if(executionStopped(project,'request',requestId)||executionStopped(project,'approval',task?.approval?.id))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
+ const project=s.current(id);
+ if(requestExecutionStopped(project,requestId))fail(s,'该原请求已永久停止，不再领取执行权或接收执行回写。');
  if(portable(s,id)?.requestIds?.includes(requestId))fail(s,'该历史请求属于原工程；副本保留其状态，请回原工程核对，不重新投递原请求。');
+}
+export function updateComponentRequest(s,record,update,{background=false}={}) {
+ const id=record.context?.projectId;
+ if(typeof id!=='string'||record.context.kind==='page-closeout')return update();
+ // 状态与请求快照共用永久停止的工程锁。后台通知遇到已停止范围时直接结束。
+ const invoke=()=>{
+  if(background&&(!s.projects.has(id)||requestExecutionStopped(s.current(id),record.requestId)))return;
+  assertRequestExecution(s,id,record.requestId);
+  return update();
+ };
+ // 领取已由准入锁登记，永久停止会核对该证据。让同页控制继续读取已领取的状态。
+ if(record.execution?.reservedAt)return invoke();
+ return s.candidateOperation(id,async()=>{
+  try{return await invoke();}
+  finally{retainUnsettledRequest(s,record);}
+ });
 }
 export function assertBatchExecution(s,id,batch) {
  if(executionStopped(s.current(id),'batch',batch.id))fail(s,'该未开始批次已永久停止；原批准、请求与预算记录保留供核对，不能恢复执行。');

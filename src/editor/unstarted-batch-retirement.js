@@ -12,6 +12,15 @@ const present=value=>value!==undefined&&value!==null&&value!==false;
 const validId=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
 const fail=(service,message)=>{throw service.editError(`不能停止未开始批次：${message}`,409);};
 const observedReservations=new WeakMap();
+const unsettledRequests=new WeakMap();
+
+export function retainUnsettledRequest(service,record) {
+ const key=`${record.context.projectId}:${record.requestId}`;
+ let requests=unsettledRequests.get(service);
+ if(!record.pendingReturn&&!record.persistenceError){requests?.delete(key);return;}
+ if(!requests)unsettledRequests.set(service,requests=new Map());
+ requests.set(key,record);
+}
 
 function unclaimedExecution(execution){
  if(execution?.state!=='queued')return false;
@@ -100,6 +109,9 @@ export async function retireUnstartedBatch(service,id,input){
    return {approvalId,maxCalls:a.maxCalls,allocations:members.map(m=>({componentId:m.componentId,requestId:m.requestId,maxCalls:m.maxCalls})),original:copy(a)};
   });
   const members=batch.members.map(m=>{
+   const unsettled=unsettledRequests.get(service)?.get(`${id}:${m.requestId}`);
+   if(unsettled?.pendingReturn)fail(service,'本服务已收到原返回且待补存，须先保全原回写');
+   if(unsettled?.persistenceError)fail(service,'本服务的原请求状态尚未保存，请先保全原回写');
    if(observedReservations.get(service)?.has(`${id}:${m.requestId}`))fail(service,'本服务已观察到原执行权领取，须保留原执行者');
    const matches=affected.filter(t=>t.requestId===m.requestId);
    if(matches.length>1||m.taskId&&!matches.some(t=>t.id===m.taskId))fail(service,'原任务已移除或归属不唯一');

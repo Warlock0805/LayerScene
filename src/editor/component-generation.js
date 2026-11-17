@@ -20,7 +20,7 @@ import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js
 import { correctionFor } from './component-review.js';
 import {captureProductionCorrection,freezeProductionExperience} from './production-experience.js';
 import { guardRedesignProduction } from './scene-redesign.js';
-import { archivedTask, assertTaskExecution, assertApprovalExecution, recoveryStatus, archivedBytes, readRequestImage, requestArtifact } from './portable-project.js';
+import { archivedTask, assertTaskExecution, assertApprovalExecution, assertRequestExecution, requestExecutionStopped, recoveryStatus, archivedBytes, readRequestImage, requestArtifact } from './portable-project.js';
 import {approvedPhaseLimits} from './component-phase-limits.js';
 import {assertAlphaReady,freezeAlphaAttempt,verifyAlphaStart,verifyAlphaReturn} from './component-alpha-isolation.js';
 import {createFallbackSuccessor} from './component-fallback-successor.js';
@@ -250,6 +250,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
  async function recoverUnlocked(id,{requestId},pausedControlId){
   if(archivedTask(service,id,taskOf(id,requestId).id))return (await recoveryStatus(service,id)).tasks.find(r=>r.task?.requestId===requestId);
   const predecessor=taskOf(id,requestId);
+  const retired=task=>({task:copy(task),request:copy(task.request??null),issues:['该原请求已永久停止，原批准与预算记录保留供核对。'],remainingCalls:0,canContinue:false,nextAction:'view_original_record',dispatchGranted:false});
+  if(requestExecutionStopped(service.current(id),requestId))return retired(predecessor);
   if([...(state(id).successorProposals??[]),...(state(id).intermediateProposals??[]),...(state(id).singleProposals??[]),...(state(id).solidSingleProposals??[])].some(p=>p.predecessorTaskId===predecessor.id)){
    const uncertain=predecessor.inFlight||predecessor.requestStatus==='unknown';
    return {task:copy(predecessor),issues:uncertain?['前驱原调用仍待核对，独立后继停止新增调用']:[],remainingCalls:0,canContinue:false,checkpoint:hash(JSON.stringify(predecessor)),reference:copy(predecessor.identity??null),nextAction:uncertain?'verify_original_call':'stop_at_approved_limit',dispatchGranted:false,authority:null,request:copy(predecessor.request??null)};
@@ -373,6 +375,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   const nextAction=issues.length?'reconcile_evidence':t.inFlight||t.requestStatus==='unknown'?'verify_original_call':['applied','candidate','conflict','adopted'].includes(t.status)?'return_to_canvas':t.status==='delivered'?'complete_delivery':t.status==='saved_pending_review'?'review_candidate':remainingCalls===0?'stop_at_approved_limit':t.status==='needs_targeted_review'?'review_repeated_failures':'continue_original_task';
   const checkpoint=hash(JSON.stringify({approvalId:t.approval?.id,listDigest:t.listDigest,listingSha256:t.listingSha256,sourceSha256:t.source?.sha256,contractSha256:inspected?.initialization?.contract_sha256??null,reference:verifiedReference?{sha256:verifiedReference.reference_sha256,box:verifiedReference.bbox}:null,paused:inspected?.paused===true,reservedCalls:inspected?.status?.reserved_calls??0,circuitOpen:inspected?.status?.circuit_open??false,allDelivered:inspected?.status?.all_components_delivered??false,nextAction:nativeAction??null,next:inspected?.status?.next?{phase:inspected.status.next.phase,state:inspected.status.next.state}:null,stages:(inspected?.stages??[]).map(stage=>({componentId:stage.component_id,phase:stage.phase,components:stage.progress.components.map(c=>({attemptId:c.attempt_id??null,state:c.status,generationRevision:c.generation_revision??null,candidateSha256:c.candidate_sha256??null,outputSha256:c.output_sha256??null,reviewSha256:c.review_note?hash(JSON.stringify(c.review_note)):null,lifetimeCalls:c.lifetime_imagegen_calls??0,contentAttempts:c.content_attempts??0,reservedAttemptIds:c.reserved_attempt_ids??[]}))})).sort((a,b)=>`${a.componentId}:${a.phase}`.localeCompare(`${b.componentId}:${b.phase}`))}));
   const recovery={issues,remainingCalls,canContinue,candidateRecovery,checkpoint,reference:verifiedReference,nextAction,authentication:stored?.tokenDigest?'original_callback':'coordination_required',checkedAt:new Date().toISOString()};
+  if(requestExecutionStopped(service.current(id),requestId))return retired(taskOf(id,requestId));
   t.recovery=checkingPause?{...recovery,canContinue:false}:recovery;await service.save(id);
   return {task:copy(t),...recovery,authority:inspected??null,dispatchGranted:false,request:copy(t.request??null)};
  }
@@ -510,6 +513,8 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   assertBatchAuthorization(service,p,batch);
   const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,authorization:copy(batch.confirmation?.authorization??null),productionReview:copy(batch.confirmation?.productionReview??null),source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
   const context={...t,workflow,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
+  assertRequestExecution(service,p.id,input.requestId);
+  if(!local)assertApprovalExecution(service,p.id,a.id);
   tasks.push(copy(context));await service.save(p.id);
   const prepared={context};preparedRequests.set(preparedKey,{input:copy(input),prepared:copy(prepared)});return prepared;
  }

@@ -37,7 +37,7 @@ import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
-import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution } from './portable-project.js';
+import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution, updateComponentRequest } from './portable-project.js';
 import { retireUnstartedBatch, unstartedBatchRetirementState } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
@@ -253,7 +253,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       void advance(record.context.projectId,{batchId:batch.id,automatic:true}).then(()=>continuous.assemble(record.context.projectId,batch.id)).catch(error=>{batch.lastError=error.message;void service.save(record.context.projectId).catch(()=>{});});
     }
   }};
-  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks))});
+  const componentBridge=createBridge({threadId:componentThreadId,apiPrefix:'/api/component-codex',...routing('editing','component',portableHooks(service,finalComponentHooks)),
+   runRecordUpdate:(record,update,options)=>updateComponentRequest(service,record,update,options)});
   async function acknowledgeVisualHandoff(envelope,proof,verifyScope){
     const {projectId}=envelope.context;
     await clientConnection.getConnectionGeneration();
@@ -944,6 +945,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='generation-recovery')return send(200,await generation.recoverAll(id));
         if(req.method==='GET'&&action==='generation-candidate'&&assetId)return send(200,await generation.candidateImage(id,assetId,url.searchParams.get('background')),'image/png');
         if(req.method==='POST'&&action==='continue-generation'){
+          assertRequestExecution(service,id,body.requestId);
           if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           if(recovery.canContinue!==true)throw new ProjectError('当前原任务未通过原预算续作核对，请先核对原调用、证据与剩余额度',409);
@@ -954,6 +956,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,{...recovery,...coordination,dispatchGranted:false});
         }
         if(req.method==='POST'&&action==='recover-generation'){
+          assertRequestExecution(service,id,body.requestId);
           if(service.current(id).componentImageCoordination?.images.some(image=>image.owner&&image.members.some(m=>m.requestId===body.requestId)))return send(200,await taskContinuation.begin(id,{...body,stage:'component'},`http://${host}`));
           const recovery=await generation.recover(id,body);
           const record=await generation.coordinationRecord(id,body);

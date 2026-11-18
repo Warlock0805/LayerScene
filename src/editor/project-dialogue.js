@@ -15,8 +15,13 @@ import {analysisStage,analysisControlActions,analysisSchedulingState,analysisTar
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 const unreadableOutcome={kind:'unreadable-evidence'};
+const notStartedResponse={status:'not-started',id:null,rawText:''};
+const isNotStartedResponse=response=>isDeepStrictEqual(response,notStartedResponse);
 const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
- !task.startedAt&&task.response?.status==='not-started'&&task.response.id===null&&task.response.rawText==='';
+ !task.startedAt&&isNotStartedResponse(task.response);
+const awaitingReturn=task=>task.status==='running'&&task.saveStatus==='saved'&&task.usageStatus==='unknown'&&
+ typeof task.startedAt==='string'&&!!task.startedAt&&isNotStartedResponse(task.response)&&
+ task.validation?.status==='not-run'&&task.result===undefined;
 function analysisRevision(task) {
  return {id:task.id,lineageId:task.sourceRevision?.lineageId??task.id,parentRevisionId:task.sourceRevision?.id??null,taskId:task.id,context:task.context,
   result:task.result,kind:'analysis',createdAt:task.updatedAt??task.createdAt};
@@ -176,10 +181,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!memory)return {kind:error.code==='ENOENT'?'missing':'unreadable'};
    saved=memory;
   }
-  // 展示为 saving 或待补存时，工程任务仍未写入原响应。
-  const awaitingReturn=(task.status==='queued'||task.status==='running')&&task.response?.status==='not-started';
-  if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response))||
-   !awaitingReturn&&!isDeepStrictEqual(saved.response,task.response))return {kind:'invalid'};
+  if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response)))return {kind:'invalid'};
+  // 只有已落盘的运行中空壳可以先取得原回执，再写入工程任务。
+  if(task.status==='queued'||(task.status==='running'?!awaitingReturn(task):!isDeepStrictEqual(saved.response,task.response)))
+   return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
  async function resultView(id,task,accountId) {
@@ -287,7 +292,6 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  }
  async function state(id,pageId) {
   const accountId=await subscription.dialogueAccountId();
-  const usage=await subscription.dialogueUsage();
   const project=service.current(id);
   const context=dialogueContext(service,project,pageId),versions=dialogueVersions(project);
   const referenceOptions=localDialogueReferences(project,context);
@@ -298,6 +302,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const suiteProduction=draft?.dialogueRevisionId&&draft.scopeDigest===project.suitePlanning.scope?.digest?
    {revisionId:draft.dialogueRevisionId,planDigest:draft.digest,targets:project.pages.filter(page=>!page.deletedAt)
     .map(page=>dialogueContext(service,project,page.id))}:null;
+  const usage=await subscription.dialogueUsage();
   return structuredClone({context,tasks,...versions,referenceOptions,handoff,imageSource,layoutPlanningOptions:planning,suiteProduction,usage});
  }
  async function replace(id,taskId,changes) {
@@ -533,7 +538,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
     ...(planning?{planning:planning.details}:{}),...(suite?{suite}:{}),...(productionReview?{productionReview}:{}),
-    accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
+    accountId,status:'queued',usageStatus:'not-dispatched',response:{...notStartedResponse},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
    await service.save(id,{projectDialogue:{...project.projectDialogue,tasks:[...tasks,task]}});
    const key=keyFor(id,task.id);
    const analysisOptions=planning?{prompt:layoutStylePrompt,images:planning.images,details:{planning:task.planning}}:suite?suiteDialogueRequest(task):undefined;
@@ -548,11 +553,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const {kind,record:original}=await readOriginalReturn(id,task),response=original?.response??task.response;
    if(kind==='invalid')return unreadableOutcome;
    const {accountId}=task;
-   if(kind==='missing'&&task.status==='running'&&task.startedAt&&task.usageStatus==='unknown'&&
-     response?.status==='not-started'&&response.id===null&&response.rawText==='')
-    return {kind:'recognized-unknown',accountId};
+   const awaiting=awaitingReturn(task);
+   if(kind==='missing'&&awaiting)return {kind:'recognized-unknown',accountId};
    const reported=Object.keys(response?.usage??{}).length>0;
-   if(!original||task.status==='completed'){
+   if(!original||!awaiting){
     // 工程终态作为对账依据时，保存状态、校验结果和用量必须与原响应一致。
     if(task.saveStatus!=='saved'||!isOriginalResponse(response)||task.usageStatus!==(reported?'reported':'unknown')||
      kind==='unreadable'&&task.status!=='completed')return unreadableOutcome;

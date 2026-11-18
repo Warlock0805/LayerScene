@@ -746,45 +746,133 @@ test('平台直接返回 429 时暂停同一订阅账号的派发，只有明确
 });
 
 test('读取原分析证据期间订阅到期，工程对话隐藏一次新分析资格',async t=>{
- let now=Date.now();
+ const connectedAt=Date.now();
+ let now=connectedAt;
  const f=await fixture(t,undefined,{subscriptionOptions:{now:()=>now}});
- const projectId=f.project.id,requestId='original-before-expiration';
+ const projectId=f.project.id,requestId='original-before-expiration',viewId='original-return-for-view';
  const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
- const projectFile=join(f.privateDirectory,'..','projects',projectId,'project.json');
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json');
  const journal=join(f.privateDirectory,'.subscription','usage.json');
  await f.close();
  const project=JSON.parse(await readFile(projectFile,'utf8'));
- project.projectDialogue={...project.projectDialogue,tasks:[{id:requestId,kind:'text-analysis',context,
+ const task={id:requestId,kind:'text-analysis',context,
   input:{text:'核对签到规则。'},references:[],accountId:account.id,status:'running',startedAt:new Date(now).toISOString(),
-  saveStatus:'saved',usageStatus:'unknown',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}}]};
+  saveStatus:'saved',usageStatus:'unknown',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}};
+ project.projectDialogue={...project.projectDialogue,tasks:[task,{...task,id:viewId}]};
  await writeFile(projectFile,JSON.stringify(project));
  const entry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
  await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,block:'subscription-platform-rate-limit',pending:[entry]}]}));
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const viewFile=join(returns,hash(viewId)+'.json');
+ await mkdir(returns,{recursive:true});
+ // 此回执只由任务展示读取，用量账本只核对另一项原分析。
+ await writeFile(viewFile,JSON.stringify({
+  requestDigest:hash(JSON.stringify([viewId,task.input,context,task.kind,task.references])),accountId:account.id,
+  response:{status:'completed',id:'resp_before_expiration',rawText:JSON.stringify(result),usage:{}}
+ }));
 
  const reopened=await f.start();
  await reopened.api('/api/projects/'+projectId+'/open',{});
- assert.equal((await reopened.api(f.path)).usage?.canTryOnce,true);
+ const before=await reopened.api(f.path);
+ assert.equal(before.usage?.canTryOnce,true);
+ assert.equal(before.tasks[1].status,'save-failed');
  const originalRead=fs.readFile;
  const callsBefore=f.remote.calls.length;
- let evidenceRead=false;
+ let expireOnRead;
  const clock=t.mock.method(fs,'readFile',async (path,...options)=>{
-  const data=await originalRead(path,...options);
-  if(path===projectFile&&!evidenceRead){evidenceRead=true;now+=3600_000;}
+  const data=originalRead(path,...options);
+  if(path===expireOnRead){expireOnRead=undefined;now+=3600_000;}
   return data;
  });
  syncBuiltinESMExports();
  try{
-  const dialogue=await reopened.api(f.path);
-  assert.equal(evidenceRead,true);
-  assert.equal(dialogue.usage,null);
-  const subscription=await reopened.api('/api/subscription');
-  assert.equal(subscription.status,'expired');
-  assert.equal(subscription.usage.canTryOnce,false);
+  for(const path of [projectFile,viewFile]){
+   now=connectedAt;
+   expireOnRead=path;
+   const dialogue=await reopened.api(f.path);
+   assert.equal(expireOnRead,undefined);
+   assert.equal(dialogue.tasks[1].status,'save-failed');
+   assert.equal(dialogue.usage,null,path===viewFile?'展示读取独立原回执时过期':'对账读取工程时过期');
+   const subscription=await reopened.api('/api/subscription');
+   assert.equal(subscription.status,'expired');
+   assert.equal(subscription.usage.canTryOnce,false);
+  }
   assert.equal(f.remote.calls.length,callsBefore);
  }finally{
   clock.mock.restore();
   syncBuiltinESMExports();
  }
+});
+
+test('原分析回执与工程保存状态矛盾时，冷重开后的新分析零派发',async t=>{
+ let sent=0;
+ const f=await fixture(t,()=>{sent++;return completed();});
+ const projectId=f.project.id,requestId='original-before-reconciliation';
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对签到规则。'};
+ const noReturn={status:'not-started',id:null,rawText:''};
+ const original={id:requestId,kind:'text-analysis',context,input,references:[],accountId:account.id,
+  status:'running',startedAt:'2026-11-18T00:00:00Z',saveStatus:'saved',usageStatus:'unknown',
+  response:noReturn,validation:{status:'not-run'}};
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json'),journal=join(f.privateDirectory,'.subscription','usage.json');
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const requestDigest=hash(JSON.stringify([requestId,input,context,original.kind,original.references]));
+ const entry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
+ await f.close();
+ const project=JSON.parse(await readFile(projectFile,'utf8'));
+ await mkdir(returns,{recursive:true});
+ const originalFile=join(returns,hash(requestId)+'.json');
+ await writeFile(originalFile,JSON.stringify({requestDigest,accountId:account.id,
+  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}}));
+ await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,pending:[entry]}]}));
+ const saveOriginal=changes=>writeFile(projectFile,JSON.stringify({
+  ...project,projectDialogue:{...project.projectDialogue,tasks:[{...original,...changes}]}
+ }));
+
+ for(const [operationId,changes] of [
+  ['queued-with-return',{status:'queued',startedAt:undefined,usageStatus:'not-dispatched'}],
+  ['running-with-nonempty-placeholder',{response:{...noReturn,id:'resp_conflict',rawText:'已有原文'}}],
+  ['running-with-reported-usage',{usageStatus:'reported'}]
+ ]){
+  await t.test(operationId,async()=>{
+   await saveOriginal(changes);
+   const reopened=await f.start(),before=sent;
+   try{
+    await reopened.api('/api/projects/'+projectId+'/open',{});
+    await reopened.api(f.path,{...input,operationId});
+    const settled=await waitForTask(reopened.api,f.path,task=>task.id===operationId&&['blocked','completed'].includes(task.status));
+    assert.equal(sent-before,0);
+    assert.equal(settled.code,'subscription-usage-receipt-unverified');
+    assert.equal(settled.usageStatus,'not-dispatched');
+   }finally{
+    await reopened.close();
+   }
+  });
+ }
+ await t.test('账本无待对账时，畸形排队占位也不能继续原 ID',async()=>{
+  await rm(originalFile);
+  await writeFile(journal,JSON.stringify({version:1,accounts:[]}));
+  await saveOriginal({status:'queued',startedAt:undefined,usageStatus:'not-dispatched',
+   response:{...noReturn,usage:{},code:'responses-rate-limit'}});
+  const reopened=await f.start(),before=sent;
+  try{
+   await reopened.api('/api/projects/'+projectId+'/open',{});
+   assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+   const resume=await reopened.request('/api/projects/'+projectId+'/task-control',{
+    stage:'dialogue-analysis',action:'resume',requestId,operationId:'resume-malformed-queued'
+   });
+   if(resume.ok)await waitForTask(reopened.api,f.path,task=>task.id===requestId&&task.status==='completed');
+   assert.equal(sent-before,0);
+   assert.equal(resume.status,409);
+   assert.equal((await reopened.api(f.path)).tasks[0].controlActions.includes('resume'),false);
+  }finally{
+   await reopened.close();
+  }
+ });
 });
 
 test('订阅预留落盘期间原证据变化会撤销本次预留并拦截派发',async t=>{

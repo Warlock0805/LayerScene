@@ -62,17 +62,21 @@ export function validateSuiteDialogue(service, task, value, project) {
  }
 }
 
-function validateSuiteComponents(service, task, value, previous) {
+function validateSuiteComponents(service, task, value, previous, manualRevision = false) {
  const {scope,style}=task.suite;
- const plan=normalizeSuitePlan(service,value,{pages:scope.pages,scopeDigest:scope.digest},style,previous);
- const {dependencies,productionOrder,issues}=suiteDependencies(service,value.dependencies,plan);
- return {...plan,phase:'components',dependencies,productionOrder,issues:[...plan.issues,...issues],
+ const plan=normalizeSuitePlan(service,value,{pages:scope.pages,scopeDigest:scope.digest},style,previous,{manualRevision});
+ const {issues,...dependencies}=suiteDependencies(service,value.dependencies,plan,manualRevision?previous?.retainedDependencies:undefined);
+ return {...plan,phase:'components',...dependencies,issues:[...plan.issues,...issues],
   status:issues.length?'partial':plan.status};
 }
 
-function suiteDependencies(service, input, plan) {
+function suiteDependencies(service, input, plan, priorRetained = []) {
  const fail=message=>{throw service.editError(message,409);};
- const resources=new Map(plan.sharedResources.map(item=>[item.key,item]));
+ const activeKeys=new Set(plan.sharedResources.map(item=>item.key));
+ const resources=new Map(plan.sharedResources.map(item=>[item.key,item.kind]));
+ for(const snapshot of plan.retainedPages??[])for(const item of snapshot.mapping){
+  if(!resources.has(item.sharedKey))resources.set(item.sharedKey,item.kind);
+ }
  if(!Array.isArray(input)||input.length>resources.size+plan.issues.length*200)fail('请提供制作依赖列表。');
  const dependencies=new Map(),seen=new Set(),issues=[];
  for(const item of input){
@@ -87,21 +91,30 @@ function suiteDependencies(service, input, plan) {
    issues.push({name:'制作依赖',message:'部分依赖关联到尚未通过校验的资源，待补齐清单后核对。'});
    continue;
   }
-  if(resources.get(resourceKey).kind!=='new')fail('制作依赖的目标须为新增资源。');
+  if(resources.get(resourceKey)!=='new')fail('制作依赖的目标须为新增资源。');
   dependencies.set(resourceKey,{resourceKey,requires,reason:reason.trim()});
  }
- const productionOrder=[],pending=new Set(),visited=new Set();
+ for(const item of priorRetained){
+  if(!seen.has(item.resourceKey)&&resources.get(item.resourceKey)==='new'&&item.requires.every(key=>resources.has(key)))
+   dependencies.set(item.resourceKey,item);
+ }
+ const productionOrder=[],pending=new Set(),available=new Map();
  function visit(key) {
-  if(resources.get(key).kind!=='new'||visited.has(key))return;
+  if(resources.get(key)!=='new')return activeKeys.has(key);
+  if(available.has(key))return available.get(key);
   if(pending.has(key))fail('制作依赖不能循环引用。');
   pending.add(key);
-  for(const required of dependencies.get(key)?.requires??[])visit(required);
+  let ready=activeKeys.has(key);
+  for(const required of dependencies.get(key)?.requires??[])if(!visit(required))ready=false;
   pending.delete(key);
-  visited.add(key);
-  productionOrder.push(key);
+  available.set(key,ready);
+  if(ready)productionOrder.push(key);
+  return ready;
  }
  for(const key of resources.keys())visit(key);
- return {dependencies:[...dependencies.values()],productionOrder,issues:issues.slice(0,1)};
+ const current=[],retainedDependencies=[];
+ for(const item of dependencies.values())(available.get(item.resourceKey)?current:retainedDependencies).push(item);
+ return {dependencies:current,productionOrder,issues:issues.slice(0,1),...(retainedDependencies.length?{retainedDependencies}:{})};
 }
 
 export function currentSuiteDialogue(project, task) {
@@ -122,7 +135,7 @@ export function reviseSuiteDialogue(service,project,task,source,body) {
    state.scope.digest!==task.suite.scope.digest||!state.scope.confirmation?.confirmed)
   throw service.editError('清单或页面范围已变化，请查看当前版本后修订。',409);
  if(!body.result)throw service.editError('请提供逐页清单、共用映射、状态建议和制作依赖。');
- return validateSuiteComponents(service,task,body.result,draft);
+ return validateSuiteComponents(service,task,body.result,draft,true);
 }
 
 export function applySuiteDialogue(project, task, revision) {
@@ -145,7 +158,7 @@ const componentsPrompt=[
  '每页 pageId 必须使用 scope.pages 中的 id。rows 为连续 C01 起的五列组件记录 {id,name,description,outputType,englishName}，outputType 仅单图或透明PNG。',
  'englishName 必须匹配 ^[a-z][a-z0-9-]{0,119}$，以小写英文字母开头，其余仅用小写英文字母、数字或连字符，且在同一页内唯一。',
  '每页还须给出 ordinaryTexts、artworkTexts、completions、ambiguities 四个数组。普通文字为 {content,owner:"独立文字层",classification:"fixed"|"variable"|"uncertain"}。每条 ordinaryTexts 都须在本页至少一个相关图片行的 description 中逐字写入完整 content，并用“排除”“不包含”或“去除”明确排除该文字。',
- '排除词放在一个短句的开头，后面直接列出完整文案，逐项加引号，用“和”或顿号连接。动态值未知时用 variable 和语义占位符，勿编造产品值。例如在背景 description 末尾追加“排除‘页面标题’和‘〈动态日期〉’”，对应 content 分别为“页面标题”和“〈动态日期〉”。',
+ '用独立短句列出排除的完整文案，逐项加引号，用“和”或顿号连接，用句号、分号或描述末尾结束列举。逗号只能连接排除项。引号和括号须配对，绘制或保留的描述也须与排除的文案一致。动态值未知时用 variable 和语义占位符，勿编造产品值。例如在背景 description 末尾追加“排除‘页面标题’和‘〈动态日期〉’”，对应 content 分别为“页面标题”和“〈动态日期〉”。',
  '艺术字为 {componentId,content}，补全为 {componentId,basis}，两者都须引用本页图片组件。歧义为 {componentIds,question}，componentIds 必须是非空数组，且只包含本页 rows 中实际存在的图片组件 ID。',
  '仅记录影响图片组件的必要歧义，例如已列出奖励图标 C02，但需确认图标的物品轮廓时填写 componentIds:["C02"]。没有相关图片组件时省略该条歧义，无歧义时返回空数组。普通文字的 classification 为 uncertain 时须有对应的本页歧义，在 textContents 中逐字填写所涉及的普通文字 content，并在 componentIds 中引用明确排除该文案的相关图片组件。局部失败可写 {pageId,status:"failed",error}。',
  'mapping 每页每行恰有一项 {pageId,componentId,kind}。reuse 或 state-variant 须给出 sourceComponentId、versionId、assessment {shape,function,fixedContent,color,material,state,evidence}。',

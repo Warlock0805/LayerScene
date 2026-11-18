@@ -19,6 +19,15 @@ function suiteResponse(text,id,contentType=null) {
  return new Response(Buffer.from(event),{headers:contentType===null?{}:{'content-type':contentType}});
 }
 
+function assertRewardDependency(plan,versionId) {
+ const versionKey='version:'+versionId;
+ assert.equal(plan.dependencies.length,1);
+ const [{resourceDigests,...dependency}]=plan.dependencies;
+ assert.deepEqual(dependency,{resourceKey:'new:reward-icon',requires:[versionKey],reason:'先确认底板的视觉间距'});
+ assert.deepEqual(Object.keys(resourceDigests),['new:reward-icon',versionKey]);
+ for(const value of Object.values(resourceDigests))assert.match(value,/^[a-f0-9]{64}$/);
+}
+
 async function fixture(t, respond, {allowProduction=false,contentType='text/event-stream'}={}) {
  const formal=await formalStyleFixture(t);
  const {version:style}=await formal.service.finalizeStyle(formal.id,formal.input);
@@ -217,7 +226,7 @@ test('缺少响应媒体类型时，整套规划在同一工程完成两阶段�
  assert.deepEqual(reused[0].uses,[{pageId:reward.pageId,componentId:'C01'},{pageId:history.pageId,componentId:'C01'}]);
  assert.match(files['pages/01-components.md'],/排除“签到奖励”和“〈奖励展示文案〉”/);
  assert.match(files['pages/02-components.md'],/排除“补签记录”和“〈补签日期〉”/);
- assert.deepEqual(plan.dependencies,[{resourceKey:'new:reward-icon',requires:['version:'+f.binding.versionId],reason:'先确认底板的视觉间距'}]);
+ assertRewardDependency(plan,f.binding.versionId);
  assert.equal(plan.maxCalls,0);
  assert.equal(plan.productionAuthorized,false);
  for(const [index,task] of [pages,components].entries()){
@@ -326,7 +335,7 @@ test('确认页面列表后按正式素材版本规划逐页复用和新增依�
  assert.equal(plan.sharedResources.find(item=>item.source).uses.length,2);
  assert.equal(plan.mapping[0].source.versionId,f.binding.versionId);
  assert.equal(plan.mapping[0].source.row.englishName,'background');
- assert.deepEqual(plan.dependencies,[{resourceKey:'new:reward-icon',requires:['version:'+f.binding.versionId],reason:'先确认底板的视觉间距'}]);
+ assertRewardDependency(plan,f.binding.versionId);
  assert.equal(plan.stateSuggestions[0].included,false);
  assert.match(files['pages/01-components.md'],/奖励图标/);
  assert.equal(plan.maxCalls,0);

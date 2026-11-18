@@ -9,7 +9,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { suiteDialogueRequest, validateSuiteDialogue } from '../../src/editor/dialogue-suite-planning.js';
+import { reviseSuiteDialogue, suiteDialogueRequest, validateSuiteDialogue } from '../../src/editor/dialogue-suite-planning.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 
@@ -115,6 +115,9 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   {description:'保留说明：奖励翻倍。排除“奖励翻倍”。',contents:['奖励翻倍'],valid:false},
   {description:'背景；保留签到奖励和补签记录；排除“签到奖励”。',contents:['签到奖励'],valid:false},
   {description:'保留签到奖励和返回（居中）；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'保留签到奖励（居中）和返回；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'保留签到奖励(居中)；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'保留标题（居中）；排除“标题”。',contents:['标题'],valid:false},
   {description:'排除“签到奖励”和返回（居中）。',contents:['签到奖励'],valid:false},
   {description:'背景；包含标题“活动规则”、按钮领取以及补签记录；排除“补签记录”。',contents:['补签记录'],valid:false},
   {description:'底板；排除标题“每日签到奖励”。',contents:['签到奖励'],valid:false},
@@ -126,6 +129,7 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   {description:'底板；排除说明：奖励翻倍。',contents:['说明：奖励翻倍'],valid:true},
   {description:'底板；排除说明：奖励翻倍。',contents:['奖励翻倍'],valid:true},
   {description:"底板；排除标题 'Boss's emblem'。",contents:["Boss's emblem"],valid:true},
+  {description:"底板；排除标题'领取'和'返回'。",contents:['领取','返回'],valid:true},
   {description:'保留返回（居中）和补签记录；排除“签到奖励”。',contents:['签到奖励'],valid:true},
   {description:'Café’s menu 金色纹饰；排除“领取”。',contents:['领取'],valid:true},
   {description:'金色‘边缘’纹饰；排除‘Cafe\u0301’s menu’和‘领取’。',contents:['Cafe\u0301’s menu','领取'],valid:true},
@@ -369,6 +373,7 @@ test('仅修订依赖理由允许保留未改动的旧文案快照，导出及�
 test('同键资源规格变化时保留历史依赖，回到原蓝底规格后才能恢复制作顺序',async t=>{
  const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
  const legacy=await legacySuiteDraft(f,n,scope,{dialogue:true,legacyDescription:'蓝色底板；排除“签到奖励”。'});
+ const legacyProject=(await n.call(n.base+'/open',{})).value;
  const edit=async(base,result,operationId)=>{
   const changed=await n.call(n.base+'/project-dialogue/revise',{operationId,sourceRevisionId:base.dialogueRevisionId,
    baseDigest:base.digest,result});
@@ -394,6 +399,28 @@ test('同键资源规格变化时保留历史依赖，回到原蓝底规格后�
  freshModel.mapping.push({pageId:freshA.pageId,componentId:'C01',kind:'reuse',
   sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment});
  freshModel.dependencies=[{...legacy.dependencies[0],reason:'本轮绿色边框叠在绿色底板上'}];
+ const legacyTask=structuredClone(legacyProject.projectDialogue.tasks[0]);
+ legacyTask.suite.basePlanDigest=legacy.digest;
+ await t.test('首次有效依赖保存两端资源摘要',()=>{
+  const initial={...task,suite:{...task.suite,basePlanDigest:null}};
+  const first=validateSuiteDialogue(f.service,initial,freshModel,beforeGreen);
+  assert.deepEqual(first.productionOrder,['new:base-0','new:base-1']);
+  assert.deepEqual(Object.keys(first.dependencies[0].resourceDigests??{}),['new:base-1','new:base-0']);
+  for(const value of Object.values(first.dependencies[0].resourceDigests))assert.match(value,/^[a-f0-9]{64}$/);
+ });
+ await t.test('旧有效依赖在普通修订或失败回退时沿用原规格和理由',()=>{
+  const historical=reviseSuiteDialogue(f.service,legacyProject,legacyTask,{id:legacy.dialogueRevisionId},
+   {baseDigest:legacy.digest,result:freshModel});
+  assert.deepEqual(historical.dependencies,[]);
+  assert.deepEqual(historical.retainedDependencies,retained.retainedDependencies);
+  const fallback=structuredClone(freshModel);
+  fallback.pages[0].status='failed';
+  fallback.pages[1].rows[0]={...freshModel.pages[0].rows[1],id:'C01'};
+  fallback.mapping=[{...candidate.mapping.find(item=>item.sharedKey==='base-0'),pageId:freshA.pageId,componentId:'C01'}];
+  const partial=validateSuiteDialogue(f.service,legacyTask,fallback,legacyProject);
+  assert.deepEqual(partial.productionOrder,['new:base-0']);
+  assert.deepEqual(partial.retainedDependencies,retained.retainedDependencies);
+ });
  const fresh=validateSuiteDialogue(f.service,task,freshModel,beforeGreen);
  assert.deepEqual(fresh.productionOrder,['new:base-0','new:base-1'],JSON.stringify({
   issues:fresh.issues,resources:fresh.sharedResources,retainedDependencies:fresh.retainedDependencies

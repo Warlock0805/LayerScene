@@ -115,18 +115,17 @@ function suiteDependencies(service, input, plan, previous, manualRevision) {
   if(bindCurrent!==undefined&&typeof bindCurrent!=='boolean')fail('bindCurrent 须为布尔值。');
   seen.add(resourceKey);
   const previousRetained=priorRetainedDependencies.get(resourceKey),previousActive=priorDependencies.get(resourceKey);
-  let resourceDigests,inheritedReason;
+  let resourceDigests,inheritedReason,derivedLegacyActive=false;
   if(sameRequirements(previousRetained,requirements)){
    resourceDigests=previousRetained.resourceDigests??frozenDependencyDigests(previousRetained,priorRetained,priorActive);
    inheritedReason=previousRetained.reason;
   }else if(sameRequirements(previousActive,requirements)){
-   resourceDigests=previousActive.resourceDigests;
+   derivedLegacyActive=!previousActive.resourceDigests;
+   resourceDigests=previousActive.resourceDigests??frozenDependencyDigests(previousActive,priorActive,priorRetained);
    inheritedReason=previousActive.reason;
-   if(!resourceDigests&&dependencyKeys(previousActive).some(key=>retained.get(key)&&retained.get(key)===priorActive.get(key))){
-    resourceDigests=frozenDependencyDigests(previousActive,priorActive,retained);
-   }
   }
-  const allFresh=dependencyKeys(item).every(key=>freshKeys.has(key));
+  const endpoints=dependencyKeys(item);
+  const allFresh=endpoints.every(key=>freshKeys.has(key));
   if(bindCurrent&&(!allFresh||resources.get(resourceKey)!=='new'))
    fail('重新绑定制作依赖须引用本轮通过校验的新增目标和依赖资源。');
   const rebind=bindCurrent||(!manualRevision&&resourceDigests&&allFresh);
@@ -137,8 +136,10 @@ function suiteDependencies(service, input, plan, previous, manualRevision) {
    continue;
   }
   if(!resourceDigests&&resources.get(resourceKey)!=='new')fail('制作依赖的目标须为新增资源。');
-  const savedReason=!manualRevision&&resourceDigests&&!rebind?inheritedReason:reason.trim();
-  dependencies.set(resourceKey,{resourceKey,requires,reason:savedReason,...(resourceDigests?{resourceDigests}:{})});
+  const legacyConflict=derivedLegacyActive&&endpoints.some(key=>active.has(key)&&resourceDigests[key]!==active.get(key));
+  const preserveReason=resourceDigests&&!rebind&&(!manualRevision||legacyConflict);
+  dependencies.set(resourceKey,{resourceKey,requires,reason:preserveReason?inheritedReason:reason.trim(),
+   resourceDigests:resourceDigests??frozenDependencyDigests(item,active,retained)});
  }
  if(manualRevision)for(const item of priorRetainedDependencies.values()){
   if(!dependencies.has(item.resourceKey))dependencies.set(item.resourceKey,{
@@ -164,7 +165,7 @@ function suiteDependencies(service, input, plan, previous, manualRevision) {
  const current=[],retainedDependencies=[];
  for(const item of dependencies.values()){
   if(available.get(item.resourceKey))current.push(item);
-  else retainedDependencies.push({...item,resourceDigests:item.resourceDigests??frozenDependencyDigests(item,active,retained)});
+  else retainedDependencies.push(item);
  }
  return {dependencies:current,productionOrder,issues:issues.slice(0,1),...(retainedDependencies.length?{retainedDependencies}:{})};
 }

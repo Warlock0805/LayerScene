@@ -87,8 +87,7 @@ const exclusionLead = /\s*(?:排除|不包含|去除)\s*[:：]?\s*/y;
 const visualLead = /\s*(?:绘制|保留|包含)\s*[:：]?\s*/y;
 const textLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]?$/;
 const bareTextLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]\s*/;
-const wordApostrophe = /(?<=[\p{L}\p{N}]\p{M}*)['’](?=[\p{L}\p{N}])/uy;
-const hanQuoteBoundary = /(?<=\p{Script=Han}\p{M}*)['’]|['’](?=\p{Script=Han})/uy;
+const wordApostrophe = /(?<=[[\p{Script=Latin}&&\p{L}]\p{N}]\p{M}*)['’](?=[[\p{Script=Latin}&&\p{L}]\p{N}])/vy;
 
 function scanDescription(description) {
   const clauses = [];
@@ -99,10 +98,7 @@ function scanDescription(description) {
     const char = description[i];
     if (char === "'" || char === '’') {
       wordApostrophe.lastIndex = i;
-      hanQuoteBoundary.lastIndex = i;
-      // 单引号可以紧连汉字，打开的引号在此处优先闭合。
-      if (wordApostrophe.test(description) &&
-        (quote?.close !== char || !hanQuoteBoundary.test(description))) continue;
+      if (wordApostrophe.test(description)) continue;
     }
     if (quote) {
       if (char === quote.close) {
@@ -159,7 +155,13 @@ function listedTargets(description, start, end, tokens, ordinaryContents, visual
       }
       if (atom) {
         const label = description.slice(itemStart, atom.start).trim();
-        const invalid = multipleAtoms || label && !textLabel.test(label) || description.slice(atom.end, token.start).trim();
+        const trailingText = description.slice(atom.end, token.start).trim();
+        const invalid = multipleAtoms || label && !textLabel.test(label) || trailingText;
+        if (visual && !multipleAtoms && !trailingText && label && atom.kind === 'group' && !atom.tokens.length) {
+          targets.add(label);
+          const unlabelled = label.replace(bareTextLabel, '');
+          if (unlabelled) targets.add(unlabelled);
+        }
         if (invalid) {
           if (!visual) return null;
         } else if (atom.kind === 'group') {

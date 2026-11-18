@@ -64,19 +64,30 @@ function validUsage(usage) {
  const fields = ['input_tokens','output_tokens','total_tokens'];
  return Object.fromEntries(fields.filter(key=>Number.isSafeInteger(usage?.[key])&&usage[key]>=0).map(key=>[key,usage[key]]));
 }
-function observedUnknownBlock(outcome){
- return outcome?.kind==='recognized-unknown'?responseBlocks.get(outcome.response?.code):undefined;
+function observedBlockFor(outcome){
+ if(outcome?.kind==='recognized-unknown'||outcome?.kind==='original-receipt')return responseBlocks.get(outcome.response?.code);
 }
 
 export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch,openBrowser=openSubscriptionBrowser,readOriginalOutcome:readOriginalOutcomes,now=Date.now} = {}) {
  const store = createSubscriptionStore({privateDirectory,projectRoot});
  const provider = createSubscriptionProvider(fetchImpl);
- let pending,feedback,latestView,journal,usageRevision=0,queue=Promise.resolve();
+ let pending,feedback,dialogueAccount,journal,usageRevision=0,queue=Promise.resolve();
  const live=new Set(),dirty=new Set();
  async function usageJournal(){return journal??=await store.readUsage();}
+ function rememberDialogueAccount(data){
+  const account=activeAccount(data);
+  dialogueAccount=account?{id:account.id,status:account.status,models:account.models,usageBlock:account.usageBlock,
+   tokens:{expiresAt:account.tokens?.expiresAt}}:null;
+ }
  async function read(){
   await usageJournal();
-  return store.read();
+  const data=await store.read();
+  rememberDialogueAccount(data);
+  return data;
+ }
+ async function write(data){
+  await store.write(data);
+  rememberDialogueAccount(data);
  }
  function usageRecord(id,create=false){
   let record=journal?.accounts.find(item=>item.id===id);
@@ -103,25 +114,33 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }
   return outcomes;
  }
- function usageGate(account,outcomes,retryKey){
+ function connectedEvidence(account){
+  return effectiveStatus(account)==='connected'?classifyPending(account):undefined;
+ }
+ function savedUsageBlock(account){
+  const record=usageRecord(account?.id);
+  return record&&Object.hasOwn(record,'block')?record.block:account?.usageBlock;
+ }
+ function usageGate(account,outcomes,{key:retryKey,recovering}={}){
   const record=usageRecord(account?.id);
   let hasPending=false,newRequestBlocked=false,observedBlock;
   for(const entry of record?.pending??[]){
    if(live.has(entry.key))continue;
    hasPending=true;
    const outcome=outcomes?.get(entry.key);
-   observedBlock??=observedUnknownBlock(outcome);
-   // 原记录留待核对。仅普通新提交可跳过已识别的未知结果或缺用量的已保存成功结果。
+   observedBlock??=observedBlockFor(outcome);
+   // 新提交可跳过已分类的普通未知或缺用量的已保存成功，原请求恢复仍需核对。
    const allowsNewRequest=outcome?.kind==='recognized-unknown'||outcome?.kind==='original-receipt'&&outcome.savedSuccessWithoutUsage;
    if(entry.retry||!allowsNewRequest)newRequestBlocked=true;
   }
   const unsaved=dirty.has(account?.id);
-  const savedBlock=record&&Object.hasOwn(record,'block')?record.block:account?.usageBlock;
+  const savedBlock=savedUsageBlock(account);
   const currentBlock=unsaved?record?.block??unverifiedUsage:savedBlock;
   return {
    block:observedBlock??(newRequestBlocked?unverifiedUsage:currentBlock),
    strictBlock:observedBlock??(hasPending?unverifiedUsage:currentBlock),
-   canTryOnce:!hasPending&&!unsaved&&boundedUsageBlocks.has(savedBlock)&&!record?.pending.some(item=>item.retry&&item.key!==retryKey)
+   canTryOnce:!(recovering?hasPending:newRequestBlocked)&&!observedBlock&&!unsaved&&
+    boundedUsageBlocks.has(savedBlock)&&!record?.pending.some(item=>item.retry&&item.key!==retryKey)
   };
  }
  async function persistUsage(){
@@ -141,8 +160,9 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }
   return pending;
  }
- function view(data,outcomes) {
+ async function view(data,outcomes) {
   const account = activeAccount(data);
+  outcomes??=await connectedEvidence(account);
   const usageRecordForAccount=usageRecord(account?.id);
   const status=effectiveStatus(account),models=modelState(account);
   const {block,canTryOnce}=usageGate(account,outcomes);
@@ -153,7 +173,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const usage = {path:'chatgpt-plan',remaining:null,link:usageLink,canTryOnce:status==='connected'&&modelsReady&&canTryOnce,
    message:usageMessages[block]??messages[block?.replace(/^subscription-/,'')]??'订阅限额和额外积分偏好由 ChatGPT 用量设置管理。',
    lastReported:usageRecordForAccount?.lastReportedUsage??account?.lastReportedUsage??null};
-  return latestView={
+  return {
    status,message,feedback:feedback??null,pending:authorizing,
    account:account?{id:account.id,label:account.email??'ChatGPT 账号'}:null,
    accounts:data.accounts.map(item=>({id:item.id,label:item.email??'ChatGPT 账号',status:effectiveStatus(item)})),
@@ -162,8 +182,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   };
  }
  async function getState() {
-  const data=await read(),account=activeAccount(data);
-  return view(data,effectiveStatus(account)==='connected'?await classifyPending(account):undefined);
+  return view(await read());
  }
  async function begin(origin, accountId) {
   const data = await read();
@@ -172,7 +191,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   if (accountId && !account) throw subscriptionError('subscription-account-unknown','未找到此本机 ChatGPT 账号。',404);
   if (!data.hostId) {
    data.hostId = 'urn:uuid:'+randomUUID();
-   await store.write(data);
+   await write(data);
   }
   const attempt = authorizationRequest({origin,hostId:data.hostId,account});
   pending = {...attempt,expiresAt:now()+10*60*1000};
@@ -212,14 +231,13 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    if (saved) data.accounts[data.accounts.indexOf(saved)] = account;
    else data.accounts.push(account);
    data.activeId = account.id;
-   await store.write(data);
+   await write(data);
    const usage=usageRecord(account.id);
    if(usage?.authorizationBlock&&account.status==='connected'){
     delete usage.authorizationBlock;
     usageRevision++;
     await persistUsage();
    }
-   view(data);
    feedback = messages[account.status];
    return {status:200,message:feedback};
   } catch (error) {
@@ -239,8 +257,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   account.tokens = tokenSet(result,now(),previous);
   account.status = hasPlan(account.tokens)?'connected':'identity-only';
   if (account.status==='identity-only') account.models = null;
-  view(data);
-  await store.write(data);
+  await write(data);
  }
  function disableAccount(account, code) {
   account.status = code==='subscription-ineligible'?'ineligible':'expired';
@@ -259,7 +276,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    outcomes=await classifyPending(account);
    for(const item of usage?.pending??[]){
     const outcome=outcomes.get(item.key);
-    if(outcome?.kind==='original-receipt'||observedUnknownBlock(outcome))applyUsageOutcome(account,item,outcome.response);
+    if(outcome?.kind==='original-receipt'||observedBlockFor(outcome))applyUsageOutcome(account,item,outcome.response);
    }
    if(usage||dirty.size)await persistUsage();
    feedback = '已检查当前 ChatGPT 账号的模型目录。';
@@ -268,7 +285,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    else account.models = {status:'unavailable',items:[],checkedAt:new Date(now()).toISOString()};
    feedback = error.status?error.message:'暂时无法检查 ChatGPT 模型目录。';
   }
-  await store.write(data);
+  await write(data);
   return view(data,outcomes);
  }
  async function signOut() {
@@ -282,7 +299,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   account.tokens = null;
   account.status = 'signed-out';
   account.models = null;
-  await store.write(data);
+  await write(data);
   pending = null;
   feedback = revoked===false?'已退出本机账号。远端撤销尚未确认，请在 ChatGPT 设置断开连接。':messages['signed-out'];
   return view(data);
@@ -292,7 +309,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const status=effectiveStatus(account);
   if(status!=='connected')throw subscriptionError('subscription-'+status,messages[status]);
   if(!hasPlan(account.tokens))throw subscriptionError('subscription-identity-only',messages['identity-only']);
-  const gate=usageGate(account,outcomes,key),block=recovering||usageRetry===true?gate.strictBlock:gate.block;
+  const gate=usageGate(account,outcomes,{key,recovering}),block=recovering||usageRetry===true?gate.strictBlock:gate.block;
   const retry=usageRetry===true&&gate.canTryOnce;
   if(block&&!retry)throw subscriptionError(block,usageMessages[block]??messages[block.replace(/^subscription-/,'')]);
   const catalog=modelState(account);
@@ -302,26 +319,23 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
  }
  async function prepareAnalysis({model,accountId,usageRetry,recovering}={}){
   const data=await read(),account=activeAccount(data);
-  view(data);
   if(!account||accountId&&accountId!==account.id)throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
   if(account.status!=='connected')throw subscriptionError('subscription-'+account.status,messages[account.status]);
   try{await renew(data,account);}
   catch(error){
    if(error.code==='subscription-expired'){
     disableAccount(account,error.code);
-    view(data);
-    await store.write(data);
+    await write(data);
    }
    throw error;
   }
-  const outcomes=await classifyPending(account);
-  view(data,outcomes);
+  const outcomes=await connectedEvidence(account);
   return authorizeModel(account,{model,accountId,usageRetry,recovering},outcomes);
  }
  async function dispatchAnalysis(input,invoke){
   const data=await read(),account=activeAccount(data);
   // 预留前核对原证据与同步平台门禁。
-  const outcomes=account?.id===input.accountId&&effectiveStatus(account)==='connected'?await classifyPending(account):undefined;
+  const outcomes=account?.id===input.accountId?await connectedEvidence(account):undefined;
   const authorization=authorizeModel(account,input,outcomes);
   const {projectId,requestId}=input,key=projectId+'/'+requestId,record=usageRecord(account.id,true);
   if(record.pending.some(item=>item.key===key))throw subscriptionError(unverifiedUsage,usageMessages[unverifiedUsage]);
@@ -331,7 +345,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   try{await persistUsage();}
   catch(error){record.pending=record.pending.filter(item=>item!==entry);live.delete(key);throw error;}
   try{
-   const latestOutcomes=await classifyPending(account);
+   const latestOutcomes=await connectedEvidence(account);
    const current=authorizeModel(account,{...input,key},latestOutcomes);
    if(!isDeepStrictEqual(outcomes??new Map(),latestOutcomes)||current.retry!==entry.retry)
     throw subscriptionError(unverifiedUsage,usageMessages[unverifiedUsage]);
@@ -375,9 +389,8 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    if(!account)return;
    if((blocked==='subscription-expired'||blocked==='subscription-ineligible')&&account.status==='connected'){
     disableAccount(account,blocked);
-    await store.write(data);
+    await write(data);
    }
-   view(data);
   });
  }
  return {
@@ -385,13 +398,15 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   currentAccountId:()=>serial(async()=>activeAccount(await read())?.id??null),
   // 对话只读刷新使用本机账号标识，派发和原返回补存仍核对当前授权。
   dialogueAccountId:()=>serial(async()=>{
-   if(latestView)return latestView.account?.id??null;
-   try{return view(await read()).account?.id??null;}catch{return null;}
+   if(dialogueAccount===undefined){try{await read();}catch{return null;}}
+   return dialogueAccount?.id??null;
   }),
   dialogueUsage:()=>serial(async()=>{
-   if(!latestView){try{view(await read());}catch{return null;}}
-   const usage=latestView.usage,account=latestView.account;
-   return usage.canTryOnce&&!dirty.has(account?.id)?{canTryOnce:true,link:usage.link}:null;
+   const account=dialogueAccount,models=modelState(account);
+   if(effectiveStatus(account)!=='connected'||models.status!=='listed'||!models.items.length||
+    !boundedUsageBlocks.has(savedUsageBlock(account)))return null;
+   const {canTryOnce}=usageGate(account,await connectedEvidence(account));
+   return canTryOnce?{canTryOnce:true,link:usageLink}:null;
   }),
   begin:(origin,id)=>serial(()=>begin(origin,id)),
   finish:query=>serial(()=>finish(query)),

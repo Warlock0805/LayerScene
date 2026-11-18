@@ -83,3 +83,20 @@ test('实际适配器的断流、缺媒体类型和通用 HTTP 错误可沿原�
   assert.deepEqual(outcome.response,response,label);
  }
 });
+
+test('HTTP 503 速率限制可识别无诊断的兼容形状，损坏形状仍拒绝',async t=>{
+ const scan=evidenceFixture(t);
+ const snapshot={status:'running',response:noReturn,usageStatus:'unknown',startedAt:'2026-11-18T00:00:00Z'};
+ const current=await requestDialogueAnalysis(()=>Response.json({error:{code:'rate_limit_exceeded'}},{status:503}),
+  {model:'controlled',accessToken:'fixture'},task);
+ assert.equal(current.diagnostic.httpStatus,503);
+ const {diagnostic,...legacy}=current;
+ assert.deepEqual(legacy,{status:'unknown',id:null,rawText:'',code:'responses-rate-limit'});
+ for(const response of [current,legacy]){
+  assert.deepEqual(await scan(snapshot,JSON.stringify(record(response))),{kind:'recognized-unknown',accountId,response});
+ }
+ for(const response of [{...legacy,code:undefined},{...legacy,id:'resp_wrong'},{...legacy,rawText:'unexpected'},
+  {...legacy,usage:{}},{...legacy,streamedText:''},{...current,diagnostic:{...diagnostic,httpStatus:429}}]){
+  assert.deepEqual(await scan(snapshot,JSON.stringify(record(response))),unverified);
+ }
+});

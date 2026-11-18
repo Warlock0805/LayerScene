@@ -99,11 +99,16 @@ function responseDiagnosticMessage(diagnostic,status) {
  return [reason,mediaType,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
 }
 
+function responseStatus(response,validation) {
+ if(response.status==='unknown')return 'unknown';
+ if(response.code===limitCode||response.code==='responses-rate-limit')return 'limited';
+ return validation.status==='valid'?'completed':'failed';
+}
+
 function finishResponse(service,response,task) {
  const {result,...validation}=checkResult(service,response,task);
- const {kind,planning}=task;
- const status=response.status==='unknown'?'unknown':response.code===limitCode||response.code==='responses-rate-limit'?'limited':
-  validation.status==='valid'?'completed':'failed';
+ const {kind}=task;
+ const status=responseStatus(response,validation);
  const message={
   unknown:response.diagnostic?.reason==='unexpected-media-type'?
    '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
@@ -544,18 +549,17 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(kind==='missing'&&task.status==='running'&&task.startedAt&&task.usageStatus==='unknown'&&
      response?.status==='not-started'&&response.id===null&&response.rawText==='')
     return {kind:'recognized-unknown',accountId};
-   if(!original&&!isOriginalResponse(response))return unreadableOutcome;
-   const reported=Object.keys(response.usage??{}).length>0;
-   const savedSuccess=task.status==='completed'&&task.saveStatus==='saved'&&response.status==='completed'&&
-    task.validation?.status==='valid'&&task.usageStatus===(reported?'reported':'unknown')&&
-    isDeepStrictEqual(response,task.response)&&isDeepStrictEqual(checkResult(service,response,task,project),{status:'valid',result:task.result});
-   if(!savedSuccess&&(kind==='unreadable'||task.status==='completed'||!original&&response.status==='completed'&&task.status!=='failed'))
-    return unreadableOutcome;
-   if(response.status==='unknown'){
-    if(!original&&(task.status!=='unknown'||task.saveStatus!=='saved'))return unreadableOutcome;
-    return {kind:'recognized-unknown',accountId,response};
+   const reported=Object.keys(response?.usage??{}).length>0;
+   if(!original||task.status==='completed'){
+    // 仅凭工程记录对账时，已保存状态、校验结果和用量必须与原响应一致。
+    if(task.saveStatus!=='saved'||!isOriginalResponse(response)||task.usageStatus!==(reported?'reported':'unknown')||
+     kind==='unreadable'&&task.status!=='completed')return unreadableOutcome;
+    const {result,...validation}=checkResult(service,response,task,project);
+    if(task.status!==responseStatus(response,validation)||!isDeepStrictEqual(validation,task.validation)||
+     !isDeepStrictEqual(result,task.result))return unreadableOutcome;
    }
-   return {kind:'original-receipt',accountId,response,savedSuccessWithoutUsage:savedSuccess&&!reported};
+   if(response.status==='unknown')return {kind:'recognized-unknown',accountId,response};
+   return {kind:'original-receipt',accountId,response,savedSuccessWithoutUsage:task.status==='completed'&&!reported};
   }catch{return unreadableOutcome;}
  }
  async function readOriginalOutcomes({projectId:id,requestIds}){

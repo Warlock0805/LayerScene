@@ -1,8 +1,8 @@
 # 20项任务验收状态
 
-集成分支 `codex/open-tasks-integration-20261110`。固定地址编辑器运行 `ee4acd28`，已安装叠境插件 `0.1.3`。单文字侧栏的真实验收见 U02 条目。见[运行回执](integrated-history-recovery-product-receipt.json)及[插件安装回执](w07-plugin-install-receipt.json)。
+集成分支 `codex/open-tasks-integration-20261110`。新聊天从[2026-11-12 交接](handoff-20261112.md)读取暂停状态、当前源码、固定地址服务和剩余授权。下表记录原 20 项验收。单文字侧栏的真实验收见 U02 条目及[插件安装回执](w07-plugin-install-receipt.json)。
 
-本范围11项完成、9项开放；全库138票为126 completed、3 wontfix、9开放。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
+本范围11项完成、9项开放；原138票为126 completed、3 wontfix、9开放。订阅协作11张新票及全库当前状态见[新旧任务状态总览](../subscription-workflow-plan/task-status.md)。原115张完成票与3张被替代票的结论保持，逐票复算见[ticket-resolution-audit.json](ticket-resolution-audit.json)。
 
 | 任务 | 验收结论 | 当前证据与剩余条件 |
 | --- | --- | --- |
@@ -35,4 +35,4 @@
 
 [固定地址五路线点验](canvas-local-browser.md)记录本地入口、审阅、返回和浏览器重开。[图片验收记录](image-validation-live.md)记录原主聊天的续期、真实资料核验、原请求、平台审批及独立验收准备。
 
-最终集成源码 ee4acd28 的122文件全量回归1554/1554通过，源码摘要一致。[全量回执](confirmed-integrated-regression-20261111/result.json) 真实宿主待验票仍按上表维护。
+`ee4acd28` 的122文件全量回归1554/1554通过，源码摘要一致。旁聊提交的专项测试和真实旧工程持续核验状态见[交接](handoff-20261112.md#工作区与旁聊成果)。[全量回执](confirmed-integrated-regression-20261111/result.json)

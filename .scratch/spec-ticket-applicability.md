@@ -1,8 +1,10 @@
 # 规格与任务适用关系
 
+订阅协作 11 张新票、全库当前统计及旧任务暂停边界统一见[新旧任务状态总览](subscription-workflow-plan/task-status.md)。下文保留原 138 票适用关系与历史核对范围。
+
 核对日期：2026-11-10。需求依据为已确认的[工程主聊天规格](unified-project-coordination/spec.md)、[方案确认](unified-project-coordination/design-review.md)及[ADR-0008](../docs/adr/0008-current-chat-coordination.md)。本索引只组织跨规格关系，不另行定义产品行为。
 
-上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。当前共138张票，126张completed、3张wontfix、9张开放；发布时115/3/20保留为历史快照。
+上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。原范围共138张票，126张completed、3张wontfix、9张开放；发布时115/3/20保留为历史快照。
 
 ## 当前使用规则
 
@@ -49,7 +51,7 @@
 3. 当前流程的文档同步不等待插件能力调查；插件同任务比较有其独立前置和验收，未完成时保持开放。
 4. 只有确认的行为缺口才进入补开发，不把旧标签、缺少完成标记或已失败的历史样本直接当作待实现功能。
 
-8份规格共138张票：当前126张`completed`、3张`wontfix`（被替代）、9张开放。本轮完成11票为连接02、04、05、06、07、09、13，画布02、07、10及工作流08。P06到期预检及原操作续期补修已合入3c19afad，按票内受控元数据和外部返回口径结合固定地址反馈复验恢复完成；此前短暂回到复验为历史节点。发布115/3/20及16项可独立开始保留为发布快照。
+原8份规格共138张票：126张`completed`、3张`wontfix`（被替代）、9张开放。本轮完成11票为连接02、04、05、06、07、09、13，画布02、07、10及工作流08。P06到期预检及原操作续期补修已合入3c19afad，按票内受控元数据和外部返回口径结合固定地址反馈复验恢复完成；此前短暂回到复验为历史节点。发布115/3/20及16项可独立开始保留为发布快照。
 
 连接12独立复核已合入21a59e45，第1/4/5项核对、第2/3/6项开放；当前七张整票前置重新成立，P12本身仍开放，不重新启动或改写其历史证据。当前开放9票为连接12；画布05、06、09、13、14、15、16；工作流07。画布06等待05，画布13等待06、09、14、15、16（07、10已完成），工作流07等待真实完整插件同任务对照。
 

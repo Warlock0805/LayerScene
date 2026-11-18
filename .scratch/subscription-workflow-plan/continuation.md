@@ -24,7 +24,7 @@
 优先使用现有 LayerScene 工具、公开工程操作、Codex 聊天工具、日志和原始文件；不能把直接改存档当作产品验收。电脑操作仅用于接口不能证明的实际桌面导航、可见入口、图片呈现及必要保存重开链。已有授权覆盖这些必要操作，无需逐次询问；用户再次明确停止时立即停止受影响操作。
 
 - 工作区 `E:\LayerScene`，集成分支 `codex/subscription-workflow-integration-20261112`。接手时现查 HEAD 和修改，不重建实施基线。
-- 产品运行副本 `E:\LayerScene\.scratch\worktrees\subscription-workflow-editor-delivery`，2026-11-18 核对源码为 `c37ac8ee`。唯一产品地址 `http://127.0.0.1:4325/`，数据为 `E:\LayerScene\.runtime\editor-projects`。主代理维护产品服务，更新前保存工程。子代理只用隔离测试，不另起产品服务。
+- 产品运行副本 `E:\LayerScene\.scratch\worktrees\subscription-workflow-editor-delivery`，2026-11-18 核对源码为 `16beace2`。唯一产品地址 `http://127.0.0.1:4325/`，数据为 `E:\LayerScene\.runtime\editor-projects`。主代理维护产品服务，更新前保存工程。子代理只用隔离测试，不另起产品服务。
 - 产品代理为本机 `http://127.0.0.1:10808`，回环地址排除；接手核对实际进程与环境。宿主程序路径必须是单个实际 `codex.exe`，不能把多个 `Get-Command` 结果拼成文件名。遵守 Windows 沙箱账户防冲突规则。
 - 六份既有修改属于其他上下文，保留且不夹带：`.scratch/open-tasks-20261110/acceptance-status.md`、`.scratch/open-tasks-20261110/current-run.md`、`.scratch/spec-ticket-applicability.md`、`.scratch/workflow-reliability/current-session-plan.md`、`.scratch/workflow-reliability/execution/reward-current-state.json`、`docs/current-session.md`。
 - 保留当前产品工作树、其他旧工作树、原素材及验收现场；本次交接未执行清场。提交说明用中文。
@@ -32,8 +32,8 @@
 ## 剩余工作顺序
 
 1. **S08 已完成**：原请求 `a2d8b040-2d51-4fef-a46c-960a8f45be6c` 已核对原审核及原 PNG；独立质量、底板与可编辑文字采用和修订 110 保存重开通过。详见 [C04 原成果证据](live-verification.md#c04-原成果回流核对)。
-2. **S06**：需正式竖屏风格及同规格合格背景，已有受控验证可复用。优先评估现有原图、方案及定稿能力，自主准备隔离验收样本，完成真实整套规划闭环。
-3. **S10**：真实在途切页、后台保存重开、编辑器中断已有证据；尚缺实际制作宿主退出的双通道场景。先调查 `subscription-usage-receipt-unverified` 门禁及原未知分析，不重发原请求，不把缺少用量回执变成用户必须补查的前置条件。
+2. **S06**：竖屏正式风格和具体合格背景、真实两页草案及明确范围确认均有证据。保留逐页规划的原失败及用量；复审隔离修复后只复验组件阶段，之后核对修订、保存重开和导出。[实际证据](live-verification.md#真实两阶段分析与返回契约核对)
+3. **S10**：真实在途切页、后台保存重开、编辑器中断已有证据。固定服务已验证原未知请求状态不变且可独立派发新分析。尚需组合用量门禁复审和实际制作宿主退出双通道场景。原未知请求只按原标识查证。
 4. **S11 已完成**：原 QA 交接入口操作 `3a191e50-0d53-49b9-ab2e-046ba409d6ba` 已实际切换同一 Codex 窗口至原主聊天。详见 [S11 真实验收](live-verification.md#桌面升级后的原入口复验)。
 
 各票全部适用验收通过后才写 `Resolution: completed`，同步新旧总览。开发继续使用 `implement-spec` / `tdd`，最终按固定提交范围执行 `code-review` 并修复问题；本目标全部交付条件满足才宣布完成。

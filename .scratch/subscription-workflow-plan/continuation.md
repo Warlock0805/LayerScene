@@ -4,7 +4,7 @@
 
 ## 目标与入口
 
-在同一集成分支完成「订阅分析规划与工程创作协作」11 张新任务的实现、适用验收、审查修复与文档收尾。当前 10 张完成，S10 开放；旧 138 票及旧目标只作背景。
+同一集成分支已完成「订阅分析规划与工程创作协作」11 张新任务的实现、适用验收、审查修复与文档收尾。旧 138 票及旧目标维持原边界。逐票结果以[状态总览](task-status.md#新任务实施与验收)为准。
 
 先读根目录 `AGENTS.md`、`CONTEXT.md`，再读本目录 [spec.md](spec.md)、[ticket-proposal.md](ticket-proposal.md)、[task-status.md](task-status.md)、[existing-task-reconciliation.md](existing-task-reconciliation.md)、`issues/` 全部任务、[live-verification.md](live-verification.md)、[review.md](review.md)，以及 [ADR 0009](../../docs/adr/0009-project-dialogue-and-subscription-analysis.md)。需要调查依据时进入 `research-record-20261112.md` 和 `evidence/`。旧背景入口为 [原现场交接](../open-tasks-20261110/handoff-20261112.md)。
 
@@ -24,29 +24,29 @@
 优先使用现有 LayerScene 工具、公开工程操作、Codex 聊天工具、日志和原始文件；不能把直接改存档当作产品验收。电脑操作仅用于接口不能证明的实际桌面导航、可见入口、图片呈现及必要保存重开链。已有授权覆盖这些必要操作，无需逐次询问；用户再次明确停止时立即停止受影响操作。
 
 - 工作区 `E:\LayerScene`，集成分支 `codex/subscription-workflow-integration-20261112`。接手时现查 HEAD 和修改，不重建实施基线。
-- 产品运行副本 `E:\LayerScene\.scratch\worktrees\subscription-workflow-editor-delivery`，2026-11-18 核对源码为 `a74ff7ca`，编辑器 PID `21032`。唯一产品地址 `http://127.0.0.1:4325/`，数据为 `E:\LayerScene\.runtime\editor-projects`。主代理维护产品服务，更新前保存工程。子代理只用隔离测试，不另起产品服务。
+- 产品运行副本 `E:\LayerScene\.scratch\worktrees\subscription-workflow-editor-delivery`，2026-11-18 最终核对为 `1c9b0dfa`（运行代码等价于 `a74ff7ca`），编辑器 PID `29092`。唯一产品地址 `http://127.0.0.1:4325/`，数据为 `E:\LayerScene\.runtime\editor-projects`。主代理维护产品服务，更新前保存工程。子代理只用隔离测试，不另起产品服务。
 - 产品代理为本机 `http://127.0.0.1:10808`，回环地址排除；接手核对实际进程与环境。宿主程序路径必须是单个实际 `codex.exe`，不能把多个 `Get-Command` 结果拼成文件名。遵守 Windows 沙箱账户防冲突规则。
 - 六份既有修改属于其他上下文，保留且不夹带：`.scratch/open-tasks-20261110/acceptance-status.md`、`.scratch/open-tasks-20261110/current-run.md`、`.scratch/spec-ticket-applicability.md`、`.scratch/workflow-reliability/current-session-plan.md`、`.scratch/workflow-reliability/execution/reward-current-state.json`、`docs/current-session.md`。
-- 保留当前产品工作树、其他旧工作树、原素材及验收现场；本次交接未执行清场。提交说明用中文。
+- 保留当前产品工作树、其他旧工作树、原素材及验收现场。本轮已合入且无本地文件的闲置工作树已按批移除，分支与证据保留。提交说明用中文。
 
-## 剩余工作顺序
+## 关键验收结果
 
 1. **S08 已完成**：原请求 `a2d8b040-2d51-4fef-a46c-960a8f45be6c` 已核对原审核及原 PNG；独立质量、底板与可编辑文字采用和修订 110 保存重开通过。详见 [C04 原成果证据](live-verification.md#c04-原成果回流核对)。
 2. **S06 已完成**：实际逐页规划 `559147f0-28e2-4900-94e3-81b7a4b7a097`、同一正式背景、局部待明确、人工修订、rev146 保存重开、两份五列清单和结构化清单导出均通过。[完成证据](live-verification.md#逐页规划修订与独立导出)
-3. **S10**：真实在途切页、后台保存重开、编辑器中断已有证据。固定服务已验证原未知请求状态不变且可独立派发新分析。实际制作宿主退出场景使用 `271087e0-1aa9-492f-a1ae-2969f535cc92`，只在原在途分析、实际开始及唯一同次预留均可观察时退出。若当前聊天断开，先核对独立观察记录 `local-baseline-tmp/s10-host-exit-271087e0.ndjson`、原标识、固定服务和原宿主，不得重新执行该验证。[退出验证单](live-verification.md#制作宿主退出验证单)
+3. **S10 已完成**：真实在途切页、编辑器中断、制作宿主退出和同址恢复均有证据。宿主退出时同一分析 `271087e0-1aa9-492f-a1ae-2969f535cc92` 仍在途，后续保存重开至 rev149；原制作职责已接回。历史原未知及原未派发保留原状态。[退出与恢复证据](live-verification.md#制作宿主退出与同次分析恢复)
 4. **S11 已完成**：原 QA 交接入口操作 `3a191e50-0d53-49b9-ab2e-046ba409d6ba` 已实际切换同一 Codex 窗口至原主聊天。详见 [S11 真实验收](live-verification.md#桌面升级后的原入口复验)。
 
-各票全部适用验收通过后才写 `Resolution: completed`，同步新旧总览。开发继续使用 `implement-spec` / `tdd`，最终按固定提交范围执行 `code-review` 并修复问题；本目标全部交付条件满足才宣布完成。
+新票关闭依据是各票适用验收、原记录和可重复核对的结果。审查、修复与集成回归见 [review.md](review.md#最终修复复审与集成验证)。没有本规格的剩余开放票。
 
 ## 交接核对矩阵
 
 | 事实面 | 状态 | 证据与剩余范围 |
 | --- | --- | --- |
 | 代码 | verified-current | `a74ff7ca` 集成逐页规划契约与同次回执保全修复；独立审查和定向测试见 `review.md` |
-| 运行态 | verified-current | 4325 固定产品服务；C04 原 PNG 采用重开至 rev110，S06 逐页规划修订重开至 rev146 |
+| 运行态 | verified-current | 4325 固定产品服务；C04 采用重开至 rev110，S06 修订重开至 rev146，S10 原分析重开至 rev149；制作职责恢复 |
 | 文档 | changed-and-verified | 新任务、状态总览与真实证据同步；历史记录按日期保留 |
 | 规则 | verified-current | 根规则、任务跟踪与领域文档约定已核对；新授权范围以本节及用户最新指示为准 |
 | 记忆 | out-of-scope | 平台生成记忆只读，本次未获长期记忆写入请求 |
-| 工作区 | pending | 六份其他上下文修改及原现场保留；未执行删除或清场，不宣称工作区干净 |
+| 工作区 | changed-and-verified | 六份其他上下文跟踪修改、已有未跟踪文件及验收现场保留；产品副本继续运行 |
 
-已有隔离跨进程测试偶发 `.transaction-lock` 的 `lstat ENOENT`，历史独立复跑证据见真实验证记录；不能将它归为本次新回归，也不能把存在失败的运行记成全绿。Markdown 文件已机械盘点，跳过依赖、运行数据、构建产物和工作树副本，共 851 份；本次只修改受本目标交接影响的文档。
+已有隔离跨进程测试曾偶发 `.transaction-lock` 的 `lstat ENOENT`，独立复跑见[真实验证记录](live-verification.md)。各次测试结论按实际提交、范围和日志分别记录。

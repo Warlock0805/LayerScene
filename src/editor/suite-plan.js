@@ -75,6 +75,60 @@ export async function suiteState(service, id) {
 const columns = ['id', 'name', 'description', 'outputType', 'englishName'];
 const markdown = rows => ['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |', '| --- | --- | --- | --- | --- |', ...rows.map(r => `| ${columns.map(k => r[k]).join(' | ')} |`)].join('\n') + '\n';
 
+const textQuotes = [['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』'], ['"', '"'], ["'", "'"]];
+const quotedText = new RegExp(textQuotes.map(([open, close]) => open + '[^' + close + ']*' + close).join('|'));
+const groupedText = new RegExp('（(?:' + quotedText.source + '|[^（）“‘「『"\'])*）|\\((?:' + quotedText.source + '|[^()“‘「『"\'])*\\)');
+const wholeQuote = new RegExp('^(?:' + quotedText.source + ')$');
+const wholeGroup = new RegExp('^(?:' + groupedText.source + ')$');
+const textLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*(?:[：:]\s*|(?=[“‘「『"'（(]))/;
+const listSeparators = /以及|[、，,和与及]/;
+
+// 句界和枚举连接词只在引号及括号外生效。
+function splitTextScope(value, separator) {
+  const boundaries = new RegExp(quotedText.source + '|' + groupedText.source + '|(' + separator.source + ')', 'g');
+  const parts = [];
+  let start = 0;
+  for (const match of value.matchAll(boundaries)) {
+    if (!match[1]) continue;
+    parts.push(value.slice(start, match.index).trim());
+    start = match.index + match[0].length;
+  }
+  parts.push(value.slice(start).trim());
+  return parts;
+}
+
+function excludedTextItems(value) {
+  return splitTextScope(value, listSeparators).flatMap(item => {
+    const target = item.replace(textLabel, '');
+    if (wholeGroup.test(target)) return excludedTextItems(target.slice(1, -1));
+    return [wholeQuote.test(target) ? target.slice(1, -1) : target];
+  });
+}
+
+function excludedTexts(description) {
+  return splitTextScope(description, /[，,。.;；！？!?]/).flatMap(clause => {
+    const exclusion = /^(?:排除|不包含|去除)\s*[:：]?\s*(.+)$/.exec(clause);
+    return exclusion ? excludedTextItems(exclusion[1]) : [];
+  });
+}
+
+function reuseDescription(service, source, contents) {
+  const sourceExclusions = new Set(excludedTexts(source));
+  const pageExclusions = contents.filter(content => !sourceExclusions.has(content));
+  if (!pageExclusions.length) return source;
+  const targets = pageExclusions.map(content => {
+    const [open, close] = textQuotes.find(([, end]) => !content.includes(end)) ?? ['（', '）'];
+    return open + content + close;
+  });
+  const exclusion = '排除' + targets.join('和') + '。';
+  const description = source + (/[。；.!！？?;]$/.test(source.trimEnd()) ? '' : '。') + exclusion;
+  const combinedExclusions = new Set(excludedTexts(description));
+  if (!text(description) || pageExclusions.some(content => !combinedExclusions.has(content))) {
+    fail(service, '冻结复用规格与本页普通文字须能组合为完整五列描述');
+  }
+  return description;
+}
+
 function pagePlan(service, page, input, mapping, suggestions, formal) {
   if (!Array.isArray(input.rows) || !input.rows.length || input.rows.length > 200) fail(service, '组件清单须有 1 至 200 件图片');
   const names = new Set();
@@ -83,14 +137,26 @@ function pagePlan(service, page, input, mapping, suggestions, formal) {
     names.add(r.englishName); return Object.fromEntries(columns.map(k => [k, r[k]]));
   });
   for (const key of ['ordinaryTexts', 'artworkTexts', 'completions', 'ambiguities']) if (!Array.isArray(input[key])) fail(service, `请明确记录 ${key}`);
-  const member = id => rows.some(r => r.id === id);
+  const exclusions = new Map(rows.map(row => [row.id, new Set(excludedTexts(row.description))]));
+  const member = id => exclusions.has(id);
+  const ordinaryContents = new Set();
   for (const t of input.ordinaryTexts) {
-    if (!text(t.content) || t.owner !== '独立文字层' || !['fixed', 'variable', 'uncertain'].includes(t.classification) || !rows.some(r => r.description.includes(t.content) && /(排除|不包含|去除)/.test(r.description))) fail(service, '普通标题、按钮文案和数值须独立归属，并在图片中明确排除');
-    if (t.classification === 'uncertain' && !input.ambiguities.length) fail(service, '不确定文字须记录局部歧义');
+    if (!text(t.content) || t.owner !== '独立文字层' || !['fixed', 'variable', 'uncertain'].includes(t.classification) || !rows.some(r => exclusions.get(r.id).has(t.content))) fail(service, '普通标题、按钮文案和数值须独立归属，并在图片中明确排除');
+    ordinaryContents.add(t.content);
   }
   for (const t of input.artworkTexts) if (!member(t.componentId) || !text(t.content)) fail(service, '艺术字须绑定图片成员');
   for (const t of input.completions) if (!member(t.componentId) || !text(t.basis)) fail(service, '补全须记录组件与依据');
-  for (const a of input.ambiguities) if (!text(a.question) || !Array.isArray(a.componentIds) || !a.componentIds.length || a.componentIds.some(id => !member(id))) fail(service, '待明确问题须定位本页组件');
+  const questionedTexts = new Set();
+  for (const a of input.ambiguities) {
+    if (!text(a?.question) || !Array.isArray(a.componentIds) || !a.componentIds.length || a.componentIds.some(id => !member(id))) fail(service, '待明确问题须定位本页组件');
+    if (a.textContents === undefined) continue;
+    if (!Array.isArray(a.textContents) || !a.textContents.length || new Set(a.textContents).size !== a.textContents.length ||
+      a.textContents.some(content => !ordinaryContents.has(content) || !a.componentIds.some(id => exclusions.get(id).has(content)))) {
+      fail(service, '普通文字歧义须逐字引用本页独立文案及明确排除该文案的相关图片组件');
+    }
+    for (const content of a.textContents) questionedTexts.add(content);
+  }
+  if (input.ordinaryTexts.some(t => t.classification === 'uncertain' && !questionedTexts.has(t.content))) fail(service, '不确定文字须记录引用该完整文案和相关图片组件的本页歧义');
   const local = mapping.filter(m => m.pageId === page.id), seen = new Set();
   if (local.length !== rows.length) fail(service, '每行清单须有且仅有一条共用映射');
   const canonical = local.map(m => {
@@ -99,11 +165,13 @@ function pagePlan(service, page, input, mapping, suggestions, formal) {
     const result = { pageId: page.id, componentId: m.componentId, kind: m.kind };
     if (['reuse', 'state-variant'].includes(m.kind)) {
       const source = formal.components.find(c => c.version.id === (m.versionId ?? m.source?.versionId) && c.version.componentId === (m.sourceComponentId ?? m.source?.componentId));
-      if (!source || source.row.outputType !== rows.find(r => r.id === m.componentId).outputType) fail(service, '复用必须使用本正式风格内具体合格版本及相同输出类型');
+      const row = rows.find(r => r.id === m.componentId);
+      if (!source || source.row.outputType !== row.outputType) fail(service, '复用必须使用本正式风格内具体合格版本及相同输出类型');
       if (!m.assessment || !['shape', 'function', 'fixedContent', 'color', 'material', 'state', 'evidence'].every(k => text(m.assessment[k]))) fail(service, '复用须对照造型、功能、固定内容、颜色、材质、状态及实际视觉依据');
       result.assessment = Object.fromEntries(['shape', 'function', 'fixedContent', 'color', 'material', 'state', 'evidence'].map(k => [k, m.assessment[k]]));
       result.source = { componentId: source.version.componentId, versionId: source.version.id, sha256: source.version.sha256, width: source.version.width, height: source.version.height, row: copy(source.row) };
       result.sharedKey = `version:${source.version.id}`;
+      row.description = reuseDescription(service, result.source.row.description, [...ordinaryContents].filter(content => exclusions.get(row.id).has(content)));
     } else {
       if (!text(m.reason)) fail(service, '新增或待明确组件须说明原因');
       const sharedKey = m.sharedKey?.replace(new RegExp(`^${m.kind}:`), '');
@@ -144,7 +212,7 @@ export function normalizeSuitePlan(service, result, context, formal, previous) {
     const row = validPages.find(p => p.pageId === m.pageId).rows.find(r => r.id === m.componentId);
     const existing = resources.get(m.sharedKey);
     if (existing && !m.source && hash({ ...existing.row, id: '' }) !== hash({ ...row, id: '' })) fail(service, '共用的新增组件须有一致的五列规格');
-    if (!existing) resources.set(m.sharedKey, { key: m.sharedKey, kind: m.kind, row, ...(m.source ? { source: m.source } : {}), uses: [] });
+    if (!existing) resources.set(m.sharedKey, { key: m.sharedKey, kind: m.kind, row: m.source?.row ?? row, ...(m.source ? { source: m.source } : {}), uses: [] });
     resources.get(m.sharedKey).uses.push({ pageId: m.pageId, componentId: m.componentId });
   }
   return {scopeDigest: context.scopeDigest, styleVersionId: formal.id, styleDigest: formal.digest, pages: validPages,

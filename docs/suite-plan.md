@@ -40,7 +40,7 @@
 | POST `suite-revise` | `{baseDigest,pages,mapping,stateSuggestions}`，按当前清单版本保存修订；映射支持原输入形式及已保存的规范形式。 |
 | GET `suite-export` | 返回规划 JSON 和各页五列 Markdown；`?file=pages/01-components.md` 或 `?file=suite-plan.json` 下载具体文件。 |
 
-同名操作标识配合异内容会被拒绝；页面范围版本变化后旧确认失效。共用映射对每页每行保持一一对应，复用只能指向该正式版本的具体合格组件及相同输出类型，并记录造型、功能、固定内容、颜色、材质、状态和实际视觉依据。服务从已核验的正式记录补入原图摘要、尺寸及来源五列规格，按具体版本汇集跨页使用关系。新增共用资源使用稳定 `sharedKey`，共用的五列规格须一致。
+同名操作标识配合异内容会被拒绝；页面范围版本变化后旧确认失效。共用映射对每页每行保持一一对应，复用只能指向该正式版本的具体合格组件及相同输出类型，并记录造型、功能、固定内容、颜色、材质、状态和实际视觉依据。服务从已核验的正式记录补入原图摘要、尺寸及来源五列规格，按具体版本汇集跨页使用关系。复用的 `sharedResources[].row` 直接取冻结的 `source.row`。逐页行保留该页编号和名称，从冻结的来源描述拼装，只追加本页该行逐字指明的普通文字排除。新增共用资源使用稳定 `sharedKey`，共用的五列规格须一致。
 
 ## 同聊天规划协议
 
@@ -76,8 +76,13 @@
 {
   "pages":[{
     "pageId":"context.pages中原id",
-    "rows":[{"id":"C01","name":"背景","description":"具体视觉边界；排除普通标题及数值","outputType":"单图","englishName":"background"}],
-    "ordinaryTexts":[], "artworkTexts":[], "completions":[], "ambiguities":[]
+    "rows":[{"id":"C01","name":"背景","description":"完整页面背景；排除标题“签到奖励”和说明“〈奖励说明〉”。","outputType":"单图","englishName":"background"}],
+    "ordinaryTexts":[
+      {"content":"签到奖励","classification":"fixed","owner":"独立文字层"},
+      {"content":"〈奖励说明〉","classification":"uncertain","owner":"独立文字层"}
+    ],
+    "artworkTexts":[], "completions":[],
+    "ambiguities":[{"componentIds":["C01"],"textContents":["〈奖励说明〉"],"question":"这个页面的奖励说明应填写什么文案？"}]
   }],
   "mapping":[{
     "pageId":"原规划页id", "componentId":"C01", "kind":"reuse",
@@ -88,9 +93,13 @@
 }
 ```
 
-每页 `rows` 从 C01 连续编号，严格保持五列，输出类型限透明 PNG 或单图。普通文字为 `{content,classification:'fixed'|'variable'|'uncertain',owner:'独立文字层'}`，完整文案须在图片描述中明确排除。艺术字、补全与歧义沿用参考规划的格式。
+每页 `rows` 从 C01 连续编号，严格保持五列，输出类型限透明 PNG 或单图。`englishName` 匹配 `^[a-z][a-z0-9-]{0,119}$`，同页唯一。
 
-新增及待明确映射为 `{pageId,componentId,kind:'new'|'uncertain',sharedKey,reason}`，不携带源组件版本；待明确项须有对应 `ambiguities`。已有状态版本可用 `kind:'state-variant'` 指向正式基准中的合格具体版本，额外状态仍只写入 `stateSuggestions`。失败页可返回 `{pageId,status:'failed',error}`；其余有效页继续保存，同范围已有该页的有效清单保持。
+普通文字为 `{content,classification:'fixed'|'variable'|'uncertain',owner:'独立文字层'}`。在本页相关图片描述中，用 `排除`、`不包含` 或 `去除` 起一个短句，并把完整文案直接列为其对象。短句可由逗号、分号或句末标点分隔。推荐逐项加引号，用顿号、`和`、`与`、`及` 或 `以及` 连接。支持中英文引号与括号，例如 `排除标题“奖励”和按钮“领取”及动态数量“100”`、`不包含普通标题（签到奖励、补签记录）`。括号内也可以用逗号列举。可在引号或括号前使用标签 `普通标题`、`标题`、`按钮文案`、`按钮`、`普通文字`、`文字`、`文案`、`说明`、`动态数值`、`动态数量`、`数值` 或 `数量`。包含标点或连接词的文案须加引号，文案内容按原字符匹配。
+
+艺术字和补全沿用[参考规划](reference-planning.md)的格式。歧义为 `{componentIds,question,textContents?}`，`componentIds` 是本页现有图片成员的非空列表。每条 `uncertain` 普通文字须由至少一条本页歧义逐字引用其 `content`，并指向至少一个在描述中明确排除该文案的图片组件。`textContents` 记录该问题涉及的具体文案，纯图形问题只使用 `componentIds` 与 `question`。服务核对已列文案、排除及引用之间的一致性，页面实际需要哪些文案由设计判断与验收确定。
+
+新增及待明确映射为 `{pageId,componentId,kind:'new'|'uncertain',sharedKey,reason}`，不携带源组件版本；待明确项须有对应 `ambiguities`。已有状态版本可用 `kind:'state-variant'` 指向正式基准中的合格具体版本，并在 `assessment.state` 记录本页状态依据；额外状态写入 `stateSuggestions`。失败页可返回 `{pageId,status:'failed',error}`；其余有效页继续保存，同范围已有该页的有效清单保持。
 
 错误工程、范围、风格、输入摘要和范围外页面只保留拒绝候选；人工范围或清单修订后的迟到结果保留冲突候选。相同完成回写只应用一次。未知或处理中记录不创建替代请求；原认证记录独立保存，重启后原回写仍可核验。
 

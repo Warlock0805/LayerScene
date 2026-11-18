@@ -9,6 +9,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
+import { suiteDialogueRequest } from '../../src/editor/dialogue-suite-planning.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 
@@ -99,6 +100,113 @@ function planResult(f,e) {
 async function callback(n,e,result,status='completed') {
  return n.call(`/api/suite-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,...(status==='completed'?{response:'受控整套规划结果',source:{host:'controlled',interface:'test external queue',responseId:e.requestId},result}:{error:'受控外部失败'})},{Authorization:`Bearer ${e.callback.token}`});
 }
+test('逐页规划只认直接排除的完整文案，支持引号、括号和多项列举',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ const cases=[
+  {description:'绘制“签到奖励”，排除边框。',contents:['签到奖励'],valid:false},
+  {description:'底板；排除边框和绘制“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'底板；排除“签到奖励”的边框。',contents:['签到奖励'],valid:false},
+  {description:'底板；排除标题“每日签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'底板；排除“连续 2 天”。',contents:['连续2天'],valid:false},
+  {description:'底板；去除“奖励，详情！”。',contents:['奖励，详情！'],valid:true},
+  {description:'底板，排除标题“奖励”和按钮“领取”及动态数量“100”。',contents:['奖励','领取','100'],valid:true},
+  {description:'底板；不包含普通标题（签到奖励，‘补签记录’）以及按钮文案（“返回”）。',contents:['签到奖励','补签记录','返回'],valid:true},
+ ];
+ for(const {description,contents,valid} of cases)await t.test(description,async()=>{
+  assert.equal((await requestPlan(n,scope,{instructions:description})).status,200);
+  const e=n.envelopes.at(-1),result=planResult(f,e),page=result.pages[0];
+  page.rows[0].description=description;
+  page.ordinaryTexts=contents.map(content=>({content,classification:'fixed',owner:'独立文字层'}));
+  result.mapping[0]={...result.mapping[0],kind:'new',sharedKey:'page-base',reason:'该页需新增底板'};
+  delete result.mapping[0].sourceComponentId;
+  delete result.mapping[0].versionId;
+  assert.equal((await callback(n,e,result)).value.application.status,'applied');
+  const {draft}= (await n.call(n.base+'/suite-state')).value;
+  if(valid){
+   assert.deepEqual(draft.issues,[]);
+   assert.deepEqual(draft.pages[0].ordinaryTexts,page.ordinaryTexts);
+  }else{
+   assert.equal(draft.issues[0]?.pageId,page.pageId);
+   assert.match(draft.issues[0].message,/明确排除/);
+  }
+ });
+});
+test('不确定普通文字需要同页逐字证据和受影响图片，歧义随有效清单重开导出',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ const content='〈签到奖励文案〉';
+ const cases=[
+  {name:'仅有图标轮廓歧义',ambiguity:{componentIds:['C02'],question:'奖励图标采用哪种物品轮廓？'}},
+  {name:'文案引用不完整',ambiguity:{componentIds:['C01'],question:'签到奖励文案的完整内容是什么？',textContents:['签到奖励文案']}},
+  {name:'图片在本页但与该文案无关',ambiguity:{componentIds:['C02'],question:'签到奖励文案的完整内容是什么？',textContents:[content]}},
+  {name:'同页完整文案与相关图片',valid:true,ambiguity:{componentIds:['C01'],question:'签到奖励文案的完整内容是什么？',textContents:[content]}},
+ ];
+ for(const {name,valid,ambiguity} of cases)await t.test(name,async()=>{
+  assert.equal((await requestPlan(n,scope,{instructions:name})).status,200);
+  const e=n.envelopes.at(-1),result=planResult(f,e),page=result.pages[0];
+  page.rows[0].description='完整页面背景。排除“〈签到奖励文案〉”。';
+  page.rows.push({id:'C02',name:'奖励图标',description:'奖励物品轮廓',outputType:'透明PNG',englishName:'reward-icon'});
+  page.ordinaryTexts=[{content,classification:'uncertain',owner:'独立文字层'}];
+  page.ambiguities=[ambiguity];
+  result.mapping.push({pageId:page.pageId,componentId:'C02',kind:'new',sharedKey:'reward-icon',reason:'本页需要奖励图标'});
+  assert.equal((await callback(n,e,result)).value.application.status,'applied');
+  const {draft}=(await n.call(n.base+'/suite-state')).value;
+  if(!valid){
+   assert.equal(draft.issues[0]?.pageId,page.pageId);
+   assert.match(draft.issues[0].message,/文字.*歧义/);
+   return;
+  }
+  assert.deepEqual(draft.issues,[]);
+  assert.equal(draft.status,'partial');
+  assert.deepEqual(draft.pages[0].ordinaryTexts,page.ordinaryTexts);
+  assert.deepEqual((await n.call(n.base+'/open',{})).value.suitePlanning.draft.pages[0].ambiguities,[ambiguity]);
+  const {files}=(await n.call(n.base+'/suite-export')).value;
+  assert.deepEqual(JSON.parse(files['suite-plan.json']).pages[0].ambiguities,[ambiguity]);
+ });
+});
+test('复用与已有状态版本共用冻结五列，逐页只追加当前页的普通文字排除',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ assert.equal((await requestPlan(n,scope)).status,200);
+ const e=n.envelopes.at(-1),result=planResult(f,e),sourceRow=e.context.style.components[0].row;
+ const [first,second]=result.pages;
+ first.rows[0]={...first.rows[0],description:'改成全紫色。排除“签到奖励”和边框。'};
+ second.rows[0]={...second.rows[0],name:'补签背景的已确认状态',englishName:'history-background',description:'此页另有红色边框。去除标题（“补签记录”）。'};
+ first.ordinaryTexts=[{content:'签到奖励',classification:'fixed',owner:'独立文字层'}];
+ second.ordinaryTexts=[{content:'补签记录',classification:'fixed',owner:'独立文字层'}];
+ result.mapping[1].kind='state-variant';
+ result.mapping[1].assessment={...assessment,state:'以绑定的具体版本用于补签记录状态'};
+ assert.equal((await callback(n,e,result)).value.application.status,'applied');
+ const {draft}=(await n.call(n.base+'/suite-state')).value;
+ assert.deepEqual(draft.issues,[]);
+ assert.deepEqual(draft.sharedResources[0].row,sourceRow);
+ assert.deepEqual(draft.sharedResources[0].uses,[{pageId:first.pageId,componentId:'C01'},{pageId:second.pageId,componentId:'C01'}]);
+ assert.deepEqual(draft.mapping.map(item=>item.source.row),[sourceRow,sourceRow]);
+ assert.equal(draft.mapping[1].kind,'state-variant');
+ assert.equal(draft.mapping[1].assessment.state,'以绑定的具体版本用于补签记录状态');
+ assert.deepEqual(draft.pages.map(page=>page.rows[0].description),[
+  '完整页面背景。排除“签到奖励”。','完整页面背景。排除“补签记录”。'
+ ]);
+ assert.equal(draft.pages[1].rows[0].name,'补签背景的已确认状态');
+ assert.equal(draft.pages[1].rows[0].englishName,'history-background');
+ const revised=structuredClone(draft);
+ revised.pages[1].rows[0].outputType='透明PNG';
+ const saved=await n.call(n.base+'/suite-revise',{...revised,baseDigest:draft.digest});
+ assert.equal(saved.status,200);
+ assert.match(saved.value.draft.issues[0].message,/相同输出类型/);
+ assert.deepEqual(saved.value.draft.pages[1],draft.pages[1]);
+ const reopened=(await n.call(n.base+'/open',{})).value.suitePlanning;
+ assert.deepEqual(reopened.versions[0],draft);
+ assert.deepEqual(reopened.draft.sharedResources[0].row,sourceRow);
+ const {files}=(await n.call(n.base+'/suite-export')).value;
+ assert.match(files['pages/01-components.md'],/排除“签到奖励”/);
+ assert.match(files['pages/02-components.md'],/排除“补签记录”/);
+ assert.doesNotMatch(files['pages/02-components.md'],/签到奖励|红色边框/);
+ assert.deepEqual(JSON.parse(files['suite-plan.json']).sharedResources[0].row,sourceRow);
+});
+test('工程对话逐页规划提示约定小写英文名格式及同页唯一',()=>{
+ const {prompt}=suiteDialogueRequest({suite:{phase:'components'}});
+ assert.ok(prompt.includes('^[a-z][a-z0-9-]{0,119}$'));
+ assert.match(prompt,/englishName[^。]*小写[^。]*同一页内唯一/);
+});
 test('HTTP冻结正式基准与两页规划，通过认证回写绑定原版共用映射及独立文字，零调用保存重开导出',async t=>{
  const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
  const r=await requestPlan(n,scope);assert.equal(r.status,200);assert.equal(n.envelopes.length,1);

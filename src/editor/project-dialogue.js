@@ -20,7 +20,7 @@ function hasUnfinishedEvidence(task,status) {
  if(task.status!==status||task.saveStatus!=='saved'||task.validation?.status!=='not-run'||
   !isDeepStrictEqual(task.response,notStartedResponse)||
   ['result','revisionId','endedAt','code'].some(field=>Object.hasOwn(task,field)))return false;
- if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched';
+ if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched'&&!Object.hasOwn(task,'model');
  return status==='running'&&task.usageStatus==='unknown'&&typeof task.startedAt==='string'&&Number.isFinite(Date.parse(task.startedAt));
 }
 function analysisRevision(task) {
@@ -48,6 +48,8 @@ const sameTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interf
 
 const limitCode='subscription_sharing_usage_limit_exceeded';
 const dispatchLimitCodes=new Set(['subscription-usage-limit','subscription-platform-rate-limit']);
+const unverifiedOriginalReturn='analysis-original-return-unverified';
+const unverifiedOriginalReturnMessage='原分析回执待核对，执行结果和用量未知。';
 const providerMessages={
  'subscription_sharing_usage_unavailable':'ChatGPT 暂时无法核对本次用量，请在订阅设置重新检查。',
  'subscription_sharing_user_not_eligible':'当前 ChatGPT 账号或工作区不符合订阅使用资格。',
@@ -188,6 +190,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
+ async function assertMissingOriginalReturn(id,task) {
+  if((await readOriginalReturn(id,task)).kind!=='missing')
+   throw Object.assign(service.editError(unverifiedOriginalReturnMessage,409),{code:unverifiedOriginalReturn});
+ }
  function resultView(id,task,accountId,{running,original}) {
   const historical=task.context.projectId!==id;
   const foreignAccount=!!task.accountId&&task.accountId!==accountId;
@@ -207,14 +213,15 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',
     message:running?'已收到模型返回，正在保存工程。':message,canRecover:!running,...history};
   }
-  if(task.status==='queued'&&waiting.has(keyFor(id,task.id))){
+  const conflictingReturn=task.status==='queued'&&original?.kind!==undefined&&original.kind!=='missing';
+  if(task.status==='queued'&&!conflictingReturn&&waiting.has(keyFor(id,task.id))){
    const message=analysisBlocker(id,task);
    return {...task,...history,...(message?{message}:{})};
   }
   if(running)return {...task,...history};
-  if(!hasUnfinishedEvidence(task,'queued'))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
-  const message=original?.kind==='missing'?'原分析在派发前中断，等待明确继续后核对原范围。':'原分析返回待核对，暂不能继续。';
-  return {...task,...history,status:'interrupted',message};
+  if(conflictingReturn||!hasUnfinishedEvidence(task,'queued'))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},
+   message:conflictingReturn?unverifiedOriginalReturnMessage:'未能核对服务中断前原分析的终态。'};
+  return {...task,...history,status:'interrupted',message:'原分析在派发前中断，等待明确继续后核对原范围。'};
  }
  async function view(id,task,accountId){
   const key=keyFor(id,task.id),running=active.has(key);
@@ -223,7 +230,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const canResume=original?.kind==='missing'&&hasUnfinishedEvidence(task,'queued')&&task.accountId!=null&&task.accountId===accountId;
   const controlActions=analysisControlActions(task,control,{canResume,interrupted:value.status==='interrupted',historical:task.context.projectId!==id});
   const overlay={};
-  if(task.status==='queued'&&['paused','stopped','replaced'].includes(control?.state)){
+  if(task.status==='queued'&&value.status!=='unknown'&&['paused','stopped','replaced'].includes(control?.state)){
    overlay.status=control.state==='paused'?'paused':'stopped';
    overlay.message=control.state==='replaced'?'原分析方向已替换，新要求可单独提交。':control.state==='paused'?'后续派发已暂停。':'本次分析安排已停止。';
   }else if(task.status==='running'&&value.status==='running'&&['stopped','replaced'].includes(control?.state)){
@@ -260,6 +267,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const project=service.current(id),task=tasksOf(project).find(item=>item.id===input.requestId);
    if(!task||task.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
    const key=keyFor(id,task.id);
+   if(input.action==='resume')await assertMissingOriginalReturn(id,task);
    let recovery;
    const control=await saveTaskControl(service,id,input,async()=>{
     const current=taskControlFor(project,analysisStage,task.id),unfinished=hasUnfinishedEvidence(task,'queued');
@@ -270,9 +278,6 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
      originalTarget(project,task);
      assertOriginalExecution(id,task,await subscription.currentAccountId());
      if(interrupted){
-      const original=await readOriginalReturn(id,task);
-      if(original.record)throw service.editError('原分析已有返回，请补存同一次结果。',409);
-      if(original.kind!=='missing')throw service.editError('原分析返回待核对，暂不能继续。',409);
       const reason=analysisBlocker(id,task);
       if(reason)throw service.editError(reason,409);
       await recoveryOptions(id,task);
@@ -415,6 +420,12 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       return false;
      }
     }
+    const markUnverifiedReturn=()=>replace(id,task.id,{status:'unknown',code:unverifiedOriginalReturn,
+     message:unverifiedOriginalReturnMessage,usageStatus:'unknown',startedAt:null});
+    if((await readOriginalReturn(id,task)).kind!=='missing'){
+     await markUnverifiedReturn();
+     return null;
+    }
     await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp()});
     if(closed)return null;
     try{
@@ -422,10 +433,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       projectId:id,requestId:task.id,recovering},current=>{
        if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);
        return requestDialogueAnalysis(fetchImpl,current,task,requestOptions);
-      });
+      },()=>assertMissingOriginalReturn(id,task));
     }catch(error){
      const code=error.code??'subscription-unavailable';
-     await replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
+     if(code===unverifiedOriginalReturn)await markUnverifiedReturn();
+     else await replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
       message:error.status?error.message:'订阅条件在派发前已变化，请在订阅设置重新核对。',usageStatus:'not-dispatched',startedAt:null,endedAt:timestamp()});
      return null;
     }

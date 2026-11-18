@@ -9,7 +9,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
 import { createComponentGeneration } from '../../src/editor/component-generation.js';
 import { createEditorServer } from '../../src/editor/server.js';
-import { suiteDialogueRequest } from '../../src/editor/dialogue-suite-planning.js';
+import { suiteDialogueRequest, validateSuiteDialogue } from '../../src/editor/dialogue-suite-planning.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 
@@ -114,6 +114,8 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   {description:'绘制说明：奖励翻倍。排除“说明：奖励翻倍”。',contents:['说明：奖励翻倍'],valid:false},
   {description:'保留说明：奖励翻倍。排除“奖励翻倍”。',contents:['奖励翻倍'],valid:false},
   {description:'背景；保留签到奖励和补签记录；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'保留签到奖励和返回（居中）；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'排除“签到奖励”和返回（居中）。',contents:['签到奖励'],valid:false},
   {description:'背景；包含标题“活动规则”、按钮领取以及补签记录；排除“补签记录”。',contents:['补签记录'],valid:false},
   {description:'底板；排除标题“每日签到奖励”。',contents:['签到奖励'],valid:false},
   {description:'底板；排除“连续 2 天”。',contents:['连续2天'],valid:false},
@@ -124,6 +126,9 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   {description:'底板；排除说明：奖励翻倍。',contents:['说明：奖励翻倍'],valid:true},
   {description:'底板；排除说明：奖励翻倍。',contents:['奖励翻倍'],valid:true},
   {description:"底板；排除标题 'Boss's emblem'。",contents:["Boss's emblem"],valid:true},
+  {description:'保留返回（居中）和补签记录；排除“签到奖励”。',contents:['签到奖励'],valid:true},
+  {description:'Café’s menu 金色纹饰；排除“领取”。',contents:['领取'],valid:true},
+  {description:'金色‘边缘’纹饰；排除‘Cafe\u0301’s menu’和‘领取’。',contents:['Cafe\u0301’s menu','领取'],valid:true},
  ];
  for(const {description,contents,valid} of cases)await t.test(description,async()=>{
   assert.equal((await requestPlan(n,scope,{instructions:description,requestRevision:contents.join('、')})).status,200);
@@ -378,6 +383,31 @@ test('同键资源规格变化时保留历史依赖，回到原蓝底规格后�
  const blueRow={...legacy.pages[0].rows[0],id:'C02'};
  candidate.pages[0].rows.push({...blueRow,description:'绿色底板'});
  candidate.mapping.push({pageId:candidate.pages[0].pageId,componentId:'C02',kind:'new',sharedKey:'base-0',reason:'使用本轮绿色底板'});
+ const beforeGreen=(await n.call(n.base+'/open',{})).value;
+ const task=structuredClone(beforeGreen.projectDialogue.tasks[0]);
+ task.suite.basePlanDigest=retained.digest;
+ const freshModel=structuredClone(candidate);
+ freshModel.pages[0].rows[0].description='绿色边框';
+ freshModel.pages[0].ordinaryTexts=[];
+ const freshA={...legacy.pages[0],rows:[{...legacy.pages[0].rows[0],description:'完整页面背景'}],ordinaryTexts:[],ambiguities:[]};
+ freshModel.pages.push(freshA);
+ freshModel.mapping.push({pageId:freshA.pageId,componentId:'C01',kind:'reuse',
+  sourceComponentId:f.binding.componentId,versionId:f.binding.versionId,assessment});
+ freshModel.dependencies=[{...legacy.dependencies[0],reason:'本轮绿色边框叠在绿色底板上'}];
+ const fresh=validateSuiteDialogue(f.service,task,freshModel,beforeGreen);
+ assert.deepEqual(fresh.productionOrder,['new:base-0','new:base-1'],JSON.stringify({
+  issues:fresh.issues,resources:fresh.sharedResources,retainedDependencies:fresh.retainedDependencies
+ }));
+ assert.equal(fresh.dependencies[0].reason,'本轮绿色边框叠在绿色底板上');
+ assert.equal(fresh.retainedDependencies,undefined);
+ const failedModel=structuredClone(freshModel);
+ failedModel.pages[0].status='failed';
+ const partial=validateSuiteDialogue(f.service,task,failedModel,beforeGreen);
+ assert.deepEqual(partial.dependencies,[]);
+ assert.equal(partial.retainedDependencies[0].reason,'原有依赖理由');
+ assert.deepEqual(partial.retainedDependencies[0].resourceDigests,retained.retainedDependencies[0].resourceDigests);
+ failedModel.dependencies[0].bindCurrent=true;
+ assert.equal(validateSuiteDialogue(f.service,task,failedModel,beforeGreen),null);
  const green=await edit(retained,candidate,'add-green-with-same-key');
  assert.deepEqual(green.productionOrder,['new:base-0']);
  assert.deepEqual(green.dependencies,[]);
@@ -394,9 +424,15 @@ test('同键资源规格变化时保留历史依赖，回到原蓝底规格后�
  assert.equal(blue.retainedDependencies,undefined);
  assert.deepEqual(blue.productionOrder,['new:base-0','new:base-1']);
  assert.equal(blue.dependencies[0].reason,'核对旧蓝底的用途');
+ const rebound=await edit(blue,{...freshModel,dependencies:[{...freshModel.dependencies[0],bindCurrent:true}]},'bind-new-green-resources');
+ assert.deepEqual(rebound.productionOrder,['new:base-0','new:base-1']);
+ assert.equal(rebound.dependencies[0].reason,'本轮绿色边框叠在绿色底板上');
+ assert.notDeepEqual(rebound.dependencies[0].resourceDigests,blue.dependencies[0].resourceDigests);
+ assert.equal(rebound.retainedDependencies,undefined);
  const opened=(await n.call(n.base+'/open',{})).value.suitePlanning;
  assert.deepEqual(opened.versions[0],legacy);
- assert.deepEqual(opened.draft,blue);
+ assert.deepEqual(opened.versions.find(item=>item.digest===relabeled.digest),relabeled);
+ assert.deepEqual(opened.draft,rebound);
 });
 test('工程对话逐页规划提示约定小写英文名格式及同页唯一',()=>{
  const {prompt}=suiteDialogueRequest({suite:{phase:'components'}});

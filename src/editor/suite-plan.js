@@ -87,7 +87,8 @@ const exclusionLead = /\s*(?:排除|不包含|去除)\s*[:：]?\s*/y;
 const visualLead = /\s*(?:绘制|保留|包含)\s*[:：]?\s*/y;
 const textLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]?$/;
 const bareTextLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]\s*/;
-const englishWordCharacter = /[a-z0-9]/i;
+const wordApostrophe = /(?<=[\p{L}\p{N}]\p{M}*)['’](?=[\p{L}\p{N}])/uy;
+const hanQuoteBoundary = /(?<=\p{Script=Han}\p{M}*)['’]|['’](?=\p{Script=Han})/uy;
 
 function scanDescription(description) {
   const clauses = [];
@@ -96,9 +97,13 @@ function scanDescription(description) {
   let quote;
   for (let i = 0; i < description.length; i++) {
     const char = description[i];
-    if ((char === "'" || char === '’') &&
-      englishWordCharacter.test(description[i - 1] ?? '') &&
-      englishWordCharacter.test(description[i + 1] ?? '')) continue;
+    if (char === "'" || char === '’') {
+      wordApostrophe.lastIndex = i;
+      hanQuoteBoundary.lastIndex = i;
+      // 单引号可以紧连汉字，打开的引号在此处优先闭合。
+      if (wordApostrophe.test(description) &&
+        (quote?.close !== char || !hanQuoteBoundary.test(description))) continue;
+    }
     if (quote) {
       if (char === quote.close) {
         quote.end = i + 1;
@@ -144,32 +149,33 @@ function listedTargets(description, start, end, tokens, ordinaryContents, visual
   while (pending.length) {
     const list = pending.pop();
     let itemStart = list.start;
-    let atom;
+    let atom, multipleAtoms = false;
     for (const token of [...list.tokens, { kind: 'end', start: list.end }]) {
       if (token.start < itemStart) continue;
       if (token.kind === 'quote' || token.kind === 'group') {
-        if (atom) return null;
-        atom = token;
+        if (atom) multipleAtoms = true;
+        else atom = token;
         continue;
       }
       if (atom) {
         const label = description.slice(itemStart, atom.start).trim();
-        if (label && !textLabel.test(label) || description.slice(atom.end, token.start).trim()) return null;
-        if (atom.kind === 'group') {
+        const invalid = multipleAtoms || label && !textLabel.test(label) || description.slice(atom.end, token.start).trim();
+        if (invalid) {
+          if (!visual) return null;
+        } else if (atom.kind === 'group') {
           pending.push({ start: atom.start + 1, end: atom.end - 1, tokens: atom.tokens });
         } else {
           const target = description.slice(atom.start + 1, atom.end - 1);
-          if (!target.trim()) return null;
-          targets.add(target);
+          if (target.trim()) targets.add(target);
+          else if (!visual) return null;
         }
       } else {
         const literal = description.slice(itemStart, token.start).trim();
         const unlabelled = literal.replace(bareTextLabel, '');
-        if (!literal) return null;
-        if (visual) {
+        if (visual && literal) {
           targets.add(literal);
           if (unlabelled) targets.add(unlabelled);
-        } else {
+        } else if (!visual) {
           const target = ordinaryContents.has(literal) ? literal : unlabelled;
           if (!ordinaryContents.has(target)) return null;
           targets.add(target);
@@ -177,6 +183,7 @@ function listedTargets(description, start, end, tokens, ordinaryContents, visual
       }
       itemStart = token.end;
       atom = undefined;
+      multipleAtoms = false;
     }
   }
   return targets;

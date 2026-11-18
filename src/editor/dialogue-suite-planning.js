@@ -83,7 +83,7 @@ function retainedResourceDigests(plan) {
 }
 
 function frozenDependencyDigests(item, first, second) {
- return Object.fromEntries(dependencyKeys(item).map(key=>[key,first.has(key)?first.get(key):second.get(key)??null]));
+ return Object.fromEntries(dependencyKeys(item).map(key=>[key,first.has(key)?first.get(key):second?.get(key)??null]));
 }
 
 function sameRequirements(item, requirements) {
@@ -97,36 +97,48 @@ function suiteDependencies(service, input, plan, previous, manualRevision) {
  const priorDependencies=new Map(previous?.dependencies?.map(item=>[item.resourceKey,item]));
  const priorRetainedDependencies=new Map(previous?.retainedDependencies?.map(item=>[item.resourceKey,item]));
  const resources=new Map(plan.sharedResources.map(item=>[item.key,item.kind]));
+ // 局部失败页可能沿用旧清单，重新绑定取本轮成功页的资源。
+ const fallbackPages=new Set(plan.issues.map(item=>item.pageId));
+ const freshKeys=new Set(plan.sharedResources.filter(item=>item.uses.some(use=>!fallbackPages.has(use.pageId))).map(item=>item.key));
  for(const snapshot of plan.retainedPages??[])for(const item of snapshot.mapping){
   if(!resources.has(item.sharedKey))resources.set(item.sharedKey,item.kind);
  }
  if(!Array.isArray(input)||input.length>resources.size+priorRetainedDependencies.size+plan.issues.length*200)fail('请提供制作依赖列表。');
  const dependencies=new Map(),seen=new Set(),issues=[];
  for(const item of input){
-  const {resourceKey,requires,reason}=item??{};
+  const {resourceKey,requires,reason,bindCurrent}=item??{};
   const requirements=new Set(Array.isArray(requires)?requires:[]);
   if(typeof resourceKey!=='string'||seen.has(resourceKey)||!Array.isArray(requires)||!requires.length||
     requires.length>1200||requirements.size!==requires.length||requirements.has(resourceKey)||
     requires.some(key=>typeof key!=='string')||typeof reason!=='string'||!reason.trim()||reason.length>2000)
    fail('制作依赖须使用唯一的共用资源标识，并提供依赖资源及原因。');
+  if(bindCurrent!==undefined&&typeof bindCurrent!=='boolean')fail('bindCurrent 须为布尔值。');
   seen.add(resourceKey);
   const previousRetained=priorRetainedDependencies.get(resourceKey),previousActive=priorDependencies.get(resourceKey);
-  let resourceDigests;
+  let resourceDigests,inheritedReason;
   if(sameRequirements(previousRetained,requirements)){
    resourceDigests=previousRetained.resourceDigests??frozenDependencyDigests(previousRetained,priorRetained,priorActive);
+   inheritedReason=previousRetained.reason;
   }else if(sameRequirements(previousActive,requirements)){
    resourceDigests=previousActive.resourceDigests;
+   inheritedReason=previousActive.reason;
    if(!resourceDigests&&dependencyKeys(previousActive).some(key=>retained.get(key)&&retained.get(key)===priorActive.get(key))){
     resourceDigests=frozenDependencyDigests(previousActive,priorActive,retained);
    }
   }
+  const allFresh=dependencyKeys(item).every(key=>freshKeys.has(key));
+  if(bindCurrent&&(!allFresh||resources.get(resourceKey)!=='new'))
+   fail('重新绑定制作依赖须引用本轮通过校验的新增目标和依赖资源。');
+  const rebind=bindCurrent||(!manualRevision&&resourceDigests&&allFresh);
+  if(rebind)resourceDigests=frozenDependencyDigests(item,active);
   if(!resourceDigests&&(!resources.has(resourceKey)||requires.some(key=>!resources.has(key)))){
    if(!plan.issues.length)fail('制作依赖包含规划范围外的共用资源。');
    issues.push({name:'制作依赖',message:'部分依赖关联到尚未通过校验的资源，待补齐清单后核对。'});
    continue;
   }
   if(!resourceDigests&&resources.get(resourceKey)!=='new')fail('制作依赖的目标须为新增资源。');
-  dependencies.set(resourceKey,{resourceKey,requires,reason:reason.trim(),...(resourceDigests?{resourceDigests}:{})});
+  const savedReason=!manualRevision&&resourceDigests&&!rebind?inheritedReason:reason.trim();
+  dependencies.set(resourceKey,{resourceKey,requires,reason:savedReason,...(resourceDigests?{resourceDigests}:{})});
  }
  if(manualRevision)for(const item of priorRetainedDependencies.values()){
   if(!dependencies.has(item.resourceKey))dependencies.set(item.resourceKey,{
@@ -205,7 +217,7 @@ const componentsPrompt=[
  '复用行保留原素材的视觉定义与输出类型，并用原 sourceComponentId 和 versionId 绑定。原五列规格由服务从正式素材版本冻结，逐页 description 追加本页文字的逐字排除说明。已有状态从所绑定的具体合格版本取得，assessment.state 写明该页为何复用该状态。',
  'new 或 uncertain 须给出稳定英文 sharedKey 和 reason；共用新增规格保持一致，uncertain 须有对应局部歧义。',
  '仅在确有可能需要额外视觉状态时，单独写 stateSuggestions {pageId,componentId,state,reason}，引用本页已有图片组件且仅待确认，included 省略或为 false。例如已有按钮底板需要考虑禁用态时，componentId 填该底板的 ID，state 填“禁用”，reason 说明依据。',
- 'dependencies 元素为 {resourceKey,requires,reason}，目标为 new:<sharedKey>，requires 为在本规划中存在的 version:<versionId> 或 new:<sharedKey> 等共用资源键；无依赖时返回空数组。'
+ 'dependencies 元素为 {resourceKey,requires,reason}，目标为 new:<sharedKey>，requires 为在本规划中存在的 version:<versionId> 或 new:<sharedKey> 等共用资源键。无依赖时返回空数组。两端都由本轮有效页给出时，新规划的依赖绑定本轮规格。'
 ].join(' ');
 
 export function suiteDialogueRequest(task) {

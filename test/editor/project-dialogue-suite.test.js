@@ -247,7 +247,7 @@ test('缺少响应媒体类型时，整套规划在同一工程完成两阶段�
   const prompt=f.prompts[1];
   assert.match(prompt,/componentIds[^。]*非空[^。]*本页[^。]*rows[^。]*图片组件 ID/);
   assert.match(prompt,/没有[^。]*相关图片组件[^。]*省略[^。]*歧义/);
-  assert.match(prompt,/uncertain[^。]*对应[^。]*歧义/);
+  assert.match(prompt,/普通文字[^。]*classification[^。]*uncertain[^。]*对应[^。]*本页歧义/);
   assert.match(prompt,/stateSuggestions[^。]*仅待确认[^。]*included[^。]*false/);
  });
 

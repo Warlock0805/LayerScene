@@ -156,14 +156,18 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
    ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...[task.previousImageList,task.planning,task.productionReview,task.suite].filter(Boolean)]);
  }
- async function pendingReturn(id,task) {
+ async function pendingReturn(id,task,{requireReadable=false}={}) {
   const historical=task.context.projectId!==id;
   const memory=historical?null:pendingReturns.get(keyFor(id,task.id));
   if(memory?.requestDigest===requestDigest(task))return memory;
   try{
    const saved=historical?await archivedDialogueReturn(service,id,digest(task.id)+'.json'):JSON.parse(await readFile(originalPath(id,task),'utf8'));
-   return saved?.requestDigest===requestDigest(task)&&typeof saved.response?.rawText==='string'?saved:null;
-  }catch{return null;}
+   if(saved?.requestDigest===requestDigest(task)&&typeof saved.response?.rawText==='string')return saved;
+   if(requireReadable)throw new Error('原分析返回文件与原请求不匹配。');
+  }catch(error){
+   if(requireReadable&&error.code!=='ENOENT')throw error;
+  }
+  return null;
  }
  async function resultView(id,task,accountId) {
   const historical=task.context.projectId!==id;
@@ -249,7 +253,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       const reason=analysisBlocker(id,task);
       if(reason)throw service.editError(reason,409);
       await recoveryOptions(id,task);
-      try{await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry});}
+      try{await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry,recovering:true});}
       catch(error){throw service.editError(error.message,409);}
       recovery={recovering:true};
      }
@@ -357,7 +361,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    let authorization;
    try{
     if(!task.accountId)throw Object.assign(new Error('请连接 ChatGPT 订阅并检查模型目录。'),{code:'subscription-account-required'});
-    authorization=await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry});
+    authorization=await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry,recovering});
    }catch(error){
     const code=typeof error.code==='string'&&error.code.startsWith('subscription-')?error.code:'subscription-unavailable';
     await service.candidateOperation(id,()=>{
@@ -392,7 +396,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     if(closed)return null;
     try{
      return await subscription.dispatchAnalysis({accountId:authorization.accountId,model:authorization.model,usageRetry:task.input.usageRetry,
-      projectId:id,requestId:task.id},current=>{
+      projectId:id,requestId:task.id,recovering},current=>{
        if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);
        return requestDialogueAnalysis(fetchImpl,current,task,requestOptions);
       });
@@ -528,8 +532,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const project=JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8'));
    const task=tasksOf(project).find(task=>task.id===requestId&&task.context.projectId===id);
    if(!task)return null;
-   const original=await pendingReturn(id,task),response=original?.response??task.response;
-   if(['not-started','unknown'].includes(response?.status)||!response)return null;
+   const requireReadable=['not-started','unknown'].includes(task.response?.status);
+   const original=await pendingReturn(id,task,{requireReadable}),response=original?.response??task.response;
+   if(response?.status==='unknown'||response?.status==='not-started'&&task.status==='running'&&task.startedAt)
+    return {accountId:task.accountId,unverified:true};
+   if(!['completed','failed','incomplete'].includes(response?.status))return null;
    return {...response,accountId:task.accountId};
   }catch{return null;}
  }

@@ -166,7 +166,7 @@ function assertOriginalTasks(tasks,originals){
   originals.map(({id,input,context,accountId})=>({id,input,context,accountId})));
 }
 
-test('终止在途分析的编辑器进程后重开，原结果与用量待核对，同目标等待任务保持未派发',{timeout:60000},async t=>{
+test('在途分析中断后可明确发起新分析，保留原未知用量和同目标等待任务',{timeout:60000},async t=>{
  const f=await fixture(t);
  const {page,active,waiting}=await submitPair(t,f);
  await save(page);
@@ -191,44 +191,43 @@ test('终止在途分析的编辑器进程后重开，原结果与用量待核�
  assert.equal(reopened.$('#project-dialogue-resume-'+active.id),null);
  assert.equal(f.calls.length,1);
 
- const usageGate='subscription-usage-receipt-unverified';
- await reopened.click('#subscription-settings-button');
- assert.equal(reopened.$('#subscription-settings').hidden,false);
- assert.equal(reopened.$('#subscription-check').hidden,false);
- await reopened.click('#subscription-check');
- assert.match(reopened.$('#subscription-feedback').textContent,/已检查当前 ChatGPT 账号的模型目录/);
- assert.match(reopened.$('#subscription-usage').textContent,/原分析用量回执待核对/);
- const unverified=await restarted.api('/api/subscription');
- assert.equal(unverified.account.id,f.accountId);
- assert.deepEqual(unverified.analysis,{ready:false,code:usageGate});
- await reopened.click('#subscription-back');
- assert.equal(reopened.$('#subscription-settings').hidden,true);
- assert.equal(reopened.$('#project-dialogue').hidden,false);
  await reopened.click('#project-dialogue-resume-'+waiting.id);
  assert.match(reopened.$('#project-dialogue-feedback').textContent,/原分析用量回执待核对/);
  assert.deepEqual((await restarted.api(f.path)).tasks.map(task=>task.status),['unknown','interrupted']);
  assert.equal(f.calls.length,1);
- await reopened.click('#project-dialogue-back');
- assert.equal(reopened.$('#editor').hidden,false);
 
- await reopened.click('#project-dialogue-button');
- assert.match(reopened.$('#project-dialogue-context').textContent,/页面 1/);
  const newText='核对签到页的常见问题。';
  await submit(reopened,newText);
- const blocked=(await waitForTasks(f,restarted,tasks=>tasks[2]?.status==='blocked'))[2];
- assert.equal(blocked.context.pageId,active.context.pageId);
- assert.ok(![active.id,waiting.id].includes(blocked.id));
- assert.equal(blocked.accountId,f.accountId);
- assert.deepEqual([blocked.code,blocked.usageStatus,blocked.response.status],[usageGate,'not-dispatched','not-started']);
+ const tasks=await waitForTasks(f,restarted,tasks=>['completed','blocked','limited','failed'].includes(tasks[2]?.status));
+ const dispatched=tasks[2];
+ assert.equal(dispatched.status,'completed',dispatched.code??dispatched.message);
+ assert.deepEqual(tasks.slice(0,2),restored);
+ assert.equal(dispatched.context.pageId,active.context.pageId);
+ assert.ok(![active.id,waiting.id].includes(dispatched.id));
+ assert.equal(dispatched.accountId,f.accountId);
+ assert.deepEqual(dispatched.result,waitingResult);
+ assert.deepEqual(dispatched.response.usage,waitingUsage);
+ assert.equal(dispatched.saveStatus,'saved');
+ const connection=await restarted.api('/api/subscription');
+ assert.equal(connection.account.id,f.accountId);
+ assert.deepEqual(connection.analysis,{ready:true,code:null});
+ assert.deepEqual((await restarted.api('/api/subscription/check',{})).analysis,connection.analysis);
  await reopened.poll();
- const blockedCard=reopened.$('#project-dialogue-history').children.find(card=>card.children.some(node=>node.textContent===newText));
- assert.ok(blockedCard?.children.some(node=>node.textContent.includes('原分析用量回执待核对')));
- assert.equal(f.calls.length,1);
- await reopened.click('#project-dialogue-back');
- assert.equal(reopened.$('#editor').hidden,false);
- t.diagnostic(JSON.stringify({pids:[f.first.pid,restarted.pid],requestIds:[active.id,waiting.id],responses:f.calls.length,
-  states:['unknown/unknown','interrupted/not-dispatched'],usageGate:unverified.analysis.code,
-  blocked:{pageId:active.context.pageId,requestId:blocked.id,status:blocked.status,usageStatus:blocked.usageStatus}}));
+ assert.ok(reopened.$('#project-dialogue-revision-'+dispatched.revisionId));
+ await save(reopened);
+ assert.deepEqual(await restarted.stop(),[null,'SIGKILL']);
+
+ const cold=await f.start();
+ const fresh=await openDialogue(t,cold.origin,f.project.id);
+ assert.deepEqual((await cold.api(f.path)).tasks,tasks);
+ await fresh.click('#project-dialogue-resume-'+waiting.id);
+ assert.match(fresh.$('#project-dialogue-feedback').textContent,/原分析用量回执待核对/);
+ const duplicate=await cold.api(f.path,{operationId:active.id,...active.input});
+ assert.equal(duplicate.task.status,'unknown');
+ assert.equal(duplicate.task.usageStatus,'unknown');
+ assert.deepEqual(f.calls.map(call=>call.requestId),[active.id,dispatched.id].map(id=>f.project.id+'-'+id));
+ await fresh.click('#project-dialogue-back');
+ assert.equal(fresh.$('#editor').hidden,false);
 });
 
 test('原终态与用量已保存时，重开后明确继续同一暂停请求一次并冷重开核对',{timeout:60000},async t=>{

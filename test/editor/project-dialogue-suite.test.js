@@ -24,10 +24,11 @@ async function fixture(t, respond, {allowProduction=false,contentType='text/even
  const {version:style}=await formal.service.finalizeStyle(formal.id,formal.input);
  const privateDirectory=await mkdtemp(join(tmpdir(),'layerscene-suite-subscription-'));
  t.after(()=>rm(privateDirectory,{recursive:true,force:true,maxRetries:5,retryDelay:25}));
- const requests=[],requestIds=[],production=[];
+ const requests=[],requestIds=[],prompts=[],production=[];
  const remote=controlledSubscription({async responses(_,options){
   const body=JSON.parse(options.body),input=JSON.parse(body.input.at(-1).content);
   requests.push(input);
+  prompts.push(body.input.find(message=>message.role==='developer')?.content);
   requestIds.push(options.headers['X-Client-Request-Id']);
   const text=JSON.stringify(await respond(input));
   return suiteResponse(text,'suite-response-'+requests.length,contentType);
@@ -56,7 +57,7 @@ async function fixture(t, respond, {allowProduction=false,contentType='text/even
  await server.api('/api/subscription/authorize',{});
  assert.equal((await remote.callback()).status,200);
  await server.api('/api/subscription/check',{});
- return {...formal,...server,base,style,requests,requestIds,production,
+ return {...formal,...server,base,style,requests,requestIds,prompts,production,
   async reopen(){const restarted=await start(new ProjectService(formal.root,{styleAdapter:formal.adapter,reuseAdapter:formal.adapter}));
    await restarted.api(base+'/open',{});
    return restarted;
@@ -141,12 +142,26 @@ function componentPlan({suite}) {
  dependencies:[{resourceKey:'new:reward-icon',requires:['version:'+version.id],reason:'先确认底板的视觉间距'}]};
 }
 
+function s06ComponentPlan(input) {
+ const plan=componentPlan(input);
+ const [reward,history]=plan.pages;
+ for(const [page,title,placeholder] of [
+  [reward,'签到奖励','〈奖励展示文案〉'],[history,'补签记录','〈补签日期〉']
+ ]){
+  page.rows[0]={...page.rows[0],description:page.rows[0].description+`。排除“${title}”和“${placeholder}”。`};
+  page.ordinaryTexts=[{content:title,owner:'独立文字层',classification:'fixed'},
+   {content:placeholder,owner:'独立文字层',classification:'variable'}];
+ }
+ reward.ambiguities=[{componentIds:['C02'],question:'奖励图标采用哪种物品轮廓？'}];
+ return plan;
+}
+
 test('缺少响应媒体类型时，整套规划在同一工程完成两阶段、保留原操作并保存重开',async t=>{
  const proposedPages=[
-  {name:'签到奖励',width:360,height:640,description:'领取当日奖励'},
-  {name:'补签记录',width:360,height:640,description:'回看本月补签'}
+  {name:'签到奖励',width:480,height:800,description:'领取当日奖励'},
+  {name:'补签记录',width:480,height:800,description:'回看本月补签'}
  ];
- const f=await fixture(t,input=>input.suite.phase==='pages'?{pages:proposedPages}:componentPlan(input),{contentType:null});
+ const f=await fixture(t,input=>input.suite.phase==='pages'?{pages:proposedPages}:s06ComponentPlan(input),{contentType:null});
  const editor=await openSuite(t,f),path=f.base+'/project-dialogue',scopePath=f.base+'/suite-state';
  await setInput(editor,'#suite-mode','game-description');
  await setInput(editor,'#suite-description','海岛签到活动包含奖励领取和补签历史。');
@@ -170,17 +185,38 @@ test('缺少响应媒体类型时，整套规划在同一工程完成两阶段�
  assert.equal(components.status,'completed',components.message);
  assert.equal(components.suite.scope.digest,proposedScope.digest);
  assert.equal(components.suite.scope.confirmation.confirmed,true);
- assert.equal(f.requests[1].suite.style.components[0].version.id,f.binding.versionId);
+ const {row,version}=f.requests[1].suite.style.components[0];
+ assert.equal(version.id,f.binding.versionId);
  assert.match(components.response.rawText,/正式风格尚无奖品标记/);
  await editor.click('#project-dialogue-back');
  assert.match(editor.$('#suite-status').textContent,/已规划 2 页/);
  await editor.click('#suite-back');
  await f.api(f.base+'/save',{});
- const reopened=await f.reopen(),saved=await reopened.api(path),{plan}=await reopened.api(f.base+'/suite-export');
+ const reopened=await f.reopen(),saved=await reopened.api(path),{plan,files}=await reopened.api(f.base+'/suite-export');
  assert.equal(saved.tasks.length,2);
  assert.equal(saved.revisions.length,2);
  assert.deepEqual(plan.pages.map(page=>page.name),['签到奖励','补签记录']);
- assert.equal(plan.sharedResources.find(item=>item.source).uses.length,2);
+ const [reward,history]=plan.pages;
+ assert.equal(row.description,'完整页面背景');
+ assert.deepEqual(plan.pages.map(page=>page.rows[0].description),[
+  '完整页面背景。排除“签到奖励”和“〈奖励展示文案〉”。','完整页面背景。排除“补签记录”和“〈补签日期〉”。'
+ ]);
+ assert.deepEqual(plan.pages.map(page=>page.ordinaryTexts.map(item=>item.content)),[
+  ['签到奖励','〈奖励展示文案〉'],['补签记录','〈补签日期〉']
+ ]);
+ assert.deepEqual(reward.ambiguities,[{componentIds:['C02'],question:'奖励图标采用哪种物品轮廓？'}]);
+ assert.deepEqual(history.ambiguities,[]);
+ assert.deepEqual(plan.issues,[]);
+ assert.equal(plan.status,'partial');
+ const source={componentId:version.componentId,versionId:version.id,sha256:version.sha256,width:version.width,height:version.height,row};
+ assert.deepEqual(plan.mapping.filter(item=>item.kind==='reuse').map(item=>item.source),[source,source]);
+ const reused=plan.sharedResources.filter(item=>item.source);
+ assert.equal(reused.length,1);
+ assert.equal(reused[0].key,'version:'+version.id);
+ assert.deepEqual(reused[0].source,source);
+ assert.deepEqual(reused[0].uses,[{pageId:reward.pageId,componentId:'C01'},{pageId:history.pageId,componentId:'C01'}]);
+ assert.match(files['pages/01-components.md'],/排除“签到奖励”和“〈奖励展示文案〉”/);
+ assert.match(files['pages/02-components.md'],/排除“补签记录”和“〈补签日期〉”/);
  assert.deepEqual(plan.dependencies,[{resourceKey:'new:reward-icon',requires:['version:'+f.binding.versionId],reason:'先确认底板的视觉间距'}]);
  assert.equal(plan.maxCalls,0);
  assert.equal(plan.productionAuthorized,false);
@@ -199,6 +235,21 @@ test('缺少响应媒体类型时，整套规划在同一工程完成两阶段�
  assert.deepEqual(f.requestIds,[f.id+'-'+pages.id,f.id+'-'+components.id]);
  assert.equal(saved.production.length,0);
  assert.equal(f.production.length,0);
+
+ await t.test('逐页请求要求每条普通文字在图片描述中逐字排除，复用保留原规格及绑定',()=>{
+  const prompt=f.prompts[1];
+  assert.match(prompt,/每条 ordinaryTexts[^。]*本页[^。]*description[^。]*逐字[^。]*content[^。]*排除[^。]*不包含[^。]*去除/);
+  assert.match(prompt,/复用[^。]*保留[^。]*原[^。]*视觉[^。]*sourceComponentId[^。]*versionId/);
+  assert.match(prompt,/原五列规格[^。]*冻结[^。]*逐页[^。]*追加[^。]*排除/);
+  assert.match(prompt,/占位[^。]*编造[^。]*产品值/);
+ });
+ await t.test('逐页请求要求歧义引用非空本页图片成员，额外状态只作待确认建议',()=>{
+  const prompt=f.prompts[1];
+  assert.match(prompt,/componentIds[^。]*非空[^。]*本页[^。]*rows[^。]*图片组件 ID/);
+  assert.match(prompt,/没有[^。]*相关图片组件[^。]*省略[^。]*歧义/);
+  assert.match(prompt,/uncertain[^。]*对应[^。]*歧义/);
+  assert.match(prompt,/stateSuggestions[^。]*仅待确认[^。]*included[^。]*false/);
+ });
 
  // 工程入口不允许构建这些请求，沿保存的真实任务核对 Responses 边界的兼容条件。
  const stored=saved.tasks[1],authorization={model:'test-model',accessToken:'controlled-access'};
@@ -226,6 +277,30 @@ async function confirmedTwoPages(editor) {
  assert.equal(editor.$('#suite-dialogue-components').disabled,true);
  await editor.click('#suite-confirm-scope');
 }
+
+test('逐页规划保留缺少逐字排除或歧义只有空关联的无效原响应',async t=>{
+ const f=await fixture(t,input=>{
+  const plan=s06ComponentPlan(input),[reward,history]=plan.pages;
+  reward.rows[0].description=input.suite.style.components[0].row.description+'。排除“确认”。';
+  history.ambiguities=[{componentIds:[],question:'补签日期按哪种样式显示？'}];
+  return plan;
+ });
+ const editor=await openSuite(t,f);
+ await confirmedTwoPages(editor);
+ await editor.click('#suite-dialogue-components');
+ await editor.click('#project-dialogue-submit');
+ const {task,revisions}=await waitForTask(f);
+ assert.equal(task.status,'failed');
+ assert.equal(task.validation.status,'invalid');
+ assert.equal(task.response.status,'completed');
+ const [reward,history]=JSON.parse(task.response.rawText).pages;
+ assert.equal(reward.rows[0].description,'完整页面背景。排除“确认”。');
+ assert.deepEqual(history.ambiguities[0].componentIds,[]);
+ assert.equal(revisions.length,0);
+ assert.equal((await f.api(f.base+'/suite-state')).draft,null);
+ assert.equal(f.requests.length,1);
+ assert.equal(f.production.length,0);
+});
 
 test('确认页面列表后按正式素材版本规划逐页复用和新增依赖，保存后独立导出',async t=>{
  const f=await fixture(t,componentPlan),editor=await openSuite(t,f);

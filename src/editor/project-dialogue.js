@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {lstatSync} from 'node:fs';
+import {link, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {isOriginalResponse, knownResponseMediaTypes, requestDialogueAnalysis} from './dialogue-responses.js';
@@ -20,7 +21,8 @@ function hasUnfinishedEvidence(task,status) {
  if(task.status!==status||task.saveStatus!=='saved'||task.validation?.status!=='not-run'||
   !isDeepStrictEqual(task.response,notStartedResponse)||
   ['result','revisionId','endedAt','code'].some(field=>Object.hasOwn(task,field)))return false;
- if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched'&&!Object.hasOwn(task,'model');
+ if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched'&&
+  !Object.hasOwn(task,'model')&&!Object.hasOwn(task,'dispatchEvidenceId');
  return status==='running'&&task.usageStatus==='unknown'&&typeof task.startedAt==='string'&&Number.isFinite(Date.parse(task.startedAt));
 }
 function analysisRevision(task) {
@@ -174,7 +176,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const historical=task.context.projectId!==id;
   const expected=requestDigest(task);
   const memory=historical?null:pendingReturns.get(keyFor(id,task.id));
+  const {dispatchEvidenceId}=task;
   const matches=record=>record?.requestDigest===expected&&
+   record.dispatchEvidenceId===dispatchEvidenceId&&
+   (dispatchEvidenceId===undefined||typeof dispatchEvidenceId==='string'&&!!dispatchEvidenceId)&&
    (!Object.hasOwn(record,'accountId')||record.accountId===task.accountId)&&isOriginalResponse(record.response);
   let saved;
   try{
@@ -190,8 +195,14 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
- async function assertMissingOriginalReturn(id,task) {
-  if((await readOriginalReturn(id,task)).kind!=='missing')
+ function originalReturnMissing(id,task) {
+  if(pendingReturns.has(keyFor(id,task.id)))return false;
+  try{lstatSync(originalPath(id,task));}
+  catch(error){return error.code==='ENOENT';}
+  return false;
+ }
+ function assertMissingOriginalReturn(id,task) {
+  if(!originalReturnMissing(id,task))
    throw Object.assign(service.editError(unverifiedOriginalReturnMessage,409),{code:unverifiedOriginalReturn});
  }
  function resultView(id,task,accountId,{running,original}) {
@@ -267,7 +278,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const project=service.current(id),task=tasksOf(project).find(item=>item.id===input.requestId);
    if(!task||task.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
    const key=keyFor(id,task.id);
-   if(input.action==='resume')await assertMissingOriginalReturn(id,task);
+   if(input.action==='resume')assertMissingOriginalReturn(id,task);
    let recovery;
    const control=await saveTaskControl(service,id,input,async()=>{
     const current=taskControlFor(project,analysisStage,task.id),unfinished=hasUnfinishedEvidence(task,'queued');
@@ -341,14 +352,15 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   await service.save(id,{projectDialogue:dialogue,suitePlanning,validate});
   return updated;
  }
- async function preserveReturn(id,task,response) {
+ async function preserveReturn(id,task,response,dispatchEvidenceId) {
   const original=originalPath(id,task),temporary=original+'.'+randomUUID()+'.tmp';
-  const record={requestDigest:requestDigest(task),accountId:task.accountId,response};
+  const record={requestDigest:requestDigest(task),accountId:task.accountId,dispatchEvidenceId,response};
   pendingReturns.set(keyFor(id,task.id),record);
   try{
    await mkdir(dirname(original),{recursive:true});
    await writeFile(temporary,JSON.stringify(record),{flag:'wx',flush:true});
-   await rename(temporary,original);
+   // 排他发布完整回执，保留同路径已存在的独立文件。
+   await link(temporary,original);
   }catch{record.persisted=false;}
   finally{await rm(temporary,{force:true}).catch(()=>{});}
   return record;
@@ -358,7 +370,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   if(changes.result&&task.kind===imageAnalysisKind)changes.imageSourceReadable=await analysisImageReadable(planning,id,task);
   const saved=await replace(id,task.id,{...changes,...(changes.status==='unknown'?{}:{endedAt:timestamp()})});
   pendingReturns.delete(keyFor(id,task.id));
-  await rm(originalPath(id,task),{force:true}).catch(()=>{});
+  if(record.persisted!==false)await rm(originalPath(id,task),{force:true}).catch(()=>{});
   return saved;
  }
  async function recover(id,body) {
@@ -400,6 +412,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     return;
    }
    let requestOptions=analysisOptions;
+   const dispatchEvidenceId=randomUUID();
    const dispatch=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
     if(closed)return null;
     if(pausedOrEnded(id,task.id)){keepWaiting=controlFor(id,task.id)?.state==='paused';return null;}
@@ -422,11 +435,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     }
     const markUnverifiedReturn=()=>replace(id,task.id,{status:'unknown',code:unverifiedOriginalReturn,
      message:unverifiedOriginalReturnMessage,usageStatus:'unknown',startedAt:null});
-    if((await readOriginalReturn(id,task)).kind!=='missing'){
+    if(!originalReturnMissing(id,task)){
      await markUnverifiedReturn();
      return null;
     }
-    await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp()});
+    await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp(),dispatchEvidenceId});
     if(closed)return null;
     try{
      return await subscription.dispatchAnalysis({accountId:authorization.accountId,model:authorization.model,usageRetry:task.input.usageRetry,
@@ -445,7 +458,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!dispatch)return;
    const response=await dispatch.response;
    const outcome=closed?null:subscription.recordAnalysisOutcome({...response,accountId:authorization.accountId,projectId:id,requestId:task.id});
-   const [record]=await Promise.all([preserveReturn(id,task,response),outcome?.catch(()=>{})]);
+   const [record]=await Promise.all([preserveReturn(id,task,response,dispatchEvidenceId),outcome?.catch(()=>{})]);
    if(closed)return;
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
   }finally{

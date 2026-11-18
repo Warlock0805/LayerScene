@@ -347,7 +347,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   try{
    const latestOutcomes=await connectedEvidence(account);
    // 历史用量扫描跳过本次预留，同一请求的回执在派发前单独核对。
-   await verifyOriginalReturn();
+   verifyOriginalReturn();
    const current=authorizeModel(account,{...input,key},latestOutcomes);
    if(!isDeepStrictEqual(outcomes??new Map(),latestOutcomes)||current.retry!==entry.retry)
     throw subscriptionError(unverifiedUsage,usageMessages[unverifiedUsage]);
@@ -356,7 +356,12 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   catch(error){
    record.pending=record.pending.filter(item=>item!==entry);
    live.delete(key);
-   await persistUsage();
+   try{await persistUsage();}
+   catch{
+    // 撤销尚未落盘，保留账本原预留供后续核对。
+    record.pending.push(entry);
+    dirty.add(account.id);
+   }
    throw error;
   }
  }

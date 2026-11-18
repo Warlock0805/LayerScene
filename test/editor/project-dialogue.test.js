@@ -815,6 +815,34 @@ test('读取原分析证据期间订阅到期，工程对话隐藏一次新分�
  }
 });
 
+test('模型已启动后出现旧回执，保存本次结果时保留冲突文件原字节',async t=>{
+ const transport=Promise.withResolvers(),release=Promise.withResolvers();
+ const f=await fixture(t,async()=>{
+  transport.resolve();
+  await release.promise;
+  return completed();
+ });
+ t.after(release.resolve);
+ const projectId=f.project.id,requestId='late-conflicting-receipt';
+ const {context}=await f.api(f.path);
+ await f.api(f.path,{operationId:requestId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对每日签到。'});
+ await transport.promise;
+ const task=await waitForTask(f.api,f.path,value=>value.status==='running');
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ const returns=join(f.privateDirectory,'..','projects',projectId,'generation','project-dialogue');
+ const receipt=join(returns,hash(requestId)+'.json');
+ const contents=JSON.stringify({
+  requestDigest:hash(JSON.stringify([requestId,task.input,task.context,task.kind,task.references])),accountId:task.accountId,
+  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}
+ });
+ await mkdir(returns,{recursive:true});
+ await writeFile(receipt,contents);
+ release.resolve();
+ const saved=await waitForTask(f.api,f.path,value=>value.status==='completed');
+ assert.deepEqual(saved.result,result);
+ assert.equal(await readFile(receipt,'utf8').catch(error=>error.code),contents);
+});
+
 test('本进程暂停的排队分析有冲突回执时，直接继续原 ID 仍零派发',async t=>{
  const first=Promise.withResolvers(),calls=[];
  const f=await fixture(t,async(_,options)=>{
@@ -941,10 +969,21 @@ test('原分析回执与工程保存状态矛盾时，冷重开后的新分析�
  }
 });
 
-test('冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预留且零派发',async t=>{
+for(const [label,failRollback,failProjectSave] of [
+ ['冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预留且零派发',false,false],
+ ['同 ID 原回执冲突且撤销预留写失败时，原结果未知并在重开前后保护用量',true,false],
+ ['同 ID 原回执冲突且工程终态保存失败时，冷重开也不能补存该回执',false,true]
+])test(label,async t=>{
  let sent=0;
- const f=await fixture(t,()=>{sent++;return completed();});
- const projectId=f.project.id,requestId='interrupted-before-reservation',base='/api/projects/'+projectId;
+ const requestId='interrupted-before-reservation',unknownSave=Promise.withResolvers();
+ const f=await fixture(t,()=>{sent++;return completed();},{projectFileIO:{async writeFile(path,body){
+  if(failProjectSave&&JSON.parse(body).projectDialogue?.tasks.some(task=>task.id===requestId&&task.status==='unknown')){
+   unknownSave.resolve(true);
+   throw Object.assign(new Error('受控工程终态保存失败'),{code:'EIO'});
+  }
+  return writeFile(path,body);
+ }}});
+ const projectId=f.project.id,base='/api/projects/'+projectId;
  const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
  const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对每日签到。'};
  const task={id:requestId,kind:'text-analysis',context,input,references:[],accountId:account.id,status:'queued',
@@ -954,8 +993,9 @@ test('冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预�
  const returns=join(directory,'generation','project-dialogue');
  const hash=value=>createHash('sha256').update(value).digest('hex');
  const receipt=join(returns,hash(requestId)+'.json');
- const contents=JSON.stringify({requestDigest:hash(JSON.stringify([requestId,input,context,task.kind,task.references])),accountId:account.id,
-  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}});
+ const response=failProjectSave?{status:'completed',id:'resp_conflicting',rawText:JSON.stringify(result),usage:{total_tokens:29}}:
+  {status:'unknown',id:null,rawText:'',code:'responses-error'};
+ const contents=JSON.stringify({requestDigest:hash(JSON.stringify([requestId,input,context,task.kind,task.references])),accountId:account.id,response});
  await f.close();
  const project=JSON.parse(await readFile(projectFile,'utf8'));
  await writeFile(projectFile,JSON.stringify({...project,projectDialogue:{...project.projectDialogue,tasks:[task]}}));
@@ -967,8 +1007,15 @@ test('冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预�
  assert.deepEqual([before.status,before.usageStatus,before.controlActions.includes('resume')],['interrupted','not-dispatched',true]);
  const readPending=async()=>JSON.parse(await readFile(journal,'utf8')).accounts[0].pending;
  const realRename=fs.rename;
- let observedReservation=false;
+ let observedReservation=false,rollbackFailed=false;
  const fault=t.mock.method(fs,'rename',async(from,to)=>{
+  if(to===journal&&observedReservation&&failRollback&&!rollbackFailed){
+   const {accounts}=JSON.parse(await readFile(from,'utf8'));
+   if(!accounts[0].pending.some(entry=>entry.requestId===requestId)){
+    rollbackFailed=true;
+    throw Object.assign(new Error('受控用量账本替换占用'),{code:'EBUSY'});
+   }
+  }
   await realRename(from,to);
   if(to!==journal||observedReservation)return;
   if(!(await readPending()).some(entry=>entry.requestId===requestId))return;
@@ -978,15 +1025,57 @@ test('冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预�
  syncBuiltinESMExports();
  try{
   await reopened.api(base+'/task-control',{stage:'dialogue-analysis',requestId,action:'resume',operationId:'resume-before-reservation'});
+  if(failProjectSave){
+   assert.equal(await Promise.race([unknownSave.promise,delay(15000,false,{ref:false})]),true);
+   assert.deepEqual(await readPending(),[]);
+   const stored=JSON.parse(await readFile(projectFile,'utf8')).projectDialogue.tasks[0];
+   assert.equal(stored.status,'running');
+   await reopened.close();
+   const cold=await f.start();
+   await cold.api(base+'/open',{});
+   const recovery=await cold.request(f.path+'/recover',{taskId:requestId});
+   assert.equal(recovery.status,409,await recovery.text());
+   const [original]=(await cold.api(f.path)).tasks;
+   assert.deepEqual([original.status,original.usageStatus,original.canRecover,original.result],['unknown','unknown',undefined,undefined]);
+   assert.equal((await cold.api('/api/subscription')).usage.lastReported,null);
+   assert.equal(await readFile(receipt,'utf8'),contents);
+   assert.equal(sent,0);
+   return;
+  }
   const settled=await waitForTask(reopened.api,f.path,value=>value.id===requestId&&['blocked','unknown','completed'].includes(value.status));
   assert.equal(observedReservation,true);
+  assert.equal(rollbackFailed,failRollback);
   assert.equal(sent,0);
-  assert.equal(settled.code,'analysis-original-return-unverified');
-  assert.equal(settled.usageStatus,'unknown');
+  const subscription=await reopened.api('/api/subscription');
+  const gate=failRollback?{ready:false,code:'subscription-usage-receipt-unverified'}:{ready:true,code:null};
+  assert.deepEqual({status:settled.status,code:settled.code,usageStatus:settled.usageStatus,analysis:subscription.analysis},
+   {status:'unknown',code:'analysis-original-return-unverified',usageStatus:'unknown',analysis:gate});
   assert.equal(settled.controlActions.includes('resume'),false);
-  assert.deepEqual(await readPending(),[]);
-  assert.equal((await reopened.api('/api/subscription')).usage.lastReported,null);
+  const expectedPending=failRollback?[{projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null}]:[];
+  assert.deepEqual(await readPending(),expectedPending);
+  assert.equal(subscription.usage.lastReported,null);
   assert.equal(await readFile(receipt,'utf8'),contents);
+  if(failRollback){
+   const assertBlocked=async(editor,operationId)=>{
+    await editor.api(f.path,{...input,operationId});
+    const next=await waitForTask(editor.api,f.path,value=>value.id===operationId&&['blocked','completed'].includes(value.status));
+    assert.equal(next.code,gate.code);
+    assert.equal(next.usageStatus,'not-dispatched');
+    assert.equal(sent,0);
+    assert.deepEqual(await readPending(),expectedPending);
+   };
+   await assertBlocked(reopened,'after-failed-rollback');
+   await reopened.close();
+   const cold=await f.start();
+   await cold.api(base+'/open',{});
+   assert.deepEqual((await cold.api(f.path)).tasks[0],settled);
+   assert.deepEqual((await cold.api('/api/subscription')).analysis,gate);
+   const checked=await cold.api('/api/subscription/check',{});
+   assert.deepEqual(checked.analysis,gate);
+   assert.equal(checked.usage.lastReported,null);
+   await assertBlocked(cold,'after-failed-rollback-reopen');
+   assert.equal(await readFile(receipt,'utf8'),contents);
+  }
  }finally{
   fault.mock.restore();
   syncBuiltinESMExports();

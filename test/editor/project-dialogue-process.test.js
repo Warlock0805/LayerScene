@@ -24,12 +24,13 @@ const childScript=new URL('../../test-support/project-dialogue-process.js',impor
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 
 function originalFile(f,task){
- return join(f.originalReturns,sha256(task.id)+'.json');
+ const name=task.dispatchEvidenceId===undefined?task.id:JSON.stringify([task.id,task.dispatchEvidenceId]);
+ return join(f.originalReturns,sha256(name)+'.json');
 }
 
 function originalRecord(task,response){
- // 旧版文字分析返回文件的格式。
- return {requestDigest:sha256(JSON.stringify([task.id,task.input,task.context,task.kind,task.references])),response};
+ return {requestDigest:sha256(JSON.stringify([task.id,task.input,task.context,task.kind,task.references])),
+  dispatchEvidenceId:task.dispatchEvidenceId,response};
 }
 
 function event(type,fields){
@@ -276,9 +277,11 @@ for(const [code,gate] of [
  // 使用诊断字段引入前的适配器输出填充已保存的任务和原回执。
  const legacy={status:'unknown',id:null,rawText:'',code};
  const snapshot=JSON.parse(await readFile(f.projectFile,'utf8'));
- snapshot.projectDialogue.tasks[0].response=legacy;
+ const legacyTask=snapshot.projectDialogue.tasks[0];
+ legacyTask.response=legacy;
+ delete legacyTask.dispatchEvidenceId;
  await writeFile(f.projectFile,JSON.stringify(snapshot));
- await writeFile(originalFile(f,active),JSON.stringify(originalRecord(active,legacy)));
+ await writeFile(originalFile(f,legacyTask),JSON.stringify(originalRecord(legacyTask,legacy)));
 
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});

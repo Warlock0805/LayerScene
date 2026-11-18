@@ -45,7 +45,7 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO,proje
  async function start() {
   const {origin,server}=await startTestServer(()=>createEditorServer({
    service:new ProjectService(projectDirectory??join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
-   subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}
+   subscriptionOptions:{...remote.options,privateDirectory:join(root,'private'),now:subscriptionOptions.now}
   }));
   servers.add(server);
   const html=await (await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
@@ -743,6 +743,361 @@ test('平台直接返回 429 时暂停同一订阅账号的派发，只有明确
  await waitForTask(reopened.api,f.path,task=>task.id==='platform-limit-recovery'&&task.status==='completed');
  assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
  assert.deepEqual(sent,[original.id,retry.id,'platform-limit-recovery'].map(id=>f.project.id+'-'+id));
+});
+
+test('读取原分析证据期间订阅到期，工程对话隐藏一次新分析资格',async t=>{
+ const connectedAt=Date.now();
+ let now=connectedAt;
+ const f=await fixture(t,undefined,{subscriptionOptions:{now:()=>now}});
+ const projectId=f.project.id,requestId='original-before-expiration',viewId='original-return-for-view',draftId='production-before-expiration';
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json');
+ const journal=join(f.privateDirectory,'.subscription','usage.json');
+ await f.close();
+ const project=JSON.parse(await readFile(projectFile,'utf8'));
+ const task={id:requestId,kind:'text-analysis',context,
+  input:{text:'核对签到规则。'},references:[],accountId:account.id,status:'running',startedAt:new Date(now).toISOString(),
+  saveStatus:'saved',usageStatus:'unknown',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}};
+ project.projectDialogue={...project.projectDialogue,tasks:[task,{...task,id:viewId}],productionIntents:[{id:draftId,context}]};
+ await writeFile(projectFile,JSON.stringify(project));
+ const entry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
+ await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,block:'subscription-platform-rate-limit',pending:[entry]}]}));
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const viewFile=join(returns,hash(viewId)+'.json');
+ await mkdir(returns,{recursive:true});
+ // 此回执只由任务展示读取，用量账本只核对另一项原分析。
+ await writeFile(viewFile,JSON.stringify({
+  requestDigest:hash(JSON.stringify([viewId,task.input,context,task.kind,task.references])),accountId:account.id,
+  response:{status:'completed',id:'resp_before_expiration',rawText:JSON.stringify(result),usage:{}}
+ }));
+ const drafts=join(directory,'.pending-drafts'),draftFile=join(drafts,draftId+'.json');
+ await mkdir(drafts,{recursive:true});
+ await writeFile(draftFile,JSON.stringify({
+  id:draftId,projectId,updatedAt:task.startedAt,stage:'reviewed',productionHandoff:{target:context}
+ }));
+
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+projectId+'/open',{});
+ const before=await reopened.api(f.path);
+ assert.equal(before.usage?.canTryOnce,true);
+ assert.equal(before.tasks[1].status,'save-failed');
+ assert.equal(before.production[0].draft.id,draftId);
+ const originalRead=fs.readFile;
+ const callsBefore=f.remote.calls.length;
+ let expireOnRead;
+ const clock=t.mock.method(fs,'readFile',async (path,...options)=>{
+  const data=originalRead(path,...options);
+  if(path===expireOnRead){expireOnRead=undefined;now+=3600_000;}
+  return data;
+ });
+ syncBuiltinESMExports();
+ try{
+  for(const [path,label] of [
+   [projectFile,'对账读取工程时过期'],[viewFile,'展示读取独立原回执时过期'],[draftFile,'公开接口读取制作草稿时过期']
+  ]){
+   now=connectedAt;
+   expireOnRead=path;
+   const dialogue=await reopened.api(f.path);
+   assert.equal(expireOnRead,undefined);
+   assert.equal(dialogue.tasks[1].status,'save-failed');
+   assert.equal(dialogue.production[0].draft.id,draftId);
+   assert.equal(dialogue.usage,null,label);
+   const subscription=await reopened.api('/api/subscription');
+   assert.equal(subscription.status,'expired');
+   assert.equal(subscription.usage.canTryOnce,false);
+  }
+  assert.equal(f.remote.calls.length,callsBefore);
+ }finally{
+  clock.mock.restore();
+  syncBuiltinESMExports();
+ }
+});
+
+test('模型已启动后出现旧回执且工程保存失败，重开只补存本次实际回执',async t=>{
+ const transport=Promise.withResolvers(),release=Promise.withResolvers(),terminalSave=Promise.withResolvers();
+ let failSave=true,sent=0;
+ const f=await fixture(t,async()=>{
+  sent++;
+  transport.resolve();
+  await release.promise;
+  return completed();
+ },{projectFileIO:{async writeFile(path,body){
+  if(failSave&&JSON.parse(body).projectDialogue?.tasks.at(-1)?.status==='completed'){
+   terminalSave.resolve(true);
+   throw Object.assign(new Error('受控工程终态保存失败'),{code:'EIO'});
+  }
+  return writeFile(path,body);
+ }}
+ });
+ t.after(release.resolve);
+ const projectId=f.project.id,requestId='late-conflicting-receipt';
+ const {context}=await f.api(f.path);
+ await f.api(f.path,{operationId:requestId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对每日签到。'});
+ await transport.promise;
+ const task=await waitForTask(f.api,f.path,value=>value.status==='running');
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ const returns=join(f.privateDirectory,'..','projects',projectId,'generation','project-dialogue');
+ const receipt=join(returns,hash(requestId)+'.json');
+ const contents=JSON.stringify({
+  requestDigest:hash(JSON.stringify([requestId,task.input,task.context,task.kind,task.references])),accountId:task.accountId,
+  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}
+ });
+ await mkdir(returns,{recursive:true});
+ await writeFile(receipt,contents);
+ release.resolve();
+ assert.equal(await Promise.race([terminalSave.promise,delay(15000,false,{ref:false})]),true);
+ await f.close();
+ failSave=false;
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+projectId+'/open',{});
+ const [pending]=(await reopened.api(f.path)).tasks;
+ assert.deepEqual([pending.status,pending.canRecover,pending.response.id],['save-failed',true,'resp_text']);
+ const {task:saved}=await reopened.api(f.path+'/recover',{taskId:requestId});
+ assert.deepEqual([saved.status,saved.usageStatus,saved.result],['completed','reported',result]);
+ assert.equal(sent,1);
+ assert.equal(await readFile(receipt,'utf8'),contents);
+ assert.deepEqual(await fs.readdir(returns),[hash(requestId)+'.json']);
+});
+
+test('本进程暂停的排队分析有冲突回执时，直接继续原 ID 仍零派发',async t=>{
+ const first=Promise.withResolvers(),calls=[];
+ const f=await fixture(t,async(_,options)=>{
+  calls.push(new Headers(options.headers).get('x-client-request-id'));
+  if(calls.length===1)await first.promise;
+  return completed();
+ });
+ t.after(first.resolve);
+ const {context}=await f.api(f.path),projectId=f.project.id,requestId='paused-in-this-process';
+ const base='/api/projects/'+projectId;
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对每日签到。'};
+ const control=action=>({stage:'dialogue-analysis',requestId,action,operationId:action+'-live-queued'});
+ await f.api(f.path,{...input,operationId:'earlier-in-flight'});
+ await waitForTask(f.api,f.path,task=>task.status==='running');
+ await f.api(f.path,{...input,operationId:requestId});
+ await f.api(base+'/task-control',control('pause'));
+ const before=(await f.api(f.path)).tasks[1];
+ assert.equal(before.status,'paused');
+ assert.equal(before.controlActions.includes('resume'),true);
+
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ const returns=join(f.privateDirectory,'..','projects',projectId,'generation','project-dialogue');
+ const receipt=join(returns,hash(requestId)+'.json');
+ await mkdir(returns,{recursive:true});
+ await writeFile(receipt,JSON.stringify({
+  requestDigest:hash(JSON.stringify([requestId,before.input,before.context,before.kind,before.references])),accountId:before.accountId,
+  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}
+ }));
+ const projection=(await f.api(f.path)).tasks[1];
+ const resume=await f.request(base+'/task-control',control('resume'));
+ first.resolve();
+ const readFirst=async path=>({tasks:(await f.api(path)).tasks.slice(0,1)});
+ await waitForTask(readFirst,f.path,task=>task.status==='completed');
+ if(resume.ok)await waitForTask(f.api,f.path,task=>task.id===requestId&&task.status==='completed');
+ assert.deepEqual(calls,[projectId+'-earlier-in-flight']);
+ assert.equal(resume.status,409);
+ assert.deepEqual([projection.status,projection.usageStatus,projection.control.state],['unknown','unknown','paused']);
+ assert.equal(projection.controlActions.includes('resume'),false);
+});
+
+test('原分析回执与工程保存状态矛盾时，冷重开后的新分析零派发',async t=>{
+ let sent=0;
+ const f=await fixture(t,()=>{sent++;return completed();});
+ const projectId=f.project.id,requestId='original-before-reconciliation';
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对签到规则。'};
+ const noReturn={status:'not-started',id:null,rawText:''};
+ const original={id:requestId,kind:'text-analysis',context,input,references:[],accountId:account.id,
+  status:'running',startedAt:'2026-11-18T00:00:00Z',saveStatus:'saved',usageStatus:'unknown',
+  response:noReturn,validation:{status:'not-run'}};
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json'),journal=join(f.privateDirectory,'.subscription','usage.json');
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const requestDigest=hash(JSON.stringify([requestId,input,context,original.kind,original.references]));
+ const entry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
+ await f.close();
+ const project=JSON.parse(await readFile(projectFile,'utf8'));
+ await mkdir(returns,{recursive:true});
+ const originalFile=join(returns,hash(requestId)+'.json');
+ await writeFile(originalFile,JSON.stringify({requestDigest,accountId:account.id,
+  response:{status:'unknown',id:null,rawText:'',code:'responses-error'}}));
+ await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,pending:[entry]}]}));
+ const saveOriginal=changes=>writeFile(projectFile,JSON.stringify({
+  ...project,projectDialogue:{...project.projectDialogue,tasks:[{...original,...changes}]}
+ }));
+
+ for(const [operationId,changes] of [
+  ['queued-with-return',{status:'queued',startedAt:undefined,usageStatus:'not-dispatched'}],
+  ['running-with-nonempty-placeholder',{response:{...noReturn,id:'resp_conflict',rawText:'已有原文'}}],
+  ['running-with-reported-usage',{usageStatus:'reported'}]
+ ]){
+  await t.test(operationId,async()=>{
+   await saveOriginal(changes);
+   const reopened=await f.start(),before=sent;
+   try{
+    await reopened.api('/api/projects/'+projectId+'/open',{});
+    if(changes.status==='queued'){
+     const resume=await reopened.request('/api/projects/'+projectId+'/task-control',{
+      stage:'dialogue-analysis',action:'resume',requestId,operationId:'resume-conflicting-return'
+     });
+     assert.equal(resume.status,409);
+     const dialogue=(await reopened.api(f.path)).tasks[0];
+     const recovery=(await reopened.api('/api/projects/'+projectId+'/task-recovery')).analysisTasks[0];
+     for(const task of [dialogue,recovery]){
+      assert.equal(task.controlActions.includes('resume'),false);
+      assert.deepEqual([task.status,task.usageStatus],['unknown','unknown']);
+     }
+    }
+    await reopened.api(f.path,{...input,operationId});
+    const settled=await waitForTask(reopened.api,f.path,task=>task.id===operationId&&['blocked','completed'].includes(task.status));
+    assert.equal(sent-before,0);
+    assert.equal(settled.code,'subscription-usage-receipt-unverified');
+    assert.equal(settled.usageStatus,'not-dispatched');
+   }finally{
+    await reopened.close();
+   }
+  });
+ }
+ await rm(originalFile);
+ await writeFile(journal,JSON.stringify({version:1,accounts:[]}));
+ for(const [label,changes] of [
+  ['账本无待对账时，畸形排队占位也不能继续原 ID',{response:{...noReturn,usage:{},code:'responses-rate-limit'}}],
+  ['账本无待对账时，带校验和结果的排队任务不能继续原 ID',{validation:{status:'valid'},result}],
+  ['账本无待对账时，带已选模型的排队任务不能继续原 ID',{model:'test-model'}]
+ ]){
+  await t.test(label,async()=>{
+   await saveOriginal({status:'queued',startedAt:undefined,usageStatus:'not-dispatched',...changes});
+   const reopened=await f.start(),before=sent;
+   try{
+    await reopened.api('/api/projects/'+projectId+'/open',{});
+    assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+    const resume=await reopened.request('/api/projects/'+projectId+'/task-control',{
+     stage:'dialogue-analysis',action:'resume',requestId,operationId:'resume-malformed-queued'
+    });
+    if(resume.ok)await waitForTask(reopened.api,f.path,task=>task.id===requestId&&task.status==='completed');
+    assert.equal(sent-before,0);
+    assert.equal(resume.status,409);
+    assert.equal((await reopened.api(f.path)).tasks[0].controlActions.includes('resume'),false);
+   }finally{
+    await reopened.close();
+   }
+  });
+ }
+});
+
+for(const [label,failRollback,failProjectSave] of [
+ ['冷重开继续时本次预留落盘若出现同 ID 原回执，撤销预留且零派发',false,false],
+ ['同 ID 原回执冲突且撤销预留写失败时，原结果未知并在重开前后保护用量',true,false],
+ ['同 ID 原回执冲突且工程终态保存失败时，冷重开也不能补存该回执',false,true]
+])test(label,async t=>{
+ let sent=0;
+ const requestId='interrupted-before-reservation',unknownSave=Promise.withResolvers();
+ const f=await fixture(t,()=>{sent++;return completed();},{projectFileIO:{async writeFile(path,body){
+  if(failProjectSave&&JSON.parse(body).projectDialogue?.tasks.some(task=>task.id===requestId&&task.status==='unknown')){
+   unknownSave.resolve(true);
+   throw Object.assign(new Error('受控工程终态保存失败'),{code:'EIO'});
+  }
+  return writeFile(path,body);
+ }}});
+ const projectId=f.project.id,base='/api/projects/'+projectId;
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对每日签到。'};
+ const task={id:requestId,kind:'text-analysis',context,input,references:[],accountId:account.id,status:'queued',
+  saveStatus:'saved',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}};
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json'),journal=join(f.privateDirectory,'.subscription','usage.json');
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ const receipt=join(returns,hash(requestId)+'.json');
+ const response=failProjectSave?{status:'completed',id:'resp_conflicting',rawText:JSON.stringify(result),usage:{total_tokens:29}}:
+  {status:'unknown',id:null,rawText:'',code:'responses-error'};
+ const contents=JSON.stringify({requestDigest:hash(JSON.stringify([requestId,input,context,task.kind,task.references])),accountId:account.id,response});
+ await f.close();
+ const project=JSON.parse(await readFile(projectFile,'utf8'));
+ await writeFile(projectFile,JSON.stringify({...project,projectDialogue:{...project.projectDialogue,tasks:[task]}}));
+ await mkdir(returns,{recursive:true});
+
+ const reopened=await f.start();
+ await reopened.api(base+'/open',{});
+ const [before]=(await reopened.api(f.path)).tasks;
+ assert.deepEqual([before.status,before.usageStatus,before.controlActions.includes('resume')],['interrupted','not-dispatched',true]);
+ const readPending=async()=>JSON.parse(await readFile(journal,'utf8')).accounts[0].pending;
+ const realRename=fs.rename;
+ let observedReservation=false,rollbackFailed=false;
+ const fault=t.mock.method(fs,'rename',async(from,to)=>{
+  if(to===journal&&observedReservation&&failRollback&&!rollbackFailed){
+   const {accounts}=JSON.parse(await readFile(from,'utf8'));
+   if(!accounts[0].pending.some(entry=>entry.requestId===requestId)){
+    rollbackFailed=true;
+    throw Object.assign(new Error('受控用量账本替换占用'),{code:'EBUSY'});
+   }
+  }
+  await realRename(from,to);
+  if(to!==journal||observedReservation)return;
+  if(!(await readPending()).some(entry=>entry.requestId===requestId))return;
+  await writeFile(receipt,contents);
+  observedReservation=true;
+ });
+ syncBuiltinESMExports();
+ try{
+  await reopened.api(base+'/task-control',{stage:'dialogue-analysis',requestId,action:'resume',operationId:'resume-before-reservation'});
+  if(failProjectSave){
+   assert.equal(await Promise.race([unknownSave.promise,delay(15000,false,{ref:false})]),true);
+   assert.deepEqual(await readPending(),[]);
+   const stored=JSON.parse(await readFile(projectFile,'utf8')).projectDialogue.tasks[0];
+   assert.equal(stored.status,'running');
+   await reopened.close();
+   const cold=await f.start();
+   await cold.api(base+'/open',{});
+   const recovery=await cold.request(f.path+'/recover',{taskId:requestId});
+   assert.equal(recovery.status,409,await recovery.text());
+   const [original]=(await cold.api(f.path)).tasks;
+   assert.deepEqual([original.status,original.usageStatus,original.canRecover,original.result],['unknown','unknown',undefined,undefined]);
+   assert.equal((await cold.api('/api/subscription')).usage.lastReported,null);
+   assert.equal(await readFile(receipt,'utf8'),contents);
+   assert.equal(sent,0);
+   return;
+  }
+  const settled=await waitForTask(reopened.api,f.path,value=>value.id===requestId&&['blocked','unknown','completed'].includes(value.status));
+  assert.equal(observedReservation,true);
+  assert.equal(rollbackFailed,failRollback);
+  assert.equal(sent,0);
+  const subscription=await reopened.api('/api/subscription');
+  const gate=failRollback?{ready:false,code:'subscription-usage-receipt-unverified'}:{ready:true,code:null};
+  assert.deepEqual({status:settled.status,code:settled.code,usageStatus:settled.usageStatus,analysis:subscription.analysis},
+   {status:'unknown',code:'analysis-original-return-unverified',usageStatus:'unknown',analysis:gate});
+  assert.equal(settled.controlActions.includes('resume'),false);
+  const expectedPending=failRollback?[{projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null}]:[];
+  assert.deepEqual(await readPending(),expectedPending);
+  assert.equal(subscription.usage.lastReported,null);
+  assert.equal(await readFile(receipt,'utf8'),contents);
+  if(failRollback){
+   const assertBlocked=async(editor,operationId)=>{
+    await editor.api(f.path,{...input,operationId});
+    const next=await waitForTask(editor.api,f.path,value=>value.id===operationId&&['blocked','completed'].includes(value.status));
+    assert.equal(next.code,gate.code);
+    assert.equal(next.usageStatus,'not-dispatched');
+    assert.equal(sent,0);
+    assert.deepEqual(await readPending(),expectedPending);
+   };
+   await assertBlocked(reopened,'after-failed-rollback');
+   await reopened.close();
+   const cold=await f.start();
+   await cold.api(base+'/open',{});
+   assert.deepEqual((await cold.api(f.path)).tasks[0],settled);
+   assert.deepEqual((await cold.api('/api/subscription')).analysis,gate);
+   const checked=await cold.api('/api/subscription/check',{});
+   assert.deepEqual(checked.analysis,gate);
+   assert.equal(checked.usage.lastReported,null);
+   await assertBlocked(cold,'after-failed-rollback-reopen');
+   assert.equal(await readFile(receipt,'utf8'),contents);
+  }
+ }finally{
+  fault.mock.restore();
+  syncBuiltinESMExports();
+ }
 });
 
 test('订阅预留落盘期间原证据变化会撤销本次预留并拦截派发',async t=>{

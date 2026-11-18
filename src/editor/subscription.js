@@ -332,7 +332,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const outcomes=await connectedEvidence(account);
   return authorizeModel(account,{model,accountId,usageRetry,recovering},outcomes);
  }
- async function dispatchAnalysis(input,invoke){
+ async function dispatchAnalysis(input,invoke,verifyOriginalReturn){
   const data=await read(),account=activeAccount(data);
   // 预留前核对原证据与同步平台门禁。
   const outcomes=account?.id===input.accountId?await connectedEvidence(account):undefined;
@@ -346,6 +346,8 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   catch(error){record.pending=record.pending.filter(item=>item!==entry);live.delete(key);throw error;}
   try{
    const latestOutcomes=await connectedEvidence(account);
+   // 历史用量扫描跳过本次预留，同一请求的回执在派发前单独核对。
+   verifyOriginalReturn();
    const current=authorizeModel(account,{...input,key},latestOutcomes);
    if(!isDeepStrictEqual(outcomes??new Map(),latestOutcomes)||current.retry!==entry.retry)
     throw subscriptionError(unverifiedUsage,usageMessages[unverifiedUsage]);
@@ -354,7 +356,12 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   catch(error){
    record.pending=record.pending.filter(item=>item!==entry);
    live.delete(key);
-   await persistUsage();
+   try{await persistUsage();}
+   catch{
+    // 撤销尚未落盘，保留账本原预留供后续核对。
+    record.pending.push(entry);
+    dirty.add(account.id);
+   }
    throw error;
   }
  }
@@ -403,10 +410,9 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }),
   dialogueUsage:()=>serial(async()=>{
    const account=dialogueAccount,models=modelState(account);
-   if(effectiveStatus(account)!=='connected'||models.status!=='listed'||!models.items.length||
-    !boundedUsageBlocks.has(savedUsageBlock(account)))return null;
+   if(models.status!=='listed'||!models.items.length||!boundedUsageBlocks.has(savedUsageBlock(account)))return null;
    const {canTryOnce}=usageGate(account,await connectedEvidence(account));
-   return canTryOnce?{canTryOnce:true,link:usageLink}:null;
+   return effectiveStatus(account)==='connected'&&canTryOnce?{canTryOnce:true,link:usageLink}:null;
   }),
   begin:(origin,id)=>serial(()=>begin(origin,id)),
   finish:query=>serial(()=>finish(query)),
@@ -417,7 +423,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   check:()=>serial(check),
   signOut:()=>serial(signOut),
   prepareAnalysis:input=>serial(()=>prepareAnalysis(input)),
-  dispatchAnalysis:(input,invoke)=>serial(()=>dispatchAnalysis(input,invoke)),
+  dispatchAnalysis:(input,invoke,verifyOriginalReturn)=>serial(()=>dispatchAnalysis(input,invoke,verifyOriginalReturn)),
   recordAnalysisOutcome
  };
 }

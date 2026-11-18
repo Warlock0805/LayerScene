@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {lstatSync} from 'node:fs';
+import {link, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {isOriginalResponse, knownResponseMediaTypes, requestDialogueAnalysis} from './dialogue-responses.js';
@@ -15,8 +16,15 @@ import {analysisStage,analysisControlActions,analysisSchedulingState,analysisTar
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 const unreadableOutcome={kind:'unreadable-evidence'};
-const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
- !task.startedAt&&task.response?.status==='not-started'&&task.response.id===null&&task.response.rawText==='';
+const notStartedResponse={status:'not-started',id:null,rawText:''};
+function hasUnfinishedEvidence(task,status) {
+ if(task.status!==status||task.saveStatus!=='saved'||task.validation?.status!=='not-run'||
+  !isDeepStrictEqual(task.response,notStartedResponse)||
+  ['result','revisionId','endedAt','code'].some(field=>Object.hasOwn(task,field)))return false;
+ if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched'&&
+  !Object.hasOwn(task,'model')&&!Object.hasOwn(task,'dispatchEvidenceId');
+ return status==='running'&&task.usageStatus==='unknown'&&typeof task.startedAt==='string'&&Number.isFinite(Date.parse(task.startedAt));
+}
 function analysisRevision(task) {
  return {id:task.id,lineageId:task.sourceRevision?.lineageId??task.id,parentRevisionId:task.sourceRevision?.id??null,taskId:task.id,context:task.context,
   result:task.result,kind:'analysis',createdAt:task.updatedAt??task.createdAt};
@@ -42,6 +50,8 @@ const sameTarget=(a,b)=>a.projectId===b.projectId&&a.pageId===b.pageId&&a.interf
 
 const limitCode='subscription_sharing_usage_limit_exceeded';
 const dispatchLimitCodes=new Set(['subscription-usage-limit','subscription-platform-rate-limit']);
+const unverifiedOriginalReturn='analysis-original-return-unverified';
+const unverifiedOriginalReturnMessage='原分析回执待核对，执行结果和用量未知。';
 const providerMessages={
  'subscription_sharing_usage_unavailable':'ChatGPT 暂时无法核对本次用量，请在订阅设置重新检查。',
  'subscription_sharing_user_not_eligible':'当前 ChatGPT 账号或工作区不符合订阅使用资格。',
@@ -99,7 +109,7 @@ function responseDiagnosticMessage(diagnostic,status) {
  return [reason,mediaType,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
 }
 
-function responseStatus(response,validation) {
+function analysisTaskStatus(response,validation) {
  if(response.status==='unknown')return 'unknown';
  if(response.code===limitCode||response.code==='responses-rate-limit')return 'limited';
  return validation.status==='valid'?'completed':'failed';
@@ -108,7 +118,7 @@ function responseStatus(response,validation) {
 function finishResponse(service,response,task) {
  const {result,...validation}=checkResult(service,response,task);
  const {kind}=task;
- const status=responseStatus(response,validation);
+ const status=analysisTaskStatus(response,validation);
  const message={
   unknown:response.diagnostic?.reason==='unexpected-media-type'?
    '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
@@ -155,8 +165,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    void run(id,task,key,entry).catch(()=>{});
   }
  }
- function originalPath(id,task) {
-  return join(service.directory(id),'generation','project-dialogue',digest(task.id)+'.json');
+ function originalFilename(taskId,dispatchEvidenceId) {
+  return digest(dispatchEvidenceId===undefined?taskId:[taskId,dispatchEvidenceId])+'.json';
+ }
+ function originalPath(id,taskId,dispatchEvidenceId) {
+  return join(service.directory(id),'generation','project-dialogue',originalFilename(taskId,dispatchEvidenceId));
  }
  function requestDigest(task) {
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
@@ -166,28 +179,52 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const historical=task.context.projectId!==id;
   const expected=requestDigest(task);
   const memory=historical?null:pendingReturns.get(keyFor(id,task.id));
+  const {dispatchEvidenceId}=task;
   const matches=record=>record?.requestDigest===expected&&
+   record.dispatchEvidenceId===dispatchEvidenceId&&
+   (dispatchEvidenceId===undefined||typeof dispatchEvidenceId==='string'&&!!dispatchEvidenceId)&&
    (!Object.hasOwn(record,'accountId')||record.accountId===task.accountId)&&isOriginalResponse(record.response);
   let saved;
   try{
-   saved=historical?await archivedDialogueReturn(service,id,digest(task.id)+'.json'):JSON.parse(await readFile(originalPath(id,task),'utf8'));
+   saved=historical?await archivedDialogueReturn(service,id,originalFilename(task.id,dispatchEvidenceId)):
+    JSON.parse(await readFile(originalPath(id,task.id,dispatchEvidenceId),'utf8'));
    if(historical&&saved===null)return {kind:'missing'};
   }catch(error){
-   if(!memory)return {kind:error.code==='ENOENT'?'missing':'unreadable'};
+   if(!memory){
+    if(error.code!=='ENOENT')return {kind:'unreadable'};
+    // 缺少本次回执时，运行中任务的旧路径冲突仍需核对。
+    if(!historical&&dispatchEvidenceId!==undefined&&task.status==='running'&&!originalFileMissing(originalPath(id,task.id)))
+     return {kind:'invalid'};
+    return {kind:'missing'};
+   }
    saved=memory;
   }
-  if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response))||
-   task.response?.status!=='not-started'&&!isDeepStrictEqual(saved.response,task.response))return {kind:'invalid'};
+  if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response)))return {kind:'invalid'};
+  // 只有已落盘的运行中空壳可以先取得原回执，再写入工程任务。
+  if(task.status==='queued'||(task.status==='running'?!hasUnfinishedEvidence(task,'running'):!isDeepStrictEqual(saved.response,task.response)))
+   return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
- async function resultView(id,task,accountId) {
+ function originalFileMissing(path) {
+  try{lstatSync(path);}
+  catch(error){return error.code==='ENOENT';}
+  return false;
+ }
+ function originalReturnMissing(id,task,dispatchEvidenceId=task.dispatchEvidenceId) {
+  return !pendingReturns.has(keyFor(id,task.id))&&originalFileMissing(originalPath(id,task.id))&&
+   (dispatchEvidenceId===undefined||originalFileMissing(originalPath(id,task.id,dispatchEvidenceId)));
+ }
+ function assertMissingOriginalReturn(id,task,dispatchEvidenceId) {
+  if(!originalReturnMissing(id,task,dispatchEvidenceId))
+   throw Object.assign(service.editError(unverifiedOriginalReturnMessage,409),{code:unverifiedOriginalReturn});
+ }
+ function resultView(id,task,accountId,{running,original}) {
   const historical=task.context.projectId!==id;
   const foreignAccount=!!task.accountId&&task.accountId!==accountId;
   const history=historical?{historical:true,canRecover:false,executionMessage:'历史分析属于原工程。可核对保存内容，并在副本发起新的分析。'}:
    foreignAccount?{canRecover:false,executionMessage:'原分析属于另一订阅授权。可查看记录；新工作使用当前账号。'}:{};
   if(task.status!=='running'&&task.status!=='queued')return {...task,...history};
-  const key=keyFor(id,task.id),running=active.has(key);
-  const pending=running?pendingReturns.get(key):(await readOriginalReturn(id,task)).record;
+  const pending=original?.record;
   if(pending){
    if(historical){
     const response=pending.response;
@@ -200,20 +237,24 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',
     message:running?'已收到模型返回，正在保存工程。':message,canRecover:!running,...history};
   }
-  if(task.status==='queued'&&waiting.has(key)){
+  const conflictingReturn=task.status==='queued'&&original?.kind!==undefined&&original.kind!=='missing';
+  if(task.status==='queued'&&!conflictingReturn&&waiting.has(keyFor(id,task.id))){
    const message=analysisBlocker(id,task);
    return {...task,...history,...(message?{message}:{})};
   }
   if(running)return {...task,...history};
-  if(!undispatched(task))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
+  if(conflictingReturn||!hasUnfinishedEvidence(task,'queued'))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},
+   message:conflictingReturn?unverifiedOriginalReturnMessage:'未能核对服务中断前原分析的终态。'};
   return {...task,...history,status:'interrupted',message:'原分析在派发前中断，等待明确继续后核对原范围。'};
  }
  async function view(id,task,accountId){
-  const value=await resultView(id,task,accountId),control=controlFor(id,task.id);
-  const canResume=undispatched(task)&&task.accountId!=null&&task.accountId===accountId&&!['save-failed','saving'].includes(value.status);
+  const key=keyFor(id,task.id),running=active.has(key);
+  const original=running?{record:pendingReturns.get(key)}:['queued','running'].includes(task.status)?await readOriginalReturn(id,task):null;
+  const value=resultView(id,task,accountId,{running,original}),control=controlFor(id,task.id);
+  const canResume=original?.kind==='missing'&&hasUnfinishedEvidence(task,'queued')&&task.accountId!=null&&task.accountId===accountId;
   const controlActions=analysisControlActions(task,control,{canResume,interrupted:value.status==='interrupted',historical:task.context.projectId!==id});
   const overlay={};
-  if(task.status==='queued'&&['paused','stopped','replaced'].includes(control?.state)){
+  if(task.status==='queued'&&value.status!=='unknown'&&['paused','stopped','replaced'].includes(control?.state)){
    overlay.status=control.state==='paused'?'paused':'stopped';
    overlay.message=control.state==='replaced'?'原分析方向已替换，新要求可单独提交。':control.state==='paused'?'后续派发已暂停。':'本次分析安排已停止。';
   }else if(task.status==='running'&&value.status==='running'&&['stopped','replaced'].includes(control?.state)){
@@ -250,19 +291,17 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const project=service.current(id),task=tasksOf(project).find(item=>item.id===input.requestId);
    if(!task||task.context.projectId!==id)throw service.editError('未找到当前工程的原分析任务。',404);
    const key=keyFor(id,task.id);
+   if(input.action==='resume')assertMissingOriginalReturn(id,task);
    let recovery;
    const control=await saveTaskControl(service,id,input,async()=>{
-    const current=taskControlFor(project,analysisStage,task.id),interrupted=undispatched(task)&&!waiting.has(key)&&!active.has(key);
-    const canResume=undispatched(task)&&!!task.accountId;
+    const current=taskControlFor(project,analysisStage,task.id),unfinished=hasUnfinishedEvidence(task,'queued');
+    const interrupted=unfinished&&!waiting.has(key)&&!active.has(key),canResume=unfinished&&!!task.accountId;
     if(!analysisControlActions(task,current,{canResume,interrupted}).includes(input.action))
      throw service.editError('原分析的当前状态不支持此控制，请刷新后核对。',409);
     if(input.action==='resume'){
      originalTarget(project,task);
      assertOriginalExecution(id,task,await subscription.currentAccountId());
      if(interrupted){
-      const original=await readOriginalReturn(id,task);
-      if(original.record)throw service.editError('原分析已有返回，请补存同一次结果。',409);
-      if(original.kind!=='missing')throw service.editError('原分析返回待核对，暂不能继续。',409);
       const reason=analysisBlocker(id,task);
       if(reason)throw service.editError(reason,409);
       await recoveryOptions(id,task);
@@ -285,7 +324,6 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  }
  async function state(id,pageId) {
   const accountId=await subscription.dialogueAccountId();
-  const usage=await subscription.dialogueUsage();
   const project=service.current(id);
   const context=dialogueContext(service,project,pageId),versions=dialogueVersions(project);
   const referenceOptions=localDialogueReferences(project,context);
@@ -296,6 +334,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const suiteProduction=draft?.dialogueRevisionId&&draft.scopeDigest===project.suitePlanning.scope?.digest?
    {revisionId:draft.dialogueRevisionId,planDigest:draft.digest,targets:project.pages.filter(page=>!page.deletedAt)
     .map(page=>dialogueContext(service,project,page.id))}:null;
+  const usage=await subscription.dialogueUsage();
   return structuredClone({context,tasks,...versions,referenceOptions,handoff,imageSource,layoutPlanningOptions:planning,suiteProduction,usage});
  }
  async function replace(id,taskId,changes) {
@@ -326,14 +365,15 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   await service.save(id,{projectDialogue:dialogue,suitePlanning,validate});
   return updated;
  }
- async function preserveReturn(id,task,response) {
-  const original=originalPath(id,task),temporary=original+'.'+randomUUID()+'.tmp';
-  const record={requestDigest:requestDigest(task),accountId:task.accountId,response};
+ async function preserveReturn(id,task,response,dispatchEvidenceId) {
+  const original=originalPath(id,task.id,dispatchEvidenceId),temporary=original+'.'+randomUUID()+'.tmp';
+  const record={requestDigest:requestDigest(task),accountId:task.accountId,dispatchEvidenceId,response};
   pendingReturns.set(keyFor(id,task.id),record);
   try{
    await mkdir(dirname(original),{recursive:true});
    await writeFile(temporary,JSON.stringify(record),{flag:'wx',flush:true});
-   await rename(temporary,original);
+   // 排他发布完整回执，保留同路径已存在的独立文件。
+   await link(temporary,original);
   }catch{record.persisted=false;}
   finally{await rm(temporary,{force:true}).catch(()=>{});}
   return record;
@@ -343,7 +383,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   if(changes.result&&task.kind===imageAnalysisKind)changes.imageSourceReadable=await analysisImageReadable(planning,id,task);
   const saved=await replace(id,task.id,{...changes,...(changes.status==='unknown'?{}:{endedAt:timestamp()})});
   pendingReturns.delete(keyFor(id,task.id));
-  await rm(originalPath(id,task),{force:true}).catch(()=>{});
+  if(record.persisted!==false)await rm(originalPath(id,task.id,record.dispatchEvidenceId),{force:true}).catch(()=>{});
   return saved;
  }
  async function recover(id,body) {
@@ -385,6 +425,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     return;
    }
    let requestOptions=analysisOptions;
+   const dispatchEvidenceId=randomUUID();
    const dispatch=await service.candidateOperation(id,()=>withWorkflowAdmission(service,id,async()=>{
     if(closed)return null;
     if(pausedOrEnded(id,task.id)){keepWaiting=controlFor(id,task.id)?.state==='paused';return null;}
@@ -405,17 +446,24 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       return false;
      }
     }
-    await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp()});
+    const markUnverifiedReturn=()=>replace(id,task.id,{status:'unknown',code:unverifiedOriginalReturn,
+     message:unverifiedOriginalReturnMessage,usageStatus:'unknown',startedAt:null});
+    if(!originalReturnMissing(id,task,dispatchEvidenceId)){
+     await markUnverifiedReturn();
+     return null;
+    }
+    await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp(),dispatchEvidenceId});
     if(closed)return null;
     try{
      return await subscription.dispatchAnalysis({accountId:authorization.accountId,model:authorization.model,usageRetry:task.input.usageRetry,
       projectId:id,requestId:task.id,recovering},current=>{
        if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);
        return requestDialogueAnalysis(fetchImpl,current,task,requestOptions);
-      });
+      },()=>assertMissingOriginalReturn(id,task,dispatchEvidenceId));
     }catch(error){
      const code=error.code??'subscription-unavailable';
-     await replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
+     if(code===unverifiedOriginalReturn)await markUnverifiedReturn();
+     else await replace(id,task.id,{status:dispatchLimitCodes.has(code)?'limited':'blocked',code,
       message:error.status?error.message:'订阅条件在派发前已变化，请在订阅设置重新核对。',usageStatus:'not-dispatched',startedAt:null,endedAt:timestamp()});
      return null;
     }
@@ -423,7 +471,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!dispatch)return;
    const response=await dispatch.response;
    const outcome=closed?null:subscription.recordAnalysisOutcome({...response,accountId:authorization.accountId,projectId:id,requestId:task.id});
-   const [record]=await Promise.all([preserveReturn(id,task,response),outcome?.catch(()=>{})]);
+   const [record]=await Promise.all([preserveReturn(id,task,response,dispatchEvidenceId),outcome?.catch(()=>{})]);
    if(closed)return;
    await service.candidateOperation(id,()=>publishReturn(id,task,record));
   }finally{
@@ -531,7 +579,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
     ...(planning?{planning:planning.details}:{}),...(suite?{suite}:{}),...(productionReview?{productionReview}:{}),
-    accountId,status:'queued',usageStatus:'not-dispatched',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
+    accountId,status:'queued',usageStatus:'not-dispatched',response:{...notStartedResponse},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};
    await service.save(id,{projectDialogue:{...project.projectDialogue,tasks:[...tasks,task]}});
    const key=keyFor(id,task.id);
    const analysisOptions=planning?{prompt:layoutStylePrompt,images:planning.images,details:{planning:task.planning}}:suite?suiteDialogueRequest(task):undefined;
@@ -546,16 +594,15 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const {kind,record:original}=await readOriginalReturn(id,task),response=original?.response??task.response;
    if(kind==='invalid')return unreadableOutcome;
    const {accountId}=task;
-   if(kind==='missing'&&task.status==='running'&&task.startedAt&&task.usageStatus==='unknown'&&
-     response?.status==='not-started'&&response.id===null&&response.rawText==='')
-    return {kind:'recognized-unknown',accountId};
+   const awaiting=hasUnfinishedEvidence(task,'running');
+   if(kind==='missing'&&awaiting)return {kind:'recognized-unknown',accountId};
    const reported=Object.keys(response?.usage??{}).length>0;
-   if(!original||task.status==='completed'){
-    // 仅凭工程记录对账时，已保存状态、校验结果和用量必须与原响应一致。
+   if(!original||!awaiting){
+    // 工程终态作为对账依据时，保存状态、校验结果和用量必须与原响应一致。
     if(task.saveStatus!=='saved'||!isOriginalResponse(response)||task.usageStatus!==(reported?'reported':'unknown')||
      kind==='unreadable'&&task.status!=='completed')return unreadableOutcome;
     const {result,...validation}=checkResult(service,response,task,project);
-    if(task.status!==responseStatus(response,validation)||!isDeepStrictEqual(validation,task.validation)||
+    if(task.status!==analysisTaskStatus(response,validation)||!isDeepStrictEqual(validation,task.validation)||
      !isDeepStrictEqual(result,task.result))return unreadableOutcome;
    }
    if(response.status==='unknown')return {kind:'recognized-unknown',accountId,response};

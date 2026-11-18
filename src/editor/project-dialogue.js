@@ -16,12 +16,13 @@ import {analysisStage,analysisControlActions,analysisSchedulingState,analysisTar
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 const unreadableOutcome={kind:'unreadable-evidence'};
 const notStartedResponse={status:'not-started',id:null,rawText:''};
-const isNotStartedResponse=response=>isDeepStrictEqual(response,notStartedResponse);
-const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
- !task.startedAt&&isNotStartedResponse(task.response);
-const awaitingReturn=task=>task.status==='running'&&task.saveStatus==='saved'&&task.usageStatus==='unknown'&&
- typeof task.startedAt==='string'&&!!task.startedAt&&isNotStartedResponse(task.response)&&
- task.validation?.status==='not-run'&&task.result===undefined;
+function hasUnfinishedEvidence(task,status) {
+ if(task.status!==status||task.saveStatus!=='saved'||task.validation?.status!=='not-run'||
+  !isDeepStrictEqual(task.response,notStartedResponse)||
+  ['result','revisionId','endedAt','code'].some(field=>Object.hasOwn(task,field)))return false;
+ if(status==='queued')return task.startedAt==null&&task.usageStatus==='not-dispatched';
+ return status==='running'&&task.usageStatus==='unknown'&&typeof task.startedAt==='string'&&Number.isFinite(Date.parse(task.startedAt));
+}
 function analysisRevision(task) {
  return {id:task.id,lineageId:task.sourceRevision?.lineageId??task.id,parentRevisionId:task.sourceRevision?.id??null,taskId:task.id,context:task.context,
   result:task.result,kind:'analysis',createdAt:task.updatedAt??task.createdAt};
@@ -183,18 +184,17 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   }
   if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response)))return {kind:'invalid'};
   // 只有已落盘的运行中空壳可以先取得原回执，再写入工程任务。
-  if(task.status==='queued'||(task.status==='running'?!awaitingReturn(task):!isDeepStrictEqual(saved.response,task.response)))
+  if(task.status==='queued'||(task.status==='running'?!hasUnfinishedEvidence(task,'running'):!isDeepStrictEqual(saved.response,task.response)))
    return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
- async function resultView(id,task,accountId) {
+ function resultView(id,task,accountId,{running,original}) {
   const historical=task.context.projectId!==id;
   const foreignAccount=!!task.accountId&&task.accountId!==accountId;
   const history=historical?{historical:true,canRecover:false,executionMessage:'历史分析属于原工程。可核对保存内容，并在副本发起新的分析。'}:
    foreignAccount?{canRecover:false,executionMessage:'原分析属于另一订阅授权。可查看记录；新工作使用当前账号。'}:{};
   if(task.status!=='running'&&task.status!=='queued')return {...task,...history};
-  const key=keyFor(id,task.id),running=active.has(key);
-  const pending=running?pendingReturns.get(key):(await readOriginalReturn(id,task)).record;
+  const pending=original?.record;
   if(pending){
    if(historical){
     const response=pending.response;
@@ -207,17 +207,20 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {...task,status:running?'saving':'save-failed',response,validation,usageStatus,saveStatus:running?'pending':'failed',
     message:running?'已收到模型返回，正在保存工程。':message,canRecover:!running,...history};
   }
-  if(task.status==='queued'&&waiting.has(key)){
+  if(task.status==='queued'&&waiting.has(keyFor(id,task.id))){
    const message=analysisBlocker(id,task);
    return {...task,...history,...(message?{message}:{})};
   }
   if(running)return {...task,...history};
-  if(!undispatched(task))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
-  return {...task,...history,status:'interrupted',message:'原分析在派发前中断，等待明确继续后核对原范围。'};
+  if(!hasUnfinishedEvidence(task,'queued'))return {...task,...history,status:'unknown',usageStatus:'unknown',response:{...task.response,status:'unknown'},message:'未能核对服务中断前原分析的终态。'};
+  const message=original?.kind==='missing'?'原分析在派发前中断，等待明确继续后核对原范围。':'原分析返回待核对，暂不能继续。';
+  return {...task,...history,status:'interrupted',message};
  }
  async function view(id,task,accountId){
-  const value=await resultView(id,task,accountId),control=controlFor(id,task.id);
-  const canResume=undispatched(task)&&task.accountId!=null&&task.accountId===accountId&&!['save-failed','saving'].includes(value.status);
+  const key=keyFor(id,task.id),running=active.has(key);
+  const original=running?{record:pendingReturns.get(key)}:['queued','running'].includes(task.status)?await readOriginalReturn(id,task):null;
+  const value=resultView(id,task,accountId,{running,original}),control=controlFor(id,task.id);
+  const canResume=original?.kind==='missing'&&hasUnfinishedEvidence(task,'queued')&&task.accountId!=null&&task.accountId===accountId;
   const controlActions=analysisControlActions(task,control,{canResume,interrupted:value.status==='interrupted',historical:task.context.projectId!==id});
   const overlay={};
   if(task.status==='queued'&&['paused','stopped','replaced'].includes(control?.state)){
@@ -259,8 +262,8 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const key=keyFor(id,task.id);
    let recovery;
    const control=await saveTaskControl(service,id,input,async()=>{
-    const current=taskControlFor(project,analysisStage,task.id),interrupted=undispatched(task)&&!waiting.has(key)&&!active.has(key);
-    const canResume=undispatched(task)&&!!task.accountId;
+    const current=taskControlFor(project,analysisStage,task.id),unfinished=hasUnfinishedEvidence(task,'queued');
+    const interrupted=unfinished&&!waiting.has(key)&&!active.has(key),canResume=unfinished&&!!task.accountId;
     if(!analysisControlActions(task,current,{canResume,interrupted}).includes(input.action))
      throw service.editError('原分析的当前状态不支持此控制，请刷新后核对。',409);
     if(input.action==='resume'){
@@ -553,7 +556,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const {kind,record:original}=await readOriginalReturn(id,task),response=original?.response??task.response;
    if(kind==='invalid')return unreadableOutcome;
    const {accountId}=task;
-   const awaiting=awaitingReturn(task);
+   const awaiting=hasUnfinishedEvidence(task,'running');
    if(kind==='missing'&&awaiting)return {kind:'recognized-unknown',accountId};
    const reported=Object.keys(response?.usage??{}).length>0;
    if(!original||!awaiting){

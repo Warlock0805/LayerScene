@@ -606,8 +606,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&dialogueRoute[2]==='references')return send(200,await projectDialogue.references(id,url.searchParams.get('sourceProjectId')));
         if(req.method==='POST'&&dialogueRoute[2]==='production')return send(200,await recordDialogueProduction(service,id,body));
         if(req.method==='GET'&&!dialogueRoute[2]){
+          const production=await productionState(id);
           const state=await projectDialogue.state(id,url.searchParams.get('pageId')??undefined);
-          return send(200,{...state,production:await productionState(id)});
+          return send(200,{...state,production});
         }
         if(req.method==='POST'&&!dialogueRoute[2]){
           const kind=productionIntentKind(body?.text);

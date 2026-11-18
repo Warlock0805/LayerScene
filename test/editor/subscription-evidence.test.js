@@ -87,6 +87,11 @@ test('缺少独立原返回时，仅已落盘的运行中空壳可识别为历�
  for(const extra of [{usage:{}},{code:'responses-rate-limit'},{streamedText:''}]){
   assert.deepEqual(await scan({...running,response:{...noReturn,...extra}},missing),unverified);
  }
+ for(const [field,value] of Object.entries({
+  endedAt:'2026-11-18T01:00:00Z',code:'subscription-platform-rate-limit',revisionId:'published-revision'
+ })){
+  await t.test(field,async()=>assert.deepEqual(await scan({...running,[field]:value},missing),unverified));
+ }
 });
 
 test('实际适配器的断流、缺媒体类型和通用 HTTP 错误可沿原证据识别',async t=>{

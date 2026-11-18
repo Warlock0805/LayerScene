@@ -61,8 +61,9 @@ export function isOriginalResponse(response) {
  }
  if(status==='completed'||status==='incomplete')return hasId&&code===undefined;
  if(status==='failed')return knownCodes.has(code)||code==='responses-error'||code==='responses-rate-limit';
- // 早期事件流记录没有诊断对象，仍保留原请求的未知状态。
- return status==='unknown'&&diagnostic===undefined&&code==='responses-terminal-unverified'&&usage===undefined&&streamedText===undefined;
+ if(status!=='unknown'||diagnostic!==undefined||usage!==undefined||streamedText!==undefined)return false;
+ // 旧版事件流与 HTTP 5xx 都可能留下没有诊断对象的未知记录。
+ return code==='responses-terminal-unverified'||id===null&&rawText===''&&(code==='responses-error'||knownCodes.has(code));
 }
 
 function finalText(response) {

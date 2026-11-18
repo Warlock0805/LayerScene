@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,rename,rmdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rename,rmdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -132,6 +132,7 @@ async function fixture(t,{holdFirstHeaders=false}={}){
  const accountId=await first.authorize();
  const base='/api/projects/'+project.id,path=base+'/project-dialogue';
  return {start,first,project,accountId,base,path,calls,journal:join(root,'private','.subscription','usage.json'),
+  projectFile:join(root,'projects',project.id,'project.json'),
   originalReturns:join(root,'projects',project.id,'generation','project-dialogue'),
   firstResponse:firstResponse.promise,firstClosed:firstClosed.promise};
 }
@@ -236,6 +237,61 @@ test('原 HTTP 503 用量限制在账本写入失败和冷重开后继续拦截�
  assert.deepEqual(f.calls.map(call=>call.requestId),[f.project.id+'-'+active.id]);
 });
 
+for(const [code,gate] of [
+ ['responses-error',null],
+ ['subscription_sharing_usage_unavailable','subscription-usage-unavailable']
+])test(gate?'冷重开后旧版 HTTP 503 明确平台限制仍拦截新分析':
+ '冷重开后旧版普通 HTTP 503 回执只允许独立新分析',{timeout:60000},async t=>{
+ const f=await fixture(t,{holdFirstHeaders:true});
+ const {active,response}=await startOriginal(f,'legacy-503-original');
+ const waiting=(await f.first.api(f.path,{...active.input,operationId:'legacy-503-waiting',text:waitingText})).task;
+ const control=action=>({stage:'dialogue-analysis',action,requestId:waiting.id,operationId:action+'-legacy-503'});
+ await f.first.api(f.base+'/task-control',control('pause'));
+ await waitForTasks(f,f.first,tasks=>tasks[1]?.status==='paused');
+ const held=f.journal+'.held';
+ await rename(f.journal,held);
+ await mkdir(f.journal);
+ response.writeHead(503,{'content-type':'application/json'});
+ response.end(JSON.stringify({error:{code}}));
+ await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='unknown'&&tasks[0].saveStatus==='saved');
+ assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
+ await rmdir(f.journal);
+ await rename(held,f.journal);
+ // 使用诊断字段引入前的适配器输出填充已保存的任务和原回执。
+ const legacy={status:'unknown',id:null,rawText:'',code};
+ const snapshot=JSON.parse(await readFile(f.projectFile,'utf8'));
+ snapshot.projectDialogue.tasks[0].response=legacy;
+ await writeFile(f.projectFile,JSON.stringify(snapshot));
+ await writeFile(originalFile(f,active),JSON.stringify(originalRecord(active,legacy)));
+
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const {analysis,usage}=await reopened.api('/api/subscription');
+ assert.deepEqual(analysis,{ready:gate===null,code:gate});
+ assert.equal(usage.lastReported,null);
+ const {tasks:[original,paused]}=await reopened.api(f.path);
+ assert.deepEqual(original.response,legacy);
+ assert.equal(original.status,'unknown');
+ assert.equal(original.usageStatus,'unknown');
+ assert.equal(original.saveStatus,'saved');
+ const resume=await reopened.request(f.base+'/task-control',control('resume'));
+ assert.equal(resume.status,409);
+ assert.match((await resume.json()).error,gate?/暂时无法核对用量/:/原分析用量回执待核对/);
+ const submit=operationId=>reopened.api(f.path,{...active.input,operationId});
+ assert.deepEqual((await submit(active.id)).task,original);
+ const {task:next}=await submit('legacy-503-independent');
+ const restored=await waitForTasks(f,reopened,tasks=>['completed','blocked'].includes(tasks[2]?.status));
+ assert.equal(restored[2].status,gate?'blocked':'completed',restored[2].code??restored[2].message);
+ if(gate){
+  assert.equal(restored[2].code,gate);
+  assert.equal(restored[2].usageStatus,'not-dispatched');
+ }
+ assert.deepEqual(restored[0],original);
+ assert.equal(paused.status,'paused');
+ assert.deepEqual(restored[1],paused);
+ assert.deepEqual(f.calls.map(call=>call.requestId),(gate?[active.id]:[active.id,next.id]).map(id=>f.project.id+'-'+id));
+});
+
 for(const usage of [undefined,firstUsage])test(
  usage?'已保存成功终态有用量时，冷重开可从工程对账后提交新分析':
   '已保存成功终态缺少用量时，冷重开可越过不可解析的遗留文件提交新分析',{timeout:60000},async t=>{
@@ -306,6 +362,9 @@ test('冷重开时损坏或不匹配的原返回证据拒绝补存并拦截新�
   ['mismatched-original-digest',JSON.stringify({requestDigest:'0'.repeat(64),response:completed})],
   ['not-started-original',JSON.stringify(originalRecord(active,{status:'not-started',id:null,rawText:''}))],
   ['http-error-without-code',JSON.stringify(originalRecord(active,{status:'unknown',id:null,rawText:'',diagnostic:{reason:'http-error',httpStatus:503}}))],
+  ['legacy-http-error-without-code',JSON.stringify(originalRecord(active,{status:'unknown',id:null,rawText:''}))],
+  ['legacy-http-error-with-unknown-code',JSON.stringify(originalRecord(active,{status:'unknown',id:null,rawText:'',code:'unknown-code'}))],
+  ['legacy-http-error-with-response-id',JSON.stringify(originalRecord(active,{status:'unknown',id:firstResponseId,rawText:'',code:'responses-error'}))],
   ['other-account-original',JSON.stringify({...originalRecord(active,completed),accountId:'another-account'})]
  ];
  for(const [operationId,contents] of evidence){

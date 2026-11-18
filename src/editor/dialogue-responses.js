@@ -32,6 +32,10 @@ function unknownResponse(diagnostic,id=null,rawText='') {
  return {status:'unknown',id,rawText,code:'responses-terminal-unverified',diagnostic};
 }
 
+function isHttpErrorCode(code,status) {
+ return knownCodes.has(code)||code==='responses-error'&&status!==401&&status!==429||code==='responses-rate-limit'&&status!==401;
+}
+
 // 恢复旧记录时核对适配器归一化后的返回结构。
 export function isOriginalResponse(response) {
  if(typeof response?.rawText!=='string')return false;
@@ -49,7 +53,7 @@ export function isOriginalResponse(response) {
   if(reason==='http-error'){
    return Number.isInteger(httpStatus)&&httpStatus>=300&&httpStatus<=599&&status===(httpStatus>=500?'unknown':'failed')&&
     id===null&&rawText===''&&usage===undefined&&streamedText===undefined&&
-    (knownCodes.has(code)||code==='responses-error'&&httpStatus!==401&&httpStatus!==429||code==='responses-rate-limit'&&httpStatus!==401);
+    isHttpErrorCode(code,httpStatus);
   }
   if(reason==='transport'){
    return status==='unknown'&&code==='responses-terminal-unverified'&&httpStatus===undefined&&requestId===undefined&&
@@ -63,7 +67,7 @@ export function isOriginalResponse(response) {
  if(status==='failed')return knownCodes.has(code)||code==='responses-error'||code==='responses-rate-limit';
  if(status!=='unknown'||diagnostic!==undefined||usage!==undefined||streamedText!==undefined)return false;
  // 旧版事件流与 HTTP 5xx 都可能留下没有诊断对象的未知记录。
- return code==='responses-terminal-unverified'||id===null&&rawText===''&&(code==='responses-error'||knownCodes.has(code));
+ return code==='responses-terminal-unverified'||id===null&&rawText===''&&isHttpErrorCode(code);
 }
 
 function finalText(response) {

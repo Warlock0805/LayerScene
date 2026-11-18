@@ -668,7 +668,7 @@ test('用量保存失败仍拦住新派发，重开补存原限额后可明确�
  await rename(held,journal);
  const reopened=await f.start();
  await reopened.api('/api/projects/'+f.project.id+'/open',{});
- assert.equal((await reopened.api('/api/subscription')).analysis.code,'subscription-usage-receipt-unverified');
+ assert.equal((await reopened.api('/api/subscription')).analysis.code,'subscription-usage-limit');
  const checked=await reopened.api('/api/subscription/check',{});
  assert.equal(checked.analysis.code,'subscription-usage-limit');
  assert.equal(checked.usage.canTryOnce,true);

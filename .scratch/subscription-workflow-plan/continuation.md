@@ -4,7 +4,7 @@
 
 ## 目标与入口
 
-在同一集成分支完成「订阅分析规划与工程创作协作」11 张新任务的实现、适用验收、审查修复与文档收尾。当前 7 张完成，S06、S08、S10、S11 开放；旧 138 票及旧目标只作背景。
+在同一集成分支完成「订阅分析规划与工程创作协作」11 张新任务的实现、适用验收、审查修复与文档收尾。当前 9 张完成，S06、S10 开放；旧 138 票及旧目标只作背景。
 
 先读根目录 `AGENTS.md`、`CONTEXT.md`，再读本目录 [spec.md](spec.md)、[ticket-proposal.md](ticket-proposal.md)、[task-status.md](task-status.md)、[existing-task-reconciliation.md](existing-task-reconciliation.md)、`issues/` 全部任务、[live-verification.md](live-verification.md)、[review.md](review.md)，以及 [ADR 0009](../../docs/adr/0009-project-dialogue-and-subscription-analysis.md)。需要调查依据时进入 `research-record-20261112.md` 和 `evidence/`。旧背景入口为 [原现场交接](../open-tasks-20261110/handoff-20261112.md)。
 
@@ -31,10 +31,10 @@
 
 ## 剩余工作顺序
 
-1. **S08**：先核对 2026-11-18 已完成的 C04 原成果。原请求 `a2d8b040-2d51-4fef-a46c-960a8f45be6c`、任务 `8b918e58-c1f2-4a3b-be94-c349653cd57b` 已 `completed/applied`，工程修订 108。原执行者审核回流及原 PNG 已存在；先独立质量、适用采用及保存重开核对，不再为这份成功请求重新制作。详见 [C04 原成果证据](live-verification.md#c04-原成果回流核对)。另有整体稿候选 `27c2ab54-00b8-457d-8314-e1a3c88b2bb9`，按规格自主判断适用质量；不得把待确认业务规则写为事实，也不为非适用路线添加额外验收。
+1. **S08 已完成**：原请求 `a2d8b040-2d51-4fef-a46c-960a8f45be6c` 已核对原审核及原 PNG；独立质量、底板与可编辑文字采用和修订 110 保存重开通过。详见 [C04 原成果证据](live-verification.md#c04-原成果回流核对)。
 2. **S06**：需正式竖屏风格及同规格合格背景，已有受控验证可复用。优先评估现有原图、方案及定稿能力，自主准备隔离验收样本，完成真实整套规划闭环。
 3. **S10**：真实在途切页、后台保存重开、编辑器中断已有证据；尚缺实际制作宿主退出的双通道场景。先调查 `subscription-usage-receipt-unverified` 门禁及原未知分析，不重发原请求，不把缺少用量回执变成用户必须补查的前置条件。
-4. **S11**：侧栏可打开原 QA 主聊天 `01a1c4c5-8897-7e72-88d6-7a0f28e1bea6`，产品交接启动正确应用但桌面未切换。优先定位协议参数转发与导航，必要时做已登记的启动别名区分检查；最终须经原 QA 交接入口实际打开正确聊天。系统接收回执不能代替窗口结果。
+4. **S11 已完成**：原 QA 交接入口操作 `3a191e50-0d53-49b9-ab2e-046ba409d6ba` 已实际切换同一 Codex 窗口至原主聊天。详见 [S11 真实验收](live-verification.md#桌面升级后的原入口复验)。
 
 各票全部适用验收通过后才写 `Resolution: completed`，同步新旧总览。开发继续使用 `implement-spec` / `tdd`，最终按固定提交范围执行 `code-review` 并修复问题；本目标全部交付条件满足才宣布完成。
 
@@ -43,7 +43,7 @@
 | 事实面 | 状态 | 证据与剩余范围 |
 | --- | --- | --- |
 | 代码 | verified-current | 当前集成分支和产品运行副本已核对；补丁及测试见 `review.md`、`live-verification.md`，本次交接未改源码 |
-| 运行态 | pending | 已核对修订 108 的 C04 持久状态和原 PNG 摘要；独立图片质量及编辑器保存重开仍待验证，未重新验证服务进程 |
+| 运行态 | verified-current | 4325 仍为固定产品服务；C04 已独立核对原 PNG，实际采用及保存重开后为修订 110 |
 | 文档 | changed-and-verified | 当前验收总览、S08 票、真实证据与接续授权同步；历史记录按日期保留 |
 | 规则 | verified-current | 根规则、任务跟踪与领域文档约定已核对；新授权范围以本节及用户最新指示为准 |
 | 记忆 | out-of-scope | 平台生成记忆只读，本次未获长期记忆写入请求 |

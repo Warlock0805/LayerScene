@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rename,rmdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -42,7 +43,7 @@ async function openDialogue(t,origin,projectId){
  return page;
 }
 
-async function fixture(t){
+async function fixture(t,{holdFirstHeaders=false}={}){
  const root=await mkdtemp(join(tmpdir(),'layerscene-dialogue-process-'));
  const cleanup=[()=>rm(root,{recursive:true,force:true})];
  t.after(async()=>{
@@ -60,6 +61,10 @@ async function fixture(t){
   for await(const chunk of request)chunks.push(chunk);
   calls.push({requestId:request.headers['x-client-request-id'],body:JSON.parse(Buffer.concat(chunks).toString('utf8'))});
   const isFirst=calls.length===1,id=isFirst?firstResponseId:waitingResponseId;
+  if(isFirst&&holdFirstHeaders){
+   firstResponse.resolve(response);
+   return;
+  }
   response.writeHead(200,{'content-type':'text/event-stream'});
   response.write(event('response.created',{response:{id,status:'in_progress'}}));
   if(isFirst){
@@ -115,7 +120,9 @@ async function fixture(t){
  const project=await first.api('/api/projects',{name:'签到恢复样本',width:360,height:640});
  const accountId=await first.authorize();
  const base='/api/projects/'+project.id,path=base+'/project-dialogue';
- return {start,first,project,accountId,base,path,calls,firstResponse:firstResponse.promise,firstClosed:firstClosed.promise};
+ return {start,first,project,accountId,base,path,calls,journal:join(root,'private','.subscription','usage.json'),
+  originalReturns:join(root,'projects',project.id,'generation','project-dialogue'),
+  firstResponse:firstResponse.promise,firstClosed:firstClosed.promise};
 }
 
 async function waitForTasks(f,editor,predicate){
@@ -133,6 +140,13 @@ async function submit(page,text){
  page.$('#project-dialogue-input').value=text;
  assert.equal(page.$('#project-dialogue-submit').disabled,false);
  await page.click('#project-dialogue-submit');
+}
+
+async function startOriginal(f,operationId){
+ const {context}=await f.first.api(f.path);
+ await f.first.api(f.path,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:firstText});
+ const [active]=await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='running'&&f.calls.length===1);
+ return {active,response:await f.firstResponse};
 }
 
 async function save(page){
@@ -165,6 +179,123 @@ function assertOriginalTasks(tasks,originals){
  assert.deepEqual(tasks.map(({id,input,context,accountId})=>({id,input,context,accountId})),
   originals.map(({id,input,context,accountId})=>({id,input,context,accountId})));
 }
+
+test('原 HTTP 503 用量限制在账本写入失败和冷重开后继续拦截同账号派发',{timeout:60000},async t=>{
+ const f=await fixture(t,{holdFirstHeaders:true});
+ const {active,response}=await startOriginal(f,'platform-503-original');
+ const held=f.journal+'.held';
+ await rename(f.journal,held);
+ await mkdir(f.journal);
+ const code='subscription_sharing_usage_unavailable',gate='subscription-usage-unavailable';
+ response.writeHead(503,{'content-type':'application/json'});
+ response.end(JSON.stringify({error:{code}}));
+ const original=(await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='unknown'))[0];
+ assert.equal(original.response.status,'unknown');
+ assert.equal(original.response.code,code);
+ assert.equal(original.response.diagnostic.httpStatus,503);
+ assert.equal(original.usageStatus,'unknown');
+ assert.equal(original.saveStatus,'saved');
+ assert.deepEqual((await f.first.api('/api/subscription')).analysis,{ready:false,code:gate});
+ assert.equal((await f.first.api('/api/subscription')).usage.canTryOnce,false);
+ assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
+ await rmdir(f.journal);
+ await rename(held,f.journal);
+
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const cold=await reopened.api('/api/subscription');
+ assert.deepEqual(cold.analysis,{ready:false,code:gate});
+ assert.equal(cold.usage.canTryOnce,false);
+ const other=await reopened.api('/api/projects',{name:'同账号另一工程',width:360,height:640});
+ const otherPath='/api/projects/'+other.id+'/project-dialogue';
+ const {context}=await reopened.api(otherPath);
+ const assertBlocked=async(operationId,extra)=>{
+  await reopened.api(otherPath,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:firstText,...extra});
+  const tasks=await waitForTasks({...f,path:otherPath},reopened,tasks=>tasks.at(-1)?.id===operationId&&['blocked','completed'].includes(tasks.at(-1).status));
+  assert.equal(tasks.at(-1).code,gate);
+  assert.equal(tasks.at(-1).usageStatus,'not-dispatched');
+ };
+ await assertBlocked('retry-before-platform-check',{usageRetry:true});
+ const checked=await reopened.api('/api/subscription/check',{});
+ assert.deepEqual(checked.analysis,{ready:false,code:gate});
+ assert.equal(checked.usage.lastReported,null);
+ await assertBlocked('new-after-platform-check');
+ const restored=(await reopened.api(f.path)).tasks;
+ assert.deepEqual(restored,[original]);
+ assert.deepEqual(f.calls.map(call=>call.requestId),[f.project.id+'-'+active.id]);
+});
+
+test('已保存成功终态缺少用量时可在冷重开后直接提交新分析',{timeout:60000},async t=>{
+ const f=await fixture(t);
+ const {active,response}=await startOriginal(f,'saved-success-without-usage');
+ const waiting=(await f.first.api(f.path,{...active.input,operationId:'waiting-for-recovery',text:waitingText})).task;
+ const control=(action)=>({stage:'dialogue-analysis',action,requestId:waiting.id,operationId:action+'-waiting'});
+ await f.first.api(f.base+'/task-control',control('pause'));
+ await waitForTasks(f,f.first,tasks=>tasks[1]?.status==='paused');
+ const held=f.journal+'.held';
+ await rename(f.journal,held);
+ await mkdir(f.journal);
+ finish(response,firstResponseId,firstResult);
+ const [original]=await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='completed');
+ assert.equal(original.response.id,firstResponseId);
+ assert.deepEqual(original.result,firstResult);
+ assert.equal(original.usageStatus,'unknown');
+ assert.equal(original.saveStatus,'saved');
+ assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
+ await rmdir(f.journal);
+ await rename(held,f.journal);
+
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const restored=(await reopened.api(f.path)).tasks;
+ assert.deepEqual(restored[0],original);
+ assert.equal(restored[1].status,'paused');
+ const connection=await reopened.api('/api/subscription');
+ assert.equal(connection.usage.lastReported,null);
+ assert.deepEqual(connection.analysis,{ready:true,code:null});
+ const resume=await reopened.request(f.base+'/task-control',control('resume'));
+ assert.equal(resume.status,409);
+ assert.match((await resume.json()).error,/原分析用量回执待核对/);
+ assert.deepEqual((await reopened.api(f.path)).tasks,restored);
+ assert.equal(f.calls.length,1);
+
+ await reopened.api(f.path,{...active.input,operationId:'explicit-new-analysis',text:'检查签到页在奖励领完后的提示。'});
+ const tasks=await waitForTasks(f,reopened,items=>['completed','blocked'].includes(items[2]?.status));
+ const next=tasks[2];
+ assert.equal(next.status,'completed',next.code??next.message);
+ assert.deepEqual(tasks.slice(0,2),restored);
+ assert.deepEqual(next.response.usage,waitingUsage);
+ assert.deepEqual(f.calls.map(call=>call.requestId),[active.id,next.id].map(id=>f.project.id+'-'+id));
+});
+
+test('冷重开时损坏或不匹配的原返回证据继续拦截新派发',{timeout:60000},async t=>{
+ const f=await fixture(t);
+ const {active}=await startOriginal(f,'unknown-original-with-damaged-evidence');
+ assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
+ assert.equal(await f.firstClosed,false);
+ const reopened=await f.start();
+ await reopened.api(f.base+'/open',{});
+ const {context,tasks:restored}=await reopened.api(f.path);
+ assert.deepEqual(restored.map(task=>task.status),['unknown']);
+ assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+
+ await mkdir(f.originalReturns,{recursive:true});
+ const originalFile=join(f.originalReturns,createHash('sha256').update(active.id).digest('hex')+'.json');
+ const mismatched=JSON.stringify({requestDigest:'0'.repeat(64),response:{status:'completed',id:firstResponseId,rawText:JSON.stringify(firstResult)}});
+ for(const [operationId,contents] of [['invalid-original-json','{'],['mismatched-original-digest',mismatched]]){
+  await writeFile(originalFile,contents);
+  const {analysis}=await reopened.api('/api/subscription/check',{});
+  const code='subscription-usage-receipt-unverified';
+  assert.deepEqual(analysis,{ready:false,code});
+  await reopened.api(f.path,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:firstText});
+  const tasks=await waitForTasks(f,reopened,items=>items.at(-1)?.id===operationId&&['blocked','completed'].includes(items.at(-1).status));
+  assert.equal(tasks.at(-1).code,code);
+  assert.equal(tasks.at(-1).usageStatus,'not-dispatched');
+  assertOriginalTasks(tasks.slice(0,1),[active]);
+  assert.deepEqual(tasks.slice(0,1),restored);
+ }
+ assert.deepEqual(f.calls.map(call=>call.requestId),[f.project.id+'-'+active.id]);
+});
 
 test('在途分析中断后可明确发起新分析，保留原未知用量和同目标等待任务',{timeout:60000},async t=>{
  const f=await fixture(t);

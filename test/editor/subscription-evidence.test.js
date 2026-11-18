@@ -43,6 +43,22 @@ function evidenceFixture(t){
  };
 }
 
+test('无用量的原返回只有与已完成工程任务一致时才视为已保存成功',async t=>{
+ const scan=evidenceFixture(t);
+ const response={...receipt,usage:{}};
+ const file=JSON.stringify(record(response));
+ const saved={status:'completed',saveStatus:'saved',validation:{status:'valid'},result,usageStatus:'unknown'};
+ const outcome={kind:'original-receipt',accountId,response,savedSuccessWithoutUsage:true};
+
+ assert.deepEqual(await scan({...saved,response:noReturn},file),unverified);
+ assert.deepEqual(await scan({...saved,response},file),outcome);
+ assert.deepEqual(await scan({...saved,response},Object.assign(new Error('尚无原返回文件'),{code:'ENOENT'})),outcome);
+
+ const running={status:'running',startedAt:'2026-11-18T00:00:00Z',saveStatus:'saved',usageStatus:'unknown',
+  response:noReturn,validation:{status:'not-run'}};
+ assert.deepEqual(await scan(running,file),{...outcome,savedSuccessWithoutUsage:false});
+});
+
 test('原文件无法读取或解析时，独立核对已保存的完成、结果和用量',async t=>{
  const scan=evidenceFixture(t);
  for(const [response,file] of [

@@ -403,10 +403,9 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   }),
   dialogueUsage:()=>serial(async()=>{
    const account=dialogueAccount,models=modelState(account);
-   if(effectiveStatus(account)!=='connected'||models.status!=='listed'||!models.items.length||
-    !boundedUsageBlocks.has(savedUsageBlock(account)))return null;
+   if(models.status!=='listed'||!models.items.length||!boundedUsageBlocks.has(savedUsageBlock(account)))return null;
    const {canTryOnce}=usageGate(account,await connectedEvidence(account));
-   return canTryOnce?{canTryOnce:true,link:usageLink}:null;
+   return effectiveStatus(account)==='connected'&&canTryOnce?{canTryOnce:true,link:usageLink}:null;
   }),
   begin:(origin,id)=>serial(()=>begin(origin,id)),
   finish:query=>serial(()=>finish(query)),

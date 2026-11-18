@@ -99,7 +99,7 @@ function responseDiagnosticMessage(diagnostic,status) {
  return [reason,mediaType,transport,http,request].filter(Boolean).map(value=>value+'。').join('');
 }
 
-function responseStatus(response,validation) {
+function analysisTaskStatus(response,validation) {
  if(response.status==='unknown')return 'unknown';
  if(response.code===limitCode||response.code==='responses-rate-limit')return 'limited';
  return validation.status==='valid'?'completed':'failed';
@@ -108,7 +108,7 @@ function responseStatus(response,validation) {
 function finishResponse(service,response,task) {
  const {result,...validation}=checkResult(service,response,task);
  const {kind}=task;
- const status=responseStatus(response,validation);
+ const status=analysisTaskStatus(response,validation);
  const message={
   unknown:response.diagnostic?.reason==='unexpected-media-type'?
    '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
@@ -176,8 +176,10 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    if(!memory)return {kind:error.code==='ENOENT'?'missing':'unreadable'};
    saved=memory;
   }
+  // 展示为 saving 或待补存时，工程任务仍未写入原响应。
+  const awaitingReturn=(task.status==='queued'||task.status==='running')&&task.response?.status==='not-started';
   if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response))||
-   task.response?.status!=='not-started'&&!isDeepStrictEqual(saved.response,task.response))return {kind:'invalid'};
+   !awaitingReturn&&!isDeepStrictEqual(saved.response,task.response))return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
  async function resultView(id,task,accountId) {
@@ -551,11 +553,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     return {kind:'recognized-unknown',accountId};
    const reported=Object.keys(response?.usage??{}).length>0;
    if(!original||task.status==='completed'){
-    // 仅凭工程记录对账时，已保存状态、校验结果和用量必须与原响应一致。
+    // 工程终态作为对账依据时，保存状态、校验结果和用量必须与原响应一致。
     if(task.saveStatus!=='saved'||!isOriginalResponse(response)||task.usageStatus!==(reported?'reported':'unknown')||
      kind==='unreadable'&&task.status!=='completed')return unreadableOutcome;
     const {result,...validation}=checkResult(service,response,task,project);
-    if(task.status!==responseStatus(response,validation)||!isDeepStrictEqual(validation,task.validation)||
+    if(task.status!==analysisTaskStatus(response,validation)||!isDeepStrictEqual(validation,task.validation)||
      !isDeepStrictEqual(result,task.result))return unreadableOutcome;
    }
    if(response.status==='unknown')return {kind:'recognized-unknown',accountId,response};

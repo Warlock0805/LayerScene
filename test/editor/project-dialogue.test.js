@@ -45,7 +45,7 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO,proje
  async function start() {
   const {origin,server}=await startTestServer(()=>createEditorServer({
    service:new ProjectService(projectDirectory??join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
-   subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}
+   subscriptionOptions:{...remote.options,privateDirectory:join(root,'private'),now:subscriptionOptions.now}
   }));
   servers.add(server);
   const html=await (await fetch(origin)).text(),token=/name="editor-token" content="([^"]+)"/.exec(html)[1];
@@ -743,6 +743,48 @@ test('平台直接返回 429 时暂停同一订阅账号的派发，只有明确
  await waitForTask(reopened.api,f.path,task=>task.id==='platform-limit-recovery'&&task.status==='completed');
  assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
  assert.deepEqual(sent,[original.id,retry.id,'platform-limit-recovery'].map(id=>f.project.id+'-'+id));
+});
+
+test('读取原分析证据期间订阅到期，工程对话隐藏一次新分析资格',async t=>{
+ let now=Date.now();
+ const f=await fixture(t,undefined,{subscriptionOptions:{now:()=>now}});
+ const projectId=f.project.id,requestId='original-before-expiration';
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const projectFile=join(f.privateDirectory,'..','projects',projectId,'project.json');
+ const journal=join(f.privateDirectory,'.subscription','usage.json');
+ await f.close();
+ const project=JSON.parse(await readFile(projectFile,'utf8'));
+ project.projectDialogue={...project.projectDialogue,tasks:[{id:requestId,kind:'text-analysis',context,
+  input:{text:'核对签到规则。'},references:[],accountId:account.id,status:'running',startedAt:new Date(now).toISOString(),
+  saveStatus:'saved',usageStatus:'unknown',response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}}]};
+ await writeFile(projectFile,JSON.stringify(project));
+ const entry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
+ await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,block:'subscription-platform-rate-limit',pending:[entry]}]}));
+
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+projectId+'/open',{});
+ assert.equal((await reopened.api(f.path)).usage?.canTryOnce,true);
+ const originalRead=fs.readFile;
+ const callsBefore=f.remote.calls.length;
+ let evidenceRead=false;
+ const clock=t.mock.method(fs,'readFile',async (path,...options)=>{
+  const data=await originalRead(path,...options);
+  if(path===projectFile&&!evidenceRead){evidenceRead=true;now+=3600_000;}
+  return data;
+ });
+ syncBuiltinESMExports();
+ try{
+  const dialogue=await reopened.api(f.path);
+  assert.equal(evidenceRead,true);
+  assert.equal(dialogue.usage,null);
+  const subscription=await reopened.api('/api/subscription');
+  assert.equal(subscription.status,'expired');
+  assert.equal(subscription.usage.canTryOnce,false);
+  assert.equal(f.remote.calls.length,callsBefore);
+ }finally{
+  clock.mock.restore();
+  syncBuiltinESMExports();
+ }
 });
 
 test('订阅预留落盘期间原证据变化会撤销本次预留并拦截派发',async t=>{

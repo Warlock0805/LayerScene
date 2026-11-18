@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {knownResponseMediaTypes, requestDialogueAnalysis} from './dialogue-responses.js';
+import {isOriginalResponse, knownResponseMediaTypes, requestDialogueAnalysis} from './dialogue-responses.js';
 import {digest} from './reference-planning.js';
 import {dialoguePageVersion, externalDialogueReferences, freezeDialogueReferences, localDialogueReferences, normalizeDialogueSelections} from './project-dialogue-references.js';
 import {dialogueHandoff} from './project-dialogue-history.js';
@@ -15,11 +15,6 @@ import {analysisStage,analysisControlActions,analysisSchedulingState,analysisTar
 
 const tasksOf=project=>project.projectDialogue?.tasks??[];
 const unreadableOutcome={kind:'unreadable-evidence'};
-function isOriginalResponse(response){
- if(typeof response?.rawText!=='string')return false;
- if(response.status==='completed'||response.status==='incomplete')return typeof response.id==='string'&&!!response.id.trim();
- return ['failed','unknown'].includes(response.status)&&(response.id===null||typeof response.id==='string');
-}
 const undispatched=task=>task.status==='queued'&&task.saveStatus==='saved'&&task.usageStatus==='not-dispatched'&&
  !task.startedAt&&task.response?.status==='not-started'&&task.response.id===null&&task.response.rawText==='';
 function analysisRevision(task) {
@@ -84,11 +79,11 @@ function validatedResult(kind,value,task,options) {
  return {advice:value.advice,questions:value.questions};
 }
 
-function checkResult(service,response,task) {
+function checkResult(service,response,task,project) {
  if(response.status!=='completed')return {status:'not-run'};
  let parsed;
  try{parsed=JSON.parse(response.rawText);}catch{return {status:'invalid'};}
- const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed):validatedResult(task.kind,parsed,task,{modelResponse:true});
+ const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed,project):validatedResult(task.kind,parsed,task,{modelResponse:true});
  return result?{status:'valid',result}:{status:'invalid'};
 }
 
@@ -162,20 +157,23 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
    ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...[task.previousImageList,task.planning,task.productionReview,task.suite].filter(Boolean)]);
  }
- async function pendingReturn(id,task,{strict=false}={}) {
+ async function readOriginalReturn(id,task) {
   const historical=task.context.projectId!==id;
   const expected=requestDigest(task);
   const memory=historical?null:pendingReturns.get(keyFor(id,task.id));
-  const matches=record=>record?.requestDigest===expected&&(strict?isOriginalResponse(record.response):typeof record.response?.rawText==='string');
-  if(matches(memory))return memory;
+  const matches=record=>record?.requestDigest===expected&&
+   (!Object.hasOwn(record,'accountId')||record.accountId===task.accountId)&&isOriginalResponse(record.response);
+  let saved;
   try{
-   const saved=historical?await archivedDialogueReturn(service,id,digest(task.id)+'.json'):JSON.parse(await readFile(originalPath(id,task),'utf8'));
-   if(matches(saved))return saved;
-   if(strict)throw new Error('原分析返回文件无法核对。');
+   saved=historical?await archivedDialogueReturn(service,id,digest(task.id)+'.json'):JSON.parse(await readFile(originalPath(id,task),'utf8'));
+   if(historical&&saved===null)return {kind:'missing'};
   }catch(error){
-   if(strict&&error.code!=='ENOENT')throw error;
+   if(!memory)return {kind:error.code==='ENOENT'?'missing':'unreadable'};
+   saved=memory;
   }
-  return null;
+  if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response))||
+   task.response?.status!=='not-started'&&!isDeepStrictEqual(saved.response,task.response))return {kind:'invalid'};
+  return {kind:'original',record:saved};
  }
  async function resultView(id,task,accountId) {
   const historical=task.context.projectId!==id;
@@ -184,7 +182,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    foreignAccount?{canRecover:false,executionMessage:'原分析属于另一订阅授权。可查看记录；新工作使用当前账号。'}:{};
   if(task.status!=='running'&&task.status!=='queued')return {...task,...history};
   const key=keyFor(id,task.id),running=active.has(key);
-  const pending=running?pendingReturns.get(key):await pendingReturn(id,task);
+  const pending=running?pendingReturns.get(key):(await readOriginalReturn(id,task)).record;
   if(pending){
    if(historical){
     const response=pending.response;
@@ -257,7 +255,9 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
      originalTarget(project,task);
      assertOriginalExecution(id,task,await subscription.currentAccountId());
      if(interrupted){
-      if(await pendingReturn(id,task))throw service.editError('原分析已有返回，请补存同一次结果。',409);
+      const original=await readOriginalReturn(id,task);
+      if(original.record)throw service.editError('原分析已有返回，请补存同一次结果。',409);
+      if(original.kind!=='missing')throw service.editError('原分析返回待核对，暂不能继续。',409);
       const reason=analysisBlocker(id,task);
       if(reason)throw service.editError(reason,409);
       await recoveryOptions(id,task);
@@ -323,7 +323,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  }
  async function preserveReturn(id,task,response) {
   const original=originalPath(id,task),temporary=original+'.'+randomUUID()+'.tmp';
-  const record={requestDigest:requestDigest(task),response};
+  const record={requestDigest:requestDigest(task),accountId:task.accountId,response};
   pendingReturns.set(keyFor(id,task.id),record);
   try{
    await mkdir(dirname(original),{recursive:true});
@@ -348,7 +348,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    assertOriginalExecution(id,task,await subscription.currentAccountId());
    if(task.status!=='queued'&&task.status!=='running')return {task:structuredClone(task)};
    if(active.has(keyFor(id,task.id)))throw service.editError('原分析仍在执行，请稍后核对。',409);
-   const pending=await pendingReturn(id,task);
+   const {record:pending}=await readOriginalReturn(id,task);
    if(!pending)throw service.editError('当前工程暂无可补存的原分析返回。',409);
    await subscription.recordAnalysisOutcome({...pending.response,accountId:task.accountId,projectId:id,requestId:task.id}).catch(()=>{});
    return {task:await publishReturn(id,task,pending)};
@@ -535,36 +535,39 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {task:structuredClone(task)};
   });
  }
- async function classifyOriginalOutcome(id,task){
+ async function classifyOriginalOutcome(id,task,project){
   if(!task)return unreadableOutcome;
   try{
-   const original=await pendingReturn(id,task,{strict:true}),response=original?.response??task.response;
+   const {kind,record:original}=await readOriginalReturn(id,task),response=original?.response??task.response;
+   if(kind==='invalid')return unreadableOutcome;
    const {accountId}=task;
-   if(!original&&task.status==='running'&&task.startedAt&&task.usageStatus==='unknown'&&
+   if(kind==='missing'&&task.status==='running'&&task.startedAt&&task.usageStatus==='unknown'&&
      response?.status==='not-started'&&response.id===null&&response.rawText==='')
     return {kind:'recognized-unknown',accountId};
-   if(!isOriginalResponse(response))return unreadableOutcome;
-   if(original&&isOriginalResponse(task.response)&&!isDeepStrictEqual(response,task.response))return unreadableOutcome;
+   if(!original&&!isOriginalResponse(response))return unreadableOutcome;
+   const reported=Object.keys(response.usage??{}).length>0;
+   const savedSuccess=task.status==='completed'&&task.saveStatus==='saved'&&response.status==='completed'&&
+    task.validation?.status==='valid'&&task.usageStatus===(reported?'reported':'unknown')&&
+    isDeepStrictEqual(response,task.response)&&isDeepStrictEqual(checkResult(service,response,task,project),{status:'valid',result:task.result});
+   if(!savedSuccess&&(kind==='unreadable'||task.status==='completed'||!original&&response.status==='completed'&&task.status!=='failed'))
+    return unreadableOutcome;
    if(response.status==='unknown'){
     if(!original&&(task.status!=='unknown'||task.saveStatus!=='saved'))return unreadableOutcome;
     return {kind:'recognized-unknown',accountId,response};
    }
-   const savedSuccessWithoutUsage=response.status==='completed'&&task.status==='completed'&&task.saveStatus==='saved'&&
-    task.validation?.status==='valid'&&task.usageStatus==='unknown'&&!response.code&&
-    !Object.keys(response.usage??{}).length&&isDeepStrictEqual(response,task.response);
-   return {kind:'original-receipt',accountId,response,savedSuccessWithoutUsage};
+   return {kind:'original-receipt',accountId,response,savedSuccessWithoutUsage:savedSuccess&&!reported};
   }catch{return unreadableOutcome;}
  }
  async function readOriginalOutcomes({projectId:id,requestIds}){
   const requested=new Set(requestIds);
-  let tasks;
+  let project,tasks;
   try{
-   const project=JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8'));
+   project=JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8'));
    if(project.id!==id)return new Map();
    tasks=new Map(tasksOf(project).filter(task=>requested.has(task?.id)&&task.context?.projectId===id).map(task=>[task.id,task]));
   }catch{return new Map();}
   const outcomes=new Map();
-  for(const requestId of requestIds)outcomes.set(requestId,await classifyOriginalOutcome(id,tasks.get(requestId)));
+  for(const requestId of requestIds)outcomes.set(requestId,await classifyOriginalOutcome(id,tasks.get(requestId),project));
   return outcomes;
  }
   return {state,taskStates,control,wake,submit,recover,readOriginalOutcome:readOriginalOutcomes,revise,openComponentList,close(){closed=true;waiting.clear();},async references(id,sourceProjectId){return {referenceOptions:await externalDialogueReferences(service,id,sourceProjectId)};}};

@@ -44,12 +44,12 @@ export function hasFrozenSuiteRequest(task, requestSuite) {
   scope.confirmation?.confirmed===true&&scope.pages.length>0;
 }
 
-export function validateSuiteDialogue(service, task, value) {
+export function validateSuiteDialogue(service, task, value, project) {
  const {suite}=task;
  if(!value||!Array.isArray(value.pages))return null;
  try{
   if(suite.phase==='components'){
-   const state=service.current(task.context.projectId).suitePlanning;
+   const state=(project??service.current(task.context.projectId)).suitePlanning;
    const previous=state?.versions.find(plan=>plan.digest===suite.basePlanDigest);
    return validateSuiteComponents(service,task,value,previous);
   }

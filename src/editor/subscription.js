@@ -1,4 +1,5 @@
 import {randomUUID, timingSafeEqual} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {authorizationRequest, createSubscriptionProvider, openSubscriptionBrowser, planScope, resourceScope, subscriptionError} from './subscription-provider.js';
 import {createSubscriptionStore} from './subscription-storage.js';
 
@@ -319,7 +320,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
  }
  async function dispatchAnalysis(input,invoke){
   const data=await read(),account=activeAccount(data);
-  // 派发单独重核。写入本次预留后复用该轮证据，并再读内存中的平台门禁。
+  // 预留前核对原证据与同步平台门禁。
   const outcomes=account?.id===input.accountId&&effectiveStatus(account)==='connected'?await classifyPending(account):undefined;
   const authorization=authorizeModel(account,input,outcomes);
   const {projectId,requestId}=input,key=projectId+'/'+requestId,record=usageRecord(account.id,true);
@@ -329,7 +330,13 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   live.add(key);
   try{await persistUsage();}
   catch(error){record.pending=record.pending.filter(item=>item!==entry);live.delete(key);throw error;}
-  try{return {response:invoke(authorizeModel(account,{...input,key},outcomes))};}
+  try{
+   const latestOutcomes=await classifyPending(account);
+   const current=authorizeModel(account,{...input,key},latestOutcomes);
+   if(!isDeepStrictEqual(outcomes??new Map(),latestOutcomes)||current.retry!==entry.retry)
+    throw subscriptionError(unverifiedUsage,usageMessages[unverifiedUsage]);
+   return {response:invoke(current)};
+  }
   catch(error){
    record.pending=record.pending.filter(item=>item!==entry);
    live.delete(key);

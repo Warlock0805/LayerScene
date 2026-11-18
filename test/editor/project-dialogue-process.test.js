@@ -21,6 +21,17 @@ const firstResponseId='resp_s10_first';
 const waitingResponseId='resp_s10_waiting';
 const childScript=new URL('../../test-support/project-dialogue-process.js',import.meta.url);
 
+const sha256=text=>createHash('sha256').update(text).digest('hex');
+
+function originalFile(f,task){
+ return join(f.originalReturns,sha256(task.id)+'.json');
+}
+
+function originalRecord(task,response){
+ // 旧版文字分析返回文件的格式。
+ return {requestDigest:sha256(JSON.stringify([task.id,task.input,task.context,task.kind,task.references])),response};
+}
+
 function event(type,fields){
  return `event: ${type}\ndata: ${JSON.stringify({type,...fields})}\n\n`;
 }
@@ -225,7 +236,9 @@ test('原 HTTP 503 用量限制在账本写入失败和冷重开后继续拦截�
  assert.deepEqual(f.calls.map(call=>call.requestId),[f.project.id+'-'+active.id]);
 });
 
-test('已保存成功终态缺少用量时可在冷重开后直接提交新分析',{timeout:60000},async t=>{
+for(const usage of [undefined,firstUsage])test(
+ usage?'已保存成功终态有用量时，冷重开可从工程对账后提交新分析':
+  '已保存成功终态缺少用量时，冷重开可越过不可解析的遗留文件提交新分析',{timeout:60000},async t=>{
  const f=await fixture(t);
  const {active,response}=await startOriginal(f,'saved-success-without-usage');
  const waiting=(await f.first.api(f.path,{...active.input,operationId:'waiting-for-recovery',text:waitingText})).task;
@@ -235,15 +248,16 @@ test('已保存成功终态缺少用量时可在冷重开后直接提交新分�
  const held=f.journal+'.held';
  await rename(f.journal,held);
  await mkdir(f.journal);
- finish(response,firstResponseId,firstResult);
+ finish(response,firstResponseId,firstResult,usage);
  const [original]=await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='completed');
  assert.equal(original.response.id,firstResponseId);
  assert.deepEqual(original.result,firstResult);
- assert.equal(original.usageStatus,'unknown');
+ assert.equal(original.usageStatus,usage?'reported':'unknown');
  assert.equal(original.saveStatus,'saved');
  assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
  await rmdir(f.journal);
  await rename(held,f.journal);
+ await writeFile(originalFile(f,active),'{');
 
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});
@@ -252,12 +266,17 @@ test('已保存成功终态缺少用量时可在冷重开后直接提交新分�
  assert.equal(restored[1].status,'paused');
  const connection=await reopened.api('/api/subscription');
  assert.equal(connection.usage.lastReported,null);
- assert.deepEqual(connection.analysis,{ready:true,code:null});
+ assert.deepEqual(connection.analysis,usage?{ready:false,code:'subscription-usage-receipt-unverified'}:{ready:true,code:null});
  const resume=await reopened.request(f.base+'/task-control',control('resume'));
  assert.equal(resume.status,409);
  assert.match((await resume.json()).error,/原分析用量回执待核对/);
  assert.deepEqual((await reopened.api(f.path)).tasks,restored);
  assert.equal(f.calls.length,1);
+ if(usage){
+  const checked=await reopened.api('/api/subscription/check',{});
+  assert.deepEqual(checked.analysis,{ready:true,code:null});
+  assert.deepEqual(checked.usage.lastReported.counts,usage);
+ }
 
  await reopened.api(f.path,{...active.input,operationId:'explicit-new-analysis',text:'检查签到页在奖励领完后的提示。'});
  const tasks=await waitForTasks(f,reopened,items=>['completed','blocked'].includes(items[2]?.status));
@@ -268,7 +287,7 @@ test('已保存成功终态缺少用量时可在冷重开后直接提交新分�
  assert.deepEqual(f.calls.map(call=>call.requestId),[active.id,next.id].map(id=>f.project.id+'-'+id));
 });
 
-test('冷重开时损坏或不匹配的原返回证据继续拦截新派发',{timeout:60000},async t=>{
+test('冷重开时损坏或不匹配的原返回证据拒绝补存并拦截新派发',{timeout:120000},async t=>{
  const f=await fixture(t);
  const {active}=await startOriginal(f,'unknown-original-with-damaged-evidence');
  assert.deepEqual(await f.first.stop(),[null,'SIGKILL']);
@@ -280,19 +299,30 @@ test('冷重开时损坏或不匹配的原返回证据继续拦截新派发',{ti
  assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
 
  await mkdir(f.originalReturns,{recursive:true});
- const originalFile=join(f.originalReturns,createHash('sha256').update(active.id).digest('hex')+'.json');
- const mismatched=JSON.stringify({requestDigest:'0'.repeat(64),response:{status:'completed',id:firstResponseId,rawText:JSON.stringify(firstResult)}});
- for(const [operationId,contents] of [['invalid-original-json','{'],['mismatched-original-digest',mismatched]]){
-  await writeFile(originalFile,contents);
-  const {analysis}=await reopened.api('/api/subscription/check',{});
-  const code='subscription-usage-receipt-unverified';
-  assert.deepEqual(analysis,{ready:false,code});
-  await reopened.api(f.path,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:firstText});
-  const tasks=await waitForTasks(f,reopened,items=>items.at(-1)?.id===operationId&&['blocked','completed'].includes(items.at(-1).status));
-  assert.equal(tasks.at(-1).code,code);
-  assert.equal(tasks.at(-1).usageStatus,'not-dispatched');
-  assertOriginalTasks(tasks.slice(0,1),[active]);
-  assert.deepEqual(tasks.slice(0,1),restored);
+ const file=originalFile(f,active);
+ const completed={status:'completed',id:firstResponseId,rawText:JSON.stringify(firstResult),usage:{}};
+ const evidence=[
+  ['invalid-original-json','{'],
+  ['mismatched-original-digest',JSON.stringify({requestDigest:'0'.repeat(64),response:completed})],
+  ['not-started-original',JSON.stringify(originalRecord(active,{status:'not-started',id:null,rawText:''}))],
+  ['http-error-without-code',JSON.stringify(originalRecord(active,{status:'unknown',id:null,rawText:'',diagnostic:{reason:'http-error',httpStatus:503}}))],
+  ['other-account-original',JSON.stringify({...originalRecord(active,completed),accountId:'another-account'})]
+ ];
+ for(const [operationId,contents] of evidence){
+  await t.test(operationId,async()=>{
+   await writeFile(file,contents);
+   const recover=await reopened.request(f.path+'/recover',{taskId:active.id});
+   assert.equal(recover.status,409);
+   const code='subscription-usage-receipt-unverified';
+   const {analysis}=await reopened.api('/api/subscription');
+   assert.deepEqual(analysis,{ready:false,code});
+   await reopened.api(f.path,{operationId,pageId:context.pageId,expectedPageDigest:context.pageDigest,text:firstText});
+   const tasks=await waitForTasks(f,reopened,items=>items.at(-1)?.id===operationId&&['blocked','completed'].includes(items.at(-1).status));
+   assert.equal(tasks.at(-1).code,code);
+   assert.equal(tasks.at(-1).usageStatus,'not-dispatched');
+   assertOriginalTasks(tasks.slice(0,1),[active]);
+   assert.deepEqual(tasks.slice(0,1),restored);
+  });
  }
  assert.deepEqual(f.calls.map(call=>call.requestId),[f.project.id+'-'+active.id]);
 });

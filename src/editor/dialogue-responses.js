@@ -12,6 +12,7 @@ export const knownResponseMediaTypes = new Set(['application/json','application/
 // 逗号只能出现在带引号的参数值中，顶层逗号表示多个媒体类型。
 const singleContentType = /^(?:[^",]|"(?:[^"\\]|\\.)*")*$/;
 const maxStreamBytes = 2*1024*1024;
+const streamDiagnosticReasons = new Set(['missing-body','unexpected-media-type','malformed-stream','missing-terminal','stream-read-error','stream-byte-limit']);
 
 function outcomeError(code, status) {
  if(knownCodes.has(code))return code;
@@ -29,6 +30,39 @@ function responseDiagnostic(reason,response,error) {
 
 function unknownResponse(diagnostic,id=null,rawText='') {
  return {status:'unknown',id,rawText,code:'responses-terminal-unverified',diagnostic};
+}
+
+// 恢复旧记录时核对适配器归一化后的返回结构。
+export function isOriginalResponse(response) {
+ if(typeof response?.rawText!=='string')return false;
+ const {status,id,rawText,code,diagnostic,streamedText,usage}=response;
+ const hasId=typeof id==='string'&&!!id.trim();
+ if(!hasId&&id!==null||streamedText!==undefined&&typeof streamedText!=='string')return false;
+ if(usage!==undefined&&(!usage||typeof usage!=='object'||Array.isArray(usage)||
+  Object.keys(usage).length!==Object.keys(reportedUsage(usage)).length))return false;
+ if(diagnostic!==undefined){
+  if(!diagnostic||typeof diagnostic!=='object')return false;
+  const {reason,httpStatus,requestId,transportCode,mediaType}=diagnostic;
+  if(requestId!==undefined&&(typeof requestId!=='string'||!/^req_[0-9a-f]{32}$/i.test(requestId))||
+   transportCode!==undefined&&!transportCodes.has(transportCode)||
+   mediaType!==undefined&&mediaType!=='missing'&&mediaType!=='other'&&!knownResponseMediaTypes.has(mediaType))return false;
+  if(reason==='http-error'){
+   return Number.isInteger(httpStatus)&&httpStatus>=300&&httpStatus<=599&&status===(httpStatus>=500?'unknown':'failed')&&
+    id===null&&rawText===''&&usage===undefined&&streamedText===undefined&&
+    (knownCodes.has(code)||code==='responses-error'&&httpStatus!==401&&httpStatus!==429||code==='responses-rate-limit'&&httpStatus!==401);
+  }
+  if(reason==='transport'){
+   return status==='unknown'&&code==='responses-terminal-unverified'&&httpStatus===undefined&&requestId===undefined&&
+    id===null&&rawText===''&&usage===undefined&&streamedText===undefined;
+  }
+  if(!Number.isInteger(httpStatus)||httpStatus<200||httpStatus>=300)return false;
+  if(streamDiagnosticReasons.has(reason))return status==='unknown'&&code==='responses-terminal-unverified'&&usage===undefined&&streamedText===undefined;
+  if(reason!=='missing-media-type'||httpStatus!==200||mediaType!=='missing')return false;
+ }
+ if(status==='completed'||status==='incomplete')return hasId&&code===undefined;
+ if(status==='failed')return knownCodes.has(code)||code==='responses-error'||code==='responses-rate-limit';
+ // 早期事件流记录没有诊断对象，仍保留原请求的未知状态。
+ return status==='unknown'&&diagnostic===undefined&&code==='responses-terminal-unverified'&&usage===undefined&&streamedText===undefined;
 }
 
 function finalText(response) {

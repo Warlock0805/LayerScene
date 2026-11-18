@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs/promises';
 import {mkdir, mkdtemp, readFile, rename, rmdir, rm, writeFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -740,6 +743,73 @@ test('平台直接返回 429 时暂停同一订阅账号的派发，只有明确
  await waitForTask(reopened.api,f.path,task=>task.id==='platform-limit-recovery'&&task.status==='completed');
  assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
  assert.deepEqual(sent,[original.id,retry.id,'platform-limit-recovery'].map(id=>f.project.id+'-'+id));
+});
+
+test('订阅预留落盘期间原证据变化会撤销本次预留并拦截派发',async t=>{
+ const calls=[];
+ const f=await fixture(t,(_,options)=>{
+  calls.push(new Headers(options.headers).get('x-client-request-id'));
+  return completed();
+ });
+ const projectId=f.project.id,requestId='original-before-reservation';
+ const {context}=await f.api(f.path),{account}=await f.api('/api/subscription');
+ const input={pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'检查签到奖励。'};
+ const original={id:requestId,kind:'text-analysis',context,input,references:[],accountId:account.id,status:'running',
+  startedAt:'2026-11-18T00:00:00.000Z',saveStatus:'saved',usageStatus:'unknown',
+  response:{status:'not-started',id:null,rawText:''},validation:{status:'not-run'}};
+ const directory=join(f.privateDirectory,'..','projects',projectId);
+ const projectFile=join(directory,'project.json'),journal=join(f.privateDirectory,'.subscription','usage.json');
+ const returns=join(directory,'generation','project-dialogue');
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const file=join(returns,hash(requestId)+'.json');
+ const originalEntry={projectId,requestId,key:projectId+'/'+requestId,retry:false,priorBlockReceipt:null};
+ await f.close();
+ const saved=JSON.parse(await readFile(projectFile,'utf8'));
+ await writeFile(projectFile,JSON.stringify({...saved,projectDialogue:{...saved.projectDialogue,tasks:[original]}}));
+ await writeFile(journal,JSON.stringify({version:1,accounts:[{id:account.id,pending:[originalEntry]}]}));
+ await mkdir(returns,{recursive:true});
+
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+projectId+'/open',{});
+ const readPending=async()=>JSON.parse(await readFile(journal,'utf8')).accounts[0].pending;
+ const realRename=fs.rename;
+ let reservation;
+ const fault=t.mock.method(fs,'rename',async(from,to)=>{
+  await realRename(from,to);
+  if(to!==journal||!reservation)return;
+  const pending=await readPending();
+  if(!pending.some(item=>item.requestId===reservation.operationId))return;
+  const {contents}=reservation;
+  reservation=null;
+  await writeFile(file,contents);
+ });
+ syncBuiltinESMExports();
+ try{
+  const sameDigest=hash(JSON.stringify([requestId,input,context,original.kind,original.references]));
+  const recognizedReturn=JSON.stringify({requestDigest:sameDigest,response:{status:'unknown',id:'resp_received',
+   rawText:'',code:'responses-terminal-unverified',diagnostic:{reason:'missing-terminal',httpStatus:200}}});
+  const submit=operationId=>reopened.api(f.path,{...input,operationId});
+  for(const [operationId,contents] of [['damaged-after-reservation','{'],['changed-after-reservation',recognizedReturn]]){
+   assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
+   reservation={operationId,contents};
+   await submit(operationId);
+   const blocked=await waitForTask(reopened.api,f.path,task=>task.id===operationId&&['blocked','completed'].includes(task.status));
+   assert.equal(reservation,null,'原返回在本次预留落盘期间替换');
+   assert.equal(blocked.code,'subscription-usage-receipt-unverified');
+   assert.equal(blocked.usageStatus,'not-dispatched');
+   assert.deepEqual(await readPending(),[originalEntry]);
+   assert.deepEqual(calls,[]);
+   await rm(file);
+  }
+  await submit('stable-after-reservation');
+  const next=await waitForTask(reopened.api,f.path,task=>task.status==='completed');
+  assert.equal(next.id,'stable-after-reservation');
+  assert.deepEqual(calls,[projectId+'-'+next.id]);
+  assert.deepEqual(await readPending(),[originalEntry]);
+ }finally{
+  fault.mock.restore();
+  syncBuiltinESMExports();
+ }
 });
 
 test('派发前目录换成另一模型时，原冻结模型保留为待核对且没有调用',async t=>{

@@ -815,12 +815,21 @@ test('读取原分析证据期间订阅到期，工程对话隐藏一次新分�
  }
 });
 
-test('模型已启动后出现旧回执，保存本次结果时保留冲突文件原字节',async t=>{
- const transport=Promise.withResolvers(),release=Promise.withResolvers();
+test('模型已启动后出现旧回执且工程保存失败，重开只补存本次实际回执',async t=>{
+ const transport=Promise.withResolvers(),release=Promise.withResolvers(),terminalSave=Promise.withResolvers();
+ let failSave=true,sent=0;
  const f=await fixture(t,async()=>{
+  sent++;
   transport.resolve();
   await release.promise;
   return completed();
+ },{projectFileIO:{async writeFile(path,body){
+  if(failSave&&JSON.parse(body).projectDialogue?.tasks.at(-1)?.status==='completed'){
+   terminalSave.resolve(true);
+   throw Object.assign(new Error('受控工程终态保存失败'),{code:'EIO'});
+  }
+  return writeFile(path,body);
+ }}
  });
  t.after(release.resolve);
  const projectId=f.project.id,requestId='late-conflicting-receipt';
@@ -838,9 +847,18 @@ test('模型已启动后出现旧回执，保存本次结果时保留冲突文�
  await mkdir(returns,{recursive:true});
  await writeFile(receipt,contents);
  release.resolve();
- const saved=await waitForTask(f.api,f.path,value=>value.status==='completed');
- assert.deepEqual(saved.result,result);
- assert.equal(await readFile(receipt,'utf8').catch(error=>error.code),contents);
+ assert.equal(await Promise.race([terminalSave.promise,delay(15000,false,{ref:false})]),true);
+ await f.close();
+ failSave=false;
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+projectId+'/open',{});
+ const [pending]=(await reopened.api(f.path)).tasks;
+ assert.deepEqual([pending.status,pending.canRecover,pending.response.id],['save-failed',true,'resp_text']);
+ const {task:saved}=await reopened.api(f.path+'/recover',{taskId:requestId});
+ assert.deepEqual([saved.status,saved.usageStatus,saved.result],['completed','reported',result]);
+ assert.equal(sent,1);
+ assert.equal(await readFile(receipt,'utf8'),contents);
+ assert.deepEqual(await fs.readdir(returns),[hash(requestId)+'.json']);
 });
 
 test('本进程暂停的排队分析有冲突回执时，直接继续原 ID 仍零派发',async t=>{

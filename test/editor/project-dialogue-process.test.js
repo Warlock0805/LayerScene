@@ -24,7 +24,8 @@ const childScript=new URL('../../test-support/project-dialogue-process.js',impor
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 
 function originalFile(f,task){
- return join(f.originalReturns,sha256(task.id)+'.json');
+ const name=task.dispatchEvidenceId===undefined?task.id:JSON.stringify([task.id,task.dispatchEvidenceId]);
+ return join(f.originalReturns,sha256(name)+'.json');
 }
 
 function originalRecord(task,response){
@@ -280,7 +281,7 @@ for(const [code,gate] of [
  legacyTask.response=legacy;
  delete legacyTask.dispatchEvidenceId;
  await writeFile(f.projectFile,JSON.stringify(snapshot));
- await writeFile(originalFile(f,active),JSON.stringify(originalRecord(legacyTask,legacy)));
+ await writeFile(originalFile(f,legacyTask),JSON.stringify(originalRecord(legacyTask,legacy)));
 
  const reopened=await f.start();
  await reopened.api(f.base+'/open',{});

@@ -165,8 +165,11 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    void run(id,task,key,entry).catch(()=>{});
   }
  }
- function originalPath(id,task) {
-  return join(service.directory(id),'generation','project-dialogue',digest(task.id)+'.json');
+ function originalFilename(taskId,dispatchEvidenceId) {
+  return digest(dispatchEvidenceId===undefined?taskId:[taskId,dispatchEvidenceId])+'.json';
+ }
+ function originalPath(id,taskId,dispatchEvidenceId) {
+  return join(service.directory(id),'generation','project-dialogue',originalFilename(taskId,dispatchEvidenceId));
  }
  function requestDigest(task) {
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
@@ -183,10 +186,17 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    (!Object.hasOwn(record,'accountId')||record.accountId===task.accountId)&&isOriginalResponse(record.response);
   let saved;
   try{
-   saved=historical?await archivedDialogueReturn(service,id,digest(task.id)+'.json'):JSON.parse(await readFile(originalPath(id,task),'utf8'));
+   saved=historical?await archivedDialogueReturn(service,id,originalFilename(task.id,dispatchEvidenceId)):
+    JSON.parse(await readFile(originalPath(id,task.id,dispatchEvidenceId),'utf8'));
    if(historical&&saved===null)return {kind:'missing'};
   }catch(error){
-   if(!memory)return {kind:error.code==='ENOENT'?'missing':'unreadable'};
+   if(!memory){
+    if(error.code!=='ENOENT')return {kind:'unreadable'};
+    // 缺少本次回执时，运行中任务的旧路径冲突仍需核对。
+    if(!historical&&dispatchEvidenceId!==undefined&&task.status==='running'&&!originalFileMissing(originalPath(id,task.id)))
+     return {kind:'invalid'};
+    return {kind:'missing'};
+   }
    saved=memory;
   }
   if(!matches(saved)||memory&&(!matches(memory)||!isDeepStrictEqual(saved.response,memory.response)))return {kind:'invalid'};
@@ -195,14 +205,17 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    return {kind:'invalid'};
   return {kind:'original',record:saved};
  }
- function originalReturnMissing(id,task) {
-  if(pendingReturns.has(keyFor(id,task.id)))return false;
-  try{lstatSync(originalPath(id,task));}
+ function originalFileMissing(path) {
+  try{lstatSync(path);}
   catch(error){return error.code==='ENOENT';}
   return false;
  }
- function assertMissingOriginalReturn(id,task) {
-  if(!originalReturnMissing(id,task))
+ function originalReturnMissing(id,task,dispatchEvidenceId=task.dispatchEvidenceId) {
+  return !pendingReturns.has(keyFor(id,task.id))&&originalFileMissing(originalPath(id,task.id))&&
+   (dispatchEvidenceId===undefined||originalFileMissing(originalPath(id,task.id,dispatchEvidenceId)));
+ }
+ function assertMissingOriginalReturn(id,task,dispatchEvidenceId) {
+  if(!originalReturnMissing(id,task,dispatchEvidenceId))
    throw Object.assign(service.editError(unverifiedOriginalReturnMessage,409),{code:unverifiedOriginalReturn});
  }
  function resultView(id,task,accountId,{running,original}) {
@@ -353,7 +366,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return updated;
  }
  async function preserveReturn(id,task,response,dispatchEvidenceId) {
-  const original=originalPath(id,task),temporary=original+'.'+randomUUID()+'.tmp';
+  const original=originalPath(id,task.id,dispatchEvidenceId),temporary=original+'.'+randomUUID()+'.tmp';
   const record={requestDigest:requestDigest(task),accountId:task.accountId,dispatchEvidenceId,response};
   pendingReturns.set(keyFor(id,task.id),record);
   try{
@@ -370,7 +383,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   if(changes.result&&task.kind===imageAnalysisKind)changes.imageSourceReadable=await analysisImageReadable(planning,id,task);
   const saved=await replace(id,task.id,{...changes,...(changes.status==='unknown'?{}:{endedAt:timestamp()})});
   pendingReturns.delete(keyFor(id,task.id));
-  if(record.persisted!==false)await rm(originalPath(id,task),{force:true}).catch(()=>{});
+  if(record.persisted!==false)await rm(originalPath(id,task.id,record.dispatchEvidenceId),{force:true}).catch(()=>{});
   return saved;
  }
  async function recover(id,body) {
@@ -435,7 +448,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     }
     const markUnverifiedReturn=()=>replace(id,task.id,{status:'unknown',code:unverifiedOriginalReturn,
      message:unverifiedOriginalReturnMessage,usageStatus:'unknown',startedAt:null});
-    if(!originalReturnMissing(id,task)){
+    if(!originalReturnMissing(id,task,dispatchEvidenceId)){
      await markUnverifiedReturn();
      return null;
     }
@@ -446,7 +459,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       projectId:id,requestId:task.id,recovering},current=>{
        if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);
        return requestDialogueAnalysis(fetchImpl,current,task,requestOptions);
-      },()=>assertMissingOriginalReturn(id,task));
+      },()=>assertMissingOriginalReturn(id,task,dispatchEvidenceId));
     }catch(error){
      const code=error.code??'subscription-unavailable';
      if(code===unverifiedOriginalReturn)await markUnverifiedReturn();

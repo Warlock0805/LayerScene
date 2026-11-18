@@ -84,8 +84,10 @@ const commas = new Set('，,');
 const listJoins = new Set('、和与及');
 const maxGroupDepth = 4;
 const exclusionLead = /\s*(?:排除|不包含|去除)\s*[:：]?\s*/y;
+const visualLead = /\s*(?:绘制|保留|包含)\s*[:：]?\s*/y;
 const textLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]?$/;
 const bareTextLabel = /^(?:普通标题|标题|按钮文案|按钮|普通文字|文字|文案|说明|动态数值|动态数量|数值|数量)\s*[：:]\s*/;
+const englishWordCharacter = /[a-z0-9]/i;
 
 function scanDescription(description) {
   const clauses = [];
@@ -94,6 +96,9 @@ function scanDescription(description) {
   let quote;
   for (let i = 0; i < description.length; i++) {
     const char = description[i];
+    if ((char === "'" || char === '’') &&
+      englishWordCharacter.test(description[i - 1] ?? '') &&
+      englishWordCharacter.test(description[i + 1] ?? '')) continue;
     if (quote) {
       if (char === quote.close) {
         quote.end = i + 1;
@@ -128,12 +133,12 @@ function scanDescription(description) {
   return clauses;
 }
 
-function exclusionStart(description, start) {
-  exclusionLead.lastIndex = start;
-  return exclusionLead.test(description) ? exclusionLead.lastIndex : null;
+function directiveEnd(pattern, description, start) {
+  pattern.lastIndex = start;
+  return pattern.test(description) ? pattern.lastIndex : null;
 }
 
-function listedTargets(description, start, end, tokens, ordinaryContents) {
+function listedTargets(description, start, end, tokens, ordinaryContents, visual = false) {
   const pending = [{ start, end, tokens }];
   const targets = new Set();
   while (pending.length) {
@@ -158,9 +163,17 @@ function listedTargets(description, start, end, tokens, ordinaryContents) {
           targets.add(target);
         }
       } else {
-        const target = description.slice(itemStart, token.start).trim().replace(bareTextLabel, '');
-        if (!ordinaryContents.has(target)) return null;
-        targets.add(target);
+        const literal = description.slice(itemStart, token.start).trim();
+        const unlabelled = literal.replace(bareTextLabel, '');
+        if (!literal) return null;
+        if (visual) {
+          targets.add(literal);
+          if (unlabelled) targets.add(unlabelled);
+        } else {
+          const target = ordinaryContents.has(literal) ? literal : unlabelled;
+          if (!ordinaryContents.has(target)) return null;
+          targets.add(target);
+        }
       }
       itemStart = token.end;
       atom = undefined;
@@ -169,17 +182,45 @@ function listedTargets(description, start, end, tokens, ordinaryContents) {
   return targets;
 }
 
+function addVisualMentions(description, clause, end, ordinaryContents, mentions) {
+  for (const quote of clause.quotes) {
+    if (quote.end <= end) mentions.add(description.slice(quote.start + 1, quote.end - 1));
+  }
+  let start = clause.start, visualList = false, tokens = [];
+  for (const token of [...clause.tokens, { kind: 'end', start: end }]) {
+    if (token.kind !== 'end' && token.start >= end) continue;
+    if (token.kind !== 'end' && token.kind !== 'comma') {
+      tokens.push(token);
+      continue;
+    }
+    const directive = directiveEnd(visualLead, description, start);
+    visualList ||= directive !== null;
+    const targetStart = directive ?? start;
+    const part = description.slice(targetStart, token.start).trim();
+    if (part) {
+      mentions.add(part);
+      mentions.add(part.replace(bareTextLabel, ''));
+    }
+    if (visualList) {
+      const targets = listedTargets(description, targetStart, token.start, tokens, ordinaryContents, true);
+      for (const target of targets ?? []) mentions.add(target);
+    }
+    start = token.end;
+    tokens = [];
+  }
+}
+
 function excludedTexts(description, ordinaryContents) {
   const clauses = scanDescription(description);
   if (!clauses) return null;
   const exclusions = new Set(), visualMentions = new Set();
   for (const clause of clauses) {
     let suffix = clause.start;
-    let start = exclusionStart(description, suffix);
+    let start = directiveEnd(exclusionLead, description, suffix);
     if (start === null) {
       for (const token of clause.tokens) {
         if (token.kind !== 'comma') continue;
-        start = exclusionStart(description, token.end);
+        start = directiveEnd(exclusionLead, description, token.end);
         if (start !== null) {
           suffix = token.start;
           break;
@@ -187,18 +228,8 @@ function excludedTexts(description, ordinaryContents) {
       }
     }
     const targets = start === null ? null : listedTargets(description, start, clause.end, clause.tokens, ordinaryContents);
-    const visualEnd = targets ? suffix : clause.end;
     if (targets) for (const target of targets) exclusions.add(target);
-    for (const quote of clause.quotes) {
-      if (quote.end <= visualEnd) visualMentions.add(description.slice(quote.start + 1, quote.end - 1));
-    }
-    let visualStart = clause.start;
-    for (const token of [...clause.tokens, { kind: 'end', start: visualEnd }]) {
-      if (token.kind !== 'end' && (token.kind !== 'comma' || token.start >= visualEnd)) continue;
-      const part = description.slice(visualStart, token.start).trim();
-      visualMentions.add(part.replace(/^(?:绘制|保留|包含)\s*[:：]?\s*/, '').replace(bareTextLabel, ''));
-      visualStart = token.end;
-    }
+    addVisualMentions(description, clause, targets ? suffix : clause.end, ordinaryContents, visualMentions);
   }
   for (const mention of visualMentions) exclusions.delete(mention);
   return exclusions;
@@ -292,16 +323,38 @@ function pagePlan(service, page, input, mapping, suggestions, formal) {
 
 const pageContentFields = ['rows', 'ordinaryTexts', 'artworkTexts', 'completions', 'ambiguities'];
 
+export function suitePageResource(page, item) {
+  const row = item.source?.row ?? page.rows.find(row => row.id === item.componentId);
+  return { key: item.sharedKey, kind: item.kind, row, ...(item.source ? { source: item.source } : {}) };
+}
+
+export function suiteResourceDigest(resource) {
+  const row = resource?.source?.row ?? resource?.row;
+  if (!row) return null;
+  const { source, kind } = resource;
+  return hash(source
+    ? [source.componentId, source.versionId, source.sha256, source.width, source.height, columns.map(key => row[key])]
+    : [kind, columns.slice(1).map(key => row[key])]);
+}
+
+function registerSharedSpecs(current, planned) {
+  const incoming = new Map();
+  for (const item of planned.mapping) {
+    const resource = suitePageResource(planned.page, item);
+    const digest = suiteResourceDigest(resource);
+    const known = incoming.get(resource.key) ?? current.get(resource.key);
+    if (known && known !== digest) return resource.key;
+    incoming.set(resource.key, digest);
+  }
+  for (const [key, digest] of incoming) current.set(key, digest);
+  return null;
+}
+
 export function normalizeSuitePlan(service, result, context, formal, previous, { manualRevision = false } = {}) {
   if (!Array.isArray(result.pages) || !Array.isArray(result.mapping) || !Array.isArray(result.stateSuggestions)) fail(service, '须提供逐页清单、共用映射和状态建议');
   const scopeIds = new Set(context.pages.map(p => p.id));
   if (result.pages.some(p => !scopeIds.has(p?.pageId)) || new Set(result.pages.map(p => p.pageId)).size !== result.pages.length || [...result.mapping, ...result.stateSuggestions].some(m => !scopeIds.has(m?.pageId))) fail(service, '规划返回包含范围外或重复页面');
-  const validPages = [], mapping = [], suggestions = [], issues = [], retainedPages = [];
-  const addPage = planned => {
-    validPages.push(planned.page);
-    mapping.push(...planned.mapping);
-    suggestions.push(...planned.suggestions);
-  };
+  const currentPages = new Map(), fallbacks = [], issues = [], retainedPages = [];
   for (const page of context.pages) {
     const input = result.pages.find(p => p.pageId === page.id);
     const local = items => items.filter(item => item.pageId === page.id);
@@ -313,7 +366,7 @@ export function normalizeSuitePlan(service, result, context, formal, previous, {
     }
     try {
       if (!input || input.status === 'failed') fail(service, input?.error ?? '本页规划尚未返回');
-      addPage(pagePlan(service, page, input, result.mapping, result.stateSuggestions, formal));
+      currentPages.set(page.id, pagePlan(service, page, input, result.mapping, result.stateSuggestions, formal));
     } catch (error) {
       const old = previous?.pages.find(p => p.pageId === page.id);
       const snapshot = old ? {
@@ -330,23 +383,35 @@ export function normalizeSuitePlan(service, result, context, formal, previous, {
       issues.push(issue);
       if (!snapshot) continue;
       try {
-        addPage(pagePlan(service, page, snapshot.page, snapshot.mapping, snapshot.stateSuggestions, formal));
+        fallbacks.push({ planned: pagePlan(service, page, snapshot.page, snapshot.mapping, snapshot.stateSuggestions, formal), issue });
       } catch {
         issue.message += '；上次清单未通过当前校验，原快照保留在历史中';
       }
     }
   }
+  const sharedSpecs = new Map();
+  for (const planned of currentPages.values()) {
+    if (registerSharedSpecs(sharedSpecs, planned)) fail(service, '共用的新增组件须有一致的五列规格');
+  }
+  for (const { planned, issue } of fallbacks) {
+    const conflict = registerSharedSpecs(sharedSpecs, planned);
+    if (conflict) {
+      issue.message += `；上次清单的共用规格 ${conflict} 与本次有效清单冲突，原快照保留在历史中`;
+      continue;
+    }
+    currentPages.set(planned.page.pageId, planned);
+  }
+  const selected = context.pages.map(page => currentPages.get(page.id)).filter(Boolean);
+  const validPages = selected.map(item => item.page);
   if (!validPages.length && !retainedPages.length) fail(service, issues.map(i => `${i.name}：${i.message}`).join('；'));
   const resources = new Map();
-  for (const m of mapping) {
-    const row = validPages.find(p => p.pageId === m.pageId).rows.find(r => r.id === m.componentId);
-    const existing = resources.get(m.sharedKey);
-    if (existing && !m.source && hash({ ...existing.row, id: '' }) !== hash({ ...row, id: '' })) fail(service, '共用的新增组件须有一致的五列规格');
-    if (!existing) resources.set(m.sharedKey, { key: m.sharedKey, kind: m.kind, row: m.source?.row ?? row, ...(m.source ? { source: m.source } : {}), uses: [] });
-    resources.get(m.sharedKey).uses.push({ pageId: m.pageId, componentId: m.componentId });
+  for (const { page, mapping } of selected) for (const item of mapping) {
+    if (!resources.has(item.sharedKey)) resources.set(item.sharedKey, { ...suitePageResource(page, item), uses: [] });
+    resources.get(item.sharedKey).uses.push({ pageId: item.pageId, componentId: item.componentId });
   }
   return {scopeDigest: context.scopeDigest, styleVersionId: formal.id, styleDigest: formal.digest, pages: validPages,
-    mapping, sharedResources: [...resources.values()], stateSuggestions: suggestions, issues,
+    mapping: selected.flatMap(item => item.mapping), sharedResources: [...resources.values()],
+    stateSuggestions: selected.flatMap(item => item.suggestions), issues,
     ...(retainedPages.length ? { retainedPages } : {}),
     status: issues.length || retainedPages.length || validPages.some(p => p.ambiguities.length) ? 'partial' : 'planned', maxCalls: 0, productionAuthorized: false};
 }

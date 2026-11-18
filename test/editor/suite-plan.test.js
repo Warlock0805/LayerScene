@@ -18,7 +18,7 @@ async function openEditorPage(options){
  if(guide&&!guide.hidden)await page.click('#project-onboarding-later');
  return page;
 }
-async function fixture(t, { qualified = true, reviewed = true } = {}) {
+async function fixture(t, { qualified = true, reviewed = true, sourceDescription = '完整页面背景' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ls-style-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   let delivery, deliveryGate;
@@ -36,7 +36,7 @@ async function fixture(t, { qualified = true, reviewed = true } = {}) {
   const reference = uploaded.referencePlanning.references[0];
   delivery = { path: reference.path, sha256: reference.sha256, info: { controlled: true }, summary: { qualification: { all_qualified: true } } };
   const { context } = await planning.hooks.prepareRequest({ text: '观察', context: { projectId: id, pageId, referenceIds: [reference.id], visualBasis: { mode: 'uploaded', referenceId: reference.id } } });
-  await planning.hooks.completeRequest({ context }, { result: { projectId: id, pageId, inputDigest: context.inputDigest, rows: [{ id: 'C01', name: '背景', description: '完整页面背景', outputType: '单图', englishName: 'background' }], ordinaryTexts: [], artworkTexts: [], completions: [], ambiguities: [] } });
+  await planning.hooks.completeRequest({ context }, { result: { projectId: id, pageId, inputDigest: context.inputDigest, rows: [{ id: 'C01', name: '背景', description: sourceDescription, outputType: '单图', englishName: 'background' }], ordinaryTexts: [], artworkTexts: [], completions: [], ambiguities: [] } });
   const draft = planning.state(id).draft;
   await planning.approve(id, { digest: draft.digest, componentIds: ['C01'], route: 'transparent-first-v3', maxCalls: 1, stopCondition: '合格停止', actor: 'user', purpose: 'production' });
   const approval = planning.state(id).approvals[0];
@@ -53,8 +53,8 @@ async function fixture(t, { qualified = true, reviewed = true } = {}) {
   return { root, service, id, pageId, batch, png, reference, input, binding: result.binding, adapter, blockNextInspection() { let arrive, release; const arrived = new Promise(r => arrive = r), wait = new Promise(r => release = r); deliveryGate = { arrive, wait }; return { arrived, release }; } };
 }
 
-async function formal(t) {
- const f=await fixture(t); f.style=(await f.service.finalizeStyle(f.id,f.input)).version; return f;
+async function formal(t, options) {
+ const f=await fixture(t,options); f.style=(await f.service.finalizeStyle(f.id,f.input)).version; return f;
 }
 const scopeInput=f=>({operationId:'suite-scope',styleVersionId:f.style.id,sourceMode:'page-list',pages:[{name:'奖励领取成功',width:512,height:512},{name:'奖励预览',width:512,height:512}]});
 test('明确页面列表可保存修订、确认冻结和重开，规划与画布分别保留',async t=>{
@@ -111,15 +111,22 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   {description:'图标；排除标题“签到奖励”，仅限其边框；保留标题字样。',contents:['签到奖励'],valid:false},
   {description:'绘制“签到奖励”；排除“签到奖励”。',contents:['签到奖励'],valid:false},
   {description:'绘制签到奖励；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'绘制说明：奖励翻倍。排除“说明：奖励翻倍”。',contents:['说明：奖励翻倍'],valid:false},
+  {description:'保留说明：奖励翻倍。排除“奖励翻倍”。',contents:['奖励翻倍'],valid:false},
+  {description:'背景；保留签到奖励和补签记录；排除“签到奖励”。',contents:['签到奖励'],valid:false},
+  {description:'背景；包含标题“活动规则”、按钮领取以及补签记录；排除“补签记录”。',contents:['补签记录'],valid:false},
   {description:'底板；排除标题“每日签到奖励”。',contents:['签到奖励'],valid:false},
   {description:'底板；排除“连续 2 天”。',contents:['连续2天'],valid:false},
   {description:'底板；去除“奖励，详情！”。',contents:['奖励，详情！'],valid:true},
   {description:'底板，排除标题“奖励”和按钮“领取”及动态数量“100”。',contents:['奖励','领取','100'],valid:true},
   {description:'底板；排除标题“奖励”，按钮“领取”，说明「日期，详情」。',contents:['奖励','领取','日期，详情'],valid:true},
   {description:'底板；不包含普通标题（签到奖励，‘补签记录’）以及按钮文案（“返回”）。',contents:['签到奖励','补签记录','返回'],valid:true},
+  {description:'底板；排除说明：奖励翻倍。',contents:['说明：奖励翻倍'],valid:true},
+  {description:'底板；排除说明：奖励翻倍。',contents:['奖励翻倍'],valid:true},
+  {description:"底板；排除标题 'Boss's emblem'。",contents:["Boss's emblem"],valid:true},
  ];
  for(const {description,contents,valid} of cases)await t.test(description,async()=>{
-  assert.equal((await requestPlan(n,scope,{instructions:description})).status,200);
+  assert.equal((await requestPlan(n,scope,{instructions:description,requestRevision:contents.join('、')})).status,200);
   const e=n.envelopes.at(-1),result=planResult(f,e),page=result.pages[0];
   page.rows[0].description=description;
   page.ordinaryTexts=contents.map(content=>({content,classification:'fixed',owner:'独立文字层'}));
@@ -136,6 +143,22 @@ test('逐页规划只认直接排除的完整文案，支持引号、括号和�
   assert.match(draft.issues[0].message,/明确排除|引号或括号/);
   }
  });
+});
+test('冻结来源的词内英文撇号在复用与跨页共用规格中按原样保留',async t=>{
+ const sourceDescription="Boss's emblem，金色纹饰";
+ const f=await formal(t,{sourceDescription}),n=await network(t,f),scope=await freeze(f,n);
+ await requestPlan(n,scope);
+ const e=n.envelopes.at(-1),result=planResult(f,e);
+ for(const page of result.pages){
+  page.rows[0].description='沿用金色纹饰';
+  page.ordinaryTexts=[];
+ }
+ const response=await callback(n,e,result);
+ assert.equal(response.value.application.status,'applied',JSON.stringify(response.value.application));
+ const {plan}= (await n.call(n.base+'/suite-export')).value;
+ assert.deepEqual(plan.pages.map(page=>page.rows[0].description),[sourceDescription,sourceDescription]);
+ assert.equal(plan.sharedResources[0].row.description,sourceDescription);
+ assert.equal(plan.mapping[1].source.versionId,f.binding.versionId);
 });
 test('近长度上限的重复开引号无排除证据，成对长引文可通过',async t=>{
  const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
@@ -229,7 +252,7 @@ test('复用与已有状态版本共用冻结五列，逐页只追加当前页�
  assert.doesNotMatch(files['pages/02-components.md'],/签到奖励|红色边框/);
  assert.deepEqual(JSON.parse(files['suite-plan.json']).sharedResources[0].row,sourceRow);
 });
-async function legacySuiteDraft(f,n,scope,{dialogue=false}={}) {
+async function legacySuiteDraft(f,n,scope,{dialogue=false,legacyDescription='底板（说明，排除“签到奖励”。'}={}) {
  await requestPlan(n,scope);
  const e=n.envelopes.at(-1),result=planResult(f,e);
  for(const [index,page] of result.pages.entries()){
@@ -238,7 +261,8 @@ async function legacySuiteDraft(f,n,scope,{dialogue=false}={}) {
  assert.equal((await callback(n,e,result)).value.application.status,'applied');
  const {maxCalls,productionAuthorized,...state}=(await n.call(n.base+'/suite-state')).value;
  const draft=structuredClone(state.draft),old=draft.pages[0];
- old.rows[0].description='底板（说明，排除“签到奖励”。';
+ old.rows[0].description=legacyDescription;
+ old.rows[0].englishName='legacy-base';
  old.ordinaryTexts=[{content:'签到奖励',classification:'uncertain',owner:'独立文字层'}];
  old.ambiguities=[{componentIds:['C01'],question:'底板如何描边？'}];
  draft.sharedResources[0].row=structuredClone(old.rows[0]);
@@ -273,6 +297,36 @@ test('局部失败仅回退到通过现行校验的页，旧快照重开后仍�
  assert.deepEqual(plan.pages.map(page=>page.pageId),[legacy.pages[1].pageId]);
  assert.equal(Object.keys(files).length,2);
 });
+test('新通过的共用规格优先，冲突的旧回退页只保留历史和局部失败',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ await requestPlan(n,scope);
+ const e=n.envelopes.at(-1),result=planResult(f,e),[a,b]=result.pages;
+ for(const page of result.pages){
+  page.rows[0].description='蓝色底板';
+  page.ordinaryTexts=[];
+ }
+ result.mapping=result.pages.map(page=>({pageId:page.pageId,componentId:'C01',kind:'new',sharedKey:'shared',reason:'共用底板'}));
+ a.rows.push({id:'C02',name:'边框',description:'独立边框',outputType:'透明PNG',englishName:'page-border'});
+ result.mapping.unshift({pageId:a.pageId,componentId:'C02',kind:'new',sharedKey:'page-border',reason:'A 页专属边框'});
+ assert.equal((await callback(n,e,result)).value.application.status,'applied');
+ const {draft:old}=(await n.call(n.base+'/suite-state')).value;
+ assert.equal((await requestPlan(n,scope,{requestRevision:'green-shared-base'})).status,200);
+ const next=n.envelopes.at(-1);
+ const revised={...planResult(f,next),pages:[{pageId:a.pageId,status:'failed',error:'A 页未完成'},
+  {...b,rows:[{...b.rows[0],description:'绿色底板'}]}],mapping:[result.mapping.find(item=>item.pageId===b.pageId)],stateSuggestions:[]};
+ const response=await callback(n,next,revised);
+ assert.equal(response.value.application.status,'applied',JSON.stringify(response.value.application));
+ const saved=(await n.call(n.base+'/open',{})).value.suitePlanning;
+ assert.deepEqual(saved.versions[0],old);
+ assert.deepEqual(saved.draft.pages.map(page=>page.pageId),[b.pageId]);
+ assert.equal(saved.draft.issues[0].pageId,a.pageId);
+ assert.match(saved.draft.issues[0].message,/A 页未完成.*共用.*历史/);
+ const {plan,files}=(await n.call(n.base+'/suite-export')).value;
+ assert.deepEqual(plan.sharedResources.map(item=>[item.key,item.row.description,item.uses]),[
+  ['new:shared','绿色底板',[{pageId:b.pageId,componentId:'C01'}]]
+ ]);
+ assert.match(files['pages/01-components.md'],/绿色底板/);
+});
 test('仅修订依赖理由允许保留未改动的旧文案快照，导出及制作顺序采用通过校验的资源',async t=>{
  const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
  const legacy=await legacySuiteDraft(f,n,scope,{dialogue:true});
@@ -306,6 +360,43 @@ test('仅修订依赖理由允许保留未改动的旧文案快照，导出及�
  const exported=(await n.call(n.base+'/suite-export')).value.plan;
  assert.deepEqual(exported.pages.map(page=>page.pageId),[legacy.pages[1].pageId]);
  assert.deepEqual(exported.retainedPages,next.retainedPages);
+});
+test('同键资源规格变化时保留历史依赖，回到原蓝底规格后才能恢复制作顺序',async t=>{
+ const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);
+ const legacy=await legacySuiteDraft(f,n,scope,{dialogue:true,legacyDescription:'蓝色底板；排除“签到奖励”。'});
+ const edit=async(base,result,operationId)=>{
+  const changed=await n.call(n.base+'/project-dialogue/revise',{operationId,sourceRevisionId:base.dialogueRevisionId,
+   baseDigest:base.digest,result});
+  assert.equal(changed.status,200,JSON.stringify(changed.value));
+  return changed.value.draft;
+ };
+ const retained=await edit(legacy,legacy,'save-retained-blue');
+ assert.equal(retained.retainedPages.length,1);
+ assert.equal(retained.retainedDependencies[0].reason,'原有依赖理由');
+ assert.deepEqual(retained.productionOrder,[]);
+ const candidate=structuredClone(retained);
+ const blueRow={...legacy.pages[0].rows[0],id:'C02'};
+ candidate.pages[0].rows.push({...blueRow,description:'绿色底板'});
+ candidate.mapping.push({pageId:candidate.pages[0].pageId,componentId:'C02',kind:'new',sharedKey:'base-0',reason:'使用本轮绿色底板'});
+ const green=await edit(retained,candidate,'add-green-with-same-key');
+ assert.deepEqual(green.productionOrder,['new:base-0']);
+ assert.deepEqual(green.dependencies,[]);
+ assert.equal(green.retainedDependencies[0].reason,'原有依赖理由');
+ assert.deepEqual(green.retainedDependencies[0].resourceDigests,retained.retainedDependencies[0].resourceDigests);
+ const coldGreen=(await n.call(n.base+'/open',{})).value.suitePlanning.draft;
+ assert.deepEqual(coldGreen,green);
+ const relabeled=await edit(coldGreen,{...coldGreen,dependencies:[{...legacy.dependencies[0],reason:'核对旧蓝底的用途'}]},'revise-retained-blue-reason');
+ assert.deepEqual(relabeled.productionOrder,['new:base-0']);
+ assert.equal(relabeled.retainedDependencies[0].reason,'核对旧蓝底的用途');
+ const restored=structuredClone(relabeled);
+ restored.pages[0].rows[1]=blueRow;
+ const blue=await edit(relabeled,restored,'restore-frozen-blue');
+ assert.equal(blue.retainedDependencies,undefined);
+ assert.deepEqual(blue.productionOrder,['new:base-0','new:base-1']);
+ assert.equal(blue.dependencies[0].reason,'核对旧蓝底的用途');
+ const opened=(await n.call(n.base+'/open',{})).value.suitePlanning;
+ assert.deepEqual(opened.versions[0],legacy);
+ assert.deepEqual(opened.draft,blue);
 });
 test('工程对话逐页规划提示约定小写英文名格式及同页唯一',()=>{
  const {prompt}=suiteDialogueRequest({suite:{phase:'components'}});

@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from './reference-planning.js';
-import {normalizeSuitePlan, proposedSuiteScope, suitePages, suitePlanDraft, suiteStyle} from './suite-plan.js';
+import {normalizeSuitePlan, proposedSuiteScope, suitePageResource, suitePages, suitePlanDraft, suiteResourceDigest, suiteStyle} from './suite-plan.js';
 
 export const suiteDialogueKind='ui-suite-planning';
 const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -65,47 +65,84 @@ export function validateSuiteDialogue(service, task, value, project) {
 function validateSuiteComponents(service, task, value, previous, manualRevision = false) {
  const {scope,style}=task.suite;
  const plan=normalizeSuitePlan(service,value,{pages:scope.pages,scopeDigest:scope.digest},style,previous,{manualRevision});
- const {issues,...dependencies}=suiteDependencies(service,value.dependencies,plan,manualRevision?previous?.retainedDependencies:undefined);
+ const {issues,...dependencies}=suiteDependencies(service,value.dependencies,plan,previous,manualRevision);
  return {...plan,phase:'components',...dependencies,issues:[...plan.issues,...issues],
-  status:issues.length?'partial':plan.status};
+  status:issues.length||dependencies.retainedDependencies?.length?'partial':plan.status};
 }
 
-function suiteDependencies(service, input, plan, priorRetained = []) {
+const dependencyKeys=item=>[item.resourceKey,...item.requires];
+const activeResourceDigests=plan=>new Map(plan?.sharedResources?.map(item=>[item.key,suiteResourceDigest(item)]));
+
+function retainedResourceDigests(plan) {
+ const digests=new Map();
+ for(const snapshot of plan?.retainedPages??[])for(const item of snapshot.mapping){
+  const key=item.sharedKey,digest=suiteResourceDigest(suitePageResource(snapshot.page,item));
+  digests.set(key,digests.has(key)&&digests.get(key)!==digest?null:digest);
+ }
+ return digests;
+}
+
+function frozenDependencyDigests(item, first, second) {
+ return Object.fromEntries(dependencyKeys(item).map(key=>[key,first.has(key)?first.get(key):second.get(key)??null]));
+}
+
+function sameRequirements(item, requirements) {
+ return item&&item.requires.length===requirements.size&&item.requires.every(key=>requirements.has(key));
+}
+
+function suiteDependencies(service, input, plan, previous, manualRevision) {
  const fail=message=>{throw service.editError(message,409);};
- const activeKeys=new Set(plan.sharedResources.map(item=>item.key));
+ const active=activeResourceDigests(plan),retained=retainedResourceDigests(plan);
+ const priorActive=activeResourceDigests(previous),priorRetained=retainedResourceDigests(previous);
+ const priorDependencies=new Map(previous?.dependencies?.map(item=>[item.resourceKey,item]));
+ const priorRetainedDependencies=new Map(previous?.retainedDependencies?.map(item=>[item.resourceKey,item]));
  const resources=new Map(plan.sharedResources.map(item=>[item.key,item.kind]));
  for(const snapshot of plan.retainedPages??[])for(const item of snapshot.mapping){
   if(!resources.has(item.sharedKey))resources.set(item.sharedKey,item.kind);
  }
- if(!Array.isArray(input)||input.length>resources.size+plan.issues.length*200)fail('请提供制作依赖列表。');
+ if(!Array.isArray(input)||input.length>resources.size+priorRetainedDependencies.size+plan.issues.length*200)fail('请提供制作依赖列表。');
  const dependencies=new Map(),seen=new Set(),issues=[];
  for(const item of input){
   const {resourceKey,requires,reason}=item??{};
+  const requirements=new Set(Array.isArray(requires)?requires:[]);
   if(typeof resourceKey!=='string'||seen.has(resourceKey)||!Array.isArray(requires)||!requires.length||
-    requires.length>1200||new Set(requires).size!==requires.length||requires.includes(resourceKey)||
+    requires.length>1200||requirements.size!==requires.length||requirements.has(resourceKey)||
     requires.some(key=>typeof key!=='string')||typeof reason!=='string'||!reason.trim()||reason.length>2000)
    fail('制作依赖须使用唯一的共用资源标识，并提供依赖资源及原因。');
   seen.add(resourceKey);
-  if(!resources.has(resourceKey)||requires.some(key=>!resources.has(key))){
+  const previousRetained=priorRetainedDependencies.get(resourceKey),previousActive=priorDependencies.get(resourceKey);
+  let resourceDigests;
+  if(sameRequirements(previousRetained,requirements)){
+   resourceDigests=previousRetained.resourceDigests??frozenDependencyDigests(previousRetained,priorRetained,priorActive);
+  }else if(sameRequirements(previousActive,requirements)){
+   resourceDigests=previousActive.resourceDigests;
+   if(!resourceDigests&&dependencyKeys(previousActive).some(key=>retained.get(key)&&retained.get(key)===priorActive.get(key))){
+    resourceDigests=frozenDependencyDigests(previousActive,priorActive,retained);
+   }
+  }
+  if(!resourceDigests&&(!resources.has(resourceKey)||requires.some(key=>!resources.has(key)))){
    if(!plan.issues.length)fail('制作依赖包含规划范围外的共用资源。');
    issues.push({name:'制作依赖',message:'部分依赖关联到尚未通过校验的资源，待补齐清单后核对。'});
    continue;
   }
-  if(resources.get(resourceKey)!=='new')fail('制作依赖的目标须为新增资源。');
-  dependencies.set(resourceKey,{resourceKey,requires,reason:reason.trim()});
+  if(!resourceDigests&&resources.get(resourceKey)!=='new')fail('制作依赖的目标须为新增资源。');
+  dependencies.set(resourceKey,{resourceKey,requires,reason:reason.trim(),...(resourceDigests?{resourceDigests}:{})});
  }
- for(const item of priorRetained){
-  if(!seen.has(item.resourceKey)&&resources.get(item.resourceKey)==='new'&&item.requires.every(key=>resources.has(key)))
-   dependencies.set(item.resourceKey,item);
+ if(manualRevision)for(const item of priorRetainedDependencies.values()){
+  if(!dependencies.has(item.resourceKey))dependencies.set(item.resourceKey,{
+   ...item,resourceDigests:item.resourceDigests??frozenDependencyDigests(item,priorRetained,priorActive)
+  });
  }
  const productionOrder=[],pending=new Set(),available=new Map();
  function visit(key) {
-  if(resources.get(key)!=='new')return activeKeys.has(key);
+  if(resources.get(key)!=='new')return active.has(key);
   if(available.has(key))return available.get(key);
   if(pending.has(key))fail('制作依赖不能循环引用。');
   pending.add(key);
-  let ready=activeKeys.has(key);
-  for(const required of dependencies.get(key)?.requires??[])if(!visit(required))ready=false;
+  const dependency=dependencies.get(key);
+  const binding=dependency?.resourceDigests;
+  let ready=active.has(key)&&(!binding||dependencyKeys(dependency).every(ref=>binding[ref]&&binding[ref]===active.get(ref)));
+  if(ready)for(const required of dependency?.requires??[])if(!visit(required))ready=false;
   pending.delete(key);
   available.set(key,ready);
   if(ready)productionOrder.push(key);
@@ -113,7 +150,10 @@ function suiteDependencies(service, input, plan, priorRetained = []) {
  }
  for(const key of resources.keys())visit(key);
  const current=[],retainedDependencies=[];
- for(const item of dependencies.values())(available.get(item.resourceKey)?current:retainedDependencies).push(item);
+ for(const item of dependencies.values()){
+  if(available.get(item.resourceKey))current.push(item);
+  else retainedDependencies.push({...item,resourceDigests:item.resourceDigests??frozenDependencyDigests(item,active,retained)});
+ }
  return {dependencies:current,productionOrder,issues:issues.slice(0,1),...(retainedDependencies.length?{retainedDependencies}:{})};
 }
 
@@ -158,7 +198,7 @@ const componentsPrompt=[
  '每页 pageId 必须使用 scope.pages 中的 id。rows 为连续 C01 起的五列组件记录 {id,name,description,outputType,englishName}，outputType 仅单图或透明PNG。',
  'englishName 必须匹配 ^[a-z][a-z0-9-]{0,119}$，以小写英文字母开头，其余仅用小写英文字母、数字或连字符，且在同一页内唯一。',
  '每页还须给出 ordinaryTexts、artworkTexts、completions、ambiguities 四个数组。普通文字为 {content,owner:"独立文字层",classification:"fixed"|"variable"|"uncertain"}。每条 ordinaryTexts 都须在本页至少一个相关图片行的 description 中逐字写入完整 content，并用“排除”“不包含”或“去除”明确排除该文字。',
- '用独立短句列出排除的完整文案，逐项加引号，用“和”或顿号连接，用句号、分号或描述末尾结束列举。逗号只能连接排除项。引号和括号须配对，绘制或保留的描述也须与排除的文案一致。动态值未知时用 variable 和语义占位符，勿编造产品值。例如在背景 description 末尾追加“排除‘页面标题’和‘〈动态日期〉’”，对应 content 分别为“页面标题”和“〈动态日期〉”。',
+ '用独立短句列出排除的完整文案，逐项加引号，用“和”或顿号连接，用句号、分号或描述末尾结束列举。逗号只能连接排除项。引号和括号须配对，绘制、保留或包含的文案须与排除项分属不同对象。动态值未知时用 variable 和语义占位符，勿编造产品值。例如在背景 description 末尾追加“排除‘页面标题’和‘〈动态日期〉’”，对应 content 分别为“页面标题”和“〈动态日期〉”。',
  '艺术字为 {componentId,content}，补全为 {componentId,basis}，两者都须引用本页图片组件。歧义为 {componentIds,question}，componentIds 必须是非空数组，且只包含本页 rows 中实际存在的图片组件 ID。',
  '仅记录影响图片组件的必要歧义，例如已列出奖励图标 C02，但需确认图标的物品轮廓时填写 componentIds:["C02"]。没有相关图片组件时省略该条歧义，无歧义时返回空数组。普通文字的 classification 为 uncertain 时须有对应的本页歧义，在 textContents 中逐字填写所涉及的普通文字 content，并在 componentIds 中引用明确排除该文案的相关图片组件。局部失败可写 {pageId,status:"failed",error}。',
  'mapping 每页每行恰有一项 {pageId,componentId,kind}。reuse 或 state-variant 须给出 sourceComponentId、versionId、assessment {shape,function,fixedContent,color,material,state,evidence}。',

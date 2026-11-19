@@ -1076,7 +1076,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.blockingTasks?{blockingTasks:error.blockingTasks}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error.notDispatched&&draftContext.getStore()?{dispatchStatus:'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});

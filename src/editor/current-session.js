@@ -240,8 +240,9 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   const chosen=!!r.selection&&!r.creation;
   const state=r.state==='ready'?'bound':r.state==='pending-save'?'pending-save':r.selection?.notification?.status==='failed'||r.creation?.state==='failed'?'failed':chosen&&delivery?.status==='unknown'||r.creation?.state==='unknown'?'unknown':'pending';
   const operation={...view(r),inputDigest:r.challenge.digest,bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!(r.creation?.result||r.identity),bindingSaved:!!r.binding,creationPermissionGranted:!!r.creation,kind:r.creation?'threads.create':'threads.inspect',workspaceId:r.projectId,state:r.state==='ready'?'bound':chosen&&['failed','unknown'].includes(state)?state:['unknown','failed','pending-save'].includes(r.creation?.state)?r.creation.state:r.state==='prepared'?'initializing':r.state,delivery,message:r.state==='ready'?'所选主聊天已通过原生核验并保存。':r.message??r.selection?.message??r.creation?.message??'正在等待所选主聊天打开精确挑战并回写；业务尚未派发。'};
+  if(chosen||r.creation)operation.codexProjectId=r.expectedProject.projectId;
   if(chosen){
-   operation.codexProjectId=r.expectedProject.projectId;operation.selectedThreadId=r.selection.threadId;
+   operation.selectedThreadId=r.selection.threadId;
    if(!['bound','failed'].includes(state)&&operation.expired)operation.message='原绑定核验已到期，保留原操作，请核对原记录。';
   }
   return {state,binding:r.binding??null,operation};

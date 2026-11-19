@@ -56,7 +56,7 @@ function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)dele
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,blockingTasks:data.blockingTasks,draftChanges:data.draftChanges});return data;}
+async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,draftChanges:data.draftChanges});return data;}
 async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path)){
   const role=componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning';
@@ -94,8 +94,9 @@ function askProjectDeletion(item,permanent=false){
  $('#project-delete-title').textContent=permanent?'永久删除工程':'删除工程';
  $('#project-delete-backups-label').hidden=!permanent;$('#project-delete-backups-note').hidden=!permanent;$('#project-delete-backups').checked=projectDeletion.deleteBackups;$('#project-delete-backups').disabled=projectDeletion.scopeLocked||!permanent;
  $('#project-delete-summary').textContent=permanent?'永久删除“'+item.name+'”？工程内的全部页面、原始素材和历史文件将从本机清除，无法恢复。未勾选下方选项时保留备份，Codex聊天保留。':'删除“'+item.name+'”？工程将移入已删除工程，可恢复全部页面、素材和聊天绑定。';
+ $('#project-delete-warning').textContent=permanent?'已发出的任务不会取消；迟到结果不能写入此工程。':'已发出的任务不会取消。工程移入「已删除工程」后，须先恢复才能核对原任务。';
  $('#project-delete-apply').textContent=permanent?'永久删除':'确认删除工程';$('#project-delete-apply').classList.toggle('danger',permanent);
- $('#project-delete-error').hidden=true;$('#project-delete-tasks').hidden=true;$('#project-delete-close-analysis').hidden=true;$('#project-delete-confirm').hidden=false;
+ $('#project-delete-error').hidden=true;$('#project-delete-confirm').hidden=false;
  $('#home').inert=true;document.querySelector('header').inert=true;$('#project-delete-cancel').focus();
 }
 function closeProjectDeletion(){
@@ -120,7 +121,7 @@ $('#project-delete-apply').onclick=()=>run(async()=>{
   const result=await api('/api/projects/'+frozen.id+(frozen.permanent?'/purge-project':'/delete-project'),{revision:frozen.revision,operationId:frozen.operationId,...(frozen.permanent?{confirmed:true,deleteBackups:frozen.deleteBackups}:{})});
   if(project?.id===frozen.id){project=null;deferredProject=null;localStorage.removeItem('layerscene-last-project');codexPanel.selectionChanged();}
   await list();closeProjectDeletion();notice(frozen.permanent?(frozen.deleteBackups?'工程已永久删除，已清理 '+result.backupsDeleted+' 份关联备份。'+(result.unidentifiedBackups?'另有 '+result.unidentifiedBackups+' 个文件无法确认归属，已保留。':'')+'外部另存副本与Codex聊天保留。':'工程已永久删除。备份和Codex聊天保留。'):'工程已移入已删除工程，可恢复；原素材与聊天保留。','success');
- }catch(error){if(error.status>=500)frozen.scopeLocked=true;$('#project-delete-error').textContent=error.message;$('#project-delete-error').hidden=false;$('#project-delete-tasks').hidden=!error.blockingTasks?.length;$('#project-delete-close-analysis').hidden=!error.blockingTasks?.some(t=>t.canCloseAnalysis);if(projectDeletion)projectDeletion.blockingTasks=error.blockingTasks;notice(error.message,'error');}
+ }catch(error){if(error.status>=500)frozen.scopeLocked=true;$('#project-delete-error').textContent=error.message;$('#project-delete-error').hidden=false;notice(error.message,'error');}
  finally{$('#project-delete-apply').disabled=false;$('#project-delete-backups').disabled=!!projectDeletion?.scopeLocked;}
 });
 let analysisClose=null;
@@ -142,19 +143,10 @@ $('#analysis-close-confirm').onkeydown=event=>{
 };
 $('#analysis-close-apply').onclick=async()=>{
  if(!analysisClose||$('#analysis-close-apply').disabled)return;const frozen=analysisClose;$('#analysis-close-apply').disabled=true;$('#analysis-close-cancel').disabled=true;
- try{const p=await rawApi('/api/projects/'+frozen.projectId+'/close-analysis',{requestId:frozen.requestId,operationId:frozen.operationId,confirmed:true});hideAnalysisClose();await frozen.onClosed?.(p);notice('已结束此次分析等待并保存。原记录保留，未重新派发；可继续整理或删除工程。','success');}
+ try{const p=await rawApi('/api/projects/'+frozen.projectId+'/close-analysis',{requestId:frozen.requestId,operationId:frozen.operationId,confirmed:true});hideAnalysisClose();await frozen.onClosed?.(p);notice('已结束此次分析等待并保存。原记录保留，未重新派发。','success');}
  catch(error){$('#analysis-close-error').textContent=error.message;$('#analysis-close-error').hidden=false;}
  finally{$('#analysis-close-apply').disabled=false;$('#analysis-close-cancel').disabled=false;}
 };
-$('#project-delete-close-analysis').textContent='在任务中心核对分析';
-$('#project-delete-close-analysis').onclick=()=>$('#project-delete-tasks').onclick();
-$('#project-delete-tasks').onclick=()=>run(async()=>{
- const frozen=projectDeletion;if(!frozen)return;const first=frozen.blockingTasks?.[0];closeProjectDeletion();await open(frozen.id);
- if(first?.pageId&&project.pages.some(p=>p.id===first.pageId)){activePageId=first.pageId;render();}
- if(first?.kind?.includes('聊天'))await openPanel('conversation-workbench',conversations,$('#conversation-button'));
- else await openPanel('task-recovery',recoveryPanel,$('#task-recovery-button'),first);
- notice('请核对'+(first?.kind??'原任务')+'的原请求状态。核对不会重新派发或追加图片调用。');
-});
 function leave(){return !dirty||confirm('当前修改尚未保存。服务运行期间可返回继续编辑；是否离开？');}
 async function open(id){let p;try{p=await api(`/api/projects/${id}`);}catch{p=await api(`/api/projects/${id}/open`,{});}showProject(p);notice('工程已打开。可在画布或左侧选择图层。','success');}
 function rememberPageView(){if(project&&!$('#editor').hidden)pageViews.set(`${project.id}:${currentPage().id}`,{zoom,left:$('#viewport').scrollLeft,top:$('#viewport').scrollTop,ids:[...selectedIds],candidatePreview});}

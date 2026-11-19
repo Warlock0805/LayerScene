@@ -64,7 +64,6 @@ export async function purgeProject(s,id,input){
   const presence=await projectPresence(s,id);if(!presence.deleted)throw s.editError('请先将工程移入已删除工程',409);
   const p=s.projects.get(id)??JSON.parse(await readFile(join(source,'project.json'),'utf8'));
   if(input.revision!==p.revision)throw s.editError('工程已更新，请重新核对后永久删除',409);
-  if(pendingResourceWork(p).length)throw s.editError('工程仍有未结束或结果未确认的任务，请先恢复工程核对',409);
   await checkedDirectory(s,source,[id]);
   const occupied=await lstat(join(registry(s),id)).then(()=>true,e=>{if(e.code!=='ENOENT')throw e;return false;});
   if(occupied)throw s.editError('待清除目录已被其他文件占用，请核对后重试',409);

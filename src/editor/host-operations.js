@@ -101,7 +101,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
  async function candidates(id,input){
   const {selected,interfaceId}=selection(id,input),native=readProjectThreads?await readProjectThreads({projectId:selected.projectId}):null,cache=native?null:await read(candidateKey(selected)),threads=[];
   for(const t of native?.threads??cache?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
-  return {threads,operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
+  return {threads,canCreateFirstChat:!!createCurrentSession&&selected.host==='local',operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
  }
  async function refreshCandidates(id,input){return serial(async()=>{
   const {selected,interfaceId}=selection(id,input);
@@ -172,6 +172,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
  }
  async function ensure(id,input,continuation=false){return serial(async()=>{
   const {current,selected,slot,interfaceId}=selection(id,input);
+  if(input.firstChat===true){
+   if(continuation||input.expectedProjectId!==selected.projectId||selected.host!=='local'||current.planning.current||current.editing.current)fail('所选项目或工程主聊天已变化，请重新核对后操作');
+   if(!createCurrentSession)fail('当前桌面不支持直接创建主聊天，请选择已有聊天或恢复客户端连接',503);
+   return createCurrentSession(id,input);
+  }
   if(!continuation&&input.confirmed===true&&createCurrentSession&&!current.planning.current&&!current.editing.current)return createCurrentSession(id,input);
   managementBinding(id);
   const available=(await projects(id)).projects.find(p=>p.projectId===selected.projectId&&p.hostId===selected.host&&p.projectKind==='local');

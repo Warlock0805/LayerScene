@@ -26,12 +26,6 @@ export function pendingResourceWork(p,referenceId){
  return result;
 }
 
-function assertNoPending(s,p){
- const tasks=pendingResourceWork(p);if(!tasks.length)return;
- const descriptions=tasks.slice(0,3).map(t=>[t.pageName,t.kind,t.name].filter(Boolean).join(' · ')+': '+t.reason);
- const error=s.editError('暂时不能删除：'+descriptions.join('；')+(tasks.length>3?'等'+tasks.length+'项':'')+'。请打开工程核对原任务；不会重新派发或追加调用。',409);
- error.blockingTasks=tasks;throw error;
-}
 export async function projectPresence(s,id){
  let value;
  try{value=JSON.parse(await readFile(join(s.directory(id),'.presence.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;value={deleted:false,operations:[]};}
@@ -53,10 +47,9 @@ export async function changeProjectPresence(s,id,input,deleted){
  if(deleted){
   if(presence.deleted)throw s.editError('工程已在已删除工程中',409);
   if(input.revision!==p.revision)throw s.editError('工程已更新，请重新核对后删除',409);
-  assertNoPending(s,p);
   if(s.projects.has(id))await s.save(id);
  }else if(!presence.deleted)throw s.editError('工程已经恢复',409);
- if(deleted){if(p.revision!==input.revision)throw s.editError('工程已更新，请重新核对后删除',409);assertNoPending(s,p);}
+ if(deleted&&p.revision!==input.revision)throw s.editError('工程已更新，请重新核对后删除',409);
  const next={deleted,...(deleted?{deletedAt:new Date().toISOString()}:{}),operations:[...presence.operations,{operationId:input.operationId,kind,input:structuredClone(input)}]};
  const temporary=join(s.directory(id),`${randomUUID()}.tmp`);
  if(deleted)s.deletedProjects.add(id);

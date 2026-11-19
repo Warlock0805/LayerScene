@@ -29,9 +29,11 @@ async function fixture(t){
  return {root,service,origin,call,p};
 }
 
-test('工程删除从列表隐藏、阻止打开，恢复保留全部数据和原图；陈旧确认及在途任务拒绝',async t=>{
+test('有结果未知任务的工程可删除并恢复，保留原记录；仍拒绝陈旧的删除确认',async t=>{
  const f=await fixture(t),base=`/api/projects/${f.p.id}`;
  await f.call(base+'/text',{content:'保留文字'});await f.call(base+'/save',{});
+ const request={requestId:'unfinished-edit',status:'unknown',context:{pageId:f.p.pages[0].id}};
+ f.service.current(f.p.id).instanceEditing={requests:[request]};
  const before=structuredClone(f.service.current(f.p.id));
  assert.equal((await f.call(base+'/delete-project',{revision:before.revision-1,operationId:'stale'})).status,409);
  const deleted=await f.call(base+'/delete-project',{revision:before.revision,operationId:'delete-one'});assert.equal(deleted.status,200);
@@ -39,9 +41,9 @@ test('工程删除从列表隐藏、阻止打开，恢复保留全部数据和�
  assert.equal((await f.call(base+'/open',{})).status,409);
  assert.equal((await f.call('/api/projects?includeDeleted=1')).value.find(p=>p.id===f.p.id).deleted,true);
  assert.equal((await f.call(base+'/restore-project',{operationId:'restore-one'})).status,200);
- assert.deepEqual((await f.call(base+'/open',{})).value.pages,before.pages);
- f.service.current(f.p.id).instanceEditing={requests:[{status:'unknown',context:{pageId:before.pages[0].id}}]};
- assert.equal((await f.call(base+'/delete-project',{revision:before.revision,operationId:'active'})).status,409);
+ const restored=(await f.call(base+'/open',{})).value;
+ assert.deepEqual(restored.pages,before.pages);
+ assert.deepEqual(restored.instanceEditing.requests,[request]);
 });
 
 test('工程删除保存期间的撤销得到明确反馈，恢复工程保留已保存编辑',async t=>{
@@ -121,25 +123,25 @@ test('删除工程保留具体聊天占用，其他工程不能接管，恢复�
 });
 
 
-test('删除弹窗保留具体阻塞任务，已完成组件的旧queued镜像不阻止删除',async t=>{
+test('已永久停止的原批次保留旧排队记录，删除确认仍直接移入已删除工程',async t=>{
  const f=await fixture(t),base='/api/projects/'+f.p.id;
- f.service.current(f.p.id).componentGeneration={tasks:[{id:'done-component',requestId:'done-request',requestStatus:'queued',status:'delivered',row:{name:'木牌'},binding:{versionId:'version'}}]};
- assert.equal((await f.call(base+'/delete-project',{revision:f.p.revision,operationId:'done-mirror'})).status,200);
- await f.call(base+'/restore-project',{operationId:'restore-done'});
- f.service.current(f.p.id).instanceEditing={requests:[{requestId:'unfinished-text',status:'unknown',context:{pageId:f.p.pages[0].id},text:'修改标题'}]};
- const rejected=await f.call(base+'/delete-project',{revision:f.p.revision,operationId:'unfinished'});
- assert.equal(rejected.status,409);assert.match(rejected.value.error,/文字|对象|修改/);assert.match(rejected.value.error,/结果|未知|确认/);
+ const project=f.service.current(f.p.id),requestId='stopped-request';
+ project.componentGeneration={tasks:[{id:'stopped-component',requestId,requestStatus:'queued',status:'queued',row:{name:'木牌'}}]};
+ project.executionStops=[{kind:'unstarted-batch',members:[{requestId}],approvals:[]}];
  const page=await openEditorPage({origin:f.origin});await page.click('#delete-project-'+f.p.id);
  assert.equal(page.$('#project-delete-confirm').getAttribute('role'),'dialog');
  assert.equal(page.$('#project-delete-confirm').getAttribute('aria-modal'),'true');
- await page.click('#project-delete-apply');assert.equal(page.$('#project-delete-error').hidden,false);assert.equal(page.$('#project-delete-tasks').hidden,false);
- await page.click('#project-delete-tasks');assert.equal(page.$('#project-delete-confirm').hidden,true);assert.equal(page.$('#editor').hidden,false);
+ await page.click('#project-delete-apply');assert.equal(page.$('#project-delete-confirm').hidden,true);
+ assert.equal((await f.call('/api/projects?includeDeleted=1')).value.find(item=>item.id===f.p.id).deleted,true);
+ assert.equal((await f.call(base+'/restore-project',{operationId:'restore-stopped'})).status,200);
+ assert.equal((await f.call(base)).value.componentGeneration.tasks[0].requestStatus,'queued');
 });
 
 test('已删除工程永久删除需要归档、当前修订及明确确认，保留其他工程和备份',async t=>{
  const f=await fixture(t),base='/api/projects/'+f.p.id,other=await f.service.create({name:'其他工程',width:512,height:512});
+ f.service.current(f.p.id).instanceEditing={requests:[{requestId:'running-edit',status:'running'}]};
  assert.equal((await f.call(base+'/purge-project',{revision:f.p.revision,operationId:'active-purge',confirmed:true})).status,409);
- await f.call(base+'/delete-project',{revision:f.p.revision,operationId:'archive-to-purge'});
+ assert.equal((await f.call(base+'/delete-project',{revision:f.p.revision,operationId:'archive-to-purge'})).status,200);
  await mkdir(join(f.root,'.backups'));await writeFile(join(f.root,'.backups','keep.json'),'independent-backup');
  const before=await f.call(base+'/purge-project',{revision:f.p.revision,operationId:'unconfirmed'});assert.equal(before.status,400);
  assert.equal((await f.call(base+'/purge-project',{revision:f.p.revision+1,operationId:'stale-purge',confirmed:true})).status,409);

@@ -38,7 +38,6 @@ async function fixture(t,{timeoutMs=40}={}){
 
 test('未知分析明确结束等待，保留证据、重复幂等、冷重开可删除且迟到结果不应用',async t=>{
  const f=await fixture(t);assert.equal(f.request.status,'unknown');
- assert.equal((await f.call(f.base+'/delete-project',{revision:f.p.revision,operationId:'before'})).status,409);
  const closed=await f.call(f.base+'/close-analysis',f.close);assert.equal(closed.status,200,'应提供结束未知分析等待的接口');
  const r=closed.value.referencePlanning.requests[0];assert.equal(r.status,'closed');assert.equal(r.closure.previousStatus,'unknown');assert.equal(r.closure.lastConfirmedStatus,'queued');assert.match(r.error,/超时/);assert.equal(r.receipt.receipt,'queued-original');
  assert.equal((await f.call(f.base+'/close-analysis',f.close)).value.revision,closed.value.revision);
@@ -121,14 +120,29 @@ test('图片制作未知记录不能通过分析结束等待入口放行',async(
  await assert.rejects(bridge.closeAnalysis('image-task',{projectId:'project',operationId:'close-image',confirmed:true}),/不属于.*组件分析/);assert.equal(sends,1);
 });
 
-test('工程删除受阻引导唯一任务中心，结束旧分析后再次明确删除',async t=>{
+test('未知分析在删除时仅提醒；取消保留工程，确认后可恢复原分析',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());
+ await page.click('#delete-project-'+f.p.id);
+ assert.match(page.$('#project-delete-warning')?.textContent??'',/已发出.*不会取消/);
+ await page.click('#project-delete-cancel');assert.equal((await f.call('/api/projects')).value.length,1);
  await page.click('#delete-project-'+f.p.id);await page.click('#project-delete-apply');
- assert.equal(page.$('#project-delete-close-analysis').hidden,false);
- await page.click('#project-delete-close-analysis');assert.equal(page.$('#project-delete-confirm').hidden,true);assert.equal(page.$('#task-recovery').hidden,false);assert.equal(page.$('#analysis-close-confirm').hidden,true);
- const closeId='#task-recovery-close-'+f.request.requestId;await page.click(closeId);assert.equal(page.$('#analysis-close-confirm').hidden,false);
- await page.click('#analysis-close-cancel');assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'unknown');
- await page.click(closeId);await page.click('#analysis-close-apply');
- assert.equal(f.service.current(f.p.id).referencePlanning.requests[0].status,'closed');await page.click('#home-button');await page.click('#delete-project-'+f.p.id);
- await page.click('#project-delete-apply');assert.equal((await f.call('/api/projects')).value.length,0);assert.equal(f.envelopes.length,1);
+ assert.equal((await f.call('/api/projects')).value.length,0);
+ assert.equal((await f.call(f.base+'/open',{})).status,409);
+ await page.click('#restore-project-'+f.p.id);
+ assert.equal((await f.call(f.base+'/open',{})).value.referencePlanning.requests[0].status,'unknown');
+ assert.equal(f.envelopes.length,1);
+});
+
+test('已删除工程不接受迟到分析回写，永久删除后原请求不能重建工程',async t=>{
+ const f=await fixture(t),file=join(f.root,f.p.id,'project.json'),envelope=f.envelopes[0],context=envelope.context;
+ const receive=()=>f.call('/api/planning-codex/callback/'+envelope.requestId,{requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status:'completed',response:'原结果',source:{host:'test',interface:'test',responseId:'late-after-delete'},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest}},{Authorization:'Bearer '+envelope.callback.token});
+ const saved=await readFile(file,'utf8');
+ assert.equal((await f.call(f.base+'/delete-project',{revision:f.p.revision,operationId:'archive-pending'})).status,200);
+ const archived=await receive();assert.equal(archived.status,409);assert.match(archived.value.error,/工程已删除/);
+ assert.equal(await readFile(file,'utf8'),saved);
+ assert.equal((await f.call(f.base+'/purge-project',{revision:f.p.revision,operationId:'purge-pending',confirmed:true})).status,200);
+ const purged=await receive();assert.equal(purged.status,409);assert.match(purged.value.error,/永久删除/);
+ await assert.rejects(readFile(file),error=>error.code==='ENOENT');
+ assert.equal((await f.call('/api/projects?includeDeleted=1')).value.length,0);
+ assert.equal(f.envelopes.length,1);
 });

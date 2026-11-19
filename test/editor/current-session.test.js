@@ -2313,6 +2313,26 @@ test('新工程浏览器首次选择项目后可选择现有主聊天，目录�
  await page.click('#conversation-planning-recover');await page.idle();assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,currentThread);assert.match(page.$('#conversation-summary').textContent,/受控聊天/);await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(f.queue.length,1);
 });
 
+test('项目没有聊天时可明确创建，自动发送首条消息并选中核验后的新聊天',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),creations=[];
+ const f=await nativeFixture(t,{unboundProject:true,codex:{async readProjectThreads(){return {threads:[],selectionOnly:true};},async createMainThread(input){creations.push(input);return {threadId:currentThread,hostId:'local',rawResult:{content:[{type:'text',text:'受控新聊天'}]}};}}});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-bind');const create=page.$('#conversation-create-chat');
+ assert.ok(create?.hidden||create?.disabled,'未选择项目时不能创建');
+ page.$('#conversation-projects').value='native-project';await page.$('#conversation-projects').onchange();await page.idle();
+ assert.equal(create.hidden,false);assert.equal(create.disabled,false);assert.equal(creations.length,0);assert.equal(f.queue.length,0);
+ const stale=await f.call(`/api/projects/${f.project.id}/conversations/ensure`,{confirmed:true,role:'planning',firstChat:true,expectedProjectId:'previous-project'});
+ assert.equal(stale.httpStatus,409);assert.equal(creations.length,0);
+ await page.click('#conversation-create-chat');await page.waitFor(()=>f.queue.length===1,'新聊天已取得唯一核验通知');
+ assert.equal(creations.length,1);assert.equal(creations[0].projectId,'native-project');assert.match(creations[0].prompt,/身份核验/);
+ assert.equal(page.$('#conversation-chats').value,'');assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+ const {challenge,completion}=f.queue[0].currentSessionPreparation;await f.open({challenge});
+ const reply=await fetch(completion.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+completion.token},body:JSON.stringify(completion.body)});assert.equal(reply.status,200);
+ await page.advanceTimers(1200);assert.equal(page.$('#conversation-chats').value,currentThread);assert.equal(page.$('#conversation-chats').disabled,false);
+ assert.match(page.$('#conversation-status').textContent,/已选中/);assert.equal(page.$('#conversation-confirm').disabled,true);
+ await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(creations.length,1);assert.equal(f.queue.length,1);
+});
+
 test('首次选择现有主聊天通过既有队列精确挑战独立核验，重复确认与回写不重复投递',async t=>{
  const f=await nativeFixture(t,{unboundProject:true}),base=`/api/projects/${f.project.id}/conversations`;await f.call(base+'/project',{host:'local',projectId:'native-project'});const input={confirmed:true,role:'planning',operationId:'first-selected-main',threadId:currentThread};const started=await f.call(base+'/associate',input);assert.equal(started.httpStatus,200,JSON.stringify(started));assert.equal(started.state,'pending');assert.equal(f.service.conversationState(f.project.id).planning.current,null);
  for(let n=0;n<50&&!f.queue.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.queue.length,1);const notice=f.queue[0];assert.equal(notice.targetThreadId,currentThread);assert.equal(notice.context.kind,'current-session-prepare');assert.equal(notice.callback,undefined);const preparation=notice.currentSessionPreparation,completion=preparation.completion;

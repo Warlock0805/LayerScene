@@ -12,6 +12,20 @@ const messages = {
  ineligible:'当前 ChatGPT 账号、工作区或策略不符合订阅使用资格。'
 };
 const usageLink = 'https://chatgpt.com/settings/usage';
+const reasoningEfforts=['low','medium','high','xhigh','max'];
+const effortsWithNone=['none',...reasoningEfforts];
+const effortsByModel=new Map([
+ ['gpt-6.2-astra',reasoningEfforts],
+ ['gpt-6.2-sol',reasoningEfforts],
+ ['gpt-6.1-sol',reasoningEfforts],
+ ['gpt-6-astra',reasoningEfforts],
+ ['gpt-6.1-terra',effortsWithNone],
+ ['gpt-6-sol',effortsWithNone],
+ ['gpt-6-luna',effortsWithNone],
+ ['gpt-5.6-sol',effortsWithNone],
+ ['gpt-5.6-terra',effortsWithNone],
+ ['gpt-5.6-luna',effortsWithNone]
+]);
 const responseBlocks = new Map([
  ['subscription_sharing_user_not_eligible','subscription-ineligible'],
  ['subscription_sharing_usage_limit_exceeded','subscription-usage-limit'],
@@ -98,6 +112,12 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const status=statusFor(account,now());
   return status==='connected'?usageRecord(account.id)?.authorizationBlock?.replace(/^subscription-/,'')??status:status;
  }
+ function analysisOptionsFor(account){
+  const catalog=modelState(account);
+  const models=effectiveStatus(account)==='connected'&&catalog.status==='listed'
+   ?catalog.items.map(item=>({...item,reasoningEfforts:effortsByModel.get(item.id)??[]})):[];
+  return {accountId:account?.id??null,models};
+ }
  async function classifyPending(account){
   const byProject=new Map(),outcomes=new Map();
   for(const entry of usageRecord(account?.id)?.pending??[]){
@@ -177,7 +197,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    status,message,feedback:feedback??null,pending:authorizing,
    account:account?{id:account.id,label:account.email??'ChatGPT 账号'}:null,
    accounts:data.accounts.map(item=>({id:item.id,label:item.email??'ChatGPT 账号',status:effectiveStatus(item)})),
-   models,usage,
+   models,usage,analysisOptions:analysisOptionsFor(account),
    analysis:{ready:analysisBlock===null,code:analysisBlock}
   };
  }
@@ -304,7 +324,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   feedback = revoked===false?'已退出本机账号。远端撤销尚未确认，请在 ChatGPT 设置断开连接。':messages['signed-out'];
   return view(data);
  }
- function authorizeModel(account,{model,accountId,usageRetry,recovering,key},outcomes){
+ function authorizeModel(account,{model,reasoningEffort,accountId,usageRetry,recovering,key},outcomes){
   if(!account||accountId&&accountId!==account.id)throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
   const status=effectiveStatus(account);
   if(status!=='connected')throw subscriptionError('subscription-'+status,messages[status]);
@@ -315,9 +335,12 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   const catalog=modelState(account);
   const selected=model===undefined?catalog.items[0]:catalog.items.find(item=>item.id===model);
   if(catalog.status!=='listed'||!selected)throw subscriptionError('subscription-model-unverified','请先检查当前账号的模型目录并选择可见模型。');
-  return {accountId:account.id,accessToken:account.tokens.accessToken,model:selected.id,retry};
+  if(reasoningEffort!==undefined&&!effortsByModel.get(selected.id)?.includes(reasoningEffort))
+   throw subscriptionError('subscription-reasoning-unsupported','所选模型不支持此推理强度。请选择可用强度或使用服务默认。');
+  return {accountId:account.id,accessToken:account.tokens.accessToken,model:selected.id,reasoningEffort,retry};
  }
- async function prepareAnalysis({model,accountId,usageRetry,recovering}={}){
+ async function prepareAnalysis(input){
+  const {accountId}=input;
   const data=await read(),account=activeAccount(data);
   if(!account||accountId&&accountId!==account.id)throw subscriptionError('subscription-account-required','请核对当前工程请求绑定的本机订阅账号。');
   if(account.status!=='connected')throw subscriptionError('subscription-'+account.status,messages[account.status]);
@@ -330,7 +353,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    throw error;
   }
   const outcomes=await connectedEvidence(account);
-  return authorizeModel(account,{model,accountId,usageRetry,recovering},outcomes);
+  return authorizeModel(account,input,outcomes);
  }
  async function dispatchAnalysis(input,invoke,verifyOriginalReturn){
   const data=await read(),account=activeAccount(data);
@@ -404,9 +427,9 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   state:()=>serial(getState),
   currentAccountId:()=>serial(async()=>activeAccount(await read())?.id??null),
   // 对话只读刷新使用本机账号标识，派发和原返回补存仍核对当前授权。
-  dialogueAccountId:()=>serial(async()=>{
-   if(dialogueAccount===undefined){try{await read();}catch{return null;}}
-   return dialogueAccount?.id??null;
+  dialogueOptions:()=>serial(async()=>{
+   if(dialogueAccount===undefined){try{await read();}catch{return {accountId:null,models:[]};}}
+   return analysisOptionsFor(dialogueAccount);
   }),
   dialogueUsage:()=>serial(async()=>{
    const account=dialogueAccount,models=modelState(account);

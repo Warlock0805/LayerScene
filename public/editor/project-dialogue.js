@@ -2,6 +2,7 @@ import {initDialogueHandoff} from './project-dialogue-handoff.js';
 import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
 import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
+import {analysisEffortLabels,bindSubscriptionAnalysisChoices} from './subscription-settings.js';
 
 const statusLabels={
  queued:'已排队',running:'正在执行文字分析',saving:'正在保存分析结果',completed:'分析已保存',limited:'用量或速率受限',
@@ -40,6 +41,9 @@ function resultList(title,items) {
 export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
+ const analysisControls=find('analysis-options');
+ const analysisChoices=bindSubscriptionAnalysisChoices({modelSelect:find('analysis-model'),effortSelect:find('reasoning-effort'),
+  onChange:()=>{if(scope)updateButtons(scope);}});
  const usageLink=element('a','核对 ChatGPT 用量');
  usageLink.target='_blank';
  usageLink.rel='noopener noreferrer';
@@ -86,6 +90,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    const runningLabel=layout?'正在分析布局与风格':image?'正在分析原图':task.kind==='ui-suite-planning'?'正在执行整套规划':statusLabels.running;
    const status=task.status==='running'?runningLabel:image&&task.status==='blocked'?'看图分析暂未派发':workflowControlLabels[task.status]??statusLabels[task.status]??task.status;
    card.append(element('p',task.input.text),element('p',status));
+   if(task.input.model)card.append(element('p','分析模型 '+(task.model??task.input.model)+' · 推理强度 '+(analysisEffortLabels[task.input.reasoningEffort??'']??task.input.reasoningEffort)));
    if(task.message)card.append(element('p',task.message));
    if(task.executionMessage)card.append(element('p',task.executionMessage));
    if(task.control&&task.control.state!==task.status&&workflowControlLabels[task.control.state])card.append(element('p',workflowControlLabels[task.control.state]));
@@ -408,8 +413,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   const layout=isLayout(current),image=!!current?.imageReferenceId;
   const pending=current&&pendingSubmission(current);
   const production=!!productionIntentKind(input.value);
-  submit.disabled=!current?.context||current.submitting||!pending&&!production&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
+  submit.disabled=!current?.context||current.submitting||!pending&&!production&&(analysisChoices.selection().model===''||current.invalidReferences||layout&&!layoutStyle.ready(current)||
    image&&!sameImage(current.imageSource,current.latestImageSource));
+  analysisControls.hidden=!!pending||production;
+  analysisChoices.setDisabled(!!current?.submitting);
   usageLink.hidden=!current?.usage;
   if(current?.usage)usageLink.href=current.usage.link;
   submit.textContent=pending?(current.checkedSubmission===pending.operationId?'再次提交原分析':'核对原分析提交'):production?'保存制作要求':current?.usage?'核对用量后提交一次新分析':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
@@ -510,6 +517,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(scope!==current||current.refreshId!==read)return;
    current.context=state.context;
    current.usage=state.usage;
+   analysisChoices.setOptions(state.analysisOptions);
    current.latestImageSource=state.imageSource;
    if(!current.imageSource&&current.imageReferenceId&&current.imageReferenceId===state.imageSource?.id)current.imageSource=state.imageSource;
    showImage(current);
@@ -581,10 +589,13 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(!current.sourceRevisionId){feedback.textContent='请先在要制作的方案上选择“基于这版继续”。';return;}
    return recordProduction(current,{kind,revisionId:current.sourceRevisionId,source:'message',text});
   }
-  if(!observed&&(current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current)||
+  const {model,reasoningEffort,accountId}=analysisChoices.selection();
+  if(!observed&&(model===''||current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current)||
    current.imageReferenceId&&!sameImage(current.imageSource,current.latestImageSource)))return;
   if(!observed&&current.usage&&!confirm('已在 ChatGPT 用量设置核对，并提交这项新分析进行一次订阅用量尝试？'))return;
   const payload=observed?observed.payload:{...(current.usage?{usageRetry:true}:{}),pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
+   ...(model?{model,analysisAccountId:accountId}:{}),
+   ...(reasoningEffort?{reasoningEffort}:{}),
    ...(current.suite?{kind:'ui-suite-planning',suite:current.suite}:{}),
    referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{}),
    ...(current.productionReviewId?{productionReviewId:current.productionReviewId}:{}),
@@ -675,8 +686,17 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    find('reference-options').replaceChildren();
    find('reference-count').textContent='';
    feedback.textContent='';
+   analysisChoices.setOptions();
    updateButtons(scope);
    return Promise.all([refresh(scope),loadSources(scope,project.id)]);
+  },
+  refresh(analysisOptions){
+   if(!scope)return;
+   if(analysisOptions){
+    analysisChoices.setOptions(analysisOptions);
+    updateButtons(scope);
+   }
+   return refresh(scope);
   },
   close(){
    clearTimeout(timer);

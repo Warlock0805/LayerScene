@@ -56,8 +56,7 @@ test('在工程中完成授权、检查目录并返回，重开保留本机账�
  assert.equal(page.$('#subscription-check').hidden,false);
  await page.click('#subscription-check');
  assert.match(page.$('#subscription-status').textContent,/已连接/);
- assert.match(page.$('#subscription-models').textContent,/受控模型/);
- assert.doesNotMatch(page.$('#subscription-models').textContent,/隐藏模型/);
+ assert.deepEqual(page.$('#subscription-analysis-model').children.map(option=>option.textContent),['受控模型']);
  assert.match(page.$('#subscription-usage').textContent,/限额.*额外积分.*ChatGPT 用量设置/);
  await page.click('#subscription-back');
  assert.equal(page.$('#editor').hidden,false);
@@ -77,6 +76,26 @@ test('在工程中完成授权、检查目录并返回，重开保留本机账�
  assert.equal((await other.api('/api/subscription')).status,'unconfigured');
  assert.doesNotMatch(JSON.stringify(archive),/controlled-access|controlled-refresh|owner@example\.test|oaiapp_controlled/);
  assert.doesNotMatch(JSON.stringify(state),/controlled-access|controlled-refresh|oaiapp_controlled/);
+});
+
+test('在叠境核对 Codex 邮箱时区分一致、不一致和未连接，不改动账号授权', async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin});t.after(()=>page.dispose());
+ await page.click('#subscription-settings-button');
+ const input=page.$('#subscription-codex-email'),result=page.$('#subscription-account-comparison');
+ assert.match(result?.textContent??'',/未自动核验/);
+ input.value='owner@example.test';await page.click('#subscription-compare-account');
+ assert.match(result.textContent,/订阅尚未连接/);
+
+ await page.click('#subscription-authorize');assert.equal((await f.remote.callback()).status,200);await page.advanceTimers(800);
+ const before=await f.api('/api/subscription'),networkCalls=f.remote.calls.length;
+ input.value='other@example.test';await page.click('#subscription-compare-account');
+ assert.match(result.textContent,/邮箱不一致/);
+ input.value=' OWNER@example.test ';input.oninput();assert.match(result.textContent,/未自动核验/);
+ await page.click('#subscription-compare-account');assert.match(result.textContent,/邮箱一致.*不代表/);
+ assert.deepEqual((await f.api('/api/subscription')).account,before.account);
+ assert.equal(f.remote.calls.length,networkCalls);assert.equal(f.remote.authorizations.length,1);
+ await page.click('#subscription-back');await page.click('#subscription-settings-button');
+ assert.equal(input.value,'');assert.match(result.textContent,/未自动核验/);
 });
 
 test('取消、回调错配和账号错配保持原授权，缺少用量权限有独立反馈', async t=>{

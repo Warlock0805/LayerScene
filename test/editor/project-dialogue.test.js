@@ -115,6 +115,7 @@ test('在工程对话提交一次文字分析，用量未知时仍显示有效�
  assert.equal(sent.length,1);
  assert.equal(sent[0].headers.get('authorization'),'Bearer controlled-access');
  assert.equal(sent[0].body.model,'test-model');
+ assert.equal(Object.hasOwn(sent[0].body,'reasoning'),false);
  assert.equal(sent[0].body.store,false);
  assert.equal(sent[0].body.stream,true);
  assert.match(JSON.stringify(sent[0].body.input),/每日签到/);
@@ -146,6 +147,120 @@ test('在工程对话提交一次文字分析，用量未知时仍显示有效�
  assert.deepEqual(reopenedPage.$('#project-dialogue-history').querySelectorAll('li').map(item=>item.textContent),[...result.advice,...result.questions]);
  assert.equal(sent.length,1);
  assert.equal(f.transportCalls(),0);
+});
+
+test('工程对话按所选订阅模型和推理强度只派发一次，保存重开后保留原选择',async t=>{
+ const sent=[];
+ const f=await fixture(t,async(_,options)=>{
+  sent.push(JSON.parse(options.body));
+  return completed();
+ },{subscriptionOptions:{models:()=>[
+  {visibility:'list',slug:'test-model',display_name:'目录首选'},
+  {visibility:'list',slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol'},
+  {visibility:'hidden',slug:'gpt-6.2-astra',display_name:'隐藏模型'}
+ ]}});
+ const page=await openDialogue(t,f.origin,f.project.id);
+ const model=page.$('#project-dialogue-analysis-model'),effort=page.$('#project-dialogue-reasoning-effort');
+ assert.deepEqual(model.children.map(option=>option.value),['test-model','gpt-6.2-sol']);
+ assert.equal(model.value,'test-model');
+ assert.equal(effort.disabled,true);
+ await page.click('#subscription-settings-button');
+ const modalModel=page.$('#subscription-analysis-model'),modalEffort=page.$('#subscription-reasoning-effort');
+ assert.deepEqual(modalModel.children.map(option=>option.value),['test-model','gpt-6.2-sol']);
+ assert.equal(modalEffort.disabled,true);
+ modalModel.value='gpt-6.2-sol';
+ modalModel.onchange();
+ modalEffort.value='medium';
+ modalEffort.onchange();
+ await page.click('#subscription-back');
+ assert.equal(model.value,'gpt-6.2-sol');
+ assert.equal(effort.disabled,false);
+ assert.deepEqual(effort.children.map(option=>option.value),['','low','medium','high','xhigh','max']);
+ assert.equal(effort.value,'medium');
+ effort.value='high';
+ effort.onchange();
+ await page.click('#subscription-settings-button');
+ assert.equal(modalModel.value,'gpt-6.2-sol');
+ assert.equal(modalEffort.value,'high');
+ await page.click('#subscription-back');
+ page.$('#project-dialogue-input').value='分析签到进度的不同场景。';
+ await page.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,item=>item.status==='completed');
+ assert.equal(task.model,'gpt-6.2-sol');
+ assert.equal(task.input.reasoningEffort,'high');
+ assert.deepEqual(sent.map(({model,reasoning})=>({model,reasoning})),[{model:'gpt-6.2-sol',reasoning:{effort:'high'}}]);
+ await f.api(f.path,{...task.input,operationId:task.id});
+ assert.equal((await f.request(f.path,{...task.input,operationId:task.id,reasoningEffort:'low'})).status,409);
+ assert.equal((await f.request(f.path,{...task.input,operationId:'stale-account',analysisAccountId:'previous-account'})).status,409);
+ assert.equal((await f.api(f.path)).tasks.length,1);
+ assert.equal(sent.length,1);
+
+ await page.click('#project-dialogue-back');
+ assert.equal(page.$('#editor').hidden,false);
+ await f.close();
+ const reopened=await f.start();
+ const reopenedPage=await openDialogue(t,reopened.origin,f.project.id);
+ assert.match(reopenedPage.$('#project-dialogue-history').children[0].children.map(child=>child.textContent).join(' '),/gpt-6\.2-sol.*高/i);
+ await reopened.api(f.path,{...task.input,operationId:'unsupported-effort',reasoningEffort:'none'});
+ const blocked=await waitForTask(reopened.api,f.path,item=>item.status==='blocked');
+ assert.equal(blocked.code,'subscription-reasoning-unsupported');
+ assert.equal(blocked.usageStatus,'not-dispatched');
+ assert.equal(sent.length,1);
+ assert.equal(f.transportCalls(),0);
+});
+
+test('工程对话按账号记住模型和推理强度，重开恢复，目录变化时核对可用性',async t=>{
+ let choiceListed=true,sent=0;
+ const f=await fixture(t,()=>{
+  sent++;
+  return completed();
+ },{subscriptionOptions:{models:()=>[
+  {visibility:'list',slug:'gpt-6.2-astra',display_name:'GPT-6.2-Astra'},
+  ...(choiceListed?[{visibility:'list',slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol'}]:[])
+ ]}});
+ const originalAccount=(await f.api('/api/subscription')).account.id;
+ const storage=new Map(),page=await openDialogue(t,f.origin,f.project.id,storage);
+ const modelSelector='#project-dialogue-analysis-model',effortSelector='#project-dialogue-reasoning-effort';
+ const choose=(page,selector,value)=>{
+  const control=page.$(selector);
+  control.value=value;
+  control.onchange();
+ };
+ const choice=page=>[page.$(modelSelector).value,page.$(effortSelector).value];
+ choose(page,modelSelector,'gpt-6.2-sol');
+ choose(page,effortSelector,'high');
+ page.dispose();
+ const reopened=await openDialogue(t,f.origin,f.project.id,storage);
+ assert.deepEqual(choice(reopened),['gpt-6.2-sol','high']);
+
+ async function refreshOptions() {
+  await reopened.click('#subscription-settings-button');
+  await reopened.click('#subscription-back');
+ }
+ await f.api('/api/subscription/authorize',{});
+ assert.equal((await f.remote.callback({clientId:'oaiapp_second',code:'wrong-account'})).status,200);
+ await f.api('/api/subscription/check',{});
+ await refreshOptions();
+ assert.deepEqual(choice(reopened),['gpt-6.2-astra','']);
+ choose(reopened,effortSelector,'low');
+
+ await f.api('/api/subscription/authorize',{accountId:originalAccount});
+ assert.equal((await f.remote.callback()).status,200);
+ await f.api('/api/subscription/check',{});
+ await refreshOptions();
+ assert.deepEqual(choice(reopened),['gpt-6.2-sol','high']);
+
+ choiceListed=false;
+ await f.api('/api/subscription/check',{});
+ await refreshOptions();
+ assert.deepEqual(choice(reopened),['','']);
+ assert.equal(reopened.$('#project-dialogue-submit').disabled,true);
+ choiceListed=true;
+ await f.api('/api/subscription/check',{});
+ await refreshOptions();
+ assert.deepEqual(choice(reopened),['gpt-6.2-sol','high']);
+ assert.equal((await f.api(f.path)).tasks.length,0);
+ assert.equal(sent,0);
 });
 
 test('文字分析的 HTTP 200 缺少媒体类型时，完整事件流只派发一次并保存重开',async t=>{

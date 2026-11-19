@@ -264,7 +264,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return {...value,...overlay,control,controlActions,stage:analysisStage,requestId:task.id};
  }
  async function taskStates(id){
-  const accountId=await subscription.dialogueAccountId();
+  const {accountId}=await subscription.dialogueOptions();
   return Promise.all(tasksOf(service.current(id)).map(task=>view(id,task,accountId)));
  }
  function originalTarget(project,task){
@@ -305,7 +305,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
       const reason=analysisBlocker(id,task);
       if(reason)throw service.editError(reason,409);
       await recoveryOptions(id,task);
-      try{await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry,recovering:true});}
+      try{await subscription.prepareAnalysis({accountId:task.accountId,model:task.input.model,reasoningEffort:task.input.reasoningEffort,usageRetry:task.input.usageRetry,recovering:true});}
       catch(error){throw service.editError(error.message,409);}
       recovery={recovering:true};
      }
@@ -323,7 +323,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   return {control:result,dispatchGranted:false};
  }
  async function state(id,pageId) {
-  const accountId=await subscription.dialogueAccountId();
+  const analysisOptions=await subscription.dialogueOptions(),{accountId}=analysisOptions;
   const project=service.current(id);
   const context=dialogueContext(service,project,pageId),versions=dialogueVersions(project);
   const referenceOptions=localDialogueReferences(project,context);
@@ -335,7 +335,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    {revisionId:draft.dialogueRevisionId,planDigest:draft.digest,targets:project.pages.filter(page=>!page.deletedAt)
     .map(page=>dialogueContext(service,project,page.id))}:null;
   const usage=await subscription.dialogueUsage();
-  return structuredClone({context,tasks,...versions,referenceOptions,handoff,imageSource,layoutPlanningOptions:planning,suiteProduction,usage});
+  return structuredClone({context,tasks,...versions,referenceOptions,handoff,imageSource,layoutPlanningOptions:planning,suiteProduction,usage,analysisOptions});
  }
  async function replace(id,taskId,changes) {
   const validate=()=>{if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);};
@@ -414,7 +414,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    let authorization;
    try{
     if(!task.accountId)throw Object.assign(new Error('请连接 ChatGPT 订阅并检查模型目录。'),{code:'subscription-account-required'});
-    authorization=await subscription.prepareAnalysis({accountId:task.accountId,usageRetry:task.input.usageRetry,recovering});
+    authorization=await subscription.prepareAnalysis({accountId:task.accountId,model:task.input.model,reasoningEffort:task.input.reasoningEffort,usageRetry:task.input.usageRetry,recovering});
    }catch(error){
     const code=typeof error.code==='string'&&error.code.startsWith('subscription-')?error.code:'subscription-unavailable';
     await service.candidateOperation(id,()=>{
@@ -455,7 +455,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     await replace(id,task.id,{status:'running',model:authorization.model,usageStatus:'unknown',startedAt:timestamp(),dispatchEvidenceId});
     if(closed)return null;
     try{
-     return await subscription.dispatchAnalysis({accountId:authorization.accountId,model:authorization.model,usageRetry:task.input.usageRetry,
+     return await subscription.dispatchAnalysis({accountId:authorization.accountId,model:authorization.model,reasoningEffort:authorization.reasoningEffort,usageRetry:task.input.usageRetry,
       projectId:id,requestId:task.id,recovering},current=>{
        if(closed)throw service.editError('服务已关闭，请重开后核对原分析。',409);
        return requestDialogueAnalysis(fetchImpl,current,task,requestOptions);
@@ -533,7 +533,12 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId))||
     body.productionReviewId!==undefined&&(typeof body.productionReviewId!=='string'||!operationIdPattern.test(body.productionReviewId)||body.sourceRevisionId))
    throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
+  if(body.model!==undefined&&(typeof body.model!=='string'||!body.model.trim()||body.model.length>128)||
+   body.reasoningEffort!==undefined&&(!body.model||typeof body.reasoningEffort!=='string'||!operationIdPattern.test(body.reasoningEffort))||
+   body.analysisAccountId!==undefined&&(!body.model||typeof body.analysisAccountId!=='string'||!operationIdPattern.test(body.analysisAccountId)))
+   throw service.editError('请选择有效的订阅分析模型和推理强度。');
   const input={pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),...(body.usageRetry?{usageRetry:true}:{}),
+   ...(body.model?{model:body.model}:{}),...(body.reasoningEffort?{reasoningEffort:body.reasoningEffort}:{}),...(body.analysisAccountId?{analysisAccountId:body.analysisAccountId}:{}),
    ...(body.kind===suiteDialogueKind?{suite:normalizeSuiteDialogueInput(service,body)}:{}),
    ...(Object.hasOwn(body,'expectedInterfaceVersionId')?{expectedInterfaceVersionId:body.expectedInterfaceVersionId}:{}),
    ...(Object.hasOwn(body,'referenceSelections')?{referenceSelections:normalizeDialogueSelections(service,body.referenceSelections)}:{}),
@@ -574,6 +579,8 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    const suite=input.suite?await freezeSuiteDialogue(service,project,input.suite):undefined;
    const planning=input.planning?await freezeLayoutPlanning(service,project,context,input.planning,references):null;
    const accountId=await subscription.currentAccountId();
+   if(input.analysisAccountId&&input.analysisAccountId!==accountId)
+    throw service.editError('订阅账号已切换，请核对当前账号的模型后重新提交。',409);
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
    const previousList=imageSource?previousImageList(project,context,imageSource):null;
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),

@@ -65,7 +65,7 @@ async function api(path,body){
  }
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
-const subscriptionSettings=initSubscriptionSettings({root:$('#subscription-settings'),api:rawApi});
+const subscriptionSettings=initSubscriptionSettings({root:$('#subscription-settings'),api:rawApi,onClose:options=>projectDialogue.refresh(options)});
 $('#subscription-settings-button').onclick=()=>subscriptionSettings.open();
 const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
 $('#client-settings-button').onclick=()=>clientSettings.open();

@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {openDataLocation} from '../../src/editor/data-location.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
@@ -38,13 +39,15 @@ function completed(output = JSON.stringify(result), contentType = 'text/event-st
  return new Response(bodyStream,{...init,headers});
 }
 
-async function fixture(t, responses, {subscriptionOptions={},projectFileIO,projectDirectory,existingProjectId}={}) {
+async function fixture(t, responses, {subscriptionOptions={},projectFileIO,projectDirectory,existingProjectId,trackDataLocation}={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-project-dialogue-'));
  const remote=controlledSubscription({responses,...subscriptionOptions}),servers=new Set();
  let transportCalls=0;
  async function start() {
+  const dataLocation=trackDataLocation&&await trackDataLocation({directory:join(root,'projects'),userHome:root});
   const {origin,server}=await startTestServer(()=>createEditorServer({
    service:new ProjectService(projectDirectory??join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
+   dataLocation,
    subscriptionOptions:{...remote.options,privateDirectory:join(root,'private'),now:subscriptionOptions.now}
   }));
   servers.add(server);
@@ -97,6 +100,98 @@ async function waitForTask(api,path,predicate) {
  }
  assert.fail('分析任务未进入预期状态：'+JSON.stringify({id:task?.id,status:task?.status,response:task?.response?.status,code:task?.code}));
 }
+
+for(const timing of ['晚于','早于'])test('订阅响应'+timing+'永久删除时可补记用量，原工程目录保持清除', {timeout:60000}, async t=>{
+ const response=Promise.withResolvers(),received=Promise.withResolvers(),idle=Promise.withResolvers();
+ let locationOptions,activeWrites=0,trackIdle=false;
+ t.after(()=>response.resolve());
+ const f=await fixture(t,async()=>{
+  received.resolve();
+  await response.promise;
+  return completed();
+ },{async trackDataLocation({directory,userHome}){
+  await mkdir(directory,{recursive:true});
+  locationOptions={env:{LAYERSCENE_EDITOR_ROOT:directory},userHome};
+  const location=await openDataLocation(locationOptions);
+  return {...location,async beginMutation(){
+   const release=await location.beginMutation();
+   activeWrites++;
+   return ()=>{
+    release();
+    if(--activeWrites===0&&trackIdle)idle.resolve();
+   };
+  }};
+ }});
+ const base='/api/projects/'+f.project.id,{context}=await f.api(f.path);
+ await f.api(f.path,{operationId:'late-after-purge',pageId:context.pageId,expectedPageDigest:context.pageDigest,text:'核对签到页面。'});
+ await received.promise;
+ await waitForTask(f.api,f.path,task=>task.status==='running');
+ const journal=join(f.privateDirectory,'.subscription','usage.json'),held=journal+'.held';
+ await rename(journal,held);
+ await mkdir(journal);
+ const settle=async()=>{trackIdle=true;response.resolve();await idle.promise;};
+ if(timing==='早于'){
+  await settle();
+  assert.equal((await f.api(f.path)).tasks[0].status,'completed');
+ }
+ const {revision}=await f.api(base);
+ await f.api(base+'/delete-project',{revision,operationId:'archive-active-analysis'});
+ await f.api(base+'/purge-project',{revision,operationId:'purge-active-analysis',confirmed:true});
+ const directory=join(locationOptions.env.LAYERSCENE_EDITOR_ROOT,f.project.id);
+ await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+ if(timing==='晚于')await settle();
+ assert.equal((await openDataLocation(locationOptions)).state().status,'ready');
+ await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+ assert.deepEqual(await f.api('/api/projects?includeDeleted=1'),[]);
+ await f.close();
+ await rmdir(journal);
+ await rename(held,journal);
+ const cold=await f.start();
+ const checked=await cold.api('/api/subscription/check',{});
+ assert.deepEqual(checked.usage.lastReported.counts,{input_tokens:12,output_tokens:17,total_tokens:29});
+ assert.equal(checked.analysis.ready,true);
+ await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+});
+
+test('同一在途订阅分析保护其页面和迁移，分析完成后解除保护', {timeout:30000}, async t=>{
+ const response=Promise.withResolvers(),received=Promise.withResolvers();
+ t.after(()=>response.resolve());
+ let target;
+ const f=await fixture(t,async()=>{
+  received.resolve();
+  await response.promise;
+  return completed();
+ },{async trackDataLocation({directory,userHome}){
+  const options={env:{},userHome,installationRoot:join(userHome,'installation')};
+  const initial=await openDataLocation(options);
+  await mkdir(directory,{recursive:true});
+  await writeFile(join(directory,'.layerscene-data.json'),JSON.stringify({schemaVersion:1}));
+  await writeFile(initial.state().configFile,JSON.stringify({schemaVersion:1,directory}));
+  target=join(userHome,'migration-target');
+  return openDataLocation(options);
+ }});
+ const base='/api/projects/'+f.project.id,{context}=await f.api(f.path),pageId=context.pageId;
+ await f.api(base+'/pages',{name:'独立页面',width:360,height:640,operationId:'other-page'});
+ await f.api(f.path,{operationId:'protect-analysis-page',pageId,expectedPageDigest:context.pageDigest,text:'核对签到页面。'});
+ await received.promise;
+ await waitForTask(f.api,f.path,task=>task.status==='running');
+ const {revision}=await f.api(base);
+ const preview=await f.api(base+'/preview-resource-batch',{kind:'page',mode:'delete',resourceIds:[pageId],revision});
+ assert.match(preview.blockers.join(' '),/进行中或待核对/);
+ assert.equal((await f.request(base+'/delete-page',{pageId,revision,operationId:'delete-analysis-page'})).status,409);
+ const check=()=>f.request('/api/data-location/migration/inspect',{directory:target});
+ const blocked=await check();
+ assert.equal(blocked.status,409);
+ assert.match((await blocked.json()).error,/在途或结果未确认/);
+ const archive=await f.api(base+'/backup',{}),{project:copy}=await f.api('/api/project-import',{archive});
+ const copyPreview=await f.api('/api/projects/'+copy.id+'/preview-resource-batch',{kind:'page',mode:'delete',resourceIds:[copy.pages[0].id],revision:copy.revision});
+ assert.deepEqual(copyPreview.blockers,[]);
+ response.resolve();
+ await waitForTask(f.api,f.path,task=>task.status==='completed');
+ assert.equal((await check()).status,200);
+ const completedProject=await f.api(base);
+ assert.equal((await f.request(base+'/delete-page',{pageId,revision:completedProject.revision,operationId:'delete-ended-analysis-page'})).status,200);
+});
 
 test('在工程对话提交一次文字分析，用量未知时仍显示有效结果并保存重开',async t=>{
  let release;
@@ -254,11 +349,62 @@ test('工程对话按账号记住模型和推理强度，重开恢复，目录�
  await f.api('/api/subscription/check',{});
  await refreshOptions();
  assert.deepEqual(choice(reopened),['','']);
- assert.equal(reopened.$('#project-dialogue-submit').disabled,true);
+ assert.equal(reopened.$('#project-dialogue-submit').textContent,'核对订阅设置');
+ reopened.$('#project-dialogue-input').value='已失效模型不会派发。';
+ await reopened.click('#project-dialogue-submit');
+ assert.match(reopened.$('#project-dialogue-feedback').textContent,/重新选择/);
  choiceListed=true;
  await f.api('/api/subscription/check',{});
  await refreshOptions();
  assert.deepEqual(choice(reopened),['gpt-6.2-sol','high']);
+ assert.equal((await f.api(f.path)).tasks.length,0);
+ assert.equal(sent,0);
+});
+
+test('旧标签页首次提交使用另一标签页保存的当前订阅账号、模型与强度',async t=>{
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{
+  sent.push(JSON.parse(options.body));
+  return completed();
+ },{subscriptionOptions:{models:()=>[
+  {visibility:'list',slug:'gpt-6.2-astra',display_name:'GPT-6.2-Astra'},
+  {visibility:'list',slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol'}
+ ]}});
+ await f.api('/api/subscription/sign-out',{});
+ const storage=new Map(),old=await openDialogue(t,f.origin,f.project.id,storage);
+ assert.equal(old.$('#project-dialogue-analysis-model').value,'');
+ await f.api('/api/subscription/authorize',{});
+ assert.equal((await f.remote.callback()).status,200);
+ await f.api('/api/subscription/check',{});
+ const current=await openDialogue(t,f.origin,f.project.id,storage);
+ await current.click('#subscription-settings-button');
+ const model=current.$('#subscription-analysis-model'),effort=current.$('#subscription-reasoning-effort');
+ model.value='gpt-6.2-sol';model.onchange();
+ effort.value='high';effort.onchange();
+ old.$('#project-dialogue-input').value='核对签到进度方案。';
+ await old.click('#project-dialogue-submit');
+ const task=await waitForTask(f.api,f.path,item=>item.status==='completed');
+ assert.equal(task.input.analysisAccountId,(await f.api('/api/subscription')).account.id);
+ assert.deepEqual(sent.map(item=>[item.model,item.reasoning]),[['gpt-6.2-sol',{effort:'high'}]]);
+});
+
+test('查询订阅设置期间页面更新时，拒绝将提交前的输入应用到新页面版本',async t=>{
+ let sent=0;
+ const f=await fixture(t,()=>{sent++;return completed();});
+ const page=await openDialogue(t,f.origin,f.project.id);
+ const input=page.$('#project-dialogue-input');
+ input.value='核对点击提交时看到的页面。';
+ const gate=page.delayNextResponse({path:'/api/subscription',method:'GET'});
+ const submitting=page.click('#project-dialogue-submit');
+ await gate.arrived;
+ try{
+  await f.api('/api/projects/'+f.project.id+'/text',{content:'另一标签页的新编辑'});
+  await page.click('#subscription-settings-button');
+  await page.click('#subscription-back');
+ }finally{gate.release();}
+ await submitting;
+ assert.match(page.$('#project-dialogue-feedback').textContent,/界面|页面|更新/);
+ assert.equal(input.value,'核对点击提交时看到的页面。');
  assert.equal((await f.api(f.path)).tasks.length,0);
  assert.equal(sent,0);
 });

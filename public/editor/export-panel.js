@@ -22,7 +22,7 @@ export function renderPagePreview(snapshot){return (async()=>{
 })();}
 
 export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
- let epoch=0,snapshot=null,busy=false,returnAction=null,focusEpoch=0;
+ let epoch=0,attemptSequence=0,snapshot=null,failedExport=null,busy=false,returnAction=null,focusEpoch=0;
  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
  const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
@@ -40,30 +40,56 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
   scope.textContent=`${page.name} · ${page.width} × ${page.height} 像素 · 范围：当前页面全部图层（含隐藏层）`;
   quality.textContent='正在核对质量状态';
   try{
-   const next=await api(`/api/projects/${p.id}/prepare-export`,{pageId:page.id,revision:p.revision});
+   const previous=failedExport?.snapshot;
+   const retry=previous?.projectId===p.id&&previous.pageId===page.id&&previous.revision===p.revision?failedExport:null;
+   const next=retry?.snapshot??await api(`/api/projects/${p.id}/prepare-export`,{pageId:page.id,revision:p.revision});
    if(turn!==epoch||getProject()?.id!==p.id||getPage()?.id!==page.id)return;
    if(getProject().revision!==next.revision)throw new Error('页面已更新，请关闭后重新打开导出。');
    next.fonts=next.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:fontAvailable(l.style.fontFamily)}));
    const missingFonts=next.fonts.filter(f=>!f.available).map(f=>({kind:'font',instanceId:f.instanceId,message:`缺失字体：${f.fontFamily}；预览将使用浏览器替代字体。点击定位。`}));
    snapshot=next;quality.textContent=`当前质量：${label(missingFonts.length?'partial':next.quality.status)} · ${next.assets.length} 件可用图片 · ${next.fonts.length} 个普通文字层`;
-   showIssues([...next.quality.issues,...next.quality.unreviewed,...missingFonts]);status.textContent='可以导出。未提交字段须先应用到页面后才会进入本次交付。';generate.disabled=false;
+   showIssues([...next.quality.issues,...next.quality.unreviewed,...missingFonts]);
+   if(retry){
+    status.textContent=retry.message;
+    generate.textContent='重试本次导出';
+    includeBackup.checked=retry.includeProjectBackup;
+   }else status.textContent='可以导出。未提交字段须先应用到页面后才会进入本次交付。';
+   generate.disabled=false;
   }catch(error){if(turn===epoch){status.textContent=error.message;quality.textContent='当前页面尚未形成导出快照';}}finally{restoreActionFocus(turn,focused);}
  }
  generate.onclick=async()=>{
-  if(busy)return;if(!snapshot)return open();const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=true;const turn=epoch,frozen=snapshot,includeProjectBackup=includeBackup.checked;
+  if(busy)return;if(!snapshot)return open();const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=true;const turn=epoch,attempt=++attemptSequence,frozen=snapshot,includeProjectBackup=includeBackup.checked;
+  const earlier=failedExport?.snapshot;
+  if(earlier&&earlier.id!==frozen.id&&earlier.projectId===frozen.projectId&&earlier.pageId===frozen.pageId)failedExport=null;
   status.textContent='正在绘制整屏预览并保存独立交付…';
   try{
-   if(getProject()?.id!==frozen.projectId||getPage()?.id!==frozen.pageId||getProject().revision!==frozen.revision)throw new Error('页面已变化，请重新打开导出；当前编辑已保留。');
+   if(getProject()?.id!==frozen.projectId||getPage()?.id!==frozen.pageId||getProject().revision!==frozen.revision)
+    throw Object.assign(new Error('页面已变化，当前编辑已保留。'),{status:409});
    const png=await renderPagePreview(frozen);
    const result=await api(`/api/projects/${frozen.projectId}/finish-export`,{exportId:frozen.id,png,fonts:frozen.fonts,includeProjectBackup});
+   if(failedExport?.snapshot.id===frozen.id)failedExport=null;
    if(turn!==epoch)return;
    files.replaceChildren();advanced.replaceChildren();
    for(const path of result.files){const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`原始组件 PNG · ${frozen.layout.layers.find(l=>l.asset===path)?.name??'图片组件'}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:files).append(row);}
    const preview=element('img');preview.src=`/api/projects/${frozen.projectId}/exports/${result.id}/preview.png`;preview.alt=`${frozen.layout.pageName} · 本次整屏预览`;preview.style.maxWidth='100%';files.append(preview);
    quality.textContent=`本次交付：${label(result.quality.status)} · 页面版本 ${result.revision}`;showIssues([...result.quality.issues,...result.quality.unreviewed]);
    status.textContent='导出已完成。可打开或下载下列交付文件，返回画布继续编辑。';
+   generate.textContent='导出原始组件、整屏预览与布局';
    const location=element('details'),heading=element('summary','本机交付目录'),path=element('p',result.directory);location.append(heading,path);files.append(location);
-  }catch(error){if(turn===epoch){status.textContent=`导出失败：${error.message} 点击“重新核对页面”后重试。`;snapshot=null;generate.textContent='重新核对页面';}}
+  }catch(error){
+   const recheck=error.status>=400&&error.status<500;
+   const action=recheck?'重新核对页面':'重试本次导出';
+   const message=`导出失败：${error.message} 可点击“${action}”。`;
+   if(attempt===attemptSequence){
+    if(!recheck)failedExport={snapshot:frozen,includeProjectBackup,message};
+    else if(failedExport?.snapshot.id===frozen.id)failedExport=null;
+   }
+   if(turn===epoch){
+    if(recheck)snapshot=null;
+    generate.textContent=action;
+    status.textContent=message;
+   }
+  }
   finally{if(turn===epoch){busy=false;generate.disabled=false;includeBackup.disabled=false;restoreActionFocus(turn,focused);}}
  };
  return {open,close(){epoch++;snapshot=null;}};

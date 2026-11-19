@@ -172,7 +172,9 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   return operation.workspaceId===project?.id&&operation.codexProjectId===bindings?.codexProject?.projectId&&
    (operation.projectSelectionGeneration??0)===(bindings?.projectSelectionGeneration??0);
  };
- const originalCreation=()=>[...operationHistory.values()].find(({result:{operation}})=>firstChatOperation(operation)&&inSelectedProject(operation));
+ const originalCreation=()=>[...operationHistory.values()]
+  .filter(({result:{operation}})=>firstChatOperation(operation)&&inSelectedProject(operation))
+  .sort((a,b)=>(b.result.operation.creationAttempt??1)-(a.result.operation.creationAttempt??1))[0];
  const displayedCreation=()=>{
   const creation=originalCreation()?.result.operation;
   const bindings=getProject()?.conversationBindings;
@@ -193,7 +195,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const own=currentScope();if(!own.projectId)return;
   const value=await api(base(own.projectId)+'/operations');if(!sameScope(own)||root.hidden)return;
   for(const operation of value.operations)rememberOperation({state:operation.state,operation,binding:operation.binding??null},own);
-  if(wait&&[...operations.values()].some(({scope,result:{operation}})=>scope.projectId===own.projectId&&!operation.selectedThreadId&&(!firstChatOperation(operation)||inSelectedProject(operation)))&&!waitingEnabled)startForeground();
+  if(wait&&[...operations.values()].some(({scope,result:{operation}})=>scope.projectId===own.projectId&&!operation.expired&&!operation.selectedThreadId&&(!firstChatOperation(operation)||inSelectedProject(operation)))&&!waitingEnabled)startForeground();
   paint();
  }
  async function readState(id,pageId,viewEpoch=epoch){
@@ -228,12 +230,12 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const inspecting=[...operations.values()].some(o=>o.scope.projectId===p.id&&o.result.operation.role===selectionRole&&o.result.operation.kind==='threads.list');
   const original=chosenBindingOperation(p.id,selectionRole,chats.value);
   confirmSelection.textContent=original?'核对原绑定':'确认绑定';
-  const creation=originalCreation(),creating=creation&&operations.has(creation.result.operation.operationId);
+  const creation=originalCreation(),creating=creation&&!creation.result.operation.expired&&operations.has(creation.result.operation.operationId);
   const bindingPending=[...operations.values()].some(({result:{operation}})=>operation.selectedThreadId&&inSelectedProject(operation)&&!operation.expired);
   confirmSelection.disabled=selectionBusy||inspecting||!!creating||!catalogAvailable||!original&&(!selectionCandidates.some(t=>t.threadId===chats.value)||chats.value===chosenSlot?.current?.threadId);
   createChat.hidden=!canCreateFirstChat||!selected||projects.value!==selected.projectId||!!value?.planning?.current||!!value?.editing?.current;
   createChat.disabled=createChat.hidden||selectionBusy||inspecting||bindingPending;
-  createChat.textContent=creation?'核对原创建':'创建新聊天';
+  createChat.textContent=creation?.result.operation.creationRetryAllowed?'重试创建聊天':creation?'核对原创建':'创建新聊天';
   const waiting=[...pending].some(sameScope);
   const editing=value?.editing;
   const label=slot=>slot?.current?.title??(slot?.creations?.some(c=>['creating','unknown'].includes(c.status))?'正在建立或待核对原创建':'按需准备');
@@ -289,10 +291,11 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  function fillChats(threads,preferredThreadId){
   const selected=getProject()?.conversationBindings,slot=selectionRole==='editing'?selected?.editing:selected?.planning,prior=chats.value;
   const current=projects.value&&projects.value===selected?.codexProject?.projectId?slot?.current:null;
-  const createdThreadId=displayedCreation()?.createdThreadId;
+  const creation=displayedCreation(),createdThreadId=creation?.createdThreadId;
+  const creationLabel=creation?.expired?'（核验已到期）':'（待核验）';
   chats.replaceChildren();const empty=el('option',projects.disabled?'请先连接Codex':'请选择聊天');empty.value='';chats.append(empty);
-  for(const thread of threads){const option=el('option',thread.title+(thread.threadId===createdThreadId?'（待核验）':''));option.value=thread.threadId;chats.append(option);}
-  if(createdThreadId&&!threads.some(thread=>thread.threadId===createdThreadId)){const option=el('option','本次新建聊天（待核验）');option.value=createdThreadId;chats.append(option);}
+  for(const thread of threads){const option=el('option',thread.title+(thread.threadId===createdThreadId?creationLabel:''));option.value=thread.threadId;chats.append(option);}
+  if(createdThreadId&&!threads.some(thread=>thread.threadId===createdThreadId)){const option=el('option','本次新建聊天'+creationLabel);option.value=createdThreadId;chats.append(option);}
   if(current&&!threads.some(t=>t.threadId===current.threadId)){const option=el('option',current.title+'（已保存）');option.value=current.threadId;chats.append(option);}
   const selectedId=preferredThreadId??createdThreadId??(prior&&[...chats.children].some(n=>n.value===prior)?prior:current?.threadId??'');chats.value=[...chats.children].some(n=>n.value===selectedId)?selectedId:'';chats.disabled=!catalogAvailable||(!threads.length&&!current&&!createdThreadId);
  }
@@ -374,7 +377,9 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
  async function manage(id,action,input){
   const creating=action==='ensure'&&input.firstChat===true,role=action==='associate'||creating?input.role:undefined;
   startForeground(role);const viewEpoch=epoch,ownGeneration=waitGeneration,scope={projectId:id,pageId:getPage()?.id},selectedProject=getProject()?.conversationBindings?.codexProject?.projectId;
-  const original=action==='associate'?chosenBindingOperation(id,input.role,input.threadId):creating?originalCreation()?.result.operation:null;
+  const creation=creating?originalCreation()?.result.operation:null;
+  const retryCreationId=creation?.creationRetryAllowed?creation.operationId:null;
+  const original=action==='associate'?chosenBindingOperation(id,input.role,input.threadId):retryCreationId?null:creation;
   const sameSelection=()=>viewEpoch===epoch&&sameScope(scope)&&role===selectionRole&&selectedProject===getProject()?.conversationBindings?.codexProject?.projectId;
   let result;
   try{
@@ -383,7 +388,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
     result=!original.expired&&!original.bindingSaved&&(original.selectedThreadId||original.createdThreadId)
      ?await api(`/api/projects/${encodeURIComponent(id)}/current-session/verify-selection`,{confirmed:true,operationId})
      :await api(`/api/host/operations/${encodeURIComponent(operationId)}`);
-   }else result=await api(base(id)+'/'+action,{operationId:crypto.randomUUID(),...input});
+   }else result=await api(base(id)+'/'+action,{operationId:crypto.randomUUID(),...input,...(retryCreationId?{retryCreationId}:{})});
   }
   catch(error){if(!original)throw error;if(sameSelection()&&ownGeneration===waitGeneration)say(error.message+'；原绑定操作保留。',scope,false,role);watch();return;}
   const finished=['bound','failed'].includes(result.state);
@@ -463,7 +468,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
       if(creating&&visible())selectCreatedChat(next.binding);
      }
      rememberOperation(next,previous.scope);
-     if(creating&&visible()&&next.state!=='bound'&&next.operation?.createdThreadId!==operation.createdThreadId)await loadSelectionChats(previous.scope);
+     if(creating&&visible()&&next.state!=='bound'&&
+        (next.operation?.createdThreadId!==operation.createdThreadId||next.operation?.expired!==operation.expired))await loadSelectionChats(previous.scope);
      const terminal=['bound','completed','failed'].includes(next.state);
      if(terminal&&scoped)finishBindingWait(id);
      if(terminal&&scoped&&!visible()&&selectionMessageRoles.get(scopeKey(previous.scope))===role){messages.delete(scopeKey(previous.scope));selectionMessageRoles.delete(scopeKey(previous.scope));}

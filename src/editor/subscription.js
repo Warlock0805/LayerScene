@@ -129,7 +129,12 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    const originals=await readOriginalOutcomes?.({projectId,requestIds:entries.map(entry=>entry.requestId)});
    for(const entry of entries){
     const outcome=originals?.get(entry.requestId);
-    if(outcome?.accountId===account.id)outcomes.set(entry.key,outcome);
+    if(outcome?.accountId===account.id){outcomes.set(entry.key,outcome);continue;}
+    if(outcome?.kind!=='purged-project')continue;
+    const saved=await store.readUsageOutcome({accountId:account.id,projectId,requestId:entry.requestId});
+    if(!saved||!['completed','failed','incomplete','unknown'].includes(saved.status))continue;
+    const response={status:saved.status,usage:validUsage(saved.usage),code:responseBlocks.has(saved.code)?saved.code:undefined};
+    outcomes.set(entry.key,{kind:saved.status==='unknown'?'recognized-unknown':'original-receipt',response});
    }
   }
   return outcomes;
@@ -414,7 +419,14 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
   if(blocked)dirty.add(accountId);
   return serial(async()=>{
    try{await persistUsage();}
-   catch(error){dirty.add(accountId);throw error;}
+   catch(error){
+    dirty.add(accountId);
+    // 独立保存核账所需字段，原工程随后永久删除时可沿同一请求补记。
+    const {status,code,usage}=input;
+    await store.writeUsageOutcome({accountId,projectId,requestId,status,usage:validUsage(usage),
+     ...(responseBlocks.has(code)?{code}:{})}).catch(()=>{});
+    throw error;
+   }
    const data=await read(),account=data.accounts.find(item=>item.id===accountId);
    if(!account)return;
    if((blocked==='subscription-expired'||blocked==='subscription-ineligible')&&account.status==='connected'){

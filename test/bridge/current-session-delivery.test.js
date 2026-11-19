@@ -168,15 +168,52 @@ test('领取拒绝调用者提供文件路径和非原请求选择器',async()=>
  assert.equal((await adapter.claim(claim)).claimGranted,true);
 });
 
+function claimInChild(directory,input,{releaseBeforeRead=false}={}){
+ const code=`
+  import fs from 'node:fs/promises';
+  import {syncBuiltinESMExports} from 'node:module';
+  import {join} from 'node:path';
+  import {createCurrentSessionDelivery} from ${JSON.stringify(new URL('../../src/bridge/current-session-delivery.js',import.meta.url).href)};
+  const directory=process.env.LS_TEST_DIRECTORY;
+  let simulated=false;
+  if(process.env.LS_TEST_RELEASE_LOCK==='1'){
+   const mkdir=fs.mkdir,lock=join(directory,'.transaction-lock');
+   fs.mkdir=async(path,options)=>{
+    if(path!==lock||simulated)return mkdir(path,options);
+    simulated=true;
+    await mkdir(path,options);
+    try{return await mkdir(path,options);}
+    finally{await fs.rmdir(path);}
+   };
+   syncBuiltinESMExports();
+  }
+  const adapter=createCurrentSessionDelivery({directory,now:()=>1000});
+  const claim=await adapter.claim(JSON.parse(process.env.LS_TEST_CLAIM));
+  console.log(JSON.stringify({claim,simulated}));
+ `;
+ return new Promise((resolve,reject)=>{
+  const child=spawn(process.execPath,['--input-type=module','-e',code],{windowsHide:true,env:{...process.env,LS_TEST_DIRECTORY:directory,LS_TEST_CLAIM:JSON.stringify(input),LS_TEST_RELEASE_LOCK:releaseBeforeRead?'1':'0'},stdio:['ignore','pipe','pipe']});
+  let stdout='',stderr='';child.stdout.on('data',data=>stdout+=data);child.stderr.on('data',data=>stderr+=data);child.once('error',reject);child.once('close',status=>status===0?resolve(JSON.parse(stdout)):reject(new Error(stderr)));
+ });
+}
+
+test('领取碰到另一进程释放锁的瞬间，仍能取得原请求的唯一许可',async()=>{
+ const {adapter,directory}=await setup();
+ const session=await adapter.register({operationId:'verify-1',scope,expiresAt:5000});
+ await adapter.submit(envelope());
+ const input={sessionId:session.sessionId,token:session.token,requestId:'request-1'};
+ const {claim,simulated}=await claimInChild(directory,input,{releaseBeforeRead:true});
+ assert.equal(claim.claimGranted,true);
+ assert.equal((await adapter.claim(input)).claimGranted,false);
+ assert.equal(simulated,true);
+});
+
 test('独立 Node 进程并发领取同一原请求时仅一次获得许可',async()=>{
  const {adapter,directory}=await setup();
  const session=await adapter.register({operationId:'verify-1',scope,expiresAt:5000});
  await adapter.submit(envelope());
- const code=`import {createCurrentSessionDelivery} from ${JSON.stringify(new URL('../../src/bridge/current-session-delivery.js',import.meta.url).href)};const adapter=createCurrentSessionDelivery({directory:process.env.LS_TEST_DIRECTORY,now:()=>1000});console.log(JSON.stringify(await adapter.claim(JSON.parse(process.env.LS_TEST_CLAIM))));`;
- const run=()=>new Promise((resolve,reject)=>{
-  const child=spawn(process.execPath,['--input-type=module','-e',code],{windowsHide:true,env:{...process.env,LS_TEST_DIRECTORY:directory,LS_TEST_CLAIM:JSON.stringify({sessionId:session.sessionId,token:session.token,requestId:'request-1'})},stdio:['ignore','pipe','pipe']});
-  let stdout='',stderr='';child.stdout.on('data',data=>stdout+=data);child.stderr.on('data',data=>stderr+=data);child.once('error',reject);child.once('close',status=>status===0?resolve(JSON.parse(stdout)):reject(new Error(stderr)));
- });
+ const input={sessionId:session.sessionId,token:session.token,requestId:'request-1'};
+ const run=async()=>(await claimInChild(directory,input)).claim;
  const claims=await Promise.all([run(),run(),run()]);
  assert.equal(claims.filter(claim=>claim.claimGranted).length,1);
  assert.deepEqual(claims.map(claim=>claim.handoff),Array(3).fill(claims[0].handoff));

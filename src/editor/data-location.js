@@ -5,25 +5,57 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
 import {ProjectError} from './project-service.js';
 import {pendingResourceWork} from './resource-presence.js';
+import {isProjectRemovalReceipt} from './project-purge.js';
 import {diagnosticProtocol} from '../bridge/diagnostic-loader.js';
 
 const installation=resolve(fileURLToPath(new URL('../../',import.meta.url)));
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
 const projectId=/^[0-9a-f-]{36}$/;
 
+async function hasPermanentRemovalReceipt(fs,root,id){
+ const registry=join(root,'.purged-projects'),file=join(registry,id+'.json');
+ try{
+  if(!(await fs.lstat(registry)).isDirectory()||!(await fs.lstat(file)).isFile())return false;
+  const receipt=JSON.parse(await fs.readFile(file,'utf8'));
+  return isProjectRemovalReceipt(receipt,id);
+ }catch{return false;}
+}
+
+async function hasRemovalHistory(fs,root){
+ const registry=join(root,'.purged-projects');
+ const info=await fs.lstat(registry).catch(()=>null);
+ if(!info?.isDirectory())return false;
+ const entries=await fs.readdir(registry,{withFileTypes:true}).catch(()=>[]);
+ for(const entry of entries){
+  if(entry.isFile()&&entry.name.endsWith('.json')&&projectId.test(entry.name.slice(0,-5))&&
+     await hasPermanentRemovalReceipt(fs,root,entry.name.slice(0,-5)))return true;
+ }
+ return false;
+}
+
 async function inspectDirectory(fs,directory,{existing=false,writable=false}={}){
  if(!isAbsolute(directory))fail('请输入既有工程目录的完整绝对路径。',400);
  const actual=await fs.realpath(directory),entries=await fs.readdir(actual,{withFileTypes:true}),projects=[];
  if(!(await fs.stat(actual)).isDirectory())fail('选择的位置不是文件夹。',400);
+ let recognizedRemoval=false;
  for(const entry of entries.filter(e=>projectId.test(e.name))){
   if(!entry.isDirectory()||entry.isSymbolicLink())fail('工程目录结构不符，请选择包含原始工程的目录。');
-  const p=JSON.parse(await fs.readFile(join(actual,entry.name,'project.json'),'utf8'));
+  let projectBytes;
+  try{projectBytes=await fs.readFile(join(actual,entry.name,'project.json'),'utf8');}
+  catch(error){
+   if(error.code!=='ENOENT'||!await hasPermanentRemovalReceipt(fs,actual,entry.name))throw error;
+   // 旧版本可能在已清除目录中写入迟到回执，以同一工程的永久删除记录识别。
+   recognizedRemoval=true;
+   continue;
+  }
+  const p=JSON.parse(projectBytes);
   if(p.id!==entry.name||p.schemaVersion!==1||typeof p.name!=='string'||!Array.isArray(p.pages)||!Array.isArray(p.versions)||!Array.isArray(p.components))fail('工程目录格式不符，请核对 project.json。');
   projects.push(p);
  }
- if(existing&&!projects.length){
+ if(existing&&!projects.length&&!recognizedRemoval){
   let marker;try{marker=JSON.parse(await fs.readFile(join(actual,'.layerscene-data.json'),'utf8'));}catch{}
-  if(marker?.schemaVersion!==1)fail('所选目录没有可识别的 LayerScene 工程；请选择包含工程子目录的原数据目录。');
+  if(marker?.schemaVersion!==1&&!await hasRemovalHistory(fs,actual))
+   fail('所选目录没有可识别的 LayerScene 工程；请选择包含工程子目录的原数据目录。');
  }
  if(writable){const probe=join(actual,'.layerscene-check-'+randomUUID()+'.tmp');try{await fs.writeFile(probe,'LayerScene',{flag:'wx',mode:0o600});}finally{await fs.rm(probe,{force:true}).catch(()=>{});}}
  return {directory:actual,projects};

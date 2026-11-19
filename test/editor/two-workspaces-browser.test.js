@@ -1,34 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,access} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {once} from 'node:events';
-import {spawn} from 'node:child_process';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const delay=ms=>new Promise(r=>setTimeout(r,ms));
-async function browser(t,root){
- const profile=join(root,'browser-profile'),child=spawn(edge,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
- let port;for(let n=0;n<100;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await delay(100);}}
- assert.ok(port,'本机浏览器应建立隔离调试连接');
- const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json(),socket=new WebSocket(tabs.find(x=>x.type==='page').webSocketDebuggerUrl),pending=new Map();let sequence=0;
- socket.onmessage=event=>{const message=JSON.parse(event.data);if(message.id){const p=pending.get(message.id);pending.delete(message.id);message.error?p.reject(new Error(message.error.message)):p.resolve(message.result);}};
- socket.onclose=()=>{for(const p of pending.values())p.reject(new Error('浏览器连接已关闭'));pending.clear();};
- await once(socket,'open');const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
- return {call,async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();},async evaluate(expression){const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text+': '+result.exceptionDetails.exception?.description);return result.result.value;}};
-}
+import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
-
-test('真实窄窗用键盘切换两个工作区、返回和继续输入，当前选择保持且查看不派发',async t=>{
- try{await access(edge);}catch{t.skip('本机未安装 Edge');return;}
+test('真实窄窗用键盘切换两个工作区、返回和继续输入，当前选择保持且查看不派发',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-two-workspaces-browser-')),service=new ProjectService(join(root,'projects')),envelopes=[];
  const p=await service.create({name:'窄窗连续创作',width:720,height:1280});let b;
  t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
- t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});b=await browser(t,root);
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});b=await openIsolatedEdge(t,root);if(!b)return;
  await b.call('Emulation.setDeviceMetricsOverride',{width:460,height:900,deviceScaleFactor:1,mobile:false});
  await b.call('Page.navigate',{url:origin});
  async function wait(expression){for(let i=0;i<150;i++){if(await b.evaluate(expression))return;await delay(30);}throw new Error('等待浏览器界面失败：'+expression+' '+await b.evaluate(`JSON.stringify({focus:document.activeElement?.id,notice:document.querySelector('#notice')?.textContent,panels:[...document.querySelectorAll('#workflow-panel>section')].filter(n=>!n.hidden).map(n=>n.id)})`));}

@@ -37,7 +37,13 @@ export function ensureConversationBindings(project) {
 
 export function copyConversationSources(project,archiveId) {
  const state=ensureConversationBindings(project);
- project.conversationBindings={schemaVersion:2,codexProject:null,planning:slot(),editing:slot(),interfaces:state.interfaces.map(item=>({id:randomUUID(),pageIds:copy(item.pageIds)})),sources:[...copy(state.sources),{projectId:project.id,archiveId,codexProject:copy(state.codexProject),planning:copy(state.planning),editing:copy(state.editing),interfaces:copy(state.interfaces)}]};
+ const source={
+  projectId:project.id,archiveId,codexProject:copy(state.codexProject),planning:copy(state.planning),
+  editing:copy(state.editing),interfaces:copy(state.interfaces),
+  ...(state.projectHistory?.length?{projectHistory:copy(state.projectHistory)}:{})
+ };
+ project.conversationBindings={schemaVersion:2,codexProject:null,planning:slot(),editing:slot(),
+  interfaces:state.interfaces.map(item=>({id:randomUUID(),pageIds:copy(item.pageIds)})),sources:[...copy(state.sources),source]};
 }
 
 export function conversationState(service,id,input={}) {

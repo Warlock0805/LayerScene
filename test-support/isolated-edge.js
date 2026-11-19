@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 
 export const edgePath='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 export const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export const browserTestOptions={skip:process.env.npm_lifecycle_event==='test:browser'?false:'真实浏览器验收使用 npm run test:browser'};
 
 // 仅打开独立测试资料目录，不连接正在使用的浏览器或产品服务。
 export async function openIsolatedEdge(t,root){

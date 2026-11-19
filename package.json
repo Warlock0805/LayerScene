@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node src/editor/start.js",
     "editor": "node src/editor/start.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:browser": "node --test --test-concurrency=1 test/editor/export-browser.test.js test/editor/two-workspaces-browser.test.js test/editor/complete-interface-delivery.test.js"
   },
   "engines": { "node": ">=22" }
 }

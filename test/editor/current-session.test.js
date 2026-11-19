@@ -2313,6 +2313,31 @@ test('新工程浏览器首次选择项目后可选择现有主聊天，目录�
  await page.click('#conversation-planning-recover');await page.idle();assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,currentThread);assert.match(page.$('#conversation-summary').textContent,/受控聊天/);await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(f.queue.length,1);
 });
 
+test('本机项目目录呈现别名后，原生标识的绑定与换绑门禁保持有效',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await nativeFixture(t);
+ assert.equal((await connectRole(f,'planning','before-alias')).operation.state,'ready');
+ const before=f.service.conversationState(f.project.id);
+ const state=new DatabaseSync(join(f.home,'state_5.sqlite'));
+ state.prepare('INSERT INTO projects VALUES(?,?)').run('other-native-project','其他项目');
+ state.prepare('INSERT INTO project_roots VALUES(?,?,?)').run('other-native-project','E:/other-project',0);
+ state.close();
+ await writeFile(join(f.home,'.codex-global-state.json'),JSON.stringify({
+  'app-server-project-id-by-legacy-project-id-by-host':{['local:'+f.home]:{'legacy-project':'native-project'}}
+ }));
+ const base='/api/projects/'+f.project.id+'/conversations';
+ const rejected=await f.call(base+'/project',{host:'local',projectId:'other-native-project',expectedProjectId:'native-project'});
+ assert.equal(rejected.httpStatus,409);
+ assert.match(rejected.error,/核对影响/);
+ assert.deepEqual(f.service.conversationState(f.project.id),before);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#conversation-button');
+ assert.equal(page.$('#conversation-projects').value,'native-project');
+ assert.equal(page.$('#conversation-chats').value,currentThread);
+ assert.doesNotMatch(page.$('#conversation-summary').textContent,/目录不可用/);
+ assert.equal(f.queue.length,0);
+});
+
 for(const choice of ['已有聊天','新聊天'])test('原绑定项目移除后可直接改选并接入'+choice+'，保留原绑定和任务',async t=>{
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const saved={projectId:'native-project',hostId:'local',projectKind:'local',label:'宿主项目',path:'E:/LayerScene'};
@@ -2396,6 +2421,25 @@ for(const choice of ['已有聊天','新聊天'])test('原绑定项目移除后�
  await page.advanceTimers(1200);
  assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,replacementThread);
  assert.deepEqual(f.service.conversationState(f.project.id).planning.history.at(-1),before.planning.current);
+ const dialoguePath='/api/projects/'+f.project.id+'/project-dialogue';
+ const {handoff}=await f.call(dialoguePath);
+ const originalChat=handoff.chats.find(chat=>chat.threadId===currentThread);
+ assert.equal(originalChat.codexProjectId,saved.projectId);
+ assert.equal(originalChat.codexProjectName,before.codexProject.name);
+ if(choice==='已有聊天'){
+  const {httpStatus,status,...archive}=await f.call('/api/projects/'+f.project.id+'/backup',{});
+  assert.equal(httpStatus,200);
+  const imported=await f.call('/api/project-import',{archive});
+  assert.equal(imported.httpStatus,201);
+  assert.equal(imported.project.conversationBindings.planning.current,null);
+  const restored=await f.call('/api/projects/'+imported.project.id+'/project-dialogue');
+  assert.deepEqual(restored.handoff.chats.find(chat=>chat.threadId===currentThread),originalChat);
+  catalog=[{...saved,label:'原宿主项目改名'}];
+  const reselected=await f.call(projectRoute,{host:'local',projectId:saved.projectId,expectedProjectId:replacement.projectId});
+  assert.equal(reselected.httpStatus,200);
+  const {handoff:afterRename}=await f.call(dialoguePath);
+  assert.equal(afterRename.chats.find(chat=>chat.threadId===currentThread).codexProjectName,originalChat.codexProjectName);
+ }
 });
 
 test('项目没有聊天时可明确创建，自动发送首条消息并选中核验后的新聊天',async t=>{
@@ -2432,6 +2476,80 @@ test('项目没有聊天时可明确创建，自动发送首条消息并选中�
  await page.advanceTimers(1200);assert.equal(page.$('#conversation-chats').value,currentThread);assert.equal(page.$('#conversation-chats').disabled,false);
  assert.match(page.$('#conversation-status').textContent,/已选中/);assert.equal(page.$('#conversation-confirm').disabled,true);
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(creations.length,1);assert.equal(f.queue.length,1);
+});
+
+test('首次建聊明确被拒后，同一项目可手动重试并自动选中新聊天',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),attempts=[];
+ const f=await nativeFixture(t,{unboundProject:true,codex:{async createMainThread(input){
+  attempts.push(input.operationId);
+  if(attempts.length===1)throw Object.assign(new Error('受控宿主拒绝'),{delivery:'rejected'});
+  return {threadId:currentThread,hostId:'local'};
+ }}});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-bind');
+ page.$('#conversation-projects').value='native-project';
+ await page.$('#conversation-projects').onchange();await page.idle();
+ await page.click('#conversation-create-chat');
+ await page.waitFor(()=>attempts.length===1,'原创建已送至受控宿主');
+ const operations='/api/projects/'+f.project.id+'/conversations/operations';
+ let failed;
+ for(let attempt=0;attempt<100&&!failed;attempt++){
+  failed=(await f.call(operations)).operations.find(op=>op.operationId===attempts[0]&&op.state==='failed');
+  if(!failed)await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.ok(failed,'保留明确拒绝的原创建');
+ await page.click('#conversation-back');
+ await page.click('#conversation-button');
+ const retry=page.$('#conversation-create-chat');
+ assert.match(retry.textContent,/重试创建/);
+ assert.equal(retry.disabled,false);
+ assert.equal(attempts.length,1);
+ await page.click('#conversation-create-chat');
+ await page.waitFor(()=>f.queue.length===1,'重试仅发送一次身份核验');
+ assert.equal(attempts.length,2);
+ assert.notEqual(attempts[0],attempts[1]);
+ const sameRetry=await f.call('/api/projects/'+f.project.id+'/conversations/ensure',{confirmed:true,role:'planning',firstChat:true,expectedProjectId:'native-project',operationId:'duplicate-retry',retryCreationId:attempts[0]});
+ assert.equal(sameRetry.operation.operationId,attempts[1]);
+ assert.equal((await f.call(operations)).operations.find(op=>op.operationId===attempts[0]).state,'failed');
+ const {challenge,completion}=f.queue[0].currentSessionPreparation;
+ await f.open({challenge});
+ const reply=await fetch(completion.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+completion.token},body:JSON.stringify(completion.body)});
+ assert.equal(reply.status,200);
+ await page.advanceTimers(1200);
+ assert.equal(page.$('#conversation-chats').value,currentThread);
+ assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,currentThread);
+ assert.equal(attempts.length,2);
+});
+
+test('首次建聊的核验过期后可从已有聊天重新核验原聊天',async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ let clock=Date.now(),creations=0;
+ const f=await nativeFixture(t,{unboundProject:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:{async createMainThread(){
+  creations++;
+  return {threadId:currentThread,hostId:'local'};
+ }}});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-bind');
+ page.$('#conversation-projects').value='native-project';
+ await page.$('#conversation-projects').onchange();await page.idle();
+ await page.click('#conversation-create-chat');
+ await page.waitFor(()=>f.queue.length===1,'首次核验通知已发出');
+ await page.advanceTimers(1200);
+ assert.equal(page.$('#conversation-confirm').disabled,true);
+ clock+=60001;
+ await page.advanceTimers(1200);
+ assert.equal(page.$('#conversation-chats').value,currentThread);
+ assert.equal(page.$('#conversation-confirm').disabled,false);
+ await page.click('#conversation-confirm');
+ await page.waitFor(()=>f.queue.length===2,'用户明确选择原聊天后取得新核验');
+ for(const [index,{currentSessionPreparation:{challenge,completion}}]of f.queue.entries()){
+  await f.open({challenge});
+  const reply=await fetch(completion.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+completion.token},body:JSON.stringify(completion.body)});
+  assert.equal(reply.status,index===0?409:200);
+ }
+ await page.advanceTimers(1200);
+ assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,currentThread);
+ assert.equal(creations,1);
 });
 
 test('目标聊天本机回写未送达时，核对原创建可用同一原生证据保存绑定',async t=>{

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pngSize } from './png.js';
 import { pageDraft } from './page-state.js';
@@ -178,16 +178,16 @@ export async function finishPageExport(service,id,input){
  const root=join(service.directory(id),'exports'),destination=join(root,record.id);
  let temp;
  try{
-  if(record.existingAssets){
-   await mkdir(root,{recursive:true});
-   temp=await mkdtemp(join(root,`.pending-${record.id}-`));
-  }else temp=join(root,`.pending-${record.id}`);
+  await mkdir(root,{recursive:true});
+  temp=await mkdtemp(join(root,`.pending-${record.id}-`));
   await mkdir(join(temp,'assets'),{recursive:true});
   for(const [path,bytes] of files)await writeFile(join(temp,path),bytes,{flag:'wx'});
   assertCurrent(service,id,record);
+  const occupied=await lstat(destination).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+  if(occupied)throw service.editError('导出失败：目标目录已被占用。已有文件保留，请核对后重试本次导出。',500);
   await rename(temp,destination);
  }catch(error){
-  if(record.existingAssets&&temp)await rm(temp,{recursive:true,force:true}).catch(()=>{});
+  if(temp)await rm(temp,{recursive:true,force:true}).catch(()=>{});
   if(error.status)throw error;
   throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请核对后重试原导出。`,500);
  }

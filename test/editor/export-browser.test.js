@@ -2,17 +2,14 @@ import {createHash} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, mkdir, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
-import { spawn } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
+import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
-const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function coloredPng(r,g,b,a=255){
  const crc=bytes=>{let c=0xffffffff;for(const v of bytes){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
@@ -20,19 +17,7 @@ function coloredPng(r,g,b,a=255){
  const pixels=Buffer.alloc(68);for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*17+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=x===0&&y===0?0:a;}
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
-async function browser(t,root){
- const profile=join(root,'browser-profile'),child=spawn(edge,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
- let port;for(let n=0;n<100;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await delay(100);}}
- assert.ok(port,'本机浏览器应建立隔离调试连接');
- const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json(),socket=new WebSocket(tabs.find(x=>x.type==='page').webSocketDebuggerUrl),pending=new Map();let sequence=0;
- socket.onmessage=event=>{const message=JSON.parse(event.data);if(message.id){const p=pending.get(message.id);pending.delete(message.id);message.error?p.reject(new Error(message.error.message)):p.resolve(message.result);}};
- socket.onclose=()=>{for(const p of pending.values())p.reject(new Error('浏览器连接已关闭'));pending.clear();};
- await once(socket,'open');const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
- return {call,async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();},async evaluate(expression){const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text+': '+result.exceptionDetails.exception?.description);return result.result.value;}};
-}
-
-test('矩形视觉稿真实组合保留外围像素，采用、分析、风格与画布导出共享组合字节且原返回保持',async t=>{
- try{await access(edge);}catch{t.skip('本机未安装 Edge');return;}
+test('矩形视觉稿真实组合保留外围像素，采用、分析、风格与画布导出共享组合字节且原返回保持',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-region-browser-')),envelopes=[];let b;
  t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
@@ -49,7 +34,7 @@ test('矩形视觉稿真实组合保留外围像素，采用、分析、风格�
  await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});const raw=Buffer.from(JSON.stringify({png:rawCandidate.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);await callback('completed',{projectId:p.id,pageId:p.pages[0].id,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(rawCandidate)}});
  p=await call(base);const pending=p.visualDrafts.candidates[0],snapshot=await call(base+'/prepare-visual-composition',{candidateId:pending.id});await call(base+'/text',{content:'组合等待期间的新编辑'});
  const stale=await fetch(origin+base+'/finish-visual-composition',{method:'POST',headers,body:JSON.stringify({candidateId:pending.id,inputDigest:pending.inputDigest,snapshotDigest:snapshot.snapshotDigest,png:source.toString('base64')})});assert.equal(stale.status,409);assert.match((await stale.json()).error,/快照|画布版本/);await call(base+'/undo',{});
- b=await browser(t,root);await b.call('Page.navigate',{url:origin});const wait=async exp=>{for(let n=0;n<150;n++){if(await b.evaluate(exp))return;await delay(30);}throw new Error('等待失败：'+exp);};
+ b=await openIsolatedEdge(t,root);if(!b)return;await b.call('Page.navigate',{url:origin});const wait=async exp=>{for(let n=0;n<150;n++){if(await b.evaluate(exp))return;await delay(30);}throw new Error('等待失败：'+exp);};
  await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);await wait(`document.querySelector('#visual-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
  await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`document.querySelector('#visual-compose')&&!document.querySelector('#visual-compose').hidden`);await b.evaluate(`document.querySelector('#visual-compose').click()`);await wait(`/实际组合已保存/.test(document.querySelector('#visual-status').textContent)`);
  const pixels=await b.evaluate(`(async()=>{const image=document.querySelector('#visual-candidates img');await image.decode();const canvas=document.createElement('canvas');canvas.width=4;canvas.height=4;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);return [...ctx.getImageData(0,0,4,4).data];})()`);
@@ -68,8 +53,7 @@ test('矩形视觉稿真实组合保留外围像素，采用、分析、风格�
  assert.equal(p.visualDrafts.input.detailTarget.source.sha256,candidate.effective.sha256);assert.equal(p.visualDrafts.attempts.length,1);
 });
 
-test('选中美术层经真实画布聊天采用后，范围外导出像素、独立文字数值和压暗蒙层精确保留',async t=>{
- try{await access(edge);}catch{t.skip('本机未安装用于真实绘制的 Edge');return;}
+test('选中美术层经真实画布聊天采用后，范围外导出像素、独立文字数值和压暗蒙层精确保留',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-preservation-browser-')),service=new ProjectService(join(root,'projects')),envelopes=[];let b;
  t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
@@ -82,7 +66,7 @@ test('选中美术层经真实画布聊天采用后，范围外导出像素、�
  const overlay=await add('弹窗外压暗蒙层',coloredPng(0,0,0,128),{x:0,y:0,width:160,height:96});
  const artwork=await add('局部红色美术',coloredPng(255,0,0),{x:20,y:36,width:20,height:20});
  p=await call(base+'/text',{name:'固定文案与数值',content:'领取100',role:'value',style:{fontFamily:'sans-serif',fontSize:14,color:'#00ff00'}});const text=p.pages[0].instances.at(-1);p=await call(base+'/transform',{instanceId:text.id,changes:{x:80,y:10,width:78,height:24}});const original=structuredClone(p.pages[0].instances);
- await call(base+'/save',{});b=await browser(t,root);await b.call('Page.navigate',{url:origin});
+ await call(base+'/save',{});b=await openIsolatedEdge(t,root);if(!b)return;await b.call('Page.navigate',{url:origin});
  const wait=async expression=>{for(let n=0;n<150;n++){if(await b.evaluate(expression))return;await delay(30);}throw new Error('浏览器等待失败：'+expression);};
  await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
  await wait(`document.querySelector('#export-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
@@ -98,8 +82,7 @@ test('选中美术层经真实画布聊天采用后，范围外导出像素、�
  p=await call(base+'/open',{});for(const id of [background.id,overlay.id,text.id])assert.deepEqual(p.pages[0].instances.find(n=>n.id===id),original.find(n=>n.id===id));assert.equal(p.pages[0].instances.find(n=>n.id===text.id).content,'领取100');assert.equal(p.visualDrafts?.attempts?.length??0,0);assert.equal(envelopes.length,1);
 });
 
-test('真实浏览器从顶部导出，预览按独立像素预期显示透明、图片变换、层次与普通文字',async t=>{
- try{await access(edge);}catch{t.skip('本机未安装用于真实绘制的 Edge');return;}
+test('真实浏览器从顶部导出，原快照可重试且保留透明、图片变换、层次与普通文字',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-export-browser-')),service=new ProjectService(join(root,'projects'));
  // 浏览器关闭后才删除测试目录。
  let browserPage;
@@ -111,7 +94,7 @@ test('真实浏览器从顶部导出，预览按独立像素预期显示透明�
  p=await service.addText(p.id,{name:'独立文字',content:'iiii'});const text=p.pages[0].instances[2];await service.transform(p.id,text.id,{x:80,y:10,width:70,height:40});await service.updateText(p.id,text.id,{style:{fontFamily:'monospace',fontSize:20,color:'#00ff00'}});
  p=await service.importPng(p.id,{name:'隐藏图片',bytes:blue});const hidden=p.pages[0].instances[3];await service.transform(p.id,hidden.id,{width:160,height:96});await service.layers(p.id,{action:'visibility',ids:[hidden.id],visible:false});await service.save(p.id);
  const {server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){return {};}}}}));t.after(()=>new Promise(r=>server.close(r)));
- const origin=`http://127.0.0.1:${server.address().port}`;browserPage=await browser(t,root);
+ const origin=`http://127.0.0.1:${server.address().port}`;browserPage=await openIsolatedEdge(t,root);if(!browserPage)return;
  await browserPage.call('Page.navigate',{url:origin});
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`!!document.querySelector('#create-form')`))break;await delay(30);}
  await browserPage.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload();`);
@@ -120,12 +103,40 @@ test('真实浏览器从顶部导出，预览按独立像素预期显示透明�
  assert.equal(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`),false,'新工程引导加载完成后再选择本地编辑');
  await browserPage.evaluate(`document.querySelector('#project-onboarding-later').onclick()`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`))break;await delay(30);}
+ await browserPage.evaluate(`(() => {
+  const request=window.fetch.bind(window);
+  window.fetch=async (path,options)=>{
+   const reply=await request(path,options);
+   if(String(path).endsWith('/prepare-export'))window.exportSnapshot=(await reply.clone().json()).id;
+   if(String(path).endsWith('/finish-export')&&!reply.ok){
+    const body=await reply.text();
+    await new Promise(resolve=>{window.releaseExportFailure=resolve;});
+    return new Response(body,{status:reply.status,headers:reply.headers});
+   }
+   return reply;
+  };
+ })()`);
  await browserPage.evaluate(`document.querySelector('.instance').click();document.querySelector('#export-button').click();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-generate')?.disabled===false`))break;await delay(30);}
  assert.match(await browserPage.evaluate(`document.querySelector('#export-scope').textContent`),/页面 1/);
+ const exportId=await browserPage.evaluate('window.exportSnapshot');
+ assert.match(exportId,/^[0-9a-f-]{36}$/);
+ const destination=join(service.directory(p.id),'exports',exportId),occupied=join(destination,'occupied.txt');
+ await mkdir(destination,{recursive:true});
+ await writeFile(occupied,'受控目录占用');
+ await browserPage.evaluate(`document.querySelector('#export-generate').click()`);
+ await browserPage.wait(`typeof window.releaseExportFailure==='function'`);
+ await browserPage.evaluate(`document.querySelector('#export-back').click()`);
+ await browserPage.evaluate(`(async()=>{window.releaseExportFailure();await new Promise(resolve=>requestAnimationFrame(resolve));})()`);
+ assert.equal(await readFile(occupied,'utf8'),'受控目录占用');
+ await rm(occupied);
+ await rmdir(destination);
+ await browserPage.evaluate(`document.querySelector('#export-button').click()`);
+ await browserPage.wait(`document.querySelector('#export-generate').textContent.includes('重试本次导出')`);
  await browserPage.evaluate(`document.querySelector('#export-generate').click()`);
  let status;for(let n=0;n<200;n++){status=await browserPage.evaluate(`document.querySelector('#export-status').textContent`);if(/导出已完成|导出失败/.test(status))break;await delay(30);}
  assert.match(status,/导出已完成/);
+ assert.equal(await browserPage.evaluate('window.exportSnapshot'),exportId);
  const pixels=await browserPage.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const c=document.createElement('canvas');c.width=160;c.height=96;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);let green=0,minX=1000,maxX=-1;const data=ctx.getImageData(80,10,70,40).data;for(let i=0;i<data.length;i+=4)if(data[i+1]>150&&data[i]<30&&data[i+2]<30&&data[i+3]>150){green++;const x=(i/4)%70;minX=Math.min(minX,x);maxX=Math.max(maxX,x);}return {empty:pixel(0,0),red:pixel(25,25),blueOverRed:pixel(45,35),rotated:pixel(50,25),outside:pixel(65,45),green,greenWidth:maxX-minX+1,links:Array.from(document.querySelectorAll('#export-files a'),a=>a.href)};})()`);
  assert.deepEqual(pixels.empty,[0,0,0,0]);assert.deepEqual(pixels.red,[255,0,0,255]);assert.deepEqual(pixels.blueOverRed,[0,0,255,255]);assert.deepEqual(pixels.rotated,[0,0,255,255]);assert.deepEqual(pixels.outside,[0,0,0,0]);assert.ok(pixels.green>25,'普通文字应在独立文字框中实际绘制为绿色');assert.ok(pixels.greenWidth>=35&&pixels.greenWidth<=48,'20px等宽字体的iiii应按四个约12px字格排列');
  // 独立预期来自真实编辑器 DOM 的浏览器截图，不从导出布局重算字形。

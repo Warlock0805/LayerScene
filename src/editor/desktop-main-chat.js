@@ -28,15 +28,23 @@ async function withDesktopTools({codexHome,desktopPipe,callerThreadId,nodePath=p
 }
 
 // 新建聊天须再次核验服务启动时继承的调用者。
-export function createDesktopMainChat({verifyCaller,...desktop}={}){
+export function createDesktopMainChat({verifyCaller,readProjectCatalog,...desktop}={}){
  const {desktopPipe,callerThreadId}=desktop;
  if(!desktopPipe||!callerThreadId||!verifyCaller)return undefined;
  return async function create({projectId,title,prompt}){
   const caller=await verifyCaller({threadId:callerThreadId});if(caller?.host!=='local'||caller.threadId!==callerThreadId||caller.archived)throw rejected('产品启动调用者尚未通过原生核验，请从同一 Codex 客户端恢复连接。');
   return withDesktopTools(desktop,async({hasTool,tool,invoke})=>{
    if(!['list_projects','create_thread'].every(hasTool))throw rejected('当前正式桌面工具缺少工程主聊天创建能力。');
-   const listed=contents(await tool('list_projects',{})),projects=listed.flatMap(value=>Array.isArray(value)?value:value.projects??[]);if(!projects.some(p=>p.projectId===projectId&&p.hostId==='local'&&p.projectKind==='local'))throw rejected('所选项目未出现在当前桌面真实本机目录，请核对原选择。');
-   let rawResult;try{rawResult=await invoke('create_thread',{title,prompt,target:{type:'project',projectId,environment:{type:'local'}}});}catch(error){if(!error.nativeReturn)throw error;rawResult=error.nativeReturn;}let values=[];try{values=contents(rawResult);}catch{}const result=values.find(v=>v&&typeof v==='object')??{};
+   const listed=contents(await tool('list_projects',{})),local=p=>p.hostId==='local'&&p.projectKind==='local';
+   const projects=listed.flatMap(value=>Array.isArray(value)?value:value.projects??[]).filter(local);
+   let target=projects.find(p=>p.projectId===projectId);
+   if(!target){
+    const catalog=await readProjectCatalog?.();
+    const equivalent=catalog?.projects.find(p=>local(p)&&(p.projectId===projectId||p.aliases?.includes(projectId)));
+    if(equivalent)target=projects.find(p=>p.projectId===equivalent.projectId||equivalent.aliases?.includes(p.projectId));
+   }
+   if(!target)throw rejected('所选项目未出现在当前桌面真实本机目录，请核对原选择。');
+   let rawResult;try{rawResult=await invoke('create_thread',{title,prompt,target:{type:'project',projectId:target.projectId,environment:{type:'local'}}});}catch(error){if(!error.nativeReturn)throw error;rawResult=error.nativeReturn;}let values=[];try{values=contents(rawResult);}catch{}const result=values.find(v=>v&&typeof v==='object')??{};
    return {threadId:result.threadId===caller.threadId?undefined:result.threadId,hostId:result.hostId,rawResult,caller:{host:'local',threadId:caller.threadId}};
   });
  };

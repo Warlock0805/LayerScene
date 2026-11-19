@@ -42,19 +42,21 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
  if(currentSessionDirectory&&!isAbsolute(currentSessionDirectory))throw new Error('当前聊天挑战目录必须为本机绝对目录');
  if(currentSessionMessageDirectory&&!isAbsolute(currentSessionMessageDirectory))throw new Error('当前聊天交付目录必须为本机绝对目录');
  const allowed=allowedThreadIds===undefined?null:new Set(allowedThreadIds);
+ const projectAliases=state=>state['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]??{};
+ const nativeProject=(aliases,id)=>Object.hasOwn(aliases,id)?aliases[id]:id;
  async function inspectThread({threadId,projectId}){
   if((allowed&&!allowed.has(threadId))||typeof threadId!=='string'||!/^[-\w]{1,128}$/.test(threadId)||typeof projectId!=='string')return null;
   let db;
   try{
    const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8'));
-   const nativeProjectId=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]?.[projectId]??projectId;
+   const aliases=projectAliases(global),nativeProjectId=nativeProject(aliases,projectId);
    db=await openIndex(join(codexHome,'state_5.sqlite'));
    const thread=db.prepare('SELECT id,project_id,cwd,archived,name FROM threads WHERE id = ?').get(threadId);
    if(!thread)return null;
    if(thread.project_id!==nativeProjectId){
     // 当前桌面有尚未回填 project_id 的线程。仅在精确桌面归属与 host 同时匹配时采用其权威映射。
     const membership=global['thread-project-assignments']?.[threadId],host=global['thread-project-membership-host-ids']?.[threadId];
-    if(thread.project_id!==null||membership?.projectKind!=='local'||membership.projectId!==projectId||host!=='local')return null;
+    if(thread.project_id!==null||membership?.projectKind!=='local'||nativeProject(aliases,membership.projectId)!==nativeProjectId||host!=='local')return null;
    }
    const project=db.prepare('SELECT id,name FROM projects WHERE id = ?').get(nativeProjectId);
    const roots=db.prepare('SELECT path FROM project_roots WHERE project_id = ? ORDER BY position').all(nativeProjectId);
@@ -65,8 +67,44 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
  }
  // 本机索引仅提供选择器，不声明客户端在线或聊天已完成身份核验。
  async function inspectInheritedCaller({threadId}){let db;try{const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8'));db=await openIndex(join(codexHome,'state_5.sqlite'));const thread=db.prepare('SELECT project_id FROM threads WHERE id = ?').get(threadId),membership=global['thread-project-assignments']?.[threadId];if(!thread||membership&&global['thread-project-membership-host-ids']?.[threadId]!=='local')return null;const projectId=membership?.projectId??thread.project_id;if(typeof projectId!=='string')return null;return inspectThread({threadId,projectId});}catch{return null;}finally{db?.close();}}
- async function readProjectCatalog(){let db;try{db=await openIndex(join(codexHome,'state_5.sqlite'));const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8')),mapping=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]??{},projects=[];for(const project of db.prepare('SELECT id,name FROM projects ORDER BY name,id').all()){const roots=db.prepare('SELECT path FROM project_roots WHERE project_id = ? ORDER BY position').all(project.id),root=roots.find(r=>typeof r.path==='string'&&(isAbsolute(r.path)||win32.isAbsolute(r.path)));if(!root||typeof project.name!=='string'||!project.name.trim())continue;const aliases=Object.entries(mapping).filter(([,nativeId])=>nativeId===project.id).map(([legacyId])=>legacyId);projects.push({projectId:aliases.length===1?aliases[0]:project.id,hostId:'local',projectKind:'local',label:project.name,path:root.path});}return {projects,source:'local-codex-readonly-index',selectionOnly:true};}catch{return null;}finally{db?.close();}}
- async function readProjectThreads({projectId}){let db;try{const catalog=await readProjectCatalog();if(!catalog?.projects.some(p=>p.projectId===projectId))return null;const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8')),nativeId=global['app-server-project-id-by-legacy-project-id-by-host']?.['local:'+codexHome]?.[projectId]??projectId;db=await openIndex(join(codexHome,'state_5.sqlite'));const ids=new Set(db.prepare('SELECT id FROM threads WHERE project_id = ? AND archived = 0').all(nativeId).map(r=>r.id));for(const [threadId,membership]of Object.entries(global['thread-project-assignments']??{}))if(membership?.projectKind==='local'&&membership.projectId===projectId&&global['thread-project-membership-host-ids']?.[threadId]==='local')ids.add(threadId);const threads=[];for(const threadId of ids){const actual=await inspectThread({threadId,projectId});if(actual&&!actual.archived)threads.push({threadId,hostId:'local',projectId,title:actual.threadTitle||threadId});}return {threads,source:'local-codex-readonly-index',selectionOnly:true};}catch{return null;}finally{db?.close();}}
+ async function readProjectCatalog(){
+  let db;
+  try{
+   db=await openIndex(join(codexHome,'state_5.sqlite'));
+   const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8')),projects=[];
+   const mapping=Object.entries(projectAliases(global));
+   for(const project of db.prepare('SELECT id,name FROM projects ORDER BY name,id').all()){
+    const roots=db.prepare('SELECT path FROM project_roots WHERE project_id = ? ORDER BY position').all(project.id);
+    const root=roots.find(row=>typeof row.path==='string'&&(isAbsolute(row.path)||win32.isAbsolute(row.path)));
+    if(!root||typeof project.name!=='string'||!project.name.trim())continue;
+    const legacyIds=mapping.filter(([,nativeId])=>nativeId===project.id).map(([legacyId])=>legacyId);
+    const projectId=legacyIds.length===1?legacyIds[0]:project.id;
+    const aliases=[...new Set([project.id,...legacyIds])].filter(id=>id!==projectId);
+    projects.push({projectId,hostId:'local',projectKind:'local',label:project.name,path:root.path,...(aliases.length?{aliases}:{})});
+   }
+   return {projects,source:'local-codex-readonly-index',selectionOnly:true};
+  }catch{return null;}finally{db?.close();}
+ }
+ async function readProjectThreads({projectId}){
+  let db;
+  try{
+   const catalog=await readProjectCatalog();
+   if(!catalog?.projects.some(p=>p.projectId===projectId||p.aliases?.includes(projectId)))return null;
+   const global=JSON.parse(await readFile(join(codexHome,'.codex-global-state.json'),'utf8'));
+   const aliases=projectAliases(global),nativeId=nativeProject(aliases,projectId);
+   db=await openIndex(join(codexHome,'state_5.sqlite'));
+   const ids=new Set(db.prepare('SELECT id FROM threads WHERE project_id = ? AND archived = 0').all(nativeId).map(row=>row.id));
+   for(const [threadId,membership]of Object.entries(global['thread-project-assignments']??{})){
+    if(membership?.projectKind==='local'&&nativeProject(aliases,membership.projectId)===nativeId&&global['thread-project-membership-host-ids']?.[threadId]==='local')ids.add(threadId);
+   }
+   const threads=[];
+   for(const threadId of ids){
+    const actual=await inspectThread({threadId,projectId});
+    if(actual&&!actual.archived)threads.push({threadId,hostId:'local',projectId,title:actual.threadTitle||threadId});
+   }
+   return {threads,source:'local-codex-readonly-index',selectionOnly:true};
+  }catch{return null;}finally{db?.close();}
+ }
  async function verifyIdentity({proof,challenge}){
   if(!proof||typeof proof!=='object'||!challenge||typeof challenge.operationId!=='string'||typeof challenge.digest!=='string'||!challenge.operationId||!challenge.digest||!Number.isFinite(challenge.createdAt)||!Number.isFinite(challenge.expiresAt)||challenge.createdAt>=challenge.expiresAt)return null;
   if(now()<challenge.createdAt||now()>challenge.expiresAt)return null;

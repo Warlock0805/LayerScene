@@ -413,13 +413,13 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   const layout=isLayout(current),image=!!current?.imageReferenceId;
   const pending=current&&pendingSubmission(current);
   const production=!!productionIntentKind(input.value);
-  submit.disabled=!current?.context||current.submitting||!pending&&!production&&(analysisChoices.selection().model===''||current.invalidReferences||layout&&!layoutStyle.ready(current)||
+  submit.disabled=!current?.context||current.submitting||!pending&&!production&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
    image&&!sameImage(current.imageSource,current.latestImageSource));
   analysisControls.hidden=!!pending||production;
   analysisChoices.setDisabled(!!current?.submitting);
   usageLink.hidden=!current?.usage;
   if(current?.usage)usageLink.href=current.usage.link;
-  submit.textContent=pending?(current.checkedSubmission===pending.operationId?'再次提交原分析':'核对原分析提交'):production?'保存制作要求':current?.usage?'核对用量后提交一次新分析':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
+  submit.textContent=pending?(current.checkedSubmission===pending.operationId?'再次提交原分析':'核对原分析提交'):production?'保存制作要求':analysisChoices.selection().model===''?'核对订阅设置':current?.usage?'核对用量后提交一次新分析':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
   layoutStyle.show(layout,!!current?.submitting);
   input.disabled=find('references').disabled=!!current?.submitting;
   readSource.disabled=!current?.context||current.submitting||current.readingSource||!sources.value;
@@ -589,13 +589,9 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(!current.sourceRevisionId){feedback.textContent='请先在要制作的方案上选择“基于这版继续”。';return;}
    return recordProduction(current,{kind,revisionId:current.sourceRevisionId,source:'message',text});
   }
-  const {model,reasoningEffort,accountId}=analysisChoices.selection();
-  if(!observed&&(model===''||current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current)||
+  if(!observed&&(current.invalidReferences||isLayout(current)&&!layoutStyle.ready(current)||
    current.imageReferenceId&&!sameImage(current.imageSource,current.latestImageSource)))return;
-  if(!observed&&current.usage&&!confirm('已在 ChatGPT 用量设置核对，并提交这项新分析进行一次订阅用量尝试？'))return;
-  const payload=observed?observed.payload:{...(current.usage?{usageRetry:true}:{}),pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
-   ...(model?{model,analysisAccountId:accountId}:{}),
-   ...(reasoningEffort?{reasoningEffort}:{}),
+  const payload=observed?.payload??{pageId:current.pageId,expectedPageDigest:current.context.pageDigest,expectedInterfaceVersionId:current.context.interfaceVersionId,text,
    ...(current.suite?{kind:'ui-suite-planning',suite:current.suite}:{}),
    referenceSelections:[...current.choices.values()].map(({projectId,kind,id,digest})=>({projectId,kind,id,digest})),...(current.sourceRevisionId?{sourceRevisionId:current.sourceRevisionId}:{}),
    ...(current.productionReviewId?{productionReviewId:current.productionReviewId}:{}),
@@ -604,9 +600,28 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   saveDraft(current);
   current.submitting=true;
   updateButtons(current);
-  clearTimeout(timer);
   let pending,sent=false;
   try{
+   if(!observed){
+    const shownAccount=analysisChoices.selection().accountId;
+    const subscription=await api('/api/subscription');
+    if(scope!==current)return;
+    analysisChoices.setOptions(subscription.analysisOptions);
+    const {model,reasoningEffort,accountId}=analysisChoices.selection();
+    current.usage=subscription.usage?.canTryOnce?subscription.usage:null;
+    if(shownAccount&&accountId&&shownAccount!==accountId){
+     feedback.textContent='订阅账号已切换。请核对当前模型和推理强度后提交。';
+     return;
+    }
+    if(!accountId||!model){
+     feedback.textContent=model===''?'所选模型已不可用，请重新选择。':'请连接当前 ChatGPT 订阅并检查模型目录。';
+     return;
+    }
+    if(current.usage&&!confirm('已在 ChatGPT 用量设置核对，并提交这项新分析进行一次订阅用量尝试？'))return;
+    Object.assign(payload,{model,analysisAccountId:accountId,...(reasoningEffort?{reasoningEffort}:{}),...(current.usage?{usageRetry:true}:{})});
+   }
+   clearTimeout(timer);
+   current.refreshId++;
    const attempt=await withSubmissionLock(current,()=>{
     const original=pendingSubmission(current)??observed;
     if(original)return {pending:original,check:current.checkedSubmission!==original.operationId};

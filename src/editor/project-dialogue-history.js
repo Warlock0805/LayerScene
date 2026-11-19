@@ -39,18 +39,30 @@ export function dialogueHandoff(project,pageId) {
  return {sections,chats:dialogueHistoryChats(project),notes:dialogueHistoryNotes(project)};
 }
 
+function historySlots(source,role){
+ return [source[role],...(role==='editing'?records(source.interfaces).map(item=>item.editing):[])];
+}
+
 export function dialogueHistoryChats(project) {
  const state=project.conversationBindings;
  const sources=[{...state,projectId:project.id},...records(state?.sources)];
  const chats=new Map();
- for(const source of sources)for(const role of ['planning','editing']){
-  const legacyRole=role==='planning'?'界面设计':'组件制作';
-  const slots=[source[role],...(role==='editing'?records(source.interfaces).map(item=>item.editing):[])];
-  for(const slot of slots)for(const binding of [slot?.current,...records(slot?.history)]){
-   if(!binding?.id||!binding.threadId||!binding.host||!binding.projectId)continue;
-   const key=digest([binding.host,binding.projectId,binding.threadId]);
-   if(!chats.has(key))chats.set(key,{key,role:legacyRole,title:binding.title,host:binding.host,threadId:binding.threadId,
-    codexProjectId:binding.projectId,codexProjectName:source.codexProject?.name,sourceProjectId:source.projectId});
+ for(const source of sources){
+  const historical=records(source.projectHistory);
+  const snapshots=[source,...historical.toReversed()];
+  for(const snapshot of snapshots)for(const role of ['planning','editing']){
+   const legacyRole=role==='planning'?'界面设计':'组件制作';
+   for(const slot of historySlots(snapshot,role))for(const binding of [slot?.current,...records(slot?.history)]){
+    if(!binding?.id||!binding.threadId||!binding.host||!binding.projectId)continue;
+    const key=digest([binding.host,binding.projectId,binding.threadId]);
+    if(chats.has(key))continue;
+    const matchesProject=project=>project?.host===binding.host&&project.projectId===binding.projectId;
+    const original=historical.find(item=>matchesProject(item.codexProject)&&historySlots(item,role)
+     .some(slot=>slot?.current?.id===binding.id||records(slot?.history).some(entry=>entry.id===binding.id)));
+    const originalProject=original?.codexProject??(matchesProject(source.codexProject)?source.codexProject:null);
+    chats.set(key,{key,role:legacyRole,title:binding.title,host:binding.host,threadId:binding.threadId,
+     codexProjectId:binding.projectId,codexProjectName:originalProject?.name,sourceProjectId:source.projectId});
+   }
   }
  }
  return [...chats.values()];

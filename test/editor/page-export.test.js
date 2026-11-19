@@ -1,8 +1,9 @@
 import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, rename } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, rename, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -201,12 +202,53 @@ test('损坏素材、缺失字体与缺件保留准确状态，失败保护已�
  await assert.rejects(service.exportFile(p.id,one.id,'../../project.json'),/标识无效/);
  assert.equal(service.current(p.id).pages[0].instances.length,2);
  await writeFile(join(service.directory(p.id),'assets',`${image.versionId}.png`),png);
- const third=await prepare();
- await mkdir(join(service.directory(p.id),'exports',`.pending-${third.id}`,'assets'),{recursive:true});
- await writeFile(join(service.directory(p.id),'exports',`.pending-${third.id}`,'preview.png'),'occupied');
- await assert.rejects(service.finishPageExport(p.id,{exportId:third.id,png:png.toString('base64'),fonts:[{instanceId:text.id,fontFamily:'sans-serif',available:true}]}),/导出失败/);
- assert.equal((await readdir(join(service.directory(p.id),'exports'))).includes(third.id),false);
+ const third=await prepare(),root=join(service.directory(p.id),'exports'),destination=join(root,third.id);
+ const finish={exportId:third.id,png:png.toString('base64'),fonts:[{instanceId:text.id,fontFamily:'sans-serif',available:true}]};
+ await mkdir(destination);
+ const occupied=join(destination,'existing.txt');
+ await writeFile(occupied,'受控发布冲突');
+ await assert.rejects(service.finishPageExport(p.id,finish),/导出失败/);
+ assert.equal(await readFile(occupied,'utf8'),'受控发布冲突');
+ await rm(occupied);
+ await rmdir(destination);
+ assert.equal((await service.finishPageExport(p.id,finish)).id,third.id);
+ assert.deepEqual((await service.exportFile(p.id,third.id,'preview.png')).bytes,png);
+ assert.equal((await readdir(root)).some(name=>name.startsWith('.pending-'+third.id)),false);
  assert.deepEqual((await service.exportFile(p.id,one.id,'preview.png')).bytes,png);
+});
+
+test('新快照导出成功后重开面板不会恢复先前的迟到失败',async t=>{
+ const {service,p,png}=await fixture(t),attempts=[];
+ const finish=service.finishPageExport.bind(service);
+ service.finishPageExport=(id,input)=>{
+  attempts.push(input.exportId);
+  if(attempts.length===1)throw service.editError('受控写入失败',500);
+  return finish(id,input);
+ };
+ const {server,origin}=await startTestServer(()=>createEditorServer({service,codex:{
+  routing:false,threadId:'00000000-0000-0000-0000-000000000001',
+  transport:{async submit(){assert.fail('导出不派发聊天请求');}}
+ }}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const page=await openEditorPage({origin,projectId:p.id,previewPng:png.toString('base64')});
+ t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('#export-button');
+ const gate=page.delayNextResponse({path:'/api/projects/'+p.id+'/finish-export'});
+ const first=page.click('#export-generate');
+ await gate.arrived;
+ try{
+  await page.click('#export-back');
+  await page.click('#export-button');
+ }finally{gate.release();}
+ await first;
+ await page.click('#export-generate');
+ assert.match(page.$('#export-status').textContent,/导出已完成/);
+ assert.equal(attempts.length,2);
+ assert.notEqual(attempts[0],attempts[1]);
+ await page.click('#export-back');
+ await page.click('#export-button');
+ assert.match(page.$('#export-generate').textContent,/导出原始组件/);
 });
 
 test('HTTP导出入口校验凭据，迟到预览不覆盖新编辑，交付文件只能读取固定清单',async t=>{

@@ -242,6 +242,13 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   const operation={...view(r),inputDigest:r.challenge.digest,bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!(r.creation?.result||r.identity),bindingSaved:!!r.binding,creationPermissionGranted:!!r.creation,kind:r.creation?'threads.create':'threads.inspect',workspaceId:r.projectId,state:r.state==='ready'?'bound':chosen&&['failed','unknown'].includes(state)?state:['unknown','failed','pending-save'].includes(r.creation?.state)?r.creation.state:r.state==='prepared'?'initializing':r.state,delivery,message:r.state==='ready'?'所选主聊天已通过原生核验并保存。':r.message??r.selection?.message??r.creation?.message??'正在等待所选主聊天打开精确挑战并回写；业务尚未派发。'};
   if(chosen||r.creation)operation.codexProjectId=r.expectedProject.projectId;
   if(r.projectSelectionGeneration)operation.projectSelectionGeneration=r.projectSelectionGeneration;
+  if(r.creation){
+   operation.creationAttempt=r.creation.attempt??1;
+   operation.creationRetryAllowed=r.creation.state==='failed';
+   if(operation.creationRetryAllowed)operation.message='桌面明确未接受创建。连接恢复后，可重试创建或选择已有聊天。';
+   else if(state==='failed')operation.state='failed';
+   else if(operation.expired&&state!=='bound')operation.message='原创建的核验已到期。可从已有聊天选择目标并重新核验，原创建记录仍可查询。';
+  }
   if(r.creation?.result?.hostId==='local'&&validId(r.creation.result.threadId))
    operation.createdThreadId=r.creation.result.threadId;
   if(chosen){
@@ -286,8 +293,20 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  async function create(id,input){
   if(!createMainThread)fail('当前桌面尚未接入自动创建契约',503);if(input.confirmed!==true||!['planning','editing'].includes(input.role))fail('请明确准备本工程主聊天职责',400);
   const state=selection(id);if(!state.codexProject||state.planning.current||state.editing.current)fail('自动首次创建只适用于已选项目且尚无主聊天的工程');
-  const operationId='first-main-'+hash([id,state.codexProject.host,state.codexProject.projectId,...(state.projectSelectionGeneration?[state.projectSelectionGeneration]:[])]),old=await read(operationId);if(old?.creation)return selectionView(await resumeCreation(old));
-  await begin(id,{confirmed:true,role:old?.role??input.role,operationId,codexProjectId:state.codexProject.projectId});const r=await load(id,operationId);r.creation={state:'invoking',delivery:{status:'submitting'},message:'已保存单次创建许可，正在通过既有桌面准备工程主聊天；业务尚未派发。'};await save(r);creating.add(operationId);
+  let operationId='first-main-'+hash([id,state.codexProject.host,state.codexProject.projectId,...(state.projectSelectionGeneration?[state.projectSelectionGeneration]:[])]);
+  let old=await read(operationId),attempt=1;
+  while(old?.creation?.state==='failed'){
+   // 同一次明确重试始终落在同一个后继操作。未知、已创建及待保存结果继续沿原标识核对。
+   const nextId='first-main-'+hash([old.operationId]),next=await read(nextId);
+   if(!next?.creation&&(input.firstChat!==true||input.retryCreationId!==old.operationId))break;
+   operationId=nextId;old=next;attempt++;
+  }
+  if(old?.creation)return selectionView(await resumeCreation(old));
+  if(input.retryCreationId&&attempt===1)fail('原聊天创建不属于当前项目或已变化，请刷新后重新核对');
+  await begin(id,{confirmed:true,role:old?.role??input.role,operationId,codexProjectId:state.codexProject.projectId});
+  const r=await load(id,operationId);
+  r.creation={attempt,state:'invoking',delivery:{status:'submitting'},message:'已保存单次创建许可，正在通过既有桌面准备工程主聊天；业务尚未派发。'};
+  await save(r);creating.add(operationId);
   setImmediate(()=>{void(async()=>{try{try{await getConnectionGeneration();assertFrozen(r);}catch(error){error.delivery='rejected';throw error;}const result=await createMainThread({operationId,projectId:r.expectedProject.projectId,title:service.current(id).name+' · 工程主聊天',prompt:'这是用户从 LayerScene 编辑器创建的工程主聊天。本轮只回复「工程主聊天已创建。」并立即结束当前回合。不要等待或轮询后续消息，不要调用工具或执行业务。身份核验通知会在后续独立回合送达。'});creationReturns.set(operationId,copy(result));}catch(error){await lock(async()=>{const latest=await load(id,operationId);latest.creation={...latest.creation,state:error.delivery==='rejected'?'failed':'unknown',delivery:{status:error.delivery==='rejected'?'failed':'unknown'},message:error.delivery==='rejected'?'桌面未接受创建，请核对原操作与当前连接。':'聊天创建结果未知，请核对原操作，不会再次创建。'};await save(latest);});}finally{creating.delete(operationId);}await resumeCreation(r);})().catch(()=>{});});return selectionView(r);
  }
  async function prepareSelected(id,input,{existingOnly=false}={}){

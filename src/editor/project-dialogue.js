@@ -8,6 +8,7 @@ import {digest} from './reference-planning.js';
 import {dialoguePageVersion, externalDialogueReferences, freezeDialogueReferences, localDialogueReferences, normalizeDialogueSelections} from './project-dialogue-references.js';
 import {dialogueHandoff} from './project-dialogue-history.js';
 import {archivedDialogueReturn} from './portable-project.js';
+import {purgeReceipt} from './project-purge.js';
 import {applySuiteDialogue,currentSuiteDialogue,freezeSuiteDialogue,normalizeSuiteDialogueInput,reviseSuiteDialogue,suiteDialogueKind,suiteDialogueRequest,suiteDialogueSourceMatches,validateSuiteDialogue} from './dialogue-suite-planning.js';
 import {analysisImageReadable, freezeAnalysisImage, imageAnalysisBase, imageAnalysisIsCurrent, imageAnalysisKind,
  prepareImageComponentAnalysis, previousImageList, saveImageAnalysisList, selectedAnalysisImage, validateImageComponentResult} from './image-component-analysis.js';
@@ -470,10 +471,14 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    }));
    if(!dispatch)return;
    const response=await dispatch.response;
-   const outcome=closed?null:subscription.recordAnalysisOutcome({...response,accountId:authorization.accountId,projectId:id,requestId:task.id});
-   const [record]=await Promise.all([preserveReturn(id,task,response,dispatchEvidenceId),outcome?.catch(()=>{})]);
-   if(closed)return;
-   await service.candidateOperation(id,()=>publishReturn(id,task,record));
+   const outcome=closed?null:subscription.recordAnalysisOutcome({...response,accountId:authorization.accountId,projectId:id,requestId:task.id}).catch(()=>{});
+   await service.candidateOperation(id,async()=>{
+    // 永久删除与原返回保存使用同一工程锁，清除开始后只更新订阅用量。
+    if(await purgeReceipt(service,id)){await outcome;return;}
+    const record=await preserveReturn(id,task,response,dispatchEvidenceId);
+    await outcome;
+    if(!closed)await publishReturn(id,task,record);
+   });
   }finally{
    release?.();
    active.delete(key);
@@ -623,7 +628,13 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    project=JSON.parse(await readFile(join(service.directory(id),'project.json'),'utf8'));
    if(project.id!==id)return new Map();
    tasks=new Map(tasksOf(project).filter(task=>requested.has(task?.id)&&task.context?.projectId===id).map(task=>[task.id,task]));
-  }catch{return new Map();}
+  }catch(error){
+   if(error.code==='ENOENT'){
+    const receipt=await purgeReceipt(service,id).catch(()=>null);
+    if(receipt)return new Map(requestIds.map(requestId=>[requestId,{kind:'purged-project'}]));
+   }
+   return new Map();
+  }
   const outcomes=new Map();
   for(const requestId of requestIds)outcomes.set(requestId,await classifyOriginalOutcome(id,tasks.get(requestId),project));
   return outcomes;

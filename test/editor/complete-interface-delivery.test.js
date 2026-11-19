@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
+import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
 const componentThread='00000000-0000-0000-0000-000000000062';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -27,7 +27,7 @@ function solidPng(r,g,b,a=255,{width=2,height=2,transparentBorder=false}={}){
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 
-test('完整奖励弹窗由正式制作入口持续装配两件和三条文字，实际整屏审核后保存交付并独立恢复',async t=>{
+test('完整奖励弹窗由正式制作入口持续装配两件和三条文字，实际整屏审核后保存交付并独立恢复',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-complete-interface-')),projects=join(root,'projects'),envelopes=[],requests=[];
  let service=new ProjectService(projects),live,b;
  t.after(async()=>{await b?.close();if(live){live.server.closeAllConnections();await new Promise(r=>live.server.close(r));}await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});

@@ -71,7 +71,13 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!id)return {projects:[],operation:null};
   service.current(id);
   const catalog=await readProjectCatalog?.();
-  if(catalog)return {...catalog,liveLocalCatalog:true,operation:null};
+  if(catalog){
+   const selected=service.conversationState(id).codexProject;
+   const projects=catalog.projects.map(item=>selected&&item.hostId===selected.host&&item.aliases?.includes(selected.projectId)
+    ?{...item,projectId:selected.projectId,aliases:[item.projectId,...item.aliases.filter(alias=>alias!==selected.projectId)]}
+    :item);
+   return {...catalog,projects,liveLocalCatalog:true,operation:null};
+  }
   const cached=await read('projects-cache-'+hash(id));
   if(cached?.projects?.length)return {projects:cached.projects,operation:cached.operation??null};
   if(readProjectCatalog)fail('本机项目目录暂时无法核对；可使用连接说明入口完成原生核验。',503);
@@ -81,7 +87,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
  async function refresh(input){return serial(async()=>view(await prepare(input.operationId,{kind:'projects.list',workspaceId:input.workspaceId})));}
  async function select(id,input){return serial(async()=>{
   const previous=service.conversationState(id).codexProject,catalog=await projects(id);
-  const available=catalog.projects.find(p=>p.projectId===input.projectId&&p.hostId===input.host&&p.projectKind==='local');
+  const available=catalog.projects.find(p=>p.hostId===input.host&&p.projectKind==='local'&&
+   (p.projectId===input.projectId||catalog.liveLocalCatalog===true&&p.aliases?.includes(input.projectId)));
   if(!available)fail('请刷新并选择当前宿主中可用的本机Codex项目');
   const removedProject=catalog.liveLocalCatalog===true&&previous?.host==='local'&&available.hostId==='local'&&
    !catalog.projects.some(p=>p.projectId===previous.projectId&&p.hostId===previous.host)?previous:null;

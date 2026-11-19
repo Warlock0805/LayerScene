@@ -38,6 +38,78 @@ async function setup(t){
 async function inspect(first,directory){const response=await first.request('/api/data-location/migration/inspect',{directory});assert.equal(response.status,200,await response.clone().text());return response.json();}
 async function migrate(first,directory){const plan=await inspect(first,directory);return first.request('/api/data-location/migrate',{directory,inspectionId:plan.inspectionId,confirmed:true});}
 
+test('冷启动可识别旧版本在已永久删除工程留下的目录，其他工程仍可打开',async t=>{
+ const f=await setup(t),first=await f.start();
+ const create=async name=>(await first.request('/api/projects',{name,width:256,height:256})).json();
+ const purged=await create('已永久删除'),kept=await create('仍可打开');
+ const savedProject=await fs.readFile(join(first.location.root,purged.id,'project.json'));
+ const base='/api/projects/'+purged.id;
+ assert.equal((await first.request(base+'/delete-project',{revision:purged.revision,operationId:'archive-legacy'})).status,200);
+ assert.equal((await first.request(base+'/purge-project',{revision:purged.revision,operationId:'purge-legacy',confirmed:true})).status,200);
+ const remaining=join(first.location.root,purged.id,'generation','project-dialogue');
+ await fs.mkdir(remaining,{recursive:true});
+ const evidence=join(remaining,'f'.repeat(64)+'.json');
+ await fs.writeFile(evidence,'旧版本的迟到回执');
+ const cold=await f.start();
+ assert.equal(cold.location.state().status,'ready');
+ assert.deepEqual((await(await cold.request('/api/projects?includeDeleted=1')).json()).map(p=>p.id),[kept.id]);
+ assert.equal((await cold.request('/api/projects/'+kept.id+'/open',{})).status,200);
+ assert.equal(await fs.readFile(evidence,'utf8'),'旧版本的迟到回执');
+ const receiptFile=join(first.location.root,'.purged-projects',purged.id+'.json');
+ const receipt=JSON.parse(await fs.readFile(receiptFile,'utf8'));
+ const {directoryIdentity,...legacyReceipt}=receipt;
+ await fs.writeFile(receiptFile,JSON.stringify({...legacyReceipt,state:'removing'}));
+ const archived=join(first.location.root,'.purged-projects',purged.id);
+ await fs.mkdir(archived);
+ await fs.writeFile(join(archived,'project.json'),savedProject);
+ const wrongReceipt=join(first.location.root,'.purged-projects','00000000-0000-0000-0000-000000000045.json');
+ await fs.writeFile(wrongReceipt,JSON.stringify({...legacyReceipt,state:'removing'}));
+ const interrupted=await f.start();
+ assert.equal(interrupted.location.state().status,'ready');
+ const pending=(await(await interrupted.request('/api/projects?includeDeleted=1')).json()).find(p=>p.id===purged.id);
+ assert.equal(pending.purgePending,true);
+ assert.ok((await(await interrupted.request('/api/projects')).json()).some(p=>p.id===kept.id));
+ await fs.rm(wrongReceipt);
+ const unrelated=join(first.location.root,purged.id,'user.txt');
+ await fs.writeFile(unrelated,'新文件仍须保留');
+ assert.equal((await interrupted.request(base+'/purge-project',receipt.input)).status,500);
+ assert.equal(await fs.readFile(unrelated,'utf8'),'新文件仍须保留');
+ await fs.rm(join(archived,'project.json'));
+ await fs.rmdir(archived);
+ assert.equal((await interrupted.request(base+'/purge-project',receipt.input)).status,500);
+ assert.equal(await fs.readFile(unrelated,'utf8'),'新文件仍须保留');
+ const moved=join(f.temporary,'保留待核对文件');
+ await fs.rename(join(first.location.root,purged.id),moved);
+ await fs.writeFile(receiptFile,JSON.stringify({...receipt,state:'removing'}));
+ const replacementDirectory=join(archived,'unknown.txt');
+ await fs.mkdir(archived);
+ await fs.writeFile(replacementDirectory,'非原目录');
+ assert.equal((await interrupted.request(base+'/purge-project',receipt.input)).status,500);
+ assert.equal(await fs.readFile(replacementDirectory,'utf8'),'非原目录');
+ await fs.writeFile(receiptFile,JSON.stringify({...legacyReceipt,state:'removing'}));
+ await fs.writeFile(join(archived,'project.json'),JSON.stringify({id:purged.id,name:purged.name,schemaVersion:1,revision:purged.revision}));
+ assert.equal((await interrupted.request(base+'/purge-project',receipt.input)).status,500);
+ assert.equal(await fs.readFile(replacementDirectory,'utf8'),'非原目录');
+ await fs.rm(replacementDirectory);
+ await fs.writeFile(join(archived,'project.json'),savedProject);
+ assert.equal((await interrupted.request(base+'/purge-project',receipt.input)).status,200);
+ await assert.rejects(fs.stat(remaining),{code:'ENOENT'});
+ await assert.rejects(fs.stat(archived),{code:'ENOENT'});
+ assert.equal(await fs.readFile(join(moved,'user.txt'),'utf8'),'新文件仍须保留');
+ const unknown=join(first.location.root,'00000000-0000-0000-0000-000000000046');
+ await fs.mkdir(unknown);
+ assert.equal((await openDataLocation(f.options)).state().status,'unavailable');
+ await fs.rmdir(unknown);
+ await fs.rename(join(first.location.root,kept.id),join(f.temporary,'另存的受控工程'));
+ await fs.rm(join(first.location.root,'.layerscene-data.json'));
+ await fs.writeFile(receiptFile,JSON.stringify({...receipt,state:'removing'}));
+ assert.equal((await openDataLocation(f.options)).state().status,'ready');
+ await fs.writeFile(receiptFile,JSON.stringify({id:purged.id,state:'removing',input:{confirmed:true}}));
+ assert.equal((await openDataLocation(f.options)).state().status,'unavailable');
+ await fs.writeFile(receiptFile,JSON.stringify({...receipt,state:'removing',input:{...receipt.input,deleteBackups:true}}));
+ assert.equal((await openDataLocation(f.options)).state().status,'unavailable');
+});
+
 async function diagnosed(t,state){
  const f=await setup(t),sent=[],proofs=new Map(),first=await f.start({serverOptions:{codex:{verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId),transport:{async submit(e){sent.push(e);if(state==='unknown')throw Error('受控未知投递');return {};}}}}});
  const p=await(await first.request('/api/projects',{name:'诊断目录恢复',width:256,height:256})).json();await managed(first,p);

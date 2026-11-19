@@ -3,15 +3,13 @@ import {isDeepStrictEqual} from 'node:util';
 import {resolve} from 'node:path';
 import {unlink} from 'node:fs/promises';
 import {checkedPurgeFile, purgeResourceDetails, purgeDependencies} from './resource-purge.js';
+import {pendingResourceWork} from './resource-presence.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
 export function pageDeletionBlocker(p,pageId){
- const pending=new Set(['queued','running','unknown','submitting','dispatched','permission_consumed']);
- const requests=[...(p.instanceEditing?.requests??[]),...(p.referencePlanning?.requests??[]),...(p.visualDrafts?.requests??[]),...(p.visualDrafts?.attempts??[])];
- const active=requests.some(r=>(r.context?.pageId??r.inputContext?.pageId??r.pageId)===pageId&&pending.has(r.status));
- const generating=(p.componentGeneration?.tasks??[]).some(r=>r.pageId===pageId&&(r.inFlight||pending.has(r.requestStatus??r.status)));
- return active||generating?'有进行中或待核对的任务，请先完成或核对任务后再删除':null;
+ return pendingResourceWork(p).some(item=>item.pageId===pageId||item.pageIds?.includes(pageId))?
+  '有进行中或待核对的任务，请先完成或核对任务后再删除':null;
 }
 function selection(s,input){
  if(!input||!['page','version','reference'].includes(input.kind)||!['delete','restore','purge'].includes(input.mode))throw s.editError('资源操作类型无效');

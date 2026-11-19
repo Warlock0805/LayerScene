@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdir, open, readFile, rename, rm, stat} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {join, relative, resolve, isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
 import {subscriptionError} from './subscription-provider.js';
@@ -83,5 +83,18 @@ export function createSubscriptionStore({privateDirectory=defaultPrivateDirector
    throw storageFailure();
   }
  }
- return {read,write:data=>writeFile(path,data,true),readUsage,writeUsage:data=>writeFile(usagePath,data,false)};
+ function usageOutcomePath({accountId,projectId,requestId}) {
+  const key=createHash('sha256').update(JSON.stringify([accountId,projectId,requestId])).digest('hex');
+  return join(directory,'usage-outcome-'+key+'.json');
+ }
+ async function readUsageOutcome(selectors) {
+  assertSeparate();
+  try{
+   const saved=JSON.parse(await readFile(usageOutcomePath(selectors),'utf8'));
+   if(saved.version===1&&Object.keys(selectors).every(field=>saved[field]===selectors[field]))return saved;
+  }catch{}
+  return null;
+ }
+ return {read,write:data=>writeFile(path,data,true),readUsage,writeUsage:data=>writeFile(usagePath,data,false),
+  readUsageOutcome,writeUsageOutcome:data=>writeFile(usageOutcomePath(data),{version:1,...data},false)};
 }

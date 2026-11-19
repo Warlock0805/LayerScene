@@ -67,8 +67,10 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    const lock=join(directory,'.transaction-lock');
    for(let attempt=0;;attempt++)try{await mkdir(lock,{mode:0o700});break;}catch(error){
     if(error.code!=='EEXIST')throw error;
-    const info=await lstat(lock);if(info.isSymbolicLink()||!info.isDirectory())fail('当前会话交付锁不是普通目录');
     if(attempt>=100)fail('当前会话交付保存忙碌或需核对原保存状态',503);
+    const info=await lstat(lock).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+    if(!info)continue;
+    if(info.isSymbolicLink()||!info.isDirectory())fail('当前会话交付锁不是普通目录');
     await delay(20);
    }
    try{

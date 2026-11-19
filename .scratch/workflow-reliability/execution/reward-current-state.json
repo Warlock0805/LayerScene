@@ -675,8 +675,8 @@
         },
         "rowDigest": "08e3873482de62626dcc2584ab2e0706224cf3b1c9f3ede037e69d1f32534ec2"
       },
-      "status": "queued",
-      "error": null,
+      "status": "unknown",
+      "error": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
       "requestId": "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
       "taskId": "c3e4989e-a894-4f11-af65-40f793da99e3",
       "reuseCandidates": [
@@ -1191,7 +1191,7 @@
         ]
       }
     },
-    "enabled": true
+    "enabled": false
   },
   "productionReview": {
     "status": "pending-visual-review",
@@ -1216,8 +1216,8 @@
         "requestId": "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
         "taskId": "c3e4989e-a894-4f11-af65-40f793da99e3",
         "production": "queued",
-        "requestStatus": "queued",
-        "error": null,
+        "requestStatus": "unknown",
+        "error": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
         "execution": {
           "state": "queued",
           "queueReason": "等待组件制作聊天派发无历史执行者"
@@ -1285,13 +1285,13 @@
       "ownerId": null,
       "batchId": "fb91383e-f6c2-4692-a973-4cc2ea73ec14",
       "requestId": null,
-      "status": "not_started",
+      "status": "paused",
       "nextAction": "continue_page_closeout",
       "gaps": [
         {
           "kind": "component",
           "componentId": "C01",
-          "message": "弹窗底板 尚无合格素材"
+          "message": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。"
         },
         {
           "kind": "component",
@@ -2888,8 +2888,8 @@
           "num_last_images_to_include",
           "transparent_background"
         ],
-        "requestStatus": "queued",
-        "error": null,
+        "requestStatus": "unknown",
+        "error": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
         "response": null,
         "request": {
           "requestId": "cb174bc3-dc20-4855-b70d-540d0ebcb0b5",
@@ -3368,13 +3368,13 @@
             }
           },
           "text": "按已批准清单制作本件；实际观察、冻结契约、生成、审核并在原预算内修正，合格即停止。普通文字保持独立。",
-          "status": "queued",
-          "revision": 2,
+          "status": "unknown",
+          "revision": 3,
           "lastConfirmedStatus": "queued",
           "response": null,
-          "error": null,
+          "error": "等待聊天响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。",
           "createdAt": "2026-11-07T02:03:14.902Z",
-          "updatedAt": "2026-11-07T02:03:15.614Z",
+          "updatedAt": "2026-11-07T02:18:14.946Z",
           "context": {
             "kind": "component-generation",
             "id": "c3e4989e-a894-4f11-af65-40f793da99e3",

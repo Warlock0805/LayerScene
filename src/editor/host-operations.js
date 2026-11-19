@@ -67,12 +67,25 @@ export function createHostOperations({service,availability,knownConnectionGenera
   void dispatch().catch(()=>{});
   return record;
  }
- async function projects(id){if(!id)return {projects:[],operation:null};service.current(id);const r=await read('projects-cache-'+hash(id));if(r?.projects?.length)return {projects:r.projects,operation:r.operation??null};if(readProjectCatalog){const catalog=await readProjectCatalog();if(!catalog)fail('本机项目目录暂时无法核对；可使用连接说明入口完成原生核验。',503);return {...catalog,operation:null};}managementBinding(id);return {projects:[],operation:null};}
+ async function projects(id){
+  if(!id)return {projects:[],operation:null};
+  service.current(id);
+  const catalog=await readProjectCatalog?.();
+  if(catalog)return {...catalog,liveLocalCatalog:true,operation:null};
+  const cached=await read('projects-cache-'+hash(id));
+  if(cached?.projects?.length)return {projects:cached.projects,operation:cached.operation??null};
+  if(readProjectCatalog)fail('本机项目目录暂时无法核对；可使用连接说明入口完成原生核验。',503);
+  managementBinding(id);
+  return {projects:[],operation:null};
+ }
  async function refresh(input){return serial(async()=>view(await prepare(input.operationId,{kind:'projects.list',workspaceId:input.workspaceId})));}
  async function select(id,input){return serial(async()=>{
-  const available=(await projects(id)).projects.find(p=>p.projectId===input.projectId&&p.hostId===input.host&&p.projectKind==='local');
+  const previous=service.conversationState(id).codexProject,catalog=await projects(id);
+  const available=catalog.projects.find(p=>p.projectId===input.projectId&&p.hostId===input.host&&p.projectKind==='local');
   if(!available)fail('请刷新并选择当前宿主中可用的本机Codex项目');
-  return service.selectCodexProject(id,{host:available.hostId,projectId:available.projectId,name:available.label,actor:'user'});
+  const removedProject=catalog.liveLocalCatalog===true&&previous?.host==='local'&&available.hostId==='local'&&
+   !catalog.projects.some(p=>p.projectId===previous.projectId&&p.hostId===previous.host)?previous:null;
+  return service.selectCodexProject(id,{host:available.hostId,projectId:available.projectId,name:available.label,actor:'user',expectedProjectId:input.expectedProjectId,removedProject});
  });}
  const selection=(id,input)=>{
   const current=service.conversationState(id,input),selected=current.codexProject;

@@ -654,8 +654,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const retireBatchRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/retire-unstarted-batch$/);
       if(retireBatchRoute&&req.method==='GET')return send(200,unstartedBatchRetirementState(service,retireBatchRoute[1],url.searchParams.get('batchId')));
       if(retireBatchRoute&&req.method==='POST')return send(200,await retireUnstartedBatch(service,retireBatchRoute[1],body));
-      const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|claim|reuse|renew-begin|renew-complete|status))?$/);
-      if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[{'renew-begin':'renewBegin','renew-complete':'renewComplete'}[action]??action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
+      const currentSessionRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/current-session(?:\/(begin|complete|verify-selection|claim|reuse|renew-begin|renew-complete|status))?$/);
+      if(currentSessionRoute){const [,id,action]=currentSessionRoute;if(req.method==='POST'&&action&&action!=='status')return send(200,await currentSession[{'renew-begin':'renewBegin','renew-complete':'renewComplete','verify-selection':'verifySelection'}[action]??action](id,body));if(req.method==='GET'&&(!action||action==='status'))return send(200,await currentSession.inspect(id,url.searchParams.get('operationId')));}
       const onboardingAction=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/onboarding$/);
       if(onboardingAction){const id=onboardingAction[1];if(req.method==='GET')return send(200,await onboarding.inspect(id));if(req.method==='POST')return send(200,await onboarding.defer(id,body));}
       const diagnosticRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/conversations\/diagnostics(?:\/(probe-[a-f0-9]{64})(?:\/(instructions|cancel))?)?$/);

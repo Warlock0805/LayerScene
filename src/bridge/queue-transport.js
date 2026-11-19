@@ -105,7 +105,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '这是用户在 LayerScene 首次选择现有工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备；业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
         '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256，然后用当前聊天原生桌面 open_in_codex 打开 challenge.artifact.path，target={type:"file",path:精确原路径}。只接受当前聊天工具返回的真实 opened 或 queued 回执；没有该工具或返回未知则保留原操作并报告，不能自报成功。',
         '原生工具完成后只对 currentSessionPreparation.completion.url 指定的本机127.0.0.1地址认证 POST，Authorization=Bearer 加 completion.token，正文原样使用 completion.body。凭据不展示、不写工程、不转发。服务会独立核验原生调用、项目及原选择，不以队列回执或本聊天自报代替绑定证明。',
-        '回写失败或未知只核对同一原操作，不重复选择、不重派通知、不创建聊天。排队仅表示通知接收，后续业务须沿产品原请求与批准单独执行。',
+        '本机回写受限或结果未知时结束本轮，提示用户回叠境点「核对原创建」或「核对原绑定」。这是绑定核验，原操作标识为 completion.body.operationId；通知 requestId 不是业务请求标识。保留同一次操作，后续业务须沿产品原请求与批准单独执行。',
       ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
         ...(envelope.currentSessionStatus?['先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。']:[]),

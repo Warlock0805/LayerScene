@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {ProjectError} from './project-service.js';
-import {conversationBindingOperation} from './conversation-bindings.js';
+import {archiveConversationProject,conversationBindingOperation} from './conversation-bindings.js';
 import {pendingResourceWork} from './resource-presence.js';
 import {createScopedArtifacts} from './scoped-artifacts.js';
 
@@ -108,10 +108,7 @@ export function createManualBinding({service,privateDirectory=join(process.env.L
    if((order.connectionGeneration??0)!==await getConnectionGeneration()){order.state='rejected';order.message='本机连接代次已变化，原核验结果保留供核对。';await save(order);fail(order.message);}
    if(order.kind==='chat-recovery'){if(state.planning.current?.id!==order.previousBindingId)fail('原规划聊天已变化，请核对原连接单');state.planning.history.push(structuredClone(state.planning.current));}
    if(order.kind==='project-change'){if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');await reverifyCandidate(order);await assertIdentityAvailable(p,order.identity);await reverifyCandidate(order);if(confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}
-   if(order.kind==='project-change'){
-    (state.projectHistory??=[]).push({generation:state.generation??0,codexProject:structuredClone(state.codexProject),planning:structuredClone(state.planning),editing:structuredClone(state.editing),interfaces:structuredClone(state.interfaces),connectionOrderId:order.id,changedAt:new Date(now()).toISOString()});
-    for(const slot of [state.planning,state.editing]){if(slot.current)slot.history.push(structuredClone(slot.current));slot.current=null;slot.creations=[];delete slot.associations;}
-   }
+   if(order.kind==='project-change')archiveConversationProject(state,{connectionOrderId:order.id,changedAt:new Date(now()).toISOString()});
    state.codexProject={host:order.identity.host,projectId:order.identity.projectId,name:order.identity.projectName};
    state[order.role].current={id:randomUUID(),host:order.identity.host,projectId:order.identity.projectId,threadId:order.identity.threadId,title:order.identity.threadTitle,role:order.role,interfaceId:null,boundAt:new Date(now()).toISOString(),verifiedAt:order.checkedAt,connectionOrderId:order.id,connectionGeneration:order.connectionGeneration??0,...(order.previousBindingId?{previousBindingId:order.previousBindingId}:{})};state.generation=(state.generation??0)+1;
    try{await service.save(order.projectId,{conversationBindings:state,validate:()=>{if((order.connectionGeneration??0)!==knownConnectionGeneration())fail('本机连接代次已变化，请核对原结果');assertLoadedIdentityAvailable(order.identity);if(stamp(service.current(order.projectId))!==order.generation)fail('工程绑定代次已变化，请核对原结果');if(order.kind==='project-change'&&confirmationDigest!==impact(order).confirmationDigest)fail('项目归属、聊天或在途请求已变化，请重新核对影响');}});}catch(error){order.state='pending-save';order.message='真实准备结果已保留，请仅重试保存原结果：'+error.message;await save(order);return inspect(order.projectId);}

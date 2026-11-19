@@ -47,14 +47,37 @@ export function conversationState(service,id,input={}) {
  return copy({...state,interfaceId:item?.id??null,editing:state.editing});
 }
 
+export function archiveConversationProject(state,{connectionOrderId,changedAt}){
+ (state.projectHistory??=[]).push({
+  generation:state.generation??0,codexProject:copy(state.codexProject),planning:copy(state.planning),
+  editing:copy(state.editing),interfaces:copy(state.interfaces),...(connectionOrderId?{connectionOrderId}:{}),changedAt
+ });
+ for(const slot of [state.planning,state.editing]){
+  if(slot.current)slot.history.push(copy(slot.current));
+  slot.current=null;
+  slot.creations=[];
+  delete slot.associations;
+ }
+}
+
 export function selectCodexProject(service,id,input) {
  return service.candidateOperation(id,async()=>{
   if(input.actor!=='user'||![input.host,input.projectId,input.name].every(text))throw service.editError('请明确选择已有Codex项目');
-  const project=service.current(id),state=ensureConversationBindings(project);
+  const state=copy(ensureConversationBindings(service.current(id)));
   const selected={host:input.host,projectId:input.projectId,name:input.name};
-  if(state.codexProject&&(state.codexProject.host!==selected.host||state.codexProject.projectId!==selected.projectId))throw service.editError('工程已选择Codex项目，请恢复该项目连接',409);
+  const previous=state.codexProject;
+  if(previous&&(previous.host!==selected.host||previous.projectId!==selected.projectId)){
+   if(input.expectedProjectId!==previous.projectId)throw service.editError('工程所选项目已变化，请刷新后重新选择',409);
+   const removed=input.removedProject?.host===previous.host&&input.removedProject?.projectId===previous.projectId;
+   const hasBoundChat=[state.planning,state.editing].some(slot=>slot.current||
+    slot.history?.some(binding=>binding.host===previous.host&&binding.projectId===previous.projectId));
+   if(hasBoundChat&&!removed)throw service.editError('工程已有聊天绑定，请核对影响后更换项目',409);
+   if(removed)archiveConversationProject(state,{changedAt:new Date().toISOString()});
+   state.generation=(state.generation??0)+1;
+   state.projectSelectionGeneration=(state.projectSelectionGeneration??0)+1;
+  }
   state.codexProject=selected;
-  project.revision++;await service.save(id);
+  await service.save(id,{conversationBindings:state});
   return conversationState(service,id);
  });
 }

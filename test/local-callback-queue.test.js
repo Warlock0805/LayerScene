@@ -50,4 +50,5 @@ test('首次选择现有主聊天通过私有队列发送精确零图片核验�
  assert.match(received.commandMessage,/只读该指定文件，不扫描共享目录/);
  assert.doesNotMatch(received.commandMessage,/claimGranted|handoff\.path/);
  assert.match(received.instructions,/open_in_codex.*challenge\.artifact\.path/);assert.match(received.instructions,/completion\.url.*completion\.token/);assert.match(received.instructions,/业务.*尚未.*批准/);assert.match(received.instructions,/不创建.*聊天/);
+ assert.match(received.instructions,/核对原创建.*核对原绑定.*completion\.body\.operationId/);
 });

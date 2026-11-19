@@ -34,7 +34,7 @@ Status: needs-info
 | 零图片建议 | 当前页设计建议冻结输入与摘要，图片上限为 0，返回建议并保存；整套规划形成页面草案、组件清单和复用映射 | [整套规划协议](../../docs/suite-plan.md)、`src/editor/suite-plan.js:155-179`；零图片仍可能消耗模型服务用量 |
 | 职责映射 | `/api/planning-codex` 的组件参考分析属于 `editing`；`/api/suite-codex` 的整套规划属于 `planning`；整图生成属于 `planning`，组件生成属于 `editing` | `src/editor/server.js:135-137,207`；通道迁移须按业务能力判断，不能只按名称 `planning` 分流 |
 | 生图 | 既有整图与组件路径依赖实际可用的宿主 `image_gen`、冻结输入、独立批准、调用账本与结果回流 | `src/bridge/queue-transport.js`；不能从订阅登录或 App Server 可用推导其拥有相同图片工具 |
-| 旧工程持续身份 | 2026-11-12 现场两个职责均 `ready:false`，聊天 `availability:available`，剩余阻塞为持续身份未核验；绑定、挑战及交付请求保持，工程文件未改变 | [持续核验现场](../connection-continuity-live-result.json)；该回执没有定位具体失败子条件，也不代表本次重新实测 |
+| 旧工程持续身份 | 2026-11-12 现场两个职责均 `ready:false`，聊天 `availability:available`，剩余阻塞为持续身份未核验；绑定、挑战及交付请求保持，工程文件未改变 | [持续核验现场摘要](evidence/connection-continuity-live-20261112.json)；该回执没有定位具体失败子条件，也不代表本次重新实测 |
 | 未完验收 | 原 20 票为 11 完成、9 开放；真实旧工程身份与订阅直连分别存在未完成条件 | [逐票验收](../open-tasks-20261110/acceptance-status.md)、[最新交接](../open-tasks-20261110/handoff-20261112.md) |
 
 ## 订阅直连的官方能力与待验证边界

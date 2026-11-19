@@ -1,0 +1,35 @@
+{
+  "checkedAt": "2026-11-12T02:16:45.066037+00:00",
+  "sourceCommit": "18aff94c",
+  "sourceReceiptSha256": "f43031f20eac1263f018a1ddfba6d57eed8a00fae5b9080c3b37ba0b73673d10",
+  "bindingPreserved": true,
+  "challengePreserved": true,
+  "deliveryRequestsPreserved": true,
+  "changedProjectFileCount": 0,
+  "checks": [
+    {
+      "role": "planning",
+      "ready": false,
+      "availability": "available",
+      "connectionVerified": false,
+      "remainingChecks": [
+        {
+          "id": "current-session",
+          "status": "unverified"
+        }
+      ]
+    },
+    {
+      "role": "editing",
+      "ready": false,
+      "availability": "available",
+      "connectionVerified": false,
+      "remainingChecks": [
+        {
+          "id": "current-session",
+          "status": "unverified"
+        }
+      ]
+    }
+  ]
+}

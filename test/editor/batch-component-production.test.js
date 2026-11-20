@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 import { comparisonReview } from '../../test-support/visual-review.js';
 import { fixtureProductionReview } from '../../test-support/production-review.js';
@@ -20,8 +21,8 @@ async function openEditorPage(options){
 const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false,componentExecution=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-components-')),sent=[];
- let delivery,service;const adapter=async r=>{assert.equal(r.operation,'delivery');return delivery;};
- const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},codex:{routing:false,componentExecution,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}});
+ let delivery,service,routing=false;const adapter=async r=>{assert.equal(r.operation,'delivery');return delivery;};
+ const create=()=>createEditorServer({root,service:service=new ProjectService(root,{reuseAdapter:adapter}),componentOptions:{adapter},bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),componentExecution,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}});
  let live=await startTestServer(create),token;
  const connect=async()=>{token=(await(await fetch(live.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];};await connect();
  const stop=async()=>{live.server.closeAllConnections();await new Promise(r=>live.server.close(r));await new Promise(r=>setImmediate(r));await Promise.all([...service.assemblyAdvances?.values()??[]]);await Promise.all(service.saving.values());};
@@ -31,7 +32,7 @@ async function fixture(t,{differentSources=false,sameNames=false,naturalNames=fa
  const jpg=differentSources?await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)):png;
  const {batch}=await call(base+'/image-import-batches',{operationId:'originals',sourceKind:sameNames?'folder':'files',entries:['a','b'].map(id=>({id,name:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?'奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),relativePath:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?(id==='a'?'暖木':'冰晶')+'/奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),size:(id==='b'?jpg:png).length}))});
  for(const item of batch.items){const v=await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:(item.id==='b'?jpg:png).toString('base64')});assert.equal(v.item.status,'imported',v.item.error);if(item.id==='a'){const ref=v.project.referencePlanning.references[0];delivery={path:ref.path,sha256:ref.sha256,info:{controlled:true},summary:{qualification:{all_qualified:true}}};}}
- return {root,p,base,png,sent,call,batchId:batch.id,get origin(){return live.origin;},async restart(){await stop();live=await startTestServer(create);await connect();await call(base+'/open',{});}};
+ return {root,p,base,png,sent,call,batchId:batch.id,get origin(){return live.origin;},get service(){return service;},async restart(options={}){await stop();routing=options.routing??routing;live=await startTestServer(create);await connect();await call(base+'/open',{});}};
 }
 async function editor(f,options={}){const page=await openEditorPage({origin:f.origin,projectId:f.p.id,...options}),until=Date.now()+5000;while(page.$('#project-title').textContent!==f.p.name&&Date.now()<until)await page.idle();assert.equal(page.$('#project-title').textContent,f.p.name);return page;}
 const plan={rows:[{id:'C01',name:'底板',description:'完整底板，排除领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[]};
@@ -410,6 +411,32 @@ test('编辑器逐图审阅及逐件预算总览后一次确认，后台进度�
  await batchScope(page,f.batchId);await page.click('#batch-component-review-a');assert.equal($('#reference-planning').hidden,false);assert.equal($('#reference-back').textContent,'返回批量总览');
  await page.click('#reference-back');assert.equal($('#batch-component-production').hidden,false);assert.match($('#batch-component-summary').textContent,/已确认/);
  await page.click('#batch-component-back');await batchScope(page,f.batchId,'production');assert.match($('#batch-component-summary').textContent,/已确认/);
+});
+
+test('批量组件制作未绑定时保留所选图项的已确认总览与预算',async t=>{
+ const f=await fixture(t);
+ await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});
+ for(const envelope of [...f.sent])await analyzed(f,envelope);
+ await saveReviewedSettings(f,{batchId:f.batchId,settings:{stopCondition:'合格即停'}});
+ await f.restart({routing:true});
+ const page=await editor(f),{$}=page;t.after(()=>page.dispose());
+ await batchScope(page,f.batchId,'production');
+ assert.equal($('#batch-component-item-a').checked,true);
+ assert.equal($('#batch-component-item-b').checked,true);
+ await page.click('#batch-component-review');await page.click('#batch-component-approve');
+ assert.equal($('#batch-component-advance').disabled,false);
+ const before=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);
+ const count=f.sent.length;
+ await page.click('#batch-component-advance');
+ await assertBindingRoundTrip(page,'#batch-component-production',['#batch-component-step-production','#batch-component-advance'],{focus:'#batch-component-advance'});
+ assert.equal(f.sent.length,count);
+ await bindWorkflowChat(f.service,f.p.id,'editing');
+ await assertBoundWorkflowFailure(page,'#batch-component-production','#batch-component-advance');
+ assert.equal($('#batch-component-step-production').getAttribute('aria-current'),'true');
+ const after=(await f.call(f.base+'/batch-components')).batches[0].reviews.at(-1);
+ assert.equal(after.digest,before.digest);assert.equal(after.totalMaxCalls,before.totalMaxCalls);
+ assert.deepEqual(after.members.map(member=>member.source.itemId),['a','b']);
+ assert.equal(f.sent.length,count);
 });
 
 async function ready(f,itemIds=['a','b']){

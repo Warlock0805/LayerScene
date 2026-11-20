@@ -29,7 +29,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate, serializeSubmissions = false } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -67,6 +67,12 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       return requests.get(id);
     }).finally(() => restoring.delete(id)));
     return restoring.get(id);
+  }
+  async function proveUnsent(input,error){
+    const proof=preDispatchRejection(error),id=input.requestId;
+    if(!proof||proof.requestId!==id||proof.inputSha256!==digest(JSON.stringify({text:input.text,context:input.context})))return null;
+    if(await loadRequest(id)||await lookupRequest?.(id)||requests.has(id))return null;
+    return proof;
   }
   const queueReason = (value) => ['busy', 'not-loaded'].includes(value) ? value : 'unverified';
   const terminal = (r) => ['completed', 'failed', 'closed'].includes(r.status);
@@ -135,7 +141,15 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     finish(record, application?.requestStatus??event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
     return record.persisting;
   }
+  const submissionLocks=new Map();
   async function submit(input) {
+    if(!serializeSubmissions||!input?.requestId)return submitRequest(input);
+    const id=input.requestId,prior=submissionLocks.get(id)??Promise.resolve();
+    const next=prior.catch(()=>{}).then(()=>submitRequest(input));
+    submissionLocks.set(id,next);
+    try{return await next;}finally{if(submissionLocks.get(id)===next)submissionLocks.delete(id);}
+  }
+  async function submitRequest(input) {
     if (!input || (!resolveTarget&&input.targetThreadId !== threadId)) throw bad(409, '提交目标与绑定聊天不匹配。');
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(input.requestId ?? '') || !nonempty(input.text)) throw bad(400, '请填写有效的请求标识和文字。');
     const prior = await loadRequest(input.requestId);
@@ -533,8 +547,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           const existed=!!await loadRequest(input.requestId);
           try { return send(existed ? 200 : 202, await submit(input)); }
           catch (error) {
-            const proof = reportPreDispatchRejection ? preDispatchRejection(error) : null;
-            if (proof && proof.requestId === input.requestId && !existed && !await lookupRequest?.(input.requestId) && !requests.has(input.requestId)) {
+            const proof = reportPreDispatchRejection && !existed ? await proveUnsent(input,error).catch(()=>null) : null;
+            if (proof &&
+                (reportPreDispatchRejection===true||reportPreDispatchRejection(proof,input,error)) &&
+                !requests.has(input.requestId)) {
               dispatchStatus = 'not-dispatched';
             }
             throw error;
@@ -554,11 +570,16 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (req.method !== 'GET' || !files[path]) throw bad(404, '页面不存在。');
       const [file, type] = files[path];
       send(200, await readFile(new URL(`../../public/bridge/${file}`, import.meta.url), 'utf8'), type);
-    } catch (error) { send(error.status ?? 500, { ...(dispatchStatus?{dispatchStatus}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),error: error.status ? error.message : '本地服务暂时无法处理请求。' }); }
+    } catch (error) {
+      const preflight=error.preflight&&{checks:error.preflight.checks,availability:error.preflight.availability,message:error.preflight.message};
+      send(error.status ?? 500,{...(dispatchStatus?{dispatchStatus}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),
+        ...(preflight?{preflight}:{}),error:error.status?error.message:'本地服务暂时无法处理请求。'});
+    }
     finally { releaseMutation?.(); }
   };
   const server = http.createServer(handle);
   return {
+    proveUnsent,
     handle,
     retryReturn,
     snapshotRequest(id){const record=requests.get(id);return record?structuredClone(view(record)):null;},

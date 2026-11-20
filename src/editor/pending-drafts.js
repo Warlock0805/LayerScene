@@ -1,4 +1,4 @@
-import {mkdir,readFile,readdir,writeFile,rename,open,stat} from 'node:fs/promises';
+import {mkdir,readFile,readdir,writeFile,rename,open,stat,unlink} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -11,11 +11,27 @@ const clone=value=>structuredClone(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const checked=value=>{if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(value))throw new ProjectError('草稿标识无效');return value;};
 const terminal=new Set(['submitted','unknown','cancelled','rejected']);
+const bindingChanged='工程、聊天归属或绑定代次已变化';
+const visualOperation='/api/visual-codex/requests';
+const sameInput=(left,right)=>left.path===right.path&&
+ isDeepStrictEqual({...left.input,requestId:undefined},{...right.input,requestId:undefined});
 const stoppedDiagnostic=new Set(['failed','unknown','cancelled','expired','blocked']);
 const originalDiagnostic=value=>{const original=value.preparation?.operation?.operation;return original?.kind==='host-diagnostic'?original:null;};
 const credentials=/^(?:authorization|token|bearer|bearerToken|callbackToken|sessionToken|tokenDigest|tokenDigests|password|apiKey|accessToken|refreshToken)$/i;
-export const pendingDraftBusinessPath=path=>/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path)||/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path);
+const bridgeOperation=path=>/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path);
+export const pendingDraftBusinessPath=path=>bridgeOperation(path)||/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path);
+export function inlineDraftPreflight(draft){
+ const {path,input}=draft.operation,context=input.context;
+ return (path===visualOperation||draft.inlinePreflight===true)&&pendingDraftBusinessPath(path)&&input.enabled!==false&&
+  !input.automatic&&!input.onlyIfUnstarted&&!input.onlyIfReviewUnstarted&&
+  !input.expectedBinding&&!input.confirmation?.expectedBinding&&!context?.expectedBinding&&!context?.predecessorTaskId&&!context?.continuationKind&&
+  !['page-closeout','component-generation-continue','component-generation-resume'].includes(context?.kind);
+}
+function draftRole(path){
+ return /^\/api\/(?:visual|suite)-codex\/requests$/.test(path)||/\/(?:suite-request|batch-visual\/advance)$/.test(path)?'planning':'editing';
+}
 function assertNoCredentials(value){if(!value||typeof value!=='object')return;for(const [key,item]of Object.entries(value)){if(credentials.test(key))throw new ProjectError('草稿不能保存连接凭据');assertNoCredentials(item);}}
+const draftSaveError=cause=>Object.assign(new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500),{cause});
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
 export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,inspectDraftDiagnostic,renameFile=rename}){
@@ -32,7 +48,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
     // 只重试同一已写入临时文件的原子替换，不重写旧快照或重复派发业务。
     await delay(waits[attempt]);
    }
-  }catch(cause){const error=new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500);error.cause=cause;throw error;}
+  }catch(cause){throw draftSaveError(cause);}
  }
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
  function basis(p,scope,operation){const state=service.conversationState(p.id),body=operation.input,visualInputs=operation.path==='/api/visual-codex/requests'?[body.context]:/\/batch-visual\/advance$/.test(operation.path)?(p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId)?.members??[]).map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest})):[];return {
@@ -42,14 +58,53 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   references:digest(p.referencePlanning?.references??[]),approvals:digest({planning:p.referencePlanning?.approvals??[],visual:p.visualDrafts?.approvals??[],revision:p.componentGeneration?.revisionApprovals??[]}),
   binding:{project:state.codexProject,generation:state.generation??p.bindingGeneration??0,planning:state.planning?.current?.id??null,editing:state.editing?.current?.id??null}
  };}
- function changes(prior,current){const values=[];for(const page of current.pages){const old=prior.pages.find(p=>p.id===page.id);if(!page.exists)values.push(`页面已删除：${page.id}`);else if(old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);}if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');if(prior.formalProductionListDigest!==undefined&&prior.formalProductionListDigest!==current.formalProductionListDigest)values.push('制作清单已变化，请返回原功能重新审阅范围与预算');if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push('工程、聊天归属或绑定代次已变化');return values;}
+ function changes(prior,current){const values=[];for(const page of current.pages){const old=prior.pages.find(p=>p.id===page.id);if(!page.exists)values.push(`页面已删除：${page.id}`);else if(old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);}if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');if(prior.formalProductionListDigest!==undefined&&prior.formalProductionListDigest!==current.formalProductionListDigest)values.push('制作清单已变化，请返回原功能重新审阅范围与预算');if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push(bindingChanged);return values;}
  // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
  function preparationChanges(prior,current,selected){const changed=changes(prior,{...current,binding:prior.binding});if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');return changed;}
  async function list(id,{includeCancelled=false}={}){await project(id);let names;try{names=await readdir(directory(id));}catch(error){if(error.code==='ENOENT')return {drafts:[]};throw new ProjectError('草稿目录无法读取',500);}const drafts=[];for(const name of names.filter(name=>name.endsWith('.json'))){const value=await read(id,name.slice(0,-5));if(includeCancelled||value.stage!=='cancelled'){try{value.requestRefs=(await requestRefs(id,value.id)).map(ref=>{if(!ref||typeof ref.namespace!=='string'||typeof ref.requestId!=='string')throw new ProjectError('原请求索引记录损坏',409);return {namespace:checked(ref.namespace),requestId:checked(ref.requestId)};});}catch(error){value.requestRefs=null;value.requestRefsError='原请求索引待核对：'+error.message;}drafts.push(value);}}return {drafts:drafts.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};}
- async function save(id,input){return exclusive(id,async()=>{const p=await project(id),draftId=checked(input.productionIntentId??input.id??randomUUID());let prior;try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}if(prior){if(!!prior.productionHandoff!==!!input.productionIntentId||!isDeepStrictEqual(prior.operation,input.operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);return {draft:clone(prior)};}
+ async function openDraft(id,value,submittingId){
+  const matches=(await list(id)).drafts.filter(draft=>draft.id!==submittingId&&!draft.productionHandoff&&sameInput(draft.operation,value.operation));
+  const unknown=matches.find(draft=>draft.stage==='unknown');
+  if(unknown)return unknown;
+  for(const draft of matches.filter(entry=>entry.stage==='submitted')){
+   const {request}=await inspectRecord(id,draft.id),requests=request?.requests??[];
+   if(requests.some(entry=>entry.status==='unknown')||
+      bridgeOperation(draft.operation.path)&&(!requests.length||requests.some(entry=>!['completed','failed','closed'].includes(entry.status))))return draft;
+  }
+  if(!submittingId){
+   const original=matches.find(draft=>!draft.requestId&&!terminal.has(draft.stage)&&
+    (value.operation.path===visualOperation||isDeepStrictEqual(draft.scope,value.scope)));
+   if(original)return optIn(id,await read(id,original.id),value.inlinePreflight);
+  }
+ }
+ async function optIn(id,draft,enabled){
+  if(enabled===true&&!draft.inlinePreflight&&!draft.requestId&&!terminal.has(draft.stage)){
+   draft.inlinePreflight=true;
+   await write(id,draft);
+  }
+  return draft;
+ }
+ async function frozenBatchScope(id,value){
+  const {path,input}=value.operation;
+  if(!/\/(?:batch-components|batch-visual)\/advance$/.test(path)||!input.reviewId)return null;
+  return (await list(id)).drafts.find(draft=>draft.id!==value.id&&
+   draft.operation.path===path&&draft.operation.input.batchId===input.batchId&&draft.operation.input.reviewId===input.reviewId&&
+   ['ready','preparing','submitted','unknown'].includes(draft.stage)&&
+   draft.scope.readyPageIds.length>0&&draft.scope.readyPageIds.length<draft.scope.selectedPageIds.length&&
+   isDeepStrictEqual([...draft.scope.selectedPageIds].sort(),[...value.scope.selectedPageIds].sort()));
+ }
+ async function save(id,input){return exclusive(id,async()=>{
+  const p=await project(id),draftId=checked(input.productionIntentId??input.id??randomUUID());
   assertNoCredentials(input);const operation=clone(input.operation);if(!operation||typeof operation.path!=='string'||!operation.input||typeof operation.input!=='object')throw new ProjectError('请保存完整业务输入');
   if(!pendingDraftBusinessPath(operation.path)||(!operation.path.startsWith(`/api/projects/${id}/`)&&!/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(operation.path)))throw new ProjectError('草稿业务不属于当前工程');
   if(operation.input.context?.projectId&&operation.input.context.projectId!==id)throw new ProjectError('草稿请求工程不匹配');
+  try{await mkdir(directory(id),{recursive:true});}catch(cause){throw draftSaveError(cause);}
+  let prior;
+  try{prior=await read(id,draftId);}catch(error){if(error.status!==404)throw error;}
+  if(prior){
+   if(!!prior.productionHandoff!==!!input.productionIntentId||!isDeepStrictEqual(prior.operation,operation))throw new ProjectError('原草稿身份已用于其他输入，请保存为新草稿',409);
+   return {draft:clone(await optIn(id,prior,input.inlinePreflight))};
+  }
   const body=operation.input,imported=p.imageImport?.batches.find(b=>b.id===body.batchId),items=imported?.items??componentPageItems(p),review=[...(p.batchComponentProduction?.batches??[]),...(p.batchVisualCreation?.batches??[])].filter(b=>b.batchId===body.batchId).flatMap(b=>b.reviews??[]).find(r=>r.id===body.reviewId),batch=p.sceneAssembly?.batches.find(b=>b.id===body.batchId),creation=p.stylePages?.creations.find(c=>c.id===body.creationId),proposal=p.sceneVisuals?.proposals.find(c=>c.id===body.proposalId);
   const members=body.itemIds?body.itemIds.map(itemId=>({itemId,pageId:items.find(i=>i.id===itemId)?.pageId})):review?.members.map(m=>({itemId:m.itemId??m.source?.itemId,pageId:m.source?.pageId??m.pageId}))??[];
   const derived=[...new Set([body.pageId,body.context?.pageId,...(body.pageIds??[]),...members.map(m=>m.pageId),batch?.pageId,creation?.pageId,proposal?.pageId].filter(Boolean))];
@@ -58,7 +113,17 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(scope.readyPageIds.some(id=>!scope.selectedPageIds.includes(id))||scope.selectedPageIds.some(id=>!scope.pageIds.includes(id)))throw new ProjectError('就绪范围必须来自原选页面');
   if(derived.some(id=>!scope.selectedPageIds.includes(id)))throw new ProjectError('草稿范围须保留业务原选成员',409);
   const approvals=[...(input.approvalRefs??[]),body.approvalId,body.context?.approvalId,...(review?.members??[]).map(m=>m.approvalId??m.approval?.id),...(batch?.members??[]).map(m=>m.approvalId)].filter(Boolean);
-  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:componentAnalysisOperation(operation.path)||input.role==='editing'?'editing':'planning',approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now};
+  const now=new Date().toISOString(),value={schemaVersion:1,id:draftId,projectId:id,operation,scope,role:draftRole(operation.path),approvalRefs:[...new Set(approvals)],sourceBasis:basis(p,scope,operation),stage:'waiting',revision:1,createdAt:now,updatedAt:now,
+   ...(input.inlinePreflight===true?{inlinePreflight:true}:{})};
+  if(inlineDraftPreflight(value)&&scope.readyPageIds.length===scope.selectedPageIds.length){
+   const frozen=await frozenBatchScope(id,value);
+   if(frozen){scope.readyPageIds=clone(frozen.scope.readyPageIds);value.batchReadinessId=frozen.batchReadinessId;}
+  }
+  if(!input.productionIntentId&&inlineDraftPreflight(value)){
+   let original;
+   try{original=await openDraft(id,value);}catch(error){if(error.status===500)throw draftSaveError(error);throw error;}
+   if(original)return {draft:clone(original)};
+  }
   if(input.productionIntentId){
    if(operation.path==='/api/visual-codex/requests'&&body.requestId&&(await list(id)).drafts.some(draft=>
     draft.operation.path===operation.path&&(draft.requestId===body.requestId||draft.operation.input.requestId===body.requestId)))
@@ -72,7 +137,17 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(terminal.has(value.stage))return {draft:value,changes:[],canStart:false};
   const production=continuousProductionOperation(value.operation.path);
   const check=async()=>{
+   const frozen=await frozenBatchScope(id,value);
    const p=await project(id),current=basis(p,value.scope,value.operation),changed=changes(value.sourceBasis,current);
+   if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}
+   if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
+   if(frozen&&inlineDraftPreflight(value)&&input.readyPageIds===undefined&&value.scope.readyPageIds.length===value.scope.selectedPageIds.length&&!value.batchReadinessId){
+    value.scope.readyPageIds=clone(frozen.scope.readyPageIds);value.batchReadinessId=frozen.batchReadinessId;
+   }
+   const proof=()=>digest({id,draftId,version:value.revision,basis:current,scope:value.scope,batchReadinessId:value.batchReadinessId,
+    frozenReadyPageIds:frozen?.scope.readyPageIds,frozenBatchReadinessId:frozen?.batchReadinessId});
+   const reviewedProof=proof(),staleReview=()=>new ProjectError('审阅期间原任务依据已变化，请重新核对后确认',409);
+   if(input.confirmed===true&&input.reviewProof!==undefined&&input.reviewProof!==reviewedProof)throw staleReview();
    try{validateHandoff?.(p,value);}catch(error){
     if(!(error instanceof ProjectError))throw error;
     return {draft:clone(value),summary:preparationSummary(p,value),changes:[error.message],canStart:false};
@@ -85,19 +160,19 @@ export function createPendingDrafts({service,validate,validateProductionReservat
     productionStale=true;changed.push(...(error.draftChanges??[error.message]));
    }
    if(productionStale)return {draft:clone(value),summary:preparationSummary(p,value),changes:changed,canStart:false,productionStale:true};
-   if(input.readyPageIds){if(!Array.isArray(input.readyPageIds)||input.readyPageIds.some(id=>!value.scope.selectedPageIds.includes(id)))throw new ProjectError('不能扩大原选成员范围',409);value.scope.readyPageIds=[...new Set(input.readyPageIds)];}
-   if(input.batchReadinessId!==undefined)value.batchReadinessId=checked(input.batchReadinessId);
    if(input.confirmed===true&&!blocked){
-    value.sourceBasis=current;value.stage='ready';value.revision++;
     if(value.preparation){
      const diagnostic=await linkedDiagnostic(id,value);if(diagnostic)updateDiagnostic(value,diagnostic);
+     if(input.reviewProof!==undefined&&!isDeepStrictEqual(current,basis(await project(id),value.scope,value.operation)))throw staleReview();
      value.preparation.basis=clone(current);value.preparation.summary=preparationSummary(p,value);value.preparation.status='reviewed';delete value.preparation.message;
     }
+    value.sourceBasis=current;value.stage='ready';value.revision++;
     value.updatedAt=new Date().toISOString();await write(id,value);
    }
-   return {draft:clone(value),summary:preparationSummary(p,value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true),...(productionReplay?{productionReplay}:{})};
+   return {draft:clone(value),summary:preparationSummary(p,value),changes:changed,canStart:!blocked&&(changed.length===0||input.confirmed===true),reviewProof:input.confirmed===true?proof():reviewedProof,
+    ...(changed.length===1&&changed[0]===bindingChanged?{bindingChangedOnly:true}:{}),...(productionReplay?{productionReplay}:{})};
   };
-  return production&&input.confirmed===true?service.candidateOperation(id,check):check();
+  return input.confirmed===true&&(production||input.reviewProof!==undefined)?service.candidateOperation(id,check):check();
  });}
  async function cancel(id,draftId){return exclusive(id,async()=>{
   const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);
@@ -112,9 +187,16 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   await mkdir(dir,{recursive:true});const temp=join(dir,randomUUID()+'.tmp');await writeFile(temp,JSON.stringify(reference),{mode:0o600});await renameFile(temp,destination);
  }
  async function inspect(id,draftId){await resume(id,draftId);return inspectRecord(id,draftId);}
- async function inspectRecord(id,draftId){const value=await read(id,draftId);value.requestRefs=await requestRefs(id,draftId);const request=value.requestId?await lookup(value):null;if(value.stage==='submitted'&&request?.submissionReceipt&&!isDeepStrictEqual(value.submissionReceipt,request.submissionReceipt)){assertNoCredentials(request.submissionReceipt);value.submissionReceipt=clone(request.submissionReceipt);await write(id,value);}return {draft:value,request};}
+ async function inspectRecord(id,draftId){const value=await read(id,draftId);value.requestRefs=await requestRefs(id,draftId);const request=value.requestId?await lookup(value):null;if(value.stage==='submitted'&&request?.submissionReceipt&&!isDeepStrictEqual(value.submissionReceipt,request.submissionReceipt)){assertNoCredentials(request.submissionReceipt);value.submissionReceipt=clone(request.submissionReceipt);await write(id,value);}return {draft:value,request,...(value.conversationWait?{conversationWait:value.conversationWait,preflight:value.preflight}:{})};}
  async function submit(id,draftId,input={}){return exclusive(id,()=>submitRecord(id,draftId,input));}
  async function submitRecord(id,draftId,input={}){const value=await read(id,draftId);if(value.stage==='cancelled')throw new ProjectError('草稿已取消',409);if(value.requestId)return {...await inspectRecord(id,draftId),reused:true};if(input.confirmed!==true||value.stage!=='ready'||input.revision!==value.revision)throw new ProjectError('请先继续草稿并审阅，再单独点击开始',409);
+  const inline=inlineDraftPreflight(value);
+  if(inline&&!value.productionHandoff){
+   const original=await openDraft(id,value,value.id);
+   if(original)return {...await inspectRecord(id,original.id),reused:true};
+  }
+  if(inline&&!value.batchReadinessId&&value.scope.readyPageIds.length===value.scope.selectedPageIds.length&&await frozenBatchScope(id,value))
+   throw new ProjectError('原批次已选定部分就绪页面，请重新审阅本次范围',409);
   const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
   validate?.(value);
@@ -124,17 +206,40 @@ export function createPendingDrafts({service,validate,validateProductionReservat
    if(diagnostic.operation.state!=='verified')throw new ProjectError(diagnostic.operation.message??'请先核对原只读诊断',409);
    updateDiagnostic(value,diagnostic);
   }
-  const prepared=await preflight(value);if(!prepared.ready){const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);error.conversationWait=prepared.conversationWait;throw error;}
+  const prepared=await preflight(value);
+  if(!prepared.ready){
+   if(inline){value.revision++;value.updatedAt=new Date().toISOString();await write(id,value);}
+   const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);
+   error.conversationWait=prepared.conversationWait;error.preflight={checks:prepared.checks,availability:prepared.availability,message:prepared.message};throw error;
+  }
+  if(prepared.sharedBinding&&isDeepStrictEqual(value.sourceBasis.binding,prepared.sharedBinding.before))
+   value.sourceBasis.binding=prepared.sharedBinding.after;
   const reserve=()=>reserveIntent(id,value),production=continuousProductionOperation(value.operation.path);
   const original=production?await service.candidateOperation(id,reserve):await reserve();
   if(original)return original;
   try{const result=await dispatch(clone(value));value.stage='submitted';if(result?.submissionReceipt){assertNoCredentials(result.submissionReceipt);value.submissionReceipt=clone(result.submissionReceipt);}value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),result};}catch(error){
    if(error.notDispatched===true&&!(await requestRefs(id,draftId)).length){
+    if(inline&&error.conversationWait){
+     // 清除本次提交占用。若保存过程被中断，已落盘的未知记录仍会阻止重新派发。
+     await unlink(join(directory(id),draftId+'.intent'));
+     value.stage='ready';value.revision++;delete value.requestId;delete value.intent;
+     value.updatedAt=new Date().toISOString();await write(id,value);
+     return {draft:clone(value),error:error.message,notDispatched:true,conversationWait:error.conversationWait,preflight:error.preflight};
+    }
     value.stage='rejected';value.message='本地准备失败，业务尚未派发。'+error.message;
     if(error.draftChanges?.length)value.draftChanges=clone(error.draftChanges);
-    value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true};
+    value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value),error:value.message,notDispatched:true,
+     ...(error.conversationWait?{conversationWait:error.conversationWait,preflight:error.preflight}:{})};
    }
-   value.message='原请求提交结果待核对，请核对原请求，不会再次派发';await write(id,value);return {draft:clone(value),error:value.message};
+   const wait=error.conversationWait?{conversationWait:error.conversationWait,preflight:error.preflight}:null;
+   if(wait){assertNoCredentials(wait);Object.assign(value,clone(wait));}
+   if(inline&&wait&&error.partialSubmission===true&&(await requestRefs(id,draftId)).length){
+    value.stage='submitted';value.message='已提交的请求保留，剩余项可通过预检后按原范围继续。';
+    value.updatedAt=new Date().toISOString();await write(id,value);
+    return {draft:clone(value),error:error.message,partialSubmission:true,...wait};
+   }
+   value.message=wait?'本次提交已有登记或结果待核对，请检查原请求与当前受阻项目。':'原请求提交结果待核对，请核对原请求，不会再次派发';
+   await write(id,value);return {draft:clone(value),error:value.message,...wait};
   }
  }
  async function reserveIntent(id,value){

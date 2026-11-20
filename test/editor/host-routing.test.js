@@ -9,6 +9,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createQueueTransport } from '../../src/bridge/queue-transport.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, assertWorkflowPreflight, bindWorkflowChat, visible } from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -30,7 +31,7 @@ async function fixture(t,root,transportFactory,codexOptions={}){
  root??=await mkdtemp(join(tmpdir(),'ls-host-routing-'));
  const service=new ProjectService(root),envelopes=[],capabilities={status:'verified'},proofs=identityProofs.get(root)??new Map();identityProofs.set(root,proofs);
  const transport=transportFactory?transportFactory(root):{async submit(e){envelopes.push(e);return {receipt:'queued'};}};
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyHostAccess,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,...codexOptions,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.test-private'),openClient:async()=>({status:'opened'}),verifyIdentity:async({proof})=>proofs.get(proof)},codex:{routing:true,verifyHostAccess,verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',connectionGeneration,checkedAt:new Date().toISOString()}),transport,...codexOptions,checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(k=>[k,capabilities[k]??{status:capabilities.status,evidence:'受控宿主边界'}]))}}));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,value,headers={})=>{const r=await fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:value===undefined?undefined:JSON.stringify(value)});const output={status:r.status,value:await r.json()};if(value&&((r.status===202&&/^\/api\/[^/]*codex\/requests$/.test(path))||(r.status===200&&path.endsWith('/continuous-analysis')))&&output.value.requestId)await dispatched({envelopes,call},output.value.requestId);return output;};
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));};
@@ -92,22 +93,48 @@ async function created(f,p,role,threadId=thread,pageId=p.pages[0].id){
 
 test('未绑定工程点击业务保留草稿并展示准备入口，可返回原界面继续编辑',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'等待绑定',width:512,height:512});await f.service.addText(p.id,{content:'购买'});
- const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');await page.click('#generation-button');
+ assert.ok(visible(page.$('#codex-instruction')));assert.ok(visible(page.$('#codex-submit')));
+ page.$('#codex-instruction').value='改为立即领取';
+ page.$('#codex-submit').focus();
  await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
  assert.equal(f.envelopes.length,0);assert.equal(f.service.conversationState(p.id).codexProject,null);assert.equal(page.$('#codex-instruction').value,'改为立即领取');
- assert.equal(page.$('#codex-submit').disabled,false);assert.match(page.$('#codex-status').textContent,/连接或聊天准备/);assert.equal(page.$('#project-onboarding').hidden,true);assert.ok(page.$('#pending-drafts').querySelectorAll('button').some(node=>node.textContent==='准备主聊天并开始'));assert.ok(page.$('#conversation-bind-project'));
- await page.click('#conversation-button');await page.click('#conversation-bind-project');assert.match(page.$('#conversation-binding-status').textContent,/再次点击/);
- await page.click('#conversation-back');assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
+ assert.equal(page.$('#codex-submit').disabled,false);assert.equal(page.$('#project-onboarding').hidden,true);
+ await assertBindingRoundTrip(page,'#component-generation',['#codex-instruction','#codex-submit'],{focus:'#codex-submit'});
+ assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.length,0);
+});
+
+test('文字修改已绑定时留在制作面板并显示具体投递能力失败',async t=>{
+ const f=await fixture(t),p=await selected(f),binding=await created(f,p,'editing');
+ await f.service.addText(p.id,{content:'购买'});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('.instance');await page.click('#generation-button');
+ const instruction=$('#codex-instruction'),submit=$('#codex-submit');
+ assert.ok(visible(instruction)&&visible(submit));assert.equal(submit.disabled,false);
+ const count=f.envelopes.length;
+ f.capabilities.messageDelivery={status:'unavailable',message:'当前主聊天暂停接收业务消息'};
+ instruction.value='改为立即领取';submit.focus();
+ await submit.parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assertWorkflowPreflight(page,{binding:false,detail:/消息投递.*当前主聊天暂停接收业务消息/});
+ assert.ok(visible($('#component-generation')));assert.equal($('#codex-instruction'),instruction);assert.equal(instruction.value,'改为立即领取');
+ assert.equal(f.service.conversationState(p.id).editing.current.id,binding.id);
+ assert.equal(f.envelopes.length,count);
 });
 
 test('原对象准备完成后返回原功能按同一请求的候选状态替换准备失败提示',async t=>{
- const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='改为立即领取';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.match(page.$('#codex-status').textContent,/准备.*组件制作聊天/);
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());
+ await page.click('.instance');await page.click('#generation-button');assert.ok(visible(page.$('#codex-instruction')));
+ page.$('#codex-instruction').value='改为立即领取';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assertWorkflowPreflight(page,{binding:true});await page.click('#workflow-preflight-binding');
  const draft=(await f.call(`/api/projects/${p.id}/pending-drafts`)).value.drafts[0];await created(f,p,'editing');const reviewed=await f.call(`/api/projects/${p.id}/pending-drafts/${draft.id}/review`,{confirmed:true});assert.equal(reviewed.value.canStart,true);const sent=await f.call(`/api/projects/${p.id}/pending-drafts/${draft.id}/submit`,{confirmed:true,revision:reviewed.value.draft.revision});assert.equal(sent.status,200);const e=await dispatched(f,draft.operation.input.requestId),done=await f.call('/api/codex/callback/'+e.requestId,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'原请求文字候选已保存',source:{host:'local',interface:'controlled host',responseId:'prepared-original'},result:{projectId:p.id,pageId:e.context.pageId,instanceId:e.context.instanceId,inputRevision:e.context.inputRevision,targetVersion:e.context.targetVersion,commands:[{type:'updateText',changes:{content:'立即领取'}}]}},{authorization:'Bearer '+e.callback.token});assert.equal(done.status,200);assert.equal(done.value.application.status,'candidate');
  await page.click('#conversation-back');await page.click('#generation-button');await page.advanceTimers(1200);await page.idle();assert.ok(page.$('#preview-'+done.value.application.candidateId));assert.match(page.$('#codex-status').textContent,/候选已保存|已收到回复/);assert.doesNotMatch(page.$('#codex-status').textContent,/准备.*组件制作聊天/);assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.filter(x=>x.context.kind!=='host-operation').length,1);
 });
 
 test('原准备请求迟到候选不覆盖其他对象新请求的未知失败状态与输入',async t=>{
- const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.addText(p.id,{content:'返回'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());const [original,other]=f.service.current(p.id).pages[0].instances;await page.click(`.instance[data-id="${original.id}"]`);page.$('#codex-instruction').value='原对象改为立即领取';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();assert.match(page.$('#codex-status').textContent,/准备.*组件制作聊天/);
+ const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.addText(p.id,{content:'返回'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());const [original,other]=f.service.current(p.id).pages[0].instances;
+ await page.click(`.instance[data-id="${original.id}"]`);await page.click('#generation-button');assert.ok(visible(page.$('#codex-instruction')));
+ page.$('#codex-instruction').value='原对象改为立即领取';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assertWorkflowPreflight(page,{binding:true});await page.click('#workflow-preflight-binding');
  const draft=(await f.call(`/api/projects/${p.id}/pending-drafts`)).value.drafts[0];await created(f,p,'editing');const reviewed=await f.call(`/api/projects/${p.id}/pending-drafts/${draft.id}/review`,{confirmed:true});await f.call(`/api/projects/${p.id}/pending-drafts/${draft.id}/submit`,{confirmed:true,revision:reviewed.value.draft.revision});const e=await dispatched(f,draft.operation.input.requestId);await page.click('#conversation-back');await page.click(`.instance[data-id="${other.id}"]`);await page.click('#codex-new');page.$('#codex-instruction').value='其他对象新的要求';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});const newer=await dispatchedText(f,'其他对象新的要求');assert.equal((await f.call('/api/codex/callback/'+newer.requestId,{requestId:newer.requestId,targetThreadId:newer.targetThreadId,status:'unknown',error:'新对象执行结果未知，请核对原请求'},{authorization:'Bearer '+newer.callback.token})).status,200);await page.advanceTimers(1200);assert.match(page.$('#codex-status').textContent,/结果未知/);
  const done=await f.call('/api/codex/callback/'+e.requestId,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'原对象候选',source:{host:'local',interface:'controlled host',responseId:'late-prepared-original'},result:{projectId:p.id,pageId:e.context.pageId,instanceId:e.context.instanceId,inputRevision:e.context.inputRevision,targetVersion:e.context.targetVersion,commands:[{type:'updateText',changes:{content:'立即领取'}}]}},{authorization:'Bearer '+e.callback.token});assert.equal(done.value.application.status,'candidate');await page.advanceTimers(1200);await page.click('#generation-button');assert.match(page.$('#codex-status').textContent,/结果未知/);assert.equal(page.$('#codex-instruction').value,'其他对象新的要求');assert.equal(page.$('#preview-'+done.value.application.candidateId),null);assert.equal((await f.call('/api/codex/callback/'+newer.requestId,{requestId:newer.requestId,targetThreadId:newer.targetThreadId,status:'failed',error:'新对象执行失败，请核对原结果'},{authorization:'Bearer '+newer.callback.token})).status,200);await page.advanceTimers(1200);assert.match(page.$('#codex-status').textContent,/请求失败.*新对象执行失败/);assert.equal(f.envelopes.filter(x=>x.context.kind!=='host-operation').length,2);
 });
@@ -130,10 +157,32 @@ test('工程退役后原宿主创建操作不能领取或执行，历史prepared
 
 test('单张与批量组件分析未绑定时保留来源且不创建分析或占用图片预算',async t=>{
  const f=await fixture(t),p=await f.service.create({name:'未绑定分析',width:160,height:96}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- await f.call(base+'/references',{pageId:p.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#reference-button');await page.click('#continuous-adopt');
+ await f.call(base+'/references',{pageId:p.pages[0].id,name:'原图.png',role:'structure',png:png.toString('base64')});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());await page.click('#reference-button');
+ page.$('#analysis-extra-options').open=true;
+ page.$('#planning-instruction').value='保留原图独立普通文字';
+ page.$('#planning-instruction').oninput();
+ await page.click('#continuous-adopt');
+ await assertBindingRoundTrip(page,'#reference-planning',['#planning-instruction','#continuous-adopt'],{focus:'#continuous-adopt'});
+ assert.equal(page.$('#planning-instruction').value,'保留原图独立普通文字');
  assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);
- const started=(await f.call(base+'/image-import-batches',{operationId:'batch-no-project',sourceKind:'files',entries:[{id:'one',name:'批量原图.png',relativePath:'批量原图.png',size:png.length}]})).value,result=(await f.call(base+'/image-import-items',{batchId:started.batch.id,itemId:'one',base64:png.toString('base64')})).value;
- await page.advanceTimers(1200);await page.click('#reference-button');page.$('#analysis-scope').value='batch';await page.$('#analysis-scope').onchange();for(const n of page.$('#batch-component-items').querySelectorAll('input'))n.checked=n.dataset.itemId===result.item.pageId;await page.click('#batch-component-analyze');
+ const entries=['one','two'].map(id=>({id,name:`${id}.png`,relativePath:`${id}.png`,size:png.length}));
+ const {batch}= (await f.call(base+'/image-import-batches',{operationId:'batch-no-project',sourceKind:'files',entries})).value;
+ const pageIds=[];
+ for(const {id} of entries)pageIds.push((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:id,base64:png.toString('base64')})).value.item.pageId);
+ const scope=()=>page.$('#analysis-scope');
+ await page.advanceTimers(1200);await page.click('#reference-button');scope().value='batch';await scope().onchange();
+ for(const n of page.$('#batch-component-items').querySelectorAll('input')){n.checked=pageIds.includes(n.dataset.itemId);n.onchange();}
+ await page.click('#batch-component-analyze');
+ await assertBindingRoundTrip(page,'#batch-component-production',['#batch-component-step-analysis','#batch-component-analyze'],{focus:'#batch-component-analyze'});
+ assert.deepEqual(page.$('#batch-component-items').querySelectorAll('input').filter(n=>n.checked).map(n=>n.dataset.itemId),pageIds);
+ assert.equal(f.envelopes.length,0);
+ await bindWorkflowChat(f.service,p.id,'editing');
+ f.capabilities.messageDelivery={status:'unavailable',message:'当前主聊天暂停接收业务消息'};
+ await assertBoundWorkflowFailure(page,'#batch-component-production','#batch-component-analyze');
+ scope().value='single';await scope().onchange();
+ page.$('#planning-instruction').value='单张分析保留按钮底板完整边界';
+ page.$('#planning-instruction').oninput();
+ await assertBoundWorkflowFailure(page,'#reference-planning','#continuous-adopt');
  assert.equal(f.service.current(p.id).batchComponentProduction?.batches?.length??0,0);assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);assert.equal(f.envelopes.length,0);assert.equal(f.service.current(p.id).referencePlanning.approvals.length,0);
 });
 
@@ -333,6 +382,36 @@ test('内部连续分析首提在进入工程事务前返回待连接，绑定�
  const repeated=await f.call(base+'/continuous-analysis',input);assert.equal(repeated.value.requestId,requestId);assert.equal(f.envelopes.length,count);
  assert.equal(f.envelopes.at(-1).targetThreadId,thread);assert.equal(f.envelopes.at(-1).context.maxCalls??0,0);
  assert.equal((await f.call(base)).value.componentGeneration?.tasks.length??0,0);
+});
+
+test('组件分析内层预检明确未派发后，沿原分析与原草稿重试',async t=>{
+ const f=await fixture(t),p=await selected(f),base=`/api/projects/${p.id}`,pageId=p.pages[0].id;
+ await created(f,p,'editing');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const {value:uploaded}=await f.call(base+'/references',{name:'分析源图.png',role:'structure',png:png.toString('base64')});
+ const referenceId=uploaded.referencePlanning.references[0].id,id='late-inline-analysis',draftPath=base+'/pending-drafts/'+id;
+ const input={pageId,referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId},instructions:'核对底板与普通文字'};
+ assert.equal((await f.call(base+'/pending-drafts',{id,inlinePreflight:true,operation:{path:base+'/continuous-analysis',input}})).status,200);
+ const begin=async()=>{
+  const snapshot=await f.call(draftPath+'/review',{});
+  const review=await f.call(draftPath+'/review',{confirmed:true,reviewProof:snapshot.value.reviewProof});
+  assert.equal(review.status,200,JSON.stringify(review.value));
+  return f.call(draftPath+'/submit',{confirmed:true,revision:review.value.draft.revision});
+ };
+ let checks=0;
+ Object.defineProperty(f.capabilities,'imageRead',{configurable:true,get:()=>++checks<=2?{status:'verified'}:{status:'unavailable',message:'受控内层图片读取失败'}});
+ const rejected=await begin();
+ assert.equal(rejected.value.notDispatched,true,JSON.stringify(rejected.value));
+ assert.equal(rejected.value.draft.stage,'ready');
+ assert.equal(rejected.value.preflight.checks.find(check=>check.capability==='imageRead').message,'受控内层图片读取失败');
+ const analysis=f.service.current(p.id).continuousCreation.analyses.at(-1);
+ assert.equal(analysis.status,'blocked_before_dispatch');
+ assert.equal(f.envelopes.filter(item=>item.context.kind==='reference-analysis').length,0);
+ delete f.capabilities.imageRead;
+ const sent=await begin();
+ assert.equal(sent.value.draft.stage,'submitted',JSON.stringify(sent.value));
+ assert.equal((await dispatched(f,analysis.requestId)).targetThreadId,thread);
+ assert.equal(f.envelopes.filter(item=>item.context.kind==='reference-analysis').length,1);
 });
 
 test('旧分析在派发前中断保存的reserved登记冷重开沿用原请求恢复，不生成第二份分析',async t=>{
@@ -786,6 +865,159 @@ test('已绑定聊天能力暂时不可用时保留绑定与原输入，恢复�
  const after=(await f.call(base)).value;
  assert.equal((await f.call(base+`/conversations?pageId=${pageId}`)).value.editing.creations.length,1);
  assert.equal(after.componentGeneration?.tasks?.length??0,0);assert.equal(after.visualDrafts?.attempts?.length??0,0);
+});
+
+async function approveVisualInEditor(t,f,p){
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ page.$('#visual-functions').value='每周签到奖励，保留领取按钮';
+ page.$('#visual-requirements').value='暖色配色，木质按钮';
+ await page.click('#visual-save-input');
+ page.$('#visual-budget').value='2';
+ await page.click('#visual-approve');
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ return page;
+}
+
+test('界面设计已绑定时在当前步骤显示具体生图预检失败，通过后复用同一聊天',async t=>{
+ let chatStatus='available';
+ const f=await fixture(t,undefined,undefined,{verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:chatStatus,connectionGeneration,checkedAt:new Date().toISOString()})});
+ const p=await selected(f),id=p.pages[0].id;
+ const binding=f.service.conversationState(p.id).planning.current;
+ const page=await approveVisualInEditor(t,f,p);
+ f.capabilities.imageGeneration={status:'unavailable',message:'宿主暂未提供生图能力'};
+ const count=f.envelopes.length;
+ await page.click('#visual-submit');
+ assert.equal(page.$('#project-onboarding').hidden,true);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.match(page.$('#visual-preflight').querySelectorAll('li').map(node=>node.textContent).join(' '),/图片生成.*宿主暂未提供生图能力/);
+ assert.equal(page.$('#visual-preflight-binding').hidden,true);
+ assert.equal(f.envelopes.length,count);
+ const pending='/api/projects/'+p.id+'/pending-drafts';
+ const waiting=(await f.call(pending)).value.drafts[0];
+ assert.equal((await f.call('/api/projects/'+p.id)).value.visualDrafts.attempts.length,0);
+ delete f.capabilities.imageGeneration;
+ const stale=await f.call(pending+'/'+waiting.id+'/submit',{confirmed:true,revision:waiting.revision-1});
+ assert.equal(stale.status,409);assert.equal(f.envelopes.length,count);
+ await page.click('#visual-submit');
+ const request=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
+ assert.equal(request.requestId,waiting.operation.input.requestId);
+ const lateSave=await f.call(pending,{id:randomUUID(),role:'planning',operation:{...waiting.operation,input:{...waiting.operation.input,requestId:randomUUID()}}});
+ assert.equal(lateSave.status,200,JSON.stringify(lateSave.value));
+ assert.equal(lateSave.value.draft.id,waiting.id);
+ assert.equal((await f.call(pending)).value.drafts.length,1);
+ assert.equal(request.targetThreadId,binding.threadId);
+ assert.equal(request.context.pageId,id);
+ assert.equal(page.$('#visual-preflight').hidden,true);
+
+ const context=request.context,headers={Authorization:'Bearer '+request.callback.token};
+ const callback=(status,result)=>f.call(new URL(request.callback.url).pathname,{requestId:request.requestId,targetThreadId:request.targetThreadId,status,result,
+  ...(status==='completed'?{response:'受控视觉稿',source:{host:binding.host,interface:'test',responseId:request.requestId}}:{})},headers);
+ for(const operation of ['execution-claim','execution-start']){
+  const started=await callback('running',{operation,executorId:'visual-test-'+request.requestId,coordinatorThreadId:request.targetThreadId,capacity:2,evidence:'受控宿主执行安排'});
+  assert.equal(started.status,200,JSON.stringify(started.value));
+ }
+ const claim=await callback('running',{operation:'claim-dispatch',attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters});
+ assert.equal(claim.status,200,JSON.stringify(claim.value));
+ assert.equal(claim.value.application.dispatchGranted,true);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
+ await writeFile(context.storage.rawResultPath,raw);
+ const done=await callback('completed',{projectId:p.id,pageId:id,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,
+  rawResultPath:context.storage.rawResultPath,rawResultSha256:createHash('sha256').update(raw).digest('hex'),
+  png:{pointer:'/png',encoding:'base64',sha256:createHash('sha256').update(png).digest('hex')}});
+ assert.equal(done.status,200,JSON.stringify(done.value));
+ assert.equal(done.value.application.status,'applied');
+ await page.advanceTimers(1500);
+ const revision=page.$('#visual-revision'),text='按钮底板颜色加深，保留原布局';
+ revision.value=text;
+ page.$('#visual-same-scope').checked=true;
+ let checks=0;
+ Object.defineProperty(f.capabilities,'imageGeneration',{configurable:true,get:()=>++checks<=2?{status:'verified'}:{status:'unavailable',message:'提交时图片生成暂不可用'}});
+ await page.click('#visual-revise');
+ assert.ok(checks>=3,'覆盖生成尝试已冻结后最后一次预检失败');
+ assert.equal(page.$('#project-onboarding').hidden,true);
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.equal(page.$('#visual-preflight-binding').hidden,true);
+ assert.match(page.$('#visual-preflight').querySelector('p').textContent,/修订暂未提交/);
+ assert.match(page.$('#visual-preflight').querySelectorAll('li').map(node=>node.textContent).join(' '),/图片生成.*提交时图片生成暂不可用/);
+ assert.equal(revision.value,text);
+ assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,1);
+ const retry=(await f.call(pending)).value.drafts.find(draft=>draft.operation.input.text===text);
+ assert.equal(retry.stage,'ready');
+ assert.equal(retry.requestId,undefined);
+ assert.equal((await f.call('/api/projects/'+p.id)).value.visualDrafts.attempts.length,1);
+ delete f.capabilities.imageGeneration;
+ chatStatus='archived';
+ await page.click('#visual-revise');
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(page.$('#visual-preflight-binding').hidden,false);
+ assert.match(page.$('#visual-preflight-binding').textContent,/换绑/);
+ assert.equal(revision.value,text);
+ chatStatus='available';
+ await page.click('#visual-revise');
+ assert.equal(page.$('#visual-preflight').hidden,true,page.$('#visual-preflight').querySelectorAll('li').map(node=>node.textContent).join(' '));
+ assert.doesNotMatch(page.$('#visual-status').textContent,/输入保留/);
+ const revised=await dispatchedText(f,text);
+ assert.equal(revised.targetThreadId,binding.threadId);
+ assert.equal(revised.requestId,retry.operation.input.requestId);
+ assert.equal((await f.call(pending)).value.drafts.length,2);
+});
+
+test('界面设计按需打开绑定入口，返回原步骤和原范围且不会自动提交',async t=>{
+ const f=await fixture(t),p=await f.service.create({name:'需要绑定',width:512,height:512});
+ const page=await approveVisualInEditor(t,f,p),scope=page.$('#visual-scope').value;
+ await page.click('#visual-submit');
+ assert.equal(page.$('#project-onboarding').hidden,true);
+ assert.equal(page.$('#visual-preflight-binding').hidden,false);
+ const panel=page.$('#visual-drafts'),execution=page.$('#visual-execution-step'),functions=page.$('#visual-functions');
+ await page.click('#visual-preflight-binding');
+ assert.equal(page.$('#conversation-workbench').hidden,false);
+ await page.key('Escape');
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.ok(page.$('#visual-drafts')===panel&&visible(panel));
+ assert.ok(page.$('#visual-execution-step')===execution&&visible(execution));
+ assert.ok(page.$('#visual-functions')===functions);
+ assert.equal(functions.value,'每周签到奖励，保留领取按钮');
+ assert.equal(page.$('#visual-scope').value,scope);
+ assert.equal(f.envelopes.length,0);
+ await page.click('#visual-submit');
+ await page.click('#visual-preflight-binding');
+ assert.equal(page.$('#conversation-workbench').hidden,false);
+ await preparedProject(f,p);
+ await page.click('#conversation-back');
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.equal(page.$('#visual-functions').value,'每周签到奖励，保留领取按钮');
+ assert.equal(page.$('#visual-scope').value,scope);
+ assert.equal(f.envelopes.some(e=>e.context.kind==='visual-draft'),false);
+ await page.click('#visual-submit');
+ assert.equal((await dispatchedText(f,'生成已确认范围的一份整体视觉稿')).targetThreadId,f.service.conversationState(p.id).planning.current.threadId);
+});
+
+test('界面设计在派发登记后遇到换绑时保留原草稿，明确重提才发送到新聊天',async t=>{
+ const f=await fixture(t),p=await selected(f),previous=f.service.conversationState(p.id).planning.current;
+ const page=await approveVisualInEditor(t,f,p),nextThread=randomUUID(),originalFetch=globalThis.fetch;
+ let replaced=false;
+ globalThis.fetch=async (url,options)=>{
+  if(!replaced&&url===f.origin+'/api/visual-codex/requests'&&options?.headers?.['X-LayerScene-Internal-Draft']){
+   replaced=true;
+   await f.service.bindConversation(p.id,{actor:'user',role:'planning',operationId:'safe-concurrent-rebind',previousBindingId:previous.id,
+    evidence:'受控宿主换绑',binding:{host:previous.host,projectId:previous.projectId,threadId:nextThread,title:'新工程主聊天'}});
+  }
+  return originalFetch(url,options);
+ };
+ try{await page.click('#visual-submit');}finally{globalThis.fetch=originalFetch;}
+ assert.equal(replaced,true);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.match(page.$('#visual-preflight').querySelector('li').textContent,/聊天绑定已变化/);
+ assert.equal(f.envelopes.filter(envelope=>envelope.context.kind!=='host-operation').length,0);
+ const pending='/api/projects/'+p.id+'/pending-drafts',prior=(await f.call(pending)).value.drafts[0];
+ assert.equal(prior.requestId,undefined);
+ await page.click('#visual-submit');
+ const sent=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
+ assert.equal(sent.targetThreadId,nextThread);
+ assert.equal(sent.requestId,prior.operation.input.requestId);
+ assert.equal((await f.call(pending)).value.drafts.length,1);
 });
 
 test('关联既有聊天须领取单次零图片初始化并取得目标原生入站，元数据不能直接绑定',async t=>{

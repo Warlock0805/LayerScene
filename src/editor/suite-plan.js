@@ -443,6 +443,17 @@ async function storePlan(service, id, result, context, options) {
 
 export function createSuitePlanning(service) {
   const store = createSuiteRequestStore(service);
+  async function submitEntry(id,entry,submit){
+    try{
+      return await submit({requestId:entry.requestId,text:entry.text,context:{projectId:id,requestKey:entry.key}});
+    }catch(error){
+      if(!error.notDispatched&&!entry.targetThreadId){
+        entry.status='unknown';entry.error=error.message;
+        await service.save(id);
+      }
+      throw error;
+    }
+  }
   async function requestAdvice(id,input,submit){
     if(!text(input.instructions))fail(service,'请填写需要讨论的页面内容或设计要求');
     const p=service.current(id),page=service.pageFor(p,input.pageId),s=state(service,id);
@@ -459,13 +470,13 @@ export function createSuitePlanning(service) {
     if(frozenScope!==undefined&&prior&&prior.context.inputDigest!==hash(frozen))fail(service,'原设计操作标识已冻结其他输入或职责，请查询原回执');
     if(prior){
       await service.save(id);
-      if(prior.status==='preparing'&&!prior.targetThreadId){const record=await submit({requestId:prior.requestId,text:prior.text,context:{projectId:id,requestKey:key}});return {request:copy({...prior,...record}),reused:true,project:copy(service.current(id))};}
+      if(prior.status==='preparing'&&!prior.targetThreadId){const record=await submitEntry(id,prior,submit);return {request:copy({...prior,...record}),reused:true,project:copy(service.current(id))};}
       return {request:copy(prior),reused:true,project:copy(service.current(id))};
     }
     const requestId=`suite-${key}`,context={...frozen,inputDigest:hash(frozen)};
     const entry={key,requestId,context,text:'根据冻结的当前页面与 context.instructions 提供文字设计建议；不生成或修改图片，不改工程图层，不授予制作许可。图片调用上限为0。完成后沿原 callback 回写 result，仅包含 projectId、pageId、inputDigest 与非空 advice 字符串。',status:'preparing'};
     s.requests.push(entry);p.revision++;await service.save(id);
-    const record=await submit({requestId,text:entry.text,context:{projectId:id,requestKey:key}});
+    const record=await submitEntry(id,entry,submit);
     return {request:copy({...entry,...record}),reused:false,project:copy(service.current(id))};
   }
   async function request(id, input, submit) {
@@ -483,7 +494,7 @@ export function createSuitePlanning(service) {
       if (prior) {
         await service.save(id);
         if (prior.status === 'preparing' && !prior.targetThreadId) {
-          const record = await submit({ requestId: prior.requestId, text: prior.text, context: { projectId: id, requestKey: key } });
+          const record = await submitEntry(id,prior,submit);
           return { request: copy({ ...prior, ...record }), reused: true, project: copy(service.current(id)) };
         }
         return { request: copy(prior), reused: true, project: copy(service.current(id)) };
@@ -499,7 +510,7 @@ export function createSuitePlanning(service) {
       const context = { ...frozen, inputDigest: hash(frozen) }, requestId = `suite-${key}`;
       const entry = { key, requestId, context, text: input.phase === 'pages' ? '根据游戏说明提出待确认页面草案；仅规划，图片调用上限0。' : '按已冻结页面范围与具体正式风格规划逐页五列组件及共用映射；图片调用上限0。', status: 'preparing' };
       s.requests.push(entry); service.current(id).revision++; await service.save(id);
-      const record = await submit({ requestId, text: entry.text, context: { projectId: id, requestKey: key } });
+      const record = await submitEntry(id,entry,submit);
       return { request: copy({ ...entry, ...record }), reused: false, project: copy(service.current(id)) };
     });
   }

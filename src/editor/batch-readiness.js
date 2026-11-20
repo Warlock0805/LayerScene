@@ -96,6 +96,18 @@ export function createBatchReadiness({service,hostOperations,getConnectionGenera
   const frozen={pageIds:copy(b.pageIds),selectedPageIds:copy(b.pageIds),readyPageIds:selected,snapshot:b.snapshot.filter(p=>selected.includes(p.pageId)),bindings:b.items.filter(i=>i.pageIds.some(id=>selected.includes(id))).map(i=>({interfaceId:i.interfaceId,bindingId:i.binding.id})),confirmedAt:new Date().toISOString()};
   b.businessScope=frozen;await save(b);return view(b);
  });}
- async function validateScope(projectId,id,pageIds,selectedPageIds){const b=await read(projectId,id);if(selectedPageIds&&hash([...selectedPageIds].sort())!==hash([...b.pageIds].sort()))fail('业务原选成员与批量总览不同，请重新核对范围');await assertScope(b);if(!b.businessScope||hash(pageIds)!==hash(b.businessScope.readyPageIds))fail('请先明确选择批量已就绪业务范围');await update(b);await assertScope(b);for(const item of b.businessScope.bindings)if(!b.items.some(i=>i.interfaceId===item.interfaceId&&i.ready&&i.binding?.id===item.bindingId))fail('已选业务聊天已变化，请重新核对范围');return copy(b.businessScope);}
+ async function validateScope(projectId,id,pageIds,selectedPageIds,{checkReadiness=true}={}){
+  const b=await read(projectId,id);
+  if(selectedPageIds&&hash([...selectedPageIds].sort())!==hash([...b.pageIds].sort()))fail('业务原选成员与批量总览不同，请重新核对范围');
+  await assertScope(b);
+  if(!b.businessScope||hash(pageIds)!==hash(b.businessScope.readyPageIds))fail('请先明确选择批量已就绪业务范围');
+  if(checkReadiness){await update(b);await assertScope(b);}
+  const bindingId=service.conversationState(projectId).editing.current?.id;
+  for(const item of b.businessScope.bindings){
+   if(item.bindingId!==bindingId||checkReadiness&&!b.items.some(i=>i.interfaceId===item.interfaceId&&i.ready&&i.binding?.id===item.bindingId))
+    fail('已选业务聊天已变化，请重新核对范围');
+  }
+  return copy(b.businessScope);
+ }
  return {list,preview,get,confirm,reconcile,scope,validateScope};
 }

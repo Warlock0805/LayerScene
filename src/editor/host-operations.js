@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
 import { purgeReceipt } from './project-purge.js';
 import { dialogueHistoryChats } from './project-dialogue-history.js';
@@ -360,18 +361,41 @@ export function createHostOperations({service,availability,knownConnectionGenera
   }
   fail('本工程工作聊天身份或管理投递能力尚未核实，请先核对连接；原操作与输入保留',503);
  }
- async function preflight(id,input={}){
+ const bindingBasis=state=>({project:state.codexProject,generation:state.generation??0,
+  planning:state.planning.current?.id??null,editing:state.editing.current?.id??null});
+ async function preflight(id,input={},{reuseSharedMain=false,sharedMainEvidence=reuseSharedMain}={}){
   const wait={projectId:id,role:input.role,pageId:input.pageId??null,bindingPath:`/api/projects/${id}/manual-binding`};
-  let s;
+  let s,sharedBinding;
   try{managementBinding(id);s=selection(id,input);}catch(error){if(!error.conversationWait)throw error;return {ready:false,checks:[],conversationWait:{...wait,...error.conversationWait}};}
-  if(!s.slot.current)return {ready:false,checks:[],conversationWait:{...wait,interfaceId:s.interfaceId,reason:'role-binding-required'},message:'请准备本工程的组件制作聊天。'};
+  const otherRole=input.role==='planning'?'editing':'planning',main=s.current[otherRole].current;
+  if(reuseSharedMain&&!s.slot.current&&main?.currentSession&&reuseCurrentSession){
+   const before=bindingBasis(s.current),peerInput={...input,role:otherRole};
+   const peer=await availability?.check(id,peerInput);
+   if(peer&&!peer.ready)return {ready:false,checks:[],availability:peer.availability,
+    conversationWait:{...wait,reason:'chat-availability-required'},message:peer.availability.message};
+   const verified=await inspectCurrentSession?.(id,main.id);
+   const messageForReuse=verified?.message??'现有主聊天的连接身份待核验。';
+   const waitingForSession=message=>({ready:false,checks:[{name:'复用工程主聊天',status:'unverified',detail:message}],
+    conversationWait:{...wait,reason:'current-session-required'},message});
+   if(!verified?.verified)return waitingForSession(messageForReuse);
+   let message,reused;
+   try{const result=await reuseCurrentSession(id,{confirmed:true,role:input.role},{expectedPeerId:main.id});message=result.message;if(result.reused)reused=result.operation.binding;}
+   catch(error){if(!(error instanceof ProjectError))throw error;message=error.message;}
+   s=selection(id,input);
+   if(!s.slot.current)return waitingForSession(message??messageForReuse);
+   const after=bindingBasis(s.current);
+   if(reused?.id!==s.slot.current.id||reused.threadId!==main.threadId||!isDeepStrictEqual(after,{...before,[input.role]:reused?.id}))
+    return {ready:false,checks:[],conversationWait:{...wait,reason:'binding-changed'},message:'工程或角色绑定已变化，请重新核对后单独开始'};
+   sharedBinding={before,after};
+  }
+  if(!s.slot.current)return {ready:false,checks:[],conversationWait:{...wait,interfaceId:s.interfaceId,reason:'role-binding-required'},message:input.role==='planning'?'请准备本工程的界面设计聊天。':'请准备本工程的组件制作聊天。'};
   const requirements=['identity','messageDelivery','fileAccess','callback'];
   const target=service.current(id).pages.find(p=>p.id===input.pageId)?.instances.find(i=>i.id===input.instanceId);
-  if(input.imageRead||input.targetSnapshot?.type==='image'||target?.type==='image'||input.referenceIds?.length||['reference-analysis','component-generation','visual-draft'].includes(input.kind))requirements.push('imageRead');
+  if(input.imageRead||input.targetSnapshot?.type==='image'||target?.type==='image'||input.referenceIds?.length||['reference-analysis','style-page-analysis','component-generation','visual-draft'].includes(input.kind))requirements.push('imageRead');
   if(input.imageGeneration||['component-generation','visual-draft'].includes(input.kind))requirements.push('imageGeneration');
-  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements),connectionGeneration:await availability?.getConnectionGeneration()})??{};}catch{}
+  let evidence={};try{evidence=await checkCapabilities?.({workspaceId:id,role:input.role,pageId:input.pageId??null,interfaceId:s.interfaceId,binding:clone(s.slot.current),requirements:clone(requirements),connectionGeneration:await availability?.getConnectionGeneration(),sharedMainEvidence})??{};}catch{}
   const checks=requirements.map(capability=>({capability,status:['verified','unavailable'].includes(evidence[capability]?.status)?evidence[capability].status:'unverified',message:evidence[capability]?.message??null}));
-  const artifacts=await checkArtifacts?.({id,input,binding:clone(s.slot.current)});
+  const artifacts=await checkArtifacts?.({id,input,binding:clone(s.slot.current),sharedMainEvidence});
   if(artifacts?.checks)checks.push(...artifacts.checks);
   const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
   const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
@@ -379,7 +403,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(currentSession)checks.push({id:'current-session',name:'当前聊天连接时效',ready:currentSession.verified,status:currentSession.verified?'verified':'unverified',detail:currentSession.verified?'当前直接交付连接已核验。':currentSession.message,action:'在项目与聊天沿原接入操作续期当前聊天连接，再返回原功能单独开始。'});
   const latest=selection(id,input),stable=latest.slot.current?.id===s.slot.current.id&&(latest.current.generation??0)===(s.current.generation??0);
   const ready=stable&&capabilitiesReady&&verified.ready&&currentSession?.verified!==false;
-  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(currentSession?{currentSession}:{}),...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':currentSession?.verified===false?'current-session-required':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':currentSession?.verified===false?currentSession.message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请在项目与聊天核对；原输入保留。'}:{})};
+  return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(currentSession?{currentSession}:{}),...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(ready&&sharedBinding?{sharedBinding}:{}),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':currentSession?.verified===false?'current-session-required':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':currentSession?.verified===false?currentSession.message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请核对下列项目后在原功能重新开始；原输入已保留。'}:{})};
  }
  function assertExpectedBinding(id,pageId,expected){
   if(expected===undefined)return;
@@ -390,11 +414,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
    return uuid(expected[role])&&binding?.id===expected[role]&&binding.role===role&&binding.threadId===expected.targetThreadId&&binding.host===state.codexProject.host&&binding.projectId===state.codexProject.projectId;
   }))fail('工程主聊天的双职责绑定已变化或尚未核对，请保留原请求',409);
  }
- async function resolveTarget(input,role){
+ async function resolveTarget(input,role,options){
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);
   assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
-  const readiness=await preflight(id,{...input.context,role});
-  if(!readiness.ready){const blocked=readiness.checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):readiness.message;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight=readiness;throw error;}
+  const readiness=await preflight(id,{...input.context,role},options);
+  if(!readiness.ready){const {checks,availability,message:summary}=readiness,blocked=checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):summary;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight={checks,availability,message:summary};throw error;}
   const s=selection(id,{role,pageId:input.context?.pageId}),binding=s.slot.current;
   assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
   if(!binding||binding.id!==readiness.binding.id||binding.host!==readiness.binding.host||binding.projectId!==readiness.binding.projectId||(s.current.generation??0)!==readiness.bindingGeneration){const error=new ProjectError('工程或角色绑定已变化，请重新核对后单独开始',409);error.conversationWait={projectId:id,role,pageId:input.context?.pageId??null,reason:'binding-changed',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}

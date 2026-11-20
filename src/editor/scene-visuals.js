@@ -63,7 +63,7 @@ export function createSceneVisuals(service,generation,{visual}={}){
   });
   return {proposalId:p.id,pageId:p.pageId,pageName:p.pageName,approved:!!p.approval,enabled:!!p.enabled,maxCalls:p.maxCalls,actualCalls:members.reduce((n,m)=>n+m.actualCalls,0),members,total:members.length,qualified:members.filter(m=>m.qualified).length,status:members.every(m=>m.status==='adopted')?'complete':members.every(m=>m.qualified)?'awaiting_adoption':'partial'};
  }
- async function advance(id,input,submit){return exclusive(id,async()=>{
+ async function advance(id,input,submit,{reportConversationWait=false}={}){return exclusive(id,async()=>{
   let p=get(id,input.proposalId);if(!p.approval)fail('请先明确确认新增整体外观范围、路线与预算');
   if(!input.automatic)p.enabled=input.enabled!==false;
   await service.save(id);p=get(id,input.proposalId);if(!p.enabled)return inspect(id,p.id);
@@ -79,7 +79,12 @@ export function createSceneVisuals(service,generation,{visual}={}){
    if(member.submittedAt){if(member.dispatchError)continue;return inspect(id,p.id);}
    member.submittedAt=new Date().toISOString();await service.save(id);
    try{await submit({requestId:member.requestId,text:member.revision.requirements,context:{projectId:id,pageId:p.pageId,instanceId:member.instanceId,componentId:member.revision.row.id,approvalId:member.approvalId,maxCalls:member.maxCalls,sceneVisualsId:p.id}});}
-   catch(error){p=get(id,input.proposalId);p.members.find(m=>m.requestId===member.requestId).dispatchError=error.message;await service.save(id);continue;}
+   catch(error){
+    if(error.notDispatched&&error.conversationWait){delete member.submittedAt;await service.save(id);throw error;}
+    p=get(id,input.proposalId);p.members.find(m=>m.requestId===member.requestId).dispatchError=error.message;await service.save(id);
+    if(reportConversationWait&&error.conversationWait)throw error;
+    continue;
+   }
    await service.save(id);return inspect(id,p.id);
   }
   return inspect(id,p.id);

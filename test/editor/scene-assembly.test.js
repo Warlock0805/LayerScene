@@ -167,6 +167,7 @@ test('显式关联已采用的局部合格版本，沿用原组件归属并保�
  assert.deepEqual(result.project.pages[0].instances.find(n=>n.id===instanceId),current);assert.equal(result.state.members[0].versionId,current.versionId);assert.equal(result.state.members[0].production,'qualified');assert.equal(result.project.componentGeneration.tasks.length,2);
 });
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -184,6 +185,28 @@ test('编辑器整批入口显示批准与复用预算、可采用布局并返�
  assert.match($('#assembly-summary').textContent,/整屏待实际对照审核/);
  await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);
  await page.click('.instance');assert.equal($('#properties-form').hidden,false);
+});
+
+test('继续装配未绑定时保留原批次与布局观察，可打开项目与聊天再返回',async t=>{
+ const f=await fixture(t),b=await batch(f),sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({service:f.service,
+  bindingOptions:{openClient:async()=>({status:'opened'})},
+  codex:{routing:true,...blockedWorkflowCapabilities,transport:{async submit(e){sent.push(e);return {};}}}}));
+ f.beforeRemove(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ const audit=$('#assembly-review-evidence');
+ audit.value='先核对底板位置与独立文字';
+ assert.equal($('#assembly-closeout-continue').disabled,false);
+ await page.click('#assembly-closeout-continue');
+ await assertBindingRoundTrip(page,'#component-generation',['#assembly-batch','#assembly-review-evidence','#assembly-closeout-continue'],{focus:'#assembly-closeout-continue'});
+ assert.equal(sent.length,0);
+ await bindWorkflowChat(f.service,f.p.id,'editing');
+ await assertBoundWorkflowFailure(page,'#component-generation','#assembly-closeout-continue');
+ assert.equal($('#assembly-batch').value,b.id);
+ assert.equal(audit.value,'先核对底板位置与独立文字');
+ assert.equal(f.service.current(f.p.id).sceneAssembly.batches.length,1);
+ assert.equal(sent.length,0);
 });
 test('未明确关联的现有普通文字显示待关联，不能用相同文案推断或重复创建',async t=>{
  const f=await fixture(t);await f.service.addText(f.p.id,{name:'人工标题',content:'领取'});const before=structuredClone(f.service.current(f.p.id).pages[0].instances);

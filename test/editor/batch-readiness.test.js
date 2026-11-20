@@ -115,17 +115,44 @@ async function productionReview(f){
  for(const e of f.envelopes){for(const operation of ['execution-claim','execution-start']){const claimed=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',result:{operation,executorId:'worker-'+e.requestId,capacity:1,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行者已就绪，仅验证协议'}},{authorization:'Bearer '+e.callback.token});assert.equal(claimed.httpStatus,200,claimed.error);}const ref=e.context.references.find(r=>r.id===e.context.visualBasis.referenceId),result={projectId:f.p.id,pageId:e.context.pageId,inputDigest:e.context.inputDigest,rows:[{id:'C01',name:'底板',description:'完整底板，排除领取',outputType:'透明PNG',englishName:'plate'}],ordinaryTexts:[{content:'领取',classification:'fixed',owner:'独立文字层'}],artworkTexts:[],completions:[],ambiguities:[],observations:[{componentId:'C01',sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:[0,0,Math.min(80,ref.width),Math.min(48,ref.height)],includes:'底板',excludes:'领取',evidence:'受控观察边界',observationMethod:'actual-image-review',status:'observed'}]};const returned=await f.call(`/api/planning-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'completed',response:'受控观察',source:{host:'local',interface:'test',responseId:e.requestId},result},{authorization:'Bearer '+e.callback.token});assert.equal(returned.httpStatus,200,returned.error);}
  const overrides={};for(const pageId of ids){const state=await f.call(base+'/continuous-state/'+pageId);overrides[pageId]={productionReview:fixtureProductionReview(state.draft)};}
  assert.equal((await f.call(base+'/batch-components/settings',{batchId:'current-pages',settings:{maxCallsPerComponent:1,stopCondition:'合格即停，未知核对原请求'},overrides})).status,200);
- const review=await f.call(base+'/batch-components/review',{batchId:'current-pages',itemIds:ids});assert.equal(review.status,200,review.error);return {ids,review:review.review,base};
+ return {ids,base};
 }
-test('正式批量制作HTTP必须经过独立总览与显式就绪范围，界面入口先准备不业务',async t=>{
- const f=await fixture(t),{ids,review,base}=await productionReview(f);assert.equal((await f.call(base+'/batch-components/approve',{batchId:'current-pages',reviewId:review.id,reviewDigest:review.digest,confirmed:true})).status,200);
- const direct=await f.call(base+'/batch-components/advance',{batchId:'current-pages',reviewId:review.id});assert.equal(direct.status,409);assert.match(direct.error,/总览/);assert.equal(f.envelopes.length,2);
- const page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#generation-button');page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();await page.click('#batch-component-advance');assert.equal(page.$('#batch-readiness-workbench').hidden,false);assert.match(page.$('#batch-readiness-counts').textContent,/复用 1 个/);assert.equal(f.envelopes.length,2);
- const drafts=await f.call(base+'/pending-drafts');assert.deepEqual(drafts.drafts[0].scope.selectedPageIds,ids);assert.equal(drafts.drafts[0].requestId,undefined);
- const draft=drafts.drafts[0],approvals=f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));await page.click('#batch-readiness-confirm');assert.equal(f.envelopes.length,2);await page.click('#batch-readiness-refresh');page.$('#batch-readiness-page-'+ids[0]).checked=true;await page.click('#batch-readiness-scope');await page.click('#pending-draft-review-'+draft.id);assert.equal(f.envelopes.length,2);await page.click('#pending-draft-start-'+draft.id);
- for(let n=0;n<100&&f.envelopes.length<3;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,3);assert.equal(f.envelopes[2].context.pageId,ids[0]);assert.equal(f.envelopes[2].targetThreadId,'00000000-0000-0000-0000-000000000190');assert.equal(f.envelopes[2].context.kind,'component-generation');assert.deepEqual(f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls})),approvals);
- const submitted=await f.call(base+'/pending-drafts/'+draft.id);assert.deepEqual(submitted.draft.operation.input,draft.operation.input);assert.deepEqual(submitted.draft.scope.readyPageIds,[ids[0]]);
-
+test('正式批量制作校验 HTTP 就绪范围，已确认完整范围的界面操作直接复用主聊天',async t=>{
+ const f=await fixture(t),{ids,base}=await productionReview(f);
+ const page=await openEditorPage({origin:f.origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#generation-button');$('#production-scope').value='batch';await $('#production-scope').onchange();
+ assert.equal($('#batch-component-review').disabled,false);await page.click('#batch-component-review');
+ assert.equal($('#batch-component-approve').disabled,false);
+ await page.click('#batch-component-approve');
+ const approvals=()=>f.service.current(f.p.id).referencePlanning.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));
+ const approved=approvals();
+ assert.equal(f.envelopes.length,2,'确认制作总览只保存原批准');
+ const workspace=(await f.call(base+'/batch-components')).workspace;
+ const review=workspace.reviews.at(-1);
+ assert.deepEqual(review.members.map(member=>member.source.pageId),ids);
+ const advance={batchId:'current-pages',reviewId:review.id};
+ for(const scope of [{},{readyPageIds:[ids[0]]},{readyPageIds:ids}]){
+  const direct=await f.call(base+'/batch-components/advance',{...advance,...scope});
+  assert.equal(direct.status,409);assert.match(direct.error,/总览/);
+ }
+ assert.equal(f.envelopes.length,2);
+ assert.equal($('#batch-component-advance').disabled,false);await page.click('#batch-component-advance');
+ await page.waitFor(()=>f.envelopes.length>=4,'所选两页制作提交');
+ assert.equal($('#batch-readiness-workbench').hidden,true);
+ assert.equal($('#conversation-workbench').hidden,true);
+ assert.equal($('#batch-component-production').hidden,false);
+ assert.equal(f.envelopes.length,4);
+ const dispatched=f.envelopes.slice(2);
+ assert.deepEqual(dispatched.map(e=>e.context.pageId).sort(),[...ids].sort());
+ assert.ok(dispatched.every(e=>e.targetThreadId===components&&e.context.kind==='component-generation'));
+ assert.deepEqual(approvals(),approved);
+ const drafts=(await f.call(base+'/pending-drafts')).drafts;
+ const submitted=drafts.find(draft=>draft.operation.path===base+'/batch-components/advance');
+ assert.equal(submitted.stage,'submitted');
+ assert.deepEqual(submitted.operation.input,advance);
+ assert.deepEqual(submitted.scope.selectedPageIds,ids);
+ assert.deepEqual(submitted.scope.readyPageIds,ids);
+ assert.equal((await f.call(f.base)).batches.length,0);
 });
 
 test('批量分析使用工程组件聊天且不建立逐界面准备总览',async t=>{

@@ -95,3 +95,4 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #project-dialogue textarea{resize:vertical;min-width:0;width:100%;box-sizing:border-box}
 .project-dialogue-task{padding:.65rem 0;border-bottom:1px solid currentColor;overflow-wrap:anywhere}
 .project-dialogue-task pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#workflow-preflight,#visual-preflight{overflow-wrap:anywhere}

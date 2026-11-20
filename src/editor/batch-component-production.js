@@ -72,7 +72,10 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
    if(m.intent==='recheck'){const current=continuous.inspect(id,source.pageId);if(!m.analysisKey&&(!m.analysisRevision||!m.expectedListDigest||current.draft?.digest!==m.expectedListDigest||current.source?.id!==source.referenceId||!current.analysis.isCurrentDraft))fail('补充核验需要与所选来源对应的已保存清单；请重新审阅本图分析设置');if(current.draft?.basis){referenceIds=current.draft.basis.references.map(r=>r.id);visualBasis=current.draft.basis.visualBasis;}}
    const v=await continuous.analyze(id,{pageId:source.pageId,referenceIds,visualBasis,...(m.intent==='recheck'?{analysisRevision:m.analysisRevision,instructions:analysisRecheckInstructions(m.instructions??'')}:m.instructions?{instructions:m.instructions}:{}),batchSource:{...copy(source),visualSelectionId:selection?.candidateId??null,pageSourceReferenceId:pageSource?.id??null}},v=>submit(v));
    m.requestId=v.requestId;m.analysisKey=v.key;m.status=v.status;delete m.error;
-  }catch(e){if(e.conversationWait)throw e;m.error=e.message;m.status='blocked';}await save(id);}
+  }catch(e){
+   if(e.conversationWait){if(e.notDispatched&&a.members.some(member=>member.requestId)){e.partialSubmission=true;delete e.notDispatched;}throw e;}
+   m.error=e.message;m.status='blocked';
+  }await save(id);}
   return result(id,b);
  });}
  function checkedSettings(value,partial=false){
@@ -157,9 +160,13 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
  });}
  async function advance(id,input,advanceOne){return queued(id,async()=>{
   const {b,r}=reviewFor(id,input);if(!r.confirmedAt)fail('请先一次确认本总览');
+  let advanced=false;
   for(const m of r.members.filter(m=>m.assemblyBatchId&&(!input.readyPageIds||input.readyPageIds.includes(m.source.pageId)))){
    const reason=reviewMemberReason(service.current(id),r,m);if(reason){m.advanceError=reason;continue;}
-   try{await advanceOne(m.assemblyBatchId);delete m.advanceError;}catch(e){if(e.conversationWait)throw e;m.advanceError=e.message;}
+   try{await advanceOne(m.assemblyBatchId);advanced=true;delete m.advanceError;}catch(e){
+    if(e.conversationWait){if(e.notDispatched&&advanced){e.partialSubmission=true;delete e.notDispatched;}throw e;}
+    m.advanceError=e.message;
+   }
    await save(id);
   }
   return {...result(id,b),review:reviewView(id,r)};

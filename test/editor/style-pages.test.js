@@ -184,6 +184,7 @@ test('内容或风格不符保留全部合格成果，可返回修订；人工�
 });
 
 import { startTestServer } from '../../test-support/test-server.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 
@@ -193,6 +194,25 @@ async function openEditorPage(options){
  return page;
 }
 async function openStyleAnalysis(page,f){const button=Array.from(page.$('#page-list').children).find(n=>n.dataset.pageId===f.c.pageId);await button.onclick();await page.idle();await page.click('#reference-button');}
+test('正式风格组件分析未绑定时保留目标页与冻结设置',async t=>{
+ const f=await started(t),sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({service:f.service,
+  bindingOptions:{openClient:async()=>({status:'opened'})},
+  codex:{routing:true,...blockedWorkflowCapabilities,transport:{async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const page=await openEditorPage({origin,projectId:f.id});t.after(()=>page.dispose());
+ await openStyleAnalysis(page,f);
+ const before=f.pages.inspect(f.id,f.c.id).creation;
+ assert.equal(page.$('#continuous-adopt').disabled,false);
+ await page.click('#continuous-adopt');
+ await assertBindingRoundTrip(page,'#reference-planning',['#continuous-adopt','#style-page-progress'],{focus:'#continuous-adopt'});
+ assert.equal(sent.length,0);
+ await bindWorkflowChat(f.service,f.id,'editing');
+ await assertBoundWorkflowFailure(page,'#reference-planning','#continuous-adopt');
+ const after=f.pages.inspect(f.id,f.c.id).creation;
+ assert.equal(after.pageId,before.pageId);assert.equal(after.styleVersionId,before.styleVersionId);
+ assert.deepEqual(after.analyses,before.analyses);assert.equal(sent.length,0);
+});
 test('实际工作台从定稿页到同风格入口，明确缺项，创建新页并通过原认证队列分析，可返回原选择',async t=>{
  const f=await fixture(t),queued=[];const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(v){queued.push(v);return {messageId:'controlled-style-page'};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:f.id}),{$}=page;await page.click('.instance');const selected=$('#selected-name').textContent;

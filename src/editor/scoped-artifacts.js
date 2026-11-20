@@ -19,26 +19,26 @@ const issue=(id,name,status,detail,action,files=[])=>({id,name,ready:status==='r
 // 仅从发布目录和当前工程的显式输入解析；不使用Codex聊天的工作目录查找规则。
 export function createScopedArtifacts({service,installationRoot=installation,verifyHostAccess,workflowRuntime}={}){
  const root=resolve(installationRoot);
- async function hostCheck({id,input={},binding,manifest}){
+ async function hostCheck({id,input={},binding,manifest,sharedMainEvidence}){
   let access;
-  if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest)});}catch(error){access={status:'unverified',message:error.message};}
+  if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest),sharedMainEvidence});}catch(error){access={status:'unverified',message:error.message};}
   const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&manifest.files.every(file=>access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
   return issue('artifact-access','宿主资料访问',verified?'ready':access?.status==='denied'?'denied':'unverified',verified?'当前工作聊天宿主的必要资料访问已核验':access?.message??'当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读',verified?null:'在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查',verified?[]:manifest.files.map(f=>({path:f.path,sha256:f.sha256,source:f.source})));
  }
  // 只接受服务保存的原请求manifest；不得从HTTP正文选择此分支或替换历史位置。
- async function verifyFrozen({id,input={},binding,manifest}){
+ async function verifyFrozen({id,input={},binding,manifest,sharedMainEvidence}){
   const errors=[],{digest,...frozen}=manifest??{};
   if(manifest?.schema!=='layerscene-scoped-artifacts-v1'||manifest.project?.id!==id||hash(JSON.stringify(frozen))!==digest)errors.push({path:service.directory(id),message:'原资料交接记录缺失或摘要不符',action:'核对原请求的资料交接记录'});
   else for(const file of manifest.files){try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('资料摘要与原冻结依据不符');}catch(error){errors.push({path:file.path,message:error.code==='ENOENT'?'原冻结资料缺失':error.message,action:'恢复原冻结路径及对应版本后核对原操作'});}}
   const checks=[issue('artifacts','原任务资料',errors.length?'blocked':'ready',errors.length?'原冻结资料待恢复':'原冻结资料已核对',errors.length?'恢复原冻结位置及指纹后重新检查':null,errors)];
   if(!errors.length){
-   checks.push(await hostCheck({id,input,binding,manifest}));
+   checks.push(await hostCheck({id,input,binding,manifest,sharedMainEvidence}));
    for(const file of manifest.files)try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('宿主核验期间资料摘要已变化');}catch(error){errors.push({path:file.path,message:error.code==='ENOENT'?'宿主核验期间资料缺失':error.message,action:'恢复原冻结资料后核对原请求'});}
    if(errors.length)checks[0]=issue('artifacts','原任务资料','blocked','宿主核验期间原冻结资料已变化','恢复原冻结资料后核对原请求',errors);
   }
   return {checks,manifest};
  }
- async function check({id,input={},binding}){
+ async function check({id,input={},binding,sharedMainEvidence}){
   const files=[],errors=[],project=service.current(id),projectRoot=resolve(service.directory(id));
   async function add(path,source,relativePath,expected,version){
    try{await regular(path);const bytes=await readFile(path),sha256=hash(bytes);if(expected&&expected!==sha256)throw new Error('资料摘要与冻结依据不符');if(!files.some(f=>f.path===path))files.push({path,source,relativePath,sha256,bytes:bytes.length,version:version??sha256});}
@@ -103,7 +103,7 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
   const scopeIssue=detailIssue??revisionIssue;
   const checks=[issue('artifacts','任务资料',errors.length||scopeIssue?'blocked':'ready',scopeIssue??(errors.length?'必要资料待恢复':'必要资料的位置、版本和摘要已核对'),errors.length?'恢复下列资料后重新检查':null,errors)];
   if(errors.length||scopeIssue)return {checks,manifest};
-  checks.push(await hostCheck({id,input,binding,manifest}));
+  checks.push(await hostCheck({id,input,binding,manifest,sharedMainEvidence}));
   for(const file of files)try{await regular(file.path);if(hash(await readFile(file.path))!==file.sha256)throw new Error('宿主核验期间资料摘要已变化');}catch(error){errors.push({path:file.path,source:file.source,message:error.code==='ENOENT'?'宿主核验期间资料缺失':error.message,action:file.source==='installation'?'恢复对应版本的 LayerScene 随附资料后重新检查':'恢复原素材或重新选择当前工程资料后重新检查'});}
   if(errors.length)checks[0]=issue('artifacts','任务资料','blocked','宿主核验期间必要资料已变化','恢复下列资料后重新检查',errors);
   return {checks,manifest};

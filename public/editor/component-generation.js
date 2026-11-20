@@ -247,7 +247,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
   const start=async approval=>{
    if(!current())return;state.operation='start';
    let result;try{result=await api(`/api/projects/${projectId}/${kind}/start`,{approvalId:approval.id});}
-   catch(error){if(current())state.blockedReturn='单次透明开始结果待核对；沿原批准读取原请求与同次原返回，不重复提交。';throw error;}
+   catch(error){if(current()&&!error.preparationRequired)state.blockedReturn='单次透明开始结果待核对；沿原批准读取原请求与同次原返回，不重复提交。';throw error;}
    if(!current())return;
    const child=result?.project?.componentGeneration?.tasks?.find(t=>t.predecessor?.taskId===task.id);
    if(!sameChild(child)||state.successorId&&child.id!==state.successorId){state.blockedReturn='单次透明开始结果归属待核对；保留原工程与原请求，不重复提交。';return state.blockedReturn;}

@@ -1157,14 +1157,20 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
   ]}],usage:{input_tokens:12,output_tokens:17,total_tokens:29}};
   return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
  }}):undefined;
- const wakes=[],f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,transport:{
+ let checksUntilFailure=0;
+ const wakes=[],f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,
+ checkCapabilities:async context=>{
+  const checks=await verifiedBusinessHost.checkCapabilities(context);
+  if(context.requirements.includes('imageGeneration')&&checksUntilFailure>0&&--checksUntilFailure===0)checks.imageGeneration={status:'unavailable',message:'受控最终预检失败'};
+  return checks;
+ },transport:{
   async submit(){assert.fail('直接交付不应进入普通队列');},
   async wake(notice){wakes.push(notice);return {accepted:true};},
  }}});
@@ -1201,9 +1207,23 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
   assert.ok(intent,error);
   const pending=base+'/pending-drafts';
   assert.equal((await f.call(pending,{productionIntentId:intent.id,role:'planning',operation:{path:'/api/visual-codex/requests',input:visualInput}})).httpStatus,200);
-  const draftPath=pending+'/'+intent.id,review=await f.call(draftPath+'/review',{confirmed:true});
+  const draftPath=pending+'/'+intent.id;
+  let review=await f.call(draftPath+'/review',{confirmed:true});
+  if(failFinalPreflight){
+   checksUntilFailure=3;
+   const blocked=await f.call(draftPath+'/submit',{confirmed:true,revision:review.draft.revision});
+   assert.equal(blocked.notDispatched,true,JSON.stringify(blocked));
+   assert.equal(blocked.draft.stage,'ready');assert.equal(blocked.draft.requestId,undefined);
+   assert.equal(blocked.preflight.checks.find(check=>check.capability==='imageGeneration').message,'受控最终预检失败');
+   assert.equal(wakes.length,0);
+   const p=await f.call(base);assert.equal(p.visualDrafts.attempts.length,0);
+   const stale=await f.call(draftPath+'/submit',{confirmed:true,revision:review.draft.revision});
+   assert.equal(stale.httpStatus,409);assert.equal(wakes.length,0);
+   review=await f.call(draftPath+'/review',{confirmed:true});assert.equal(review.canStart,true);
+  }
   const queued=await f.call(draftPath+'/submit',{confirmed:true,revision:review.draft?.revision});
   assert.equal(queued.draft?.stage,'submitted',JSON.stringify(queued));
+  assert.equal(queued.draft.requestId,requestId);
  }else{
   const binding=await f.call('/api/visual-codex/binding');
   const queued=await f.call('/api/visual-codex/requests',visualInput,{'X-LayerScene-Session':binding.sessionToken});
@@ -2290,6 +2310,62 @@ test('续期核验后的私有原子保存短暂忙只重试同一文件并保�
 
 test('共同聊天准备入口优先复用已核验主聊天，不另建第二职责聊天',async t=>{
  const f=await nativeFixture(t),prepared=await begin(f);await f.open(prepared.operation);const connected=await complete(f),path=`/api/projects/${f.project.id}/conversations/ensure`,value=await f.call(path,{confirmed:true,role:'planning',operationId:'common-prepare-planning'});assert.equal(value.httpStatus,200,JSON.stringify(value));assert.equal(value.state,'bound');assert.equal(value.binding.threadId,connected.operation.binding.threadId);assert.equal(f.queue.length,0);assert.equal(f.service.conversationState(f.project.id).planning.creations.length,0);
+});
+
+test('工程对话视觉交接在最终预检未派发后，沿原草稿和请求标识确认重试一次',async t=>{
+ await directVisualFixture(t,'visual-handoff-retry-after-preflight',{fromDialogue:true,failFinalPreflight:true});
+});
+
+test('组件文字修改首次提交直接复用已核验的规划主聊天',async t=>{
+ const f=await nativeFixture(t,{codex:verifiedBusinessHost,unboundProject:true});
+ await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ const connected=await connectRole(f,'planning','text-shared-main');
+ assert.equal(connected.operation.state,'ready');
+ await f.service.addText(f.project.id,{content:'已领取'});
+ const p=f.service.current(f.project.id),page=p.pages[0],instance=page.instances[0],id='component-edit-using-shared-main';
+ assert.equal(f.service.conversationState(p.id).editing.current,null);
+ const base=`/api/projects/${p.id}/pending-drafts`,input={requestId:id,text:'将按钮改为查看记录',
+  context:{projectId:p.id,pageId:page.id,instanceId:instance.id,inputRevision:p.revision,targetSnapshot:instance}};
+ const saved=await f.call(base,{id,role:'editing',inlinePreflight:true,operation:{path:'/api/codex/requests',input}});
+ assert.equal(saved.httpStatus,200,JSON.stringify(saved));
+ const reviewPath=base+'/'+id+'/review',preview=await f.call(reviewPath,{});
+ assert.ok(preview.reviewProof);
+ await f.service.addText(p.id,{content:'独立说明'});
+ const stale=await f.call(reviewPath,{confirmed:true,reviewProof:preview.reviewProof});
+ assert.equal(stale.httpStatus,409);assert.equal(f.queue.length,0);
+ const refreshed=await f.call(reviewPath,{});
+ const review=await f.call(reviewPath,{confirmed:true,reviewProof:refreshed.reviewProof});
+ const sent=await f.call(base+'/'+id+'/submit',{confirmed:true,revision:review.draft.revision});
+ assert.equal(sent.httpStatus,200,JSON.stringify(sent));
+ assert.equal(sent.draft.stage,'submitted');
+ assert.equal(sent.result.targetThreadId,connected.operation.binding.threadId);
+ assert.equal(f.service.conversationState(p.id).editing.current.threadId,connected.operation.binding.threadId);
+ assert.equal(f.service.conversationState(p.id).editing.creations.length,0);
+});
+
+test('视觉稿首次提交直接复用已核验的工程主聊天，无需单独绑定另一个职责',async t=>{
+ const f=await nativeFixture(t,{codex:verifiedBusinessHost});
+ const connected=await connectRole(f,'editing','visual-main-reuse');
+ assert.equal(connected.operation.state,'ready');
+ assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+ const {id:projectId,pages:[{id:pageId}]}=f.project,base=`/api/projects/${projectId}`;
+ const saved=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色'});
+ const inputDigest=saved.visualDrafts.input.digest;
+ const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可'});
+ assert.equal(approved.httpStatus,200,approved.error);
+ const pending=base+'/pending-drafts',id='first-visual-main-reuse';
+ const input={requestId:id,text:'生成签到界面',context:{projectId,pageId,inputDigest,approvalId:approved.visualDrafts.approvals.at(-1).id}};
+ const drafts=await Promise.all([id,id+'-other-tab'].map(requestId=>f.call(pending,{id:requestId,role:'planning',operation:{path:'/api/visual-codex/requests',input:{...input,requestId}}})));
+ for(const draft of drafts)assert.equal(draft.httpStatus,200,JSON.stringify(draft));
+ assert.equal(drafts[0].draft.id,drafts[1].draft.id);
+ const savedDraft=pending+'/'+drafts[0].draft.id;
+ const review=await f.call(savedDraft+'/review',{confirmed:true});assert.equal(review.canStart,true);
+ const sent=await f.call(savedDraft+'/submit',{confirmed:true,revision:review.draft.revision});
+ assert.equal(sent.httpStatus,200,JSON.stringify(sent));
+ assert.equal(sent.draft.stage,'submitted');
+ assert.equal(sent.result.targetThreadId,connected.operation.binding.threadId);
+ assert.equal(f.queue.length,0);
+ assert.equal(f.service.conversationState(f.project.id).planning.creations.length,0);
 });
 
 test('连接代次变化后新原生挑战可安全续期原主聊天，旧请求与绑定保持原身份',async t=>{

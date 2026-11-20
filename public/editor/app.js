@@ -15,7 +15,7 @@ import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
 import { initProjectOnboarding } from './project-onboarding.js';
-import {componentAnalysisOperation,continuousProductionOperation} from './business-operation.js';
+import {componentAnalysisOperation,continuousProductionOperation,workflowPreflightDetails} from './business-operation.js';
 import {createPendingDraftWorkbench} from './pending-drafts.js';
 import { initPortableProject } from './portable-project.js';
 import { initSuitePlan } from './suite-plan.js';
@@ -56,12 +56,24 @@ function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)dele
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,draftChanges:data.draftChanges});return data;}
+async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges});return data;}
 async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path)){
   const role=componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning';
   const handoff=dialogueHandoffOptions(path,body);
-  return handoff?pendingDraftWorkbench.handoff(path,body,{role,...handoff}):pendingDraftWorkbench.submit(path,body,{role});
+  return submitWorkflowDraft(path,body,{role},handoff);
+ }
+ const source=activeWorkflow();
+ if(source&&body!==undefined){
+  const trigger=document.activeElement;
+  if(workflowFeedback?.path===path)clearWorkflowFeedback();
+  try{return await rawApi(path,body);}catch(error){
+   if(activeWorkflow()===source&&(error.conversationWait||error.preflight)){
+    if(error.conversationWait)Object.assign(error,{preparationRequired:true,cancelled:true});
+    showWorkflowPreflight(source,error,trigger,path);
+   }
+   throw error;
+  }
  }
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
@@ -412,7 +424,114 @@ function acceptProject(p){
   project=p;redesignStageObserver();if(typeof p.editorDirty==='boolean')markDirty(p.editorDirty);render();
 }
 function flushProject(){if(!pending&&!dragging&&!inlineEditor&&deferredProject){const p=deferredProject;deferredProject=null;acceptProject(p);}}
-let panelTrigger=null,activePanelId=null,activePanelContext=null,contextReturn=null,preparationReturn=null;const panelControllers=[],panelWidths=new Map(),panelViews=new Map();
+let panelTrigger=null,activePanelId=null,activePanelContext=null,contextReturn=null,preparationReturn=null,workflowBinding=null,workflowFeedback=null;
+const panelControllers=[],panelWidths=new Map(),panelViews=new Map();
+const workflowNames={'reference-planning':'组件分析','component-generation':'组件制作','visual-drafts':'界面设计','batch-visual-creation':'批量界面设计','batch-component-production':'批量组件','suite-plan':'规划整套 UI'};
+function activeWorkflow(){
+ const source=activePanelContext;
+ return source&&workflowNames[source.id]&&source.projectId===project?.id&&source.pageId===currentPage()?.id?source:null;
+}
+function clearWorkflowFeedback(){
+ if(!workflowFeedback)return;
+ const feedback=workflowFeedback;workflowFeedback=null;feedback.root.remove();feedback.cancel?.();
+}
+function workflowReport(source,message,items){
+ clearWorkflowFeedback();
+ const root=document.createElement('section'),status=document.createElement('p'),list=document.createElement('ul');
+ root.id='workflow-preflight';root.className='card';root.tabIndex=-1;
+ status.setAttribute('role','status');status.textContent=message;
+ for(const item of items){
+  const node=document.createElement('li');node.textContent=item.label?`${item.label}：${item.message}`:item.message;
+  for(const detail of item.details??[]){const note=document.createElement('p');note.textContent=detail;node.append(note);}
+  list.append(node);
+ }
+ root.append(status,list);
+ const panel=$('#'+source.id),first=panel.children[0];
+ if(first)first.after(root);else panel.append(root);
+ workflowFeedback={root};root.focus();
+ return root;
+}
+function workflowAction(root,id,text,action){
+ const button=document.createElement('button');button.type='button';button.id=id;button.textContent=text;button.onclick=action;root.append(button);return button;
+}
+function showWorkflowPreflight(source,error,trigger,path){
+ const {items,binding}=workflowPreflightDetails(error);
+ const page=project.pages.find(page=>page.id===error.conversationWait?.pageId);
+ if(page&&source.id.startsWith('batch-'))items.unshift({label:'受阻界面',message:page.name});
+ const message=error.partialSubmission?'已经提交的请求继续保留，剩余范围的预检未通过。':'预检未通过，当前输入及已确认范围已保留。';
+ const root=workflowReport(source,message,items);
+ workflowFeedback.path=path;
+ if(binding)workflowAction(root,'workflow-preflight-binding',binding.replace?'前往项目与聊天换绑':'前往项目与聊天绑定',()=>openWorkflowBinding(source,binding,trigger));
+}
+function reviewWorkflowHandoff(source,review){
+ const {target,revisionId,requirements,approvals}=review.summary;
+ const root=workflowReport(source,'请审阅本次制作交接。',[
+  {message:`${target.pageName} · 方案 ${revisionId} · ${requirements}`},
+  ...approvals.map(approval=>({message:`已批准最多 ${approval.maxCalls} 次图片调用 · ${approval.stopCondition}`})),
+  ...review.changes.map(message=>({message}))]);
+ return new Promise((resolve,reject)=>{
+  const cancel=()=>reject(Object.assign(new Error('制作交接已保存。可继续编辑并重新审阅。'),{cancelled:true,preparationRequired:true}));
+  const changed=event=>{if(within(event.target,$('#'+source.id)))clearWorkflowFeedback();};
+  const cleanup=()=>{document.removeEventListener('input',changed,true);document.removeEventListener('change',changed,true);};
+  workflowFeedback.cancel=()=>{cleanup();cancel();};
+  document.addEventListener('input',changed,true);document.addEventListener('change',changed,true);
+  workflowAction(root,'workflow-handoff-start','确认并开始制作',()=>{
+   if(activeWorkflow()!==source)return clearWorkflowFeedback();
+   workflowFeedback.cancel=null;cleanup();clearWorkflowFeedback();resolve(review);
+  });
+  workflowAction(root,'workflow-handoff-cancel','返回编辑',clearWorkflowFeedback);
+ });
+}
+async function submitWorkflowDraft(path,body,options,handoff){
+ const source=options.inlinePreflight?null:activeWorkflow(),trigger=document.activeElement,instanceId=selectedId;
+ const inlinePreflight=options.inlinePreflight||!!source;
+ const submit=confirmedHandoff=>handoff?pendingDraftWorkbench.handoff(path,body,{...options,...handoff,inlinePreflight,confirmedHandoff}):pendingDraftWorkbench.submit(path,body,{...options,inlinePreflight});
+ if(!source)return submit(options.confirmedHandoff);
+ clearWorkflowFeedback();
+ try{
+  try{return await submit();}catch(error){
+   if(!error.handoffReview||activeWorkflow()!==source)throw error;
+   const review=await reviewWorkflowHandoff(source,error.handoffReview);
+   if(body.context?.instanceId&&selectedId!==instanceId)throw Object.assign(new Error('对象已切换，请重新审阅当前制作范围。'),{cancelled:true,preparationRequired:true});
+   return await submit(review);
+  }
+ }catch(error){
+  if(activeWorkflow()===source&&(error.conversationWait||error.preflight))showWorkflowPreflight(source,error,trigger,path);
+  throw error;
+ }
+}
+function openWorkflowBinding(source,binding,trigger,onReturn){
+ if(activeWorkflow()!==source||workflowBinding)return;
+ const origin=$('#'+source.id),panel=$('#workflow-panel');
+ const suspended=[origin,...Array.from($('#editor').children).filter(node=>node!==panel)].map(node=>[node,node.inert]);
+ workflowBinding={source,origin,trigger,onReturn,suspended,display:origin.style.display,scrollTop:panel.scrollTop};
+ for(const [node] of suspended)node.inert=true;
+ origin.style.display='none';source.trigger?.setAttribute('aria-expanded','false');
+ workspaceNavigation?.show('conversation-workbench');sizePanel(savedPanelWidth('conversation-workbench'));
+ $('#conversation-button').setAttribute('aria-expanded','true');
+ const opening=conversations.open({role:binding.role??'planning',returnLabel:`返回${workflowNames[source.id]}`});
+ if(binding.replace)$('#conversation-more').open=true;
+ panel.scrollTop=0;$('#conversation-back').focus();
+ return opening;
+}
+function restoreWorkflowPanel(){
+ if(!workflowBinding)return null;
+ const returning=workflowBinding;workflowBinding=null;
+ for(const [node,inert] of returning.suspended)node.inert=inert;
+ returning.origin.style.display=returning.display;
+ return returning;
+}
+function returnFromWorkflowBinding(){
+ const returning=restoreWorkflowPanel();
+ if(!returning||activeWorkflow()!==returning.source)return closePanel();
+ conversations.close();clearWorkflowFeedback();$('#conversation-button').setAttribute('aria-expanded','false');
+ returning.onReturn?.();
+ returning.source.trigger?.setAttribute('aria-expanded','true');
+ sizePanel(savedPanelWidth(returning.source.id));workspaceNavigation?.show(returning.source.id,returning.source.options?.functionId);
+ $('#workflow-panel').scrollTop=returning.scrollTop;
+ const trigger=returning.trigger;
+ (trigger?.isConnected&&!trigger.disabled&&shown(trigger)&&within(trigger,returning.origin)?trigger:returning.origin.querySelector('button'))?.focus();
+}
 const panelViewKey=id=>`${project?.id}:${currentPage()?.id}:${id}`;
 const within=(node,root)=>{for(let n=node;n;n=n.parentElement)if(n===root)return true;return false;};
 const shown=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
@@ -433,11 +552,13 @@ function savedPanelWidth(id){
 }
 $('#workflow-size').onclick=()=>{
   if(!activePanelId)return;
+  const id=workflowBinding?'conversation-workbench':activePanelId;
   const expanded=$('#workflow-size').getAttribute('aria-expanded')!=='true';
-  sizePanel(expanded);panelWidths.set(activePanelId,expanded);
-  try{localStorage.setItem(`layerscene-panel-expanded-${activePanelId}`,String(expanded));}catch{}
+  sizePanel(expanded);panelWidths.set(id,expanded);
+  try{localStorage.setItem(`layerscene-panel-expanded-${id}`,String(expanded));}catch{}
 };
 function closePanel(restore=true){
+  restoreWorkflowPanel();clearWorkflowFeedback();
   activePanelContext=null;contextReturn=null;
   preparationReturn=null;
   pendingDraftWorkbench?.leave();
@@ -479,14 +600,14 @@ function returnFromContext(){
 document.addEventListener('keydown',event=>{
   if($('#project-onboarding')&&!$('#project-onboarding').hidden)return;
   if(event.key==='Escape'&&!$('#portable-home').hidden){event.preventDefault();closePanel();return;}
-  if(event.key==='Escape'&&!$('#workflow-panel').hidden){event.preventDefault();closePanel();return;}
+  if(event.key==='Escape'&&!$('#workflow-panel').hidden){event.preventDefault();if(workflowBinding)return returnFromWorkflowBinding();closePanel();return;}
   const target=event.target??document.activeElement;
   const canvasFocused=!target||target===document.body||['stage','viewport','layer-list'].includes(target.id)||/\b(instance|layer-row)\b/.test(target.className??'');
   if(['Delete','Backspace'].includes(event.key)&&canvasFocused&&!$('#editor').hidden&&$('#workflow-panel').hidden&&$('#batch-delete-dialog').hidden&&selectedIds.size&&!inlineEditor&&!target?.isContentEditable&&!['INPUT','TEXTAREA','SELECT'].includes(target?.tagName)){
     event.preventDefault();return layerCommand({action:'delete',ids:[...selectedIds]});
   }
 });
-conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:()=>{const returning=preparationReturn;closePanel();if(returning&&returning.projectId===project?.id&&returning.pageId===currentPage()?.id)return restorePendingDraft(returning.draft,()=>returning.projectId===project?.id&&returning.pageId===currentPage()?.id&&!$('#editor').hidden);},onPrepare:wait=>wait?projectOnboarding.requireBinding(wait):openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);projectOnboarding.updateBinding(id,value);}});
+conversations=createConversationWorkbench({root:$('#conversation-workbench'),summary:$('#conversation-summary'),api:rawApi,getProject:()=>project,getPage:currentPage,isActive:()=>!$('#editor').hidden,onBack:()=>{if(workflowBinding)return returnFromWorkflowBinding();const returning=preparationReturn;closePanel();if(returning&&returning.projectId===project?.id&&returning.pageId===currentPage()?.id)return restorePendingDraft(returning.draft,()=>returning.projectId===project?.id&&returning.pageId===currentPage()?.id&&!$('#editor').hidden);},onPrepare:wait=>wait?projectOnboarding.requireBinding(wait):openPanel('conversation-workbench',conversations,$('#conversation-button')),onMetadata:(id,value)=>{if(project?.id===id&&value.project)acceptProject(value.project);projectOnboarding.updateBinding(id,value);}});
 batchReadinessWorkbench=createBatchReadinessWorkbench({api:rawApi,getProject:()=>project});
 async function prepareBatchDraft(draft,isCurrent=()=>true){
  const projectId=draft.projectId,records=await rawApi(`/api/projects/${projectId}/batch-readiness`),prior=records.batches.find(b=>JSON.stringify(b.pageIds)===JSON.stringify(draft.scope.selectedPageIds));
@@ -546,13 +667,13 @@ pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),
  onResult:async(result,draft)=>{if(!result)result={project:await rawApi(`/api/projects/${draft.projectId}`)};if(project?.id!==draft.projectId||$('#editor').hidden)return;if(continuousProductionOperation(draft.operation.path)&&draft.operation.input.pageId===currentPage()?.id)regularPlanningPanel.releaseRestoredProduction();if(result?.project)acceptProject(result.project);else if(result?.pages)acceptProject(result);if(draft.productionHandoff)return returnToProjectDialogue();notice('原操作已提交，请在原功能或任务中心核对原请求。','success');}
 });
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
-conversations.open=async(...args)=>{$('#conversation-back').textContent='返回画布';await Promise.all([originalConversationOpen(...args),pendingDraftWorkbench.refresh()]);};
+conversations.open=async options=>{$('#conversation-back').textContent=options?.returnLabel??'返回画布';await Promise.all([originalConversationOpen(options),pendingDraftWorkbench.refresh()]);};
 conversations.resume=async id=>{await originalConversationResume(id);try{await pendingDraftWorkbench.refresh(id);}catch(error){notice(error.message,'error');}};
-conversations.bridge=(prefix,path,body)=>{
+conversations.bridge=(prefix,path,body,{inlinePreflight=false,confirmedHandoff}={})=>{
  if(body===undefined||path!=='/requests')return originalConversationBridge(prefix,path,body);
- const options={role:['/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',projectId:body.context?.projectId};
+ const options={role:['/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',projectId:body.context?.projectId,inlinePreflight};
  const handoff=dialogueHandoffOptions(prefix+path,body);
- return handoff?pendingDraftWorkbench.handoff(prefix+path,body,{...options,...handoff}):pendingDraftWorkbench.submit(prefix+path,body,options);
+ return submitWorkflowDraft(prefix+path,body,{...options,confirmedHandoff},handoff);
 };
 function returnToProjectDialogue(){return openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button'));}
 function dialogueHandoffOptions(path,body){
@@ -625,7 +746,12 @@ function openLayoutPlanning() {
  return openPanel('project-dialogue',projectDialogue,trigger,{kind:'layout-style-planning',returnLabel:'返回界面设计',
   onReturn:()=>{if(project?.id===source.projectId&&currentPage()?.id===source.pageId)return openPanel(source.id,source.panel,source.trigger,source.options);closePanel();}});
 }
-const visualPanel=initVisualDrafts({onLayoutPlanning:openLayoutPlanning,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
+function openVisualBinding(wait,trigger,onReturn){
+ const source=activePanelContext;
+ if(source?.id!=='visual-drafts'||source.projectId!==wait.projectId||wait.pageId&&source.pageId!==wait.pageId)return;
+ return openWorkflowBinding(source,wait,trigger,onReturn);
+}
+const visualPanel=initVisualDrafts({onBinding:openVisualBinding,onLayoutPlanning:openLayoutPlanning,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
  return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
 },onDetailSource:sourcePageId=>{

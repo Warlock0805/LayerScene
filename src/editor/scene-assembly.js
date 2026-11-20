@@ -217,7 +217,7 @@ export async function reviewAssembly(service,id,input){
 
 // 显式暂停立即生效，也使此前排队的继续请求失效。
 const assemblyPauseVersions=new WeakMap();
-export async function advanceAssemblyBatch(service,id,input,submit){
+export async function advanceAssemblyBatch(service,id,input,submit,{reportConversationWait=false}={}){
  const b=batchOf(service,id,input.batchId);if(input.onlyIfUnstarted&&(b.enabled===false||b.closeout?.requests?.length))return assemblyState(service,id,b.id);
  const resume=!input.automatic&&input.enabled!==false,pauseVersion=assemblyPauseVersions.get(b);
  if(input.automatic||resume){assertBatchExecution(service,id,b);assertBatchAuthorization(service,service.current(id),b);}
@@ -253,7 +253,12 @@ export async function advanceAssemblyBatch(service,id,input,submit){
    if(tasks.some(t=>t.series===b.source.sha256&&t.inFlight))return assemblyState(service,id,b.id);
    assertPriorProductionPreservation(service,id,b);
    try{await submit({requestId:member.requestId,text:'按已批准清单制作本件；实际观察、冻结契约、生成、审核并在原预算内修正，合格即停止。普通文字保持独立。',context:{projectId:id,pageId:b.pageId,approvalId:member.approvalId,componentId:member.componentId,maxCalls:member.maxCalls,batchId:b.id}});}
-   catch(error){member.dispatchError=error.message;await service.save(id);continue;}
+   catch(error){
+    if(error.notDispatched&&error.conversationWait)throw error;
+    member.dispatchError=error.message;await service.save(id);
+    if(reportConversationWait&&error.conversationWait)throw error;
+    continue;
+   }
    await service.save(id);return assemblyState(service,id,b.id);
   }
   await service.save(id);return assemblyState(service,id,b.id);

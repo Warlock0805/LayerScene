@@ -264,7 +264,11 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     view.current = { requestId: crypto.randomUUID(), targetThreadId: binding.targetThreadId, text: input.value, status: 'submitting', context: { projectId: project.id, pageId: page.id, instanceId: instance.id, inputRevision: project.revision, targetSnapshot: structuredClone(instance) } };
     const submitted = view.current;
     saved.push(view.current); persist(); view.submitting = true; render();
-    try { remember(await read('/requests', submitted)); }
+    try {
+      const result=await read('/requests',submitted);
+      if(result.requestId!==submitted.requestId)submitted.requestId=result.requestId;
+      remember(result);
+    }
     catch (error) {
       if(error.preparationRequired){saved=saved.filter(r=>r!==submitted);owner.current=null;owner.pendingPreparation={requestId:submitted.requestId,instanceId:instance.id,text:submitted.text,message:error.message};feedback(error.message,owner);}
       else if (error.notDispatched || error.cancelled || error.status >= 400 && error.status < 500) Object.assign(submitted, { status: 'failed', error: `${error.message}。可点击新建请求恢复。`, localRejected: true, connectionError: null });
@@ -276,18 +280,25 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   approve.onclick=async()=>{
     const selection=getSelection();if(view.submitting||!view.proposal||!selection)return;
     if(input.value.trim()!==view.proposal.requirements||Number(budget.value)!==view.proposal.maxCalls||stop.value.trim()!==view.proposal.stopCondition||keyOf(selection)!==`${view.proposal.projectId}:${view.proposal.pageId}:${view.proposal.instanceId}`){feedback('对象、要求、调用上限或停止条件已变化，请重新审阅本次范围。');view.proposal=null;review.textContent='';approve.hidden=true;return;}
-    const owner=view,proposal=structuredClone(view.proposal);owner.submitting=true;approve.disabled=true;let record;
+    const owner=view,proposal=structuredClone(view.proposal);owner.submitting=true;approve.disabled=true;let record,canRetry=false;
     try{
       const approval=await api(`/api/projects/${proposal.projectId}/approve-revision`,{proposalId:proposal.id,digest:proposal.digest,actor:'user',evidence:'用户在编辑器审阅冻结的目标、修订要求、路线、新增调用上限与停止条件后明确确认'});
       const b=await api('/api/component-codex/binding');record={requestId:crypto.randomUUID(),targetThreadId:b.targetThreadId,text:proposal.requirements,context:{projectId:proposal.projectId,pageId:proposal.pageId,instanceId:proposal.instanceId,componentId:proposal.row.id,approvalId:approval.id,maxCalls:proposal.maxCalls}};
       if(conversations)await conversations.bridge('/api/component-codex','/requests',record);
       else{const response=await fetch('/api/component-codex/requests',{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':b.sessionToken},body:JSON.stringify(record)});const value=await response.json();if(!response.ok)throw new Error(value.error);}feedback('局部制作已提交；原绑定保持，可在候选与历史中核对进度。',owner);owner.proposal=null;owner.reviewText='';if(owner===view)approve.hidden=true;await loadCandidates();
-    }catch(error){feedback(`局部制作提交${record?'结果待核对':'失败'}：${error.message}。请查看已有记录，不重复派发。`,owner);}finally{owner.submitting=false;render();}
+    }catch(error){
+      canRetry=error.preparationRequired===true;
+      feedback(canRetry?error.message:`局部制作提交${record?'结果待核对':'失败'}：${error.message}。请查看已有记录，不重复派发。`,owner);
+    }finally{
+      owner.submitting=false;
+      if(canRetry&&owner===view&&owner.proposal?.id===proposal.id)approve.disabled=false;
+      render();
+    }
   };
   fresh.onclick = () => { view.actionMessage='';view.pendingPreparation=null;view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';view.current = null; input.value = '';captureFields(); render(); input.focus(); };
   recover.onclick = () => { if (binding) poll(); else connect(); };
   async function connect() {
-    try { binding = await api('/api/codex/binding'); bindingLabel.textContent = binding.routing==='project-conversations'?'按工程和当前界面路由；首次提交后创建聊天':`绑定聊天：${binding.targetThreadId}`; render(); poll(); }
+    try { binding = await api('/api/codex/binding'); bindingLabel.textContent = binding.routing==='project-conversations'?'使用当前工程的主聊天':`绑定聊天：${binding.targetThreadId}`; render(); poll(); }
     catch (error) { feedback(`连接失败：${error.message}`); }
   }
   render(); connect();

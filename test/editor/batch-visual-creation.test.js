@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -17,10 +18,10 @@ async function openEditorPage(options){
 import { startTestServer } from '../../test-support/test-server.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{timeoutMs=120000}={}) {
+async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={}}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
- const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});};
+ const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}},...codexOptions}});};
  let {server,origin}=await startTestServer(create);
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));while(service.assemblyAdvances?.size||service.candidateLocks.size||service.saving.size)await Promise.all([...service.assemblyAdvances?.values()??[],...service.candidateLocks.values(),...service.saving.values()]);};
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
@@ -32,7 +33,7 @@ async function fixture(t,{timeoutMs=120000}={}) {
  const batchId=imported.batch.id;
  const settings={functions:'实际查看原图，保留全部功能与普通文字',visualRequirements:'水彩暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'各生成一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回即停止'};
  const restart=async()=>{await stop();({server,origin}=await startTestServer(create));token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];await call(base+'/open',{});};
- return {call,base,project,batchId,settings,png,envelopes,origin,root,restart};
+ return {call,base,project,batchId,settings,png,envelopes,origin,root,restart,get service(){return service;}};
 }
 
 async function completeAndReviewBatch(f){
@@ -89,6 +90,60 @@ test('编辑器从导入批次进入创作，总览核对覆盖与总额后一�
  await page.click('#batch-visual-back');assert.equal($('#workflow-panel').hidden,true);
  await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
  assert.match($('#batch-visual-review-summary').textContent,/已确认/);
+});
+
+test('批量界面制作未绑定时保留单图覆盖、已确认总额和执行步骤',async t=>{
+ const f=await fixture(t,{routing:true}),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();
+ $('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');
+ await page.click('#batch-visual-edit-b');$('#visual-requirements').value='石雕冷色';await page.click('#visual-settings-apply');
+ $('#batch-visual-mode').value='direct';await $('#batch-visual-mode').onchange();
+ await page.click('#batch-visual-review');await page.click('#batch-visual-approve');
+ assert.equal($('#batch-visual-advance').disabled,false);
+ await page.click('#batch-visual-advance');
+ await assertBindingRoundTrip(page,'#batch-visual-creation',['#batch-visual-step-execution','#batch-visual-advance'],{focus:'#batch-visual-advance'});
+ assert.equal(f.envelopes.length,0);
+ await bindWorkflowChat(f.service,f.project.id,'planning');
+ await assertBoundWorkflowFailure(page,'#batch-visual-creation','#batch-visual-advance');
+ assert.equal($('#batch-visual-step-execution').getAttribute('aria-current'),'true');
+ assert.match($('#batch-visual-review-summary').textContent,/总调用上限：2/);
+ assert.ok($('#batch-visual-results').querySelectorAll('p').some(node=>node.textContent.includes('石雕冷色')));
+ assert.equal(f.envelopes.length,0);
+});
+
+test('批量界面部分已提交时显示余项预检原因，明确继续只提交余项',async t=>{
+ let blockedPage,checks=0;
+ const f=await fixture(t,{routing:true,codexOptions:{
+  checkCapabilities:async({pageId})=>{
+   const blocked=!!blockedPage&&pageId===blockedPage&&++checks>=3;
+   return Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,
+    blocked&&name==='imageGeneration'?{status:'unavailable',message:'第二个界面暂时无法生图'}:{status:'verified'}]));
+  },
+  verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,
+   files:manifest.files.map(file=>({...file,readable:true}))})
+ }});
+ const binding=(await bindWorkflowChat(f.service,f.project.id,'planning')).planning.current;
+ await f.call(f.base+'/batch-visual/settings',{batchId:f.batchId,settings:f.settings,overrides:{}});
+ const {review}=await f.call(f.base+'/batch-visual/review',{mode:'direct',batchId:f.batchId,itemIds:['a','b']});
+ await f.call(f.base+'/batch-visual/approve',{batchId:f.batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控整批范围确认'});
+ blockedPage=review.members[1].source.pageId;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();
+ $('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ await page.click('#batch-visual-advance');
+ await page.waitFor(()=>f.envelopes.length===1,'首项已提交');
+ assert.equal($('#conversation-workbench').hidden,true);
+ assert.match($('#workflow-preflight').querySelector('p').textContent,/已经提交的请求继续保留/);
+ assert.match($('#workflow-preflight').querySelectorAll('li').map(node=>node.textContent).join(' '),/第二个界面暂时无法生图/);
+ assert.equal($('#workflow-preflight-binding'),null);
+ assert.equal(f.envelopes[0].requestId,review.members[0].requestId);
+ blockedPage=null;
+ await page.click('#batch-visual-advance');
+ await page.waitFor(()=>f.envelopes.length===2,'余项通过后提交');
+ assert.deepEqual(f.envelopes.map(item=>item.requestId),review.members.map(item=>item.requestId));
+ assert.ok(f.envelopes.every(item=>item.targetThreadId===binding.threadId));
 });
 
 test('批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作',async t=>{

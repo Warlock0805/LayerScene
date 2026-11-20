@@ -213,14 +213,16 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   }
   return {operation:view(r),delivery:await delivery.inspect({sessionId:r.session.sessionId})};
  });}
- async function reuse(id,input){
+ async function reuse(id,input,{expectedPeerId}={}){
  if(input.confirmed===true&&['planning','editing'].includes(input.role)){
   const other=selection(id)[input.role==='planning'?'editing':'planning'].current;
+  if(expectedPeerId&&other?.id!==expectedPeerId)fail('工程主聊天已变化，请重新核对连接');
   if(other)await ensureConnection(id,other.id);
  }
  return lock(async()=>{
   requireVerifier();if(input.confirmed!==true||!['planning','editing'].includes(input.role)||Object.keys(input).some(key=>!['confirmed','role'].includes(key)))fail('请明确准备本工程主聊天职责',400);
   const state=selection(id),role=input.role,otherRole=role==='planning'?'editing':'planning',other=state[otherRole].current;
+  if(expectedPeerId&&other?.id!==expectedPeerId)fail('工程主聊天已变化，请重新核对连接');
   if(!other)return {reused:false,message:'本工程尚无可复用的已核验主聊天，请准备或选择主聊天。'};
   const source=await trustedRecord(id,other.id);if(!source)return {reused:false,message:'原聊天缺少当前主聊天的独立核验证据，请核对原绑定。'};
   await getConnectionGeneration();assertFrozen(source,{bound:true});

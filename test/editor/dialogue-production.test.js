@@ -634,7 +634,9 @@ test('从指定方案复用原视觉批准，一次派发并回流原图，采�
  assert.equal(page.$('#visual-back').textContent,'返回工程对话');
  assert.equal(page.$('#visual-submit').disabled,false,page.$('#visual-submit').title);
  await page.click('#visual-submit');
- assert.equal(page.$('#conversation-workbench').hidden,false);
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(page.$('#visual-handoff-start').hidden,false);
  assert.equal(f.deliveries.length,0);
  const [first,again]=await Promise.all([saveDraft(),saveDraft()]);
  assert.equal(first.draft.id,again.draft.id);
@@ -824,8 +826,9 @@ test('停止未开始的未知整体稿后，同一方案的新制作要求须�
   assert.equal((await f.request(nextDraft)).status,404);
  }
  await page.click('#visual-submit');
- await page.click('#pending-draft-review-'+next.id);
- await page.click('#pending-draft-start-'+next.id);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(f.deliveries.length,2);
+ await page.click('#visual-handoff-start');
  const submitted=await f.api(nextDraft);
  assert.equal(submitted.draft.stage,'submitted');
  assert.equal(submitted.draft.requestId,nextRequestId);

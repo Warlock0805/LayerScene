@@ -3,7 +3,8 @@ import { preserveDetails } from './disclosure-state.js';
 import { matchesVisualDetailSource,pageSourceImage,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualPageState,visualStoppedBeforeExecution,visualUnresolvedAttempt } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
-export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource,onLayoutPlanning}) {
+import { workflowPreflightDetails } from './business-operation.js';
+export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,conversations,onBack,onRedesign,previewRoot,onLayer,onSource,onBatch,onStyleCreated,onDetailBranch,onDetailSource,onLayoutPlanning,onBinding}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(label,n)=>{const l=el('label',label);l.append(n);return l;};
  const input=(id,value='',type='text')=>{const n=el('input',null,id);n.value=value;n.type=type;return n;};
@@ -55,6 +56,18 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const scopeLabel=field('本次探索范围',scope),budgetLabel=field('最多实际生图调用次数（含失败或未知调用）',budget),budgetNote=el('p','视觉稿预算独立记录。组件清单与制作调用额度在后续页面另行确认。');approval.append(scopeLabel,budgetLabel,field('停止条件',stop),el('p','点击确认即记录本次用户操作、范围、预算与停止条件。'),approve,summary,budgetNote);
  const execution=el('section',null,'visual-execution-step');execution.className='card';execution.append(el('h2','3 · 提交与查看视觉稿'));
  const submit=button('visual-submit','提交 Codex 生成整体视觉稿',()=>send(false));submit.className='primary';
+ const preflight=el('section',null,'visual-preflight'),preflightStatus=el('p'),preflightChecks=el('ul');
+ preflightStatus.setAttribute('role','status');preflightStatus.setAttribute('aria-live','polite');
+ const openBinding=button('visual-preflight-binding','前往项目与聊天',()=>{
+  if(!bindingNeeded||!current(bindingNeeded.target)||busy)return;
+  cache();
+  return onBinding?.(bindingNeeded.wait,bindingNeeded.returnFocus,clearPreflight);
+ });
+ let handoffReview;
+ const confirmHandoff=button('visual-handoff-start','确认并开始制作',()=>{if(handoffReview)return send(handoffReview.isRevision,handoffReview);});
+ preflight.append(preflightStatus,preflightChecks,openBinding,confirmHandoff);
+ preflight.hidden=openBinding.hidden=confirmHandoff.hidden=true;
+ let bindingNeeded=null;
  const gallery=el('div',null,'visual-candidates');gallery.className='reference-grid';
  const choice=options('visual-choice',[['','请选择视觉稿版本']]),selection=el('p',null,'visual-selection');
  const restore=button('visual-restore-input','恢复所选版本的输入',restoreInput);
@@ -65,7 +78,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const recordReview=button('visual-record-review','保存实际对照结果',()=>guarded(async target=>{const c=visualPageState(getProject(),pageId).candidates.find(c=>c.id===choice.value);if(!c)throw new Error('请选择待审核候选');const p=await api(target.base+'/review-visual',{candidateId:c.id,inputDigest:c.inputDigest,candidateSha256:c.effective?.sha256??c.sha256,actor:'user',reviewer:'用户独立实际对照',observationMethod:'actual-image-comparison',items:Object.fromEntries(preservationKeys.map(k=>[k,{status:reviewControls[k].status.value,evidence:reviewControls[k].evidence.value.trim()}]))});if(!current(target))return;acceptProject(p);render(p);message('实际保留审核已保存；未通过或待核对项须返回修改，不能采用。');}));reviewPanel.append(compose,recordReview,reviewStatus);
  const revisionSource=options('visual-revision-source',[['','采用当前查看版本']]),revision=area('visual-revision'),sameScope=input('visual-same-scope','','checkbox'),revise=button('visual-revise','按修订意见生成新版本',()=>send(true));revision.maxLength=4000;revision.placeholder='选择原版本后填写具体修订意见；需要剩余预算';
  const availability=el('p',null,'visual-execution-availability');
- execution.append(detailExecution,availability,submit,...(previewRoot?[]:[gallery]),field('查看与选择版本',choice),restore,reviewPanel,select,selection,field('修订依据的原始版本',revisionSource),field('视觉稿修订意见',revision),field('修订保留已批准的功能、尺寸和范围；范围变化时先更新需求并重新确认',sameScope),revise);
+ execution.append(detailExecution,availability,submit,preflight,...(previewRoot?[]:[gallery]),field('查看与选择版本',choice),restore,reviewPanel,select,selection,field('修订依据的原始版本',revisionSource),field('视觉稿修订意见',revision),field('修订保留已批准的功能、尺寸和范围；范围变化时先更新需求并重新确认',sameScope),revise);
  let styleKey=null;
  const history=el('details');history.className='card';history.append(el('summary','请求与实际调用记录'));const historyList=el('div');history.append(historyList);
  const steps=el('nav');steps.className='visual-steps';steps.setAttribute('aria-label','视觉稿步骤');
@@ -213,12 +226,59 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function renderSavedPreview(){if(creationMode.value.startsWith('style-')){renderFormalPreview();return;}const style=getProject().savedStyles?.styles.find(s=>s.id===savedStyle.value);savedStyleSummary.textContent=style?`已保存风格“${style.name}” · 配色：${style.rules.palette}；造型：${style.rules.shape}；材质：${style.rules.material}。${style.importedFrom?`来源：${style.importedFrom.projectName} · 风格版本 ${style.importedFrom.styleNumber}。`:''}新界面内容与布局按本次需求确定。`:'按本次需求填写视觉要求，也可主动选用已保存风格。';savedStylePreview.replaceChildren();for(const ref of style?.references??[]){const img=el('img');img.src=`${base()}/saved-style-image/${style.id}?referenceId=${ref.id}`;img.alt=ref.name;savedStylePreview.append(img);}}
  function renderStyles(p,initial){const list=p.savedStyles?.styles??[],next=JSON.stringify(list);if(initial||styleKey!==next){styleKey=next;const previous=savedStyle.value;savedStyle.replaceChildren();const empty=el('option','按本次视觉要求创作');empty.value='';savedStyle.append(empty);for(const style of list){const o=el('option',`${style.name} · 已保存风格 ${style.number}`);o.value=style.id;savedStyle.append(o);}savedStyle.value=list.some(s=>s.id===previous)?previous:'';}renderSavedPreview();}
  savedStyle.onchange=()=>{cache();renderSavedPreview();};
- async function bridge(path,value){if(conversations)return conversations.bridge('/api/visual-codex',path,value);const r=await fetch(`/api/visual-codex${path}`,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:value===undefined?undefined:JSON.stringify(value)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;}
+ async function bridge(path,value,confirmedHandoff){if(conversations)return conversations.bridge('/api/visual-codex',path,value,{inlinePreflight:true,confirmedHandoff});const r=await fetch(`/api/visual-codex${path}`,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:value===undefined?undefined:JSON.stringify(value)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;}
+ function clearPreflight(){
+  bindingNeeded=null;
+  handoffReview=null;
+  preflight.hidden=openBinding.hidden=confirmHandoff.hidden=true;
+  preflightChecks.replaceChildren();
+ }
+ function showPreflight(error,target,isRevision){
+  const {items,binding}=workflowPreflightDetails(error);
+  bindingNeeded=binding&&onBinding?{target,wait:binding,returnFocus:isRevision?revise:submit}:null;
+  openBinding.hidden=!bindingNeeded;
+  openBinding.textContent=binding?.replace?'前往项目与聊天换绑':'前往项目与聊天绑定';
+  preflightChecks.replaceChildren(...items.map(({label,message,details})=>{
+   const item=el('li',label?`${label}：${message}`:message);item.append(...details.map(text=>el('p',text)));return item;
+  }));
+  preflightStatus.textContent=(isRevision?'修订':'生成')+'暂未提交，当前输入和预算已保留。';
+  preflight.hidden=false;
+  preflight.tabIndex=-1;
+  preflight.focus();
+ }
+ function showHandoffReview(review,isRevision){
+  handoffReview={...review,isRevision};
+  const {requirements,revisionId,target,approvals}=review.summary;
+  preflightStatus.textContent='核对制作交接后，确认开始。';
+  preflightChecks.replaceChildren(el('li',`${target.pageName} · 方案 ${revisionId} · ${requirements}`),
+   ...approvals.map(approval=>el('li',`已批准最多 ${approval.maxCalls} 次图片调用 · ${approval.stopCondition}`)),
+   ...review.changes.map(change=>el('li',change)));
+  preflight.hidden=confirmHandoff.hidden=false;
+  confirmHandoff.focus();
+ }
  async function poll(explicit=false){clearTimeout(timer);if(root.hidden||!projectId||settingsSession||registeredModes.get(creationMode.value)?.poll===false)return;const ownSession=session,ownBase=base(),target=freeze();try{binding??=await api('/api/visual-codex/binding');if(ownSession!==session||root.hidden)return;if(active){try{const r=await bridge(`/requests/${active}`);if(ownSession!==session||root.hidden)return;message(`${labels[r.status]??r.status}${r.error?'：'+r.error:r.application?.message?'：'+r.application.message:''}`);}catch(error){if(current(target))message(`${error.message}。已保存请求继续保留，请核对原聊天结果；不自动重新派发。`);}}const p=await api(ownBase);if(ownSession!==session||root.hidden)return;if(p.id===getProject()?.id){acceptProject(p);render(p);}if(explicit&&!active)message('已读取已保存的视觉稿和调用记录。');}catch(error){if(current(target))message(error.message);}if(ownSession===session&&!root.hidden){locateOriginal();timer=setTimeout(poll,1500);}}
  const styleOperations=new Map();
  async function saveInput(){if(batchResult())return;return guarded(async target=>{if(registeredModes.has(creationMode.value)){const result=await registeredModes.get(creationMode.value).save(readSettings());if(current(target)&&result?.message)message(result.message);return;}if(creationMode.value.startsWith('style-')){const restyle=creationMode.value==='style-restyle',lines=n=>n.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);if(restyle&&!sourceReference.value)throw new Error('当前界面尚未绑定图片，请在主工作区选择图片');const body={creationSettings:readSettings(),sourcePageId:target.pageId,name:pageName.value.trim(),width:Number(width.value),height:Number(height.value),styleVersionId:formalStyle.value,instructions:[requirements.value.trim(),`风格控制：${styleControl.value==='preserve'?'保留正式风格':'采用正式风格并结合本次要求'}；布局控制：${layoutControl.value==='preserve'?'保留源图组织与布局':'按本次布局要求调整'}`,layoutRequirements.value.trim()].filter(Boolean).join('\n'),...(restyle?{structureReferenceId:sourceReference.value,restyleContent:{functions:lines(functions),ordinaryTexts:lines(ordinaryContent),artworkTexts:lines(artworkContent)}}:{content:functions.value.trim()})};const signature=JSON.stringify(body);if(!styleOperations.has(signature))styleOperations.set(signature,crypto.randomUUID());const result=await api(target.base+'/'+(restyle?'restyle':'style')+'-page-start',{...body,operationId:styleOperations.get(signature)});if(!current(target))return;acceptProject(result.project);message('独立新页面已建立并保存。请从组件分析入口明确开始规划，再核对内容、正式风格与复用清单。');onStyleCreated?.(result.creation);return;}const value=inputValue();if(entryMode==='screenshot'&&!value.structureReferenceId&&!value.detailTarget?.sourceCandidateId)throw new Error('当前界面尚未绑定图片，请在主工作区选择图片');const p=await api(target.base+'/visual-input',{...value,pageId:target.pageId});if(!current(target))return;acceptProject(p);visibleStep='approval';render(p);message('创作需求已保存，请审阅当前探索范围与预算。');});}
  async function approveInput(){if(batchResult())return;return guarded(async target=>{const i=ensureSaved(),c=getProject().stylePages?.creations.find(c=>c.pageId===pageId),result=await api(target.base+(c?'/style-page-explore':'/approve-visual'),c?{creationId:c.id,input:inputValue(),...approvalValue(),evidence:approvalValue().authorizationEvidence}:{...approvalValue(),inputDigest:i.digest}),p=result.project??result;if(!current(target))return;acceptProject(p);visibleStep='execution';render(p);message('视觉稿范围、预算与停止条件已确认并保存，可提交生成。');});}
- async function send(isRevision){return guarded(async target=>{const i=ensureSaved(),s=visualPageState(getProject(),pageId),a=approvalFor(s);if(active)throw new Error('原请求仍待核实，不能重复派发');if(!binding)throw new Error('聊天连接尚未就绪，请核对状态');if(!a)throw new Error('请先确认视觉稿范围与预算');const v=approvalValue();if(['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]))throw new Error('范围、预算或批准信息已有修改，请重新确认');if(isRevision&&(!choice.value||!revision.value.trim()))throw new Error('请选择视觉稿并填写修订意见');if(isRevision&&!sameScope.checked)throw new Error('请核对修订仍在已批准范围内；范围变化时先更新需求和预算');const requestId=crypto.randomUUID();active=requestId;try{await bridge('/requests',{requestId,targetThreadId:binding.targetThreadId,text:isRevision?revision.value:'生成已确认范围的一份整体视觉稿',context:{projectId,pageId:i.pageId,inputDigest:i.digest,approvalId:a.id,...(isRevision?{parentCandidateId:revisionSource.value||choice.value,revisionMessage:revision.value,revisionScope:'within-approved-scope'}:{})}});}catch(error){if(current(target)&&error.cancelled)active=null;throw error;}if(current(target))await poll();});}
+ async function send(isRevision,reviewed){return guarded(async target=>{
+  clearPreflight();
+  const i=ensureSaved(),s=visualPageState(getProject(),pageId),a=approvalFor(s);if(active)throw new Error('原请求仍待核实，不能重复派发');if(!binding)throw new Error('聊天连接尚未就绪，请核对状态');if(!a)throw new Error('请先确认视觉稿范围与预算');
+  const v=approvalValue();if(['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]))throw new Error('范围、预算或批准信息已有修改，请重新确认');if(isRevision&&(!choice.value||!revision.value.trim()))throw new Error('请选择视觉稿并填写修订意见');if(isRevision&&!sameScope.checked)throw new Error('请核对修订仍在已批准范围内；范围变化时先更新需求和预算');
+  const requestId=reviewed?.requestId??crypto.randomUUID();active=requestId;
+  try{
+   const submitted=await bridge('/requests',{requestId,targetThreadId:binding.targetThreadId,text:isRevision?revision.value:'生成已确认范围的一份整体视觉稿',context:{projectId,pageId:i.pageId,inputDigest:i.digest,approvalId:a.id,...(isRevision?{parentCandidateId:revisionSource.value||choice.value,revisionMessage:revision.value,revisionScope:'within-approved-scope'}:{})}},reviewed);
+   if(current(target))active=submitted?.requestId??requestId;
+  }
+  catch(error){
+   if(current(target)&&error.cancelled){
+    active=null;
+    if(error.handoffReview){showHandoffReview(error.handoffReview,isRevision);return;}
+    if(error.preparationRequired){showPreflight(error,target,isRevision);return;}
+   }
+   throw error;
+  }
+  if(current(target))await poll();
+ });}
  async function restoreInput(){return guarded(async target=>{if(!choice.value)throw new Error('请选择需要恢复的视觉稿版本');const before=Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),previousScope=sameScope.checked,previousReferences=JSON.stringify(referenceEditor.value()),previousDetail=JSON.stringify(detail.draft());const p=await api(target.base+'/restore-visual-input',{candidateId:choice.value,pageId:target.pageId});if(!current(target))return;acceptProject(p);const s=visualPageState(p,target.pageId),values={...s.input,savedStyleId:s.input?.savedStyleId??'',...controlValues(s.input),...approvalFor(s),parentCandidateId:s.restoredRevision?.parentCandidateId??choice.value,revisionMessage:s.restoredRevision?.revisionMessage??''};for(const [k,n] of Object.entries(controls))if(values[k]!==undefined&&n.value===before[k])n.value=String(values[k]);if(sameScope.checked===previousScope)sameScope.checked=s.restoredRevision?.revisionScope==='within-approved-scope';if(JSON.stringify(referenceEditor.value())===previousReferences)referenceEditor.load(s.input);if(JSON.stringify(detail.draft())===previousDetail)detail.restore(s.input?.detailTarget);entryMode=s.input?.structureReferenceId?'screenshot':'text';visibleStep='input';cache();render(p);message('所选版本的原始输入已恢复。比较后可明确采用，继续修订前请核对当前范围与预算。');});}
  async function selectCandidate(){const selectionTarget=freeze(),batch=batchResult();await guarded(async target=>{if(batchResult()){
    const context=resultContext,back=returnTo,i=ensureSaved({historical:true}),candidate=visualPageState(getProject(),pageId).candidates.find(c=>c.id===choice.value);
@@ -251,7 +311,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   visibleStep='input';render(getProject());cache();message('单项设置已载入，请保存需求并审阅本次范围与预算。');
  }
  return {readSettings,loadSettings,registerCreationMode,refreshModeFeedback:showModeFeedback,close(){cache();clearTimeout(timer);session++;busy=false;root.hidden=true;if(previewRoot)previewRoot.hidden=true;},async open(options={}){
-  cache();clearTimeout(timer);adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;
+  cache();clearTimeout(timer);clearPreflight();
+  adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;
   const sourcePageId=getPage().visualDetailBranch?.sourcePageId,sourceExists=()=>getProject()?.pages.some(page=>page.id===sourcePageId);
   const returnToSource=!options.onReturn&&onDetailSource&&sourceExists();
   returnTo=options.onReturn??(returnToSource?()=>sourceExists()?onDetailSource(sourcePageId):onBack():null);

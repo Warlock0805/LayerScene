@@ -10,6 +10,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+import {assertBindingRoundTrip,assertBoundWorkflowFailure,bindWorkflowChat,blockedWorkflowCapabilities} from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -114,6 +115,32 @@ test('组件制作以同一成员预算操作执行，审核与装配区只承�
  await f.page.key('Escape');assert.equal(f.page.document.activeElement?.id,'generation-button');
  await f.page.click('#generation-button');await f.page.poll();
  assert.equal((await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.approvals.length,1);
+});
+
+test('未绑定时组件制作保留审阅范围与逐件预算，可打开项目与聊天再回到同一步',async t=>{
+ const f=await fixture(t);t.after(()=>f.page.dispose());await analyzeFixture(f);
+ const sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({service:f.service,
+  bindingOptions:{openClient:async()=>({status:'opened'})},
+  codex:{routing:true,...blockedWorkflowCapabilities,transport:{async submit(envelope){sent.push(envelope);return {};}}}}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const page=await openEditorPage({origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ const budget=$('#continuous-member-budget-C01'),stop=$('#continuous-stop'),start=$('#continuous-create');
+ budget.value='2';budget.oninput();
+ stop.value='本件合格即停，最多两次';stop.oninput();
+ assert.equal(start.disabled,false);
+ await page.click('#continuous-create');
+ await assertBindingRoundTrip(page,'#component-generation',['#continuous-member-budget-C01','#continuous-stop','#continuous-create'],{focus:'#continuous-create'});
+ assert.equal(sent.length,0);
+ await bindWorkflowChat(f.service,f.project.id,'editing');
+ await assertBoundWorkflowFailure(page,'#component-generation','#continuous-create');
+ assert.equal($('#continuous-member-budget-C01'),budget);assert.equal(budget.value,'2');
+ assert.equal($('#continuous-stop'),stop);assert.equal(stop.value,'本件合格即停，最多两次');
+ const project=f.service.current(f.project.id);
+ assert.equal(project.referencePlanning.approvals.length,0);
+ assert.equal(project.sceneAssembly?.batches?.length??0,0);
+ assert.equal(sent.length,0);
 });
 
 test('首次分析等待状态与原请求一致，查看与重开不显示尚未开始或发出新请求',async t=>{

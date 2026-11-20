@@ -13,6 +13,7 @@ import { visualPageState, stylePageDraft } from './page-state.js';
 import { validateObservations, validateAnnotations } from './component-observations.js';
 import { requestArtifact } from './portable-project.js';
 import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
+import {preDispatchRejection} from '../bridge/server.js';
 
 const copy = value => structuredClone(value);
 const fail = message => { throw new ProjectError(message, 409); };
@@ -109,10 +110,24 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
     const reservation = await service.candidateOperation(id, async () => {
       const c = creation(id, input.creationId); currentPlanPage(id, c);
       const scopeKey = scopeFor(c), prior = latestAnalysis(c);
+      const replayAnalysis=async analysis=>{
+        const failure=analysis.submissionFailure,request=failure?.input;
+        if(analysis!==prior||analysis.scopeKey!==scopeKey||analysis.creationDigest!==c.digest||
+           analysis.status!=='blocked_before_dispatch'||failure?.protocol!=='bridge-pre-dispatch-rejection-v1'||
+           !['resolve-target','prepare-request','verify-prepared-request'].includes(failure.phase)||!Number.isFinite(Date.parse(failure.rejectedAt))||
+           failure.requestId!==analysis.requestId||request?.requestId!==analysis.requestId||
+           request.context?.projectId!==id||request.context?.creationId!==c.id||request.context?.creationDigest!==c.digest||
+           failure.inputSha256!==digest({text:request.text,context:request.context})||
+           planning.state(id).requests.some(record=>record.requestId===analysis.requestId))
+          return {existing:true,analysis:copy(analysis)};
+        analysis.status='reserved';delete analysis.submissionFailure;
+        await save(id);
+        return {analysis:copy(analysis),creationId:c.id,request:copy(request)};
+      };
       let revision;
       if(input.analysisRevision!==undefined){
         if(!text(input.analysisRevision,100)||!/^[\w-]+$/.test(input.analysisRevision))fail('补充核验需要稳定的analysisRevision');
-        const replay=c.analyses.find(a=>a.analysisRevision===input.analysisRevision);if(replay)return {existing:true,analysis:copy(replay)};
+        const replay=c.analyses.find(a=>a.analysisRevision===input.analysisRevision);if(replay)return replayAnalysis(replay);
         const plan=requiredPlan(c);if(input.basePlanDigest!==plan.digest)fail('当前正式风格清单已变化，请先重新读取并保存修订');
         if(prior&&!['completed','failed','closed'].includes(analysisOutcome(id,prior).status))fail('原规划仍在处理或返回未知，请核对原请求');
         revision={analysisRevision:input.analysisRevision,previousDraft:copy(plan),instructions:input.instructions??''};
@@ -121,7 +136,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
         const replay = c.analyses.find(a => a.revisionId === input.revisionId);
         if (replay) {
           if (replay.scopeKey !== scopeKey || input.baseRequestId !== undefined && input.baseRequestId !== replay.previousRequestId) fail('此修订标识已用于另一份原规划范围');
-          return { existing: true, analysis: copy(replay) };
+          return replayAnalysis(replay);
         }
         if (!prior) fail('请先提交原规划，再对已确定失败的结果明确修订');
         if (c.plan) fail('当前已有有效规划，不能通过失败修订静默替换');
@@ -129,7 +144,7 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
         const outcome = analysisOutcome(id,prior);
         if (!(outcome.status === 'failed' || outcome.status === 'completed' && ['rejected','conflict'].includes(outcome.applicationStatus))) fail('原规划仍在处理、返回未知或尚无明确拒收结论；只能核对原请求，不能修订或重新派发');
         revision = { revisionId: input.revisionId, previousRequestId: prior.requestId, previousInputDigest: outcome.inputDigest, reason: outcome.message ?? '原规划已确定失败' };
-      } else if (prior) return { existing: true, analysis: copy(prior) };
+      } else if (prior) return replayAnalysis(prior);
       const instructions = input.instructions ?? '';
       if (typeof instructions !== 'string' || instructions.length > 12000) fail('补充分析要求须为不超过12000字的文本，可留空');
       await resolveStyle(id, c.styleVersionId, c.sourcePageId);
@@ -138,15 +153,23 @@ export function createStylePages(service, { planning, visual, guardCreation }) {
       return { analysis: copy(analysis), creationId: c.id };
     });
     if (reservation.existing) return { ...inspect(id, input.creationId), request: reservation.analysis };
-    const c = creation(id, reservation.creationId), request = { requestId: reservation.analysis.requestId, text: (reservation.analysis.previousDraft?'实际查看当前源图，对照context.previousDraft已保存清单与标注补充核验；保留明确修订意图，补齐所有成员布局和普通文字。\n':'')+analysisInstructions(c,reservation.analysis), context: { projectId: id, pageId: c.pageId, creationId: c.id, creationDigest: c.digest, ...(reservation.analysis.revisionId ? { revisionId: reservation.analysis.revisionId } : {}) } };
+    const c = creation(id, reservation.creationId), request = reservation.request??{ requestId: reservation.analysis.requestId, text: (reservation.analysis.previousDraft?'实际查看当前源图，对照context.previousDraft已保存清单与标注补充核验；保留明确修订意图，补齐所有成员布局和普通文字。\n':'')+analysisInstructions(c,reservation.analysis), context: { projectId: id, pageId: c.pageId, creationId: c.id, creationDigest: c.digest, ...(reservation.analysis.revisionId ? { revisionId: reservation.analysis.revisionId } : {}) } };
     try {
       const record = await submit(request);
       const a = creation(id, c.id).analyses.find(a => a.requestId === request.requestId);
-      a.status = planning.state(id).requests.find(r=>r.requestId===record.requestId)?.status ?? record.status; await service.save(id);
+      a.status = planning.state(id).requests.find(r=>r.requestId===record.requestId)?.status ?? record.status;
+      delete a.error;delete a.submissionFailure;await service.save(id);
       return { ...inspect(id, c.id), request: record };
     } catch (error) {
       const a = creation(id, c.id).analyses.find(a => a.requestId === request.requestId);
-      a.status = 'unknown'; a.error = `原请求待核对：${error.message}；不自动重新派发`; await service.save(id); throw error;
+      const proof=error.notDispatched&&preDispatchRejection(error);
+      if(proof?.requestId===request.requestId){
+        a.status='blocked_before_dispatch';a.error=error.message;a.submissionFailure={...proof,input:copy(request)};
+      }else{
+        a.status='unknown';a.error=`原请求待核对：${error.message}；不自动重新派发`;
+        delete a.submissionFailure;
+      }
+      await service.save(id);throw error;
     }
   }
   function analysisInstructions(c,analysis) {

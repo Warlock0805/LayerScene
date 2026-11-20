@@ -8,6 +8,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+import {assertBindingRoundTrip,assertBoundWorkflowFailure,bindWorkflowChat,blockedWorkflowCapabilities} from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -15,7 +16,7 @@ async function openEditorPage(options){
  return page;
 }
 
-async function fixture(t){
+async function fixture(t,{routing=false}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-revision-workspace-')),service=new ProjectService(root),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  let p=await service.create({name:'组件修订验收',width:720,height:1280});
  p=await service.importPng(p.id,{name:'领取底板',bytes:png});p=await service.importPng(p.id,{name:'受控候选原图',bytes:png});
@@ -25,7 +26,7 @@ async function fixture(t){
  p=await service.addText(p.id,{content:'领取 100'});p=await service.transform(p.id,instance.id,{x:32,y:48,width:240,height:144});
  p=await service.createPage(p.id,{operationId:randomUUID(),name:'其他页面',width:512,height:512});
  const target=service.current(p.id).pages[0].instances[0],candidate=await service.stageCandidate(p.id,{requestId:'controlled-qualified',pageId:p.pages[0].id,instanceId:instance.id,targetSnapshot:structuredClone(target),targetVersion:service.targetVersion(p.id,target),versionId,requirements:'加厚底板边框',source:{host:'controlled',interface:'saved fixture'}});
- const envelopes=[],requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));server.on('request',r=>requests.push({method:r.method,path:r.url}));
+ const envelopes=[],requests=[];const {server,origin}=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));server.on('request',r=>requests.push({method:r.method,path:r.url}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const storage=new Map(),page=await openEditorPage({origin,projectId:p.id,storage});t.after(()=>page.dispose());
  return {root,service,project:p,instance:structuredClone(target),versionId,candidate,envelopes,requests,origin,page,storage};
@@ -303,6 +304,41 @@ test('局部修订只审阅选中实例和独立新增额度，明确确认才�
  await $('#page-list').children.find(n=>n.dataset.pageId===f.project.pages[1].id).onclick();await page.idle();await page.click('#generation-button');assert.match($('#revision-source').textContent,/选择一个对象/);
  await $('#page-list').children.find(n=>n.dataset.pageId===f.project.pages[0].id).onclick();await page.idle();await page.click('#generation-button');
  assert.equal($('#codex-instruction').value,'只加厚底板右边框');assert.equal($('#revision-budget').value,'1');assert.equal(f.envelopes.length,1);assert.equal(f.service.current(f.project.id).componentGeneration.revisionApprovals.length,1);
+});
+
+async function reviewImagePreflight(f){
+ const {page}=f,{$}=page;
+ await select(f);await page.click('#generation-button');
+ $('#codex-mode').value='image';$('#codex-mode').onchange();
+ const instruction=$('#codex-instruction'),budget=$('#revision-budget');
+ instruction.value='只加厚底板右边框';instruction.oninput();
+ budget.value='2';await submit(page);
+ assert.match($('#revision-review').textContent,/领取底板.*新增最多 2 次/);
+ assert.equal($('#revision-approve').disabled,false);
+ return {instruction,budget};
+}
+
+test('未绑定时局部图片制作保留选中实例、修订要求和预算审阅',async t=>{
+ const f=await fixture(t,{routing:true}),{page}=f,{$}=page;
+ const {instruction,budget}=await reviewImagePreflight(f);
+ await page.click('#revision-approve');
+ await assertBindingRoundTrip(page,'#component-generation',['#codex-mode','#codex-instruction','#revision-budget','#revision-approve'],{focus:'#revision-approve'});
+ assert.equal($('#codex-instruction'),instruction);assert.equal(instruction.value,'只加厚底板右边框');
+ assert.equal($('#revision-budget'),budget);assert.equal(budget.value,'2');
+ assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,0);
+ assert.equal(f.service.current(f.project.id).pages[0].instances[0].versionId,f.instance.versionId);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('局部图片制作已绑定时留在同一预算审阅并显示具体投递能力失败',async t=>{
+ const f=await fixture(t,{routing:true}),{page}=f,{$}=page;
+ await bindWorkflowChat(f.service,f.project.id,'editing');
+ const {instruction,budget}=await reviewImagePreflight(f);
+ await assertBoundWorkflowFailure(page,'#component-generation','#revision-approve');
+ assert.equal($('#codex-instruction'),instruction);assert.equal(instruction.value,'只加厚底板右边框');
+ assert.equal($('#revision-budget'),budget);assert.equal(budget.value,'2');
+ assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,0);
+ assert.equal(f.envelopes.length,0);
 });
 
 test('局部范围返回期间切换实例或修改要求，旧审阅不进入当前选择且可继续准备',async t=>{

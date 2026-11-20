@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {visible} from '../../test-support/workflow-preflight.js';
 import {createPendingDrafts} from '../../src/editor/pending-drafts.js';
 
 async function setup(t,codexOptions={}){
@@ -39,7 +40,11 @@ test('草稿提交前展示页面来源、批准及绑定变化，删除页面�
 
 test('真实编辑器未绑定提交先保存草稿，关闭重开后明确继续及取消',async t=>{
  const f=await setup(t),s=await f.start(),p=f.project;await f.service.addText(p.id,{content:'原文字'});
- const {openEditorPage}=await import('../../test-support/editor-page.js');let editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('.instance');editor.$('#codex-instruction').value='重开后保留的修改意见';await editor.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await editor.idle();
+ const {openEditorPage}=await import('../../test-support/editor-page.js');let editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
+ if(visible(editor.$('#project-onboarding')))await editor.click('#project-onboarding-later');
+ await editor.click('.instance');await editor.click('#generation-button');
+ assert.ok(visible(editor.$('#codex-instruction'))&&visible(editor.$('#codex-submit')));
+ editor.$('#codex-instruction').value='重开后保留的修改意见';await editor.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await editor.idle();
  const saved=await s.call(f.base);assert.equal(saved.drafts.length,1);assert.equal(saved.drafts[0].operation.input.text,'重开后保留的修改意见');assert.equal(saved.drafts[0].requestId,undefined);
  editor.dispose();editor=await openEditorPage({origin:s.origin,projectId:p.id});await editor.click('#conversation-button');const draft=saved.drafts[0];assert.ok(editor.$('#pending-draft-continue-'+draft.id));await editor.click('#pending-draft-continue-'+draft.id);assert.equal((await s.call(f.base+'/'+draft.id)).draft.requestId,undefined);await editor.click('#pending-draft-review-'+draft.id);assert.equal(editor.$('#pending-draft-restored').hidden,false);assert.ok(editor.$('#pending-draft-start-'+draft.id));assert.equal((await s.call(f.base+'/'+draft.id)).draft.requestId,undefined);
  await editor.click('#pending-draft-return');await editor.click('#pending-draft-cancel-'+draft.id);assert.equal((await s.call(f.base)).drafts.length,0);
@@ -192,6 +197,17 @@ test('批量草稿只开始明确就绪项，未选就绪成员不派发且原�
  const before=f.service.current(p.id).visualDrafts.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls}));const checked=await s.call(f.base+'/partial-ready/review',{confirmed:true}),submitted=await s.call(f.base+'/partial-ready/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(submitted.status,200);assert.equal(submitted.draft.stage,'submitted');
  await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.pageId,ids[0]);assert.deepEqual(f.service.current(p.id).visualDrafts.approvals.map(a=>({id:a.id,maxCalls:a.maxCalls})),before);
  await s.call(f.base+'/partial-ready/submit',{confirmed:true,revision:checked.draft.revision});assert.equal(envelopes.length,1);
+ const resumed=await s.call(f.base,{id:'resume-partial-ready',inlinePreflight:true,role:'planning',operation:saved.draft.operation});
+ assert.equal(resumed.status,200,JSON.stringify(resumed));
+ assert.deepEqual(resumed.draft.scope.selectedPageIds,ids);
+ assert.deepEqual(resumed.draft.scope.readyPageIds,[ids[0]],'同一总览续跑保持原就绪子集');
+ const resumable=f.base+'/'+resumed.draft.id;
+ const preview=await s.call(resumable+'/review',{});
+ const next=await s.call(resumable+'/review',{confirmed:true,reviewProof:preview.reviewProof});
+ assert.deepEqual(next.draft.scope.readyPageIds,[ids[0]]);
+ const replayed=await s.call(resumable+'/submit',{confirmed:true,revision:next.draft.revision});
+ assert.equal(replayed.draft.stage,'submitted');
+ assert.equal(envelopes.length,1);
 });
 
 test('两个真实编辑器标签继续同一草稿，审阅返回后单独开始且只派发一次',async t=>{

@@ -12,6 +12,7 @@ import { createEditorServer } from '../../src/editor/server.js';
 import { reviseSuiteDialogue, suiteDialogueRequest, validateSuiteDialogue } from '../../src/editor/dialogue-suite-planning.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities, visible } from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -78,8 +79,8 @@ test('明确页面列表可保存修订、确认冻结和重开，规划与画�
  assert.deepEqual(f.service.current(f.id).pages,original);
  assert.equal(f.service.current(f.id).suitePlanning.versions.length,0);
 });
-async function network(t,f,{timeoutMs=120000,transport}={}) {
- const envelopes=[]; const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,transport:transport??{name:'受控整套规划外部队列',async submit(e){envelopes.push(e);return {};}}}}));
+async function network(t,f,{timeoutMs=120000,transport,routing=false}={}) {
+ const envelopes=[]; const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,transport:transport??{name:'受控整套规划外部队列',async submit(e){envelopes.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)/)[1];
  const call=async(path,body,headers={})=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:response.status,value:await response.json()};};
@@ -541,6 +542,26 @@ test('真实编辑器从正式版本进入整套侧栏，确认两页后查看�
  assert.equal(f.service.current(f.id).pages[0].instances.length,before);
  await page.click('#style-button');await page.click('#style-next-suite');assert.match($('#suite-status').textContent,/已规划/);
  assert.equal(n.envelopes.length,1);
+});
+
+test('整套 UI 直接 Codex 规划未绑定时保留页面范围与规划要求',async t=>{
+ const f=await formal(t),n=await network(t,f,{routing:true}),page=await openEditorPage({origin:n.origin,projectId:f.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#style-button');await page.click('#style-next-suite');
+ const pages=$('#suite-pages'),instruction=$('#suite-instructions');
+ pages.value='奖励领取成功\n奖励预览';pages.oninput();
+ await page.click('#suite-save-scope');await page.click('#suite-confirm-scope');
+ instruction.value='复用原背景，标题与数量保持独立';instruction.oninput();
+ assert.ok(visible($('#suite-plan-components')));assert.equal($('#suite-plan-components').disabled,false);
+ const scope=(await n.call(n.base+'/suite-state')).value.scope;
+ await page.click('#suite-plan-components');
+ await assertBindingRoundTrip(page,'#suite-plan',['#suite-pages','#suite-instructions','#suite-plan-components'],{focus:'#suite-plan-components'});
+ assert.equal(n.envelopes.length,0);
+ await bindWorkflowChat(f.service,f.id,'planning');
+ await assertBoundWorkflowFailure(page,'#suite-plan','#suite-plan-components');
+ assert.equal(instruction.value,'复用原背景，标题与数量保持独立');
+ const after=(await n.call(n.base+'/suite-state')).value;
+ assert.equal(after.scope.digest,scope.digest);assert.equal(after.requests.length,0);assert.equal(n.envelopes.length,0);
 });
 test('错正式版本及跨页回写保留原清单，局部失败保留另一页；未知重开不重派，原认证仍可完成',async t=>{
  const f=await formal(t),n=await network(t,f),scope=await freeze(f,n);

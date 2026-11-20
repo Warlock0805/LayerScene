@@ -459,7 +459,18 @@ export function createVisualDrafts(service,planning) {
   try{await mkdir(directory,{recursive:true});await service.save(p.id);}catch(error){attempt.status='failed';attempt.error='派发前保存失败，未领取生图执行权';throw error;}
   return {context:frozen};
  }
- return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,checkOriginalQueue,hooks};
+ async function discardUndeliveredAttempt({projectId,attemptId},requestId){
+  return service.candidateOperation(projectId,async()=>{
+   const s=state(projectId),index=s.attempts.findIndex(attempt=>attempt.id===attemptId&&attempt.requestId===requestId);
+   const attempt=s.attempts[index];
+   if(!attempt||attempt.status!=='submitting'||attempt.dispatchedAt||s.requests.some(record=>record.requestId===requestId))return false;
+   s.attempts.splice(index,1);
+   try{await service.save(projectId);}catch(error){s.attempts.splice(index,0,attempt);throw error;}
+   preparing.delete(`${projectId}:${requestId}`);
+   return true;
+  });
+ }
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,checkOriginalQueue,discardUndeliveredAttempt,hooks};
 }
 function pointer(object,path) {
  if(typeof path!=='string'||(path!==''&&!path.startsWith('/')))fail('请指定实际返回 PNG 的 JSON Pointer');

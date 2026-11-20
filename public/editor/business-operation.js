@@ -21,3 +21,16 @@ export function businessOperationKind(path,input={}){
  if(path==='/api/suite-codex/requests'||/\/suite-request$/.test(path))return 'suite-plan';
  return input.context?.kind??(path==='/api/codex/requests'?'editing':'component-generation');
 }
+export function workflowPreflightDetails(error){
+ const labels={identity:'聊天身份',messageDelivery:'消息投递',fileAccess:'工程文件访问',callback:'结果回写',imageRead:'图片读取',imageGeneration:'图片生成'};
+ const wait=error.conversationWait,availability=error.preflight?.availability;
+ const items=(error.preflight?.checks??[]).filter(check=>check.status!=='verified'&&check.ready!==true).map(check=>({
+  label:check.name??labels[check.capability]??'连接检查',
+  message:check.detail??check.message??(check.status==='unavailable'?'当前不可用':'尚未核验'),
+  details:[...(check.files??[]).map(file=>file.path+(file.message?'：'+file.message:'')),...(check.action?[check.action]:[])]
+ }));
+ if(availability?.status&&availability.status!=='available')items.push({label:'主聊天可用性',message:availability.message,details:[]});
+ const replace=['deleted','archived','moved'].includes(availability?.status),unbound=['project-binding-required','role-binding-required'].includes(wait?.reason);
+ if(!items.length)items.push({message:unbound?'请绑定本工程的主聊天。':error.message,details:[]});
+ return {items,binding:replace||unbound?{...wait,replace}:null};
+}

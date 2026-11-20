@@ -9,6 +9,7 @@ import { createRestylePages, guardRestyleContent } from '../../src/editor/restyl
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -39,6 +40,31 @@ async function analyze(f, change = value => value) {
   return { record, applied: await f.pages.hooks.completeRequest(record, { result: change(result(f, record.context)) }) };
 }
 function correspondence(f) { return { creationId: f.c.id, planDigest: f.pages.inspect(f.id, f.c.id).creation.plan.digest, actor: 'user', evidence: confirmation.contentEvidence, matches: [{ id: 'functions-1', componentId: 'C01', evidence: '受控原图完整功能底图对应本清单边界' }, ...content.ordinaryTexts.map((value, textIndex) => ({ id: `ordinaryTexts-${textIndex + 1}`, textIndex, evidence: `受控逐项核对原文：${value}` }))] }; }
+
+test('转换页面组件分析未绑定时保留冻结结构图、正式外观和内容对应步骤', async t => {
+  const f = await fixture(t), sent = [];
+  const { creation } = await f.restyle.start(f.id, f.startInput);
+  const { server, origin } = await startTestServer(() => createEditorServer({ service: f.service,
+    bindingOptions: { openClient: async () => ({ status: 'opened' }) },
+    codex: { routing: true, ...blockedWorkflowCapabilities, transport: { async submit(e) { sent.push(e); return {}; } } } }));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const page = await openEditorPage({ origin, projectId: f.id }), { $ } = page;
+  t.after(() => page.dispose());
+  await $('#page-list').children.find(button => button.dataset.pageId === creation.pageId).onclick();
+  await page.click('#reference-button');
+  assert.equal($('#continuous-adopt').disabled, false);
+  await page.click('#continuous-adopt');
+  await assertBindingRoundTrip(page, '#reference-planning', ['#continuous-adopt', '#restyle-page-progress'], { focus: '#continuous-adopt' });
+  assert.equal(sent.length, 0);
+  await bindWorkflowChat(f.service, f.id, 'editing');
+  await assertBoundWorkflowFailure(page, '#reference-planning', '#continuous-adopt');
+  const current = f.pages.inspect(f.id, creation.id).creation;
+  assert.equal(current.structure.sha256, f.structure.sha256);
+  assert.equal(current.styleVersionId, f.formal.id);
+  assert.deepEqual(current.input.restyleContent, content);
+  assert.equal(current.analyses.length, 0);
+  assert.equal(sent.length, 0);
+});
 
 test('上传结构与正式外观分别冻结，逐项内容确认后零新增装配独立图片文字页并重开', async t => {
   const f = await fixture(t), original = structuredClone(f.service.current(f.id).pages[0]), version = JSON.parse(JSON.stringify(f.formal));

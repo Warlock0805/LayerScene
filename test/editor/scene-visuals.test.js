@@ -9,6 +9,7 @@ import {createComponentGeneration} from '../../src/editor/component-generation.j
 import {createSceneVisuals} from '../../src/editor/scene-visuals.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
+import {assertBindingRoundTrip,assertBoundWorkflowFailure,bindWorkflowChat,blockedWorkflowCapabilities} from '../../test-support/workflow-preflight.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -204,6 +205,32 @@ test('已保存提交意图缺少可核对任务时保留未知，不继续提�
 });
 
 async function openCreationMode(page,mode){await page.click('#visual-button');const select=page.$('#visual-creation-mode');select.value=mode;await select.onchange();await page.idle();}
+
+test('整屏外观更新未绑定时停在图片范围与预算审阅并返回同一步',async t=>{
+ const f=await fixture(t),sent=[];
+ const {server,origin}=await startTestServer(()=>createEditorServer({service:f.service,
+  bindingOptions:{openClient:async()=>({status:'opened'})},
+  codex:{routing:true,...blockedWorkflowCapabilities,transport:{async submit(e){sent.push(e);return {};}}}}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());
+ await openCreationMode(page,'scene-appearance');
+ const requirements=$('#visual-requirements'),rows=$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox');
+ rows[1].checked=false;rows[1].onchange();
+ requirements.value='仅将领取底板改为暖色木纹';$('#visual-budget').value='1';
+ await page.click('#visual-save-input');
+ const original=f.service.current(f.p.id).sceneVisuals.proposals.at(-1);
+ assert.equal($('#scene-visuals-confirm').disabled,false);
+ await page.click('#scene-visuals-confirm');
+ await assertBindingRoundTrip(page,'#visual-drafts',['#visual-creation-mode','#scene-visuals-calls-0','#scene-visuals-confirm'],{focus:'#scene-visuals-confirm'});
+ assert.equal(sent.length,0);
+ await bindWorkflowChat(f.service,f.p.id,'editing');
+ await assertBoundWorkflowFailure(page,'#visual-drafts','#scene-visuals-confirm');
+ assert.equal($('#visual-requirements'),requirements);assert.equal(requirements.value,'仅将领取底板改为暖色木纹');
+ assert.deepEqual($('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox').map(n=>n.checked),[true,false]);
+ const current=f.service.current(f.p.id).sceneVisuals.proposals.at(-1);
+ assert.equal(current.id,original.id);assert.deepEqual(current.members.map(m=>m.instanceId),original.members.map(m=>m.instanceId));
+ assert.equal(sent.length,0);
+});
 
 test('整体外观草稿恢复原提案与原选图片，较新提案不替换其要求和预算',async t=>{
  const f=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:true,transport:{async submit(e){sent.push(e);return {};}}}}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));

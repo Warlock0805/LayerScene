@@ -1,4 +1,7 @@
+import { originalTaskActions } from './task-recovery.js';
+
 export function initSceneVisuals({root,api,getProject,getPage,acceptProject,previewCandidate,onCandidate,onBack,readSettings,loadSettings,onSettingsChange=()=>{}}){
+ const requestControls=new Map();
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const field=(text,input)=>{const n=el('label',text);n.append(input);return n;};
  const title=el('h2','修改整体外观'),intro=el('p','保留当前页面的普通文字内容、样式与全部布局，只更新所选图片实例的美术素材。其他实例继续使用原版本。'),pageLabel=el('p'),scope=el('div',null,'scene-visuals-scope'),confirm=el('button','确认范围、路线与新增额度并制作','scene-visuals-confirm'),proposalView=el('div'),summary=el('p',null,'scene-visuals-summary'),results=el('div'),message=el('p',null,'scene-visuals-status'),choices=el('select',null,'scene-visuals-history'),resume=el('button','继续已确认范围'),pause=el('button','暂停后续提交');
@@ -30,6 +33,12 @@ export function initSceneVisuals({root,api,getProject,getPage,acceptProject,prev
     summary.textContent=`${current.pageName} · 合格 ${current.qualified}/${current.total} · 新增调用上限 ${current.maxCalls} 次 · 原账本已领取 ${current.actualCalls} 次 · ${stage}`;
     for(const m of current.members){
      const box=el('section');box.append(el('h3',m.name),el('p',`${labels[m.status]??'制作状态待核对'}${m.message?'；'+m.message:''}`));
+     if(m.requestId&&m.taskId&&!m.qualified){
+      const proposalId=current.proposalId,scope=key+':'+proposalId+':'+m.requestId;
+      if(!requestControls.has(scope))requestControls.set(scope,originalTaskActions({api,base:base(),stage:'component',requestId:m.requestId,
+       prefix:'scene-visual-original-'+m.instanceId,isCurrent:()=>own(key)&&selectedId===proposalId,refresh}));
+      box.append(requestControls.get(scope));
+     }
      const candidate=p.instanceEditing?.candidates.find(c=>c.id===m.candidateId);
      if(candidate){
       box.append(el('p',candidate.adoptedAt?'此候选已有采用记录；组件制作中可比较或恢复具体素材版本。':'合格候选已保存；在组件制作中比较后明确采用。'));

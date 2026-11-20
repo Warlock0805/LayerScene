@@ -1,5 +1,69 @@
 export const workflowControlLabels={paused:'已暂停',stopping:'正在停止，等待原调用收尾',stopped:'已停止',replaced:'原方向已替换',reserved:'原调用许可已领取，等待实际开始'};
 
+export function originalTaskActions({api,base,stage,requestId,pageId,prefix,isCurrent,refresh,onCloseAnalysis}){
+ const root=document.createElement('div'),feedback=document.createElement('p');
+ let latestTask,actionPending=false;
+ feedback.setAttribute('role','status');
+ const control=(label,suffix,action)=>{
+  const button=document.createElement('button');button.type='button';button.id=prefix+'-'+suffix;button.textContent=label;
+  button.onclick=async()=>{
+   if(!isCurrent()||!button.isConnected||actionPending)return;
+   actionPending=button.disabled=true;
+   try{await action();}catch(error){if(isCurrent())feedback.textContent=error.message;}
+   finally{actionPending=button.disabled=false;}
+  };
+  return button;
+ };
+ const input={stage,requestId};
+ async function check(){
+  if(stage==='visual'){
+   const query=new URLSearchParams({pageId,requestId});
+   const {original}=await api(base+'/visual-request-status?'+query);
+   if(!isCurrent())return;
+   feedback.textContent=original?.message??'已核对原请求状态。';
+   save.hidden=original?.state!=='save_failed';
+   return;
+  }
+  const result=stage==='component'?await api(base+'/check-generation',{requestId}):await api(base+'/task-recovery');
+  if(!isCurrent())return;
+  const task=result.tasks.find(task=>task.stage===stage&&task.requestId===requestId);
+  latestTask=task;
+  feedback.textContent=task?.reason??task?.result??(task?.state==='unknown'||!task?'暂时无法确认原请求结果。':'已核对原请求状态。');
+  save.hidden=!task?.actions?.restoreReturn;
+  if(close){close.hidden=!task?.actions?.closeAnalysis;close.textContent=task?.closurePending?'补存结束等待记录':'结束此次分析等待';}
+  if(componentActions){
+   componentActions.hidden=!task?.actions?.coordinate;
+   continueProduction.hidden=!task?.actions?.continueOriginal;
+   continueProduction.textContent=`使用原剩余 ${task?.remainingCalls??0} 次额度继续制作`;
+  }
+ }
+ const recheck=control('核对原请求','check',check);
+ const save=control('恢复保存原返回','save',async()=>{
+  await api(base+'/recover-task-return',input);
+  if(isCurrent())await refresh();
+ });
+ save.hidden=true;
+ const close=onCloseAnalysis&&control('结束此次分析等待','close',()=>onCloseAnalysis());
+ if(close)close.hidden=true;
+ root.append(recheck,save,...(close?[close]:[]),feedback);
+ const componentActions=stage==='component'?document.createElement('div'):null;
+ let continueProduction;
+ if(componentActions){
+  const label=document.createElement('label'),evidence=document.createElement('textarea');
+  label.textContent='原聊天、原请求与账本的核对依据';evidence.maxLength=4000;label.append(evidence);
+  async function continueWith(path,allowed){
+   if(!latestTask?.actions?.[allowed])return;
+   if(!evidence.value.trim())throw new Error('请先填写原聊天、原请求与账本的核对依据。');
+   await api(base+'/'+path,{requestId,targetThreadId:latestTask.targetThreadId,evidence:evidence.value.trim()});
+   if(isCurrent())await refresh();
+  }
+  const coordinate=control('恢复原任务协调','coordinate',()=>continueWith('recover-generation','coordinate'));
+  continueProduction=control('使用原预算继续制作','continue',()=>continueWith('continue-generation','continueOriginal'));
+  componentActions.hidden=true;componentActions.append(label,coordinate,continueProduction);root.append(componentActions);
+ }
+ return root;
+}
+
 export function renderTaskControls(task,prefix,submit,drafts){
  const choices=task.controlActions??[],elements=[];
  const label={pause:'暂停',stop:'停止',resume:'继续',replace:'提交方向替换'};

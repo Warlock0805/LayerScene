@@ -36,7 +36,7 @@ export function createBatchVisualCreation(service,visual,planning) {
   const p=service.current(id),s=p.visualDrafts??{},request=s.requests?.find(r=>r.requestId===m.requestId),attempt=s.attempts?.find(a=>a.requestId===m.requestId);
   const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId);
   const selection=visualPageState(p,m.source.pageId).selection;
-  return {...copy(m),selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status:request?.status??attempt?.status??(m.dispatchError?'failed':m.approvalId?'approved':'review'),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error:request?(request.error??null):(attempt?.error??m.dispatchError??null),candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
+  return {...copy(m),selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status:request?.status??attempt?.status??(m.submittedAt?'unknown':m.dispatchError?'failed':m.approvalId?'approved':'review'),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error:request?(request.error??null):(attempt?.error??m.dispatchError??null),candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
  }
  const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>memberState(id,m))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
@@ -129,7 +129,7 @@ export function createBatchVisualCreation(service,visual,planning) {
   for(const m of r.members.filter(m=>!input.readyPageIds||input.readyPageIds.includes(m.source.pageId))){
    const s=service.current(id).visualDrafts;
    // 已有原请求（含失败或未知）只核对；恢复不另起调用。
-   if(s.requests.some(q=>q.requestId===m.requestId)||s.attempts.some(a=>a.requestId===m.requestId))continue;
+   if(m.submittedAt||s.requests.some(q=>q.requestId===m.requestId)||s.attempts.some(a=>a.requestId===m.requestId))continue;
    try{checkSource(id,m.source);await submit({requestId:m.requestId,text:`批量创作：${m.name}；${m.effective.scope}`,context:{projectId:id,pageId:m.source.pageId,inputDigest:m.input.digest,approvalId:m.approvalId}});delete m.dispatchError;m.submittedAt??=now();}
    catch(e){if(e.conversationWait)throw e;m.dispatchError=e.message;}
    await save(id);

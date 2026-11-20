@@ -8,5 +8,5 @@ export function analysisFeedback(request) {
  const e=request.execution;
  const execution=e?(e.queueReason?' · '+e.queueReason:'')+(e.reservedAt?' · 名额预留于 '+new Date(e.reservedAt).toLocaleString():'')+(e.startedAt?' · 实际开始于 '+new Date(e.startedAt).toLocaleString():'')+(e.endedAt?' · 执行结束于 '+new Date(e.endedAt).toLocaleString():''):'';
  const time=value=>value?new Date(value).toLocaleString():'';
- return (analysisResultIssue(request)||labels[request.status]||request.status)+(request.createdAt?' · 提交于 '+time(request.createdAt):'')+(request.updatedAt?' · 状态更新于 '+time(request.updatedAt):'')+execution+(request.status==='unknown'?'。请核对原聊天；若不再需要此次分析，可明确结束等待。不会自动重发。':request.status==='closed'?'。迟到结果不会自动应用；如需分析，请重新明确提交。':request.error?'。'+request.error:'');
+ return (analysisResultIssue(request)||labels[request.status]||request.status)+(request.createdAt?' · 提交于 '+time(request.createdAt):'')+(request.updatedAt?' · 状态更新于 '+time(request.updatedAt):'')+execution+(request.status==='unknown'?'。可核对原请求，也可明确结束等待。':request.status==='closed'?'。迟到结果不会自动应用；如需分析，请重新明确提交。':request.error?'。'+request.error:'');
 }

@@ -564,7 +564,10 @@ test('空白工程从界面设计草稿提交零图片建议，planning原请求
  await page.click('#visual-button');assert.ok(page.$('#visual-request-advice'),'设计工作区应提供零图片建议入口');
  await page.click('#visual-request-advice');assert.match(page.$('#visual-status').textContent,/请先填写页面内容或设计要求/);assert.equal((await f.call(`/api/projects/${f.project.id}/suite-state`)).requests.length,0);
  page.$('#visual-requirements').value='奖励标题在上，说明居中，领取按钮在底部；只提供结构建议';page.$('#visual-requirements').oninput();await page.click('#visual-request-advice');
- assert.equal(page.$('#visual-request-advice').disabled,false,'提交结束后应可继续提出设计问题');
+ assert.equal(page.$('#visual-request-advice').disabled,true,'同一建议在途时使用原请求核对入口');
+ assert.equal(page.$('#visual-advice-check').hidden,false);
+ await page.click('#visual-advice-check');
+ assert.equal((await f.call(`/api/projects/${f.project.id}/suite-state`)).requests.length,1);
  const state=await f.call(`/api/projects/${f.project.id}/suite-state`),request=state.requests.find(r=>r.context.phase==='design-advice');assert.ok(request,JSON.stringify(state));assert.equal(request.context.maxCalls,0);assert.equal(request.context.productionAuthorized,false);assert.equal(request.context.pageId,f.project.pages[0].id);
  for(let n=0;n<100;n++){const status=await f.call(f.base+'/status?operationId=advice-planning');if(status.delivery.deliveries.some(d=>d.requestId===request.requestId))break;await new Promise(r=>setTimeout(r,10));}
  const claimed=await f.call(f.base+'/claim',{operationId:'advice-planning',sessionToken:planning.sessionToken,requestId:request.requestId});assert.equal(claimed.claimGranted,true);
@@ -2276,6 +2279,42 @@ test('公开业务预检独立阻止过期主聊天，原操作续期后恢复�
  assert.equal((await f.call(path,input)).ready,false);
  await f.open(renewal.operation);assert.equal((await f.call(f.base+'/renew-complete',{confirmed:true,operationId:'current-open',threadId:currentThread})).httpStatus,200);
  const ready=await f.call(path,input);assert.equal(ready.ready,true);assert.equal(ready.binding.id,connected.operation.binding.id);assert.equal(ready.currentSession.operationId,'current-open');assert.equal(ready.checks.find(c=>c.id==='current-session').ready,true);assert.equal(f.queue.length,0);
+});
+
+test('组件制作预检直接续期原主聊天，核验后保留原步骤和输入',async t=>{
+ let clock=Date.now();const opened=[];
+ const f=await nativeFixture(t,{unboundProject:true,currentSessionOptions:{now:()=>clock,ttlMs:60000},codex:verifiedBusinessHost,
+  clientOptions:{openLink:async url=>{opened.push(url);return {status:'accepted'};}}});
+ await f.service.selectCodexProject(f.project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ await f.service.addText(f.project.id,{content:'原始文字'});
+ const original=await connectRole(f,'planning','planning-primary');
+ clock+=60001;
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await page.click('.instance');await page.click('#generation-button');
+ const input=$('#codex-instruction');input.value='保留这次文字修改要求';
+ await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();
+ assert.ok($('#workflow-preflight-renew'));assert.equal($('#conversation-workbench').hidden,true);
+ await page.click('#workflow-preflight-renew');
+ const instructions=JSON.parse($('#workflow-preflight-renew-instructions').textContent.split('\n').slice(1).join('\n'));
+ assert.equal(instructions.tool,'open_in_codex');
+ await page.click('#workflow-preflight-open-chat');
+ assert.match($('#workflow-preflight-recovery-status').textContent,/已请求 Codex 打开原主聊天/);
+ await page.click('#workflow-preflight-open-chat');
+ assert.deepEqual(opened,['codex://threads/'+currentThread]);
+ await page.click('#workflow-preflight-renew-complete');
+ assert.match($('#workflow-preflight-recovery-status').textContent,/新原生文件核验/);
+ await f.open({operationId:'planning-primary',challenge:{artifact:instructions.arguments.target}});
+ await page.click('#workflow-preflight-renew-complete');
+ assert.match($('#workflow-preflight').querySelector('p').textContent,/预检已通过/);
+ assert.equal($('#conversation-workbench').hidden,true);
+ assert.equal($('#component-generation').hidden,false);
+ assert.equal(input.value,'保留这次文字修改要求');
+ const state=f.service.conversationState(f.project.id);
+ assert.equal(state.planning.current.id,original.operation.binding.id);assert.equal(state.editing.current.threadId,currentThread);
+ assert.equal(f.service.current(f.project.id).pages[0].instances[0].content,'原始文字');
+ assert.equal(f.queue.length,0);
 });
 
 test('编辑职责从界面沿规划原接入续期，原生核验失败可修正成功并返回原输入',async t=>{

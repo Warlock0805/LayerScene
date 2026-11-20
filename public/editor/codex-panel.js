@@ -8,7 +8,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   input.id = 'codex-instruction'; input.rows = 3; input.maxLength = 12000; input.placeholder = '例如：把文案改为立即购买，或把图片向右移 30 像素'; label.append(input);
   const submit = el('button', '提交修改建议'); submit.id = 'codex-submit'; submit.className = 'primary'; submit.type = 'submit';
   const fresh = el('button', '新建请求'); fresh.id = 'codex-new'; fresh.type = 'button';
-  const recover = el('button', '恢复连接'); recover.id = 'codex-recover'; recover.type = 'button';
+  const recover = el('button', '核对原请求'); recover.id = 'codex-recover'; recover.type = 'button';
   const mode=el('select');mode.id='codex-mode';for(const [value,text] of [['edit','文字或布局修改'],['image','重新制作选中图片']]){const option=el('option',text);option.value=value;mode.append(option);}mode.value='edit';
   const budget=el('input');budget.id='revision-budget';budget.type='number';budget.min=1;budget.max=6;budget.value='1';
   const stop=el('input');stop.id='revision-stop';stop.value='合格即停止，达到本次上限停止';
@@ -46,6 +46,12 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
   input.oninput=budget.oninput=stop.oninput=captureFields;
   const persist = () => { sessionStorage.setItem(storageKey, JSON.stringify(saved));persistDrafts(); };
   const statusLabels = { submitting: '正在提交', queued: '等待聊天执行', running: '聊天正在处理', completed: '已收到回复', failed: '请求失败', unknown: '结果待核实；原请求仍可接收迟到回复，请勿重新派发' };
+  const unsettled=record=>record&&!record.localRejected&&!['completed','failed','closed'].includes(record.status);
+  function outstandingEdit(){
+    const selection=getSelection();
+    return selection&&saved.findLast(record=>unsettled(record)&&recordScope(record)===view.key&&
+      (record.context??record.inputContext)?.instanceId===selection.instance.id);
+  }
   function renderRecords() {
     records.replaceChildren();
     for (const record of saved.filter(r=>view.key&&recordScope(r)===view.key).reverse()) {
@@ -62,12 +68,16 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     selectionSource.textContent=selection?selection.instance.type==='image'?`仅选中实例；素材版本 ${selection.project.versions.filter(v=>v.componentId===selection.instance.componentId).findIndex(v=>v.id===version?.id)+1} · 原图 ${version?.width??'?'} × ${version?.height??'?'}；位置 ${selection.instance.x}, ${selection.instance.y} · 显示 ${selection.instance.width} × ${selection.instance.height}。局部要求由下方文字明确；布局、普通文字与其他实例保持。`:'普通文字与布局修改形成候选，比较后明确采用；图片制作额度独立。':'在画布选择一个对象后，回到组件制作查看本对象的修订与候选。';
     if(selection&&selection.instance.type!=='image'&&mode.value==='image'){mode.value='edit';generationFields.hidden=true;}
     mode.disabled=selection?.instance.type!=='image';submit.textContent=mode.value==='image'?'审阅局部制作范围':'提交修改建议';
-    submit.disabled = !binding || !selection || view.submitting || (!!view.current&&mode.value!=='image');
+    const pending=outstandingEdit();
+    submit.disabled = !binding || !selection || view.submitting || (mode.value!=='image'&&!!(view.current||pending));
+    fresh.disabled=!!pending;
+    recover.hidden=!!binding&&!view.current&&!pending;
+    recover.textContent=binding?'核对原请求':'恢复连接';
     if (view.current) {
       status.textContent = view.current.connectionError || view.current.application?.message || `${statusLabels[view.current.status] ?? '正在查询'}${view.current.reasonCode === 'busy' ? '（聊天忙碌）' : view.current.reasonCode === 'not-loaded' ? '（聊天尚未加载）' : view.current.status === 'queued' ? '（排队原因待核实）' : ''}${view.current.error ? `：${view.current.error}` : ''}`;
       targetInfo.textContent = `请求 ${view.current.requestId}；原目标 ${view.current.context?.project?.name ?? view.current.inputContext?.projectId ?? ''} / ${view.current.context?.page?.name ?? ''} / ${view.current.context?.targetSnapshot?.name ?? ''}`;
       output.textContent = JSON.stringify({ context: view.current.context ?? view.current.inputContext, application: view.current.application, response: view.current.response }, null, 2);
-    } else { status.textContent = '输入修改意见并明确提交后才会发送。'; targetInfo.textContent = ''; output.textContent = ''; }
+    } else { status.textContent = pending?'此对象有待核对的原请求。':'输入修改意见并明确提交后才会发送。'; targetInfo.textContent = ''; output.textContent = ''; }
     if(view.actionMessage&&(view.actionSelectionEpoch==null||view.actionSelectionEpoch===candidateSelectionEpoch))status.textContent=view.actionMessage;
     renderRecords();
   }
@@ -246,7 +256,7 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
     } finally { busy = false; clearTimeout(timer); timer = setTimeout(poll, 1200); }
   }
   form.onsubmit = async event => {
-    event.preventDefault();syncScope();view.actionMessage='';view.pendingPreparation=null;if (view.submitting || (view.current&&mode.value!=='image') || !binding) return;
+    event.preventDefault();syncScope();view.actionMessage='';view.pendingPreparation=null;if (view.submitting || (mode.value!=='image'&&(view.current||outstandingEdit())) || !binding) return;
     const selection = getSelection(); if (!selection || !input.value.trim()) { feedback('请选择对象并填写修改意见。'); return; }
     const { project, page, instance } = selection,owner=view;captureFields();
     if(mode.value==='image'){
@@ -295,8 +305,8 @@ export function initCodexPanel({ root, getSelection, getContext=getSelection, ac
       render();
     }
   };
-  fresh.onclick = () => { view.actionMessage='';view.pendingPreparation=null;view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';view.current = null; input.value = '';captureFields(); render(); input.focus(); };
-  recover.onclick = () => { if (binding) poll(); else connect(); };
+  fresh.onclick = () => { if(outstandingEdit())return;view.actionMessage='';view.pendingPreparation=null;view.proposal=null;view.reviewText='';approve.hidden=true;review.textContent='';view.current = null; input.value = '';captureFields(); render(); input.focus(); };
+  recover.onclick = () => { if (binding){view.current??=outstandingEdit()??null;render();return poll();}return connect(); };
   async function connect() {
     try { binding = await api('/api/codex/binding'); bindingLabel.textContent = binding.routing==='project-conversations'?'使用当前工程的主聊天':`绑定聊天：${binding.targetThreadId}`; render(); poll(); }
     catch (error) { feedback(`连接失败：${error.message}`); }

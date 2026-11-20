@@ -1,5 +1,7 @@
 import { COMPONENT_PAGE_SCOPE, componentPageItems, pageSourceImage, visualPageState } from './page-state.js';
+import { originalTaskActions } from './task-recovery.js';
 export function initBatchComponentProduction({root,api,getProject,acceptProject,onBack,onReview,onProduction}) {
+ const requestControls=new Map();
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-component-'+id;return n;};
  const label=(text,n)=>{const e=el('label',text);e.append(n);return e;};
  let projectId,batchId,state={batches:[]},busy=false,epoch=0,visible=false,timer,visibleStep='analysis',feature='analysis',selectedReviewId=null;
@@ -39,7 +41,7 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
   makeReview.disabled=sharedBudget.disabled=sharedStop.disabled=!ready.length;
   prerequisites.textContent=!selected.length?'请先勾选本次制作图项；清单就绪后可审阅制作总览。':!ready.length?`${batchId===COMPONENT_PAGE_SCOPE?'当前工程':'本批次'}（${label}）所选图项尚无适用当前来源的组件清单。请从“组件分析”唯一导航，在“处理范围”选择${batchId===COMPONENT_PAGE_SCOPE?'“批量处理”并勾选相同界面':'同一批次'}，再明确开始分析；清单就绪后返回“组件制作”。`:missing?`所选图项中 ${ready.length} 张清单就绪，${missing} 张尚无适用清单；总览仅暂停未就绪项，其余图项独立审阅，原请求继续保留。`:`所选 ${ready.length} 张清单就绪；请审阅实际成员、复用与预算后生成制作总览。`;
  }
- const refresh=button('刷新各图状态','refresh',async t=>{cache();await request(null,null,t);});
+ const refresh=button('核对各图原请求','refresh',async t=>{cache();await request(null,null,t);if(own(t))status.textContent='已核对各图原请求与已保存成果。';});
  const analyze=button('批量分析所选图项 · 0次图片调用','analyze',async t=>{cache();await request('analyze',{mode:effectiveAnalysis().mode,itemIds:selection()},t);if(own(t)){visibleStep='components';showStep();status.textContent='各图已独立分析或核对原请求。清单就绪后确认制作范围与预算。';}});
  const choosePages=button('快速选择界面','choose-pages',()=>openPicker()),pickerOverlay=el('div',null,'page-picker'),pickerDialog=el('section'),pickerTitle=el('h2','选择处理界面','picker-title'),pickerItems=el('div',null,'picker-items'),pickerCount=el('p',null,'picker-count'),pickerSort=el('select',null,'picker-sort'),pickerAll=el('button','全选','picker-all'),pickerClear=el('button','清空选择','picker-clear'),pickerCancel=el('button','取消','picker-cancel'),pickerApply=el('button','确认选择','picker-apply');
  pickerOverlay.className='resource-purge-overlay';pickerOverlay.hidden=true;pickerOverlay.setAttribute('role','dialog');pickerOverlay.setAttribute('aria-modal','true');pickerOverlay.setAttribute('aria-labelledby',pickerTitle.id);pickerDialog.className='card';pickerCount.setAttribute('aria-live','polite');
@@ -73,7 +75,7 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
   await request('review',{analysisId:analysis()?.id,itemIds:selected},t);if(own(t)){visibleStep='production';showStep();status.textContent='请核对冻结总览中的实际成员、路线、逐件及总调用上限，再一次确认。';}
  });
  const approve=button('一次确认本总览成员、路线与预算','approve',async t=>{const r=review();if(!r)throw new Error('请先生成制作总览');await request('approve',{reviewId:r.id,reviewDigest:r.digest,confirmed:true},t);if(own(t))status.textContent='本总览已确认；变化或待核对项独立保留，其余可继续。';});
- const advance=button('执行已确认制作','advance',async t=>{const r=review();if(!r)throw new Error('请先生成并确认制作总览');await request('advance',{reviewId:r.id},t);if(own(t))status.textContent='已沿各界面原批次继续。未知结果在任务中心核对，已合格成员保留。';});
+ const advance=button('执行就绪的制作项','advance',async t=>{const r=review();if(!r)throw new Error('请先生成并确认制作总览');await request('advance',{reviewId:r.id},t);if(own(t))status.textContent='已处理就绪制作项。待核对的原请求可在对应组件下查看。';});
  const applyAllocations=button('更新逐件分配并核对总额','apply-allocations',async t=>{const r=review();if(!r||r.confirmedAt)throw new Error('请在确认前修改逐件分配');const values=Object.values(allocationDraft?.values??{}),totalMaxCalls=values.reduce((n,v)=>n+v.maxCalls,0);await request('settings',{settings:{totalMaxCalls,allocations:values,stopCondition:sharedStop.value,imageSchedule:imageSchedule()},overrides:activeOverrides(current()?.overrides)},t);if(!own(t))return;sharedBudget.value=String(totalMaxCalls);budgetEdited=true;await request('review',{analysisId:r.analysisId,itemIds:r.members.map(m=>m.source.itemId)},t);if(own(t))status.textContent='逐件分配已重新核对，请审阅合计后一次确认。';});
  const recommendBudget=button('采用当前范围推荐总额','recommend-budget',()=>{budgetEdited=false;settingsDirty=true;approve.disabled=true;updateBudget();cache();});
  for(const node of [status,prerequisites]){node.setAttribute('role','status');node.setAttribute('aria-live','polite');}
@@ -89,6 +91,12 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
   for(const m of ordered((analysis()?.members??[]).filter(m=>getProject().pages.some(p=>p.id===m.source.pageId)))){const card=el('article');card.className='card';const s=m.state,id=m.source.itemId;
    card.append(el('h3',m.name),el('p','来源：'+(importedItem(id)?.relativePath??m.name)),el('p',`${m.source.mode==='original'?(batchId===COMPONENT_PAGE_SCOPE?'当前界面图片':'导入原图'):'已明确选用转换结果'} · ${labels[m.status]??m.status}${m.error?'：'+m.error:''}`));const image=el('img');image.src=`/api/projects/${projectId}/references/${m.source.referenceId}`;image.alt=m.name;image.style.maxWidth='320px';image.style.maxHeight='240px';if(m.source.referenceId)card.append(image);
    if(s?.draft){for(const c of s.cards)card.append(el('p',`${c.componentId} ${c.row.name} · ${c.row.outputType} · ${labels[c.status]??c.status}`));card.append(el('p','独立可编辑文字：'+s.ordinaryTexts.map(t=>t.content).join('、')));}
+   if(feature==='analysis'&&m.requestId){
+    const t=target(),key=t.epoch+':'+t.projectId+':'+m.requestId;
+    if(!requestControls.has(key))requestControls.set(key,originalTaskActions({api,base:`/api/projects/${projectId}`,stage:'analysis',requestId:m.requestId,
+     prefix:'batch-analysis-original-'+id,isCurrent:()=>own(t),refresh:()=>request(null,null,t)}));
+    card.append(requestControls.get(key));
+   }
    if(feature==='analysis')card.append(button('审阅本图清单与源图标注','review-'+id,()=>editAnalysis(id)));
    else card.append(button('审阅本图成员、复用与制作设置','production-'+id,()=>{
     cache();const scope={projectId,batchId,pageId:m.source.pageId},defaults={stopCondition:sharedStop.value},settings={...defaults,memberBudgets:freshMembers().filter(v=>v.itemId===id).map(v=>({componentId:v.componentId,maxCalls:current()?.settings?.allocations?.find(a=>a.itemId===id&&a.componentId===v.componentId)?.maxCalls??(v.cap===6?2:1),...phaseFields(current()?.settings?.allocations?.find(a=>a.itemId===id&&a.componentId===v.componentId))})),...current()?.overrides?.[id]};
@@ -113,7 +121,17 @@ export function initBatchComponentProduction({root,api,getProject,acceptProject,
    if(m.frozen?.blockedComponentIds.length)card.append(el('p','待实际观察或澄清，仅这些成员暂停：'+m.frozen.blockedComponentIds.join('、')));
    if(m.frozen?.ordinaryTexts?.length)card.append(el('p','独立可编辑文字：'+m.frozen.ordinaryTexts.map(text=>text.content).join('、')));
    const scope=m.input?.productionReview;if(scope){card.append(el('p',`${scope.coverage==='full'?'完整界面':'部分成员'}；未制作：${scope.omittedComponentIds.join('、')||'清单成员均已纳入'}；保留要求：${Object.entries(scope.preservation).map(([k,v])=>({layout:'布局',text:'普通文字',values:'数值',overlay:'蒙层',artwork:'美术',changeArea:'变化区域'}[k]+'：'+v)).join('；')}`));for(const d of scope.textDependencies)card.append(el('p',`文字“${d.content}”的底板：${d.kind==='none'?'明确无需底板':d.kind==='unknown'?'待核对':d.componentId}`));if(scope.unresolved.length)card.append(el('p',scope.unresolved.join('；')));}else card.append(el('p',r.productionReviewRequired?'请先在本图制作设置审阅覆盖与保留要求，再重新生成总览。':'历史总览沿用原已确认记录；本记录尚无结构化覆盖与保留审阅。'));
-   card.append(el('p',`本图新增上限 ${m.input?.maxCalls??0} 次；${m.input?.stopCondition??'等待范围就绪'}`));for(const v of m.assembly?.members??[])card.append(el('p',`${v.componentId} · ${labels[['unknown','failed'].includes(v.requestStatus)?v.requestStatus:v.production==='qualified'?v.status:v.production]??'等待原请求核对'}${v.dispatchError?'：'+v.dispatchError:''}`));card.append(el('p','原请求核对与恢复在任务中心处理。'));const detail=el('details');detail.append(el('summary','来源版本与冻结契约详情'),el('p',JSON.stringify(m.source)),el('p',JSON.stringify(m.input)));card.append(detail);frozen.append(card);
+   card.append(el('p',`本图新增上限 ${m.input?.maxCalls??0} 次；${m.input?.stopCondition??'等待范围就绪'}`));
+   for(const v of m.assembly?.members??[]){
+    card.append(el('p',`${v.componentId} · ${labels[['unknown','failed'].includes(v.requestStatus)?v.requestStatus:v.production==='qualified'?v.status:v.production]??'等待原请求核对'}${v.dispatchError?'：'+v.dispatchError:''}`));
+    if(v.requestId&&v.taskId&&v.production!=='qualified'){
+     const t=target(),key=t.epoch+':'+t.projectId+':'+v.requestId;
+     if(!requestControls.has(key))requestControls.set(key,originalTaskActions({api,base:`/api/projects/${projectId}`,stage:'component',requestId:v.requestId,
+      prefix:'batch-component-original-'+v.requestId,isCurrent:()=>own(t),refresh:()=>request(null,null,t)}));
+     card.append(requestControls.get(key));
+    }
+   }
+   const detail=el('details');detail.append(el('summary','来源版本与冻结契约详情'),el('p',JSON.stringify(m.source)),el('p',JSON.stringify(m.input)));card.append(detail);frozen.append(card);
   }
   const stale=r?.members.some(m=>!getProject().pages.some(p=>p.id===m.source.pageId)),changedSelection=r&&JSON.stringify([...selection()].sort())!==JSON.stringify(r.members.map(m=>m.source.itemId).sort());approve.disabled=!r||!!r.confirmedAt||stale||changedSelection||settingsDirty||!!allocationDraft?.dirty||Number(sharedBudget.value)!==r.totalMaxCalls;advance.disabled=!r?.confirmedAt||stale;if(stale)status.textContent='原总览包含已删除界面，请按当前界面重新勾选并生成总览；历史任务仍保留。';reviewPrerequisites();showStep();
  }

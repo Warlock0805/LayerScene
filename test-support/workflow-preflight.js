@@ -62,6 +62,12 @@ export async function assertBoundWorkflowFailure(page, panelSelector, submitSele
   assert.equal(submit.disabled, false);
   await page.click(submitSelector);
   assertWorkflowPreflight(page, { binding: false, detail: /消息投递.*当前主聊天暂停接收业务消息/ });
+  const recheck = page.$('#workflow-preflight-recheck');
+  assert.ok(visible(recheck), '原功能提供可见的能力重查');
+  assert.equal(recheck.disabled, false);
+  await page.click('#workflow-preflight-recheck');
+  assert.match(page.$('#workflow-preflight-recovery-status').textContent, /已核对当前业务能力/);
+  assertWorkflowPreflight(page, { binding: false, detail: /消息投递.*当前主聊天暂停接收业务消息/ });
   assert.equal(page.$(panelSelector), panel);
   assert.ok(visible(panel));
   assert.ok(panel.children.slice(0, 2).includes(page.$('#workflow-preflight')), '能力失败显示在来源面板开头');

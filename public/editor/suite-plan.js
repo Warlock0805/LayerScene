@@ -72,7 +72,7 @@ export function initSuitePlan({ root, getProject, getPage, acceptProject, api, o
   function renderStatus() {
     const scope = state?.scope, draft = state?.draft, pending = [...(state?.requests ?? [])].reverse().find(r => !['completed', 'failed'].includes(r.status)), latest = state?.requests.at(-1);
     status.textContent = `${scope?.confirmation?.confirmed ? '页面范围已确认' : '页面范围待确认'} · ${scope?.pages.length ?? 0} 页 · ${draft ? `已规划 ${draft.pages.length} 页${draft.status === 'partial' ? '，局部待明确' : ''}` : '等待组件规划'} · 图片调用 0${scopeDirty ? ' · 页面草案有未保存修改' : ''}`;
-    if (pending) status.textContent += ` · ${{ unknown: '原请求结果待核实，请核对原聊天', queued: '已排队，等待同聊天处理', running: '同聊天正在规划', submitting: '正在提交原请求', preparing: '原请求等待保存与提交' }[pending.status] ?? '原请求状态待核对'}`;
+    if (pending) status.textContent += ` · ${{ unknown: '原请求结果待核实，可在此查看原请求状态', queued: '已排队，等待同聊天处理', running: '同聊天正在规划', submitting: '正在提交原请求', preparing: '原请求等待保存与提交' }[pending.status] ?? '原请求状态待核对'}`;
     if (latest?.error) notice.textContent = latest.error;
     else if (latest?.application?.status === 'rejected' || latest?.application?.status === 'conflict') notice.textContent = latest.application.message;
     updateButtons();

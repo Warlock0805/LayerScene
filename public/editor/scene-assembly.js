@@ -6,11 +6,11 @@ export function initSceneAssembly({root,getProject,getPage,acceptProject,api,onS
  const section=el('section',null,'scene-assembly'),summary=el('p','尚未建立装配批次','assembly-summary'),budget=el('p',null,'assembly-budget'),members=el('div',null,'assembly-members'),notice=el('p',null,'assembly-notice');notice.setAttribute('role','status');
  const choices=el('select',null,'assembly-batch'),details=el('details'),planView=el('div',null,'assembly-plan-view'),audit=el('textarea',null,'assembly-review-evidence');audit.maxLength=10000;
  const pause=button('暂停本批后续提交','assembly-pause',()=>setEnabled(false)),apply=button('采用已记录布局','assembly-apply',applyPlan),pass=button('记录布局合格','assembly-pass',()=>review('pass')),revise=button('记录需要微调','assembly-revise',()=>review('revise'));
- const closeoutSummary=el('p',null,'assembly-closeout-summary'),closeoutGaps=el('div',null,'assembly-closeout-gaps'),resume=button('继续本页文字与装配','assembly-closeout-continue',()=>setEnabled(true));
+ const closeoutSummary=el('p',null,'assembly-closeout-summary'),closeoutGaps=el('div',null,'assembly-closeout-gaps'),resume=button('继续本页文字与装配','assembly-closeout-continue',()=>setEnabled(true)),check=button('核对原装配与收尾状态','assembly-original-check',()=>refresh());
  const retirement=el('details',null,'assembly-retirement'),stopEvidence=el('textarea',null,'assembly-retire-evidence'),retire=button('永久停止此未开始批次','assembly-retire',retireBatch);stopEvidence.maxLength=2000;
  retirement.append(el('summary','停止暂停且未开始的批次'),el('p','仅双份持久记录证明尚未领取执行权、初始化或取得调用许可时可停止。原批准与记录保留，停止不会增加调用额度。'),field('原执行权与调用记录核对依据',stopEvidence),retire);
  details.append(el('summary','查看布局来源、明确关联与显示框'),planView);
- section.append(el('h2','装配与布局审核'),el('p','沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。'),field('本页装配批次',choices),summary,budget,members,closeoutSummary,closeoutGaps,resume,pause,retirement,details,apply,field('全屏对照与微调观察',audit),pass,revise,notice);root.append(section);
+ section.append(el('h2','装配与布局审核'),el('p','沿用已有批准、原请求与合格结果。图片合格、缺件和整页布局分别记录。'),field('本页装配批次',choices),summary,budget,members,closeoutSummary,closeoutGaps,check,resume,pause,retirement,details,apply,field('全屏对照与微调观察',audit),pass,revise,notice);root.append(section);
  let projectId,batchId,session=0,timer,busy=false,currentState=null,readOnly=false,focusTask=null,applyOperations=new Map(),auditKey=null,retirementSnapshot=null;const auditDrafts=new Map(),stopOperations=new Map(),stopEvidenceDrafts=new Map();
  const base=()=>`/api/projects/${projectId}`;
  const own=key=>key===session&&getProject()?.id===projectId&&!root.hidden;
@@ -23,6 +23,7 @@ export function initSceneAssembly({root,getProject,getPage,acceptProject,api,onS
   retirement.hidden=!b||b.enabled!==false||readOnly||historical;retire.disabled=busy||!b||b.enabled!==false||stopped||historical||readOnly;stopEvidence.disabled=retire.disabled;
   if(stopped)notice.textContent='本批已永久停止；原批准、请求与预算记录保留供核对。';
   const key=projectId+':'+getPage().id+':'+(b?.id??'');if(key!==auditKey){if(auditKey){auditDrafts.set(auditKey,audit.value);stopEvidenceDrafts.set(auditKey,stopEvidence.value);}auditKey=key;audit.value=auditDrafts.get(key)??b?.review?.evidence??'';stopEvidence.value=stopEvidenceDrafts.get(key)??'';}audit.disabled=readOnly||!b;
+  check.disabled=!b;check.hidden=!b;
   if(!b){summary.textContent='尚未建立装配批次';budget.textContent='请在上方清单成员与预算中明确执行，随后在此核对同一批次与布局。';members.replaceChildren();planView.replaceChildren();closeoutSummary.textContent='';closeoutGaps.replaceChildren();apply.disabled=pause.disabled=pass.disabled=revise.disabled=resume.disabled=true;return;}
   const textPending=state.texts.filter(v=>v.status!=='placed').length;
   const layoutLabel={pass:'整屏布局合格',revise:'整屏需要调整',pending:'整屏待实际对照审核'}[state.layout.status]??'整屏待实际对照审核';

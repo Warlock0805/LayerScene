@@ -1,5 +1,6 @@
 import { preserveDetails } from './disclosure-state.js';
 import { pageDraft, belongsToCurrentVersion, visualPageState } from './page-state.js';
+import { originalTaskActions } from './task-recovery.js';
 export function initComponentGeneration({root,getProject,getPage=()=>getProject().pages[0],acceptProject,api,onBack,onDependencies}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.onclick=action;n.type='button';return n;};
@@ -10,7 +11,7 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  const prepareDependencies=button(onDependencies?'图片与组件依赖设置':'准备组件运行依赖','generation-prepare-dependencies',()=>onDependencies?onDependencies():dependencies(true));
  const choices=el('select',null,'generation-component');
  const field=(text,node)=>{const n=el('label',text);n.append(node);return n;};
- const waitNote=el('p','原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。','generation-wait-note');
+ const waitNote=el('p',null,'generation-wait-note');
  const list=el('div',null,'generation-history');root.append(heading,status,dependencyStatus,checkDependencies,prepareDependencies,waitNote,field('查看已批准组件的制作记录',choices),list);
  let projectId,busy=false,dependencyBusy=false,options=[],session=0,focusTask=null;
  // 审阅状态独立于重绘生成的 DOM；作用域变化后旧响应不能写入新视图。
@@ -118,13 +119,19 @@ export function initComponentGeneration({root,getProject,getPage=()=>getProject(
  }
  function renderContent(){
   const previous=options[Number(choices.value)],p=getProject(),plan=p.referencePlanning,d=pageDraft(p,getPage().id);options=[];choices.replaceChildren();
-  waitNote.textContent=p.portableRecovery?'历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。':'原请求和候选持续保留。核对原调用、恢复协调与原预算续作请使用任务中心。';
+  waitNote.textContent=p.portableRecovery?'历史记录及其批准、余额属于原工程，副本不继承执行权。副本当前新范围须另行审阅与批准。':'';
+  waitNote.hidden=!p.portableRecovery;
   for(const approval of plan?.approvals??[]){if(!approval.productionAuthorized||approval.actor!=='user'||approval.purpose!=='production'||approval.digest!==d?.digest||approval.route!=='transparent-first-v3')continue;
    for(const id of approval.componentIds){const row=d.rows.find(row=>row.id===id);if(!row)continue;const option=el('option',`${row.id} · ${row.name} · ${row.outputType} · 批准 ${approval.createdAt?.replace('T',' ').slice(0,19)??approval.id.slice(0,8)} · 总上限 ${approval.maxCalls??'已记录'} 次${validTasks().some(t=>t.approval.id===approval.id&&t.componentId===row.id)?' · 已有制作记录':''}`);option.value=String(options.length);choices.append(option);options.push({approval,row});}
   }
   choices.value=String(Math.max(0,options.findIndex(item=>item.approval.id===previous?.approval.id&&item.row.id===previous?.row.id)));
   if(focusTask){const task=originalTask();let selected=task?options.findIndex(o=>o.approval.id===task.approval.id&&o.row.id===task.componentId):-1;if(task&&selected<0){selected=options.length;options.push({approval:task.approval,row:task.row});const option=el('option',`${task.row.name} · 历史任务（只读）`);option.value=String(selected);choices.append(option);}choices.value=selected<0?'':String(selected);}choices.disabled=!!focusTask;
   list.replaceChildren();for(const [index,task] of (p.componentGeneration?.tasks??[]).entries()){if(!task?.row||!task?.approval||!Array.isArray(task.events)){list.append(el('p',`第 ${index+1} 条任务记录损坏，请核对原工程文件；其他任务保留。`));continue;}if(focusTask&&task!==originalTask())continue;if(!focusTask&&(task.pageId&&task.pageId!==getPage().id||task.interfaceVersionId&&!belongsToCurrentVersion(p,getPage().id,task)))continue;const line=el('p',taskSummary(task)),details=el('details'),evidence=el('pre');details.id='generation-task-'+task.id;details.tabIndex=-1;details.dataset.disclosureKey='task:'+task.id;evidence.textContent=taskEvidence(task);details.append(el('summary','查看制作身份、冻结规格与审核摘要'),evidence,el('p','完整原返回与账本保存在原工程及任务磁盘记录中，图片数据及认证不在面板展开。'));list.append(line,details);if(task.candidate){const candidate=el('a','查看原候选 PNG',`generation-candidate-${task.id}`);candidate.href=`/api/projects/${encodeURIComponent(projectId)}/generation-candidate/${encodeURIComponent(task.id)}`;candidate.target='_blank';candidate.rel='noopener noreferrer';list.append(candidate);}
+   if(!focusTask&&!historical(task)&&task.requestId){
+    const ownSession=session;
+    list.append(originalTaskActions({api,base:`/api/projects/${projectId}`,stage:'component',requestId:task.requestId,
+     prefix:'generation-original-'+task.id,isCurrent:()=>session===ownSession&&!root.hidden,refresh}));
+   }
    const versionId=task.binding?.versionId??p.instanceEditing?.candidates?.find(c=>c.id===task.candidateId)?.versionId??originalVersion(task)?.id;if(versionId&&p.versions?.some(v=>v.id===versionId)){const image=el('a','查看已保存素材 PNG',`generation-result-${task.id}`);image.href=`/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(versionId)}`;image.target='_blank';image.rel='noopener noreferrer';list.append(image);}
    if(task.candidate?.previews)for(const [background,label] of [['light','查看原尺寸浅底预览'],['dark','查看原尺寸深底预览']]){
     if(!task.candidate.previews[background])continue;

@@ -139,11 +139,17 @@ test('批量界面部分已提交时显示余项预检原因，明确继续只�
  assert.match($('#workflow-preflight').querySelectorAll('li').map(node=>node.textContent).join(' '),/第二个界面暂时无法生图/);
  assert.equal($('#workflow-preflight-binding'),null);
  assert.equal(f.envelopes[0].requestId,review.members[0].requestId);
+ await page.waitFor(()=>$('#batch-visual-original-a-check'),'首项原请求操作可直接使用');
+ await page.click('#batch-visual-original-a-check');
+ assert.equal(f.envelopes.length,1);
+ assert.equal($('#batch-visual-creation').hidden,false);
+ assert.equal($('#task-recovery').hidden,true);
  blockedPage=null;
  await page.click('#batch-visual-advance');
  await page.waitFor(()=>f.envelopes.length===2,'余项通过后提交');
  assert.deepEqual(f.envelopes.map(item=>item.requestId),review.members.map(item=>item.requestId));
  assert.ok(f.envelopes.every(item=>item.targetThreadId===binding.threadId));
+ assert.equal($('#batch-visual-advance').disabled,true);
 });
 
 test('批次打开及共享与单图设置应用或取消返回后聚焦可见返回动作',async t=>{

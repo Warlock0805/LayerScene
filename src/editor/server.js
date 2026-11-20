@@ -11,7 +11,7 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { belongsToCurrentVersion, componentPageItems, pageDraft } from './page-state.js';
+import { belongsToCurrentVersion, componentPageItems, pageDraft, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
@@ -266,8 +266,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation',expectedBinding,{reuseSharedMain=false,imageRead=false}={})=>{
     assertDraftBinding(id,role,pageId);
     checkExpectedBinding(id,pageId,expectedBinding);
-    const target=await hostOperations?.resolveTarget({context:{projectId:id,kind,imageRead,...(pageId?{pageId}:{})},expectedBinding},
-      role,{reuseSharedMain,sharedMainEvidence:reuseSharedMain||usesSharedMainEvidence()});
+    const context={projectId:id,kind,imageRead,...(pageId?{pageId}:{})};
+    let target;
+    try{
+      target=await hostOperations?.resolveTarget({context,expectedBinding},
+        role,{reuseSharedMain,sharedMainEvidence:reuseSharedMain||usesSharedMainEvidence()});
+    }catch(error){
+      if(error.readiness)error.preflight={...preflightRecovery(error.readiness),context};
+      throw error;
+    }
     assertDraftBinding(id,role,pageId);
     return target;
   };
@@ -484,7 +491,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(!allowFull||!Array.isArray(ready)||ready.length!==selected.length||!selected.every(pageId=>ready.includes(pageId)))
       throw new ProjectError('请先明确确认批量聊天总览与就绪业务范围',409);
   }
-  async function draftPreflight(draft){
+  function preflightRecovery(result){
+    const {checks=[],availability,binding,currentSession,conversationWait,message}=result;
+    const canDiagnose=!!hostDiagnostics&&!!binding&&availability?.status==='available'&&conversationWait?.reason==='capability-required'&&
+      !checks.some(check=>check.id==='artifacts'&&!check.ready);
+    return {ready:result.ready,checks,availability,conversationWait,message,canDiagnose,
+      ...(conversationWait?.reason==='current-session-required'&&currentSession?.operationId&&binding?
+        {renewal:{operationId:currentSession.operationId,threadId:binding.threadId,role:binding.role}}:{})};
+  }
+  async function draftPreflight(draft,{includeContext=false}={}){
     if(!hostOperations)return {ready:true};
     const {path,input}=draft.operation,{selectedPageIds,readyPageIds}=draft.scope,inline=inlineDraftPreflight(draft);
     const p=service.current(draft.projectId);
@@ -503,12 +518,84 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const assemblyId=componentReview?.members.find(member=>member.source.pageId===pageId)?.assemblyBatchId??
         (path.endsWith('/advance-assembly')?input.batchId:undefined);
       const kind=assemblyId?assemblyPreflightKind(draft.projectId,assemblyId):context.kind;
-      const result=await hostOperations.preflight(draft.projectId,{...context,pageId,kind,imageRead:context.imageRead||kind==='page-closeout'},
+      const scopedContext={...context,pageId,kind,imageRead:context.imageRead||kind==='page-closeout'};
+      const result=await hostOperations.preflight(draft.projectId,scopedContext,
         {reuseSharedMain:inline&&!frozenBinding});
-      if(!result.ready)return result;
+      if(!result.ready){
+        const recovery=preflightRecovery(result);
+        if(recovery.canDiagnose){
+          const diagnostic=await hostDiagnostics.inspectRecovery(draft.projectId,draft.role,{draftId:draft.id,kind,pageId});
+          if(diagnostic)recovery.diagnostic=diagnostic;
+        }
+        return {...result,recovery,...(includeContext?{scopedContext}:{})};
+      }
       sharedBinding??=result.sharedBinding;
     }
     return {ready:true,sharedBinding};
+  }
+  async function recoverDraftPreflight(id,draftId,action,body){
+    const draft=await pendingDrafts.readForPreflight(id,draftId);
+    const result=await draftPreflight(draft,{includeContext:true}),report=result.recovery??preflightRecovery(result);
+    const canDiagnose=report.canDiagnose&&['waiting','ready'].includes(draft.stage);
+    if(action==='preflight')return {...report,canDiagnose};
+    if(body.confirmed!==true||!canDiagnose)throw new ProjectError('当前范围尚未满足只读诊断条件，请重新核对业务能力。',409);
+    const reviewed=await pendingDrafts.review(id,draftId,{});
+    if(reviewed.draft.revision!==draft.revision||(!reviewed.canStart&&!reviewed.bindingChangedOnly))
+      throw new ProjectError('原任务范围需要重新审阅，请在当前功能核对后再诊断。',409);
+    const {kind,pageId}=result.scopedContext;
+    const diagnostic=await hostDiagnostics.prepare(id,{confirmed:true,role:draft.role,context:result.scopedContext},
+      {expectedBindingId:result.binding.id,recoveryIntent:{draftId,kind,pageId}});
+    return {...report,diagnostic:diagnostic.operation};
+  }
+  async function visualRequestStatus(id,pageId,requestId){
+    const project=service.current(id);
+    service.pageFor(project,pageId);
+    const {requests,attempts,candidates,input,approvals}=visualPageState(project,pageId);
+    const terminal=['completed','failed','closed'];
+    async function inspect(originalId){
+      const local=requests.find(request=>request.requestId===originalId);
+      const attempt=attempts.find(attempt=>attempt.requestId===originalId);
+      const record=await visualBridge.inspectRequest(originalId).catch(()=>null);
+      const verified=record?.context?.projectId===id&&record.context.pageId===pageId?record:null;
+      const candidate=candidates.find(candidate=>candidate.requestId===originalId||attempt&&candidate.attemptId===attempt.id);
+      const status=verified?.status??local?.status;
+      const targetThreadId=verified?.targetThreadId??local?.targetThreadId;
+      let state,message;
+      if(verified&&(verified.pendingReturn||verified.persistenceError)){
+        state='save_failed';message='已收到原视觉稿，保存未完成。';
+      }else if(candidate){
+        state='completed';message='原视觉稿已保存，可以在下方查看。';
+      }else if(visualStoppedBeforeExecution(project,originalId)||status==='closed'){
+        state='closed';message='原请求已结束。';
+      }else if(status==='failed'||verified?.application?.status==='rejected'||attempt?.status==='result-rejected'){
+        state='failed';message=verified?.error??local?.error??attempt?.error??'原视觉稿请求未成功。';
+      }else if(!verified||status==='unknown'||status==='completed'){
+        state='unknown';message=status==='completed'?'原聊天已返回完成状态，正在核对是否有可恢复的视觉稿。':'暂时无法确认原请求的执行结果。';
+      }else state=status;
+      return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!terminal.includes(state)};
+    }
+    if(requestId)return inspect(requestId);
+    const checked=new Set();
+    async function pending(ids){
+      for(const originalId of ids){
+        if(!originalId||checked.has(originalId))continue;
+        checked.add(originalId);
+        const status=await inspect(originalId);
+        if(status.blocking)return status;
+      }
+      return null;
+    }
+    const active=await pending(requests.filter(request=>request.status!=='failed'&&request.status!=='closed').map(request=>request.requestId).reverse());
+    if(active)return active;
+    const currentApprovals=new Set(approvals.filter(approval=>approval.inputDigest===input?.digest).map(approval=>approval.id));
+    const original=await pending(attempts.filter(attempt=>!['completed','failed','result-rejected'].includes(attempt.status)).map(attempt=>attempt.requestId).reverse());
+    if(original)return original;
+    const {drafts}=await pendingDrafts.list(id);
+    return pending(drafts.filter(draft=>{
+      const {path,input}=draft.operation;
+      return path==='/api/visual-codex/requests'&&['unknown','submitted'].includes(draft.stage)&&
+        input.context?.pageId===pageId&&currentApprovals.has(input.context.approvalId);
+    }).map(draft=>draft.requestId));
   }
   const pendingDrafts=createPendingDrafts({service,
     freezeHandoff:(project,draft)=>freezeDialogueProduction(service,project,draft),
@@ -726,6 +813,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&url.pathname==='/project-dialogue-handoff.js')return send(200,await readFile(new URL('../../public/editor/project-dialogue-handoff.js',import.meta.url)),'text/javascript; charset=utf-8');
       const staticFiles={'/project-dialogue.js':'project-dialogue.js','/business-operation.js':'business-operation.js','/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       staticFiles['/dialogue-layout-style.js']='dialogue-layout-style.js';
+      staticFiles['/preflight-actions.js']='preflight-actions.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -766,6 +854,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(202,await projectDialogue.submit(id,body));
         }
       }
+      const draftPreflightRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts\/([^/]+)\/(preflight|diagnose)$/);
+      if(draftPreflightRoute&&req.method==='POST')return send(200,await recoverDraftPreflight(...draftPreflightRoute.slice(1),body));
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);
       if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET'){if(draftId)releaseMutation=await beginMutation();const value=draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id);if(value.draft?.stage==='preparing'||value.drafts?.some(d=>d.stage==='preparing'))wakePreparations(id);return send(200,value);}if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);if(action==='cancel'&&value.draft?.preparation?.operation?.operation?.kind==='host-diagnostic')await hostDiagnostics?.cancel(id,value.draft.preparation.operation.operation.operationId);if(value.draft?.stage==='preparing')wakePreparations(id);return send(200,action==='review'&&!inlineDraftPreflight(value.draft)?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
       if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
@@ -927,7 +1017,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
       }
       const preflight=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations\/preflight$/);
-      if(preflight&&req.method==='POST'){if(!hostOperations)throw new ProjectError('直连测试实例不提供工程能力预检',409);return send(200,await hostOperations.preflight(preflight[1],body));}
+      if(preflight&&req.method==='POST'){
+        if(!hostOperations)throw new ProjectError('直连测试实例不提供工程能力预检',409);
+        const id=preflight[1],result=await hostOperations.preflight(id,body),recovery=preflightRecovery(result);
+        if(body.recoveryAction==='diagnose'){
+          if(body.confirmed!==true||!recovery.canDiagnose)throw new ProjectError('当前范围尚未满足只读诊断条件，请重新核对业务能力。',409);
+          const diagnostic=await hostDiagnostics.prepare(id,{confirmed:true,role:body.role,context:body},{expectedBindingId:result.binding.id});
+          return send(200,{...recovery,diagnostic:diagnostic.operation});
+        }
+        return send(200,{...result,recovery});
+      }
       const conversations=url.pathname.match(/^\/api\/projects\/([^/]+)\/conversations$/);
       if(conversations&&req.method==='GET'){
         const state=await conversationAvailability.decorate(conversations[1],service.conversationState(conversations[1],{pageId:url.searchParams.get('pageId')??undefined,interfaceId:url.searchParams.get('interfaceId')??undefined}));
@@ -936,6 +1035,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,state);
       }
       if(url.pathname==='/api/project-import'&&req.method==='POST')return send(201,await service.importProject(body));
+      const visualStatusRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/visual-request-status$/);
+      if(visualStatusRoute&&req.method==='GET'){
+        const pageId=url.searchParams.get('pageId'),requestId=url.searchParams.get('requestId');
+        if(!pageId||requestId?.length>256)throw new ProjectError('视觉稿状态查询需要有效的界面和原请求标识。',400);
+        return send(200,{original:await visualRequestStatus(visualStatusRoute[1],pageId,requestId)});
+      }
       const recoveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/(task-recovery|check-generation|recover-task-return|continue-task|task-control)$/);
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);

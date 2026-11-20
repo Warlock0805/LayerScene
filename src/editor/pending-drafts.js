@@ -210,7 +210,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(!prepared.ready){
    if(inline){value.revision++;value.updatedAt=new Date().toISOString();await write(id,value);}
    const error=new ProjectError(prepared.message??'请完成连接或聊天准备，返回原功能后单独开始；草稿已保存',409);
-   error.conversationWait=prepared.conversationWait;error.preflight={checks:prepared.checks,availability:prepared.availability,message:prepared.message};throw error;
+   error.conversationWait=prepared.conversationWait;error.preflight=prepared.recovery??{checks:prepared.checks,availability:prepared.availability,message:prepared.message};throw error;
   }
   if(prepared.sharedBinding&&isDeepStrictEqual(value.sourceBasis.binding,prepared.sharedBinding.before))
    value.sourceBasis.binding=prepared.sharedBinding.after;
@@ -370,5 +370,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   return submitPrepared(id,value);
  }
  async function resume(id,draftId){return exclusive(id,()=>resumeRecord(id,draftId));}
- return {list,save,review,cancel,inspect,submit,prepareStart,resume,registerRequest};
+ async function readForPreflight(id,draftId){
+  const draft=await read(id,draftId);
+  if(draft.stage==='cancelled')throw new ProjectError('原草稿已取消，请在当前功能重新确认。',409);
+  return draft;
+ }
+ return {list,save,review,cancel,inspect,submit,prepareStart,resume,registerRequest,readForPreflight};
 }

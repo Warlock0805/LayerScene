@@ -117,6 +117,14 @@ test('文字修改已绑定时留在制作面板并显示具体投递能力失�
  await submit.parentElement.onsubmit({preventDefault(){}});await page.idle();
  assertWorkflowPreflight(page,{binding:false,detail:/消息投递.*当前主聊天暂停接收业务消息/});
  assert.ok(visible($('#component-generation')));assert.equal($('#codex-instruction'),instruction);assert.equal(instruction.value,'改为立即领取');
+ assert.ok(visible($('#workflow-preflight-recheck')));
+ await page.click('#workflow-preflight-recheck');
+ assertWorkflowPreflight(page,{binding:false,detail:/消息投递.*当前主聊天暂停接收业务消息/});
+ delete f.capabilities.messageDelivery;
+ await page.click('#workflow-preflight-recheck');
+ assert.match($('#workflow-preflight').querySelector('p').textContent,/预检已通过/);
+ assert.equal($('#conversation-workbench').hidden,true);
+ assert.equal(instruction.value,'改为立即领取');
  assert.equal(f.service.conversationState(p.id).editing.current.id,binding.id);
  assert.equal(f.envelopes.length,count);
 });
@@ -879,6 +887,64 @@ async function approveVisualInEditor(t,f,p){
  return page;
 }
 
+test('界面设计保存草稿回执中断时提示尚未发送，可在原步骤明确提交',async t=>{
+ const f=await fixture(t),p=await selected(f),page=await approveVisualInEditor(t,f,p),count=f.envelopes.length;
+ const path='/api/projects/'+p.id+'/pending-drafts';
+ const interrupted=page.delayNextResponse({path}),starting=page.click('#visual-submit');
+ await interrupted.arrived;interrupted.disconnect();await starting;
+ assert.match(page.$('#visual-status').textContent,/草稿保存失败，业务尚未发送/);
+ assert.equal(page.$('#visual-original-actions').hidden,true);
+ assert.equal(page.$('#visual-submit').disabled,false);
+ assert.equal(page.$('#visual-requirements').value,'暖色配色，木质按钮');
+ assert.equal(f.envelopes.length,count);
+ const original=(await f.call(path)).value.drafts[0];
+ await page.click('#visual-submit');
+ const sent=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
+ assert.equal(sent.requestId,original.operation.input.requestId);
+ assert.equal(f.envelopes.length,count+1);
+});
+
+test('界面设计预检可在原页面诊断并核对同一原结果，全程不派发生图',async t=>{
+ const f=await fixture(t,undefined,undefined,{verifyHostProbe:async({challenge})=>({
+  status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images
+ })});
+ const p=await selected(f),page=await approveVisualInEditor(t,f,p),count=f.envelopes.length;
+ const binding=f.service.conversationState(p.id).planning.current;
+ f.capabilities.imageGeneration={status:'unverified',message:'图片能力证据待核对'};
+ await page.click('#visual-submit');
+ assert.ok(visible(page.$('#visual-preflight-diagnose')));
+ const pending='/api/projects/'+p.id+'/pending-drafts';
+ const {id}=(await f.call(pending)).value.drafts[0];
+ const unconfirmed=await f.call(pending+'/'+id+'/diagnose',{});
+ assert.equal(unconfirmed.status,409);assert.equal(f.envelopes.length,count);
+ await page.click('#visual-preflight-diagnose');
+ const [probe]=f.envelopes.slice(count);
+ assert.equal(f.envelopes.length,count+1);
+ assert.equal(probe.context.kind,'host-diagnostic');
+ assert.equal(probe.targetThreadId,binding.threadId);
+ assert.equal(page.$('#visual-preflight-diagnose'),null);
+ await page.click('#visual-back');
+ await page.click('#visual-button');
+ await page.click('#visual-submit');
+ assert.ok(visible(page.$('#visual-preflight-diagnostic-check')));
+ assert.equal(page.$('#visual-preflight-diagnose'),null);
+ await page.click('#visual-preflight-diagnostic-check');
+ const same=await f.call(pending+'/'+id+'/diagnose',{confirmed:true});
+ assert.equal(same.value.diagnostic.operationId,probe.diagnostic.operationId);
+ assert.equal(f.envelopes.length,count+1);
+ const {operationId,digest}=probe.diagnostic;
+ const returned=await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:'Bearer '+probe.callback.token});
+ assert.equal(returned.status,200,JSON.stringify(returned.value));
+ assert.equal(returned.value.operation.state,'verified');
+ delete f.capabilities.imageGeneration;
+ await page.click('#visual-preflight-diagnostic-check');
+ assert.match(page.$('#visual-preflight').querySelector('p').textContent,/预检已通过/);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(page.$('#visual-requirements').value,'暖色配色，木质按钮');
+ assert.equal((await f.call('/api/projects/'+p.id)).value.visualDrafts.attempts.length,0);
+ assert.equal(f.envelopes.length,count+1);
+});
+
 test('界面设计已绑定时在当前步骤显示具体生图预检失败，通过后复用同一聊天',async t=>{
  let chatStatus='available';
  const f=await fixture(t,undefined,undefined,{verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:chatStatus,connectionGeneration,checkedAt:new Date().toISOString()})});
@@ -900,6 +966,13 @@ test('界面设计已绑定时在当前步骤显示具体生图预检失败，�
  delete f.capabilities.imageGeneration;
  const stale=await f.call(pending+'/'+waiting.id+'/submit',{confirmed:true,revision:waiting.revision-1});
  assert.equal(stale.status,409);assert.equal(f.envelopes.length,count);
+ assert.ok(visible(page.$('#visual-preflight-recheck')));
+ await page.click('#visual-preflight-recheck');
+ assert.match(page.$('#visual-preflight').querySelector('p').textContent,/预检已通过/);
+ assert.equal(page.$('#visual-functions').value,'每周签到奖励，保留领取按钮');
+ assert.equal(page.$('#visual-budget').value,'2');
+ assert.equal((await f.call('/api/projects/'+p.id)).value.visualDrafts.attempts.length,0);
+ assert.equal(f.envelopes.length,count);
  await page.click('#visual-submit');
  const request=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
  assert.equal(request.requestId,waiting.operation.input.requestId);

@@ -3,11 +3,13 @@ import { comparisonReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {startTestServer} from '../../test-support/test-server.js';
 import {createHash} from 'node:crypto';
 import {createEditorServer} from '../../src/editor/server.js';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createPendingDrafts} from '../../src/editor/pending-drafts.js';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const content=n=>[n.textContent,...n.children.map(content)].join(' ');
 async function fixture(t){
@@ -110,6 +112,40 @@ test('服务重启后沿原视觉稿请求接收同一返回，保留冻结参�
  await f.call(f.base+'/select-visual',{candidateId:p.visualDrafts.candidates[0].id,review:comparisonReview(p.visualDrafts.candidates[0]),inputDigest:e.context.inputDigest,actor:'user',confirmationEvidence:'受控测试明确选用原视觉稿'});assert.equal((await f.call(f.base+'/task-recovery')).value.tasks[0].state,'completed');assert.equal(f.envelopes.length,1);
 });
 
+test('界面设计重开时直接核对只有草稿登记的原请求，不再显示可以提交',async t=>{
+ const f=await fixture(t);
+ let p=(await f.call(f.base+'/visual-input',{width:512,height:512,functions:'奖励底板及领取按钮',visualRequirements:'暖色木质'})).value;
+ const {id,pageId}= {id:p.id,pageId:p.pages[0].id},inputDigest=p.visualDrafts.input.digest;
+ p=(await f.call(f.base+'/approve-visual',{inputDigest,scope:'一份整体视觉稿',maxCalls:1,stopCondition:'取得返回停止；未知核对原调用',actor:'user',purpose:'validation',authorizationSource:'prior-chat-approval',authorizationEvidence:'受控原请求登记'})).value;
+ const requestId='visual-without-execution-record',draftId='visual-draft-original-intent',approvalId=p.visualDrafts.approvals[0].id;
+ const service=new ProjectService(dirname(f.directory));await service.open(id);
+ const drafts=createPendingDrafts({service,dispatch:async()=>{throw Error('登记之后未取得投递结果');}});
+ await drafts.save(id,{id:draftId,operation:{path:'/api/visual-codex/requests',
+  input:{requestId,text:'生成整体视觉稿',context:{projectId:id,pageId,inputDigest,approvalId}}}});
+ const {draft}=await drafts.review(id,draftId,{confirmed:true});
+ assert.equal((await drafts.submit(id,draftId,{confirmed:true,revision:draft.revision})).draft.stage,'unknown');
+ const binding=(await f.call('/api/visual-codex/binding')).value;
+ assert.equal((await f.call('/api/visual-codex/requests/'+requestId,undefined,{'x-layerscene-session':binding.sessionToken})).status,404);
+ await f.restart();
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:id});
+ t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.equal(page.$('#visual-submit').disabled,true);
+ assert.equal(page.$('#visual-original-check').hidden,false);
+ assert.match(page.$('#visual-original-status').textContent,/暂时无法确认原请求/);
+ assert.doesNotMatch(page.$('#visual-execution-availability').textContent,/可以提交/);
+ await page.click('#visual-original-check');
+ assert.equal(page.$('#visual-drafts').hidden,false);
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.equal(page.$('#task-recovery').hidden,true);
+ assert.equal(page.$('#visual-functions').value,'奖励底板及领取按钮');
+ assert.equal(f.envelopes.length,0);
+ assert.deepEqual((await f.call(f.base+'/pending-drafts')).value.drafts.map(d=>d.requestId),[requestId]);
+ const check=await f.call(f.base+'/visual-request-status?pageId='+pageId);
+ assert.equal(check.value.original.requestId,requestId);
+});
+
 test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不再生成且重复恢复只有一个候选',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual();await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
  const {mkdir, rmdir}=await import('node:fs/promises');await mkdir(e.context.storage.candidatePngPath);
@@ -120,7 +156,10 @@ test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不�
  const recovery=await f.call(f.base+'/task-recovery');assert.equal(recovery.status,200);const task=recovery.value.tasks.find(r=>r.requestId===e.requestId);assert.equal(task.state,'save_failed');assert.equal(task.remainingCalls,0);assert.equal(task.nextAction,'restore_return');assert.equal(task.targetThreadId,e.targetThreadId);
  await rmdir(e.context.storage.candidatePngPath);
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});t.after(()=>page.dispose());
- await page.click('#task-recovery-button');await page.click('#task-recovery-save-'+e.requestId);assert.match(page.$('#task-recovery-status').textContent,/原返回已恢复保存/);assert.equal(page.$('#task-recovery-save-'+e.requestId),null);
+ await page.click('#visual-button');assert.equal(page.$('#visual-submit').disabled,true);
+ assert.equal(page.$('#visual-original-save').hidden,false);
+ await page.click('#visual-original-save');assert.match(page.$('#visual-original-status').textContent,/原视觉稿已保存/);
+ assert.equal(page.$('#visual-original-save').hidden,true);assert.equal(page.$('#task-recovery').hidden,true);
  assert.equal((await f.call(f.base+'/recover-task-return',{stage:'visual',requestId:e.requestId})).status,200);
  const p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.visualDrafts.attempts.length,1);assert.equal(f.envelopes.length,1);assert.equal(p.visualDrafts.input.digest,e.context.inputDigest);assert.equal(JSON.stringify(p).includes(e.callback.token),false);
 });
@@ -237,6 +276,11 @@ test('界面摘要按原装配批次展示图片文字缺口，保留布局需�
 
 test('恢复组件入口按原任务选择背景及原额度并载入已有装配，旧批准任务只读定位且不派发',async t=>{
  const f=await navigationFixture(t),{openEditorPage}=await import('../../test-support/editor-page.js');let page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#generation-button');
+ await page.click('#generation-original-'+f.target.context.id+'-check');
+ assert.equal(page.$('#task-recovery').hidden,true);
+ assert.equal(page.$('#component-generation').hidden,false);
+ assert.equal(f.envelopes.length,3);
  await page.click('#task-recovery-button');await page.click('#task-recovery-open-'+f.target.requestId);
  const selected=page.$('#generation-component'),option=selected.children.find(o=>o.value===selected.value);assert.match(option.textContent,/背景/);assert.match(page.$('#generation-status').textContent,/背景/);assert.match(page.$('#generation-status').textContent,/实际剩余额度 0 次/);assert.doesNotMatch(page.$('#generation-status').textContent,/按钮/);assert.equal(page.$('#generation-task-'+f.target.context.id).open,true);assert.equal(page.$('#assembly-batch').value,f.batch.id);assert.match(page.$('#assembly-summary').textContent,/合格 0\/2/);assert.equal(f.envelopes.length,3);
  await page.click('#generation-back');const revised=await f.call(f.base+'/plan',{...f.draft,baseDigest:f.draft.digest,rows:f.draft.rows.map(r=>r.id==='C01'?{...r,description:'新的按钮边框'}:r)});assert.equal(revised.status,200);page.dispose();page=await openEditorPage({origin:f.origin,projectId:f.project.id});

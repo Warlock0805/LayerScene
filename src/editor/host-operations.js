@@ -229,13 +229,22 @@ export function createHostOperations({service,availability,knownConnectionGenera
   if(!await read(input.operationId)&&slot.current&&input.previousBindingId!==slot.current.id)fail('请明确确认原聊天后接续');
   return state(await prepare(input.operationId,{kind:'threads.inspect',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:selected.host,threadId:input.threadId,previousBindingId:input.previousBindingId??null,environment:'local'}));
  });}
- async function open(id,input){return serial(async()=>{
+ function openRequest(id,input){
   const {slot,selected,interfaceId}=selection(id,input);
-  const binding=input.expectedThreadId===undefined?slot.current:[slot.current,...slot.history].find(item=>
+  const candidates=input.viaDesktopLink===true?[slot.current]:[slot.current,...slot.history];
+  const binding=input.expectedThreadId===undefined?slot.current:candidates.find(item=>
    item?.threadId===input.expectedThreadId&&item.host===selected.host&&item.projectId===selected.projectId);
   if(!binding)fail(input.expectedThreadId===undefined?'此角色聊天尚未建立':'原请求的聊天归属与当前工程连接不匹配，请核对原聊天记录');
-  return state(await prepare(input.operationId,{kind:'threads.open',workspaceId:id,role:input.role,interfaceId,projectId:selected.projectId,expectedHostId:binding.host,threadId:binding.threadId}));
- });}
+  return {kind:input.viaDesktopLink===true?'threads.open-current':'threads.open',workspaceId:id,role:input.role,interfaceId,
+   projectId:selected.projectId,expectedHostId:binding.host,threadId:binding.threadId};
+ }
+ async function open(id,input){
+  if(input.viaDesktopLink===true){
+   if(!canonicalUuid(input.expectedThreadId))fail('请核对原主聊天标识。',400);
+   return openDesktopThread(input.operationId,()=>openRequest(id,input),'原主聊天');
+  }
+  return serial(async()=>state(await prepare(input.operationId,openRequest(id,input))));
+ }
  function historyOpenRequest(id,input){
   if(!text(input?.operationId))fail('请提供稳定宿主操作标识',400);
   const chat=dialogueHistoryChats(service.current(id)).find(item=>item.key===input?.key);
@@ -248,15 +257,20 @@ export function createHostOperations({service,availability,knownConnectionGenera
   return state(record);
  }
  async function openHistory(id,input){
+  return openDesktopThread(input.operationId,()=>historyOpenRequest(id,input),'旧聊天');
+ }
+ async function openDesktopThread(operationId,requestFor,label){
   const {record,shouldNavigate}=await serial(async()=>{
-   const request=historyOpenRequest(id,input);
-   const inputDigest=hash(request),old=await read(input.operationId);
+   if(!text(operationId))fail('请提供稳定宿主操作标识',400);
+   const request=requestFor();
+   const inputDigest=hash(request),old=await read(operationId);
    if(old){if(old.inputDigest!==inputDigest)fail('操作标识已有其他宿主请求');return {record:old};}
-   if(!canonicalUuid(request.threadId))fail('旧聊天标识无法用于 Codex 桌面链接。',400);
-   if(request.expectedHostId!=='local'||!inspectThread||!openHistoryLink)fail('此旧聊天需要当前本机 Codex 中可核对的项目与聊天归属。');
+   if(!canonicalUuid(request.threadId))fail(label+'标识无法用于 Codex 桌面链接。',400);
+   if(request.expectedHostId!=='local'||!inspectThread||!openHistoryLink)fail('此'+label+'需要当前本机 Codex 中可核对的项目与聊天归属。');
    const target=await inspectThread({threadId:request.threadId,projectId:request.projectId});
-   if(target?.host!=='local'||target.threadId!==request.threadId||target.projectId!==request.projectId)fail('当前本机 Codex 未能核对旧聊天和原项目归属。');
-   const record={operationId:input.operationId,...request,inputDigest,createdAt:new Date().toISOString(),state:'unknown',delivery:{status:'unknown'},message:'旧聊天打开结果尚未确认，请在 Codex 核对所列聊天。'};
+   if(target?.host!=='local'||target.threadId!==request.threadId||target.projectId!==request.projectId)fail('当前本机 Codex 未能核对'+label+'和原项目归属。');
+   if(hash(requestFor())!==inputDigest)fail(label+'归属已变化，请重新核对。');
+   const record={operationId,...request,inputDigest,createdAt:new Date().toISOString(),state:'unknown',delivery:{status:'unknown'},message:label+'打开结果尚未确认，请在 Codex 核对所列聊天。'};
    // 先保存原操作。同一标识遇到进程中断或响应遗失时沿原记录查询。
    await save(record);
    return {record,shouldNavigate:true};
@@ -265,7 +279,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   let receipt;
   try{receipt=await openHistoryLink('codex://threads/'+record.threadId);}catch{}
   if(receipt?.status==='accepted'){
-   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message:acceptedHistoryOpenMessage});
+   const message=record.kind==='threads.open-history'?acceptedHistoryOpenMessage:'已请求 Codex 打开原主聊天，请在其中完成续期文件核验。';
+   Object.assign(record,{state:'completed',resultDigest:hash(receipt),delivery:{status:'accepted'},message});
   }else if(receipt?.status==='rejected'){
    const detail=text(receipt.message)?receipt.message+' ':'';
    Object.assign(record,{state:'failed',delivery:{status:'failed'},message:detail+'可按所列项目和聊天标识在 Codex 查找。'});
@@ -376,7 +391,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
    const verified=await inspectCurrentSession?.(id,main.id);
    const messageForReuse=verified?.message??'现有主聊天的连接身份待核验。';
    const waitingForSession=message=>({ready:false,checks:[{name:'复用工程主聊天',status:'unverified',detail:message}],
-    conversationWait:{...wait,reason:'current-session-required'},message});
+    binding:main,currentSession:verified,conversationWait:{...wait,reason:'current-session-required'},message});
    if(!verified?.verified)return waitingForSession(messageForReuse);
    let message,reused;
    try{const result=await reuseCurrentSession(id,{confirmed:true,role:input.role},{expectedPeerId:main.id});message=result.message;if(result.reused)reused=result.operation.binding;}
@@ -400,7 +415,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const capabilitiesReady=checks.every(c=>c.status==='verified'||c.ready===true);
   const verified=await availability?.check(id,input)??{ready:false,availability:{status:'unknown',message:'聊天当前可用性待核对。'}};
   const currentSession=await inspectCurrentSession?.(id,s.slot.current.id);
-  if(currentSession)checks.push({id:'current-session',name:'当前聊天连接时效',ready:currentSession.verified,status:currentSession.verified?'verified':'unverified',detail:currentSession.verified?'当前直接交付连接已核验。':currentSession.message,action:'在项目与聊天沿原接入操作续期当前聊天连接，再返回原功能单独开始。'});
+  if(currentSession)checks.push({id:'current-session',name:'当前聊天连接时效',ready:currentSession.verified,status:currentSession.verified?'verified':'unverified',detail:currentSession.verified?'当前直接交付连接已核验。':currentSession.message,action:'沿原接入操作续期当前聊天连接，再在原功能开始。'});
   const latest=selection(id,input),stable=latest.slot.current?.id===s.slot.current.id&&(latest.current.generation??0)===(s.current.generation??0);
   const ready=stable&&capabilitiesReady&&verified.ready&&currentSession?.verified!==false;
   return {ready,checks,bindingGeneration:s.current.generation??0,availability:verified.availability,...(currentSession?{currentSession}:{}),...(artifacts?.manifest?{artifacts:artifacts.manifest}:{}),binding:clone(s.slot.current),...(ready&&sharedBinding?{sharedBinding}:{}),...(!ready?{conversationWait:{...wait,interfaceId:s.interfaceId,reason:!stable?'binding-changed':currentSession?.verified===false?'current-session-required':capabilitiesReady?'chat-availability-required':'capability-required'},message:!stable?'工程或角色绑定已变化，请重新核对后单独开始':currentSession?.verified===false?currentSession.message:capabilitiesReady?verified.availability.message:'必要连接能力尚未全部核实，请核对下列项目后在原功能重新开始；原输入已保留。'}:{})};
@@ -418,7 +433,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const id=input.context?.projectId;if(!id)fail('业务请求需要工程身份',400);
   assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
   const readiness=await preflight(id,{...input.context,role},options);
-  if(!readiness.ready){const {checks,availability,message:summary}=readiness,blocked=checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):summary;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight={checks,availability,message:summary};throw error;}
+  if(!readiness.ready){const {checks,availability,message:summary}=readiness,blocked=checks.filter(c=>c.id&&!c.ready),message=blocked.length?blocked.map(c=>c.detail+'；'+(c.files??[]).map(f=>f.path+(f.message?'：'+f.message:'')).join('；')+'；'+(c.action??'重新检查')).join('。'):summary;const error=new ProjectError(message??'请先绑定工程项目和工作聊天，完成后单独开始',409);error.conversationWait=readiness.conversationWait;error.preflight={checks,availability,message:summary};error.readiness=readiness;throw error;}
   const s=selection(id,{role,pageId:input.context?.pageId}),binding=s.slot.current;
   assertExpectedBinding(id,input.context?.pageId,input.expectedBinding);
   if(!binding||binding.id!==readiness.binding.id||binding.host!==readiness.binding.host||binding.projectId!==readiness.binding.projectId||(s.current.generation??0)!==readiness.bindingGeneration){const error=new ProjectError('工程或角色绑定已变化，请重新核对后单独开始',409);error.conversationWait={projectId:id,role,pageId:input.context?.pageId??null,reason:'binding-changed',bindingPath:`/api/projects/${id}/manual-binding`};throw error;}

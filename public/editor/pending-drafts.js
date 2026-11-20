@@ -12,7 +12,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
  const button=(text,id,action)=>{const node=el('button',text,id);node.type='button';node.onclick=async()=>{const own=context(),hadFocus=document.activeElement===node;node.disabled=true;try{await action(hadFocus);}catch(error){if(current(own))status.textContent=error.message;}finally{node.disabled=false;}};return node;};
  const retry=button('重试读取草稿','pending-drafts-retry',async()=>{status.textContent='正在读取本工程草稿…';await refresh();});retry.hidden=true;status.after(retry);
  async function refresh(id=getProject()?.id){if(!id||id!==getProject()?.id)return false;const own=context(),sequence=++refreshSequence;if(restored.dataset.projectId!==id)restored.hidden=true;retry.hidden=true;try{const value=await api(base(id));if(!current(own)||sequence!==refreshSequence)return false;scopeProject=id;drafts=value.drafts;paint();return true;}catch(error){if(current(own)&&sequence===refreshSequence){status.textContent='草稿读取失败：'+error.message+'。请重试读取草稿。';retry.hidden=false;}return false;}}
- function submissionResult(result){if(result.draft)drafts=drafts.map(value=>value.id===result.draft.id?result.draft:value);const rejected=result.draft?.stage==='rejected',unknown=result.draft?.stage==='unknown';if(result.error||rejected||unknown)throw Object.assign(new Error(result.error??result.draft?.message??result.request?.message??'原请求提交结果待核对，请核对原请求。'),{notDispatched:rejected||result.notDispatched===true,draftChanges:result.draft?.draftChanges,conversationWait:result.conversationWait,preflight:result.preflight,partialSubmission:result.partialSubmission===true});return result.result;}
+ function submissionResult(result){if(result.draft)drafts=drafts.map(value=>value.id===result.draft.id?result.draft:value);const rejected=result.draft?.stage==='rejected',unknown=result.draft?.stage==='unknown';if(result.error||rejected||unknown)throw Object.assign(new Error(result.error??result.draft?.message??result.request?.message??'原请求提交结果待核对，请核对原请求。'),{notDispatched:rejected||result.notDispatched===true,draftChanges:result.draft?.draftChanges,conversationWait:result.conversationWait,preflight:result.preflight,partialSubmission:result.partialSubmission===true,...(unknown?{originalRequestId:result.draft.requestId}:{})});return result.result;}
  const requestSummary=({request,draft})=>{const labels={submitting:'正在提交',queued:'已排队，等待主聊天处理',running:'主聊天正在处理',completed:'已收到结果',failed:'需要处理',closed:'已结束',unknown:'结果待核对'};const requests=request?.requests??[];if(draft?.stage==='rejected'&&draft.message)return draft.message;return requests.length?requests.map(r=>`原请求：${r.requestId} · ${labels[r.status]??'原状态待核对'}`).join('；'):request?.message??'提交记录已保留，原业务请求尚待核对。';};
  const inputSummary=input=>input.text??input.instructions??input.instruction??'沿用原功能中已保存的输入与选择';
  const budgetSummary=budget=>budget?.instanceName?`仅修改 ${budget.instanceName} · 原版本 ${budget.sourceVersionNumber}；本次新增最多 ${budget.maxCalls} 次；${budget.stopCondition}`:budget?.maxCalls!==undefined?`最多 ${budget.maxCalls} 次图片调用${budget.scope?'；'+budget.scope:''}${budget.stopCondition?'；'+budget.stopCondition:''}`:'沿用原功能已确认的范围、预算与停止条件';
@@ -112,7 +112,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
   }
   let saved;
   try{saved=await api(base(projectId),{id:crypto.randomUUID(),operation:{path,input:structuredClone(input)},role,...(inlinePreflight?{inlinePreflight:true}:{}),...(scope?{scope}:{}),approvalRefs:[input.approvalId,input.approval?.id].filter(Boolean)});}
-  catch(error){throw new Error('草稿保存失败，业务尚未发送。'+error.message);}
+  catch(error){throw Object.assign(new Error('草稿保存失败，业务尚未发送。'+error.message),{notDispatched:true});}
   if(current(own)&&own.projectId===projectId){if(scopeProject!==projectId)drafts=[];scopeProject=projectId;drafts=[saved.draft,...drafts.filter(draft=>draft.id!==saved.draft.id)];paint();}
   return saved.draft;
  }
@@ -131,7 +131,8 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
    if(inlinePreflight&&bridgeRequest)return {requestId:original.draft.requestId};
    throw new Error('原请求已登记，请在当前功能继续核对，不会重复派发。');
   }
-  const checkedDraft=await api(url+'/review',{});ensureCurrent();
+  const reviewDraft=body=>api(url+'/review',body).catch(error=>{error.notDispatched=true;throw error;});
+  const checkedDraft=await reviewDraft({});ensureCurrent();
   if(handoffReview?.reviewProof&&checkedDraft.reviewProof!==handoffReview.reviewProof)
    throw Object.assign(new Error('制作交接的审阅依据已变化，请重新核对。'),{cancelled:true,preparationRequired:true});
   const reviewed=handoffReview&&checkedDraft.changes.length&&JSON.stringify(checkedDraft.changes)===JSON.stringify(handoffReview.changes);
@@ -145,7 +146,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
    await onPrepareBatch(draft,()=>current(own));
    throw Object.assign(new Error('批量草稿已保存，请核对聊天准备与就绪范围，返回后单独开始。'),{preparationRequired:true,cancelled:true});
   }
-  const ready=await api(url+'/review',{confirmed:true,...(inlinePreflight&&checkedDraft.reviewProof?{reviewProof:checkedDraft.reviewProof}:{})});ensureCurrent();
+  const ready=await reviewDraft({confirmed:true,...(inlinePreflight&&checkedDraft.reviewProof?{reviewProof:checkedDraft.reviewProof}:{})});ensureCurrent();
   if(inlinePreflight&&!ready.canStart)throw Object.assign(new Error(ready.changes.join('；')||'请重新审阅当前输入和范围。'),{cancelled:true,preparationRequired:true});
   try{
    const result=await api(url+'/submit',{confirmed:true,revision:ready.draft.revision});ensureCurrent();
@@ -156,7 +157,7 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
    }
    return submitted;
   }catch(error){
-   if(error.conversationWait)error.preparationRequired=true;
+   if(error.conversationWait){error.preparationRequired=true;if(inlinePreflight)error.recoveryDraftId=draft.id;}
    if(inlinePreflight){
     if(error.conversationWait||error.notDispatched||error.draftChanges?.length)error.cancelled=true;
    }else if(current(own)&&!error.notDispatched){

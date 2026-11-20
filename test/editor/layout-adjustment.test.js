@@ -31,7 +31,7 @@ test('已有图片仅调整布局时，面板冻结的美术保留要求遵循�
  await node('visual-style-control').onchange();
  await page.click('visual-save-input');
  await page.click('visual-approve');await page.click('visual-submit');
- assert.equal(envelopes.length,1);
+ assert.equal(envelopes.length,1,node('visual-status').textContent);
  assert.equal(envelopes[0].context.input.preservation.rules.artwork,'保留原按钮底板的青绿色、金色边缘与木纹，仅改变按钮位置');
  assert.match(envelopes[0].context.parameters.prompt,/美术：保留原按钮底板的青绿色、金色边缘与木纹，仅改变按钮位置/);
  assert.match(envelopes[0].context.parameters.prompt,/风格控制：保留/);

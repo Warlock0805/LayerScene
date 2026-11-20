@@ -36,9 +36,9 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={}}={}) {
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart,get service(){return service;}};
 }
 
-async function completeAndReviewBatch(f){
+async function completeAndReviewBatch(f,{review=true,host='controlled'}={}){
  const {call,png}=f;
- const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host:'controlled',interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
+ const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host,interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
  for(const [i,e]of f.envelopes.entries()){
   for(const operation of ['execution-claim','execution-start'])await callback(e,'running',{operation,executorId:'batch-worker-'+i,capacity:2,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行，不调用真实图片'});
   const c=e.context;
@@ -47,8 +47,111 @@ async function completeAndReviewBatch(f){
   await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
  }
  // 返回归档后，以独立用户步骤对照已知 PNG；生成回调不携带审核。
- const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));
+ if(review){const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));}
 }
+
+test('批量生图从导入批次选择处理方式后一次点击，逐张放回对应画布',async t=>{
+ const f=await fixture(t,{routing:true,codexOptions:{
+  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,{status:'verified'}])),
+  verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,
+   files:manifest.files.map(file=>({...file,readable:true}))})
+ }});
+ const binding=(await bindWorkflowChat(f.service,f.project.id,'planning')).planning.current;
+ const before=await f.call(f.base),page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ await page.click('#batch-import-button');
+ await page.click('#batch-import-generate-'+f.batchId);
+ const method=page.$('#batch-visual-quick-method');method.value='change';await method.onchange();
+ assert.equal(page.$('#batch-visual-generate').textContent,'生图 · 2 张');
+ await page.click('#batch-visual-generate');
+ const {members}= (await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1);
+ assert.ok(members.every(m=>m.submittedAt),JSON.stringify(members.map(m=>[m.name,m.status,m.error])));
+ await page.waitFor(()=>f.envelopes.length===2,'两张图都送到原主聊天');
+ for(const {context,targetThreadId} of f.envelopes){
+  assert.equal(targetThreadId,binding.threadId);
+  assert.equal(context.approval.canvasLayer,true);
+  assert.equal(context.approval.maxCalls,1);
+  assert.equal(context.input.creationControls.layout,'change');
+ }
+ await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(0,1)},{review:false,host:binding.host});
+ await page.poll();
+ assert.match(page.$('#batch-visual-next-step').textContent,/已放入画布 1\/2 张/);
+ await completeAndReviewBatch(f,{review:false,host:binding.host});
+ await page.poll();
+ assert.match(page.$('#batch-visual-next-step').textContent,/已放入画布 2\/2 张/);
+ await page.click('#batch-visual-page-b');
+ assert.equal(page.$('#batch-visual-creation').hidden,true);
+ const expectedPage=before.imageImport.batches[0].items.find(item=>item.id==='b').pageId;
+ const version=f.envelopes.find(e=>e.context.pageId===expectedPage).context.interfaceVersionId;
+ assert.ok(page.$('#stage').children.some(layer=>layer.children.some(image=>image.src===f.base+'/assets/'+version)));
+ await f.restart();
+ const after=await f.call(f.base);
+ assert.equal(after.visualDrafts.candidates.length,2);
+ for(const {context} of f.envelopes){
+  const original=before.pages.find(p=>p.id===context.pageId),actual=after.pages.find(p=>p.id===context.pageId);
+  assert.equal(actual.instances.length,original.instances.length+1);
+  assert.deepEqual(actual.instances.slice(0,-1),original.instances);
+  const candidate=after.visualDrafts.candidates.find(c=>c.pageId===context.pageId);
+  assert.equal(actual.instances.at(-1).id,candidate.canvasPlacement.instanceId);
+  assert.equal(candidate.canvasPlacement.pageId,actual.id);
+ }
+ assert.equal(f.envelopes.length,2);
+});
+
+test('批量生图一次确认后自动核验各源图，沿原批次提交各一次',async t=>{
+ const checked=new Set(),opened=[];
+ const f=await fixture(t,{routing:true,codexOptions:{
+  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,{status:'verified'}])),
+  verifyHostAccess:async({binding,manifest})=>({status:manifest.files.every(file=>checked.has(file.path))?'verified':'unverified',
+   host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:manifest.files.filter(file=>checked.has(file.path)).map(file=>({...file,readable:true}))}),
+  verifyHostProbe:async({challenge})=>{
+   for(const file of challenge.files)checked.add(file.path);
+   return {status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images};
+  }
+ }});
+ await bindWorkflowChat(f.service,f.project.id,'planning');
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ await page.click('#batch-import-button');await page.click('#batch-import-generate-'+f.batchId);await page.click('#batch-visual-generate');
+ const draft=(await f.call(f.base+'/pending-drafts')).drafts[0];
+ assert.equal(draft.stage,'preparing');assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/检查通过后会自动提交/);
+ for(let i=0;i<2;i++){
+  const probe=await page.waitFor(()=>f.envelopes[i],'准备原批次对应页面');
+  assert.equal(probe.context.kind,'host-diagnostic');assert.equal(probe.diagnostic.images.length,1);
+  opened.push(probe.diagnostic.images[0]);
+  const {operationId,digest}=probe.diagnostic;
+  await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:`Bearer ${probe.callback.token}`});
+ }
+ await page.waitFor(()=>f.envelopes.length===4,'只有核验通过后才发送两张图');
+ assert.equal(new Set(opened).size,2);
+ assert.equal(new Set(f.envelopes.slice(2).map(e=>e.context.pageId)).size,2);
+ assert.ok(f.envelopes.slice(2).every(e=>e.context.approval.maxCalls===1));
+ await page.poll();
+ assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
+});
+
+test('批量生图遇到一张原请求未知时，其他图片仍进入生图且原请求可核对',async t=>{
+ const f=await fixture(t),{call,base,batchId,settings}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings});
+ const {review}=await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['b']});
+ await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控验证只准原图一张'});
+ await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});
+ const [original]=f.envelopes;
+ await call(`/api/visual-codex/callback/${original.requestId}`,{requestId:original.requestId,targetThreadId:original.targetThreadId,status:'unknown',error:'原结果待核对'},{authorization:`Bearer ${original.callback.token}`});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>page.dispose());
+ await page.click('#batch-import-button');
+ await page.click('#batch-import-generate-'+batchId);
+ await page.click('#batch-visual-generate');
+ assert.equal(f.envelopes.length,2,page.$('#batch-visual-status').textContent);
+ const sent=f.envelopes[1];
+ assert.notEqual(sent.context.pageId,original.context.pageId);
+ assert.equal(sent.context.approval.canvasLayer,true);
+ const direct=(await call(base+'/batch-visual')).batches[0].reviews.at(-1);
+ assert.equal(direct.totalMaxCalls,1);
+ assert.equal(direct.members.find(m=>m.itemId==='b').priorRequestId,original.requestId);
+ assert.ok(page.$('#batch-visual-original-b-check'));
+});
 
 test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置和单项失败保留其他请求',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;

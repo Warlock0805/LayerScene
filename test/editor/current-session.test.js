@@ -531,15 +531,15 @@ test('原工程不在当前目录时，副本历史来源仍阻止当前聊天�
  const result=await f.call(base+'/complete',{confirmed:true,role:'planning',operationId:'copied-planning',threadId:currentThread});assert.equal(result.httpStatus,409);assert.match(result.error,/副本历史来源/);assert.equal(f.service.conversationState(copy.id).planning.current,null);assert.equal(f.queue.length,0);
 });
 
-test('双工作区显示同一工程主聊天，查看与返回画布保留设计草稿且不派发',async t=>{
+test('组件工作区可打开工程主聊天，界面设计隐藏快捷入口并保留草稿',async t=>{
  const f=await nativeFixture(t);await connectRole(f,'editing','view-editing');await connectRole(f,'planning','view-planning');
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('#visual-button');page.$('#visual-requirements').value='保留领取文字，稍后调整布局';page.$('#visual-requirements').oninput();
- assert.equal(page.$('#workspace-chat').textContent,'工程主聊天');const shared=page.$('#workspace-chat').title;assert.match(shared,/受控聊天.*已保存绑定/);
- await page.click('#generation-button');assert.equal(page.$('#workspace-chat').textContent,'工程主聊天');assert.equal(page.$('#workspace-chat').title,shared);
+ assert.equal(page.$('#workspace-chat').hidden,true);
+ await page.click('#generation-button');assert.equal(page.$('#workspace-chat').hidden,false);assert.equal(page.$('#workspace-chat').textContent,'工程主聊天');assert.match(page.$('#workspace-chat').title,/受控聊天.*已保存绑定/);
  await page.click('#workspace-chat');assert.match(page.$('#conversation-summary').textContent,/工程主聊天：受控聊天/);assert.equal(page.$('#conversation-workbench').hidden,false);
- await page.click('#conversation-back');await page.click('#visual-button');assert.equal(page.$('#visual-requirements').value,'保留领取文字，稍后调整布局');assert.equal(f.queue.length,0);
+ await page.click('#conversation-back');await page.click('#visual-button');assert.equal(page.$('#workspace-chat').hidden,true);assert.equal(page.$('#visual-requirements').value,'保留领取文字，稍后调整布局');assert.equal(f.queue.length,0);
 });
 
 test('工程首次从当前聊天接入时由原生项目归属原子保存项目选择与职责，客户端选择器不能替代身份证明',async t=>{

@@ -23,9 +23,11 @@ export function createWorkspaceNavigation({getContext,onChat}) {
   const context=getContext();if(!context)return;
   const {project,page,source,selectedIds}=context;
   const main=projectMainConversation(project.conversationBindings);
-  $('#workspace-chat').textContent=main?'工程主聊天':(workspace==='creation'?'界面设计':'组件制作')+'聊天';
-  $('#workspace-chat').title=main?.summary??'';
-  $('#workspace-chat').onclick=()=>onChat?.(workspace==='creation'?'planning':'editing');
+  const chat=$('#workspace-chat');
+  chat.hidden=workspace==='creation';
+  chat.textContent=main?'工程主聊天':'组件制作聊天';
+  chat.title=main?.summary??'';
+  chat.onclick=()=>onChat?.('editing');
   $('#workspace-context').textContent=`${project.name} · ${page.name} · ${page.width} × ${page.height} 像素 · ${source?'当前原图：'+source.name:'尚未选择原图，可在主工作区选择'} · 已选 ${selectedIds.length} 个对象`;
   for(const entry of workspaceFunctions){
    const current=active===entry.id;

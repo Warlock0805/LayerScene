@@ -19,7 +19,7 @@ import { backupProject, importProject, recoveryStatus, archivedQualification, as
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
-import { visualPageState } from './page-state.js';
+import { directionReplacementFor, visualPageState } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
@@ -251,6 +251,36 @@ export class ProjectService {
     p.revision++;
     return copy(p);
   }
+  async placeVisualPng(id,candidateId,bytes) {
+    return this.candidateOperation(id,async()=>{
+      const p=this.current(id),candidate=p.visualDrafts?.candidates.find(item=>item.id===candidateId);
+      if(!candidate)throw new ProjectError('未找到要放入画布的视觉稿',404);
+      if(candidate.canvasPlacement)return copy(candidate.canvasPlacement);
+      const stillCurrent=()=>visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
+      if(!stillCurrent())return null;
+      const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
+      if(sha256!==candidate.sha256)throw new ProjectError('待放入画布的视觉稿摘要已变化',409);
+      const versionId=candidate.id,componentId=randomUUID(),instanceId=randomUUID(),name='生成的视觉稿';
+      const directory=join(this.directory(id),'assets'),file=join(directory,versionId+'.png');
+      await mkdir(directory,{recursive:true});
+      try{await writeFile(file,bytes,{flag:'wx'});}catch(error){
+        if(error.code!=='EEXIST'||!bytes.equals(await readFile(file)))throw error;
+      }
+      const validate=()=>{
+        if(this.current(id)!==p||!p.pages.includes(page)||!p.visualDrafts.candidates.includes(candidate)||
+           candidate.canvasPlacement||!stillCurrent()||p.versions.some(version=>version.id===versionId))
+          throw new ProjectError('画布或视觉稿已变化，请恢复保存原结果',409);
+      };
+      validate();
+      const scale=Math.min(page.width/size.width,page.height/size.height),width=size.width*scale,height=size.height*scale;
+      const placement={pageId:page.id,instanceId,versionId};
+      const visualPlacement={candidateId,pageId:page.id,placement,component:{id:componentId,name},
+        version:{id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',sha256,...size,originalFile:`assets/${versionId}.png`},
+        instance:{id:instanceId,type:'image',name,componentId,versionId,x:(page.width-width)/2,y:(page.height-height)/2,width,height,rotation:0}};
+      await this.save(id,{visualPlacement,validate});
+      return copy(placement);
+    });
+  }
   async transform(id, instanceId, changes, pageId) {
     const p=this.current(id), page=this.pageFor(p,pageId,instanceId), target=layerTarget(page,instanceId,ProjectError), instance=target.layer;
     const allowed=['x','y','width','height','rotation'];
@@ -384,6 +414,12 @@ export class ProjectService {
     const current=this.current(id),revision=current.revision;
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const visualDetailFork=bindingChange?.visualDetailFork;
+    const visualPlacement=bindingChange?.visualPlacement;
+    const applyVisualPlacement=visualPlacement&&(project=>{
+      project.components.push(visualPlacement.component);project.versions.push(visualPlacement.version);
+      this.pageFor(project,visualPlacement.pageId).instances.push(visualPlacement.instance);
+      project.visualDrafts.candidates.find(candidate=>candidate.id===visualPlacement.candidateId).canvasPlacement=visualPlacement.placement;
+    });
     const projectDialogue=bindingChange?.projectDialogue;
     const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
     const taskContinuation=projectDialogue&&bindingChange.taskContinuation;
@@ -403,7 +439,8 @@ export class ProjectService {
     });
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
-    if(visualDetailFork)applyVisualDetailFork(p);
+    if(visualPlacement)applyVisualPlacement(p);
+    else if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
     else if(projectDialogue){
       p.projectDialogue=copy(projectDialogue);
@@ -431,7 +468,8 @@ export class ProjectService {
             if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
-            if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
+            if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
+            else if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
             else if(projectDialogue){
               current.projectDialogue=p.projectDialogue;

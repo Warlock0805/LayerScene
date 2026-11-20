@@ -33,7 +33,11 @@ test('自然语言创作只填写一处要求即可审阅目标范围预算，�
  await page.click('#visual-button');
  assert.equal($('#visual-advanced').open??false,false);
  $('#visual-requirements').value='设计暖色木质奖励页，包含奖励展示、领取按钮和100金币';$('#visual-requirements').oninput();
+ $('#visual-advanced').open=true;
  await page.click('#visual-save-input');
+ assert.equal($('#visual-steps').hidden,false);
+ assert.equal($('#visual-generate-one').hidden,true);
+ assert.equal($('#visual-approval-step').hidden,false);
  assert.equal(service.current(project.id).visualDrafts.input.functions,'设计暖色木质奖励页，包含奖励展示、领取按钮和100金币');
  assert.match($('#visual-input-review').textContent,/页面 1.*720.*1280/);
  await page.click('#visual-step-input');$('#visual-text-control').value='change';$('#visual-text-control').onchange();
@@ -311,13 +315,18 @@ test('分析缺图引导归属当前页面，切到有图页不滞留全局提�
 
 test('主工作区选择一次原图，截图修改及默认组件分析沿用同一图片，保存重开保持预览',async t=>{
  const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
- await page.click('#reference-button');
- assert.equal($('#workflow-panel').hidden,false);assert.equal($('#page-source-tools').hidden,false);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- $('#page-source-file').files=[{name:'当前原图.png',size:png.length,png:png.toString('base64')}];
- await $('#page-source-file').onchange();await page.idle();
+ const picker=$('#page-source-file'),importButton=$('#workspace-import-image');
+ let opened=0;picker.click=()=>{opened++;};
+ assert.equal($('#workspace-context-tools').querySelector('#workspace-import-image'),importButton);
+ assert.equal(importButton.hidden,false);assert.equal($('#workspace-chat').hidden,true);
+ await page.click('#workspace-import-image');
+ assert.equal(opened,1);assert.equal($('#workflow-panel').hidden,true);
+ picker.files=[{name:'当前原图.png',size:png.length,png:png.toString('base64')}];
+ await picker.onchange();await page.idle();
  const reference=service.current(project.id).referencePlanning.references[0];
  assert.equal(reference.source.pageId,project.pages[0].id);assert.ok($('#page-source-preview').src.endsWith('/references/'+reference.id));
+ await page.click('#reference-button');
  assert.match($('#analysis-source-summary').textContent,/当前原图/);assert.notEqual($('#analysis-extra-options').open,true);
  assert.equal($('#planning-instruction').value,'');assert.equal(envelopes.length,0);
  await page.click('#continuous-adopt');

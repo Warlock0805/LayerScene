@@ -80,11 +80,11 @@ test('固定截图换风格从画布审阅保留项到比较采用，明确分�
 test('截图换风格未知时返回保留原请求和输入，重提不重复派发且失败保留原截图',async t=>{
  const f=await fixture(t),{page,service,project,png}=f,{$}=page,e=await submit(f),before=structuredClone(e.context);
  await callback(f,e,'unknown',undefined,'原截图请求等待核对');await page.poll();
- assert.match($('#visual-status').textContent,/核实|核对|未知/);
+ assert.match($('#visual-original-status').textContent,/暂时无法确认原请求的执行结果/);
  await page.click('#visual-back');await page.click('#visual-button');assert.match($('#visual-requirements').value,/青蓝纸质/);
- await page.click('#visual-submit');assert.equal(f.envelopes.length,1);assert.match($('#visual-status').textContent,/原请求|核实/);
+ assert.equal($('#visual-submit').disabled,true);await page.click('#visual-submit');assert.equal(f.envelopes.length,1);assert.match($('#visual-original-status').textContent,/原请求|核实/);
  let saved=await new ProjectService(f.root).open(project.id);assert.equal(saved.visualDrafts.attempts.length,1);assert.equal(saved.visualDrafts.requests[0].requestId,e.requestId);assert.deepEqual(saved.visualDrafts.attempts[0].context,before);
- await callback(f,e,'failed',undefined,'原工具明确失败，停止');await page.poll();assert.match($('#visual-status').textContent,/失败/);
+ await callback(f,e,'failed',undefined,'原工具明确失败，停止');await page.poll();assert.match($('#visual-original-status').textContent,/失败/);
  await page.click('#visual-back');assert.equal($('#editor').hidden,false);
  saved=await new ProjectService(f.root).open(project.id);assert.equal(saved.visualDrafts.candidates.length,0);assert.equal(saved.visualDrafts.requests[0].requestId,e.requestId);assert.deepEqual(await readFile(before.structureReference.path),png);assert.equal(f.envelopes.length,1);
 });

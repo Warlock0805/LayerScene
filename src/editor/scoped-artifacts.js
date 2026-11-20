@@ -77,12 +77,21 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
    }
    if(!detailIssue){
     materials.push({...source,path:resolve(projectRoot,source.file)});
-    collect(saved);
-    if(saved.savedStyleId)try{materials.push(...await frozenVisualStyleReferences(service,id,saved));}
-    catch(error){
-     detailIssue=error.code==='ENOENT'?'已保存风格的冻结图片缺失，请恢复原图':error.message;
-     errors.push({path:error.path??projectRoot,source:'project',message:detailIssue,action:'恢复已冻结的风格资料后重新检查'});
-    }
+   }
+  }
+  if(saved&&!detailIssue){
+   collect(saved);
+   const stylePage=project.stylePages?.creations.find(creation=>creation.pageId===context.pageId&&creation.visualInputDigest===saved.digest);
+   if(stylePage){collect(stylePage.structure);collect(stylePage.style?.references);}
+   const candidateIds=new Set([context.parentCandidateId,...(source?.kind==='candidate'?[]:[saved.sourceCandidateId])].filter(Boolean));
+   for(const candidate of visual.candidates.filter(candidate=>candidateIds.has(candidate.id))){
+    const artifact=visualArtifact(candidate);
+    if(artifact?.file)materials.push({...artifact,path:resolve(projectRoot,artifact.file)});
+   }
+   if(saved.savedStyleId)try{materials.push(...await frozenVisualStyleReferences(service,id,saved));}
+   catch(error){
+    detailIssue=error.code==='ENOENT'?'已保存风格的冻结图片缺失，请恢复原图':error.message;
+    errors.push({path:error.path??projectRoot,source:'project',message:detailIssue,action:'恢复已冻结的风格资料后重新检查'});
    }
   }
   if(!revision&&!detailIssue&&!revisionIssue){

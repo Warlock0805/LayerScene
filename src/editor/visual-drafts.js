@@ -157,6 +157,7 @@ export function createVisualDrafts(service,planning) {
   if(!text(value.stopCondition,2000))fail('请填写视觉稿探索停止条件');
   if(!['user','agent-validation'].includes(value.actor)||!['production','validation'].includes(value.purpose)||!text(value.authorizationEvidence,2000))fail('请记录实际确认者、用途及授权依据');
   if(value.actor==='agent-validation'&&value.purpose!=='validation')fail('代理验收确认须使用验收用途');
+  if(value.canvasLayer===true&&(value.maxCalls!==1||value.actor!=='user'||input.detailTarget))fail('直接生图须由用户确认一张整体视觉稿');
   if(value.authorizationSource!==undefined&&!['prior-chat-approval','local-editor-explicit-confirmation'].includes(value.authorizationSource))fail('授权来源须为既有聊天批准或编辑器明确确认');
   const project=service.current(id),page=project.pages.find(p=>p.id===input.pageId),branchSource=assertDetailBranchSource(project,page,input);
   if(branchSource){
@@ -165,6 +166,7 @@ export function createVisualDrafts(service,planning) {
    assertDetailBranchSource(project,page,input);
   }
   const approval={id:randomUUID(),inputDigest:input.digest,input:clone(input),scope:value.scope,maxCalls:value.maxCalls,stopCondition:value.stopCondition,actor:value.actor,purpose:value.purpose,authorizationSource:value.authorizationSource??'local-editor-explicit-confirmation',authorizationEvidence:value.authorizationEvidence,callAuthorized:value.actor==='user',toolContract:clone(visualToolContract),createdAt:new Date().toISOString()};
+  if(value.canvasLayer===true)approval.canvasLayer=true;
   const revision=project.revision;
   s.approvals.push(approval);
   try{return await changed(id);}catch(error){
@@ -394,11 +396,20 @@ export function createVisualDrafts(service,planning) {
    try{await writeFile(c.storage.candidatePngPath,png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(c.storage.candidatePngPath))!==r.png.sha256)throw error;}
    s=state(c.projectId);attempt=s.attempts.find(a=>a.id===c.attemptId);
    const existing=s.candidates.find(a=>a.attemptId===attempt.id);
-   if(existing){if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);await service.save(c.projectId);return {status:'applied',candidateId:existing.id,message:'同一原返回已归档，保留已有候选归属。'};}
+   async function finishCanvas(candidate){
+    let conflict=!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;
+    if(c.approval.canvasLayer&&!conflict){
+     const placement=await service.placeVisualPng(c.projectId,candidate.id,png);
+     if(placement)return {status:'applied',candidateId:candidate.id,placement,message:'视觉稿已作为新图层放入原画布。'};
+     conflict=true;
+    }
+    return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
+   }
+   if(existing){if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);await service.save(c.projectId);return finishCanvas(existing);}
    const candidate={id:c.interfaceVersionId??randomUUID(),reviewRequired:true,pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
    s.candidates.push(candidate);attempt.status='completed';attempt.candidateId=candidate.id;attempt.completedAt=new Date().toISOString();delete attempt.error;
-   const conflict=!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;await changed(c.projectId);
-   return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
+   await changed(c.projectId);
+   return finishCanvas(candidate);
   },
  };
  async function prepare(value) {

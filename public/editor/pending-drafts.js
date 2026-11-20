@@ -118,14 +118,24 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
  }
  async function submit(path,input,options){
   const own=context();
+  if(options?.resumeDraftId&&path==='/api/visual-codex/requests'){
+   const {draft}=await api(base(options.projectId)+'/'+encodeURIComponent(options.resumeDraftId)).catch(error=>{error.notDispatched=true;throw error;});
+   const scope=draft.operation.input.context,expected=input.context;
+   if(!scope||draft.operation.path!==path||draft.operation.input.requestId!==input.requestId||scope.projectId!==expected.projectId||
+      scope.pageId!==expected.pageId||scope.inputDigest!==expected.inputDigest||scope.approvalId!==expected.approvalId||
+      scope.parentCandidateId||scope.revisionMessage||draft.productionHandoff||['cancelled','rejected'].includes(draft.stage))
+    throw Object.assign(new Error('已保存草稿的范围或状态已变化，请重新核对。'),{notDispatched:true});
+   return submitDraft(draft,own,options);
+  }
   const draft=await save(path,input,options);
   return submitDraft(draft,own,options);
  }
- async function submitDraft(draft,own,{inlinePreflight=false,handoffReview}={}){
+ async function submitDraft(draft,own,{inlinePreflight=false,handoffReview,autoCheckBoundChat=false}={}){
   const ensureCurrent=()=>{if(!current(own))throw Object.assign(new Error('原草稿已保存，请回到原工程重新审阅。'),{cancelled:true,preparationRequired:true});};
   ensureCurrent();
   const url=base(draft.projectId)+'/'+draft.id;
   const bridgeRequest=draft.operation.path.endsWith('/requests');
+  if(!draft.requestId&&draft.preparation?.automatic)return {automaticDraft:draft};
   if(draft.requestId){
    const original=await api(url);ensureCurrent();submissionResult(original);
    if(inlinePreflight&&bridgeRequest)return {requestId:original.draft.requestId};
@@ -149,8 +159,9 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
   const ready=await reviewDraft({confirmed:true,...(inlinePreflight&&checkedDraft.reviewProof?{reviewProof:checkedDraft.reviewProof}:{})});ensureCurrent();
   if(inlinePreflight&&!ready.canStart)throw Object.assign(new Error(ready.changes.join('；')||'请重新审阅当前输入和范围。'),{cancelled:true,preparationRequired:true});
   try{
-   const result=await api(url+'/submit',{confirmed:true,revision:ready.draft.revision});ensureCurrent();
+   const result=await api(url+'/submit',{confirmed:true,revision:ready.draft.revision,...(autoCheckBoundChat?{autoCheckBoundChat:true}:{})});ensureCurrent();
    const submitted=submissionResult(result);void refresh();
+   if(result.draft?.preparation?.automatic&&result.draft.stage!=='submitted')return {automaticDraft:result.draft};
    if(inlinePreflight&&result.reused&&!submitted){
     if(bridgeRequest)return {requestId:result.draft.requestId};
     throw Object.assign(new Error('原请求已登记，请在当前功能核对进度。'),{cancelled:true});
@@ -160,6 +171,8 @@ export function createPendingDraftWorkbench({root,api,getProject,getPage,isActiv
    if(error.conversationWait){error.preparationRequired=true;if(inlinePreflight)error.recoveryDraftId=draft.id;}
    if(inlinePreflight){
     if(error.conversationWait||error.notDispatched||error.draftChanges?.length)error.cancelled=true;
+    if(bridgeRequest&&!error.originalRequestId&&!error.cancelled&&(!error.status||error.status>=500))
+     error.originalRequestId=draft.operation.input.requestId;
    }else if(current(own)&&!error.notDispatched){
     if(error.conversationWait&&canPrepare(draft))await review(draft.id);else await onPending(draft,error);
    }

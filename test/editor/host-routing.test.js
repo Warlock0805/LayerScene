@@ -138,6 +138,36 @@ test('原对象准备完成后返回原功能按同一请求的候选状态替�
  await page.click('#conversation-back');await page.click('#generation-button');await page.advanceTimers(1200);await page.idle();assert.ok(page.$('#preview-'+done.value.application.candidateId));assert.match(page.$('#codex-status').textContent,/候选已保存|已收到回复/);assert.doesNotMatch(page.$('#codex-status').textContent,/准备.*组件制作聊天/);assert.equal(page.$('#codex-instruction').value,'改为立即领取');assert.equal(f.envelopes.filter(x=>x.context.kind!=='host-operation').length,1);
 });
 
+test('文字修改确认后自动检查原主聊天，检查通过自动发出同一条修改请求',async t=>{
+ const f=await fixture(t,undefined,undefined,{verifyHostProbe:async({challenge})=>({
+  status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images
+ })});
+ const p=await selected(f),binding=await created(f,p,'editing');
+ await f.service.addText(p.id,{content:'购买'});
+ const page=await openEditorPage({origin:f.origin,projectId:p.id}),count=f.envelopes.length;
+ t.after(()=>page.dispose());
+ await page.click('.instance');await page.click('#generation-button');
+ page.$('#codex-instruction').value='改为立即领取';
+ f.capabilities.messageDelivery={status:'unverified'};
+ await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});
+ assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/正在检查主聊天.*自动提交/);
+ assert.equal(page.$('#workflow-preflight-diagnose'),null);
+ const [probe]=f.envelopes.slice(count),base='/api/projects/'+p.id;
+ assert.equal(probe.targetThreadId,binding.threadId);
+ assert.equal(probe.context.kind,'host-diagnostic');
+ const draft=(await f.call(base+'/pending-drafts')).value.drafts[0];
+ assert.equal(draft.stage,'preparing');
+ const {operationId,digest}=probe.diagnostic;
+ delete f.capabilities.messageDelivery;
+ const response=await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:'Bearer '+probe.callback.token});
+ assert.equal(response.status,200,JSON.stringify(response.value));
+ await page.advanceTimers(1600);
+ const request=await dispatched(f,draft.operation.input.requestId);
+ assert.equal(request.targetThreadId,binding.threadId);
+ assert.equal(f.envelopes.length,count+2);
+ assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
+});
+
 test('原准备请求迟到候选不覆盖其他对象新请求的未知失败状态与输入',async t=>{
  const f=await fixture(t),p=await selected(f);await f.service.addText(p.id,{content:'购买'});await f.service.addText(p.id,{content:'返回'});const page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());const [original,other]=f.service.current(p.id).pages[0].instances;
  await page.click(`.instance[data-id="${original.id}"]`);await page.click('#generation-button');assert.ok(visible(page.$('#codex-instruction')));
@@ -943,6 +973,110 @@ test('界面设计预检可在原页面诊断并核对同一原结果，全程�
  assert.equal(page.$('#visual-requirements').value,'暖色配色，木质按钮');
  assert.equal((await f.call('/api/projects/'+p.id)).value.visualDrafts.attempts.length,0);
  assert.equal(f.envelopes.length,count+1);
+});
+
+test('一键生图预检受阻后留在生图结果，核对通过可继续同一次提交',async t=>{
+ const f=await fixture(t),p=await selected(f);
+ const page=await openEditorPage({origin:f.origin,projectId:p.id});
+ t.after(()=>page.dispose());
+ const count=f.envelopes.length;
+ await page.click('#visual-button');
+ page.$('#visual-requirements').value='每周签到奖励，保留领取按钮';
+ f.capabilities.imageGeneration={status:'unavailable',message:'宿主暂未提供生图能力'};
+ await page.click('#visual-generate-one');
+ assert.equal(page.$('#visual-steps').hidden,true);
+ assert.match(page.$('#visual-preflight').querySelector('p').textContent,/宿主暂未提供生图能力。需求已保存，生图尚未提交/);
+ assert.equal(page.$('#visual-preflight').querySelector('li'),null);
+ assert.equal(visible(page.$('#visual-submit')),false);
+ assert.equal(page.$('#visual-preflight-diagnose'),null);
+ assert.ok(visible(page.$('#visual-preflight-recheck')));
+ assert.equal(visible(page.$('#visual-result-hint')),false);
+ assert.equal(f.envelopes.length,count);
+ const pending='/api/projects/'+p.id+'/pending-drafts';
+ const draft=(await f.call(pending)).value.drafts[0];
+ await page.click('#visual-back');
+ await page.click('#visual-button');
+ assert.equal(page.$('#visual-execution-step').hidden,false);
+ assert.ok(visible(page.$('#visual-result-hint')));
+ assert.match(page.$('#visual-result-hint').textContent,/需求已保存，生图尚未提交。点击「继续生图」开始/);
+ assert.equal(f.envelopes.length,count);
+ await page.click('#visual-submit');
+ assert.equal(visible(page.$('#visual-result-hint')),false);
+ assert.equal(f.envelopes.length,count);
+ delete f.capabilities.imageGeneration;
+ await page.click('#visual-preflight-recheck');
+ assert.ok(visible(page.$('#visual-submit')));
+ assert.equal(page.$('#visual-preflight-recheck'),null);
+ await page.click('#visual-submit');
+ const request=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
+ assert.equal(request.requestId,draft.operation.input.requestId);
+ assert.equal(request.context.approval.maxCalls,1);
+ assert.equal(request.context.approval.canvasLayer,true);
+ assert.equal(f.envelopes.length,count+1);
+});
+
+test('一键生图自动检查主聊天，返回画布后通过仍提交同一个请求',async t=>{
+ let accessReady=false;
+ const f=await fixture(t,undefined,undefined,{
+  verifyHostAccess:async input=>accessReady?verifyHostAccess(input):{status:'unverified',message:'工程资料读取待核验'},
+  verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images})
+ });
+ const p=await selected(f),page=await openEditorPage({origin:f.origin,projectId:p.id}),count=f.envelopes.length;
+ t.after(()=>page.dispose());
+ f.capabilities.imageGeneration={status:'unverified'};
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),file=page.$('#page-source-file');
+ file.files=[{name:'界面原图.png',size:png.length,png:png.toString('base64')}];
+ await file.onchange();await page.idle();
+ await page.click('#visual-button');
+ page.$('#visual-requirements').value='保留领取按钮，改用暖色风格';
+ await page.click('#visual-generate-one');
+ assert.match(page.$('#visual-original-status').textContent,/正在检查主聊天。检查通过后会自动提交生图/);
+ assert.equal(visible(page.$('#visual-import-batch').parentElement),false);
+ assert.equal(visible(page.$('#visual-submit')),false);
+ assert.equal(page.$('#visual-preflight-recheck'),null);
+ assert.equal(page.$('#visual-preflight-diagnose'),null);
+ assert.equal(page.$('#visual-original-check').hidden,true);
+ const [probe]=f.envelopes.slice(count);
+ assert.equal(probe.context.kind,'host-diagnostic');
+ assert.equal(probe.diagnostic.images.length,1);
+ assert.equal(f.envelopes.length,count+1);
+ const base='/api/projects/'+p.id,draft=(await f.call(base+'/pending-drafts')).value.drafts[0];
+ assert.equal(draft.stage,'preparing');
+ assert.equal((await f.call(base)).value.visualDrafts.attempts.length,0);
+ await page.click('#visual-back');
+ const {operationId,digest}=probe.diagnostic;
+ accessReady=true;
+ delete f.capabilities.imageGeneration;
+ const result=await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:'Bearer '+probe.callback.token});
+ assert.equal(result.status,200,JSON.stringify(result.value));
+ const request=await dispatched(f,draft.operation.input.requestId);
+ assert.equal(request.context.approval.maxCalls,1);
+ assert.equal(f.envelopes.length,count+2);
+ await page.click('#visual-button');
+ assert.match(page.$('#visual-original-status').textContent,/已提交.*排队/);
+});
+
+test('自动检查完成但图片能力仍未通过时停止，重开显示原原因且不发送生图',async t=>{
+ const f=await fixture(t,undefined,undefined,{verifyHostProbe:async({challenge})=>({
+  status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images
+ })});
+ const p=await selected(f),page=await openEditorPage({origin:f.origin,projectId:p.id}),count=f.envelopes.length;
+ t.after(()=>page.dispose());
+ f.capabilities.imageGeneration={status:'unverified'};
+ await page.click('#visual-button');
+ page.$('#visual-requirements').value='保留领取按钮，改用浅色风格';
+ await page.click('#visual-generate-one');
+ const [probe]=f.envelopes.slice(count),{operationId,digest}=probe.diagnostic;
+ const result=await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:'Bearer '+probe.callback.token});
+ assert.equal(result.status,200,JSON.stringify(result.value));
+ const base='/api/projects/'+p.id,draft=(await f.call(base+'/pending-drafts')).value.drafts[0];
+ const stopped=(await f.call(base+'/pending-drafts/'+draft.id)).value.draft;
+ assert.equal(stopped.stage,'ready');assert.equal(stopped.preparation.status,'blocked');
+ await page.click('#visual-back');await page.click('#visual-button');
+ assert.match(page.$('#visual-original-status').textContent,/生图尚未提交.*能力未通过/);
+ assert.equal(page.$('#visual-submit').hidden,true);
+ assert.equal(f.envelopes.length,count+1);
+ assert.equal((await f.call(base)).value.visualDrafts.attempts.length,0);
 });
 
 test('界面设计已绑定时在当前步骤显示具体生图预检失败，通过后复用同一聊天',async t=>{

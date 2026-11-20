@@ -99,7 +99,7 @@ const dataLocationSettings=initDataLocationSettings({root:$('#data-location-sett
  if(pending||dragging)throw new Error('请等待当前操作完成后选择数据目录。');
 }});
 $('#settings-button').onclick=()=>dataLocationSettings.open();
-async function run(action){if(pending||dragging)return;pending=true;$('#project-archive-file').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=true;try{await action();}catch(error){notice(error.message,'error');}finally{pending=false;$('#project-archive-file').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=false;flushProject();}}
+async function run(action){if(pending||dragging)return;pending=true;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=true;try{await action();}catch(error){notice(error.message,'error');}finally{pending=false;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=false;flushProject();}}
 for(const [id,kind,label] of [['open-projects-folder','projects','工程'],['open-backups-folder','backups','备份']])$('#'+id).onclick=()=>run(async()=>{notice('正在打开'+label+'文件夹…');await api('/api/local-folders/open',{kind});notice('已打开'+label+'文件夹。','success');});
 let projectDeletion=null,deleteReturnFocus=null;
 function askProjectDeletion(item,permanent=false){
@@ -436,6 +436,29 @@ function clearWorkflowFeedback(){
  if(!workflowFeedback)return;
  const feedback=workflowFeedback;workflowFeedback=null;feedback.root.remove();feedback.cancel?.();
 }
+function showWorkflowPreparation(source,draft){
+ const waiting=value=>value.stage==='preparing'&&!['unknown','blocked'].includes(value.preparation?.status);
+ const stopped=value=>value.stage==='unknown'?'原提交结果待核对，请在任务中心查看记录。':
+  '任务尚未提交。'+(value.preparation?.message??value.message??'请在任务中心查看原记录。');
+ const root=workflowReport(source,waiting(draft)?'正在检查主聊天。检查通过后会自动提交这次任务。':stopped(draft),[]),status=root.querySelector('p');
+ const current=()=>workflowFeedback?.root===root&&activeWorkflow()===source;
+ let timer;
+ workflowFeedback.cancel=()=>clearTimeout(timer);
+ async function poll(){
+  if(!current())return;
+  try{
+   const value=await rawApi(`/api/projects/${draft.projectId}/pending-drafts/${draft.id}`);
+   if(!current())return;
+   const next=value.draft;
+   if(waiting(next)){timer=setTimeout(poll,1500);return;}
+   if(next.stage==='submitted'){
+    const updated=await rawApi(`/api/projects/${draft.projectId}`);
+    if(current()){acceptProject(updated);status.textContent='任务已提交，可在当前功能或任务中心查看进度。';}
+   }else status.textContent=stopped(next);
+  }catch(error){if(current())status.textContent=`暂时无法读取原任务状态。请在任务中心核对。 ${error.message}`;}
+ }
+ if(waiting(draft))timer=setTimeout(poll,1500);
+}
 function workflowReport(source,message,items){
  clearWorkflowFeedback();
  const root=document.createElement('section'),status=document.createElement('p'),list=document.createElement('ul');
@@ -500,7 +523,15 @@ function reviewWorkflowHandoff(source,review){
 async function submitWorkflowDraft(path,body,options,handoff){
  const source=options.inlinePreflight?null:activeWorkflow(),trigger=document.activeElement,instanceId=selectedId;
  const inlinePreflight=options.inlinePreflight||!!source;
- const submit=confirmedHandoff=>handoff?pendingDraftWorkbench.handoff(path,body,{...options,...handoff,inlinePreflight,confirmedHandoff}):pendingDraftWorkbench.submit(path,body,{...options,inlinePreflight});
+ const submit=async confirmedHandoff=>{
+  const result=handoff?await pendingDraftWorkbench.handoff(path,body,{...options,...handoff,inlinePreflight,confirmedHandoff}):
+   await pendingDraftWorkbench.submit(path,body,{...options,inlinePreflight,autoCheckBoundChat:!!source||options.autoCheckBoundChat});
+  if(!result?.automaticDraft||!source)return result;
+  if(activeWorkflow()===source)showWorkflowPreparation(source,result.automaticDraft);
+  const draft=result.automaticDraft;
+  const message=draft.stage==='preparing'?'任务已保存，主聊天检查通过后会自动提交':draft.preparation?.message??'任务尚未提交';
+  throw Object.assign(new Error(message),{cancelled:true,preparationRequired:true});
+ };
  if(!source)return submit(options.confirmedHandoff);
  clearWorkflowFeedback();
  try{
@@ -684,11 +715,11 @@ pendingDraftWorkbench=createPendingDraftWorkbench({root:$('#conversation-more'),
 const originalConversationOpen=conversations.open,originalConversationResume=conversations.resume,originalConversationBridge=conversations.bridge;
 conversations.open=async options=>{$('#conversation-back').textContent=options?.returnLabel??'返回画布';await Promise.all([originalConversationOpen(options),pendingDraftWorkbench.refresh()]);};
 conversations.resume=async id=>{await originalConversationResume(id);try{await pendingDraftWorkbench.refresh(id);}catch(error){notice(error.message,'error');}};
-conversations.bridge=(prefix,path,body,{inlinePreflight=false,confirmedHandoff}={})=>{
+conversations.bridge=(prefix,path,body,{inlinePreflight=false,confirmedHandoff,resumeDraftId,autoCheckBoundChat=false}={})=>{
  if(body===undefined||path!=='/requests')return originalConversationBridge(prefix,path,body);
  const options={role:['/api/visual-codex','/api/suite-codex'].includes(prefix)?'planning':'editing',projectId:body.context?.projectId,inlinePreflight};
  const handoff=dialogueHandoffOptions(prefix+path,body);
- return submitWorkflowDraft(prefix+path,body,{...options,confirmedHandoff},handoff);
+ return submitWorkflowDraft(prefix+path,body,{...options,confirmedHandoff,resumeDraftId,autoCheckBoundChat},handoff);
 };
 function returnToProjectDialogue(){return openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button'));}
 function dialogueHandoffOptions(path,body){
@@ -849,7 +880,7 @@ const batchVisualPanel=initBatchVisualCreation({onEditSettings:options=>{
  const onReturn=()=>{if(project?.id!==projectId)return;showStylePage(returnPageId);return openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId:options.batchId});};
  showStylePage(options.pageId);return openPanel('visual-drafts',visualPanel,$('#visual-button'),{settings:options.settings,onSettings:options.onSettings,onReturn,dimensionPolicy:options.dimensionPolicy,settingsKey:`${options.batchId}:${options.itemId??'shared'}`,settingsLabel:options.itemId?'应用本图覆盖并返回批次':'应用统一设置并返回批次'});
 },onResult:options=>{const projectId=project.id,returnPageId=currentPage().id;showStylePage(options.pageId);return openPanel('visual-drafts',visualPanel,$('#visual-button'),{results:true,candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft,onReturn:()=>{if(project?.id!==projectId)return;showStylePage(returnPageId);return openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId:options.batchId,reviewId:options.range.reviewId});}});},root:$('#batch-visual-creation'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage});
-const batchImportPanel=initBatchImageImport({onDependencies:openRuntimeSettings,root:$('#batch-image-import'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,save:async id=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await api(`/api/projects/${id}/save`,{});if(project?.id===id)markDirty(false);}});
+const batchImportPanel=initBatchImageImport({onDependencies:openRuntimeSettings,root:$('#batch-image-import'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,onGenerate:(batchId,trigger)=>openPanel('batch-visual-creation',batchVisualPanel,trigger,{batchId,fromImport:true}),save:async id=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await api(`/api/projects/${id}/save`,{});if(project?.id===id)markDirty(false);}});
 $('#batch-import-button').onclick=()=>openPanel('batch-image-import',batchImportPanel,$('#batch-import-button'));
 let syncProductionContext=null;
 const versionSyncPanel=initVersionSync({root:syncRoot,api,getProject:()=>project,getPage:currentPage,getSelection:()=>currentPage()?.instances.find(i=>i.id===selectedId),acceptProject,onScope:()=>{syncProductionContext=experienceProductionContext;},onLocate:(pageId,instanceId,versionId)=>{
@@ -886,7 +917,7 @@ async function startEntry(mode,trigger){
  closePanel();
 }
 function openImageEntry(mode,referenceId,trigger){return mode==='screenshot'?openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'screenshot',sourceInWorkspace:true,sourceReferenceId:referenceId}):openPanel('reference-planning',planningPanel,trigger??$('#reference-button'),{entry:'analysis',referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId}});}
-$('#page-source-choose').onclick=()=>$('#page-source-file').click?.();
+$('#workspace-import-image').onclick=$('#page-source-choose').onclick=()=>$('#page-source-file').click?.();
 
 $('#page-source-file').onchange=()=>{const file=$('#page-source-file').files?.[0];$('#page-source-file').value='';if(!file)return;const own={projectId:project.id,pageId:currentPage().id,mode:imageEntry?.projectId===project.id&&imageEntry.pageId===currentPage().id?imageEntry.mode:null};return run(async()=>{
  if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择25 MB以内的 PNG 图片');

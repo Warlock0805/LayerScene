@@ -499,7 +499,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       ...(conversationWait?.reason==='current-session-required'&&currentSession?.operationId&&binding?
         {renewal:{operationId:currentSession.operationId,threadId:binding.threadId,role:binding.role}}:{})};
   }
-  async function draftPreflight(draft,{includeContext=false}={}){
+  async function draftPreflight(draft,{includeContext=false,automatic=false}={}){
     if(!hostOperations)return {ready:true};
     const {path,input}=draft.operation,{selectedPageIds,readyPageIds}=draft.scope,inline=inlineDraftPreflight(draft);
     const p=service.current(draft.projectId);
@@ -511,18 +511,26 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       await validateBatchScope(draft.projectId,draft.batchReadinessId,selectedPageIds,readyPageIds,{allowFull:inline});
     if(await localDraft(draft))return {ready:true};
     const context=preparationContext(draft);
+    const quickBatch=path.endsWith('/batch-visual/advance')&&p.batchVisualCreation?.batches.find(batch=>batch.batchId===input.batchId)
+      ?.reviews.some(review=>review.id===input.reviewId&&review.canvasOperationId);
     const componentReview=path.endsWith('/batch-components/advance')?batchComponentReview(draft.projectId,input):null;
     let sharedBinding;
-    for(const pageId of readyPageIds.length?readyPageIds:[context.pageId]){
+    const pages=quickBatch?[...(automatic?readyPageIds:[]),undefined]:readyPageIds.length?readyPageIds:[context.pageId];
+    for(const pageId of pages){
       if(path.endsWith('/batch-components/advance')&&await batchComponents.localExecution(draft.projectId,{...input,readyPageIds:[pageId]}))continue;
       const assemblyId=componentReview?.members.find(member=>member.source.pageId===pageId)?.assemblyBatchId??
         (path.endsWith('/advance-assembly')?input.batchId:undefined);
       const kind=assemblyId?assemblyPreflightKind(draft.projectId,assemblyId):context.kind;
-      const scopedContext={...context,pageId,kind,imageRead:context.imageRead||kind==='page-closeout'};
+      const member=quickBatch&&pageId?p.batchVisualCreation.batches.find(batch=>batch.batchId===input.batchId)
+        ?.reviews.find(review=>review.id===input.reviewId)?.members.find(member=>member.source.pageId===pageId):null;
+      const scopedContext={...context,pageId,kind,imageRead:context.imageRead||kind==='page-closeout',
+        ...(member?.input?{inputDigest:member.input.digest,approvalId:member.approvalId}:{})};
       const result=await hostOperations.preflight(draft.projectId,scopedContext,
         {reuseSharedMain:inline&&!frozenBinding});
       if(!result.ready){
         const recovery=preflightRecovery(result);
+        // 快速批量已有逐项派发保护。明确失败的成员留给该路径单独报告。
+        if(quickBatch&&pageId&&(!recovery.canDiagnose||result.checks.some(check=>['unavailable','denied','blocked'].includes(check.status))))continue;
         if(recovery.canDiagnose){
           const diagnostic=await hostDiagnostics.inspectRecovery(draft.projectId,draft.role,{draftId:draft.id,kind,pageId});
           if(diagnostic)recovery.diagnostic=diagnostic;
@@ -551,30 +559,56 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const project=service.current(id);
     service.pageFor(project,pageId);
     const {requests,attempts,candidates,input,approvals}=visualPageState(project,pageId);
-    const terminal=['completed','failed','closed'];
-    async function inspect(originalId){
+    const terminal=['completed','failed','closed','not_dispatched'];
+    let draftList;
+    const pageDrafts=()=>draftList??=(async()=>((await pendingDrafts.list(id,{includeCancelled:true})).drafts).filter(d=>
+      d.operation.path==='/api/visual-codex/requests'&&d.operation.input.context?.pageId===pageId))();
+    function automaticStatus(draft){
+      if(!draft?.preparation?.automatic||draft.requestId||!['preparing','ready'].includes(draft.stage))return null;
+      const checking=draft.stage==='preparing'&&!['unknown','blocked'].includes(draft.preparation.status);
+      if(checking)wakePreparations(id);
+      return {requestId:draft.operation.input.requestId,state:checking?'checking_host':'preflight_failed',blocking:checking,
+        message:checking?'正在检查主聊天。检查通过后会自动提交生图。':
+          `生图尚未提交，需求已保存。${draft.preparation.message??'请返回核对当前连接和需求。'}`};
+    }
+    async function inspect(originalId,findDraft=requestId===originalId){
       const local=requests.find(request=>request.requestId===originalId);
       const attempt=attempts.find(attempt=>attempt.requestId===originalId);
-      const record=await visualBridge.inspectRequest(originalId).catch(()=>null);
+      const record=await visualBridge.inspectRequest(originalId).catch(()=>undefined);
       const verified=record?.context?.projectId===id&&record.context.pageId===pageId?record:null;
+      let draft;
+      const checkDraft=record===null&&!local&&!attempt&&findDraft;
+      if(checkDraft)draft=(await pageDrafts()).find(d=>(d.requestId??d.operation.input.requestId)===originalId||
+        d.requestRefs?.some(ref=>ref.namespace==='visual'&&ref.requestId===originalId));
+      const automatic=automaticStatus(draft);
+      if(automatic)return automatic;
+      const savedBinding=draft?.sourceBasis?.binding?.planning,planning=savedBinding&&service.conversationState(id,{pageId}).planning;
+      const draftThreadId=planning&&[planning.current,...planning.history].find(binding=>binding?.id===savedBinding)?.threadId;
+      const unsent=draft&&!draft.requestRefsError&&draft.requestRefs?.length===0&&
+        (draft.stage==='rejected'||!draft.requestId&&['waiting','ready','cancelled'].includes(draft.stage));
       const candidate=candidates.find(candidate=>candidate.requestId===originalId||attempt&&candidate.attemptId===attempt.id);
       const status=verified?.status??local?.status;
-      const targetThreadId=verified?.targetThreadId??local?.targetThreadId;
+      const targetThreadId=verified?.targetThreadId??local?.targetThreadId??draftThreadId;
       let state,message;
       if(verified&&(verified.pendingReturn||verified.persistenceError)){
         state='save_failed';message='已收到原视觉稿，保存未完成。';
+      }else if(candidate&&!candidate.canvasPlacement&&status!=='completed'&&approvals.some(a=>a.id===candidate.approvalId&&a.canvasLayer)){
+        state='running';message='原图已返回，正在放入画布。';
       }else if(candidate){
-        state='completed';message='原视觉稿已保存，可以在下方查看。';
+        state='completed';message=candidate.canvasPlacement?'视觉稿已作为新图层放入画布。':'原视觉稿已保存，可以在下方查看。';
       }else if(visualStoppedBeforeExecution(project,originalId)||status==='closed'){
         state='closed';message='原请求已结束。';
       }else if(status==='failed'||verified?.application?.status==='rejected'||attempt?.status==='result-rejected'){
         state='failed';message=verified?.error??local?.error??attempt?.error??'原视觉稿请求未成功。';
+      }else if(unsent){
+        state='not_dispatched';message='原任务尚未发送。确认当前需求和预算后，可点击上方「提交 Codex 生成整体视觉稿」。';
       }else if(!verified||status==='unknown'||status==='completed'){
-        state='unknown';message=status==='completed'?'原聊天已返回完成状态，正在核对是否有可恢复的视觉稿。':'暂时无法确认原请求的执行结果。';
+        state='unknown';message=status==='completed'?'原聊天已返回完成状态，正在核对是否有可恢复的视觉稿。':
+          record===null&&!local&&!attempt&&requestId&&!draft?'本机未找到这条请求的草稿或执行记录，结果仍待确认。':'暂时无法确认原请求的执行结果。';
       }else state=status;
-      return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!terminal.includes(state)};
+      return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!terminal.includes(state),
+        ...(checkDraft&&!draft&&state==='unknown'?{missingLocalRecord:true}:{})};
     }
-    if(requestId)return inspect(requestId);
     const checked=new Set();
     async function pending(ids){
       for(const originalId of ids){
@@ -585,17 +619,37 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       return null;
     }
-    const active=await pending(requests.filter(request=>request.status!=='failed'&&request.status!=='closed').map(request=>request.requestId).reverse());
-    if(active)return active;
-    const currentApprovals=new Set(approvals.filter(approval=>approval.inputDigest===input?.digest).map(approval=>approval.id));
-    const original=await pending(attempts.filter(attempt=>!['completed','failed','result-rejected'].includes(attempt.status)).map(attempt=>attempt.requestId).reverse());
-    if(original)return original;
-    const {drafts}=await pendingDrafts.list(id);
-    return pending(drafts.filter(draft=>{
-      const {path,input}=draft.operation;
-      return path==='/api/visual-codex/requests'&&['unknown','submitted'].includes(draft.stage)&&
-        input.context?.pageId===pageId&&currentApprovals.has(input.context.approvalId);
-    }).map(draft=>draft.requestId));
+    const currentApprovals=approvals.filter(approval=>approval.inputDigest===input?.digest);
+    async function outstanding(){
+      const active=await pending(requests.filter(request=>request.status!=='failed'&&request.status!=='closed').map(request=>request.requestId).reverse());
+      if(active)return active;
+      const original=await pending(attempts.filter(attempt=>!['completed','failed','result-rejected'].includes(attempt.status)).map(attempt=>attempt.requestId).reverse());
+      if(original)return original;
+      const currentIds=new Set(currentApprovals.map(approval=>approval.id));
+      return pending((await pageDrafts()).filter(draft=>['unknown','submitted'].includes(draft.stage)&&
+        currentIds.has(draft.operation.input.context?.approvalId)).map(draft=>draft.requestId));
+    }
+    if(!requestId){
+      const running=await outstanding();
+      if(running)return running;
+      const approval=currentApprovals.at(-1);
+      return (await pageDrafts()).filter(d=>approval&&d.operation.input.context.approvalId===approval.id).map(automaticStatus).find(Boolean)??null;
+    }
+    const original=await inspect(requestId);
+    if(!original.missingLocalRecord||await outstanding())return original;
+    const drafts=await pageDrafts(),approval=currentApprovals.at(-1);
+    if(!approval?.callAuthorized||drafts.some(draft=>draft.requestRefsError||['unknown','preparing'].includes(draft.stage)||
+      draft.stage==='submitted'&&!draft.requestRefs?.length))return original;
+    const matches=drafts.filter(draft=>{
+      const body=draft.operation.input,context=body.context;
+      return draft.stage==='ready'&&!draft.requestId&&draft.requestRefs?.length===0&&!draft.productionHandoff&&
+        body.requestId&&context.inputDigest===input.digest&&context.approvalId===approval.id&&!context.parentCandidateId&&!context.revisionMessage;
+    });
+    if(matches.length!==1)return original;
+    const [draft]=matches,ready=await inspect(draft.operation.input.requestId,true);
+    if(ready.state==='not_dispatched')
+      original.readyDraft={id:draft.id,requestId:ready.requestId,inputDigest:input.digest,approvalId:approval.id};
+    return original;
   }
   const pendingDrafts=createPendingDrafts({service,
     freezeHandoff:(project,draft)=>freezeDialogueProduction(service,project,draft),
@@ -634,6 +688,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(Array.isArray(memberBudgets)&&(memberBudgets.length!==scope.newComponentIds.length||scope.newComponentIds.some(componentId=>!memberBudgets.some(member=>member?.componentId===componentId))))stale();
     },
     prepare:async draft=>{
+      const automatic=draft.preparation.automatic;
+      if(automatic)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,context:automatic.context},
+        {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId});
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(!current.codexProject||!current.planning.current&&!current.editing.current){const result=previous?.operation?.id?await manualBinding.inspect(draft.projectId):await manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});return {...result,message:result.bound?result.message:result.operation?.message??result.message};}
@@ -642,7 +699,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       return {message:'聊天已保存，当前任务所需能力仍待实际宿主核验'};
     },
     inspectDiagnostic:hostDiagnostics?.inspect,inspectDraftDiagnostic:hostDiagnostics?.inspectDraftIntent,
-    preflight:draftPreflight,
+    preflight:(draft,options)=>draftPreflight(draft,{...options,includeContext:true}),
     dispatch:async draft=>{
       const path=draft.operation.path,origin=`http://127.0.0.1:${server.address().port}`,bridgePath=/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path),headers={'Content-Type':'application/json','X-LayerScene-Token':token,'X-LayerScene-Internal-Draft':draftDispatchToken,'X-LayerScene-Draft':draft.id,'X-LayerScene-Draft-Project':draft.projectId,
         ...(draft.productionHandoff?{'X-LayerScene-Production-Intent':draft.id,'X-LayerScene-Production-Queued-At':draft.intent.registeredAt}:{})};
@@ -954,7 +1011,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&!action)return send(200,batchVisual.state(id));
         if(req.method==='POST'&&action){
           if(action==='advance')await beforeDispatch(async()=>{
-            const pages=draftContext.getStore()?.binding?body.readyPageIds:undefined;
+            const quick=service.current(id).batchVisualCreation?.batches.find(batch=>batch.batchId===body.batchId)
+              ?.reviews.some(review=>review.id===body.reviewId&&review.canvasOperationId);
+            const pages=!quick&&draftContext.getStore()?.binding?body.readyPageIds:undefined;
             for(const pageId of pages?.length?pages:[undefined])await prepareDispatch(id,'planning',pageId,'visual-draft');
           });
           visualBridge.setOrigin(`http://${host}`);

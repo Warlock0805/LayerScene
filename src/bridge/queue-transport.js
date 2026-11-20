@@ -108,7 +108,11 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '本机回写受限或结果未知时结束本轮，提示用户回叠境点「核对原创建」或「核对原绑定」。这是绑定核验，原操作标识为 completion.body.operationId；通知 requestId 不是业务请求标识。保留同一次操作，后续业务须沿产品原请求与批准单独执行。',
       ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
-        ...(envelope.currentSessionStatus?['先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。']:[]),
+        '唤醒信封的顶层 requestId 是通知编号，currentSessionClaim.requestId 是原请求编号，是两个不同标识。当前通知编号由 wake- 加原请求编号组成。用通知指针核对信封顶层 requestId 和 targetThreadId；用原请求编号核对领取正文及领到的交接信封。',
+        ...(envelope.currentSessionStatus?[
+          '状态查询 URL 的 requestId 参数应与 currentSessionClaim.requestId 一致。',
+          '先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。'
+        ]:[]),
         `对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取${envelope.handoffAcknowledgement?'及首次领取回执对应的接收确认':''}，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。`,
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
         '领取响应含executionInstructions时，核对原冻结信封后依次遵循该说明，并将同一说明与原冻结信封一并转交给原职责聊天实际委派的临时执行者。',
@@ -268,8 +272,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           if(management)managementMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};if(diagnostic){diagnosticMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};Object.assign(diagnosticMessage,diagnosticExecution({...diagnosticMessage,requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,diagnostic:envelope.diagnostic}));}
           message = [
             ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:['这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
+            ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+
-            (wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec；其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+
+            (selection?'通知文件的摘要与归属核对通过后，只可再读取并打开原通知的 currentSessionPreparation.challenge.artifact.path 指定的精确挑战文件。打开前核对该文件原字节的 SHA-256 与 artifact.sha256 一致。':
+              wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec；其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+
             `不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`]),
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
             'LAYERSCENE_REQUEST_FILE_JSON',

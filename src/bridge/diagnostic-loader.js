@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 export const diagnosticProtocol='local-runner-v1';
 const shellQuote=value=>process.platform==='win32'?"'"+value.replaceAll("'","''")+"'":"'"+value.replaceAll("'","'\"'\"'")+"'";
-function nodeCommand(path,args){
+export function nodeCommand(path,args){
  const command=[process.execPath,path,...args].map(shellQuote).join(' ');
  return process.platform==='win32'?'& '+command:command;
 }

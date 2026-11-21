@@ -25,12 +25,21 @@ const revisionDefaults={
  'lighting-hierarchy':'降低背景、次要装饰与光轨亮度，突出主操作和选中态，留出文字阅读空间。',
  'material-consistency':'统一同类控件的材质和边缘处理，按参考分别表现石、木与金属的质感和反光。'
 };
+export const canvasReviewItemCanRevise=item=>item.status==='failed'||item.status==='advice';
 function canvasRevisionSection(review,legacy=false){
- const failed=review?.items?.filter(item=>item.status==='failed')??[];
- if(!failed.length)return '';
- const items=legacy?failed:failed.toSorted((a,b)=>Number(a.blocking===false)-Number(b.blocking===false));
- const lines=items.map(item=>legacy?item.label+'：'+item.evidence:item.revisionInstruction??revisionDefaults[item.id]??'按本次要求核对'+item.label+'涉及的目标。');
- return '针对上次核对结果修订：\n'+[...new Set(lines)].map(line=>'- '+line).join('\n');
+ const issues=review?.items?.filter(canvasReviewItemCanRevise)??[];
+ if(!issues.length)return '';
+ const blockingFailure=item=>item.status==='failed'&&item.blocking!==false;
+ const items=legacy?issues:issues.toSorted((a,b)=>Number(blockingFailure(b))-Number(blockingFailure(a)));
+ const seen=new Set(),lines=new Set();
+ for(const item of items){
+  if(!legacy&&item.issueKey){
+   if(seen.has(item.issueKey))continue;
+   seen.add(item.issueKey);
+  }
+  lines.add(legacy?item.label+'：'+item.evidence:item.revisionInstruction??revisionDefaults[item.id]??'按本次要求核对'+item.label+'涉及的目标。');
+ }
+ return '针对上次核对结果修订：\n'+[...lines].map(line=>'- '+line).join('\n');
 }
 export function visualRevisionParts(value,candidates,review){
  let requirements=value??'',priorReview;

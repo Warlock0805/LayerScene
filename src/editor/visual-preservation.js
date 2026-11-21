@@ -49,6 +49,8 @@ export function visualReviewResult(service,candidate,input,value){
  return {actor:'user',reviewer:value.reviewer.trim(),observationMethod:value.observationMethod,inputDigest:candidate.inputDigest,candidateSha256:visualArtifact(candidate).sha256,items:structuredClone(value.items),status:statuses.includes('failed')?'failed':statuses.includes('uncertain')?'uncertain':'pass',reviewedAt:new Date().toISOString()};
 }
 
+export const canvasRestyleReviewProtocol='canvas-restyle-review-v3';
+
 export function canvasRestyleReview(input,images){
  const requested=[input.functions,input.visualRequirements,input.creationControls?.instructions,...(input.referenceBindings??[]).map(binding=>binding.notes)].filter(Boolean).join('\n');
  const redrawClauses=requested.split(/[，,。；;！？!?\r\n]|(?:并|同时)(?=保留|维持|沿用|不改)/).filter(clause=>
@@ -59,21 +61,23 @@ export function canvasRestyleReview(input,images){
   {id:'layout',label:'关键控件的位置与尺寸',blocking:true,requirement:'按同等显示尺寸对照设置、资源与状态栏、功能入口、关卡导航、主按钮和底栏等实际存在的关键控件，以及用户明确要求固定的对象。指出实质位移、缩放、缺失、间距或遮挡变化。同一外框内的轮廓和描边微差，以及保持控件关系的树冠、云雾和远景变化可接受。'},
   {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:false,requirement:hasStyleReference?'比较选定风格参考中的配色、材质、纹样、明暗和边框语言，为仍沿用底图风格的部位提出具体修改。':'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
   ...[
-   [/图标|徽章|按钮图形/,'icons','图标','逐个核对指定图标的轮廓、底板、边框和材质是否重绘，列出仍沿用旧造型的图标名称。'],
-   [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','对照指定关卡地块与徽章的造型、结构和材质，指出未重绘的关卡或部位。'],
-   [/士兵|武将|人物|角色/,'characters','士兵与角色','对照指定士兵与角色的造型、装备和材质，列出仍沿用旧形象的对象。'],
-   [/字形|字体|字效|(?:文字|文案|数值).{0,20}(?:风格|笔画|材质)|(?:重绘|重画|重做).{0,20}(?:文字|文案)/,'lettering','字形与文案','按要求核对标题、标签、按钮和数值的字形、笔画、描边与材质，并核对明确要求替换的文案。'],
-  ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'本项只对用户明确要重绘的目标作硬性判定。'+requirement+' 保留可识别的功能符号，核对造型、底板、材质或字形是否实质改变。范围内没有明确重绘目标时记录实际情况。'})),
-  {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:'核对静态图可见的功能入口、状态、文案及数值，确保原内容按要求保留，以及明确要求修改的内容和重绘项目已经落实。点击行为、动画和没有呈现的弹层留待交互验证。'},
+   [/图标|徽章|按钮图形/,'icons','图标','底板、边框、材质或主体画法存在实质重绘即可通过，保留功能符号和可辨识的轮廓。指定图标的主要画法基本沿用底图时，指出具体漏绘部位。关卡徽章归关卡地块项。'],
+   [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','分别核对要求重绘的地块和徽章。外观已有实质重绘时，保留勾、锁等状态符号和原节点外框可通过。具体地块或徽章基本沿用底图时，指出漏绘的节点。'],
+   [/士兵|武将|人物|角色/,'characters','士兵与角色','保留角色和士兵的身份与站位。造型、装备或主要材质发生实质重绘即可通过。角色缺失或身份被改变归可见功能项。'],
+   [/字形|字体|字效|(?:文字|文案|数值).{0,20}(?:风格|笔画|材质)|(?:重绘|重画|重做).{0,20}(?:文字|文案)/,'lettering','字形与文案','核对主要文字与用户点名的字形是否有实质重绘。整体字形已落实且文字内容正确时，可读、风格相容的小字仅有笔画或描边微差，记为优化建议。文案替换是否正确归可见功能项。'],
+  ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'明确要求重绘的目标存在实质漏绘时才判失败。'+requirement})),
+  {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:'核对静态图中的功能入口、功能身份（含明确要求保留的角色或资源）、实际状态、文案及数值。入口或角色缺失、功能身份画错、可见状态或内容改变、明确指定的文案替换未完成属于失败。重绘是否到位归各重绘项。点击行为、动画和没有呈现的弹层留待交互验证。'},
   {id:'icon-readability',label:'实际尺寸下的图标辨识度',blocking:false,requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
   {id:'lighting-hierarchy',label:'光效层级',blocking:false,requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
   {id:'material-consistency',label:'材质一致性',blocking:false,requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
  ];
- return {protocol:'canvas-restyle-review-v2',images,checks};
+ return {protocol:canvasRestyleReviewProtocol,images,checks};
 }
 
 export function canvasRestyleReviewResult(context,candidateSha256,executorId,value){
- const {checks,images}=context.canvasReview;
+ const {protocol,checks,images}=context.canvasReview;
+ const allowAdvice=protocol===canvasRestyleReviewProtocol;
+ const statuses=allowAdvice?['pass','failed','uncertain','advice']:['pass','failed','uncertain'];
  const requiredDigests=[...new Set(images.map(image=>image.sha256))].sort();
  const valid=value?.method==='actual-image-comparison'&&value.role==='independent-reviewer'&&
   typeof value.reviewerId==='string'&&value.reviewerId.trim()&&value.reviewerId.trim()!==executorId&&
@@ -82,12 +86,14 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
  const items=checks.map(({id,label,blocking})=>{
   const item=valid&&value.items?.[id];
   const check={id,label,...(typeof blocking==='boolean'?{blocking}:{})};
-  if(!item||!['pass','failed','uncertain'].includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
+  if(!item||!statuses.includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
    return {...check,status:'uncertain',evidence:'缺少对照原图与本次返回的独立核对记录。'};
-  const revisionInstruction=typeof item.revisionInstruction==='string'?item.revisionInstruction.replace(/\s+/g,' ').trim():'';
-  return {...check,status:item.status,evidence:item.evidence.trim(),...(item.status==='failed'&&revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{})};
+  const needsRevision=item.status==='failed'||item.status==='advice';
+  const revisionInstruction=needsRevision&&typeof item.revisionInstruction==='string'?item.revisionInstruction.replace(/\s+/g,' ').trim():'';
+  const issueKey=allowAdvice&&needsRevision&&typeof item.issueKey==='string'?item.issueKey.trim().toLowerCase():'';
+  return {...check,status:item.status,evidence:item.evidence.trim(),...(revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{}),...(/^[a-z0-9][a-z0-9-]{0,63}$/.test(issueKey)?{issueKey}:{})};
  });
  const required=items.filter(item=>item.blocking!==false);
- const status=required.some(item=>item.status==='failed')?'failed':required.every(item=>item.status==='pass')?'pass':'uncertain';
+ const status=required.some(item=>item.status==='failed')?'failed':required.every(item=>item.status==='pass'||item.status==='advice')?'pass':'uncertain';
  return {status,inputDigest:context.inputDigest,candidateSha256,sourceSha256s:requiredDigests,...(valid?{reviewerId:value.reviewerId.trim()}:{}),items};
 }

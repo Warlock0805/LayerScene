@@ -2121,6 +2121,8 @@ test('对话整体稿按原合同取得唯一图片许可，冷重开显示已�
  assert.match(instructions,/原生宿主的 hostId.*envelope\.conversation\.hostId/);
  assert.match(instructions,/GET 连接检查[\s\S]*operation:"execution-claim"[\s\S]*operation:"execution-start"[\s\S]*operation:"claim-dispatch"/);
  assert.match(instructions,/interface:"current-session direct handoff \+ authenticated HTTP callback"/);
+ assert.match(execution,/LAYERSCENE_VISUAL_CAPTURE_CODE/);
+ assert.ok(!execution.includes(context.parameters.prompt),'领取说明只传捕获代码和参数摘要，完整提示词留在冻结数据');
  assert.equal(instructions.includes(callback.token),false);
  const duplicate=await claim();
  assert.equal(duplicate.claimGranted,false);
@@ -2161,11 +2163,19 @@ test('对话整体稿按原合同取得唯一图片许可，冷重开显示已�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
  const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
- await writeFile(context.storage.rawResultPath,raw,{flag:'wx'});
+ const captureRunner=fileURLToPath(new URL('../../src/bridge/visual-return-runner.mjs',import.meta.url));
+ const capture=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,[captureRunner,...args],{windowsHide:true})).stdout);
+ const {stagingPath,parameters}=await capture('prepare',context.storage.directory,context.storage.parametersSha256);
+ assert.deepEqual(parameters,context.parameters);
+ await writeFile(stagingPath,raw,{flag:'wx'});
+ const archived=await capture('save',context.storage.directory,stagingPath);
+ assert.equal(archived.rawResultPath,context.storage.rawResultPath);
+ assert.equal(archived.pngPath,context.storage.candidatePngPath);
+ assert.deepEqual(await readFile(archived.pngPath),png);
  const source={host:envelope.conversation.hostId,interface:'current-session direct handoff + authenticated HTTP callback',responseId:'controlled-direct-visual-return'};
  const complete=source=>f.call(callback.url,{requestId,targetThreadId:currentThread,status:'completed',response:'受控夹具原图回流',source,
   result:{projectId:context.projectId,pageId:context.pageId,inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,
-   rawResultPath:context.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/png',encoding:'base64',sha256:sha(png)}}},{Authorization:'Bearer '+callback.token});
+   rawResultPath:archived.rawResultPath,rawResultSha256:archived.rawResultSha256,png:archived.png}},{Authorization:'Bearer '+callback.token});
  assert.equal((await complete({...source,host:'wrong-host'})).httpStatus,409);
  const finished=await complete(source);
  assert.equal(finished.httpStatus,200,finished.error);

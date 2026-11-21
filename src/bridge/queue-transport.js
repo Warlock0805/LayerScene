@@ -4,6 +4,8 @@ import os from 'node:os';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
+import { visualReturnCaptureCode } from './visual-return-capture.js';
+import { canvasRestyleReviewProtocol } from '../editor/visual-preservation.js';
 
 // UTF-16 保守上界含 Windows 参数引号和转义，给可执行文件路径留余量。
 const commandSize = (executable, args) => [executable, ...args].reduce((size, arg) => size + String(arg).length * 2 + 3, 1);
@@ -37,7 +39,9 @@ function planningExecutionInstructions(coordinatorRole, directExecutorPreparatio
   ];
 }
 
-function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback',canvasReview=false) {
+function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback',context={}) {
+  const captureCode=visualReturnCaptureCode(context),canvasReview=!!context.canvasReview;
+  const gradedReview=context.canvasReview?.protocol===canvasRestyleReviewProtocol;
   return [
     '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有界面设计聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
     'context.approval 已冻结实际用户批准的范围、来源、预算及停止条件。authorizationSource=prior-chat-approval 时复用所列既有聊天批准，不重复索要授权。代理流程验收不授权生图。',
@@ -48,16 +52,20 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '连接仍受限时停止并说明：本地回写连接受限，原请求已保留，请核对连接。任何领取 POST 报错、超时或回执未知时都不得盲目重领，不得换执行路径再发一次领取；先核对原请求的真实attempt与回执，不能因连接故障重新生成。原请求已标 unknown 时先核对原记录和已有结果，不新建请求、attempt或批准。只有可靠原证据确认从未发送领取、原attempt.dispatchedAt不存在且未调用图片，并明确恢复同一请求后，才可从GET预检开始继续原请求的一次领取；身份、参数、批准与预算保持不变，证据不足继续保留unknown。',
     '领取JSON={requestId,targetThreadId,status:"running",result:{operation:"claim-dispatch",attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters}}。',
     '只在该次 POST 的直接 HTTP 200 响应 application.dispatchGranted===true 时调用一次。GET记录、重复POST、消息重放、未知回执均不授权调用；已领取或回执不明时停止核对，不重试生图。',
-    '按 imagegen skill 实际执行并展示同一返回对象。完整返回结构未知，不假定 image_url 或 output_hint；保全完整返回 JSON 与原始 PNG，不裁剪、缩放、重编码，不因保存失败重新生图。',
-    '将同一完整工具返回对象保存到 context.storage.rawResultPath 唯一路径，拒绝覆盖原文件；目录已建。可用已验证的有界 Node REPL 分片存储，不能经巨型 shell 参数或失败的 stdin 通道。禁止扫共享目录猜文件归属。',
-    '检查实际返回结构，用标准 JSON Pointer 明确指出原PNG：png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path只用于工具原返回中的绝对PNG文件路径；原文件字节原样保留。',
+    ...(captureCode?[
+      '领取前核对当前工具支持 functions.exec、image_gen__imagegen、apply_patch 和 exec_command。取得本次图片许可后，把本交接末尾 LAYERSCENE_VISUAL_CAPTURE_CODE 后的代码逐字运行一次。它使用冻结参数生图，在同一工具调用内直接保存完整返回与原 PNG，返回保存路径、摘要和实际 PNG 字段，并展示同一返回。禁止把 base64 转述为聊天文本或脚本参数。',
+      '代码返回 save-pending 时保留本次原始返回和临时文件。补存只运行同一次结果的 saveCommand，或用保留的原返回进行一次直接数据传输；如果需要明确 PNG 字段，在保存命令末尾附实际 JSON Pointer 和 encoding。缺少证据时保持原结果待核对。任何保存阻塞或未知均继续核对原请求。',
+    ]:['保全同一次完整工具返回到 context.storage.rawResultPath 和原 PNG。通过宿主可用的文件能力直接保存完整对象，明确 JSON Pointer、encoding 和原字节摘要后回写。']),
+    '保存使用原图片字节和实际返回 JSON。回写 png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path 只采用完整工具返回中实际存在的绝对 PNG 路径。',
     ...(canvasReview?[
-      '取得同一次图片后，另用 collaboration.spawn_agent、fork_turns="none" 委派一位全新独立审核者。只提供 context.canvasReview 中的冻结原图、审核项、inputDigest、本次需求以及同一次返回 PNG 的路径和摘要。生成执行者不担任审核者。若原返回内联图片，先在本次 storage.directory 写独立 canvas-review.png 供审核，字节必须与真实返回 PNG 一致。审核者不领取图片调用，不接收回写凭据。',
-      '审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。依据冻结的检查范围，关键项核对实质偏差，blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed 或 uncertain，且用 evidence 说明位置和原因。发现偏差时另写 revisionInstruction，用一句不超过 180 字的可执行指令说明改哪里、怎么改和相关保留约束。实际执行者将独立审核者原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:"pass"或"failed"或"uncertain",evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。',
+      '从保存回执取得同一次 PNG 的 pngPath 和 png.sha256 后，另用 collaboration.spawn_agent、fork_turns="none" 委派一位全新独立审核者。只提供 context.canvasReview 中的冻结原图、审核项、inputDigest、本次需求及该 PNG 路径和摘要。生成执行者不担任审核者。审核者不领取图片调用，不接收回写凭据。',
+      ...(gradedReview?['按冻结检查范围判定。failed 用于明确、实质的验收失败，uncertain 用于关键证据不足，advice 用于已满足关键要求且仍可优化。可识别功能符号的保留与可读小字的微差可通过或记为 advice。每个问题归于最直接的检查项；其他项确需引用同一观察时，使用同一个 issueKey（小写字母、数字、连字符，最多 64 字符），只保留一条修订指令。']:[]),
+      `审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed、uncertain${gradedReview?' 或 advice':''}，且用 evidence 说明位置和原因。发现偏差时用 revisionInstruction 写一句不超过 180 字的可执行指令。实际执行者将原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:实际结论,evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"${gradedReview?',issueKey:"同一问题的标识，可省略"':''}}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。`,
     ]:[]),
     `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${canvasReview?',canvasReview?':''}}}。`,
     '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
     '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
+    ...(captureCode?['LAYERSCENE_VISUAL_CAPTURE_CODE',captureCode]:[]),
   ];
 }
 
@@ -71,7 +79,7 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
       ...artifactInstructionsFor(envelope),
       ...callbackInstructions,
     ]),
-    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',!!envelope.context?.canvasReview),
+    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',envelope.context),
   ];
 }
 
@@ -203,7 +211,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'context.assemblyScope存在时，在同次实际单件审核和原skill完整交付核验后，继续实际观察冻结源图与合格原PNG的主体比例、透明留白及独立文字；不增加生图调用。completed的result另附assemblyObservation={observationMethod:"actual-image-review",sourceReferenceId:context.assemblyScope.source.id,sourceSha256:原源图摘要,evidence:"实际源图与交付对照依据",image:{referenceBBox:原identity.bbox,placement:{x,y,width,height,rotation},z,evidence:"交付主体显示框观察依据"},texts:[{textRef:context.assemblyScope.texts中稳定归属,placement:{x,y,width,height,rotation},style:{fontFamily,fontSize,color,textAlign,fontWeight,lineHeight},z,evidence:"实际文字框及样式依据",createNew:true或instanceId:已冻结文字对象}]}。源框不等于交付placement，不能模板推断。无可靠观察仅暂停对应成员。',
         'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
         '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
-      ] : visual ? visualDraftInstructions(undefined,!!envelope.context.canvasReview) : pageCloseout ? [
+      ] : visual ? visualDraftInstructions(undefined,envelope.context) : pageCloseout ? [
         '这是原工程组件制作聊天的页级文字与装配收尾请求。读取 context.protocol 对应的随附 docs/scene-assembly.md；沿原 batchId、closeoutId、requestId 处理，不授予图片调用，不创建新制作任务。',
         '实际查看 context.source 与 context.assets 中冻结原图和具体合格PNG，核对摘要与版本；观察 context.page 当前画布、context.members 与全部 context.texts，逐项处理独立文字和待装配图片。',
         '通过原callback认证回写status="completed"及真实response/source，result.pageCloseout={observationMethod:"actual-image-review",sourceReferenceId:context.source.id,sourceSha256:context.source.sha256,pageDigest:context.pageDigest,evidence:"实际观察依据",plan:{images,texts}}。装配后新收尾请求实际对照整屏再用review:{status:"pass"或"revise",reviewer}替代plan；无可靠方案时用gaps字符串数组，plan与review不同时提交。',

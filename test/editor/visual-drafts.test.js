@@ -976,6 +976,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const args=process.argv.slice(2);let message=args[args.indexOf('--message')+1];
 const pointer=message.split('\nLAYERSCENE_REQUEST_FILE_JSON\n')[1];
+const fixedCode=message.split('\nLAYERSCENE_VISUAL_CAPTURE_CODE\n')[1]?.split('\nLAYERSCENE_REQUEST_FILE_JSON\n')[0];
 if(pointer){
  const {path,sha256}=JSON.parse(pointer),bytes=await readFile(path);
  if(createHash('sha256').update(bytes).digest('hex')!==sha256)throw new Error('交接摘要不符');
@@ -984,7 +985,7 @@ if(pointer){
 const [instructions,json]=message.split('\nLAYERSCENE_REQUEST_JSON\n'),e=JSON.parse(json);
 const probe=await fetch(new URL('/',e.callback.url),{method:'GET'});
 const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'本地回写连接受限，原请求保留；尚未领取调用，请核对连接后继续原请求'})});
-await writeFile(args[0],JSON.stringify({instructions,probeStatus:probe.status,callbackStatus:response.status}));
+await writeFile(args[0],JSON.stringify({instructions,fixedCode,probeStatus:probe.status,callbackStatus:response.status}));
 process.stdout.write('controlled-local-callback');
 `);
  let original;const queue=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(directory,'messages')});
@@ -992,8 +993,8 @@ process.stdout.write('controlled-local-callback');
  let p;for(let i=0;i<200;i++){p=(await f.call(f.base)).value;if(p.visualDrafts.requests[0]?.status==='unknown')break;await new Promise(resolve=>setTimeout(resolve,10));}
  assert.equal(p.visualDrafts.requests[0].status,'unknown');assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts[0].dispatchedAt,undefined);
  let delivered;for(let i=0;i<200;i++){try{delivered=JSON.parse(await readFile(log,'utf8'));break;}catch(error){if(error.code!=='ENOENT'&&!(error instanceof SyntaxError))throw error;await new Promise(resolve=>setTimeout(resolve,10));}}assert.ok(delivered);assert.equal(delivered.probeStatus,200);assert.equal(delivered.callbackStatus,200);
- assert.match(delivered.instructions,/普通 Node 脚本.*exec_command.*require_escalated/);assert.match(delivered.instructions,/领取前.*GET.*连接检查/);assert.match(delivered.instructions,/一次.*POST/);assert.match(delivered.instructions,/领取.*未知.*不得盲目重领/);assert.match(delivered.instructions,/不初始化.*Codex.*不修改.*安全/);
- assert.match(delivered.instructions,/LAYERSCENE_VISUAL_CAPTURE_CODE[\s\S]*generatedReturn/);assert.doesNotMatch(delivered.instructions,/apply_patch/);
+ assert.match(delivered.instructions,/普通 Node 脚本.*exec_command.*require_escalated/);assert.match(delivered.instructions,/领取前.*GET.*连接检查/);assert.match(delivered.instructions,/一次.*POST/);assert.match(delivered.instructions,/回执未知.*只核对原请求，不重领/);assert.match(delivered.instructions,/不初始化.*Codex.*不修改.*安全/);
+ assert.match(delivered.fixedCode,/visual-authorization-runner.mjs/);assert.match(delivered.fixedCode,/generatedReturn/);assert.ok(!delivered.fixedCode.includes(original.callback.token));assert.doesNotMatch(delivered.instructions,/apply_patch/);
  const retry=await submit(f,context,'blocked-new-connection');assert.equal(retry.result.status,400);assert.match(retry.result.value.error,/待核实/);assert.equal((await f.call(f.base)).value.visualDrafts.attempts.length,1);
  // 外部受控执行者未发领取、未调用图片；明确恢复时只向原callback领取同一attempt。
  const continued=await claim(f,original);assert.equal(continued.value.application.dispatchGranted,true);p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts[0].id,original.context.attemptId);assert.ok(p.visualDrafts.attempts[0].dispatchedAt);

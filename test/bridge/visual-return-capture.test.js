@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {runInNewContext} from 'node:vm';
 import {currentSessionVisualExecutionInstructions} from '../../src/bridge/queue-transport.js';
 import {archiveNativeVisualReturn,visualReturnProtocol} from '../../src/editor/visual-return.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {createServer} from 'node:http';
 
 const runner=fileURLToPath(new URL('../../src/bridge/visual-return-runner.mjs',import.meta.url));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -63,6 +66,65 @@ test('固定执行代码只读取参数并生图，原 PNG 用于审核且服务
  const raw=await readFile(receipt.rawResultPath);
  assert.equal(raw.toString('utf8'),JSON.stringify(actual));
  assert.deepEqual(await readFile(path),png);
+});
+
+for(const outcome of ['null-success','rejected','reservation-receipt-lost','image-receipt-lost','wrong-attempt'])test('固定生图授权回执：'+outcome,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-visual-auth-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const directory=join(root,'visual-drafts','receipt-attempt');await mkdir(directory,{recursive:true});
+ const parameters={prompt:'受控视觉参数',transparent_background:false},parametersSha256=await freezeParameters(directory,parameters);
+ const context={kind:'visual-draft',attemptId:'receipt-attempt',inputDigest:hash('input'),requestDigest:hash('request'),parameters,
+  storage:{directory,parametersSha256,rawResultPath:join(directory,'raw-result.json'),returnProtocol:visualReturnProtocol}};
+ const requestId='receipt-request',targetThreadId='00000000-0000-0000-0000-000000000021',token='0'.repeat(64);
+ const operations=[],executorId='/root/fixture',execution={executorId};
+ const {server,origin}=await startTestServer(()=>createServer(async(req,res)=>{
+  operations.push(req.method==='GET'?'connection':null);
+  if(req.method==='GET'){res.writeHead(200).end();return;}
+  assert.equal(req.url,'/api/visual-codex/callback/'+requestId);assert.equal(req.headers.authorization,'Bearer '+token);
+  const chunks=[];for await(const b of req)chunks.push(b);
+  const event=JSON.parse(Buffer.concat(chunks));assert.equal(event.requestId,requestId);assert.equal(event.targetThreadId,targetThreadId);
+  const {operation}=event.result;operations[operations.length-1]=operation;
+  let status='running',application;
+  if(operation==='execution-claim'){
+   assert.equal(event.result.executorId,executorId);
+   if(outcome==='reservation-receipt-lost'){req.socket.destroy();return;}
+   status='queued';application={status:'execution-reserved',executionGranted:true};
+  }
+  if(operation==='execution-start')application={status:'execution-started'};
+  if(operation==='claim-dispatch'){
+   assert.deepEqual(event.result.parameters,parameters);
+   if(outcome==='image-receipt-lost'){req.socket.destroy();return;}
+   if(outcome==='rejected'){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'受控权限被拒'}}));return;}
+   application={status:'dispatch-authorized',dispatchGranted:true,attemptId:outcome==='wrong-attempt'?'another-attempt':context.attemptId,parameters};
+  }
+  res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({requestId,targetThreadId,status,error:null,context,execution,application}));
+ }));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const envelope={requestId,targetThreadId,context,executionContract:{protocol:'planning-execution-v1',maxConcurrency:2},callback:{url:origin+'/api/visual-codex/callback/'+requestId,token}};
+ const path=join(root,'receipt.envelope.json'),source='LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(envelope);
+ await writeFile(path,source);const handoff={path,sha256:hash(source),requestId,targetThreadId};
+ const instructions=currentSessionVisualExecutionInstructions(envelope,true,handoff);
+ const code=instructions[instructions.indexOf('LAYERSCENE_VISUAL_CAPTURE_CODE')+1];assert.ok(code);assert.ok(!code.includes(token));
+ let calls=0;const records=new Map(),reported=[],png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const tools={async exec_command({cmd}){
+  const execute=promisify(execFile);
+  try{const {stdout}=await execute(process.platform==='win32'?'powershell.exe':'/bin/sh',process.platform==='win32'?['-NoProfile','-NonInteractive','-Command',cmd]:['-c',cmd],{windowsHide:true});return {exit_code:0,output:stdout};}
+  catch(error){return {exit_code:error.code,output:error.stderr};}
+ },async image_gen__imagegen(input){
+  calls++;assert.deepEqual(JSON.parse(JSON.stringify(input)),parameters);
+  return {image_url:'data:image/png;base64,'+png.toString('base64'),output_hint:`Generated images are saved to ${directory} as ${join(directory,'mock.png')} by default.\n`};
+ }};
+ const execute=()=>runInNewContext(`(async()=>{${code}\n})()`,{tools,load:key=>records.get(key),store:(key,value)=>records.set(key,value),text:r=>reported.push(r),generatedImage:()=>{},
+  visualExecutionInput:{executorId,capacity:1,evidence:"已核对的受控 Way '标识'"}});
+ await execute();
+ const expected=outcome==='reservation-receipt-lost'?['connection','execution-claim']:['connection','execution-claim','execution-start','claim-dispatch'];
+ assert.deepEqual(operations,expected);
+ assert.equal(calls,outcome==='null-success'?1:0);
+ assert.equal(JSON.stringify(reported).includes(token),false);
+ if(outcome==='rejected')assert.match(JSON.stringify(reported),/受控权限被拒/);
+ if(outcome.endsWith('receipt-lost')||outcome==='wrong-attempt')assert.match(JSON.stringify(reported),/unknown/);
+ await assert.rejects(execute(),/本次调用已开始|原回执/);
+ assert.deepEqual(operations,expected);
 });
 
 test('保存阻塞时保留同次完整返回，明确字段后补存，拒绝覆盖不同结果',async t=>{

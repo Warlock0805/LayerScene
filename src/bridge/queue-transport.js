@@ -25,22 +25,27 @@ const callbackInstructions = [
   'EACCES/EPERM且未取得HTTP响应表示本机连接受限，不等于平台审批拒绝。明确平台审批拒绝时保留原任务与结果，不得通过更换工具、通道或反复转述授权执行被拒动作。领取POST已发送但响应未知时先核对原记录，不得盲目重领、替换执行者或建立新任务；缺少查询权限时由原协调者核对同一请求。',
 ];
 
-function planningExecutionInstructions(coordinatorRole, directExecutorPreparation) {
+function planningExecutionInstructions(coordinatorRole, directExecutorPreparation, fixedVisual=false) {
   const directHandoffScope = directExecutorPreparation ? '、本次直接领取回执随附的原执行说明' : '';
   return [
     `本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程${coordinatorRole}；临时执行者不是用户可见聊天，不建立新职责聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。`,
     `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封${directHandoffScope}、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
     `只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
     ...(directExecutorPreparation??[]),
+    ...(fixedVisual?[
+      '视觉稿临时执行者用下方固定代码处理 operation:"execution-claim" 和 operation:"execution-start" 的原回执。执行者只填写实际 executorId、已核对 capacity 和真实 evidence，原请求编号、回写地址与凭据由脚本从冻结信封读取。'
+    ]:[
     '临时执行者就绪后向原callback.url认证回写status="running",result={operation:"execution-claim",executorId:实际临时执行者标识,coordinatorThreadId:原targetThreadId,capacity:原协调者核对的真实并发容量,evidence:"实际可用槽及委派依据"}。HTTP200且application.executionGranted===true的唯一直接回执才可开始处理；这只是执行名额，不是图片调用许可。',
     '明确executionGranted=false且application.status="execution-queued"时尚未领取，可保持等待并稍后对同一任务申请名额；already-claimed、超时、回执未知均不得再次开始。领取响应未知先回写unknown，沿原任务核对，禁止重新领取、另建任务或消费图片。',
     '收到唯一名额后，由实际执行者在开始处理冻结输入时回写status="running",result={operation:"execution-start",executorId:原实际执行者标识,coordinatorThreadId:原targetThreadId,evidence:"实际开始处理的输入、动作及宿主依据"}；只有此回写形成实际开始时间。随后执行本信封业务。视觉仍须原claim-dispatch唯一许可；图片预算与冻结参数完全保持。',
+    ]),
     '完成或明确失败由同一实际执行者回写原completed/failed，服务记录结束时间与原来源；unknown不释放名额。任何队列接收、名额预留或人为等待区间均不能充当实际工作重叠证据；真实验收须核对两个独立执行者实际工具工作及开始/结束区间。凭据仅交本任务临时执行者，不写工程或用户输出。',
   ];
 }
 
-function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback',context={}) {
-  const captureCode=visualReturnCaptureCode(context),canvasReview=!!context.canvasReview;
+function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback',context={}, {fixedVisual=false,handoff,executionContract}={}) {
+  const captureCode=fixedVisual&&!handoff?null:visualReturnCaptureCode(context,handoff,executionContract);
+  const nativeCapture=!!(fixedVisual||captureCode),canvasReview=!!context.canvasReview;
   const gradedReview=context.canvasReview?.protocol===canvasRestyleReviewProtocol;
   return [
     '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有界面设计聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
@@ -48,12 +53,18 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '仅使用当前本机实际可用的内置 image_gen.imagegen。context.toolContract 为当前 schema；实际参数严格等于 context.parameters；不得添加 model、size 或不存在参数，不使用 CLI/API/独立环境替代。',
     '调用前核对输入、修订意见与已批准范围；修订实质改变功能内容、尺寸或范围时停止该调用，回写失败并具体说明需要更新的范围或批准。',
     '本地HTTP回写使用普通 Node 脚本，通过 exec_command 执行；受限 REPL 的 fetch 出现 EACCES/EPERM 时改用可审批路径，必要时设置 sandbox_permissions=require_escalated。该脚本只连接本次指定本地服务，不初始化任何 Codex 环境，不修改系统安全设置或账号。',
+    ...(fixedVisual?[
+      '领取前由固定脚本执行无凭据 GET 连接检查，并按原请求执行至多一次 operation:"claim-dispatch" 的认证 POST。固定代码只在直接回执授予本次图片许可时调用一次内置生图。执行回执未知时只核对原请求，不重领、不更换执行者、不重新生图。',
+      '核对冻结资料、实际宿主和工具目录后，在 LAYERSCENE_VISUAL_CAPTURE_CODE 首行 pragma 后填入 const visualExecutionInput={executorId:实际临时执行者标识,capacity:原协调者核对的容量,evidence:真实依据}。无临时执行协议时直接运行原代码。仅把核对后的文字与数值填入对应字段，其余原样一次调用 functions.exec。明确仍在排队才可等容量变化后继续同一原请求。'
+    ]:[
     '领取前先用选定执行路径向 new URL("/",callback.url) 发出不带凭据的 GET 连接检查，只核对HTTP状态而不输出页面内容；服务可达后，才通过原 callback.url 认证 HTTP POST 一次性领取执行权：Authorization=Bearer 加 callback.token，Content-Type=application/json。GET仅证明连接，不授予调用权。',
     '连接仍受限时停止并说明：本地回写连接受限，原请求已保留，请核对连接。任何领取 POST 报错、超时或回执未知时都不得盲目重领，不得换执行路径再发一次领取；先核对原请求的真实attempt与回执，不能因连接故障重新生成。原请求已标 unknown 时先核对原记录和已有结果，不新建请求、attempt或批准。只有可靠原证据确认从未发送领取、原attempt.dispatchedAt不存在且未调用图片，并明确恢复同一请求后，才可从GET预检开始继续原请求的一次领取；身份、参数、批准与预算保持不变，证据不足继续保留unknown。',
     '领取JSON={requestId,targetThreadId,status:"running",result:{operation:"claim-dispatch",attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters}}。',
     '只在该次 POST 的直接 HTTP 200 响应 application.dispatchGranted===true 时调用一次。GET记录、重复POST、消息重放、未知回执均不授权调用；已领取或回执不明时停止核对，不重试生图。',
-    ...(captureCode?[
-      '领取前核对 functions.exec、image_gen__imagegen 和 exec_command 可用。取得本次图片许可后，把 LAYERSCENE_VISUAL_CAPTURE_CODE 后的代码原样运行一次。它按冻结参数生图并展示同一次结果，输出宿主保存的原图路径 pngPath、原图和完整工具返回的摘要，以及回写所需的 generatedReturn 清单。',
+    ]),
+    ...(nativeCapture?[
+      ...(fixedVisual?['固定代码按冻结参数生成并展示同一次结果，输出原图路径 pngPath、原图与完整工具返回的摘要及 generatedReturn 清单。']:
+      ['领取前核对 functions.exec、image_gen__imagegen 和 exec_command 可用。取得本次图片许可后，把 LAYERSCENE_VISUAL_CAPTURE_CODE 后的代码原样运行一次。它按冻结参数生图并展示同一次结果，输出宿主保存的原图路径 pngPath、原图和完整工具返回的摘要，以及回写所需的 generatedReturn 清单。']),
       '在既有认证完成回写的 result 中原样带上代码返回的 generatedReturn、rawResultPath、rawResultSha256 和 png。LayerScene 会读取宿主已经保存的原 PNG，校验并归档完整 JSON 与原 PNG。若结果待补存或回写失败，只保留并核对这次的原结果和回执。',
     ]:['保全同一次完整工具返回到 context.storage.rawResultPath 和原 PNG。通过宿主可用的文件能力直接保存完整对象，明确 JSON Pointer、encoding 和原字节摘要后回写。']),
     '保存使用原图片字节和实际返回 JSON。回写 png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path 只采用完整工具返回中实际存在的绝对 PNG 路径。',
@@ -63,7 +74,7 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
       ...(gradedReview?['按冻结检查范围判定。failed 用于明确、实质的验收失败，uncertain 用于关键证据不足，advice 用于已满足关键要求且仍可优化。可识别功能符号的保留与可读小字的微差可通过或记为 advice。每个问题归于最直接的检查项；其他项确需引用同一观察时，使用同一个 issueKey（小写字母、数字、连字符，最多 64 字符），只保留一条修订指令。']:[]),
       `审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed、uncertain${gradedReview?' 或 advice':''}，且用 evidence 说明位置和原因。发现偏差时用 revisionInstruction 写一句不超过 180 字的可执行指令。实际执行者将原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:实际结论,evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"${gradedReview?',issueKey:"同一问题的标识，可省略"':''}}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。`,
     ]:[]),
-    `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${captureCode?',generatedReturn':''}${canvasReview?',canvasReview?':''}}}。`,
+    `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${nativeCapture?',generatedReturn':''}${canvasReview?',canvasReview?':''}}}。`,
     ...(canvasReview?['最终审核沿同一 callback、原图摘要和原来源发送完成回写，移除 operation 字段，附上独立审核结论。审核不可用时可直接回写最终状态并说明原因，叠境保留原候选。']:[]),
     '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
     '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
@@ -71,7 +82,8 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
   ];
 }
 
-export function currentSessionVisualExecutionInstructions(envelope,acknowledgement) {
+export function currentSessionVisualExecutionInstructions(envelope,acknowledgement,handoff) {
+  const fixedVisual=!!(handoff&&visualReturnCaptureCode(envelope.context));
   return [
     '原界面设计聊天先核对本次直接领取回执 claimGranted=true，再核对 handoff.path 原字节 SHA-256 等于 handoff.sha256 及原信封的 requestId、targetThreadId、工程、界面和版本。',
     ...(acknowledgement?['唤醒脚本返回 handoffConfirmation 时，沿其中的 receivedAt 和 expiresAt 继续。使用旧领取方式时，原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 和 expiresAt 确认送达，expiresAt 是原提交起实际开始的绝对上限。收到确认后立即委派。拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
@@ -80,8 +92,8 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
       '以下由同一次委派的实际执行者处理。核对冻结资料、实际宿主与原回写连接，再按原协议领取执行名额及登记实际开始。图片调用前仍须取得本次唯一图片许可。',
       ...artifactInstructionsFor(envelope),
       ...callbackInstructions,
-    ]),
-    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',envelope.context),
+    ],fixedVisual),
+    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',envelope.context,{fixedVisual,handoff:fixedVisual?handoff:undefined,executionContract:envelope.executionContract}),
   ];
 }
 
@@ -110,6 +122,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const pageCloseout=envelope.context?.kind==='page-closeout';
       const suite=envelope.context?.kind==='suite-plan';
       const visual=envelope.context?.kind==='visual-draft';
+      const fixedVisual=visual&&!!visualReturnCaptureCode(envelope.context);
       const component=envelope.context?.kind==='component-generation';
       const componentResume=envelope.context?.kind==='component-generation-resume';
       const recoveryProbe=componentResume&&!!envelope.context?.recoveryProbe;
@@ -213,7 +226,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'context.assemblyScope存在时，在同次实际单件审核和原skill完整交付核验后，继续实际观察冻结源图与合格原PNG的主体比例、透明留白及独立文字；不增加生图调用。completed的result另附assemblyObservation={observationMethod:"actual-image-review",sourceReferenceId:context.assemblyScope.source.id,sourceSha256:原源图摘要,evidence:"实际源图与交付对照依据",image:{referenceBBox:原identity.bbox,placement:{x,y,width,height,rotation},z,evidence:"交付主体显示框观察依据"},texts:[{textRef:context.assemblyScope.texts中稳定归属,placement:{x,y,width,height,rotation},style:{fontFamily,fontSize,color,textAlign,fontWeight,lineHeight},z,evidence:"实际文字框及样式依据",createNew:true或instanceId:已冻结文字对象}]}。源框不等于交付placement，不能模板推断。无可靠观察仅暂停对应成员。',
         'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
         '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
-      ] : visual ? visualDraftInstructions(undefined,envelope.context) : pageCloseout ? [
+      ] : visual ? visualDraftInstructions(undefined,envelope.context,{fixedVisual}) : pageCloseout ? [
         '这是原工程组件制作聊天的页级文字与装配收尾请求。读取 context.protocol 对应的随附 docs/scene-assembly.md；沿原 batchId、closeoutId、requestId 处理，不授予图片调用，不创建新制作任务。',
         '实际查看 context.source 与 context.assets 中冻结原图和具体合格PNG，核对摘要与版本；观察 context.page 当前画布、context.members 与全部 context.texts，逐项处理独立文字和待装配图片。',
         '通过原callback认证回写status="completed"及真实response/source，result.pageCloseout={observationMethod:"actual-image-review",sourceReferenceId:context.source.id,sourceSha256:context.source.sha256,pageDigest:context.pageDigest,evidence:"实际观察依据",plan:{images,texts}}。装配后新收尾请求实际对照整屏再用review:{status:"pass"或"revise",reviewer}替代plan；无可靠方案时用gaps字符串数组，plan与review不同时提交。',
@@ -269,7 +282,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '协调者取得执行权后，依据原执行者实际开始回报回写status="running",result={operation:"execution-start",taskId:context.id,coordinatorThreadId:原targetThreadId,executorId:原执行者标识,evidence:"实际开始读取本件冻结输入的依据"}，随后执行原组件事务。重复claim返回executionGranted=false；回执未知先核对原记录，不替换执行者重做。没有临时执行能力时回写execution-wait，保留同一taskId/coordinatorThreadId及真实原因，暂停该成员。',
         '接续信封的execution.executorId存在时，通过collaboration.followup_task把同一原任务交回该执行者，保留原请求和原账本，不再次spawn或领取；原执行者不可用则报告核对原委派，不猜测旧执行已结束。execution.startedAt存在时不重复开始。继续协调不重新授予原图片许可。',
         '协调者持有唯一工程callback凭据，所有事务和completed均由该协调者提交，result另含coordinatorThreadId=原targetThreadId、executorId=原execution.executorId；字段和Bearer只核对原请求归属，不替代原生宿主身份或平台审批。临时执行者按随附工作流负责本件实际候选审核、预算内合法修正和独立文字布局观察，向协调者返回实际观察与同次原返回路径。只有协调者取得本次advance直接dispatchGranted:true后，才将原work唯一许可及冻结参数传给限定执行者；执行者报告实际工具开始，协调者成功登记image-started后才指示该次调用。完整返回保全或保存失败只补存同次对象，未知不再调用。每次alpha仍派发全新fork_turns="none"执行者，只传已审核中间图与冻结参数、attempt和保存路径；这不扩大原图片容量或额度。普通文字保持可编辑。',
-      ]:envelope.executionContract?planningExecutionInstructions(coordinatorRole):[];
+      ]:envelope.executionContract?planningExecutionInstructions(coordinatorRole,undefined,fixedVisual):[];
       const artifactInstructions=artifactInstructionsFor(envelope);
       const callbackConnectionInstructions=!management&&!diagnostic&&envelope.callback?callbackInstructions:[];
       const workflowVerificationInstructions=envelope.context?.workflow?[
@@ -280,7 +293,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:selection?envelope.currentSessionPreparation.completion.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (management || diagnostic || wake || selection || commandSize(executable, args()) > commandLimit) {
+      if (management || diagnostic || wake || selection || fixedVisual || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });
@@ -288,6 +301,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           const bytes = Buffer.from(message, 'utf8');
           await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
           const pointer={requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,path,sha256:createHash('sha256').update(bytes).digest('hex')};
+          const fixedVisualCode=fixedVisual?visualReturnCaptureCode(envelope.context,pointer,envelope.executionContract):null;
           const wakeClaimCode=wake&&envelope.currentSessionStatus?wakeClaimExecution(pointer):null;
           if(management)managementMessage={path,sha256:pointer.sha256};if(diagnostic){diagnosticMessage={path,sha256:pointer.sha256};Object.assign(diagnosticMessage,diagnosticExecution({...pointer,diagnostic:envelope.diagnostic}));}
           message = [
@@ -300,6 +314,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
             `不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`]),
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
             ...(wakeClaimCode?['LAYERSCENE_WAKE_CLAIM_CODE',wakeClaimCode]:[]),
+            ...(fixedVisualCode?['LAYERSCENE_VISUAL_CAPTURE_CODE',fixedVisualCode]:[]),
             'LAYERSCENE_REQUEST_FILE_JSON',
             JSON.stringify(pointer),
             ...(diagnosticMessage?['LAYERSCENE_DIAGNOSTIC_CODE',diagnosticMessage.code]:[]),

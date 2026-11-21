@@ -227,9 +227,10 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      if(route.handoffAcknowledgement)route.claimTokenDigest=sha(input.token);
      await save();
     }
-    return {sessionId,requestId,claimGranted,handoff:{path,sha256:route.digest},
+    const handoff={path,sha256:route.digest};
+    return {sessionId,requestId,claimGranted,handoff,
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
-     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement)}:{}),
+     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement,{...handoff,requestId,targetThreadId:envelope.targetThreadId})}:{}),
      ...(claimGranted&&route.handoffAcknowledgement&&route.executionProtocol==='component-image-coordination-v1'?{executionInstructions:currentSessionComponentExecutionInstructions(envelope)}:{}),
      ...(claimGranted&&route.handoffAcknowledgement?{acknowledgement:true}:{}),
     };

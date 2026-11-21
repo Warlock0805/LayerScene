@@ -2231,6 +2231,28 @@ test('接收回执权威记录保存失败保留原时限，工程镜像可补�
  assert.equal(f.wakes.length,1);
 });
 
+test('主聊天委派的固定脚本使用真实本机回执，依次登记开始并只授予一次生图许可',async t=>{
+ const f=await directVisualFixture(t,'direct-fixed-visual-receipts'),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ assert.match(grant.executionInstructions.join('\n'),/visual-authorization-runner\.mjs/);
+ assert.equal(grant.executionInstructions.join('\n').includes(envelope.callback.token),false);
+ const runner=fileURLToPath(new URL('../../src/bridge/visual-authorization-runner.mjs',import.meta.url));
+ const metadata=Buffer.from(JSON.stringify({executorId:directVisualExecutor.executorId,capacity:1,evidence:'受控原委派和执行者'})).toString('hex');
+ const run=async sha256=>JSON.parse((await promisify(execFile)(process.execPath,
+  [runner,grant.handoff.path,sha256,f.requestId,currentThread,metadata],{windowsHide:true})).stdout);
+ const wrong=await run('0'.repeat(64));assert.equal(wrong.dispatchGranted,false);
+ assert.equal((await f.request()).execution.reservedAt,undefined);
+ const first=await run(grant.handoff.sha256);
+ assert.deepEqual(first,{status:'dispatch-authorized',dispatchGranted:true,requestId:f.requestId,attemptId:c.attemptId});
+ assert.equal((await f.request()).application?.dispatchGranted,false,'只读查询没有图片许可');
+ const second=await run(grant.handoff.sha256);
+ assert.equal(second.dispatchGranted,false);
+ assert.equal(second.step,'execution-claim');
+ const persisted=(await f.call(f.base)).visualDrafts;
+ assert.deepEqual(persisted.attempts.map(attempt=>[attempt.id,!!attempt.dispatchedAt]),[[c.attemptId,true]]);
+ assert.equal(persisted.candidates.length,0);
+});
+
 test('对话整体稿按原合同取得唯一图片许可，冷重开显示已认证的实际执行区间',async t=>{
  t.mock.timers.enable({apis:['Date']});
  const f=await directVisualFixture(t,'direct-visual-execution-contract',{fromDialogue:true}),{claim,inputDigest,requestId}=f;

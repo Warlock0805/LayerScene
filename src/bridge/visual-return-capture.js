@@ -4,13 +4,36 @@ import {nativeImagePath,nativeRawTemplateLimit,visualReturnProtocol} from '../ed
 import {base64Bytes,sha256Bytes,utf8Bytes} from './visual-return-digest.js';
 
 const runner=fileURLToPath(new URL('./visual-return-runner.mjs',import.meta.url));
+const authorizationRunner=fileURLToPath(new URL('./visual-authorization-runner.mjs',import.meta.url));
 
-async function capture({key,prepare,rawResultPath,templateLimit}){
- if(load(key))throw new Error('本次调用已开始。沿原返回核对。');
+async function capture({key,prepare,authorization,rawResultPath,templateLimit},executor){
+ if(load(key))throw new Error('本次调用已开始或原回执待核对。');
  const ready=await tools.exec_command(prepare);
  if(ready.exit_code!==0)throw new Error('本次生图冻结参数无法读取');
  const {parameters}=JSON.parse(ready.output.trim());
  if(typeof parameters?.prompt!=='string')throw new Error('本次生图冻结参数无效');
+ if(load(key))throw new Error('本次调用已开始或原回执待核对。');
+ if(authorization){
+  if(typeof tools.image_gen__imagegen!=='function')throw new Error('当前执行者缺少内置生图工具。');
+  const {options,requestId,attemptId,scheduled}=authorization;
+  if(scheduled&&(typeof executor?.executorId!=='string'||!/^[-\w/]{1,180}$/.test(executor.executorId)||
+     typeof executor.evidence!=='string'||!executor.evidence.trim()||!Number.isInteger(executor.capacity)||executor.capacity<1||executor.capacity>2))
+   throw new Error('请传入已核对的实际临时执行者资料。');
+  const fields=scheduled?{executorId:executor.executorId,capacity:executor.capacity,evidence:executor.evidence}:{};
+  if(fields.executorId?.length>180||fields.evidence?.length>2000)throw new Error('临时执行者资料过长。');
+  const metadata=Array.from(utf8Bytes(JSON.stringify(fields)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  store(key,{authorization:'pending'});
+  let receipt;
+  try{
+   const result=await tools.exec_command({...options,cmd:options.cmd+" '"+metadata+"'"});
+   if(result.exit_code===0)receipt=JSON.parse(result.output.trim());
+  }catch{}
+  if(receipt?.status!=='dispatch-authorized'||receipt.dispatchGranted!==true||receipt.requestId!==requestId||receipt.attemptId!==attemptId){
+   if(receipt?.dispatchGranted===false&&['queued','unavailable'].includes(receipt.status))store(key,null);
+   text(receipt?.dispatchGranted===false?receipt:{status:'unknown',dispatchGranted:false,error:'生图授权回执未确认，请核对同一原请求。'});
+   return;
+  }
+ }
  store(key,{started:true});
  const result=await tools.image_gen__imagegen(parameters);
  try{
@@ -30,10 +53,14 @@ async function capture({key,prepare,rawResultPath,templateLimit}){
  generatedImage(result);
 }
 
-export function visualReturnCaptureCode(context){
+export function visualReturnCaptureCode(context,handoff,executionContract){
  const {directory,parametersSha256,rawResultPath,returnProtocol}=context.storage??{};
  if(returnProtocol!==visualReturnProtocol||!directory||!parametersSha256||!rawResultPath||!context.attemptId)return null;
  const prepare={cmd:nodeCommand(runner,['parameters',directory,parametersSha256]),max_output_tokens:50000};
- const options={key:'layerscene-visual-return-'+context.attemptId,prepare,rawResultPath,templateLimit:nativeRawTemplateLimit};
- return '// @exec: {"yield_time_ms": 120000}\n'+[nativeImagePath,base64Bytes,sha256Bytes,utf8Bytes,capture].map(fn=>fn.toString()).join('\n')+'\nawait capture('+JSON.stringify(options)+');';
+ const authorization=handoff?{requestId:handoff.requestId,attemptId:context.attemptId,scheduled:executionContract?.protocol==='planning-execution-v1',
+  options:{cmd:nodeCommand(authorizationRunner,[handoff.path,handoff.sha256,handoff.requestId,handoff.targetThreadId]),
+   sandbox_permissions:'require_escalated',justification:'允许固定脚本核对同一原生图请求并领取已批准的一次图片许可吗？',yield_time_ms:30000,max_output_tokens:1500}}:null;
+ const options={key:'layerscene-visual-return-'+context.attemptId,prepare,authorization,rawResultPath,templateLimit:nativeRawTemplateLimit};
+ return '// @exec: {"yield_time_ms": 120000}\n'+[nativeImagePath,base64Bytes,sha256Bytes,utf8Bytes,capture].map(fn=>fn.toString()).join('\n')+
+  '\nawait capture('+JSON.stringify(options)+',typeof visualExecutionInput==="undefined"?undefined:visualExecutionInput);';
 }

@@ -5,7 +5,8 @@ import { digest } from './reference-planning.js';
 import { isAbsolute, resolve } from 'node:path';
 
 const fail=(message,status=400)=>{throw new ProjectError(message,status);};
-const labels={layout:'布局',style:'整体风格',component:'局部组件'};
+export const scopedReferencePurposeLabels={layout:'布局',style:'整体风格',component:'局部组件'};
+const labels=scopedReferencePurposeLabels;
 const clean=(v,max)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():null;
 const key=b=>`${b?.purpose}:${typeof b?.scope==='string'?b.scope.replace(/\s/g,'').toLowerCase():''}`;
 

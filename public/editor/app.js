@@ -771,7 +771,11 @@ async function restorePendingDraft(draft,isCurrent,{productionReplay=false,produ
  if(pageId&&project.pages.some(p=>p.id===pageId)){activePageId=pageId;selectedId=input.context?.instanceId??null;selectedIds.clear();if(selectedId)selectedIds.add(selectedId);render();}
  const fromDialogue=draft.productionHandoff?{onReturn:returnToProjectDialogue,returnLabel:'返回工程对话'}:{};
  if(/\/(?:suite-request|suite-codex\/requests)$/.test(path)){
-  if((input.phase??input.context?.phase)==='design-advice')return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft',adviceDraft:input.instructions??input.context?.instructions??''});
+  if((input.phase??input.context?.phase)==='design-advice'){
+   const {instructions,referenceBindings,referenceResolutions,adviceRevision}=input.phase?input:input.context;
+   const adviceDraftReferences=Array.isArray(referenceBindings)&&referenceBindings.length?{referenceBindings:referenceBindings.map(({reference,...binding})=>binding),referenceResolutions}:undefined;
+   return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft',adviceDraft:instructions??'',adviceDraftReferences,adviceDraftRevision:adviceRevision});
+  }
   await openPanel('suite-plan',suitePanel,$('#style-button'),{versionId:input.context?.styleVersionId??project.suitePlanning?.scope?.styleVersionId});
   if(isCurrent()){$('#suite-instructions').value=input.instructions??input.context?.instructions??'';$('#suite-instructions').oninput();}return;
  }

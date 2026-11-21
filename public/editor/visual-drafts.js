@@ -189,7 +189,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const settingsApply=button('visual-settings-apply','应用设置并返回批次',async()=>{if(!settingsSession||settingsApply.disabled)return;const editor=settingsSession,target=freeze(),back=returnTo;settingsApply.disabled=true;try{const settings=readSettings();cache();await editor.onSettings(settings);if(!current(target)||settingsSession!==editor)return;localStorage.removeItem(key());editor.applied=true;await back?.();}catch(error){if(current(target))message(error.message+'。设置保留，请核对后重新应用。');}finally{if(current(target))settingsApply.disabled=false;}});
  root.append(heading,status,rangeTools,steps,returnQuick,source,approval,execution,history,settingsApply);
  if(previewRoot)previewRoot.append(gallery);
- let projectId=null,pageId=null,binding=null,busy=false,timer=null,active=null,candidateKey=null,session=0,focusTask=null,focusLocated=false,entryMode='text',sourceKey=null,cachedWorkspace=null,settingsSession=null,returnTo=null,resultContext=null,adviceDraft=null;
+ let projectId=null,pageId=null,binding=null,busy=false,timer=null,active=null,candidateKey=null,session=0,focusTask=null,focusLocated=false,entryMode='text',sourceKey=null,cachedWorkspace=null,settingsSession=null,returnTo=null,resultContext=null,adviceDraft=null,adviceDraftReferences,adviceDraftRevision;
  let originalRequest=null,originalProblem='',originalLoaded=false,checkingOriginal=false,pollSequence=0,resumedDraft=null;
  const controls={creationMode,pageName,formalStyle,ordinaryContent,artworkContent,savedStyleId:savedStyle,styleControl,layoutControl,textControl,layoutRequirements,structureReferenceId:sourceReference,width,height,functions,visualRequirements:requirements,scope,maxCalls:budget,stopCondition:stop,parentCandidateId:revisionSource,revisionMessage:revision};
  for(const [k,n]of Object.entries(preservationControls))controls['preserve_'+k]=n;
@@ -215,20 +215,31 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const sourceTitle=el('h2');
  source.replaceChildren(sourceTitle,...common,generate,viewProgress,advanced,save);advanced.append(...extra);
  const adviceSection=el('details',null,'visual-advice'),adviceStatus=el('p',null,'visual-advice-status'),adviceResults=el('pre',null,'visual-advice-results');adviceStatus.setAttribute('role','status');adviceStatus.setAttribute('aria-live','polite');
- function adviceInstructions(){
-  if(adviceDraft!==null&&requirements.value===adviceDraft)return adviceDraft.trim();
-  const referenceUses=referenceEditor.adviceContext();
-  const instructions=[requirements.value.trim(),functions.value.trim(),layoutRequirements.value.trim()].filter(Boolean);
-  if(referenceUses.length)instructions.push('请按以下用户填写的参考图用途、适用范围及备注，说明每张参考如何用于本页设计。',...referenceUses);
-  return instructions.join('\n');
+ const adviceRevision=area('visual-advice-revision'),adviceRevisionField=field('修改要求',adviceRevision);
+ adviceRevision.placeholder='例如：保留标题位置，把领取按钮移到左下角。';
+ adviceRevision.oninput=cache;
+ function adviceRequests(p){return (p.suitePlanning?.requests??[]).filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId);}
+ function availableAdvice(requests){return requests.findLast(r=>r.status==='completed'&&r.application?.advice&&
+  (adviceDraft===null||r.context.instructions===adviceDraft.trim()||r.requestId===adviceDraftRevision?.parentRequestId));}
+ function adviceInput(){
+  if(adviceDraft!==null&&requirements.value===adviceDraft)return {instructions:adviceDraft.trim(),...adviceDraftReferences};
+  const references=referenceEditor.value();
+  const instructions=[requirements.value.trim(),functions.value.trim(),layoutRequirements.value.trim()].filter(Boolean).join('\n');
+  return {instructions,...references};
  }
- const adviceSubmit=button('visual-request-advice','获取设计建议（零图片）',()=>guarded(async target=>{
+ async function submitAdvice(target,revision){
   if(referenceEditor.uploading)throw new Error('请等待参考图上传完成');
-  const instructions=adviceInstructions();
-  if(!instructions)throw new Error('请先填写页面内容或设计要求');
-  if(instructions.length>requirements.maxLength)throw new Error(`设计要求和参考图说明合计超过 ${requirements.maxLength} 字，请精简后再获取建议`);
-  const value=await api(target.base+'/suite-request',{phase:'design-advice',pageId:target.pageId,instructions});
+  const input=adviceInput();
+  if(!input.instructions&&!input.referenceBindings?.length&&!revision)throw new Error('请先填写页面内容或设计要求');
+  if(input.instructions.length>requirements.maxLength)throw new Error(`请将设计要求精简到 ${requirements.maxLength} 字以内再获取建议`);
+  const value=await api(target.base+'/suite-request',{phase:'design-advice',pageId:target.pageId,...input,...(revision?{adviceRevision:revision}:{})});
   if(!current(target))return;acceptProject(value.project);renderAdvice(value.project);
+ }
+ const adviceSubmit=button('visual-request-advice','获取设计建议（零图片）',()=>guarded(target=>submitAdvice(target)));
+ const adviceRevise=button('visual-revise-advice','生成修订建议',()=>guarded(target=>{
+  const prior=availableAdvice(adviceRequests(getProject())),instructions=adviceRevision.value.trim();
+  if(!prior||!instructions)throw new Error('请填写要调整的内容');
+  return submitAdvice(target,{parentRequestId:prior.requestId,instructions});
  }));
  const adviceCheck=button('visual-advice-check','核对原建议请求',()=>poll(true));
  const adviceApply=button('visual-apply-advice','采用建议',()=>{
@@ -240,21 +251,29 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   requirements.setSelectionRange?.(end,end);
   if(end>requirements.maxLength)message(`建议已追加，请将创作或修改要求精简到 ${requirements.maxLength} 字以内再生图。`);
  });
- adviceCheck.hidden=adviceApply.hidden=true;
- adviceSection.append(el('summary','设计建议（可选）'),el('p','依据当前要求和参考图的名称、用途、范围与备注提供文字建议。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults,adviceApply);advanced.append(adviceSection);
+ adviceCheck.hidden=adviceApply.hidden=adviceRevisionField.hidden=adviceRevise.hidden=true;
+ adviceSection.append(el('summary','设计建议（可选）'),el('p','查看已选参考原图，按每张图的用途和适用范围给出文字建议。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults,adviceRevisionField,adviceRevise,adviceApply);advanced.append(adviceSection);
  function renderAdvice(p){
   adviceSection.hidden=!!settingsSession||!!focusTask||creationMode.value!=='visual-draft';
-  const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId&&(adviceDraft===null||r.context.instructions===adviceDraft.trim())).at(-1);
+  const records=adviceRequests(p),result=availableAdvice(records);
+  const request=records.findLast(r=>adviceDraft===null||r.context.instructions===adviceDraft.trim());
   const waiting=request&&!['completed','failed','closed'].includes(request.status);
-  adviceSubmit.disabled=busy||!!waiting&&request.context.instructions===adviceInstructions();
+  const input=waiting?adviceInput():null;
+  const sameInput=waiting&&request.context.instructions===input.instructions&&
+   JSON.stringify((request.context.referenceBindings??[]).map(({reference,...binding})=>binding))===JSON.stringify(input.referenceBindings??[])&&
+   JSON.stringify(request.context.referenceResolutions??[])===JSON.stringify(input.referenceResolutions??[]);
+  adviceSubmit.hidden=!!result;
+  adviceSubmit.disabled=busy||!!sameInput;
   adviceCheck.hidden=!waiting;
   adviceStatus.textContent=request?(request.application?.message??request.error??labels[request.status]??'原请求已保存，等待处理'):adviceDraft!==null?'零图片设计建议草稿已恢复；请单独开始原操作，图片调用上限为 0。':'';
-  adviceResults.textContent=request?.application?.advice??'';
-  adviceApply.hidden=request?.status!=='completed'||!adviceResults.textContent.trim()||!!batchResult();
-  adviceApply.disabled=busy;
+  if(waiting&&result)adviceStatus.textContent+=' 下方显示上一版建议。';
+  adviceResults.textContent=result?.application.advice??'';
+  adviceApply.hidden=adviceRevisionField.hidden=adviceRevise.hidden=!result||!!batchResult();
+  adviceRevise.disabled=busy||!!waiting||!adviceRevision.value.trim();
+  adviceApply.disabled=busy||!!waiting;
  }
  const freeze=()=>({session,projectId,pageId,base:base()}),current=t=>t.session===session&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id&&!root.hidden;
- function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
+ function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked,adviceRevision:adviceRevision.value}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
  function showDimensions(){sizePolicyField.hidden=!settingsSession?.dimensionPolicy;width.disabled=height.disabled=registeredModes.has(creationMode.value)||!!settingsSession?.dimensionPolicy&&sizePolicy.value==='source';}
  sizePolicy.onchange=()=>{showDimensions();cache();};
  function inputValue(){
@@ -372,6 +391,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(initial)renderStyles(p,true);
   if(initial){const persisted=[...(p.sceneRedesign?.versions??[]).filter(v=>v.pageId===pageId||v.sourcePage.id===pageId).map(v=>({...v,creationSettings:v.creationSettings??{mode:'scene-redesign',input:{visualRequirements:v.requirements},approval:{scope:v.scope,maxCalls:v.maxCalls,stopCondition:v.stopCondition}}})),...(p.sceneVisuals?.proposals??[]).filter(v=>v.pageId===pageId)].filter(v=>v.creationSettings).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).at(-1)?.creationSettings,input=s.input?.pageId===pageId?s.input:null,creation=p.stylePages?.creations.find(c=>c.pageId===pageId),values={...defaults,structureReferenceId:sourceReference.value,width:getPage().width,height:getPage().height,...(persisted?{...persisted.input,...controlValues(persisted.input),...persisted.approval,creationMode:persisted.mode}:{}),...(creation?{...creation.creationSettings?.input,...creation.creationSettings?.approval,functions:creation.content,visualRequirements:creation.instructions,creationMode:'visual-draft',layoutControl:creation.mode==='restyle'?'preserve':'change'}:{}),...input,...controlValues(input),...(!input&&creation?{layoutControl:creation.mode==='restyle'?'preserve':'change'}:{}),...approvalFor(s)};let cached;try{cached=JSON.parse(localStorage.getItem(key())??(getProject().pages[0].id===pageId?localStorage.getItem(`layerscene-visual-input-${projectId}`):null)??'null');}catch{}for(const [k,n]of Object.entries(controls)){if(cached?.[k]!==undefined)n.value=cached[k];else if(values[k]!==undefined)n.value=String(values[k]);}referenceEditor.load(cached?.referenceBindings!==undefined?cached:input?.referenceBindings!==undefined?input:persisted?.input?.referenceBindings!==undefined?persisted.input:creation?.creationSettings?.input?.referenceBindings!==undefined?creation.creationSettings.input:p.referencePlanning?.pageReferenceUsages?.[pageId]??{});cachedWorkspace=cached?.workspace??null;detail.restore(cachedWorkspace?.detailTarget??input?.detailTarget);sameScope.checked=cachedWorkspace?.sameScope??false;}
 
+  if(initial)adviceRevision.value=cachedWorkspace?.adviceRevision??'';
   referenceEditor.render();
   renderDetail(p);showControls();
   renderStyles(p,initial);
@@ -655,7 +675,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  }
  return {readSettings,loadSettings,registerCreationMode,refreshModeFeedback:showModeFeedback,close(){cache();clearTimeout(timer);session++;busy=false;root.hidden=true;if(previewRoot)previewRoot.hidden=true;},async open(options={}){
   cache();clearTimeout(timer);clearPreflight();
-  adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;
+  adviceDraft=typeof options.adviceDraft==='string'?options.adviceDraft:null;adviceDraftReferences=options.adviceDraftReferences;adviceDraftRevision=options.adviceDraftRevision;resultContext=options.results?{candidateId:options.candidateId,range:options.range,onCandidateDraft:options.onCandidateDraft}:null;settingsSession=options.onSettings?{onSettings:options.onSettings,settingsKey:options.settingsKey,dimensionPolicy:options.dimensionPolicy}:null;
   const sourcePageId=getPage().visualDetailBranch?.sourcePageId,sourceExists=()=>getProject()?.pages.some(page=>page.id===sourcePageId);
   const returnToSource=!options.onReturn&&onDetailSource&&sourceExists();
   returnTo=options.onReturn??(returnToSource?()=>sourceExists()?onDetailSource(sourcePageId):onBack():null);
@@ -676,7 +696,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   range.value=batchResult()?'batch':'single';if(batchResult())batchChoice.value=resultContext.range.batchId;range.disabled=batchChoice.disabled=batchResult();range.onchange();batchOpen.disabled=batchResult()||!batchChoice.children.length;
   if(options.sourceReferenceId){sourceReference.value=options.sourceReferenceId;if(!functions.value.trim())functions.value=visualScreenshotFunctions;if(visualPageState(getProject(),pageId).input?.structureReferenceId!==options.sourceReferenceId){visibleStep='input';showStep();}renderDetail(getProject());showControls();cache();}
   if(options.settings&&!(settingsSession&&localStorage.getItem(key())))loadSettings(options.settings);
-  if(adviceDraft!==null){requirements.value=adviceDraft;visibleStep='input';advanced.open=adviceSection.open=true;showStep();cache();}
+  if(adviceDraft!==null){requirements.value=adviceDraft;if(adviceDraftRevision)adviceRevision.value=adviceDraftRevision.instructions;visibleStep='input';advanced.open=adviceSection.open=true;showStep();cache();}
   dialogueHandoff.hidden=!options.productionIntent;
   dialogueHandoff.replaceChildren();
   if(options.productionIntent){

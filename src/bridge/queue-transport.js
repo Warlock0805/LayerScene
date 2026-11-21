@@ -135,8 +135,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       ] : suite&&envelope.context.phase==='design-advice' ? [
         '这是 LayerScene 用户明确提交的零图片设计建议请求。只在原工程主聊天处理；先读取 docs/suite-plan.md 的设计建议协议。',
         '根据 context.instructions 与冻结的 context.page 提供文字设计建议；maxCalls:0、productionAuthorized:false。不调用图片生成，不改工程图层，不创建制作任务、批准或预算。',
+        ...(envelope.context.adviceRevision?['按 context.adviceRevision.instructions 修订 previousAdvice 并返回完整方案，保留其余符合本次输入的内容。']:[]),
+        ...(envelope.context.referenceBindings?.length?['必须实际用 view_image 查看 context.referenceBindings 中已选原图并核对 SHA-256。按原绑定顺序填写 referenceObservations，逐项说明观察到的特征及在指定用途与范围内的用法。图不可读时回写原请求失败与具体原因。']:[]),
         '沿原 callback.url 认证回写，Authorization=Bearer 加 callback.token。凭据不展示、不写工程。requestId、targetThreadId 和实际 source.host 保持原归属。',
-        '完成回写 {requestId,targetThreadId,status:"completed",response:"实际建议说明",source:{host:"实际宿主",interface:"authenticated HTTP callback",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:"非空文字设计建议"}}。result 仅包含这四个字段。',
+        `完成回写 {requestId,targetThreadId,status:"completed",response:"实际建议说明",source:{host:"实际宿主",interface:"authenticated HTTP callback",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:"非空文字设计建议"${envelope.context.referenceBindings?.length?',referenceObservations:[{referenceId,purpose,scope,sha256,observed,usage}]':''}}}。result 仅包含所列字段。`,
         '失败回写原请求 status:"failed" 与真实 error，未知保留原请求核对，不重新派发。',
       ] : suite ? [
         '这是 LayerScene 用户明确提交的整套 UI 规划请求。只在本条同一既有聊天处理，不创建新聊天或独立 Codex 环境。先读取 docs/suite-plan.md。',

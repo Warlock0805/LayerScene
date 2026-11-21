@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { createSuiteRequestStore } from './suite-request-store.js';
 import { requestArtifact } from './portable-project.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
+import { createReferencePlanning } from './reference-planning.js';
+import { checkScopedReference, scopedReferenceInput, scopedReferencePrompt, scopedReferencePurposeLabels } from './scoped-references.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const copy = value => structuredClone(value);
@@ -443,6 +445,7 @@ async function storePlan(service, id, result, context, options) {
 
 export function createSuitePlanning(service) {
   const store = createSuiteRequestStore(service);
+  const planning = createReferencePlanning(service);
   async function submitEntry(id,entry,submit){
     try{
       return await submit({requestId:entry.requestId,text:entry.text,context:{projectId:id,requestKey:entry.key}});
@@ -455,8 +458,20 @@ export function createSuitePlanning(service) {
     }
   }
   async function requestAdvice(id,input,submit){
-    if(!text(input.instructions))fail(service,'请填写需要讨论的页面内容或设计要求');
-    const p=service.current(id),page=service.pageFor(p,input.pageId),s=state(service,id);
+    if(typeof input.instructions!=='string'||input.instructions.length>10000)fail(service,'设计要求须为 10000 字以内的文字');
+    const p=service.current(id),page=service.pageFor(p,input.pageId),revision=p.revision,s=state(service,id);
+    let adviceRevision;
+    if(input.adviceRevision!==undefined){
+      const {parentRequestId,instructions}=input.adviceRevision??{};
+      if(!text(instructions))fail(service,'请填写 10000 字以内的修改要求');
+      const parent=s.requests.find(r=>r.requestId===parentRequestId&&r.context.phase==='design-advice'&&r.context.pageId===page.id&&r.status==='completed');
+      if(!parent?.application?.advice)fail(service,'请在当前界面选择已保存的设计建议后再修订');
+      adviceRevision={parentRequestId,instructions:instructions.trim(),previousAdvice:parent.application.advice};
+    }
+    const usage=await scopedReferenceInput(service,planning,id,input),bindings=usage.referenceBindings??[];
+    if(!input.instructions.trim()&&!bindings.length&&!adviceRevision)fail(service,'请填写需要讨论的页面内容或设计要求');
+    for(const binding of bindings)binding.reference=await requestArtifact(service,id,binding.reference);
+    if(service.current(id)!==p||p.revision!==revision)fail(service,'核对参考图期间工程已变化，请重新检查设计要求');
     const frozenScope=input.existingAssets;
     if(frozenScope!==undefined){
       const binding=input.expectedBinding;
@@ -464,7 +479,8 @@ export function createSuitePlanning(service) {
       assertExistingAssetsScope(service,p,page,frozenScope,{start:true});
     }
     const frozen={kind:'suite-plan',phase:'design-advice',projectId:id,pageId:page.id,page:copy(page),instructions:input.instructions.trim(),maxCalls:0,productionAuthorized:false,
-      ...(frozenScope===undefined?{}:{existingAssets:copy(frozenScope),expectedBinding:copy(input.expectedBinding),referenceIds:[frozenScope.reference.id]})};
+      ...(frozenScope===undefined?{}:{existingAssets:copy(frozenScope),expectedBinding:copy(input.expectedBinding),referenceIds:[frozenScope.reference.id]}),
+      ...(bindings.length?{...usage,imageRead:true,referenceInstructions:scopedReferencePrompt(bindings,usage.referenceResolutions)}:{}),...(adviceRevision?{adviceRevision}:{})};
     const key=frozenScope===undefined?hash(frozen):hash({kind:frozen.kind,phase:frozen.phase,projectId:id,pageId:page.id,operationId:frozenScope.operationId});
     const prior=s.requests.find(r=>r.key===key);
     if(frozenScope!==undefined&&prior&&prior.context.inputDigest!==hash(frozen))fail(service,'原设计操作标识已冻结其他输入或职责，请查询原回执');
@@ -473,8 +489,12 @@ export function createSuitePlanning(service) {
       if(prior.status==='preparing'&&!prior.targetThreadId){const record=await submitEntry(id,prior,submit);return {request:copy({...prior,...record}),reused:true,project:copy(service.current(id))};}
       return {request:copy(prior),reused:true,project:copy(service.current(id))};
     }
+    if(adviceRevision&&s.requests.some(r=>r.context.adviceRevision?.parentRequestId===adviceRevision.parentRequestId&&!['completed','failed','closed'].includes(r.status)))fail(service,'这版建议的修订仍待确认，请核对原修订请求');
     const requestId=`suite-${key}`,context={...frozen,inputDigest:hash(frozen)};
-    const entry={key,requestId,context,text:'根据冻结的当前页面与 context.instructions 提供文字设计建议；不生成或修改图片，不改工程图层，不授予制作许可。图片调用上限为0。完成后沿原 callback 回写 result，仅包含 projectId、pageId、inputDigest 与非空 advice 字符串。',status:'preparing'};
+    const guidance='根据冻结的当前页面与 context.instructions 提供文字设计建议。保持图片生成上限为 0，工程图层与制作许可沿用现有记录。沿原 callback 回写 result，包含 projectId、pageId、inputDigest 和非空 advice 字符串。';
+    const observation=bindings.length?' 必须核对 context.referenceBindings 中每张选定参考原图的 SHA-256，并实际用 view_image 查看 reference.path。只对已选图片做观察，按 context.referenceInstructions 尊重用途、适用范围、备注和主要参考。advice 写整页建议，另返回 referenceObservations 数组，按原绑定顺序逐项返回 {referenceId,purpose,scope,sha256,observed,usage}。observed 写原图里实际可见的具体特征，usage 写如何将这些特征用于该范围。图片无法核对或查看时，向原请求回写 failed 与具体原因。':'';
+    const revisionGuidance=adviceRevision?' 以 context.adviceRevision.previousAdvice 为基准，按 context.adviceRevision.instructions 修订，保留其余符合当前要求的内容，返回完整修订版。':'';
+    const entry={key,requestId,context,text:guidance+revisionGuidance+observation,status:'preparing'};
     s.requests.push(entry);p.revision++;await service.save(id);
     const record=await submitEntry(id,entry,submit);
     return {request:copy({...entry,...record}),reused:false,project:copy(service.current(id))};
@@ -519,6 +539,7 @@ export function createSuitePlanning(service) {
     async prepareRequest(input) {
       const entry = state(service, input.context?.projectId).requests.find(r => r.key === input.context?.requestKey && r.requestId === input.requestId);
       if (!entry || input.text !== entry.text) fail(service, '请从整套规划的已保存范围提交原请求');
+      if(entry.context.phase==='design-advice')for(const binding of entry.context.referenceBindings??[])await checkScopedReference(service,planning,entry.context.projectId,binding.reference);
       if(entry.context.existingAssets){
         const c=entry.context,project=service.current(c.projectId);
         if(input.targetThreadId!==c.expectedBinding.targetThreadId||!isDeepStrictEqual(input.expectedBinding,c.expectedBinding))fail(service,'已有素材设计派发与原主聊天职责不符');
@@ -539,7 +560,8 @@ export function createSuitePlanning(service) {
         const c = record.context, result = event.result, s = state(service, c.projectId);
         const reject = message => ({ status: 'rejected', message, candidate: copy(result ?? null) });
         if(c.phase==='design-advice'){
-          if(!result||result.projectId!==c.projectId||result.pageId!==c.pageId||result.inputDigest!==c.inputDigest||!text(result.advice)||Object.keys(result).some(key=>!['projectId','pageId','inputDigest','advice'].includes(key)))return reject('设计建议须匹配原工程、页面与冻结输入，且只包含文字建议');
+          const bindings=c.referenceBindings??[],fields=['projectId','pageId','inputDigest','advice',...(bindings.length?['referenceObservations']:[])];
+          if(!result||result.projectId!==c.projectId||result.pageId!==c.pageId||result.inputDigest!==c.inputDigest||!text(result.advice)||Object.keys(result).some(key=>!fields.includes(key)))return reject('设计建议须匹配原工程、页面与冻结输入，且只包含文字建议');
           if(c.existingAssets){
             if(record.targetThreadId!==c.expectedBinding.targetThreadId||record.conversation?.bindingGeneration!==c.expectedBinding.planning||record.conversation?.role!=='planning')return reject('设计建议回执与原主聊天规划职责不符');
             try{
@@ -549,7 +571,13 @@ export function createSuitePlanning(service) {
             }
             catch(error){if(error.status!==409)throw error;return {status:'conflict',message:error.message,candidate:copy(result)};}
           }
-          return {status:'applied',message:'设计建议已保存，可继续讨论或返回画布编辑。',advice:result.advice};
+          const observations=result.referenceObservations;
+          if(bindings.length&&(!Array.isArray(observations)||observations.length!==bindings.length||bindings.some(({referenceId,purpose,scope,reference},index)=>{
+            const observation=observations[index];
+            return !observation||observation.referenceId!==referenceId||observation.purpose!==purpose||observation.scope!==scope||observation.sha256!==reference.sha256||!text(observation.observed,1200)||!text(observation.usage,1200);
+          })))return reject('设计建议缺少逐图观察，或原图、用途与适用范围不匹配。');
+          const referenceAdvice=bindings.map(({reference,purpose,scope},index)=>`「${reference.name}」 · ${scopedReferencePurposeLabels[purpose]} · ${scope}\n图中细节：${observations[index].observed.trim()}\n建议用法：${observations[index].usage.trim()}`);
+          return {status:'applied',message:'设计建议已保存，可继续讨论或返回画布编辑。',advice:[result.advice,...referenceAdvice].join('\n\n')};
         }
         if (!result || result.projectId !== c.projectId || result.inputDigest !== c.inputDigest || result.scopeDigest !== c.scopeDigest || result.styleVersionId !== c.styleVersionId || result.styleDigest !== c.styleDigest) return reject('回写工程、页面范围或正式风格冻结身份不符');
         const currentDigest = () => s.draft?.scopeDigest === c.scopeDigest ? s.draft.digest : null;

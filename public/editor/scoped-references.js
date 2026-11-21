@@ -47,14 +47,5 @@ export function initScopedReferences({root,el,input,area,options,field,button,ge
   finally{if(sequence===uploadSequence)upload.disabled=false;}
  };
  function value(){const value=bindings.map(b=>({...b,scope:b.scope.trim(),notes:b.notes.trim()}));return {referenceBindings:value,referenceResolutions:resolutions.filter(r=>value.filter(b=>groupKey(b)===groupKey(r)).length>1).map(r=>({...r,scope:r.scope.trim()}))};}
- function adviceContext(){
-  const {referenceBindings,referenceResolutions}=value();
-  const byId=new Map(references().map(reference=>[reference.id,reference]));
-  return referenceBindings.filter(binding=>byId.has(binding.referenceId)).map(binding=>{
-   const reference=byId.get(binding.referenceId);
-   const primary=referenceResolutions.some(choice=>groupKey(choice)===groupKey(binding)&&choice.referenceId===binding.referenceId);
-   return `- 「${reference.name}」｜用途：${labels[binding.purpose]}｜适用范围：${binding.scope||'待指定'}${primary?'｜本范围主要参考':''}${binding.notes?`｜参考要求：${binding.notes}`:''}`;
-  });
- }
- return {get uploading(){return !!upload?.disabled;},value,adviceContext,load(value={}){bindings=(value.referenceBindings??[]).map(b=>({referenceId:b.referenceId,purpose:b.purpose,scope:b.scope,notes:b.notes??''}));resolutions=(value.referenceResolutions??[]).map(r=>({...r}));if(upload){uploadSequence++;upload.disabled=false;showUploadStatus('');}renderCards();},render(){const next=JSON.stringify(references());if(next!==referencesKey){referencesKey=next;renderCards();}}};
+ return {get uploading(){return !!upload?.disabled;},value,load(value={}){bindings=(value.referenceBindings??[]).map(b=>({referenceId:b.referenceId,purpose:b.purpose,scope:b.scope,notes:b.notes??''}));resolutions=(value.referenceResolutions??[]).map(r=>({...r}));if(upload){uploadSequence++;upload.disabled=false;showUploadStatus('');}renderCards();},render(){const next=JSON.stringify(references());if(next!==referencesKey){referencesKey=next;renderCards();}}};
 }

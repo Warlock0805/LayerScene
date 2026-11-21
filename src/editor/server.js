@@ -263,10 +263,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(!hostOperations)throw new ProjectError('工程主聊天的双职责绑定不可用，请保留原请求',409);
     hostOperations.assertExpectedBinding(id,pageId,expected);
   };
-  const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation',expectedBinding,{reuseSharedMain=false,imageRead=false}={})=>{
+  const prepareDispatch=async(id,role,pageId,kind=role==='planning'?'reference-analysis':'component-generation',expectedBinding,{reuseSharedMain=false,imageRead=false,referenceIds=[]}={})=>{
     assertDraftBinding(id,role,pageId);
     checkExpectedBinding(id,pageId,expectedBinding);
-    const context={projectId:id,kind,imageRead,...(pageId?{pageId}:{})};
+    const context={projectId:id,kind,imageRead,...(pageId?{pageId}:{}),...(referenceIds.length?{referenceIds}:{})};
     let target;
     try{
       target=await hostOperations?.resolveTarget({context,expectedBinding},
@@ -465,7 +465,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   };
   const preparationContext=draft=>{
     const body=draft.operation.input,context={...body,...body.context,role:draft.role,kind:businessOperationKind(draft.operation.path,body)};
-    if(context.kind==='suite-plan'&&body.phase!=='design-advice')context.imageRead=true;
+    if(context.kind==='suite-plan'){
+      if(body.phase!=='design-advice')context.imageRead=true;
+      else if(Array.isArray(body.referenceBindings)&&body.referenceBindings.length){
+        context.referenceIds=[...new Set(body.referenceBindings.map(binding=>binding?.referenceId).filter(id=>typeof id==='string'&&id))];
+        context.imageRead=true;
+      }
+    }
     if(/\/continuous-create$/.test(draft.operation.path)){
       const p=service.current(draft.projectId),list=p.referencePlanning?.versions.find(v=>v.digest===body.listDigest),frozen=list?.basis.references.find(r=>r.id===list.basis.visualBasis.referenceId),source=p.referencePlanning?.references.find(r=>r.id===frozen?.id&&!r.deletedAt);
       if(source&&frozen){context.source={...source,sha256:frozen.sha256};context.referenceIds=[...new Set([...(context.referenceIds??[]),source.id])];}
@@ -1256,7 +1262,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='suite-request'){
           const expectedBinding=body.expectedBinding;
           if(expectedBinding!==undefined&&body.phase!=='design-advice')throw new ProjectError('冻结双职责仅适用于本页设计建议',409);
-          await beforeDispatch(()=>prepareDispatch(id,'planning',body.phase==='design-advice'?body.pageId:undefined,'suite-plan',expectedBinding,{imageRead:body.phase!=='design-advice'}));
+          const advice=body.phase==='design-advice',bindings=advice&&Array.isArray(body.referenceBindings)?body.referenceBindings:[];
+          const referenceIds=[...new Set(bindings.map(binding=>binding?.referenceId).filter(id=>typeof id==='string'&&id))];
+          await beforeDispatch(()=>prepareDispatch(id,'planning',advice?body.pageId:undefined,'suite-plan',expectedBinding,{imageRead:!advice||bindings.length>0,referenceIds}));
           suiteBridge.setOrigin(`http://${host}`);
           return send(200,await service.suiteRequest(id,body,
             draftBridgeSubmission(suiteBridge,v=>({...v,expectedBinding,targetThreadId:expectedBinding?.targetThreadId??componentThreadId}))));

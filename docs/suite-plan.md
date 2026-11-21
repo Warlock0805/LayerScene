@@ -2,11 +2,13 @@
 
 ## 当前界面设计建议
 
-界面设计工作区的页面需求步骤提供“获取设计建议（零图片）”。该入口读取当前页面和创作要求草稿，返回文字建议；空白工程可直接使用。建议不会修改图层、生成图片或建立制作批准，保存与重开后可在相同页面查看。
+界面设计工作区的“高级设置 → 设计建议（可选）”提供“获取设计建议（零图片）”。该入口读取当前页面和创作要求草稿。选定参考图时，Codex 实际查看参考原图并给出文字建议。该操作仅进行规划，保存与重开后可在相同页面查看。
 
-公开提交为 `POST /api/projects/:projectId/suite-request`，正文为 `{phase:'design-advice',pageId,instructions}`。服务冻结 `kind:'suite-plan'`、`phase:'design-advice'`、当前 `page`、`pageId`、`instructions` 与 `inputDigest`，固定 `maxCalls:0`、`productionAuthorized:false`。相同页面快照和要求复用原请求，处理中或结果未知时只核对原记录。
+公开提交为 `POST /api/projects/:projectId/suite-request`，正文为 `{phase:'design-advice',pageId,instructions,referenceBindings?,referenceResolutions?}`。服务校验当前工程的参考原图，冻结绑定的用途、适用范围、备注、主要参考、原图路径与 SHA-256，并与当前页面和要求共同计算 `inputDigest`。固定 `maxCalls:0`、`productionAuthorized:false`。相同冻结输入复用原请求，处理中或结果未知时只核对原记录。
 
-建议沿工程原 `planning` 绑定及 `/api/suite-codex` 的认证 callback 回流。完成信封保持原 `requestId`、`targetThreadId` 和真实 `source`；`result` 仅含 `{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:'非空文字建议'}`。服务只保存建议与请求状态，不执行编辑命令。建议协议不包含正式风格字段或图片观察要求。下述整套规划协议适用于 `pages` 与 `components` 阶段。
+修订建议沿同一入口提交，另含 `adviceRevision:{parentRequestId,instructions}`。服务从同一页面已完成的原请求冻结 `previousAdvice`，连同修改要求和本次参考图提交，返回可独立采用的完整修订版。原建议保留在历史记录中。
+
+建议沿工程原 `planning` 绑定及 `/api/suite-codex` 的认证 callback 回流。完成信封保持原 `requestId`、`targetThreadId` 和真实 `source`。`result` 包含 `{projectId,pageId,inputDigest,advice}`。有参考绑定时，先对每张选定原图核对 SHA-256 并使用 `view_image`，然后按原绑定顺序在 `result.referenceObservations` 逐项填写 `{referenceId,purpose,scope,sha256,observed,usage}`。`observed` 记录实际可见的具体特征，`usage` 说明如何把这些特征用于指定范围，两项均为 1200 字以内。无法核对或查看图片时沿原请求回写失败和具体原因。服务核对每项对应的原图和用途范围后，将逐图建议并入结果。下述整套规划协议适用于 `pages` 与 `components` 阶段。
 
 ## 工作台操作
 

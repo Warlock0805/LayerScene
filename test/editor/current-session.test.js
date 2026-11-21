@@ -558,12 +558,17 @@ test('工程首次从当前聊天接入时由原生项目归属原子保存项�
  const changed=await f.call(path,{...input,operationId:'wrong-selector',codexProjectId:'another-project'});assert.equal(changed.httpStatus,409);assert.equal(f.queue.length,0);
 });
 
-test('空白工程从界面设计草稿提交零图片建议，planning原请求回流展示并冷重开，重复提交保持原请求',async t=>{
- const f=await nativeFixture(t,{codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})))})}});
+test('主聊天查看冻结参考原图给出逐图设计建议，原请求回流并冷重开',async t=>{
+ const f=await nativeFixture(t,{codex:{checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','callback','imageRead'].map(k=>[k,{status:'verified'}])),verifyHostAccess:async({binding,manifest})=>({status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:await Promise.all(manifest.files.map(async file=>({path:file.path,sha256:createHash('sha256').update(await readFile(file.path)).digest('hex'),readable:true})))})}});
  const planning=await connectRole(f,'planning','advice-planning'),before=structuredClone(f.service.current(f.project.id).pages);
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('#visual-button');assert.ok(page.$('#visual-request-advice'),'设计工作区应提供零图片建议入口');
  await page.click('#visual-request-advice');assert.match(page.$('#visual-status').textContent,/请先填写页面内容或设计要求/);assert.equal((await f.call(`/api/projects/${f.project.id}/suite-state`)).requests.length,0);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const upload=await f.call(`/api/projects/${f.project.id}/references`,{name:'领取按钮参考.png',role:'style',png:png.toString('base64'),includeReferenceId:true});assert.equal(upload.httpStatus,200);
+ await page.poll();await page.click('#visual-reference-add');
+ page.$('#visual-reference-purpose-1').value='component';page.$('#visual-reference-purpose-1').onchange();
+ page.$('#visual-reference-scope-1').value='领取按钮';page.$('#visual-reference-scope-1').oninput();
  page.$('#visual-requirements').value='奖励标题在上，说明居中，领取按钮在底部；只提供结构建议';page.$('#visual-requirements').oninput();await page.click('#visual-request-advice');
  assert.equal(page.$('#visual-request-advice').disabled,true,'同一建议在途时使用原请求核对入口');
  assert.equal(page.$('#visual-advice-check').hidden,false);
@@ -573,7 +578,13 @@ test('空白工程从界面设计草稿提交零图片建议，planning原请求
  for(let n=0;n<100;n++){const status=await f.call(f.base+'/status?operationId=advice-planning');if(status.delivery.deliveries.some(d=>d.requestId===request.requestId))break;await new Promise(r=>setTimeout(r,10));}
  const claimed=await f.call(f.base+'/claim',{operationId:'advice-planning',sessionToken:planning.sessionToken,requestId:request.requestId});assert.equal(claimed.claimGranted,true);
  const envelope=JSON.parse((await readFile(claimed.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);assert.equal(envelope.conversation.role,'planning');assert.equal(envelope.conversation.bindingGeneration,planning.operation.binding.id);assert.equal(envelope.context.maxCalls,0);assert.equal(envelope.context.productionAuthorized,false);assert.match(envelope.context.instructions,/奖励标题在上/);
- const result=await f.call(envelope.callback.url,{requestId:request.requestId,targetThreadId:currentThread,status:'completed',response:'结构建议已完成',source:{host:'local',interface:'受控当前聊天',responseId:'design-advice-result'},result:{projectId:f.project.id,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,advice:'标题区放置在顶部；奖励说明居中；领取按钮独立放置于底部，普通文字保持可编辑。'}},{Authorization:'Bearer '+envelope.callback.token});assert.equal(result.httpStatus,200);assert.equal(result.application.status,'applied',JSON.stringify(result));
+ const [binding]=envelope.context.referenceBindings;
+ assert.equal(binding.referenceId,upload.referenceId);assert.equal(binding.purpose,'component');assert.equal(binding.scope,'领取按钮');
+ assert.match(envelope.text,/实际用 view_image 查看/);
+ assert.equal(binding.reference.sha256,createHash('sha256').update(await readFile(binding.reference.path)).digest('hex'));
+ assert.ok(envelope.context.artifactManifest.files.some(file=>file.path===binding.reference.path&&file.sha256===binding.reference.sha256));
+ const referenceObservations=[{referenceId:binding.referenceId,purpose:binding.purpose,scope:binding.scope,sha256:binding.reference.sha256,observed:'图中轮廓有圆角。',usage:'只用在领取按钮边缘。'}];
+ const result=await f.call(envelope.callback.url,{requestId:request.requestId,targetThreadId:currentThread,status:'completed',response:'结构建议已完成',source:{host:'local',interface:'受控当前聊天',responseId:'design-advice-result'},result:{projectId:f.project.id,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,advice:'标题区放置在顶部。',referenceObservations}},{Authorization:'Bearer '+envelope.callback.token});assert.equal(result.httpStatus,200);assert.equal(result.application.status,'applied',JSON.stringify(result));
  await page.poll();assert.match(page.$('#visual-advice-results').textContent,/标题区放置在顶部/);await page.click('#visual-request-advice');assert.equal((await f.call(`/api/projects/${f.project.id}/suite-state`)).requests.length,1);
  await page.click('#visual-back');await page.click('#save-button');const cold=new ProjectService(f.root),reopened=await cold.open(f.project.id);assert.deepEqual(reopened.pages,before);assert.equal(reopened.suitePlanning.requests[0].application.advice,result.application.advice);assert.equal(reopened.styleLibrary?.versions?.length??0,0);assert.equal(reopened.visualDrafts?.attempts?.length??0,0);assert.equal(f.queue.length,0);
 });
@@ -593,6 +604,14 @@ test('设计建议拒绝范围外回写与编辑命令，浏览器显示拒绝�
  for(let n=0;n<100&&!envelopes.length;n++)await new Promise(r=>setTimeout(r,10));const envelope=envelopes[0];assert.equal(envelope.context.maxCalls,0);assert.equal(envelope.context.productionAuthorized,false);
  const result=await f.call(envelope.callback.url,{requestId:envelope.requestId,targetThreadId:currentThread,status:'completed',response:'包含额外命令的返回',source:{host:'controlled',interface:'test callback',responseId:'invalid-advice'},result:{projectId:f.project.id,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,advice:'标题置顶',commands:[{type:'updateText',changes:{content:'覆盖'}}]}},{Authorization:'Bearer '+envelope.callback.token});assert.equal(result.httpStatus,200);assert.equal(result.application.status,'rejected');
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');await page.click('#visual-button');assert.match(page.$('#visual-advice-status').textContent,/只包含文字建议/);assert.equal(page.$('#visual-advice-results').textContent,'');assert.deepEqual(f.service.current(f.project.id).pages,before);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const upload=await f.call(`/api/projects/${f.project.id}/references`,{name:'风格参考.png',role:'style',png:png.toString('base64'),includeReferenceId:true});
+ const referenceBindings=[{referenceId:upload.referenceId,purpose:'style',scope:'整个界面'}];
+ const next=await f.call(`/api/projects/${f.project.id}/suite-request`,{phase:'design-advice',pageId:f.project.pages[0].id,instructions:'讨论颜色',referenceBindings});assert.equal(next.httpStatus,200);
+ for(let n=0;n<100&&envelopes.length<2;n++)await new Promise(r=>setTimeout(r,10));
+ const withReference=envelopes[1],context=withReference.context;
+ const withoutObservation=await f.call(withReference.callback.url,{requestId:withReference.requestId,targetThreadId:currentThread,status:'completed',response:'缺少原图观察',source:{host:'controlled',interface:'test callback',responseId:'missing-observation'},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,advice:'只根据文件名写出的泛泛建议'}},{Authorization:'Bearer '+withReference.callback.token});
+ assert.equal(withoutObservation.application.status,'rejected');assert.match(withoutObservation.application.message,/缺少逐图观察/);
 });
 
 test('原生当前聊天就绪后项目管理与引导准确显示核验绑定，会话到期提示沿原记录重新核验',async t=>{

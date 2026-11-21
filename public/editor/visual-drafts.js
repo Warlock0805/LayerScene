@@ -223,8 +223,17 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(!current(target))return;acceptProject(value.project);renderAdvice(value.project);
  }));
  const adviceCheck=button('visual-advice-check','核对原建议请求',()=>poll(true));
- adviceCheck.hidden=true;
- adviceSection.append(el('h3','设计建议'),el('p','根据当前要求提供文字建议，图片调用上限为 0。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults);source.append(adviceSection);
+ const adviceApply=button('visual-apply-advice','采用建议',()=>{
+  if(adviceApply.hidden||adviceApply.disabled||adviceSection.hidden||!current(freeze()))return;
+  const advice=adviceResults.textContent.trim(),original=requirements.value;
+  if(!original.includes(advice))requirements.value=original?`${original}\n\n${advice}`:advice;
+  goTo('input',requirements);
+  const end=requirements.value.length;
+  requirements.setSelectionRange?.(end,end);
+  if(end>requirements.maxLength)message(`建议已追加，请将创作或修改要求精简到 ${requirements.maxLength} 字以内再生图。`);
+ });
+ adviceCheck.hidden=adviceApply.hidden=true;
+ adviceSection.append(el('h3','设计建议'),el('p','根据当前要求提供文字建议，图片调用上限为 0。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults,adviceApply);source.append(adviceSection);
  function renderAdvice(p){
   adviceSection.hidden=!!settingsSession||!!focusTask||creationMode.value!=='visual-draft';
   const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId&&(adviceDraft===null||r.context.instructions===adviceDraft.trim())).at(-1);
@@ -233,6 +242,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   adviceCheck.hidden=!waiting;
   adviceStatus.textContent=request?(request.application?.message??request.error??labels[request.status]??'原请求已保存，等待处理'):adviceDraft!==null?'零图片设计建议草稿已恢复；请单独开始原操作，图片调用上限为 0。':'';
   adviceResults.textContent=request?.application?.advice??'';
+  adviceApply.hidden=request?.status!=='completed'||!adviceResults.textContent.trim()||!!batchResult();
+  adviceApply.disabled=busy;
  }
  const freeze=()=>({session,projectId,pageId,base:base()}),current=t=>t.session===session&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id&&!root.hidden;
  function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}

@@ -10,7 +10,7 @@ import { dialogueProductionAdvice } from './dialogue-production.js';
 import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
-import { visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -1002,7 +1002,7 @@ $('#export-button').onclick=()=>openPanel('page-export',exportPanel,$('#export-b
 
 $('#style-button').onclick=()=>openContextPanel('style-versions',stylePanel,$('#style-button'));
 
-function creationEntryMode(){let mode;try{mode=JSON.parse(localStorage.getItem(`layerscene-visual-input-${project.id}-${currentPage().id}`)||'null')?.workspace?.entryMode;}catch{}const saved=visualPageState(project,currentPage().id).input;return ['text','screenshot'].includes(mode)?mode:saved?(saved.structureReferenceId?'screenshot':'text'):pageSourceImage(project,currentPage().id)?'screenshot':'text';}
+function creationEntryMode(){let mode;try{mode=JSON.parse(localStorage.getItem(`layerscene-visual-input-${project.id}-${currentPage().id}`)||'null')?.workspace?.entryMode;}catch{}const saved=visualPageState(project,currentPage().id).input;return ['text','screenshot'].includes(mode)?mode:saved?(saved.structureReferenceId||saved.sourceCandidate?'screenshot':'text'):pageSourceImage(project,currentPage().id)||latestCanvasVisual(project,currentPage().id)?'screenshot':'text';}
 $('#visual-button').onclick=()=>startEntry(creationEntryMode(),$('#visual-button'));
 const componentScopes={};
 for(const feature of ['analysis','production']){const label=document.createElement('label'),select=document.createElement('select');label.textContent='处理范围';select.id=feature+'-scope';label.append(select);$('#'+feature+'-tools').append(label);componentScopes[feature]=select;select.onchange=()=>openComponentScope(feature,select.value);}
@@ -1016,6 +1016,7 @@ async function startEntry(mode,trigger){
  if(mode==='text'){imageEntry=null;return openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'text'});}
  if(mode==='screenshot'||mode==='analysis'){
   imageEntry={projectId:project.id,pageId:currentPage().id,mode};const source=pageSourceImage(project,currentPage().id);
+  if(mode==='screenshot'&&source?.kind!=='reference'&&latestCanvasVisual(project,currentPage().id))return openImageEntry(mode,undefined,trigger);
   if(!source){const opening=mode==='analysis'?openPanel('reference-planning',planningPanel,trigger??$('#reference-button'),{entry:'analysis'}):openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'screenshot',sourceInWorkspace:true});if(mode==='screenshot')notice('请在主工作区选择图片，选好后继续'+entryNames[mode]+'。');return opening;}
   if(source.kind==='asset')return run(async()=>{const own={...imageEntry},p=await api(`${base()}/references`,{pageId:own.pageId,name:'当前界面原图.png',role:'structure',versionId:source.id});if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;project=p;render();return openImageEntry(mode,p.referencePlanning.references.at(-1).id,trigger);});
   return openImageEntry(mode,source.id,trigger);

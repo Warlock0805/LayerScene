@@ -98,6 +98,12 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
  await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256:hash(png)}});
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
+ await click('visual-edit-requirements');
+ await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('本次使用：生成版本 1')`);
+ const chooseImage=value=>browser.evaluate(`(()=>{const picker=document.querySelector('#visual-image-source');picker.value=${JSON.stringify(value)};picker.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await chooseImage('original');
+ assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);
+ await chooseImage('auto');await click('visual-view-progress');
  await click('visual-compare-versions');await browser.wait(splitVisible);
  const heights=()=>browser.evaluate(`['#workflow-preview','#viewport'].map(selector=>document.querySelector(selector).getBoundingClientRect().height)`);
  const original=await heights(),start=await browser.evaluate(`(()=>{const r=document.querySelector('#workflow-preview-resize').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);

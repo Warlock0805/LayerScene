@@ -100,6 +100,42 @@ async function completeVisual(origin,envelope){
  return post('completed',{projectId:envelope.context.projectId,pageId:envelope.context.pageId,inputDigest:envelope.context.inputDigest,requestDigest:envelope.context.requestDigest,attemptId:envelope.context.attemptId,rawResultPath:envelope.context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256:hash(png)}});
 }
 
+test('生图放入画布后继续创作默认使用生成版本，也可切回导入原图',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'首次导入.png',size:png.length,png:png.toString('base64')}];
+ await $('#page-source-file').onchange();await page.idle();
+ await page.click('#visual-button');
+ $('#visual-requirements').value='重画当前界面为木质风格';$('#visual-requirements').oninput();
+ await page.click('#visual-generate-one');
+ assert.equal(envelopes.length,1);
+ const original=envelopes[0].context.structureReference;
+ await completeVisual(origin,envelopes[0]);await page.poll();
+ const first=service.current(project.id).visualDrafts.candidates[0];
+ assert.ok(first.canvasPlacement);
+ await page.click('#visual-edit-requirements');
+ assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
+ const picker=$('#visual-image-source');picker.value='original';picker.onchange();
+ assert.match($('#visual-source-summary').textContent,/首次导入.png/);
+ picker.value='auto';picker.onchange();
+ $('#visual-requirements').value='在生成版本上修订木质边框';$('#visual-requirements').oninput();
+ await page.click('#visual-generate-one');assert.equal(envelopes.length,2);
+ const next=envelopes[1].context;
+ assert.equal(next.input.sourceCandidate.id,first.id);assert.equal(next.creationSourceCandidate.sha256,first.sha256);
+ assert.equal(next.parentVersionId,first.interfaceVersionId);
+ assert.equal(next.structureReference,undefined);
+ assert.deepEqual(next.parameters.referenced_image_paths,[first.path]);
+ await completeVisual(origin,envelopes[1]);await page.poll();
+ await page.click('#visual-edit-requirements');
+ assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 2/);
+ picker.value=first.id;picker.onchange();assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
+ picker.value='original';picker.onchange();
+ await page.click('#visual-generate-one');assert.equal(envelopes.length,3);
+ assert.equal(envelopes[2].context.structureReference.id,original.id);
+ assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[original.path]);
+ assert.equal(service.current(project.id).referencePlanning.references.length,1);
+});
+
 test('选用整屏视觉稿只保存选择，查看、切换与重开不分析，明确开始后才提交一次分析',async t=>{
  const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  await page.click('#visual-button');$('#visual-functions').value='奖励图标与领取按钮';$('#visual-requirements').value='暖色木质';

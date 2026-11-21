@@ -21,6 +21,14 @@ export function visualPageState(project,pageId) {
  return {...s,input,selection,restoredRevision:s.pageRestoredRevisions?.[pageId]??(s.restoredRevision?.pageId===pageId?s.restoredRevision:null),candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
 }
 
+export function latestCanvasVisual(project,pageId){
+ const page=project.pages.find(p=>p.id===pageId);
+ return visualPageState(project,pageId).candidates.findLast(candidate=>{
+  const placement=candidate.canvasPlacement;
+  return placement&&page?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId&&layer.visible!==false&&!page.groups?.some(group=>group.id===layer.groupId&&group.visible===false));
+ });
+}
+
 export function directionReplacementFor(project,target){
  const approvalId=target.approval?.id??target.approvalId;
  return (project.directionReplacements?.records??[]).find(record=>record.affected.some(a=>

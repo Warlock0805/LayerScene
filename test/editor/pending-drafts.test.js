@@ -349,6 +349,7 @@ test('零图片设计建议草稿恢复当前页的界面设计与原要求，�
  await s.call(f.base,{id:'advice-return',role:'planning',operation:{path:`/api/projects/${p.id}/suite-request`,input}});
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());if(!editor.$('#project-onboarding').hidden)await editor.click('#project-onboarding-later');await editor.click('#conversation-button');await editor.click('#pending-draft-continue-advice-return');await editor.click('#pending-draft-review-advice-return');
  assert.equal(editor.$('#visual-drafts').hidden,false);assert.equal(editor.$('#suite-plan').hidden,true);assert.equal(editor.$('#visual-requirements').value,input.instructions);assert.equal(editor.$('#visual-input-step').hidden,false);assert.match(editor.$('#visual-advice-status').textContent,/零图片设计建议草稿已恢复/);assert.equal(editor.$('#pending-draft-restored').hidden,false);
+ assert.equal(editor.$('#visual-advanced').open,true);assert.equal(editor.$('#visual-advice').open,true);
  const original=await s.call(f.base+'/advice-return');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);assert.equal(envelopes.length,0);
  await editor.click('#pending-draft-start-advice-return');
  const adviceStatus=editor.$('#visual-advice-status');

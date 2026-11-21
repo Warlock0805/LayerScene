@@ -214,11 +214,19 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  for(const node of [...common,...extra])if(node?.parentElement)node.remove();
  const sourceTitle=el('h2');
  source.replaceChildren(sourceTitle,...common,generate,viewProgress,advanced,save);advanced.append(...extra);
- const adviceSection=el('section',null,'visual-advice'),adviceStatus=el('p',null,'visual-advice-status'),adviceResults=el('pre',null,'visual-advice-results');adviceStatus.setAttribute('role','status');adviceStatus.setAttribute('aria-live','polite');
- const adviceInstructions=()=>[requirements.value.trim(),functions.value.trim(),layoutRequirements.value.trim()].filter(Boolean).join('\n');
+ const adviceSection=el('details',null,'visual-advice'),adviceStatus=el('p',null,'visual-advice-status'),adviceResults=el('pre',null,'visual-advice-results');adviceStatus.setAttribute('role','status');adviceStatus.setAttribute('aria-live','polite');
+ function adviceInstructions(){
+  if(adviceDraft!==null&&requirements.value===adviceDraft)return adviceDraft.trim();
+  const referenceUses=referenceEditor.adviceContext();
+  const instructions=[requirements.value.trim(),functions.value.trim(),layoutRequirements.value.trim()].filter(Boolean);
+  if(referenceUses.length)instructions.push('请按以下用户填写的参考图用途、适用范围及备注，说明每张参考如何用于本页设计。',...referenceUses);
+  return instructions.join('\n');
+ }
  const adviceSubmit=button('visual-request-advice','获取设计建议（零图片）',()=>guarded(async target=>{
+  if(referenceEditor.uploading)throw new Error('请等待参考图上传完成');
   const instructions=adviceInstructions();
   if(!instructions)throw new Error('请先填写页面内容或设计要求');
+  if(instructions.length>requirements.maxLength)throw new Error(`设计要求和参考图说明合计超过 ${requirements.maxLength} 字，请精简后再获取建议`);
   const value=await api(target.base+'/suite-request',{phase:'design-advice',pageId:target.pageId,instructions});
   if(!current(target))return;acceptProject(value.project);renderAdvice(value.project);
  }));
@@ -233,7 +241,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(end>requirements.maxLength)message(`建议已追加，请将创作或修改要求精简到 ${requirements.maxLength} 字以内再生图。`);
  });
  adviceCheck.hidden=adviceApply.hidden=true;
- adviceSection.append(el('h3','设计建议'),el('p','根据当前要求提供文字建议，图片调用上限为 0。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults,adviceApply);source.append(adviceSection);
+ adviceSection.append(el('summary','设计建议（可选）'),el('p','依据当前要求和参考图的名称、用途、范围与备注提供文字建议。'),adviceSubmit,adviceStatus,adviceCheck,adviceResults,adviceApply);advanced.append(adviceSection);
  function renderAdvice(p){
   adviceSection.hidden=!!settingsSession||!!focusTask||creationMode.value!=='visual-draft';
   const request=p.suitePlanning?.requests.filter(r=>r.context.phase==='design-advice'&&r.context.pageId===pageId&&(adviceDraft===null||r.context.instructions===adviceDraft.trim())).at(-1);
@@ -668,7 +676,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   range.value=batchResult()?'batch':'single';if(batchResult())batchChoice.value=resultContext.range.batchId;range.disabled=batchChoice.disabled=batchResult();range.onchange();batchOpen.disabled=batchResult()||!batchChoice.children.length;
   if(options.sourceReferenceId){sourceReference.value=options.sourceReferenceId;if(!functions.value.trim())functions.value=visualScreenshotFunctions;if(visualPageState(getProject(),pageId).input?.structureReferenceId!==options.sourceReferenceId){visibleStep='input';showStep();}renderDetail(getProject());showControls();cache();}
   if(options.settings&&!(settingsSession&&localStorage.getItem(key())))loadSettings(options.settings);
-  if(adviceDraft!==null){requirements.value=adviceDraft;visibleStep='input';showStep();cache();}
+  if(adviceDraft!==null){requirements.value=adviceDraft;visibleStep='input';advanced.open=adviceSection.open=true;showStep();cache();}
   dialogueHandoff.hidden=!options.productionIntent;
   dialogueHandoff.replaceChildren();
   if(options.productionIntent){

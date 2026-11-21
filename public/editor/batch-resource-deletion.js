@@ -1,4 +1,4 @@
-import {orderedPages} from './page-state.js';
+import {orderedPages,visualSourceName} from './page-state.js';
 
 export function createBatchResourceDeletion({api,getProject,onSaved}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
@@ -50,7 +50,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
    own.retry=!!result.retryInput;own.blocked=!!result.blockers.length;
    impact.replaceChildren(el('p','本次范围：'+(result.members??[{name:result.name}]).map(m=>m.name).join('、')));
    if(own.mode==='purge')impact.append(el('p','将清理 '+result.files.length+' 个本工程原 PNG 文件。'+(own.kind==='page'?'页面内图层数据将移除，组件库素材保留。':own.kind==='reference'?'所选参考记录与原 PNG 将移除。':'具体组件版本与原 PNG 将移除。')+'无法恢复或撤销；相关撤销记录清除，独立备份、制作证据和聊天保留。'));
-   else impact.append(el('p',own.mode==='restore'?'所选条目恢复至原列表并保存；原布局、实例绑定与文件保持。':own.kind==='page'?'页面及图层移入已删除页面，可恢复或整批撤销；组件库和原素材保留。':own.kind==='reference'?'参考图移入已删除素材，可恢复；原任务、冻结来源及原文件保留。':'具体版本移入已删除素材，可恢复或整批撤销；页面中的实例和原素材保留。'));
+   else impact.append(el('p',own.mode==='restore'?'所选条目恢复至原列表并保存；原布局、实例绑定与文件保持。':own.kind==='page'?'页面及图层移入已删除页面，可恢复或整批撤销；组件库和原素材保留。':own.kind==='reference'?'参考图移入已删除素材，可恢复；原任务、冻结来源及原文件保留。':own.kind==='visual'?'生成版本从创作来源移入已删除素材，可恢复或撤销；原任务、画布图层及原文件保留。':'具体版本移入已删除素材，可恢复或整批撤销；页面中的实例和原素材保留。'));
    for(const message of [...result.blockers,...result.warnings])impact.append(el('p',message));
    error.textContent=own.blocked?'请先处理以上原因，整批尚未执行。':own.retry?'将继续同一原范围的清理，不会追加条目。':'请确认以上操作范围。';
   }catch(e){error.textContent=e.message;}
@@ -69,15 +69,17 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
  };
  return {async open(kind,mode,resourceIds,refresh){
   if(working)return;const p=getProject();if(!p)return;
+  const type={page:'页面',reference:'参考图',version:'组件',visual:'生成版本'}[kind];
   const trash=new Set(p.libraryTrash??[]),items=kind==='reference'?(p.referencePlanning?.references??[]).filter(ref=>!!ref.deletedAt===(mode!=='delete')).map(ref=>({id:ref.id,name:ref.name,createdAt:ref.createdAt,image:'/api/projects/'+p.id+'/references/'+ref.id,label:ref.name+' · '+ref.width+' × '+ref.height})):kind==='page'?(mode!=='delete'?(p.deletedPages??[]).map(r=>r.page):p.pages).map(page=>({id:page.id,name:page.name,createdAt:page.createdAt,label:page.name+' · '+page.width+' × '+page.height})):
+   kind==='visual'?(p.visualDrafts?.candidates??[]).filter(c=>!!p.visualSourceTrash?.includes(c.id)===(mode==='restore')&&(mode==='restore'||resourceIds?.includes(c.id))).map(c=>{const image=c.effective??c,name=visualSourceName(p,c);return {id:c.id,name,createdAt:c.createdAt,image:'/api/projects/'+p.id+'/visual-images/'+c.id+'?v='+image.sha256,label:name+' · '+image.width+' × '+image.height};}):
    p.versions.filter(v=>trash.has(v.id)===(mode!=='delete')).map(v=>{const name=(p.components.find(c=>c.id===v.componentId)?.name??'图片组件')+' · 版本 '+(p.versions.filter(n=>n.componentId===v.componentId).findIndex(n=>n.id===v.id)+1);return {id:v.id,createdAt:v.createdAt,image:'/api/projects/'+p.id+'/assets/'+v.id,name,label:name+' · '+v.width+' × '+v.height};});
   const retry=(p.resourceBatchOperations??[]).find(r=>r.state==='removing'&&r.input.kind===kind&&r.input.mode===mode);
   const legacy=!retry&&mode==='purge'&&(p.resourcePurges??[]).find(r=>r.state==='removing'&&r.kind===kind&&(!resourceIds||resourceIds.includes(r.resourceId)));
   active={kind,mode,projectId:p.id,revision:p.revision,items,selected:new Set(retry?.input.resourceIds??(legacy?[legacy.resourceId]:resourceIds??[])),retry:!!(retry||legacy),legacy:!!legacy,refresh};returnFocus=document.activeElement;
   const stored=localStorage.getItem(sortKey(active))??(kind==='page'?localStorage.getItem(`layerscene-page-sort-${p.id}`):null);active.sortMode=stored==='name'?'name':'created';
-  sort.replaceChildren();for(const [value,text] of [['created',kind==='page'?'按页面创建时间':kind==='reference'?'按参考图创建时间':'按组件创建时间'],['name',kind==='page'?'按页面名称':kind==='reference'?'按参考图名称':'按组件名称']]){const option=el('option',text);option.value=value;sort.append(option);}
-  const action=mode==='purge'?'永久删除':mode==='restore'?'恢复':'删除';title.textContent=action+'范围核对 · '+(kind==='page'?'页面':kind==='reference'?'参考图':'组件');preview.textContent='核对'+action+'范围';apply.textContent='确认'+action+'所选项';apply.className=mode==='purge'?'danger':'';
-  summary.textContent=retry||legacy?'有待完成的清理，已锁定原成员范围。请核对后继续。':'勾选本次要处理的'+(kind==='page'?'页面':kind==='reference'?'参考图':'具体组件版本')+'，然后统一核对。每批最多 1000 项。';
+  sort.replaceChildren();for(const [value,text] of [['created','按'+type+'创建时间'],['name','按'+type+'名称']]){const option=el('option',text);option.value=value;sort.append(option);}
+  const action=mode==='purge'?'永久删除':mode==='restore'?'恢复':'删除';title.textContent=action+'范围核对 · '+type;preview.textContent='核对'+action+'范围';apply.textContent='确认'+action+'所选项';apply.className=mode==='purge'?'danger':'';
+  summary.textContent=retry||legacy?'有待完成的清理，已锁定原成员范围。请核对后继续。':'勾选本次要处理的'+(kind==='version'?'具体组件版本':type)+'，然后统一核对。每批最多 1000 项。';
   renderItems();
   impact.replaceChildren();error.textContent=items.length?'':'当前没有可处理的条目。';overlay.hidden=false;for(const node of document.body.children)if(node!==overlay)node.inert=true;update();cancel.focus();
   if(retry||legacy)await review();

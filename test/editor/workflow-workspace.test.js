@@ -154,9 +154,10 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  assert.ok(first.canvasPlacement);
  await page.click('#visual-edit-requirements');
  assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
- const picker=$('#visual-image-source');picker.value='original';picker.onchange();
+ const chooseImage=async value=>{await page.click('#visual-image-source');await page.click('#visual-image-option-'+value);};
+ await chooseImage('original');
  assert.match($('#visual-source-summary').textContent,/首次导入.png/);
- picker.value='auto';picker.onchange();
+ await chooseImage('auto');
  $('#visual-requirements').value='在生成版本上修订木质边框';$('#visual-requirements').oninput();
  await page.click('#visual-generate-one');assert.equal(envelopes.length,2);
  const next=envelopes[1].context;
@@ -167,8 +168,8 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  await completeVisual(origin,envelopes[1]);await page.poll();
  await page.click('#visual-edit-requirements');
  assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 2/);
- picker.value=first.id;picker.onchange();assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
- picker.value='original';picker.onchange();
+ await chooseImage(first.id);assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
+ await chooseImage('original');
  await page.click('#visual-generate-one');assert.equal(envelopes.length,3);
  assert.equal(envelopes[2].context.structureReference.id,original.id);
  assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[original.path]);

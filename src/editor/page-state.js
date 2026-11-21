@@ -26,8 +26,16 @@ export function latestCanvasVisual(project,pageId){
  const page=project.pages.find(p=>p.id===pageId);
  return visualPageState(project,pageId).candidates.findLast(candidate=>{
   const placement=candidate.canvasPlacement;
-  return placement&&page?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId&&layer.visible!==false&&!page.groups?.some(group=>group.id===layer.groupId&&group.visible===false));
+  return placement&&!project.visualSourceTrash?.includes(candidate.id)&&page?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId&&layer.visible!==false&&!page.groups?.some(group=>group.id===layer.groupId&&group.visible===false));
  });
+}
+
+export function visualSourceName(project,candidate){
+ const state=visualPageState(project);
+ const pageId=candidate.pageId??state.attempts.find(a=>a.id===candidate.attemptId)?.context?.pageId??state.approvals.find(a=>a.id===candidate.approvalId)?.input?.pageId;
+ const page=project.pages.find(p=>p.id===pageId)??project.deletedPages?.find(r=>r.page.id===pageId)?.page;
+ const number=visualPageState(project,pageId).candidates.findIndex(c=>c.id===candidate.id)+1;
+ return (page?page.name+' · ':'')+'生成版本 '+number;
 }
 
 export function directionReplacementFor(project,target){
@@ -96,7 +104,11 @@ export function pageSourceImage(project,pageId) {
 
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
- const images=page.instances.filter(i=>i.type==='image');if(page.instances.length===1&&images.length===1){const version=project.versions.find(v=>v.id===images[0].versionId);if(version)return {kind:'asset',id:version.id,name:images[0].name,width:version.width,height:version.height,sha256:version.sha256};}
+ const layer=page.instances[0];
+ if(page.instances.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
+  const version=project.versions.find(v=>v.id===layer.versionId);
+  if(version)return {kind:'asset',id:version.id,name:layer.name,width:version.width,height:version.height,sha256:version.sha256};
+ }
  return null;
 }
 export function pageDraft(project,pageId) {

@@ -15,6 +15,7 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     replaceChildren(...nodes){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...nodes);}
     querySelectorAll(s){return this.children.flatMap(n=>[...(matches(n,s)?[n]:[]),...n.querySelectorAll(s)]);}
     querySelector(s){return this.querySelectorAll(s)[0]??null;}
+    contains(node){for(let current=node;current;current=current.parentElement)if(current===this)return true;return false;}
     setAttribute(k,v){this.attributes[k]=v;}
     getAttribute(k){return this.attributes[k]??this[k]??null;}
     before(n){const a=this.parentElement.children;n.parentElement=this.parentElement;a.splice(a.indexOf(this),0,n);}

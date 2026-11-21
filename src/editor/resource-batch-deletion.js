@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {unlink} from 'node:fs/promises';
 import {checkedPurgeFile, purgeResourceDetails, purgeDependencies} from './resource-purge.js';
 import {pendingResourceWork} from './resource-presence.js';
+import {visualSourceName} from './page-state.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
@@ -12,7 +13,7 @@ export function pageDeletionBlocker(p,pageId){
   '有进行中或待核对的任务，请先完成或核对任务后再删除':null;
 }
 function selection(s,input){
- if(!input||!['page','version','reference'].includes(input.kind)||!['delete','restore','purge'].includes(input.mode))throw s.editError('资源操作类型无效');
+ if(!input||!['page','version','reference','visual'].includes(input.kind)||!['delete','restore','purge'].includes(input.mode)||input.kind==='visual'&&input.mode==='purge')throw s.editError('资源操作类型无效');
  if(!Array.isArray(input.resourceIds)||!input.resourceIds.length||input.resourceIds.length>1000||input.resourceIds.some(id=>typeof id!=='string'||!id)||new Set(input.resourceIds).size!==input.resourceIds.length)throw s.editError('请选择 1 至 1000 个不同的条目');
 }
 function pending(p,kind,ids,operationId){
@@ -31,9 +32,10 @@ export async function previewResourceBatch(s,id,input){
   if(mode==='purge')({item,file}=purgeResourceDetails(s,p,kind,resourceId));
   else if(kind==='page')item=mode==='restore'?(p.deletedPages??[]).find(r=>r.page.id===resourceId)?.page:p.pages.find(page=>page.id===resourceId);
   else if(kind==='reference')item=p.referencePlanning?.references.find(r=>r.id===resourceId&&!!r.deletedAt===(mode==='restore'));
+  else if(kind==='visual')item=p.visualDrafts?.candidates?.find(c=>c.id===resourceId&&!!p.visualSourceTrash?.includes(c.id)===(mode==='restore'));
   else item=p.versions.find(v=>v.id===resourceId&&!!p.libraryTrash?.includes(v.id)===(mode==='restore'));
   if(!item)throw s.editError('所选条目已变化或不存在，请重新选择：'+resourceId,409);
-  const name=kind!=='version'?item.name:(p.components.find(c=>c.id===item.componentId)?.name??'图片组件')+' · 版本 '+(p.versions.filter(v=>v.componentId===item.componentId).findIndex(v=>v.id===resourceId)+1);
+  const name=kind==='visual'?visualSourceName(p,item):kind!=='version'?item.name:(p.components.find(c=>c.id===item.componentId)?.name??'图片组件')+' · 版本 '+(p.versions.filter(v=>v.componentId===item.componentId).findIndex(v=>v.id===resourceId)+1);
   members.push({resourceId,name,...(file?{file}:{}),itemDigest:hash(item)});
   if(mode==='restore'&&kind==='page'&&p.pages.some(page=>page.id===resourceId))blockers.push('页面已存在，无法覆盖');
   if(mode==='restore'&&p.resourcePurges?.some(r=>r.kind===kind&&r.resourceId===resourceId&&r.state==='removing'))blockers.push('单项清理尚未完成，请先按原范围重试');
@@ -61,7 +63,7 @@ export async function deleteResourceBatch(s,id,input){
   if(preview.blockers.length)throw s.editError(preview.blockers.join('；'),409);
   record={operationId:input.operationId,input:clone(input),members:preview.members,files:preview.files,state:mode==='purge'?'removing':'completed'};
   if(mode!=='purge'){
-   const before={pages:p.pages,deletedPages:p.deletedPages,libraryTrash:p.libraryTrash,referencePlanning:p.referencePlanning,resourceBatchOperations:p.resourceBatchOperations,revision:p.revision};
+   const before={pages:p.pages,deletedPages:p.deletedPages,libraryTrash:p.libraryTrash,visualSourceTrash:p.visualSourceTrash,referencePlanning:p.referencePlanning,resourceBatchOperations:p.resourceBatchOperations,revision:p.revision};
    const history=s.history.entries.get(id),historyBefore=history?clone(history):null;if(kind!=='reference')s.history.record(p);
    if(kind==='page'&&mode==='restore'){
     p.pages=[...p.pages];for(const record of p.deletedPages.filter(r=>resourceIds.includes(r.page.id)).sort((a,b)=>a.index-b.index))p.pages.splice(Math.min(record.index,p.pages.length),0,record.page);
@@ -71,7 +73,10 @@ export async function deleteResourceBatch(s,id,input){
     p.pages=p.pages.filter(page=>!resourceIds.includes(page.id));
    }else if(kind==='reference'){
     p.referencePlanning={...p.referencePlanning,references:p.referencePlanning.references.map(ref=>{if(!resourceIds.includes(ref.id))return ref;const next={...ref};if(mode==='restore')delete next.deletedAt;else next.deletedAt=new Date().toISOString();return next;})};
-   }else p.libraryTrash=mode==='restore'?(p.libraryTrash??[]).filter(id=>!resourceIds.includes(id)):[...(p.libraryTrash??[]),...resourceIds];
+   }else{
+    const key=kind==='visual'?'visualSourceTrash':'libraryTrash',trash=p[key]??[];
+    p[key]=mode==='restore'?trash.filter(id=>!resourceIds.includes(id)):[...trash,...resourceIds];
+   }
    p.resourceBatchOperations=[...(p.resourceBatchOperations??[]),record];p.revision++;
    try{await s.save(id);}catch(error){if(s.current(id)===p&&p.revision===before.revision+1){for(const [key,value] of Object.entries(before)){if(value===undefined)delete p[key];else p[key]=value;}if(historyBefore)s.history.entries.set(id,historyBefore);else s.history.entries.delete(id);}throw error;}
    if(kind==='page')s.bumpTargets(id,(mode==='restore'?p.pages:before.pages).filter(page=>resourceIds.includes(page.id)).flatMap(page=>page.instances.map(i=>i.id)));

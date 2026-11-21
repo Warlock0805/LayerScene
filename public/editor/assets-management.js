@@ -80,7 +80,11 @@ function renderLibraryContent(){
   }
   if(project.versions.some(v=>deletedIds.has(v.id)))trashRoot.append(trash);
 }
- function render(){return preserveDetails(root,getProject().id,()=>{const p=getProject(),count=(p.libraryTrash??[]).length+(p.referencePlanning?.references??[]).filter(r=>r.deletedAt).length;trashRoot.replaceChildren(el('summary','已删除素材 · '+count),el('p','恢复将保留原图与使用关系；永久删除须先核对全部引用及原文件，完成后无法撤销。'));trashRoot.hidden=!count;renderReferences();renderLibrary();});}
+ function render(){return preserveDetails(root,getProject().id,()=>{
+  const p=getProject(),visualCount=p.visualSourceTrash?.length??0,count=(p.libraryTrash??[]).length+(p.referencePlanning?.references??[]).filter(r=>r.deletedAt).length+visualCount;
+  trashRoot.replaceChildren(el('summary','已删除素材 · '+count),el('p','恢复将保留原图与使用关系；永久删除须先核对全部引用及原文件，完成后无法撤销。'));trashRoot.hidden=!count;renderReferences();renderLibrary();
+  if(visualCount)trashRoot.append(el('h3','生成版本 · '+visualCount),button('batch-restore-visual-sources','恢复生成版本',()=>guard(()=>onBatchDelete('visual','restore'))));
+ });}
  $('#assets-back').onclick=()=>onBack();
  return {open(){epoch++;usageKey=null;render();},close(){epoch++;},render,referenceList:list,versionList:$('#component-library')};
 }

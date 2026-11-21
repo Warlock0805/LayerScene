@@ -75,10 +75,10 @@ export function createVisualDrafts(service,planning) {
   if(controls)body.creationControls={style:controls.style,layout:controls.layout,layoutRequirements:controls.layoutRequirements?.trim()??'',...(controls.text==='change'?{text:'change'}:{}),...(controls.instructions?.trim()?{instructions:controls.instructions.trim()}:{})};
   if(value.sourceCandidateId!==undefined){
    if(value.structureReferenceId||value.detailTarget)fail('请选择一个整图创作原图');
-   const candidate=visualPageState(p,page.id).candidates.find(c=>c.id===value.sourceCandidateId);
+   const candidate=visualPageState(p,page.id).candidates.find(c=>c.id===value.sourceCandidateId&&!p.visualSourceTrash?.includes(c.id));
    if(!candidate)fail('请选择当前界面的生成版本作为原图');
    const source=visualDetailSourceFor(candidate);
-   if(digest(await image(id,candidate.id))!==source.sha256||service.current(id)!==p||!matchesVisualDetailSource(candidate,source))fail('保存期间生成版本已变化，请重新选择原图',409);
+   if(digest(await image(id,candidate.id))!==source.sha256||service.current(id)!==p||p.visualSourceTrash?.includes(candidate.id)||!matchesVisualDetailSource(candidate,source))fail('保存期间生成版本已变化，请重新选择原图',409);
    body.sourceCandidateId=candidate.id;body.sourceCandidate=source;
    body.functions=visualFunctionsForSource(body.functions,candidate.id,controls?.text);
   }
@@ -100,7 +100,7 @@ export function createVisualDrafts(service,planning) {
   }
   if(controls&&(controls.layout==='preserve'||controls.style==='preserve'&&!body.savedStyle)&&!body.structureReference){
    const selected=visualPageState(p,page.id).selection,candidate=s.candidates.find(c=>c.id===selected?.candidateId);
-   if(candidate&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
+   if(candidate&&!p.visualSourceTrash?.includes(candidate.id)&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p||p.visualSourceTrash?.includes(candidate.id))fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
   }
   if(value.detailTarget){
    const candidate=s.candidates.find(c=>c.id===body.sourceCandidateId),ref=body.structureReference;

@@ -51,7 +51,7 @@ test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各�
  assert.equal(await saved(),'520');
 });
 
-test('真实浏览器可拖动版本预览与画布之间的分隔线并保存划分',browserTestOptions,async t=>{
+test('真实浏览器可调整预览区，悬停预览创作图片并确认删除和恢复',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-preview-height-browser-')),data=join(root,'projects'),service=new ProjectService(data);
  const project=await service.create({name:'版本预览与画布',width:720,height:1280});let browser,envelope;
  t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
@@ -105,7 +105,7 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
  await click('visual-edit-requirements');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('本次使用：生成版本 1')`);
- const chooseImage=value=>browser.evaluate(`(()=>{const picker=document.querySelector('#visual-image-source');picker.value=${JSON.stringify(value)};picker.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const chooseImage=async value=>{await click('visual-image-source');await click('visual-image-option-'+value);};
  await chooseImage('original');
  assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);
  await chooseImage('auto');await click('visual-view-progress');
@@ -125,8 +125,68 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  assert.ok(short[1]>=Math.min(120,Math.floor((short[0]+short[1])/2))&&short[0]<resized[0],JSON.stringify({short,original,resized}));
  assert.equal(await saved(),String(resized[0]));
  await viewport(900);await browser.wait(`document.querySelector('#workflow-preview').getBoundingClientRect().height===${resized[0]}`);
+ await click('visual-return-quick');
  await click('visual-back');await browser.wait(`!(${splitVisible})`);
  assert.ok((await heights())[1]>resized[1]);
+
+ const savedProject=service.current(project.id),candidate=savedProject.visualDrafts.candidates[0],referenceId=c.structureReference.id;
+ const candidateOption='visual-image-option-'+candidate.id,preview='#visual-image-source-preview';
+ await click('visual-button');
+ await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('生成版本 1')`);
+ await click('visual-image-source');
+ async function hoverImage(value,kind,id){
+  await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:300,y:160});
+  const optionId=JSON.stringify('visual-image-option-'+value);
+  const point=await browser.evaluate(`(async()=>{const n=document.getElementById(${optionId});n.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=n.getBoundingClientRect();return {x:r.left+15,y:r.top+r.height/2};})()`);
+  assert.equal(await browser.evaluate(`document.elementFromPoint(${point.x},${point.y})?.id`),JSON.parse(optionId));
+  await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await browser.wait(`!document.querySelector('${preview}').hidden && document.querySelector('${preview} img').src.includes('/${kind}/${id}') && document.querySelector('${preview} img').naturalWidth>0`);
+  assert.equal(await browser.evaluate(`document.querySelector('${preview}').getBoundingClientRect().right < ${point.x}`),true);
+ }
+ await hoverImage('original','references',referenceId);
+ await hoverImage(candidate.id,'visual-images',candidate.id);
+ assert.match(await browser.evaluate(`document.querySelector('#visual-image-source').textContent`),/自动 · 生成版本 1/);
+ await click('visual-image-delete-'+candidate.id);
+ assert.equal(await browser.evaluate(`document.querySelector('${preview}').hidden && document.querySelector('#batch-delete-item-${candidate.id}').checked`),true);
+ await click('batch-delete-preview');
+ await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
+ await click('batch-delete-cancel');
+ assert.equal(await browser.evaluate('document.activeElement.id'),'visual-image-source');
+ assert.equal(service.current(project.id).visualSourceTrash,undefined);
+ await chooseImage(candidate.id);
+ await click('visual-image-source');
+ await click('visual-image-delete-'+candidate.id);
+ await click('batch-delete-preview');
+ await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
+ await click('batch-delete-apply');
+ await browser.wait(`document.querySelector('#batch-delete-dialog').hidden && document.querySelector('#visual-source-summary').textContent.includes('当前原图.png')`);
+ assert.deepEqual(service.current(project.id).visualSourceTrash,[candidate.id]);
+ assert.ok(service.current(project.id).pages[0].instances.some(i=>i.id===candidate.canvasPlacement.instanceId));
+ assert.equal(await browser.evaluate(`fetch('/api/projects/${project.id}/visual-images/${candidate.id}',{cache:'no-store'}).then(r=>r.status)`),200);
+ await browser.evaluate('location.reload()');
+ await browser.wait(`document.querySelector('#visual-button')?.getClientRects().length>0`);
+ await click('visual-button');await browser.wait(`document.querySelector('#visual-image-source').getClientRects().length>0`);
+ assert.equal(await browser.evaluate(`!!document.getElementById(${JSON.stringify(candidateOption)})`),false);
+ await click('visual-image-source');await click('visual-image-delete-original');
+ assert.equal(await browser.evaluate(`document.querySelector('#batch-delete-item-${referenceId}').checked`),true);
+ await click('batch-delete-preview');
+ await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
+ await click('batch-delete-apply');
+ await browser.wait(`document.querySelector('#batch-delete-dialog').hidden && document.querySelector('#visual-source-summary').textContent.includes('尚未绑定图片')`);
+ assert.ok(service.current(project.id).referencePlanning.references.find(r=>r.id===referenceId).deletedAt);
+ assert.equal(await browser.evaluate('document.activeElement.id'),'visual-source-mode');
+ await click('visual-back');await click('visual-button');
+ await browser.wait(`!document.querySelector('#visual-drafts').hidden && document.querySelector('#visual-image-source-field').hidden`);
+ await click('visual-back');await click('assets-button');
+ await browser.wait(`!document.querySelector('#assets-management').hidden`);
+ await browser.evaluate(`document.querySelector('#assets-trash').open=true`);
+ await click('batch-restore-visual-sources');await click('batch-delete-all');await click('batch-delete-preview');
+ await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
+ await click('batch-delete-apply');await browser.wait(`document.querySelector('#batch-delete-dialog').hidden`);
+ assert.deepEqual(service.current(project.id).visualSourceTrash,[]);
+ await click('assets-back');await click('visual-button');
+ await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('生成版本 1')`);
+ await click('visual-image-source');await browser.wait(`document.getElementById(${JSON.stringify(candidateOption)})?.getClientRects().length>0`);
 });
 
 test('真实窄窗用键盘切换两个工作区、返回和继续输入，当前选择保持且查看不派发',browserTestOptions,async t=>{

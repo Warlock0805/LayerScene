@@ -9,7 +9,8 @@ export function orderedPages(project,mode='created') {
 }
 export const visualScreenshotFunctions='沿用当前原图的页面功能和元素';
 export const legacyVisualScreenshotFunctions='保留当前原图的全部功能内容、普通文案与数值';
-export const requiresCanvasRestyleReview=input=>input?.creationControls?.layout==='preserve'&&input.creationControls.style==='change';
+export const requiresCanvasRestyleReview=input=>input?.creationControls?.style==='change'||input?.creationControls?.layout==='change'||
+ input?.referenceBindings?.some(binding=>binding.purpose==='style')===true;
 export function visualFunctionsForSource(value,structureReferenceId,textControl){
  return structureReferenceId&&textControl==='change'&&value?.trim()===legacyVisualScreenshotFunctions?visualScreenshotFunctions:value;
 }

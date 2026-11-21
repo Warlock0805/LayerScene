@@ -8,6 +8,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {currentSessionVisualExecutionInstructions} from '../../src/bridge/queue-transport.js';
+import {archiveNativeVisualReturn,visualReturnProtocol} from '../../src/editor/visual-return.js';
 
 const runner=fileURLToPath(new URL('../../src/bridge/visual-return-runner.mjs',import.meta.url));
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -18,48 +19,50 @@ async function freezeParameters(directory,parameters){
  return hash(bytes);
 }
 
-test('固定执行代码把兆级返回一次传入文件，交给独立审核的是原始 PNG',async t=>{
+test('固定执行代码只读取参数并生图，原 PNG 用于审核且服务原样保存完整返回',async t=>{
  const root=await mkdtemp(join(tmpdir(),'test-visual-return-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const directory=join(root,'visual-drafts','capture-1');await mkdir(directory,{recursive:true});
+ const images=join(root,'generated_images'),native=join(images,'00000000-0000-0000-0000-000000000021');
+ await mkdir(native,{recursive:true});
+ const path=join(native,'exec-00000000-0000-0000-0000-000000000022.png');
+ const rawResultPath=join(directory,'raw-result.json');
  const parameters={prompt:'冻结参数',transparent_background:false};
  const parametersSha256=await freezeParameters(directory,parameters);
- const instructions=currentSessionVisualExecutionInstructions({context:{parameters,attemptId:'capture-1',storage:{directory,parametersSha256},canvasReview:{}}});
- assert.ok(instructions.some(line=>line.includes('独立审核者')&&line.includes('pngPath')));
+ const storage={directory,parametersSha256,rawResultPath,returnProtocol:visualReturnProtocol};
+ const instructions=currentSessionVisualExecutionInstructions({context:{parameters,attemptId:'capture-1',storage,canvasReview:{}}});
+ assert.ok(instructions.some(line=>line.includes('独立审核者')&&line.includes('png.sha256')));
  const code=instructions[instructions.indexOf('LAYERSCENE_VISUAL_CAPTURE_CODE')+1];assert.ok(code);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const actual={output:[{'actual/png':`data:image/png;base64,${png.toString('base64')}`}],extra:{untouched:'A'.repeat(4_000_000),nested:['完整保留']}};
- const records=new Map(),reported=[];let stagingPath,calls=0,transfers=0,rendered=0;
+ await writeFile(path,png,{flag:'wx'});
+ const actual={image_url:`data:image/png;base64,${png.toString('base64')}`,output_hint:`Generated images are saved to ${native} as ${path} by default.\n原图留在宿主。`,extra:{nested:['完整保留 🎨']}};
+ const records=new Map(),reported=[];let calls=0,commands=0,rendered=0;
  const tools={
-  async exec_command({cmd}){
-   if(!stagingPath){
-    assert.match(cmd,/['"]prepare['"]/);assert.ok(cmd.includes(parametersSha256));
-    const ready=run('prepare',directory,parametersSha256);stagingPath=ready.stagingPath;
-    return {exit_code:0,output:JSON.stringify(ready)};
-   }
-   assert.match(cmd,/['"]save['"]/);assert.ok(cmd.includes(stagingPath));
-   return {exit_code:0,output:JSON.stringify(run('save',directory,stagingPath))};
+  async exec_command({cmd,sandbox_permissions}){
+   commands++;assert.equal(sandbox_permissions,undefined);
+   assert.match(cmd,/['"]parameters['"]/);assert.ok(cmd.includes(parametersSha256));
+   return {exit_code:0,output:JSON.stringify(run('parameters',directory,parametersSha256))};
   },
   async image_gen__imagegen(input){calls++;assert.equal(JSON.stringify(input),JSON.stringify(parameters));return actual;},
-  async apply_patch(patch){
-   transfers++;
-   const prefix=`*** Begin Patch\n*** Add File: ${stagingPath.replaceAll('\\','/')}\n+`;
-   assert.ok(patch.startsWith(prefix));assert.ok(patch.endsWith('\n*** End Patch'));
-   await writeFile(stagingPath,patch.slice(prefix.length,-'*** End Patch'.length),{flag:'wx'});
-  },
  };
- t.after(async()=>{if(stagingPath)await rm(dirname(stagingPath),{recursive:true,force:true});});
- const execute=()=>runInNewContext(`(async()=>{${code}\n})()`,{tools,ALL_TOOLS:Object.keys(tools).map(name=>({name})),load:key=>records.get(key),store:(key,value)=>records.set(key,value),text:value=>reported.push(structuredClone(value)),generatedImage:value=>{assert.equal(value,actual);rendered++;}});
+ const execute=()=>runInNewContext(`(async()=>{${code}\n})()`,{tools,load:key=>records.get(key),store:(key,value)=>records.set(key,value),text:value=>reported.push(structuredClone(value)),generatedImage:value=>{assert.equal(value,actual);rendered++;}});
  await execute();
  await assert.rejects(execute(),/本次调用已开始/);
- assert.deepEqual([calls,transfers,rendered],[1,1,1]);
+ assert.deepEqual([calls,commands,rendered],[1,1,1]);
  const [receipt]=reported;
- assert.deepEqual(receipt.png,{pointer:'/output/0/actual~1png',encoding:'data-url',sha256:hash(png)});
- assert.deepEqual(await readFile(receipt.pngPath),png);
+ assert.deepEqual(receipt.png,{pointer:'/image_url',encoding:'data-url',sha256:hash(png)});
+ assert.equal(receipt.pngPath,path);
+ assert.equal(receipt.rawResultSha256,hash(JSON.stringify(actual)));
+ assert.equal(JSON.parse(receipt.generatedReturn.template).image_url,null);
+ await assert.rejects(readFile(receipt.rawResultPath),{code:'ENOENT'});
+ await assert.rejects(archiveNativeVisualReturn(storage,{...receipt,rawResultSha256:'0'.repeat(64)},images),/完整工具返回.*摘要不符/);
+ await assert.rejects(archiveNativeVisualReturn(storage,{...receipt,png:{...receipt.png,sha256:'0'.repeat(64)}},images),/原始|宿主 PNG/);
+ await assert.rejects(archiveNativeVisualReturn(storage,receipt,directory),/生图目录/);
+ await assert.rejects(readFile(receipt.rawResultPath),{code:'ENOENT'});
+ assert.deepEqual((await archiveNativeVisualReturn(storage,receipt,images)).bytes,png);
  const raw=await readFile(receipt.rawResultPath);
- assert.deepEqual(JSON.parse(raw),actual);
- assert.equal(receipt.rawResultSha256,hash(raw));
- await assert.rejects(readFile(stagingPath),{code:'ENOENT'});
+ assert.equal(raw.toString('utf8'),JSON.stringify(actual));
+ assert.deepEqual(await readFile(path),png);
 });
 
 test('保存阻塞时保留同次完整返回，明确字段后补存，拒绝覆盖不同结果',async t=>{

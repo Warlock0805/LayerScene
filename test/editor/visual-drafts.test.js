@@ -972,19 +972,28 @@ test('实际视觉消息说明可审批的回写连接检查，连接受限保�
  const directory=await mkdtemp(join(tmpdir(),'layerscene-visual-callback-')),peer=join(directory,'queue-peer.mjs'),log=join(directory,'queue-log.json');
  t.after(()=>rm(directory,{recursive:true,force:true}));
  await writeFile(peer,String.raw`
-import {writeFile} from 'node:fs/promises';
-const args=process.argv.slice(2),message=args[args.indexOf('--message')+1],[instructions,json]=message.split('\nLAYERSCENE_REQUEST_JSON\n'),e=JSON.parse(json);
+import {readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+const args=process.argv.slice(2);let message=args[args.indexOf('--message')+1];
+const pointer=message.split('\nLAYERSCENE_REQUEST_FILE_JSON\n')[1];
+if(pointer){
+ const {path,sha256}=JSON.parse(pointer),bytes=await readFile(path);
+ if(createHash('sha256').update(bytes).digest('hex')!==sha256)throw new Error('交接摘要不符');
+ message=bytes.toString('utf8');
+}
+const [instructions,json]=message.split('\nLAYERSCENE_REQUEST_JSON\n'),e=JSON.parse(json);
 const probe=await fetch(new URL('/',e.callback.url),{method:'GET'});
 const response=await fetch(e.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+e.callback.token},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'本地回写连接受限，原请求保留；尚未领取调用，请核对连接后继续原请求'})});
 await writeFile(args[0],JSON.stringify({instructions,probeStatus:probe.status,callbackStatus:response.status}));
 process.stdout.write('controlled-local-callback');
 `);
- let original;const queue=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log]});
+ let original;const queue=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(directory,'messages')});
  const f=await fixture(t,{transport:{name:queue.name,async submit(e){original=e;return queue.submit(e);}}}),context=await authorized(f),request=await submit(f,context,'local-connection');assert.equal(request.result.status,202);
  let p;for(let i=0;i<200;i++){p=(await f.call(f.base)).value;if(p.visualDrafts.requests[0]?.status==='unknown')break;await new Promise(resolve=>setTimeout(resolve,10));}
  assert.equal(p.visualDrafts.requests[0].status,'unknown');assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts[0].dispatchedAt,undefined);
  let delivered;for(let i=0;i<200;i++){try{delivered=JSON.parse(await readFile(log,'utf8'));break;}catch(error){if(error.code!=='ENOENT'&&!(error instanceof SyntaxError))throw error;await new Promise(resolve=>setTimeout(resolve,10));}}assert.ok(delivered);assert.equal(delivered.probeStatus,200);assert.equal(delivered.callbackStatus,200);
  assert.match(delivered.instructions,/普通 Node 脚本.*exec_command.*require_escalated/);assert.match(delivered.instructions,/领取前.*GET.*连接检查/);assert.match(delivered.instructions,/一次.*POST/);assert.match(delivered.instructions,/领取.*未知.*不得盲目重领/);assert.match(delivered.instructions,/不初始化.*Codex.*不修改.*安全/);
+ assert.match(delivered.instructions,/LAYERSCENE_VISUAL_CAPTURE_CODE[\s\S]*generatedReturn/);assert.doesNotMatch(delivered.instructions,/apply_patch/);
  const retry=await submit(f,context,'blocked-new-connection');assert.equal(retry.result.status,400);assert.match(retry.result.value.error,/待核实/);assert.equal((await f.call(f.base)).value.visualDrafts.attempts.length,1);
  // 外部受控执行者未发领取、未调用图片；明确恢复时只向原callback领取同一attempt。
  const continued=await claim(f,original);assert.equal(continued.value.application.dispatchGranted,true);p=(await f.call(f.base)).value;assert.equal(p.visualDrafts.attempts.length,1);assert.equal(p.visualDrafts.attempts[0].id,original.context.attemptId);assert.ok(p.visualDrafts.attempts[0].dispatchedAt);

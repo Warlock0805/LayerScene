@@ -12,7 +12,7 @@ export async function diagnosticRunner(){const path=fileURLToPath(new URL('./dia
 
 export function wakeClaimExecution({path,sha256,requestId,targetThreadId}){
  const runner=fileURLToPath(new URL('./wake-claim-runner.mjs',import.meta.url));
- const options={cmd:nodeCommand(runner,[path,sha256,requestId,targetThreadId]),sandbox_permissions:'require_escalated',justification:'允许固定脚本核对、领取并确认已批准的同一个叠境本机请求吗？',yield_time_ms:20000,max_output_tokens:6000};
+ const options={cmd:nodeCommand(runner,[path,sha256,requestId,targetThreadId]),sandbox_permissions:'require_escalated',justification:'允许固定脚本核对、领取并确认已批准的同一个叠境本机请求吗？',yield_time_ms:20000,max_output_tokens:12000};
  return 'const result=await tools.exec_command('+JSON.stringify(options)+');text(result.output);';
 }
 

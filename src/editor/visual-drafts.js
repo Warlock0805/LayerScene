@@ -13,12 +13,12 @@ import { matchesVisualDetailSource,requiresCanvasRestyleReview,visualDetailCandi
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
-import { scopedReferenceInput, checkScopedReference, scopedReferencePrompt } from './scoped-references.js';
+import { scopedReferenceInput, checkScopedReference, isPrimaryScopedReference, scopedReferencePrompt } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
 import { freezeVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage } from './visual-preservation.js';
 import { visualDetailSourceConflict } from '../../public/editor/detail-target.js';
 import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
-import {decodeVisualPng,readVisualReturn,visualReturnParametersFile} from './visual-return.js';
+import {archiveNativeVisualReturn,decodeVisualPng,installVisualReturnFile,readVisualReturn,visualReturnParametersFile,visualReturnProtocol} from './visual-return.js';
 
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
@@ -37,7 +37,7 @@ export async function frozenVisualStyleReferences(service,id,input){
 }
 // 当前会话 image_gen.imagegen 的实际参数；画布尺寸只进入提示词。
 export const visualToolContract={tool:'image_gen.imagegen',schemaVersion:'2026-10-31-session',properties:{prompt:'string',referenced_image_paths:'string[]?',num_last_images_to_include:'number?',transparent_background:'boolean'},referenceRule:'referenced_image_paths 与 num_last_images_to_include 互斥；新图均省略',responseSchema:'unknown'};
-export function createVisualDrafts(service,planning) {
+export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
  const preparing=new Map(),preparingPages=new Set(),selecting=new Map();
  const state=(id,pageId)=>{const p=service.current(id);p.visualDrafts??={input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null};return pageId?visualPageState(p,pageId):p.visualDrafts;};
  const inputFor=(s,pageId)=>visualPageState({visualDrafts:s},pageId).input;
@@ -404,10 +404,13 @@ export function createVisualDrafts(service,planning) {
    if(!attempt.dispatchedAt)fail('尚无本次实际调用记录，不能接收视觉稿',409);
    if(!r||r.projectId!==c.projectId||r.pageId!==c.pageId||r.inputDigest!==c.inputDigest||r.requestDigest!==c.requestDigest||r.attemptId!==c.attemptId||r.rawResultPath!==c.storage.rawResultPath)fail('结果与冻结工程、页面、输入、attempt 或唯一路径不符',409);
    if(!/^[0-9a-f]{64}$/.test(r.rawResultSha256??''))fail('原始结果 JSON 摘要不符，停止接收并保全同一工具返回',409);
-   const {object}=await readVisualReturn(c.storage.rawResultPath,r.rawResultSha256);
    if(!/^[0-9a-f]{64}$/.test(r.png?.sha256??''))fail('原始 PNG 摘要不符，停止接收并保全同一工具返回',409);
-   const {bytes:png,size}=await decodeVisualPng(object,r.png);
-   try{await writeFile(c.storage.candidatePngPath,png,{flag:'wx'});}catch(error){if(error.code!=='EEXIST'||digest(await readFile(c.storage.candidatePngPath))!==r.png.sha256)throw error;}
+   const archived=await readVisualReturn(c.storage.rawResultPath,r.rawResultSha256).catch(error=>{
+    if(error.code==='ENOENT'&&r.generatedReturn&&c.storage.returnProtocol===visualReturnProtocol)return null;
+    throw error;
+   });
+   const {bytes:png,size}=archived?await decodeVisualPng(archived.object,r.png):await archiveNativeVisualReturn(c.storage,r,generatedImagesRoot);
+   await installVisualReturnFile(c.storage.candidatePngPath,png);
    s=state(c.projectId);attempt=s.attempts.find(a=>a.id===c.attemptId);
    const existing=s.candidates.find(a=>a.attemptId===attempt.id);
    async function finishCanvas(candidate){
@@ -482,27 +485,48 @@ export function createVisualDrafts(service,planning) {
   const preservationPrompt=Object.entries(i.preservation?.rules??{}).map(([key,value])=>`${preservationLabels[key]??key}：${value}`);
   const candidates=visualPageState(p,page.id).candidates;
   const visualRequest=visualRevisionParts(i.visualRequirements,candidates),instructionRequest=visualRevisionParts(controls.instructions,candidates);
-  const reviewLayout=approval.canvasLayer&&requiresCanvasRestyleReview(i);
-  const keepLayout=reviewLayout?
+  const reviewOnCanvas=approval.canvasLayer&&requiresCanvasRestyleReview(i);
+  const keepLayout=reviewOnCanvas?
    '布局控制：保留。锁定关键功能控件的外框位置和宽高，包括资源与状态栏、左右功能入口、关卡导航、主按钮及底栏。用户明确要求固定的元素也要对齐底图。场景与装饰可随风格调整，保持控件的间距、覆盖关系和阅读空间。若画布比例不同，布局底图等比例适配居中。':
    '布局控制：保留。只锁定界面元素的外框位置和宽高。若画布比例不同，将布局底图等比例适配居中，保持各元素之间的位置与尺寸关系。元素的图标轮廓、字体、材质、装饰、关卡地块和角色造型按本次重绘要求改变。功能、文字和数值按各自要求处理。';
   const controlPrompt=[...detailTargetPrompt(i.detailTarget),...(instructionRequest.requirements?[`本次创作或修改要求：${instructionRequest.requirements}`]:[]),controls.text==='change'?'文字控制：按明确要求修改普通文字与数值；未指定修改的内容完整保留。':'文字控制：保留原有普通文字与数值，逐项核对内容，不擅自改写。',`创作入口：${i.detailTarget?'整图细节修改':structureReference?'截图修改':creationSource?'图片修改':'文字生成'}；源版本：${creationSource?.id??structureReference?.source?.candidateId??structureReference?.id??'本次文字需求'}。`,controls.style==='preserve'?`风格控制：保留。沿用${i.savedStyle?`已保存风格“${i.savedStyle.name}”`:'所选视觉依据'}的配色、造型、材质与效果，仅按明确修改目标调整。`:'风格控制：修改。按本次视觉要求调整配色、造型、材质与效果。',controls.layout==='preserve'?keepLayout:`布局控制：修改。保留功能内容，文字依照上述文字控制，按本次要求重新组织布局：${controls.layoutRequirements||'依据页面需求合理安排'}。`];
+  const themePrompt='明确换题材或世界观时，按新题材重做标题和专名、角色和士兵、全部相关图标、关卡地块和徽章、场景与背景；结合风格参考重做字形、材质及光效。主题相关原内容即使未逐个点名，也属于本次明确修改范围，优先于通用保留规则。保留功能入口及用途、角色在玩法中的职责、数值、关卡顺序及状态，落实明确指定的文案替换。';
+  const hasLayoutReference=referenceBindings.some(binding=>binding.purpose==='layout'&&binding.scope==='整个界面');
+  const hasStyleReference=referenceBindings.some(binding=>binding.purpose==='style'&&binding.scope==='整个界面')||styleReferences.length>0;
+  const sourceRole=`核对原有功能、数值与状态。${hasLayoutReference?'布局、尺寸和层级采用指定布局参考。':'按布局控制使用本图的布局。'}${hasStyleReference?'外观采用指定风格参考。':'按风格控制及视觉要求处理外观。'}文案与题材内容按明确的修改范围处理。`;
   const parentPath=parent?resolve(service.directory(p.id),parent.file):null;
-  const canvasReview=reviewLayout?canvasRestyleReview({...i,visualRequirements:visualRequest.requirements,creationControls:{...controls,instructions:instructionRequest.requirements}},[
+  const canvasReview=reviewOnCanvas?canvasRestyleReview({...i,visualRequirements:visualRequest.requirements,creationControls:{...controls,instructions:instructionRequest.requirements}},[
    ...(parent?[{path:parentPath,sha256:parent.sha256,purpose:'revision-source'}]:[]),
    ...(creationSource?[{path:creationSourcePath,sha256:creationSource.sha256,purpose:'layout-source'}]:[]),
    ...(structureReference?[{path:structureReference.path,sha256:structureReference.sha256,purpose:'layout-source'}]:[]),
-   ...referenceBindings.map(({reference,purpose,scope})=>({path:reference.path,sha256:reference.sha256,name:reference.name,purpose,scope})),
+   ...referenceBindings.map(binding=>{
+    const {reference,purpose,scope}=binding;
+    return {path:reference.path,sha256:reference.sha256,name:reference.name,purpose,scope,...(isPrimaryScopedReference(binding,i.referenceResolutions)?{primary:true}:{})};
+   }),
    ...styleReferences.map(({path,sha256,name})=>({path,sha256,name,purpose:'style'})),
   ]):null;
   const redrawTargets=canvasReview?.checks.filter(({id})=>['icons','terrain','characters','lettering'].includes(id)).map(({label})=>label)??[];
   const redrawBasis=canvasReview?.images.some(image=>image.purpose==='style')?'选定风格参考':'本次风格要求';
-  const redrawInstructions=canvasReview?[`按${redrawBasis}逐项重绘外观${redrawTargets.length?'，重绘项目：'+redrawTargets.join('、'):''}。对每个指定元素落实相应造型、边框、材质或字形细节，同时遵守上述布局约束。仅调色或增加光效不足以完成重绘。`]:[];
-  const prompt=[...controlPrompt,...redrawInstructions,...(preservationPrompt.length?['本次冻结的保留要求（逐项执行；实际符合性仍须独立审核）：',...preservationPrompt]:[]),...scopedReferencePrompt(referenceBindings,i.referenceResolutions),...(i.savedStyle?[`沿用已保存风格“${i.savedStyle.name}”；配色、造型与材质：${JSON.stringify(i.savedStyle.rules)}。所有风格图片仅用于视觉外观，新界面的功能内容与布局由本次需求决定。`,...styleReferences.map(r=>`风格视觉依据：${r.path}`)]:[]),...(creationSource?[`${i.detailTarget||i.sourceCandidate?'已选源版本':'已采用源版本'} ${creationSource.id}：${creationSourcePath}；SHA-256 ${creationSource.sha256}。实际查看该原图，并按风格与布局控制分别保留。`]:[]),...(stylePage?[`沿用冻结正式风格 ${stylePage.styleVersionId}；配色、造型及材质：${JSON.stringify(stylePage.style.rules)}。${structureReference?'上传结构参考约束功能、组织与布局，正式风格参考约束外观。':'正式参考图仅作为外观依据，新页内容及布局依本次需求。'}`,...styleReferences.map(r=>`风格参考（仅用于配色、造型、材质与外观）：${r.path}`)]:[]),...(structureReference?[`原界面参考（功能与内容依据；风格和布局分别遵循上述控制）：${structureReference.path}；原图 ${structureReference.width} × ${structureReference.height}，SHA-256 ${structureReference.sha256}。实际查看该原图，文案和数值按已选文字控制处理。`]:[]),`为游戏 UI 设计一张完整的整体视觉稿。目标编辑画布 ${i.width} × ${i.height} 像素；该尺寸是设计比例要求，不要求工具提供尺寸参数。`,`功能与内容：${functions===i.visualRequirements?visualRequest.requirements:functions}`,...(visualRequest.requirements&&functions!==i.visualRequirements?[`视觉要求：${visualRequest.requirements}`]:[]),...(visualRequest.revision||instructionRequest.revision?[visualRequest.revision||instructionRequest.revision]:[]),`授权探索范围：${approval.scope}`,'普通文字与数值在后续分层工程中为独立可编辑文字层；当前完整视觉稿可展示其位置与内容，不视为组件交付。',...(parent?[`基于指定原图修订：${c.revisionMessage}`]:[])].join('\n');
+  const redrawInstructions=canvasReview&&(controls.style==='change'||redrawTargets.length)?[`按${redrawBasis}逐项重绘外观${redrawTargets.length?'，重绘项目：'+redrawTargets.join('、'):''}。对每个指定元素落实相应造型、边框、材质或字形细节，同时遵守上述布局约束。仅调色或增加光效不足以完成重绘。`]:[];
+  const prompt=[...controlPrompt,...(!i.detailTarget?[themePrompt]:[]),...redrawInstructions,
+   ...(preservationPrompt.length?['本次冻结的保留要求（适用于明确修改范围之外；实际符合性仍须独立审核）：',...preservationPrompt]:[]),
+   ...scopedReferencePrompt(referenceBindings,i.referenceResolutions),
+   ...(i.savedStyle?[`沿用已保存风格“${i.savedStyle.name}”；配色、造型与材质：${JSON.stringify(i.savedStyle.rules)}。所有风格图片仅用于视觉外观，新界面的功能内容与布局由本次需求决定。`,...styleReferences.map(r=>`风格视觉依据：${r.path}`)]:[]),
+   ...(creationSource?[`${i.detailTarget||i.sourceCandidate?'已选源版本':'已采用源版本'} ${creationSource.id}：${creationSourcePath}；SHA-256 ${creationSource.sha256}。实际查看该原图。${sourceRole}`]:[]),
+   ...(stylePage?[`沿用冻结正式风格 ${stylePage.styleVersionId}；配色、造型及材质：${JSON.stringify(stylePage.style.rules)}。${structureReference?'上传结构参考约束功能、组织与布局，正式风格参考约束外观。':'正式参考图仅作为外观依据，新页内容及布局依本次需求。'}`,...styleReferences.map(r=>`风格参考（仅用于配色、造型、材质与外观）：${r.path}`)]:[]),
+   ...(structureReference?[`原界面参考：${structureReference.path}；原图 ${structureReference.width} × ${structureReference.height}，SHA-256 ${structureReference.sha256}。实际查看该原图。${sourceRole}`]:[]),
+   `为游戏 UI 设计一张完整的整体视觉稿。目标编辑画布 ${i.width} × ${i.height} 像素；该尺寸是设计比例要求，不要求工具提供尺寸参数。`,
+   `功能与内容：${functions===i.visualRequirements?visualRequest.requirements:functions}`,
+   ...(visualRequest.requirements&&functions!==i.visualRequirements?[`视觉要求：${visualRequest.requirements}`]:[]),
+   ...(visualRequest.revision||instructionRequest.revision?[visualRequest.revision||instructionRequest.revision]:[]),
+   `授权探索范围：${approval.scope}`,'普通文字与数值在后续分层工程中为独立可编辑文字层；当前完整视觉稿可展示其位置与内容，不视为组件交付。',
+   ...(parent?[`基于指定原图修订：${c.revisionMessage}`]:[]),
+  ].join('\n');
   const attemptId=randomUUID(),directory=resolve(service.directory(p.id),'visual-drafts',attemptId),parameters={prompt:`${prompt}\n\n${visualFinishPrompt}`,...((parent||creationSource||structureReference||styleReferences.length||referenceBindings.length)?{referenced_image_paths:[...new Set([...(parent?[parentPath]:[]),...(creationSource?[creationSourcePath]:[]),...(structureReference?[structureReference.path]:[]),...styleReferences.map(r=>r.path),...referenceBindings.map(b=>b.reference.path)])]}:{}),transparent_background:false};
   const frozen={kind:'visual-draft',...(canvasReview?{canvasReview}:{}),...(referenceBindings.length?{referenceBindings}:{}),...(i.savedStyle?{savedStyle:clone(i.savedStyle),styleReferences}:{}),...(creationSource?{creationSourceCandidate:{id:creationSource.id,file:creationSource.file,path:creationSourcePath,sha256:creationSource.sha256}}:{}),...(stylePage?{styleVersionId:stylePage.styleVersionId,styleDigest:stylePage.style.digest,styleReferences}:{}),...(structureReference?{...(stylePage?{styleCreationId:stylePage.id,styleCreationDigest:stylePage.digest}:{}),structureReference}:{}),projectId:p.id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(v=>v.pageIds.includes(page.id))?.id,interfaceVersionId:attemptId,parentVersionId:i.detailTarget?.source.interfaceVersionId??parent?.id??creationSource?.id??visualPageState(p,page.id).selection?.candidateId??null,inputDigest:i.digest,input:clone(i),approvalId:approval.id,approval:clone(approval),attemptId,parameters,toolContract:clone(visualToolContract),parentCandidateId:parent?.id??null,parentCandidate:parent?{id:parent.id,file:parent.file,path:parentPath,sha256:parent.sha256}:null,revisionMessage:c.revisionMessage??null,revisionScope:c.revisionScope??null,storage:{directory,rawResultPath:join(directory,'raw-result.json'),candidatePngPath:join(directory,'original.png')}};
   const parameterBytes=Buffer.from(JSON.stringify(parameters),'utf8');
   frozen.storage.parametersSha256=digest(parameterBytes);
+  frozen.storage.returnProtocol=visualReturnProtocol;
   frozen.requestDigest=digest(frozen);
   if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest)fail('准备期间页面或视觉稿需求已变化，请重新审阅范围',409);
   assertDetailBranchSource(p,page,i);

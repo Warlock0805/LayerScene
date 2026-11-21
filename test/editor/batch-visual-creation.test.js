@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {assertVisualFinishPrompt,comparisonReview} from '../../test-support/visual-review.js';
+import {assertVisualFinishPrompt,comparisonReview,controlledCanvasReview} from '../../test-support/visual-review.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile, rename, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,7 +44,7 @@ async function completeAndReviewBatch(f,{review=true,host='controlled'}={}){
   const c=e.context;
   await callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
   const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
-  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}});
+  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)},...(c.canvasReview?{canvasReview:controlledCanvasReview(c,sha(png))}:{})});
  }
  // 返回归档后，以独立用户步骤对照已知 PNG；生成回调不携带审核。
  if(review){const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));}
@@ -72,6 +72,7 @@ test('批量生图从导入批次选择处理方式后一次点击，逐张放�
   assert.equal(context.approval.canvasLayer,true);
   assert.equal(context.approval.maxCalls,1);
   assert.equal(context.input.creationControls.layout,'change');
+  assert.ok(context.canvasReview);
   assertVisualFinishPrompt(context.parameters.prompt);
  }
  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(0,1)},{review:false,host:binding.host});

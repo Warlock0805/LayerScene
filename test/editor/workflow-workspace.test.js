@@ -1,7 +1,7 @@
 import {assertVisualFinishPrompt,controlledCanvasReview,fillVisualReview} from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -20,12 +20,13 @@ import {startTestServer} from '../../test-support/test-server.js';
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'ls-workflow-workspace-')),service=new ProjectService(root);
+ const generatedImagesRoot=join(root,'generated_images');
  const project=await service.create({name:'创作工作区',width:720,height:1280});
  const envelopes=[];
- const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,generatedImagesRoot,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const page=await openEditorPage({origin,projectId:project.id});
- return {page,project,service,origin,envelopes};
+ return {page,project,service,origin,envelopes,generatedImagesRoot};
 }
 
 async function changeSource(page,value){page.$('#visual-source-mode').value=value;await page.$('#visual-source-mode').onchange();await page.idle();}
@@ -117,13 +118,28 @@ test('截图保留风格布局时同一自然语言输入可明确修改文案�
  assert.equal(envelopes[0].context.input.creationControls.layout,'preserve');
 });
 
-async function completeVisual(origin,envelope,{items={},omitReview=false}={}){
+async function completeVisual(origin,envelope,{items={},omitReview=false,generatedImagesRoot}={}){
  const post=async(status,result)=>{const response=await fetch(origin+`/api/visual-codex/callback/${envelope.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${envelope.callback.token}`},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控外部返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;};
  await post('running',{operation:'claim-dispatch',attemptId:envelope.context.attemptId,inputDigest:envelope.context.inputDigest,parameters:envelope.context.parameters});
- const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=Buffer.from(JSON.stringify({output:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
- await writeFile(envelope.context.storage.rawResultPath,raw,{flag:'wx'});
- const context=envelope.context,sha256=hash(png);
- return post('completed',{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256},...(context.canvasReview&&!omitReview?{canvasReview:controlledCanvasReview(context,sha256,items)}:{})});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const hash=bytes=>createHash('sha256').update(bytes).digest('hex'),sha256=hash(png);
+ const context=envelope.context,rawResultPath=context.storage.rawResultPath;
+ let original={output:png.toString('base64')},source={pointer:'/output',encoding:'base64',sha256},generatedReturn;
+ if(generatedImagesRoot){
+  assert.equal(context.storage.returnProtocol,'native-png-return-v1');
+  const native=join(generatedImagesRoot,'00000000-0000-0000-0000-000000000041'),file=join(native,`exec-${context.attemptId}.png`);
+  await mkdir(native,{recursive:true});await writeFile(file,png,{flag:'wx'});
+  original={image_url:'data:image/png;base64,'+png.toString('base64'),output_hint:`Generated images are saved to ${native} as ${file} by default.`,providerDetail:'保留其他返回字段'};
+  source={pointer:'/image_url',encoding:'data-url',sha256};
+  generatedReturn={template:JSON.stringify({...original,image_url:null})};
+  await assert.rejects(readFile(rawResultPath),{code:'ENOENT'});
+ }else await writeFile(rawResultPath,JSON.stringify(original),{flag:'wx'});
+ const result=await post('completed',{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath,rawResultSha256:hash(JSON.stringify(original)),png:source,...(generatedReturn?{generatedReturn}:{}),...(context.canvasReview&&!omitReview?{canvasReview:controlledCanvasReview(context,sha256,items)}:{})});
+ if(generatedReturn){
+  assert.equal(await readFile(rawResultPath,'utf8'),JSON.stringify(original));
+  assert.deepEqual(await readFile(context.storage.candidatePngPath),png);
+ }
+ return result;
 }
 
 test('保留图标和文字的要求不会增加重绘验收，文案替换仍通过可见内容核对',()=>{
@@ -149,8 +165,51 @@ test('重绘审核以实际改动和功能身份为准，把可读的小字微�
  assert.equal(evaluate({lettering}).status,'uncertain');
 });
 
+test('双参考换题材允许调整布局，风格偏离或旧题材残留均阻止自动入画布',async t=>{
+ const {page,service,project,origin,envelopes,generatedImagesRoot}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const original=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const style=await readFile(new URL('../fixtures/image-component-analysis.png',import.meta.url));
+ const file=(name,png)=>({name,size:png.length,png:png.toString('base64')});
+ $('#page-source-file').files=[file('三国原图.png',original)];
+ await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
+ const upload=$('#visual-reference-upload');upload.files=[file('传奇风格.png',style)];await upload.onchange();await page.idle();
+ upload.files=[file('结构参考.png',original)];await upload.onchange();await page.idle();
+ $('#visual-reference-purpose-2').value='layout';$('#visual-reference-purpose-2').onchange();
+ $('#visual-style-control').value='change';$('#visual-style-control').onchange();
+ $('#visual-layout-control').value='change';$('#visual-layout-control').onchange();
+ $('#visual-text-control').value='change';$('#visual-text-control').onchange();
+ $('#visual-requirements').value='修改兔年大吉为“新手福利”，所有图标、士兵、文字都进行修改为符合“传奇”题材。';
+ $('#visual-requirements').oninput();await page.click('#visual-generate-one');
+ assert.equal(envelopes.length,1,$('#visual-status').textContent);
+ const {context}=envelopes[0],{prompt,referenced_image_paths:paths}=context.parameters;
+ assert.match(prompt,/布局参考[^\n]*只提供[^\n]*布局[^\n]*尺寸[^\n]*层级/);
+ assert.match(prompt,/整体风格参考[^\n]*决定[^\n]*外观/);
+ assert.match(prompt,/换题材[^\n]*标题[^\n]*角色[^\n]*图标[^\n]*关卡地块[^\n]*背景[^\n]*功能[^\n]*数值/);
+ for(const binding of context.referenceBindings)assert.ok(paths.includes(binding.reference.path));
+ assert.deepEqual(context.referenceBindings.map(binding=>binding.purpose),['style','layout']);
+ assert.match(context.canvasReview.checks.find(check=>check.id==='layout').requirement,/允许.*[调重]整|允许.*重新/);
+ assert.equal(context.canvasReview.checks.find(check=>check.id==='style').blocking,true);
+ assert.match(context.canvasReview.checks.find(check=>check.id==='requirements').requirement,/题材.*标题.*角色.*关卡地块.*背景/);
+ const current=()=>service.current(project.id);
+ const rejectAttempt=async(items)=>{
+  const result=await completeVisual(origin,envelopes.at(-1),{generatedImagesRoot,items});
+  assert.equal(result.application.status,'review-failed');await page.poll();
+  assert.equal(current().pages[0].instances.length,0);
+  assert.match($('#visual-canvas-review').textContent+$('#visual-canvas-review').querySelector('h3').textContent,/未通过/);
+  await page.click('#visual-edit-requirements');await page.click('#visual-generate-one');
+ };
+ await rejectAttempt({style:{status:'failed',evidence:'整体仍沿用结构图的明亮红金楼阁和光轨。'}});
+ assert.equal(envelopes.length,2);
+ await rejectAttempt({requirements:{status:'failed',evidence:'保留了三国专属关卡标题与武将形象。'}});
+ assert.equal(envelopes.length,3);
+ const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{'lighting-hierarchy':{status:'advice',evidence:'次要入口高光还可降低。'}}});
+ assert.equal(passed.application.status,'applied');await page.poll();
+ assert.equal(current().pages[0].instances.length,1);
+ assert.equal(current().visualDrafts.candidates.at(-1).canvasReview.status,'pass');
+});
+
 test('换风格生图仅在关键项不通过时阻止入画布，返修指令简洁且只进入提示词一次',async t=>{
- const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const {page,service,project,origin,envelopes,generatedImagesRoot}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  $('#page-source-file').files=[{name:'布局底图.png',size:png.length,png:png.toString('base64')}];
  await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
@@ -163,7 +222,7 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  assert.match(context.parameters.prompt,/关键功能控件.*外框位置和宽高/);
  assert.match(context.parameters.prompt,/重绘项目：图标、关卡地块、士兵与角色、字形与文案。/);
  assert.deepEqual(context.canvasReview.checks.map(check=>check.id),['layout','style','icons','terrain','characters','lettering','requirements','icon-readability','lighting-hierarchy','material-consistency']);
- assert.deepEqual(context.canvasReview.checks.filter(check=>check.blocking).map(check=>check.id),['layout','icons','terrain','characters','lettering','requirements']);
+ assert.deepEqual(context.canvasReview.checks.filter(check=>check.blocking).map(check=>check.id),['layout','style','icons','terrain','characters','lettering','requirements']);
  assert.deepEqual(context.canvasReview.images.map(image=>image.path),context.parameters.referenced_image_paths);
  assertVisualFinishPrompt(context.parameters.prompt);
  const evidence='第2关和第4关仍是原图的银灰六边形，青色连线和盾牌轮廓没有变化。';
@@ -201,7 +260,7 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  for(const {context} of envelopes)assertVisualFinishPrompt(context.parameters.prompt);
  const advice='开始游戏周围的金光略强，可以压低装饰亮度。';
  const smallText='标题与主文字已重绘，顶部可读的 3 和 4 仅有笔画微差。';
- const passed=await completeVisual(origin,envelopes[2],{items:{
+ const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{
   lettering:{status:'advice',evidence:smallText,revisionInstruction:'对齐顶部小号进度数字的笔画。',issueKey:'progress-font'},
   'lighting-hierarchy':{status:'failed',evidence:advice},
  }});await page.poll();

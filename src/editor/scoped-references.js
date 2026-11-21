@@ -9,6 +9,7 @@ export const scopedReferencePurposeLabels={layout:'布局',style:'整体风格',
 const labels=scopedReferencePurposeLabels;
 const clean=(v,max)=>typeof v==='string'&&v.trim()&&v.length<=max?v.trim():null;
 const key=b=>`${b?.purpose}:${typeof b?.scope==='string'?b.scope.replace(/\s/g,'').toLowerCase():''}`;
+export const isPrimaryScopedReference=(binding,resolutions=[])=>resolutions.some(r=>key(r)===key(binding)&&r.referenceId===binding.referenceId);
 
 export async function checkScopedReference(service,planning,id,reference){
  const project=service.current(id),matches=()=>{const current=planning.state(id).references.find(r=>r.id===reference.id&&!r.deletedAt);return service.current(id)===project&&current&&['id','sha256','file','role','width','height'].every(k=>current[k]===reference[k])&&(project.portableRecovery||service.dataMigration||current.path===reference.path);};
@@ -46,7 +47,13 @@ export async function scopedReferenceInput(service,planning,id,value){
 
 export function scopedReferencePrompt(bindings=[],resolutions=[]){
  if(!bindings.length)return [];
- return ['多图参考按以下用途和适用范围分别执行。不同用途互不替代；显式绑定的整体布局和整体风格参考分别作为对应控制项的主要图片依据，截图和源版本提供其余保留内容；局部组件参考仅作用于指定目标，其余区域遵循整体风格与布局控制。相同用途和范围按明确选定的主要参考解决差异，其他图片仅补充不冲突的信息。若图片内容仍有无法按以上规则确定的关键冲突，停止并说明具体冲突，不自行扩大修改范围。',...bindings.map(b=>`${labels[b.purpose]}参考；适用范围：${b.scope}；要求：${b.notes||'依实际图片确定该范围内的设计特征'}；图片：${b.reference.path}；SHA-256 ${b.reference.sha256}${resolutions.some(r=>key(r)===key(b)&&r.referenceId===b.referenceId)?'；本范围主要参考':''}。`)];
+ const scopeRules={
+  layout:'只提供控件布局、相对尺寸、间距和前后层级。颜色、字体、材质、角色、场景及题材文案由对应风格和本次创作要求决定',
+  style:'决定此范围的外观，按实际参考落实配色、图标与字形、材质、明暗、背景密度及留白',
+  component:'为指定组件提供造型、材质与识别细节，整体外观沿用整体风格参考',
+ };
+ return ['多图参考按以下用途和适用范围执行。整体布局和整体风格分别采用对应的主要参考；原截图或源版本用于核对功能、数值与状态。相同用途和范围按明确选定的主要参考解决差异，其他图片补充相容细节。存在无法消解的关键冲突时，说明具体冲突。',
+  ...bindings.map(b=>`${labels[b.purpose]}参考；适用范围：${b.scope}${b.notes?'；要求：'+b.notes:''}；用途：${scopeRules[b.purpose]}；图片：${b.reference.path}；SHA-256 ${b.reference.sha256}${isPrimaryScopedReference(b,resolutions)?'；本范围主要参考':''}。`)];
 }
 
 export async function saveReferenceUsage(service,planning,id,input){

@@ -448,7 +448,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(!originalActions.hidden){
    const unsent=quick&&originalRequest?.state==='not_dispatched'&&!resumedDraft?quickNotSubmitted:'';
    const requestState=originalRequest?.state,progress=quick&&quickResultLabels[requestState];
-   const checksBeforePlacement=a?.canvasLayer&&requiresCanvasRestyleReview(s.input);
+   const attempt=s.attempts.find(attempt=>attempt.requestId===originalRequest?.requestId);
+   const checksBeforePlacement=attempt?!!attempt.context?.canvasReview:a?.canvasLayer&&requiresCanvasRestyleReview(s.input);
    const progressTail=progress&&requestState!=='submitting'?(checksBeforePlacement?'关键项核对通过后会自动放入画布。':'图片返回后会自动放入画布。'):'';
    const text=originalProblem||unsent||originalRequest?.message||(progress&&progress+progressTail)||labels[requestState];
    if(text&&originalStatus.dataset.message!==text){originalStatus.dataset.message=text;originalStatus.textContent=text;}

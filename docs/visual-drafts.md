@@ -29,11 +29,13 @@
 
 每次请求在派发前建立独立目录 `visual-drafts/<attemptId>/`。`raw-result.json` 是该次同一完整工具返回对象的 JSON 保存；`original.png` 是从明确实际字段取得的原始 PNG 字节。保存不裁剪、缩放或重新编码，接收按摘要和完整 PNG 解码校验，拒绝把其他 attempt、工程、页面或路径的返回绑定到当前请求。
 
-当前执行器在同一次工具运行中将完整返回直接写入临时文件，再由本机脚本安装原始 JSON 与 PNG 并返回路径和摘要。审核者查看该次已保存的 `original.png`。返回含多个可能的 PNG 字段或保存受阻时，沿已保留的同次 JSON 明确 PNG 字段并补存。
+执行器从同一次工具返回提取宿主保存的原 PNG 路径、原图摘要和完整返回摘要。独立审核者查看宿主原 PNG。认证完成回写携带 `generatedReturn.template`，其中内联的 `image_url` 用空值占位，其余字段原样保留。叠境服务仅从允许的宿主生图目录读取实际返回标明的 PNG，恢复完整工具返回，核对两份 SHA-256，再保存原 JSON 与原 PNG。保存受阻时按原请求补存。
 
-保留布局并换风格的直接生图请求冻结 `context.canvasReview`，包括底图、参考图摘要和本次要核对的项目。返回后由独立审核者实际对照底图、参考图和同一次返回的 PNG。执行者在完成回写中转交 `result.canvasReview`，包括 `reviewerId`、`role:'independent-reviewer'`、`method:'actual-image-comparison'`、`inputDigest`、`candidateSha256`、`sourceSha256s` 和各项 `items`。每项记录 `status` 与实际观察 `evidence`。发现偏差时可附一条不超过 180 字的 `revisionInstruction`，写清目标、修正方式和保留约束。
+结构参考用于核对适用范围内的布局、尺寸、间距和层级。风格参考决定对应范围的配色、材质、图标画法、字形、明暗和背景密度。原截图或源版本提供功能、数值和状态。明确切换题材时，标题、角色、图标、关卡地块和背景按新题材重做，保留功能、数值和状态，并落实指定的文案替换。
 
-入画布验收核对关键控件的位置与尺寸、可见功能及角色身份、状态与文案数值，以及用户明确指定的重绘目标。图标的底板、边框、材质或主要画法有实质改动即可通过，保留功能符号。主要字形落实后，可读小字的笔画和描边微差记为优化建议。树冠、云雾和远景可在保持控件关系的前提下随风格调整。点击、动画和未呈现的弹层留给交互验证。
+修改风格、修改布局或指定风格参考的自动入画布请求冻结 `context.canvasReview`，包括底图、参考用途、图片摘要和本次审核项。返回后由独立审核者实际对照底图、参考图和同一次返回的 PNG。执行者在完成回写中转交 `result.canvasReview`，包括 `reviewerId`、`role:'independent-reviewer'`、`method:'actual-image-comparison'`、`inputDigest`、`candidateSha256`、`sourceSha256s` 和各项 `items`。每项记录 `status` 与实际观察 `evidence`。发现偏差时可附一条不超过 180 字的 `revisionInstruction`，写清目标、修正方式和保留约束。
+
+选择「修改布局」时，审核核对调整后的控件关系、可读性和明确固定的约束。风格明显偏离所选参考、换题材时仍实质沿用旧题材、漏改指定文案或改变应保留的功能与数值，均阻止自动入画布。图标的底板、边框、材质或主要画法有实质改动即可通过，保留功能符号。可读小字的笔画和描边微差记为优化建议。点击、动画和未呈现的弹层留给交互验证。
 
 `canvas-restyle-review-v3` 的审核项可返回 `advice`，关键项通过后按原批准自动放入画布，优化建议可带入修订。每个问题记录在最直接相关的检查项，跨项引用同一问题时共用 `issueKey`，返修优先保留硬性问题的修订指令。原始观察保留在结果页，已冻结请求沿用原审核要求。
 
@@ -71,7 +73,7 @@
 
 只有该次 POST 的直接 HTTP 200 响应中 `application.dispatchGranted === true`，才执行一次严格等于冻结 `parameters` 的内置调用。重复领取返回 `dispatchGranted: false`。GET 记录、消息重放及丢失的回执不能作为再次调用依据；未知时停止并核对。
 
-取得返回后，执行者持有并展示同一个完整对象，原样 JSON 序列化保存到冻结的 `context.storage.rawResultPath`，拒绝覆盖已有原始结果。使用已验证的有界 Node REPL 分片文件通道；分片按显式 UTF-8 字节偏移写入并核对，不通过巨型 shell 参数或失败的 stdin 方案传递。存储能力证据位于独立输出目录的 `layerscene-result-storage.md`；该夹具验证不代替真实返回结构核对。
+取得返回后，执行者展示同一个结果，按冻结的 `context.storage.returnProtocol` 取得原图与完整 JSON 的回写摘要。`native-png-return-v1` 通过认证完成回写交给叠境服务落盘。已归档的历史请求继续通过原 JSON 路径与摘要核对同一返回。
 
 按实际对象找到 PNG 后，完成回写：
 

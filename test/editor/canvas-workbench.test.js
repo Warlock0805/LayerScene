@@ -45,36 +45,46 @@ test('打开和键盘关闭创作面板保留常驻画布、对象、视图、�
   assert.match($('.instance').className,/selected/);
 });
 
-test('面板记住宽视图，关闭重开保留原画布及输入',async t=>{
+function dragSidebar(page,movement,end='pointerup'){
+ const handle=page.$('#right-sidebar-resize'),pointerId=1,clientX=400;
+ handle.onpointerdown({pointerId,clientX,button:0,preventDefault(){}});
+ handle.onpointermove({pointerId,clientX:clientX+movement});
+ handle['on'+end]({pointerId});
+}
+
+test('侧栏左边沿调整宽度，关闭重开保留原画布及输入',async t=>{
   const {page}=await fixture(t),{$}=page;
   await page.click('.instance');const node=$('.instance');
   $('#text-form').elements.content.value='保留的文案';$('#viewport').scrollTop=90;
   await page.click('#reference-button');$('#planning-instruction').value='检查奖励底板';$('#planning-instruction').oninput();
-  const toggle=$('#workflow-size');assert.equal(toggle.getAttribute('aria-expanded'),'false');
-  await page.click('#workflow-size');assert.equal(toggle.getAttribute('aria-expanded'),'true');
-  assert.match(toggle.textContent,/收回/);
-  await page.click('#workflow-size');assert.equal(toggle.getAttribute('aria-expanded'),'false');
-  await page.click('#workflow-size');await page.key('Escape');
+  const handle=$('#right-sidebar-resize');assert.equal(handle.getAttribute('aria-valuenow'),'360');
+  dragSidebar(page,40);assert.equal(handle.getAttribute('aria-valuenow'),'320');
+  await page.key('Escape');
   assert.equal(page.document.activeElement,$('#reference-button'));
-  await page.click('#reference-button');assert.equal(toggle.getAttribute('aria-expanded'),'true');
+  await page.click('#reference-button');assert.equal(handle.getAttribute('aria-valuenow'),'320');
   assert.equal($('#planning-instruction').value,'检查奖励底板');
   assert.equal($('#text-form').elements.content.value,'保留的文案');assert.equal($('.instance'),node);assert.equal($('#viewport').scrollTop,90);
 });
 
-test('同一创作功能的模式共用宽视图选择，刷新后恢复且不修改工程',async t=>{
-  const {service,project,origin}=await fixture(t),storage=new Map(),before=structuredClone(service.current(project.id));
+test('图层属性和各创作面板共用同一立即保存的宽度，调整过程独立于工程',async t=>{
+  const {service,project,origin}=await fixture(t),storage=new Map(),file=join(service.directory(project.id),'project.json'),before=await readFile(file);
   let browser=await openEditorPage({origin,projectId:project.id,storage});
-  const expanded=p=>p.$('#workflow-size').getAttribute('aria-expanded');
+  const width=p=>p.$('#editor').style.getPropertyValue('--right-sidebar-width');
   const mode=async value=>{browser.$('#visual-creation-mode').value=value;await browser.$('#visual-creation-mode').onchange();await browser.idle();};
-  await browser.click('#visual-button');assert.equal(expanded(browser),'false');
-  await browser.click('#workflow-size');await mode('scene-redesign');assert.equal(expanded(browser),'true');
-  await browser.key('Escape');await browser.click('#visual-button');assert.equal(expanded(browser),'true');
+  assert.equal(width(browser),'360px');
+  dragSidebar(browser,40);assert.equal(width(browser),'320px');
+  assert.equal(storage.get('layerscene-right-sidebar-width'),'320');
+  await browser.click('#visual-button');await mode('scene-redesign');assert.equal(width(browser),'320px');
+  await browser.click('#reference-button');dragSidebar(browser,-50);assert.equal(width(browser),'370px');
+  assert.equal(storage.get('layerscene-right-sidebar-width'),'370');
+  dragSidebar(browser,50,'pointercancel');assert.equal(width(browser),'370px');
+  await browser.click('#visual-button');assert.equal(width(browser),'370px');
+  await browser.key('Escape');assert.equal(width(browser),'370px');
   browser.dispose();browser=await openEditorPage({origin,projectId:project.id,storage});
-  await browser.click('#visual-button');await mode('scene-appearance');assert.equal(expanded(browser),'true');
-  await browser.click('#workflow-size');await browser.key('Escape');await browser.click('#visual-button');assert.equal(expanded(browser),'false');
-  browser.dispose();browser=await openEditorPage({origin,projectId:project.id,storage});
-  await browser.click('#visual-button');assert.equal(expanded(browser),'false');
-  assert.deepEqual(service.current(project.id),before);
+  assert.equal(width(browser),'370px');
+  await browser.click('#visual-button');await mode('scene-appearance');assert.equal(width(browser),'370px');
+  browser.dispose();
+  assert.deepEqual(await readFile(file),before);
 });
 
 test('切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本',async t=>{

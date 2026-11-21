@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
 import {createQueueTransport} from '../src/bridge/queue-transport.js';
+import {startTestServer} from '../test-support/test-server.js';
+import {preparationFeedback} from '../public/editor/business-operation.js';
 
 test('分析、组件与页级收尾的实际队列消息要求领取前检查本机连接并保留平台审批边界',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-callback-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));const peer=join(root,'peer.mjs'),log=join(root,'message.json');
@@ -40,7 +47,68 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.match(current.instructions,/状态查询 URL.*requestId.*currentSessionClaim\.requestId/);
  assert.match(current.instructions,/领取响应含executionInstructions时.*核对原冻结信封后.*一并转交.*实际委派的临时执行者/);
  assert.doesNotMatch(current.instructions,/operation:"execution-claim"|operation:"claim-dispatch"/);
+ assert.match(current.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE\r?\n.*wake-claim-runner.*require_escalated/);
+ assert.doesNotMatch(received.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE/);
  assert.equal(current.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
+});
+
+test('固定唤醒脚本只向同一回环服务查询状态，可领取时仅提交一次原请求',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-wake-claim-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const runner=new URL('../src/bridge/wake-claim-runner.mjs',import.meta.url),execute=promisify(execFile),path=join(root,'notice.txt');
+ const projectId='project-1',threadId='thread-1',requestId='original',token='c'.repeat(64),selectors={operationId:'original-connection',role:'planning',requestId};
+ const base='/api/projects/'+projectId+'/current-session',events=[];
+ const sessionId='original-session',handoffPath=join(root,'frozen.txt');
+ const frozen='LAYERSCENE_REQUEST_JSON\n'+JSON.stringify({requestId,targetThreadId:threadId,context:{kind:'visual-draft',projectId},conversation:{workspaceId:projectId,targetThreadId:threadId,role:'planning'},executionContract:{protocol:'planning-execution-v1'}});
+ const sha256=createHash('sha256').update(frozen).digest('hex');await writeFile(handoffPath,frozen);
+ const confirmation={receivedAt:'2026-11-20T09:01:00.000Z',expiresAt:'2026-11-20T09:08:00.000Z'};
+ let status='waiting',acknowledgement=false,decline=false;
+ const {server,origin}=await startTestServer(()=>createServer(async(req,res)=>{
+  const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  events.push({method:req.method,path:req.url,authorized:req.headers.authorization==='Bearer '+token,body:Buffer.concat(chunks).toString()});
+  res.setHeader('Content-Type','application/json');
+  if(status==='denied')res.statusCode=403;
+  if(req.url===base+'/acknowledge'){
+   if(decline)res.statusCode=409;
+   res.end(JSON.stringify(confirmation));return;
+  }
+  res.end(JSON.stringify(req.method==='GET'?{requestId,sessionId,claimed:status==='claimed',claimable:status==='waiting',status}:{requestId,sessionId,claimGranted:true,handoff:{path:handoffPath,sha256},...(acknowledgement?{acknowledgement:{url:origin+base+'/acknowledge'}}:{})}));
+ }));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const notice={requestId:'wake-'+requestId,targetThreadId:threadId,context:{kind:'current-session-wake',projectId},currentSessionStatus:{url:origin+base+'/request-status?'+new URLSearchParams(selectors)},currentSessionClaim:{url:origin+base+'/claim',...selectors,sessionToken:token}};
+ async function run(change){
+  const value=structuredClone(notice);change?.(value);
+  const bytes='LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(value);await writeFile(path,bytes);
+  const {stdout}=await execute(process.execPath,[fileURLToPath(runner),path,createHash('sha256').update(bytes).digest('hex'),notice.requestId,threadId],{windowsHide:true});
+  assert.equal(stdout.includes(token),false);return JSON.parse(stdout);
+ }
+ assert.equal((await run()).claimGranted,true);
+ assert.deepEqual(events.map(e=>e.method),['GET','POST']);assert.ok(events.every(e=>e.authorized));
+ assert.deepEqual(JSON.parse(events[1].body),selectors);
+ status='claimed';assert.equal((await run()).claimGranted,false);
+ assert.deepEqual(events.map(e=>e.method),['GET','POST','GET']);
+ await assert.rejects(run(value=>{value.currentSessionClaim.url='http://127.0.0.1:1'+base+'/claim';}),/唤醒通知本机地址不符/);
+ assert.equal(events.length,3);
+ status='denied';await assert.rejects(run(),/本机状态查询返回 HTTP 403/);
+ assert.deepEqual(events.map(e=>e.method),['GET','POST','GET','GET']);
+ status='waiting';acknowledgement=true;events.length=0;
+ assert.deepEqual((await run()).handoffConfirmation,confirmation);
+ assert.deepEqual(events.map(e=>e.path.split('?')[0]),[base+'/request-status',base+'/claim',base+'/acknowledge']);
+ assert.deepEqual(JSON.parse(events[2].body),{...selectors,sessionId,sha256});
+ assert.ok(events.every(e=>e.authorized));
+ decline=true;events.length=0;await assert.rejects(run(),/本机接收确认返回 HTTP 409/);
+ assert.deepEqual(events.map(e=>e.method),['GET','POST','POST']);
+ await writeFile(handoffPath,'受控损坏');events.length=0;
+ await assert.rejects(run(),/原信封摘要不符/);
+ assert.deepEqual(events.map(e=>e.path.split('?')[0]),[base+'/request-status',base+'/claim']);
+});
+
+test('主聊天检查等待过久时提示原回执和未提交状态',()=>{
+ const preparation={authorizedAt:new Date(1000).toISOString()};
+ assert.equal(preparationFeedback(preparation,'生图',30999).delayed,false);
+ const waiting=preparationFeedback(preparation,'生图',31000);
+ assert.equal(waiting.delayed,true);assert.match(waiting.message,/暂未收到主聊天.*需求已保存，生图尚未提交/);
+ const received=preparationFeedback({...preparation,operation:{operation:{createdAt:1000,state:'pending-native'}}},'生图',31000);
+ assert.match(received.message,/已收到主聊天回执.*核对实际执行记录/);
 });
 
 test('首次选择现有主聊天通过私有队列发送精确零图片核验而不授予业务执行权',async t=>{
@@ -54,6 +122,9 @@ test('首次选择现有主聊天通过私有队列发送精确零图片核验�
  assert.match(received.commandMessage,/不扫描共享目录/);
  assert.doesNotMatch(received.commandMessage,/只读该指定文件/);
  assert.doesNotMatch(received.commandMessage,/claimGranted|handoff\.path/);
- assert.match(received.instructions,/open_in_codex.*challenge\.artifact\.path/);assert.match(received.instructions,/completion\.url.*completion\.token/);assert.match(received.instructions,/业务.*尚未.*批准/);assert.match(received.instructions,/不创建.*聊天/);
- assert.match(received.instructions,/核对原创建.*核对原绑定.*completion\.body\.operationId/);
+ assert.match(received.instructions,/workspaceId.*旧文件.*projectId.*context\.projectId/);
+ assert.match(received.instructions,/codexProjectId.*challenge\.expectedProject\.projectId/);
+ assert.match(received.instructions,/叠境工程编号.*Codex 项目编号.*允许不同/);
+ assert.match(received.instructions,/open_in_codex.*challenge\.artifact\.path/);assert.match(received.instructions,/叠境会自动读取 Codex 原生记录.*保存绑定/);assert.match(received.instructions,/业务.*尚未.*批准/);assert.match(received.instructions,/不创建.*聊天/);
+ assert.doesNotMatch(received.instructions,/completion\.token|认证 POST|核对原绑定/);
 });

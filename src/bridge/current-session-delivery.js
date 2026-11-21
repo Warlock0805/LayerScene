@@ -279,6 +279,13 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     if(outcome&&session&&isDeepStrictEqual(session.scope,scope))return outcome;
    });
   },
+  async withUnclaimedQueuedDiagnostic({requestId,scope},action){
+   return locked(state=>{
+    const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.state==='accepted'&&r.diagnosticMessage&&!r.claimed&&r.wake?.status==='queued');
+    const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
+    return !!session&&isDeepStrictEqual(session.scope,scope)&&(action?action():true);
+   });
+  },
   async notifyIfPending(input,send){
    const result=await locked(async state=>{
     const {session,route}=authenticated(state,input);requireValid(session);

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { diagnosticExecution, diagnosticRunner, diagnosticProtocol } from './diagnostic-loader.js';
+import { diagnosticExecution, diagnosticRunner, diagnosticProtocol, wakeClaimExecution } from './diagnostic-loader.js';
 import os from 'node:os';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -60,7 +60,7 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
 export function currentSessionVisualExecutionInstructions(envelope,acknowledgement) {
   return [
     '原界面设计聊天先核对本次直接领取回执 claimGranted=true，再核对 handoff.path 原字节 SHA-256 等于 handoff.sha256 及原信封的 requestId、targetThreadId、工程、界面和版本。',
-    ...(acknowledgement?['原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 和 expiresAt 确认送达，expiresAt 是原提交起实际开始的绝对上限。收到确认后立即委派；拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
+    ...(acknowledgement?['唤醒脚本返回 handoffConfirmation 时，沿其中的 receivedAt 和 expiresAt 继续。使用旧领取方式时，原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 和 expiresAt 确认送达，expiresAt 是原提交起实际开始的绝对上限。收到确认后立即委派。拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
     '按下述步骤立即委派，将完整原信封及执行说明交给同一次实际临时执行者。主聊天的资料核对止于该冻结信封。仅在确有零容量且需回写 execution-wait 时，主聊天先按下述回环说明核对原回写连接。',
     ...planningExecutionInstructions('界面设计聊天', [
       '以下由同一次委派的实际执行者处理。核对冻结资料、实际宿主与原回写连接，再按原协议领取执行名额及登记实际开始。图片调用前仍须取得本次唯一图片许可。',
@@ -102,18 +102,20 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
       const instructions=selection?[
-        '这是用户在 LayerScene 首次选择现有工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备；业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
-        '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256，然后用当前聊天原生桌面 open_in_codex 打开 challenge.artifact.path，target={type:"file",path:精确原路径}。只接受当前聊天工具返回的真实 opened 或 queued 回执；没有该工具或返回未知则保留原操作并报告，不能自报成功。',
-        '原生工具完成后只对 currentSessionPreparation.completion.url 指定的本机127.0.0.1地址认证 POST，Authorization=Bearer 加 completion.token，正文原样使用 completion.body。凭据不展示、不写工程、不转发。服务会独立核验原生调用、项目及原选择，不以队列回执或本聊天自报代替绑定证明。',
-        '本机回写受限或结果未知时结束本轮，提示用户回叠境点「核对原创建」或「核对原绑定」。这是绑定核验，原操作标识为 completion.body.operationId；通知 requestId 不是业务请求标识。保留同一次操作，后续业务须沿产品原请求与批准单独执行。',
+        '这是用户在 LayerScene 确认工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备。业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
+        '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256。挑战文件的 operationId 应与通知的 challenge.operationId 一致。',
+        '叠境工程编号和 Codex 项目编号允许不同。挑战文件的 workspaceId（旧文件使用 projectId）是叠境工程编号，只与通知的 context.projectId 比对。挑战文件若有 codexProjectId，只与通知的 challenge.expectedProject.projectId 比对。旧文件的 Codex 项目归属由叠境读取原生记录核验。',
+        '核对通过后，用当前聊天原生桌面 open_in_codex 打开 challenge.artifact.path，target={type:"file",path:精确原路径}。只接受当前聊天工具返回的真实 opened 或 queued 回执。没有该工具或返回未知则保留原操作并报告。',
+        '取得打开回执后，简短报告文件已打开或已排队，然后结束本轮。叠境会自动读取 Codex 原生记录，核对同一个文件、聊天及项目后保存绑定。绑定核验不需要在本聊天发 HTTP 请求。',
+        '原绑定核验操作编号为 challenge.operationId。保留同一次操作，后续业务须沿产品原请求与批准单独执行。',
       ]:wake?[
         '这是用户从LayerScene画布明确提交并已保存的工程原请求唤醒通知，不是新任务或新增批准。仅在同一targetThreadId主聊天处理。',
         '唤醒信封的顶层 requestId 是通知编号，currentSessionClaim.requestId 是原请求编号，是两个不同标识。当前通知编号由 wake- 加原请求编号组成。用通知指针核对信封顶层 requestId 和 targetThreadId；用原请求编号核对领取正文及领到的交接信封。',
         ...(envelope.currentSessionStatus?[
           '状态查询 URL 的 requestId 参数应与 currentSessionClaim.requestId 一致。',
-          '先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，Authorization头为Bearer加currentSessionClaim.sessionToken；只核对本条原requestId的最小只读状态。仅本次HTTP响应claimable=true才继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。'
+          '原样运行唤醒指针附带的 LAYERSCENE_WAKE_CLAIM_CODE 一次。固定脚本先对currentSessionStatus.url精确本机127.0.0.1地址认证GET，平台审批通过后只在本次状态为claimable=true时继续领取。claimed、已终结、expired、unknown、claimable=false、身份不匹配、拒绝、超时或响应未知均立即结束，不POST、不执行、不回写失败、不续租、不重复领取。'
         ]:[]),
-        `对currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取${envelope.handoffAcknowledgement?'及首次领取回执对应的接收确认':''}，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。`,
+        `${envelope.currentSessionStatus?'固定脚本负责向':'向'}currentSessionClaim.url精确本机127.0.0.1地址认证POST，Authorization头为Bearer加currentSessionClaim.sessionToken，正文仅为{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId}（旧通知没有role时省略）。sessionToken仅用于此次原请求状态核对和领取${envelope.handoffAcknowledgement?'及首次领取回执对应的接收确认':''}，不展示、不写工程、不转发。不要新起Codex、AppServer或独立CODEX_HOME。`,
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
         '领取响应含executionInstructions时，核对原冻结信封后依次遵循该说明，并将同一说明与原冻结信封一并转交给原职责聊天实际委派的临时执行者。',
         '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始和完成须由原认证callback回写；本通知或队列接收不能作为执行证明。',
@@ -269,17 +271,21 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           const path = join(messageDirectory, `${createHash('sha256').update(envelope.requestId).digest('hex')}-${randomUUID()}.txt`);
           const bytes = Buffer.from(message, 'utf8');
           await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-          if(management)managementMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};if(diagnostic){diagnosticMessage={path,sha256:createHash('sha256').update(bytes).digest('hex')};Object.assign(diagnosticMessage,diagnosticExecution({...diagnosticMessage,requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,diagnostic:envelope.diagnostic}));}
+          const pointer={requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,path,sha256:createHash('sha256').update(bytes).digest('hex')};
+          const wakeClaimCode=wake&&envelope.currentSessionStatus?wakeClaimExecution(pointer):null;
+          if(management)managementMessage={path,sha256:pointer.sha256};if(diagnostic){diagnosticMessage={path,sha256:pointer.sha256};Object.assign(diagnosticMessage,diagnosticExecution({...pointer,diagnostic:envelope.diagnostic}));}
           message = [
             ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:['这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
+            ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+
             (selection?'通知文件的摘要与归属核对通过后，只可再读取并打开原通知的 currentSessionPreparation.challenge.artifact.path 指定的精确挑战文件。打开前核对该文件原字节的 SHA-256 与 artifact.sha256 一致。':
               wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec；其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+
             `不扫描共享目录。${management?'创建仅限文件内持久单次许可的宿主管理操作。':'不创建新聊天。'}不启动独立 Codex 环境。`]),
             '文件缺失、摘要或身份不符时停止，报告真实原因；不得猜测内容、重复派发或调用图片工具。排队回执不代表完成，未知继续核对同一原请求。',
+            ...(wakeClaimCode?['LAYERSCENE_WAKE_CLAIM_CODE',wakeClaimCode]:[]),
             'LAYERSCENE_REQUEST_FILE_JSON',
-            JSON.stringify({ requestId: envelope.requestId, targetThreadId: envelope.targetThreadId, path, sha256: createHash('sha256').update(bytes).digest('hex') }),
+            JSON.stringify(pointer),
             ...(diagnosticMessage?['LAYERSCENE_DIAGNOSTIC_CODE',diagnosticMessage.code]:[]),
           ].join('\n');
         } catch (error) {

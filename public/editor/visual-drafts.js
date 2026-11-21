@@ -88,6 +88,22 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const originalDetails=el('details',null,'visual-original-details'),originalId=el('p');
  originalDetails.append(el('summary','原请求编号'),originalId);originalDetails.hidden=true;
  const originalCheck=button('visual-original-check','核对原请求',checkOriginal);
+ const originalRetry=button('visual-original-retry','重新检查并继续生图',()=>recoverOriginal(async(target,original)=>{
+  const retry=original.continueCheck;if(!retry)return;
+  await recoveryApi(target.base+'/pending-drafts/'+encodeURIComponent(retry.draftId)+'/retry-preflight',{confirmed:true,diagnosticId:retry.diagnosticId});
+  if(current(target))await poll(true);
+ }));
+ originalRetry.className='primary';
+ const retryGeneration=button('visual-original-regenerate','重新生图 · 1 张',()=>recoverOriginal(async(target,original)=>{
+  const {inputDigest}=await endVisualWait(target,original);
+  if(current(target))await generateOne({savedInputDigest:inputDigest});
+ }));
+ retryGeneration.className='primary';
+ async function endVisualWait(target,original){
+  const result=await recoveryApi(target.base+'/visual-end-unstarted',{confirmed:true,pageId:target.pageId,requestId:original.requestId});
+  if(current(target))await poll(true);
+  return result;
+ }
  const originalResume=button('visual-original-resume','继续已保存草稿',()=>recoverOriginal(async(target,original)=>{
   const checked=await readOriginal(target,original.requestId);
   if(!current(target))return;
@@ -112,12 +128,19 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(!original.openOperationId)original.openOperationId=crypto.randomUUID();
   const result=await recoveryApi(target.base+'/conversations/open',{role:'planning',expectedThreadId:original.targetThreadId,
    operationId:original.openOperationId,viaDesktopLink:true});
-  if(current(target))originalStatus.textContent=result.operation?.message??'已核对原聊天打开状态。';
+  if(current(target))originalCheckFeedback.textContent=result.operation?.delivery?.status==='accepted'?
+   '已请 Codex 打开聊天。若窗口没有切换，可在 Codex 中直接选择该工程主聊天。':result.operation?.message??'尚未确认聊天已打开。';
  }));
- originalActions.hidden=true;originalActions.append(originalStatus,originalCheck,originalResume,originalSave,originalOpen,originalCheckFeedback,originalDetails);
+ originalActions.hidden=true;originalActions.append(originalStatus,retryGeneration,originalRetry,originalCheck,originalResume,originalSave,originalOpen,originalCheckFeedback,originalDetails);
  const versionTools=el('div',null,'visual-version-tools');
  versionTools.append(detailExecution,availability,field('查看与选择版本',choice),restore,reviewPanel,select,selection,field('修订依据的原始版本',revisionSource),field('视觉稿修订意见',revision),field('修订保留已批准的功能、尺寸和范围；范围变化时先更新需求并重新确认',sameScope),revise);
- const editRequirements=button('visual-edit-requirements','返回修改需求',()=>goTo('input',requirements));
+ const editRequirements=button('visual-edit-requirements','返回修改需求',()=>{
+  if(!originalRequest?.retryUnstarted||focusTask){goTo('input',requirements);return;}
+  return recoverOriginal(async(target,original)=>{
+   await endVisualWait(target,original);
+   if(current(target))goTo('input',requirements);
+  });
+ });
  const compareVersions=button('visual-compare-versions','比较版本',()=>{advancedFlow=true;goTo('execution',choice);});
  const viewProgress=button('visual-view-progress','查看生图结果',()=>goTo('execution',executionTitle));
  const returnQuick=button('visual-return-quick','返回一键生图',()=>{advancedFlow=false;goTo('input',requirements);});
@@ -264,10 +287,14 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    if(resultHint.textContent!==hint)resultHint.textContent=hint;
   }
   originalActions.hidden=creationMode.value!=='visual-draft'||quick&&!preflight.hidden||!(originalRequest||originalProblem||originalCheckFeedback.textContent);
-  originalCheck.hidden=!(blockedOriginal||originalProblem)||originalRequest?.state==='checking_host'&&!originalProblem;
+  const canEndWaiting=originalRequest?.retryUnstarted&&!focusTask;
+  retryGeneration.hidden=!canEndWaiting;
+  editRequirements.textContent=canEndWaiting?'结束等待并修改需求':'返回修改需求';
+  originalCheck.hidden=canEndWaiting||!(blockedOriginal||originalProblem)||originalRequest?.state==='checking_host'&&!originalProblem;
+  originalRetry.hidden=!originalRequest?.continueCheck||!!focusTask;
   originalResume.hidden=!conversations||!originalRequest?.readyDraft||!!focusTask||batchResult();
   originalSave.hidden=originalRequest?.state!=='save_failed'||!!focusTask;
-  originalOpen.hidden=!originalRequest?.targetThreadId||originalRequest.state!=='unknown';
+  originalOpen.hidden=canEndWaiting||!originalRequest?.targetThreadId||originalRequest.state!=='unknown'&&!originalRequest.hostCheckDelayed;
   originalDetails.hidden=originalRequest?.state!=='unknown'||!originalRequest.requestId;
   if(!originalDetails.hidden)originalId.textContent=originalRequest.requestId;
   if(!originalActions.hidden){
@@ -406,7 +433,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  }
  function setOriginalBusy(value){
   checkingOriginal=value;
-  originalCheck.disabled=originalResume.disabled=originalSave.disabled=originalOpen.disabled=value;
+  retryGeneration.disabled=editRequirements.disabled=originalCheck.disabled=originalRetry.disabled=originalResume.disabled=originalSave.disabled=originalOpen.disabled=value;
  }
  async function checkOriginal(){
   if(checkingOriginal)return;
@@ -433,7 +460,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   setOriginalBusy(true);
   originalCheckFeedback.textContent='';
   try{await action(target,original);}
-  catch(error){if(current(target))originalStatus.textContent=error.message;}
+  catch(error){if(current(target))originalCheckFeedback.textContent=error.message;}
   finally{if(current(target))setOriginalBusy(false);}
  }
  async function readOriginal(target,requestId){
@@ -485,20 +512,21 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const styleOperations=new Map();
  async function saveInput(){if(batchResult())return;return guarded(async target=>{if(registeredModes.has(creationMode.value)){const result=await registeredModes.get(creationMode.value).save(readSettings());if(current(target)&&result?.message)message(result.message);return;}if(creationMode.value.startsWith('style-')){const restyle=creationMode.value==='style-restyle',lines=n=>n.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);if(restyle&&!sourceReference.value)throw new Error('当前界面尚未绑定图片，请在主工作区选择图片');const body={creationSettings:readSettings(),sourcePageId:target.pageId,name:pageName.value.trim(),width:Number(width.value),height:Number(height.value),styleVersionId:formalStyle.value,instructions:[requirements.value.trim(),`风格控制：${styleControl.value==='preserve'?'保留正式风格':'采用正式风格并结合本次要求'}；布局控制：${layoutControl.value==='preserve'?'保留源图组织与布局':'按本次布局要求调整'}`,layoutRequirements.value.trim()].filter(Boolean).join('\n'),...(restyle?{structureReferenceId:sourceReference.value,restyleContent:{functions:lines(functions),ordinaryTexts:lines(ordinaryContent),artworkTexts:lines(artworkContent)}}:{content:functions.value.trim()})};const signature=JSON.stringify(body);if(!styleOperations.has(signature))styleOperations.set(signature,crypto.randomUUID());const result=await api(target.base+'/'+(restyle?'restyle':'style')+'-page-start',{...body,operationId:styleOperations.get(signature)});if(!current(target))return;acceptProject(result.project);message('独立新页面已建立并保存。请从组件分析入口明确开始规划，再核对内容、正式风格与复用清单。');onStyleCreated?.(result.creation);return;}const value=inputValue();if(entryMode==='screenshot'&&!value.structureReferenceId&&!value.detailTarget?.sourceCandidateId)throw new Error('当前界面尚未绑定图片，请在主工作区选择图片');const p=await api(target.base+'/visual-input',{...value,pageId:target.pageId});if(!current(target))return;acceptProject(p);advancedFlow=true;visibleStep='approval';render(p);cache();message('创作需求已保存，请审阅当前探索范围与预算。');});}
  async function approveInput(){if(batchResult())return;return guarded(async target=>{const i=ensureSaved(),c=getProject().stylePages?.creations.find(c=>c.pageId===pageId),result=await api(target.base+(c?'/style-page-explore':'/approve-visual'),c?{creationId:c.id,input:inputValue(),...approvalValue(),evidence:approvalValue().authorizationEvidence}:{...approvalValue(),inputDigest:i.digest}),p=result.project??result;if(!current(target))return;acceptProject(p);visibleStep='execution';render(p);message('视觉稿范围、预算与停止条件已确认并保存，可提交生成。');});}
- async function generateOne(){return guarded(async target=>{
+ async function generateOne({savedInputDigest}={}){return guarded(async target=>{
   if(active||!originalLoaded)throw new Error('请先查看原请求状态');
-  const value=inputValue();
-  if(!requirements.value.trim()&&!layoutRequirements.value.trim()&&!functions.value.trim())throw new Error('请先输入创作需求');
-  if(entryMode==='screenshot'&&!value.structureReferenceId)throw new Error('请先选择当前界面的原图');
+  const value=savedInputDigest?null:inputValue();
+  if(!savedInputDigest&&!requirements.value.trim()&&!layoutRequirements.value.trim()&&!functions.value.trim())throw new Error('请先输入创作需求');
+  if(value&&entryMode==='screenshot'&&!value.structureReferenceId)throw new Error('请先选择当前界面的原图');
   clearPreflight();
   const outstanding=await readOriginal(target,null);
   if(!current(target))return;
   acceptOriginal(outstanding);
   if(active){goTo('execution',executionTitle);return;}
-  let p=await api(target.base+'/visual-input',{...value,pageId:target.pageId});
+  let p=savedInputDigest?getProject():await api(target.base+'/visual-input',{...value,pageId:target.pageId});
   if(!current(target))return;
   acceptProject(p);
   const state=visualPageState(p,target.pageId);
+  if(savedInputDigest&&state.input?.digest!==savedInputDigest)throw new Error('已保存需求有变化，请审阅后重新生图');
   const scopeText='为当前界面生成一张视觉稿并放入画布';
   const stopText='取得一张即停止；失败或结果未知时核对原请求';
   const latest=approvalFor(state);
@@ -510,12 +538,14 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   }
   scope.value=scopeText;budget.value='1';stop.value=stopText;
   visibleStep='execution';render(p);cache();executionTitle.focus();
-  await submitVisual(target,false);
+  await submitVisual(target,false,undefined,savedInputDigest);
  });}
  async function send(isRevision,reviewed){return guarded(target=>submitVisual(target,isRevision,reviewed));}
- async function submitVisual(target,isRevision,reviewed){
+ async function submitVisual(target,isRevision,reviewed,savedInputDigest){
   clearPreflight();
-  const i=ensureSaved(),s=visualPageState(getProject(),pageId),a=approvalFor(s);if(active||!originalLoaded)throw new Error('请先核对当前视觉稿状态');if(!binding)throw new Error('聊天连接尚未就绪，请核对状态');if(!a)throw new Error('请先确认视觉稿范围与预算');
+  const s=visualPageState(getProject(),pageId),i=savedInputDigest?s.input:ensureSaved(),a=approvalFor(s);
+  if(savedInputDigest&&i?.digest!==savedInputDigest)throw new Error('已保存需求有变化，请审阅后重新生图');
+  if(active||!originalLoaded)throw new Error('请先核对当前视觉稿状态');if(!binding)throw new Error('聊天连接尚未就绪，请核对状态');if(!a)throw new Error('请先确认视觉稿范围与预算');
   const v=approvalValue();if(['scope','maxCalls','stopCondition'].some(k=>v[k]!==a[k]))throw new Error('范围、预算或批准信息已有修改，请重新确认');if(isRevision&&(!choice.value||!revision.value.trim()))throw new Error('请选择视觉稿并填写修订意见');if(isRevision&&!sameScope.checked)throw new Error('请核对修订仍在已批准范围内；范围变化时先更新需求和预算');
   const original=await readOriginal(target,null).catch(()=>undefined);
   if(!current(target))return;

@@ -41,7 +41,7 @@ function assertNoCredentials(value){if(!value||typeof value!=='object')return;fo
 const draftSaveError=cause=>Object.assign(new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500),{cause});
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,inspectDraftDiagnostic,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,inspectDraftDiagnostic,retryDiagnostic,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
@@ -285,6 +285,20 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   await write(id,value);
   return resumeRecord(id,value.id);
  }
+ async function retryPreflight(id,draftId,input={}){return exclusive(id,async()=>{
+  const value=await read(id,draftId),automatic=value.preparation?.automatic;
+  if(input.confirmed!==true||!automatic||value.operation.path!==visualOperation||value.requestId||
+    !['preparing','ready'].includes(value.stage)||(await requestRefs(id,draftId)).length)throw new ProjectError('原生图已登记或草稿条件已有变化，请核对原请求。',409);
+  const original=originalDiagnostic(value);
+  if(!original||original.operationId!==input.diagnosticId)return inspectRecord(id,draftId);
+  const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);
+  if(changed.length)throw new ProjectError('原草稿需要重新审阅：'+changed.join('；'),409);
+  validate?.(value);
+  if(!await retryDiagnostic?.(id,original.operationId,{retire:true}))throw new ProjectError('检查已被领取或状态待核对，请查看原检查进度。',409);
+  value.revision++;
+  delete value.preparation.operation;
+  return startPreparation(id,value,automatic);
+ });}
  async function blockPreparation(id,value,error){
   value.stage='ready';value.preparation.status='blocked';value.preparation.message=error.message;await write(id,value);
   return inspectRecord(id,value.id);
@@ -413,5 +427,5 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(draft.stage==='cancelled')throw new ProjectError('原草稿已取消，请在当前功能重新确认。',409);
   return draft;
  }
- return {list,save,review,cancel,inspect,submit,prepareStart,resume,registerRequest,readForPreflight};
+ return {list,save,review,cancel,inspect,submit,prepareStart,retryPreflight,resume,registerRequest,readForPreflight};
 }

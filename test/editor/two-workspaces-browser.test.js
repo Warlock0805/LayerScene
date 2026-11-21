@@ -1,12 +1,105 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
+
+test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各创作面板使用相同宽度',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-sidebar-width-browser-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'侧栏宽度',width:720,height:1280});let browser;
+ t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const viewport=width=>browser.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+ await viewport(1280);
+ await browser.call('Page.navigate',{url:origin});
+ await browser.wait(`!!document.querySelector('#create-form')`);
+ await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
+ await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
+ await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ const saved=()=>browser.evaluate(`localStorage.getItem('layerscene-right-sidebar-width')`);
+ const panelWidth=id=>browser.evaluate(`document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().width`);
+ const handle=await browser.evaluate(`(()=>{const r=document.querySelector('#right-sidebar-resize').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+ const original=await panelWidth('layer-properties');
+ assert.equal(original,360);
+ assert.equal(handle.x,1280-original);
+ await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...handle});
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:handle.x-160,y:handle.y});
+ assert.equal(await panelWidth('layer-properties'),520);
+ assert.equal(await saved(),null);
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,x:handle.x-160,y:handle.y});
+ assert.equal(await saved(),'520');
+ for(const [trigger,panel] of [['visual-button','visual-drafts'],['reference-button','reference-planning'],['conversation-button','conversation-workbench']]){
+  await browser.evaluate(`document.getElementById(${JSON.stringify(trigger)}).click()`);
+  await browser.wait(`!document.getElementById(${JSON.stringify(panel)}).hidden`);
+  assert.equal(await panelWidth('workflow-panel'),520);
+ }
+ await viewport(780);
+ await browser.wait(`document.querySelector('#workflow-panel').getBoundingClientRect().width===510`);
+ assert.equal(await saved(),'520');
+ await viewport(1280);
+ await browser.wait(`document.querySelector('#workflow-panel').getBoundingClientRect().width===520`);
+ assert.equal(await saved(),'520');
+});
+
+test('真实浏览器可拖动版本预览与画布之间的分隔线并保存划分',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-preview-height-browser-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'版本预览与画布',width:720,height:1280});let browser,envelope;
+ t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelope=value;return {};}}}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const viewport=height=>browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height,deviceScaleFactor:1,mobile:false});
+ await viewport(900);
+ await browser.call('Page.navigate',{url:origin});await browser.wait(`!!document.querySelector('#create-form')`);
+ await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
+ await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
+ const click=id=>browser.evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
+ const splitVisible=`document.querySelector('#workflow-preview-resize').getClientRects().length>0`;
+ await click('project-onboarding-later');await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ assert.equal(await browser.evaluate(splitVisible),false);
+ await click('visual-button');
+ await browser.wait(`document.querySelector('#visual-generate-one')?.getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
+ await browser.evaluate(`const requirements=document.querySelector('#visual-requirements');requirements.value='暖色签到界面，保留领取按钮';requirements.dispatchEvent(new Event('input'));`);
+ await click('visual-generate-one');
+ for(let attempt=0;attempt<100&&!envelope;attempt++)await delay(20);
+ assert.ok(envelope,'受控宿主收到视觉稿请求。'+await browser.evaluate(`document.querySelector('#visual-status').textContent+' '+document.querySelector('#notice').textContent`));
+ const c=envelope.context;
+ async function callback(status,result){
+  const response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});
+  const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;
+ }
+ await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=Buffer.from(JSON.stringify({output:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
+ await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256:hash(png)}});
+ await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
+ await click('visual-compare-versions');await browser.wait(splitVisible);
+ const heights=()=>browser.evaluate(`['#workflow-preview','#viewport'].map(selector=>document.querySelector(selector).getBoundingClientRect().height)`);
+ const original=await heights(),start=await browser.evaluate(`(()=>{const r=document.querySelector('#workflow-preview-resize').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+ const saved=()=>browser.evaluate(`localStorage.getItem('layerscene-workflow-preview-height')`);
+ await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...start});
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:start.x,y:start.y+100});
+ const resized=await heights();
+ assert.ok(Math.abs(resized[0]-original[0]-100)<1&&Math.abs(original[1]-resized[1]-100)<1,JSON.stringify({original,resized}));
+ assert.equal(await saved(),null);
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,x:start.x,y:start.y+100});
+ assert.equal(await saved(),String(resized[0]));
+ await viewport(500);await browser.wait('innerHeight===500');
+ const short=await heights();
+ assert.ok(short[1]>=Math.min(120,Math.floor((short[0]+short[1])/2))&&short[0]<resized[0],JSON.stringify({short,original,resized}));
+ assert.equal(await saved(),String(resized[0]));
+ await viewport(900);await browser.wait(`document.querySelector('#workflow-preview').getBoundingClientRect().height===${resized[0]}`);
+ await click('visual-back');await browser.wait(`!(${splitVisible})`);
+ assert.ok((await heights())[1]>resized[1]);
+});
 
 test('真实窄窗用键盘切换两个工作区、返回和继续输入，当前选择保持且查看不派发',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-two-workspaces-browser-')),service=new ProjectService(join(root,'projects')),envelopes=[];

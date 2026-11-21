@@ -48,13 +48,13 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   if((state.codexProject&&state.codexProject.host!=='local')||(!state.codexProject&&!input.codexProjectId))fail('请先选择并保存本工程的本机 Codex 项目，或提供当前聊天的 Codex 项目查询选择器');
   if(state.codexProject&&input.codexProjectId!==undefined&&input.codexProjectId!==state.codexProject.projectId)fail('当前聊天项目查询选择器与工程已选项目不符');
   const createdAt=now(),r={operationId:input.operationId,projectId:id,role:input.role,state:'prepared',previousProject:copy(state.codexProject),expectedProject:copy(state.codexProject??{host:'local',projectId:input.codexProjectId}),previousBindingId:state[input.role].current?.id??null,bindingGeneration:stamp(state,input.role),projectSelectionGeneration:state.projectSelectionGeneration??0,connectionGeneration:await getConnectionGeneration(),createdAt,expiresAt:createdAt+ttlMs};
-  const text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,projectId:id,role:r.role,nonce:randomBytes(32).toString('hex'),bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,createdAt,expiresAt:r.expiresAt});
+  const text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,workspaceId:id,codexProjectId:r.expectedProject.projectId,role:r.role,nonce:randomBytes(32).toString('hex'),bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,createdAt,expiresAt:r.expiresAt});
   await mkdir(challengeDirectory,{recursive:true,mode:0o700});
   const path=join(challengeDirectory,randomUUID()+'.json');await writeFile(path,text,{mode:0o600,flag:'wx'});
   r.challenge={mode:'current-session-open-v1',operationId:r.operationId,digest:hash(text),createdAt,expiresAt:r.expiresAt,expectedHost:'local',expectedProject:copy(r.expectedProject),artifact:{path,sha256:hash(text)}};
   await save(r);return {operation:view(r),instructions:{tool:'open_in_codex',arguments:{target:{type:'file',path}},message:'在当前聊天打开精确挑战文件；使用默认当前聊天目标，然后提交当前聊天选择器核验。'}};
  }
- async function complete(id,input){return lock(async()=>{
+ async function complete(id,input,{waitForNative=false}={}){return lock(async()=>{
   requireVerifier();rejectClientIdentity(input);
   const r=await load(id,input.operationId);
   if(r.creation&&!r.selection)fail('原创建结果尚待核对，不能另选聊天完成该操作');
@@ -70,7 +70,10 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   }else{
    assertFrozen(r);
    const identity=await verifyCurrentSession({proof:{threadId:input.threadId,projectId:r.expectedProject.projectId},challenge:copy(r.challenge)});
-   if(!identity||identity.operationId!==r.operationId||identity.digest!==r.challenge.digest||identity.host!=='local'||identity.projectId!==r.expectedProject.projectId||identity.threadId!==input.threadId)fail('当前聊天的原生文件请求与工程项目身份尚未核验',403);
+   if(!identity||identity.operationId!==r.operationId||identity.digest!==r.challenge.digest||identity.host!=='local'||identity.projectId!==r.expectedProject.projectId||identity.threadId!==input.threadId){
+    if(waitForNative)return {operation:view(r)};
+    fail('当前聊天的原生文件请求与工程项目身份尚未核验',403);
+   }
    if(r.previousProject===null){if(typeof identity.projectName!=='string'||!identity.projectName.trim())fail('当前聊天的原生项目名称尚未核验',403);r.publishedProject={host:identity.host,projectId:identity.projectId,name:identity.projectName};}
    r.identity=copy(identity);r.state='verified';await save(r);
    assertFrozen(r);
@@ -197,7 +200,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  async function renewBegin(id,input){return lock(async()=>{
   requireVerifier();rejectClientIdentity(input);if(input.confirmed!==true)fail('请明确重新核验工程主聊天连接',400);const r=await load(id,input.operationId),generation=await getConnectionGeneration();assertFrozen(r,{bound:true,allowExpired:true,connectionGeneration:generation});
   if(!r.renewal||r.renewal.state==='completed'||now()>=r.renewal.challenge.expiresAt||r.renewal.connectionGeneration!==generation){
-   const createdAt=now(),expiresAt=createdAt+ttlMs,text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,projectId:id,role:r.role,renewal:true,connectionGeneration:generation,nonce:randomBytes(32).toString('hex'),createdAt,expiresAt}),path=join(challengeDirectory,randomUUID()+'.json');await writeFile(path,text,{mode:0o600,flag:'wx'});
+   const createdAt=now(),expiresAt=createdAt+ttlMs,text=JSON.stringify({mode:'current-session-open-v1',operationId:r.operationId,workspaceId:id,codexProjectId:r.expectedProject.projectId,role:r.role,renewal:true,connectionGeneration:generation,nonce:randomBytes(32).toString('hex'),createdAt,expiresAt}),path=join(challengeDirectory,randomUUID()+'.json');await writeFile(path,text,{mode:0o600,flag:'wx'});
    const identity=savedActiveIdentity(r);
    if(identity)r.activeIdentity=copy(identity);
    else delete r.activeIdentity;
@@ -241,7 +244,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   const delivery=r.selection?.notification??r.creation?.delivery??null;
   const chosen=!!r.selection&&!r.creation;
   const state=r.state==='ready'?'bound':r.state==='pending-save'?'pending-save':r.selection?.notification?.status==='failed'||r.creation?.state==='failed'?'failed':chosen&&delivery?.status==='unknown'||r.creation?.state==='unknown'?'unknown':'pending';
-  const operation={...view(r),inputDigest:r.challenge.digest,bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!(r.creation?.result||r.identity),bindingSaved:!!r.binding,creationPermissionGranted:!!r.creation,kind:r.creation?'threads.create':'threads.inspect',workspaceId:r.projectId,state:r.state==='ready'?'bound':chosen&&['failed','unknown'].includes(state)?state:['unknown','failed','pending-save'].includes(r.creation?.state)?r.creation.state:r.state==='prepared'?'initializing':r.state,delivery,message:r.state==='ready'?'所选主聊天已通过原生核验并保存。':r.message??r.selection?.message??r.creation?.message??'正在等待所选主聊天打开精确挑战并回写；业务尚未派发。'};
+  const operation={...view(r),inputDigest:r.challenge.digest,bindingGeneration:r.bindingGeneration,connectionGeneration:r.connectionGeneration,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!(r.creation?.result||r.identity),bindingSaved:!!r.binding,creationPermissionGranted:!!r.creation,kind:r.creation?'threads.create':'threads.inspect',workspaceId:r.projectId,state:r.state==='ready'?'bound':chosen&&['failed','unknown'].includes(state)?state:['unknown','failed','pending-save'].includes(r.creation?.state)?r.creation.state:r.state==='prepared'?'initializing':r.state,delivery,message:r.state==='ready'?'所选主聊天已通过原生核验并保存。':r.message??r.selection?.message??r.creation?.message??'正在等待所选主聊天打开核验文件，叠境会自动核对。'};
   if(chosen||r.creation)operation.codexProjectId=r.expectedProject.projectId;
   if(r.projectSelectionGeneration)operation.projectSelectionGeneration=r.projectSelectionGeneration;
   if(r.creation){
@@ -267,10 +270,15 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
    result.operation.message='工程已更正项目。原聊天及创建记录保留在原项目。';
    return result;
   }
-  if(r.selection&&!r.creation&&r.state!=='ready'&&r.selection.notification?.status!=='failed'&&now()<r.expiresAt&&await getConnectionGeneration()!==r.connectionGeneration){
-   const result=selectionView(r);result.operation.message='本机连接代次已变化，保留原绑定核验操作，请核对原记录。';return result;
+  const pending=r.selection&&r.selection.notification?.status!=='failed'&&
+   ['prepared','verified','pending-save','pending-delivery'].includes(r.state)&&now()<r.expiresAt;
+  if(pending){
+   if(await getConnectionGeneration()!==r.connectionGeneration){
+    const result=selectionView(r);result.operation.message='本机连接代次已变化，保留原绑定核验操作，请核对原记录。';return result;
+   }
+   await complete(r.projectId,{confirmed:true,operationId:r.operationId,role:r.role,threadId:r.selection.threadId},{waitForNative:true});
+   r=await read(operationId);
   }
-  if(r.selection&&r.identity&&['pending-save','pending-delivery'].includes(r.state)&&!(r.selection&&!r.creation&&now()>=r.expiresAt)){await complete(r.projectId,{confirmed:true,operationId:r.operationId,role:r.role,threadId:r.selection.threadId});r=await read(operationId);}
   return selectionView(r);
  }
  async function verifySelection(id,input){
@@ -343,7 +351,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
     try{
      try{assertFrozen(r);}catch(error){error.delivery='rejected';throw error;}
      await transport.submit({requestId:'prepare-'+hash(r.operationId),targetThreadId:r.selection.threadId,text:'核验用户选择的工程主聊天',context:{kind:'current-session-prepare',projectId:id,imageCalls:0},currentSessionPreparation:{challenge:copy(r.challenge),completion:{url:origin+'/api/projects/'+id+'/current-session/complete',token,body:{confirmed:true,operationId:r.operationId,role:r.role,threadId:r.selection.threadId}}}});
-     patch={notification:{status:'queued'},message:'核验通知已排队；等待所选主聊天打开精确挑战并回写，业务尚未派发。'};
+     patch={notification:{status:'queued'},message:'核验通知已排队，等待所选主聊天打开核验文件。叠境会自动核对并保存。'};
     }catch(error){
      patch={notification:{status:error.delivery==='rejected'?'failed':'unknown'},message:error.delivery==='rejected'?'所选主聊天未接收核验通知；原选择已保留，请恢复连接后核对。':'所选主聊天核验通知接收未知；请核对原操作，不重复选择或投递。'};
     }
@@ -355,5 +363,5 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  }
  async function completeSelected(id,bearer,input){const r=await load(id,input.operationId);if(!r.selection||typeof bearer!=='string'||!timingSafeEqual(Buffer.from(r.selection.tokenDigest),Buffer.from(hash(bearer))))fail('所选主聊天核验凭据不匹配',403);if(input.threadId!==r.selection.threadId)fail('核验回写不是原先选择的主聊天',403);return complete(id,input);}
  async function inspectBinding(projectId,bindingId){let r=await trustedRecord(projectId,bindingId);if(!r)return null;try{r=await ensureConnection(projectId,bindingId);await getConnectionGeneration();assertFrozen(r,{bound:true});if(r.state!=='ready')fail('当前聊天直接交付尚未就绪，请核对原接入操作');return {verified:true,expiresAt:r.expiresAt,operationId:r.operationId};}catch(error){return {verified:false,operationId:r.operationId,message:error.message+'；请沿原接入记录重新核验。'};}}
- return {begin,complete,inspect,claim,acknowledge,requestStatus,submit,handoffDeadline,activateComponentHandoff:delivery.activateComponentHandoff,unclaimedDiagnosticWake:delivery.unclaimedDiagnosticWake,probeChallenge,inspectBinding,create,prepareSelected,completeSelected,inspectSelection,verifySelection,selectionHistory,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
+ return {begin,complete,inspect,claim,acknowledge,requestStatus,submit,handoffDeadline,activateComponentHandoff:delivery.activateComponentHandoff,unclaimedDiagnosticWake:delivery.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:delivery.withUnclaimedQueuedDiagnostic,probeChallenge,inspectBinding,create,prepareSelected,completeSelected,inspectSelection,verifySelection,selectionHistory,reuse,renewBegin,renewComplete,challengeDirectory,setOrigin:value=>{origin=value;}};
 }

@@ -21,6 +21,15 @@ export function businessOperationKind(path,input={}){
  if(path==='/api/suite-codex/requests'||/\/suite-request$/.test(path))return 'suite-plan';
  return input.context?.kind??(path==='/api/codex/requests'?'editing':'component-generation');
 }
+export function preparationFeedback(preparation,submission,now=Date.now()){
+ const diagnostic=preparation?.operation?.operation;
+ const startedAt=diagnostic?.createdAt??Date.parse(preparation?.authorizedAt);
+ if(now-startedAt>=30000){
+  const waiting=diagnostic?.state==='pending-native'?'已收到主聊天回执，正在核对实际执行记录。':'暂未收到主聊天的检查回执。可打开原主聊天查看进度或错误。';
+  return {delayed:true,message:`${waiting}需求已保存，${submission}尚未提交。`};
+ }
+ return {delayed:false,message:`正在检查主聊天。检查通过后会自动提交${submission}。`};
+}
 export function workflowPreflightDetails(error){
  const labels={identity:'聊天身份',messageDelivery:'消息投递',fileAccess:'工程文件访问',callback:'结果回写',imageRead:'图片读取',imageGeneration:'图片生成'};
  const wait=error.conversationWait,availability=error.preflight?.availability;

@@ -24,7 +24,7 @@ export function initAssetsManagement({root,api,getProject,getPage,updateProject,
  const current=t=>t.epoch===epoch&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id;
  function message(text,error=false){status.textContent=text;status.setAttribute('role',error?'alert':'status');}
  async function guard(action){if(busy)return;const own=target();busy=true;try{canEdit?.();await action(own);}catch(error){if(current(own))message(error.message,true);}finally{busy=false;}}
- const usage=initScopedReferences({root:usageRoot,el,input,area,options,field,button,getProject,base,onChange(){if(projectId)drafts.set(`${projectId}:${pageId}`,usage.value());},idPrefix:'assets'});
+ const usage=initScopedReferences({root:usageRoot,el,input,area,options,field,button,getProject,base,onChange(){if(projectId)drafts.set(`${projectId}:${pageId}`,usage.value());},onDelete:(kind,id)=>guard(()=>onBatchDelete(kind,'delete',[id])),idPrefix:'assets'});
  upload.onchange=()=>{const file=upload.files?.[0],selectedRole=role.value;upload.value='';if(!file)return;return guard(async own=>{
   const png=await readEditorPng(file);if(!current(own))return;const p=await api(own.base+'/references',{name:file.name,role:selectedRole,png});if(!current(own))return;
   updateProject(p,false);render();message('参考图已保存；选择用途后保存当前页面的参考关系。');
@@ -86,5 +86,5 @@ function renderLibraryContent(){
   if(visualCount)trashRoot.append(el('h3','生成版本 · '+visualCount),button('batch-restore-visual-sources','恢复生成版本',()=>guard(()=>onBatchDelete('visual','restore'))));
  });}
  $('#assets-back').onclick=()=>onBack();
- return {open(){epoch++;usageKey=null;render();},close(){epoch++;},render,referenceList:list,versionList:$('#component-library')};
+ return {open(){epoch++;usageKey=null;render();},close(){usage.close();epoch++;},render,referenceList:list,versionList:$('#component-library')};
 }

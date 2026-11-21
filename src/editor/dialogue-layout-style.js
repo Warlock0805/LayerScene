@@ -54,7 +54,7 @@ export function layoutPlanningOptions(project,context) {
  const source=pageSourceImage(project,page.id);
  const references=(project.referencePlanning?.references??[]).filter(reference=>!reference.deletedAt);
  const structure=[];
- if(source)structure.push(imageOption(source.kind,source));
+ if(source&&(source.kind!=='asset'||!project.libraryTrash?.includes(source.id)))structure.push(imageOption(source.kind,source));
  if(page.instances.length){
   const content={kind:'page',id:page.id,name:'当前分层界面',...dialoguePageContent(project,page,context.interfaceId)};
   structure.push({...content,digest:digest(content)});

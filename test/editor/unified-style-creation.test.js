@@ -81,7 +81,7 @@ test('正式风格在完整创作表单明确建立独立页面，切换与重�
  $('#visual-requirements').value='沿用青绿暖金与木纹';
  $('#visual-creation-mode').value='style-new-page';await $('#visual-creation-mode').onchange();
  $('#visual-formal-style').value=f.formal.id;$('#visual-page-name').value='独立奖励页';
- await page.click('#visual-reference-add');$('#visual-reference-image-1').value=f.reference.id;$('#visual-reference-image-1').onchange();$('#visual-reference-scope-1').value='底部按钮外观';$('#visual-reference-scope-1').oninput();
+ await page.click('#visual-reference-add');await page.click('#visual-reference-image-1');await page.click('#visual-reference-image-1-option-'+f.reference.id);$('#visual-reference-scope-1').value='底部按钮外观';$('#visual-reference-scope-1').oninput();
  assert.equal(f.service.current(f.id).pages.length,1);assert.equal(envelopes.length,0);
  assert.match($('#visual-save-input').textContent,/建立独立新页面/);
  await page.click('#visual-save-input');

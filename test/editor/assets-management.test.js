@@ -52,10 +52,10 @@ test('素材管理保存同页参考用途与主要关系，原文件与重开�
  assert.match($('#assets-status').textContent,/已保存/);
  const refs=service.current(project.id).referencePlanning.references;assert.equal(refs.length,2);
  for(let i=1;i<=2;i++){
-  await page.click('#assets-reference-add');$('#assets-reference-image-'+i).value=refs[i-1].id;$('#assets-reference-image-'+i).onchange();
+  await page.click('#assets-reference-add');await page.click('#assets-reference-image-'+i);await page.click('#assets-reference-image-'+i+'-option-'+refs[i-1].id);
  }
  await page.click('#assets-reference-save');assert.match($('#assets-status').textContent,/参考冲突/);
- $('#assets-reference-conflict-0').value=refs[1].id;$('#assets-reference-conflict-0').onchange();await page.click('#assets-reference-save');
+ await page.click('#assets-reference-conflict-0');await page.click('#assets-reference-conflict-0-option-'+refs[1].id);await page.click('#assets-reference-save');
  assert.match($('#assets-status').textContent,/用途.*已保存/);
  const saved=service.current(project.id).referencePlanning.pageReferenceUsages[project.pages[0].id];
  assert.deepEqual(saved.referenceBindings.map(b=>[b.referenceId,b.purpose,b.scope]),refs.map(r=>[r.id,'style','整个界面']));
@@ -116,7 +116,7 @@ test('分析明确提交使用已保存的参考用途，重复打开不派发�
  const source=service.current(project.id).referencePlanning.references[0];
  await page.click('#assets-button');$('#assets-reference-role').value='style';await upload(page,bytes,'按钮参考.png');
  const ref=service.current(project.id).referencePlanning.references[1];await page.click('#assets-reference-add');
- $('#assets-reference-image-1').value=ref.id;$('#assets-reference-image-1').onchange();$('#assets-reference-purpose-1').value='component';$('#assets-reference-purpose-1').onchange();
+ await page.click('#assets-reference-image-1');await page.click('#assets-reference-image-1-option-'+ref.id);$('#assets-reference-purpose-1').value='component';$('#assets-reference-purpose-1').onchange();
  $('#assets-reference-scope-1').value='底部领取按钮';$('#assets-reference-scope-1').oninput();$('#assets-reference-notes-1').value='只借用圆角边框';$('#assets-reference-notes-1').oninput();
  await page.click('#assets-reference-save');await page.click('#reference-button');assert.equal(f.sent.length,0);
  await page.click('#continuous-adopt');assert.equal(f.sent.length,1);

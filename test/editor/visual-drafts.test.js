@@ -1,4 +1,4 @@
-import { comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
+import { assertVisualFinishPrompt, comparisonReview, fillVisualReview } from '../../test-support/visual-review.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
@@ -146,6 +146,7 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const r=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'region-detail');assert.equal(r.result.status,202);
  const e=r.envelope;assert.match(e.context.parameters.prompt,/按钮边框加厚/);assert.match(e.context.parameters.prompt,/区域外.*内容.*布局.*风格/);assert.match(e.context.parameters.prompt,/20.*30.*70.*40/);assert.equal(e.context.input.detailTarget.source.sha256,reference.sha256);
+ assertVisualFinishPrompt(e.context.parameters.prompt);
  await claim(f,e);const result=await returned(f,e);await callback(f,e,'completed',result.result);
  p=(await f.call(f.base+'/open',{})).value;const candidate=p.visualDrafts.candidates[0];assert.equal(candidate.parentVersionId,reference.id);
  await f.call(f.base+'/visual-input',input);p=(await f.call(f.base+'/restore-visual-input',{candidateId:candidate.id,pageId:p.pages[0].id})).value;assert.deepEqual(p.visualDrafts.input.detailTarget.region,detail.region);assert.equal(f.envelopes.length,1);
@@ -210,6 +211,8 @@ test('文字细节以本页候选为源版本，等待期间新目标得到保�
  assert.match(summary,/原图来源：视觉稿版本 1/);assert.ok(summary.includes(original.id));assert.ok(summary.includes(original.sha256),'提交前可审阅具体源图片摘要');
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const second=await submit(f,{...context,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'detail-description');assert.equal(second.result.status,202);const e=second.envelope;
+ assertVisualFinishPrompt(e.context.parameters.prompt);
+ assert.match(e.context.parameters.prompt,/仅对明确描述的目标作出修改/);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[original.path]);assert.equal(e.context.parentVersionId,original.id);await claim(f,e);
  const newTarget=await f.call(f.base+'/visual-input',{...local,detailTarget:{...local.detailTarget,description:'只改标题大小'}});assert.equal(newTarget.status,200);
  const late=await callback(f,e,'completed',(await returned(f,e)).result);assert.equal(late.value.application.status,'conflict');
@@ -462,7 +465,7 @@ test('截图创作切换到具体视觉稿圈选时，保存与审阅只使用�
  const page=await openVisualPanel({...f,project:p}),n=id=>page.elements.get(id);
  assert.equal(n('visual-source-mode').value,'screenshot');
  n('visual-detail-mode').value='region';n('visual-detail-mode').onchange();
- n('visual-detail-source').value='candidate:'+candidate.id;n('visual-detail-source').onchange();
+ await page.click('visual-detail-source');await page.click('visual-detail-source-option-candidate:'+candidate.id);
  assert.equal(n('visual-source').hidden,true);
  n('visual-detail-description').value='只调整矩形内的按钮底板，保留文字与边框';
  const map=n('visual-detail-map');n('visual-detail-image').getBoundingClientRect=()=>({left:0,top:0,width:160,height:96});
@@ -630,12 +633,12 @@ test('旧双源输入保留原批准，须保存圈选并重新审阅才可提�
  const verifyBatchSelection=async(project,result)=>{
   const selected=[];let returnedToBatch=false;
   const resultPanel=await openVisualPanel({...f,project,openOptions:{results:true,candidateId:result.id,range:{kind:'batch',approvalId:result.approvalId,batchId:'batch-detail-result'},onCandidateDraft:value=>selected.push(value.candidateId),onReturn:()=>{returnedToBatch=true;}}});
-  const node=id=>resultPanel.elements.get(id),sourceOption=node('visual-detail-source').children.find(option=>option.value==='candidate:'+candidate.id);
+  const node=id=>resultPanel.elements.get(id),sourceOption=node('visual-detail-source-option-candidate:'+candidate.id);
   assert.equal(node('visual-detail-source').value,sourceOption.value);
   assert.equal(sourceOption.textContent,'视觉稿版本 2');
   assert.match(node('visual-detail-execution').textContent,/原图来源：视觉稿版本 2 · /);
   assert.deepEqual(node('visual-choice').children.map(option=>option.textContent),['请选择视觉稿版本','版本 3']);
-  assert.deepEqual(node('visual-revision-source').children.map(option=>option.textContent),['版本 3']);
+  assert.deepEqual(node('visual-revision-source-list').querySelectorAll('button').map(option=>option.textContent),['版本 3']);
   assert.equal(node('visual-candidates').children[0].children[0].alt,'视觉稿版本 3');
   assert.equal(node('visual-select').disabled,false,node('visual-execution-availability').textContent);
   await resultPanel.click('visual-select');
@@ -753,6 +756,7 @@ test('可以明确修订已有候选；新候选保留原版本，输入变化�
  let p=(await f.call(f.base)).value,c=p.visualDrafts.candidates[0];
  const revised=await submit(f,{...context,parentCandidateId:c.id,revisionMessage:'保留内容，木牌边框加厚',revisionScope:'within-approved-scope'},'revision');assert.equal(revised.result.status,202);
  const next=revised.envelope;assert.deepEqual(next.context.parameters.referenced_image_paths,[c.path]);assert.match(next.context.parameters.prompt,/木牌边框加厚/);await claim(f,next);
+ assertVisualFinishPrompt(next.context.parameters.prompt);
  p=(await f.call(f.base+'/visual-input',{...input,visualRequirements:'冷色金属'})).value;
  const second=await returned(f,next),late=await callback(f,next,'completed',second.result);assert.equal(late.value.application.status,'conflict');
  p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.candidates.length,2);assert.equal(p.visualDrafts.input.visualRequirements,'冷色金属');
@@ -769,6 +773,7 @@ test('文字创作面板可填写、确认和明确提交，失败保留输入�
  await Promise.all([page.click('visual-submit'),page.click('visual-submit')]);assert.equal(f.envelopes.length,1);
  const e=f.envelopes[0];await claim(f,e);const saved=await returned(f,e);await callback(f,e,'completed',saved.result);await page.poll();
  const candidate=page.project.visualDrafts.candidates[0];assert.ok(n('visual-candidates').children.length);n('visual-choice').value=candidate.id;
+ assert.match(n('visual-review-finish').textContent,/实际显示尺寸.*图标辨识度、光效层级和材质一致性.*具体位置和原因.*指定目标或圈选区域/);
  await fillVisualReview(page);await page.click('visual-select');assert.equal(page.project.visualDrafts.selection.candidateId,candidate.id);
  assert.equal(page.planning,null);assert.equal(page.elements.has('visual-to-plan'),false);
  n('visual-revision').value='木牌边框更厚';await page.click('visual-revise');assert.match(n('visual-status').textContent,/预算/);assert.equal(n('visual-revision').value,'木牌边框更厚');assert.equal(f.envelopes.length,1);

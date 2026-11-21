@@ -91,7 +91,7 @@ const batchDeleter=createBatchResourceDeletion({api,getProject:()=>project,onSav
   markDirty(false);render();if(scope.kind==='page'){localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);fit();}
   notice(`已${scope.mode==='purge'?'永久删除':scope.mode==='restore'?'恢复':'删除'} ${scope.selected.size} 项并保存。${scope.mode==='delete'?(scope.kind==='reference'?'可在已删除素材恢复。':'可在已删除列表恢复，或撤销本批操作。'):''}`,'success');
 }});
-function deleteVisualSource(kind,id,refresh){
+function openImageDeletion(kind,id,refresh){
  return run(async()=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await batchDeleter.open(kind,'delete',[id],refresh);});
 }
 for(const [id,kind,mode] of [['batch-delete-pages','page','delete'],['batch-purge-pages','page','purge'],['batch-restore-pages','page','restore'],['batch-delete-components','version','delete']])$('#'+id).onclick=()=>run(async()=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await batchDeleter.open(kind,mode);});
@@ -837,7 +837,7 @@ function dialogueHandoffOptions(path,body){
  const matches={visual:'/api/visual-codex/requests',components:`/api/projects/${project.id}/continuous-create`,instance:'/api/component-codex/requests'};
  return matches[intent.kind]===path?{id:intent.id,projectId:project.id}:null;
 }
-const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,
+const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,onDeleteSource:openImageDeletion,
  onSuite:()=>{
   const versionId=project.suitePlanning?.scope?.styleVersionId??project.styleLibrary?.selectedVersionId;
   return versionId?openPanel('suite-plan',suitePanel,$('#style-button'),{versionId,fromDialogue:true}):
@@ -906,7 +906,7 @@ function openVisualBinding(wait,trigger,onReturn){
  if(source?.id!=='visual-drafts'||source.projectId!==wait.projectId||wait.pageId&&source.pageId!==wait.pageId)return;
  return openWorkflowBinding(source,wait,trigger,onReturn);
 }
-const visualPanel=initVisualDrafts({recoveryApi:rawApi,onBinding:openVisualBinding,onLayoutPlanning:openLayoutPlanning,onDeleteSource:deleteVisualSource,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
+const visualPanel=initVisualDrafts({recoveryApi:rawApi,onBinding:openVisualBinding,onLayoutPlanning:openLayoutPlanning,onDeleteSource:openImageDeletion,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
  return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
 },onDetailSource:sourcePageId=>{

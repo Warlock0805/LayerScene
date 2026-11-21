@@ -251,13 +251,17 @@ export class ProjectService {
     p.revision++;
     return copy(p);
   }
-  async placeVisualPng(id,candidateId,bytes) {
+  async placeVisualPng(id,candidateId,bytes,expectedSize) {
     return this.candidateOperation(id,async()=>{
       const p=this.current(id),candidate=p.visualDrafts?.candidates.find(item=>item.id===candidateId);
       if(!candidate)throw new ProjectError('未找到要放入画布的视觉稿',404);
       if(candidate.canvasPlacement)return copy(candidate.canvasPlacement);
       if(candidate.canvasReview&&candidate.canvasReview.status!=='pass')return null;
-      const stillCurrent=()=>visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
+      const stillCurrent=()=>{
+        const page=p.pages.find(page=>page.id===candidate.pageId);
+        return !!page&&(!expectedSize||page.width===expectedSize.width&&page.height===expectedSize.height)&&
+          visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
+      };
       if(!stillCurrent())return null;
       const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
       if(sha256!==candidate.sha256)throw new ProjectError('待放入画布的视觉稿摘要已变化',409);

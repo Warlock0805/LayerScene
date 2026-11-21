@@ -203,10 +203,10 @@ test('缺失结构原图或风格方向时给出可恢复反馈，所选模型�
  const restored=await f.api(f.path+'/references',{pageId:f.project.pages[0].id,role:'structure',name:'恢复的结构.png',png:png.toString('base64')});
  await page.click('#project-dialogue-back');
  await page.click('#visual-project-dialogue');
- const options=page.$('#project-dialogue-layout-structure');
+ const options=page.$('#project-dialogue-layout-structure-list');
  const restoredId=restored.referencePlanning.references.at(-1).id;
- options.value=options.children.find(option=>option.value.includes(restoredId)).value;
- await options.onchange();
+ const restoredOption=options.querySelectorAll('button').find(option=>option.value.includes(restoredId));
+ await page.click('#project-dialogue-layout-structure');await page.click('#'+restoredOption.id);
  await page.click('#project-dialogue-submit');
  const state=await waitFor(f.api,f.dialogue,s=>s.tasks[0]?.status==='failed');
  await page.poll();

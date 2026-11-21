@@ -21,9 +21,16 @@ export function freezeVisualPreservation(service,id,page,input,value={}){
  const layers=page.instances.filter(n=>ids.includes(n.id)).map(instance=>({instance:structuredClone(instance),targetVersion:service.targetVersion(id,instance)}));
  return {schemaVersion:1,rules,source:source?structuredClone(source):null,sourcePage:{id:page.id,digest:digest(page),snapshot:structuredClone(page)},region:region?structuredClone(region):null,layers,precision:region?'region-composite':layers.length?'layers-and-review':'actual-review-required',pending:region?[]:['整图返回的文字、蒙层与美术须独立实际审核；提示词不构成精确保留证明']};
 }
-export function assertVisualSource(service,id,input,{candidate}={}){
+export function quickVisualUsesFrozenImage(input,approval){
+ return approval?.canvasLayer===true&&!!input?.preservation?.source&&!input.detailTarget&&!!(input.structureReferenceId||input.sourceCandidateId);
+}
+export function assertVisualSource(service,id,input,{candidate,approval}={}){
  const preservation=input?.preservation;if(!preservation)return;
  const page=service.current(id).pages.find(p=>p.id===preservation.sourcePage.id);
+ if(quickVisualUsesFrozenImage(input,approval)){
+  if(!page||page.width!==input.width||page.height!==input.height)throw service.editError('目标页面或画布尺寸已变化，请按当前尺寸重新生图',409);
+  return;
+ }
  if(!page||(preservation.source||preservation.layers.length)&&digest(page)!==preservation.sourcePage.digest||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
@@ -55,6 +62,9 @@ export function canvasRestyleReview(input,images){
    [/字形|字体|字效|文字|文案/,'lettering','字形与文案','按要求核对标题、标签、按钮和数值的字形、笔画、描边与材质，并核对明确要求替换的文案。'],
   ].filter(([pattern])=>pattern.test(requested)).map(([,id,label,requirement])=>({id,label,requirement})),
   {id:'requirements',label:'其余明确要求',requirement:'逐条核对其余用户明确要求，列出遗漏和实际观察证据。'},
+  {id:'icon-readability',label:'实际尺寸下的图标辨识度',requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
+  {id:'lighting-hierarchy',label:'光效层级',requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
+  {id:'material-consistency',label:'材质一致性',requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
  ];
  return {protocol:'canvas-restyle-review-v1',images,checks};
 }

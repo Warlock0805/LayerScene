@@ -9,7 +9,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
-import {controlledCanvasReview} from '../../test-support/visual-review.js';
+import {assertVisualFinishPrompt,controlledCanvasReview} from '../../test-support/visual-review.js';
 
 test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各创作面板使用相同宽度',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-sidebar-width-browser-')),data=join(root,'projects'),service=new ProjectService(data);
@@ -92,6 +92,7 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  const c=envelope.context;
  assert.equal(c.structureReference.name,'当前原图.png');
  assert.ok(c.canvasReview);
+ assertVisualFinishPrompt(c.parameters.prompt);
  async function callback(status,result){
   const response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});
   const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;
@@ -110,6 +111,7 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);
  await chooseImage('auto');await click('visual-view-progress');
  await click('visual-compare-versions');await browser.wait(splitVisible);
+ assert.match(await browser.evaluate(`document.querySelector('#visual-review-finish').innerText`),/实际显示尺寸.*图标辨识度、光效层级和材质一致性.*具体位置和原因/);
  const heights=()=>browser.evaluate(`['#workflow-preview','#viewport'].map(selector=>document.querySelector(selector).getBoundingClientRect().height)`);
  const original=await heights(),start=await browser.evaluate(`(()=>{const r=document.querySelector('#workflow-preview-resize').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
  const saved=()=>browser.evaluate(`localStorage.getItem('layerscene-workflow-preview-height')`);
@@ -134,14 +136,15 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await click('visual-button');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('生成版本 1')`);
  await click('visual-image-source');
- async function hoverImage(value,kind,id){
+ async function hoverImage(value,kind,id,{prefix='visual-image',selector=preview}={}){
   await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:300,y:160});
-  const optionId=JSON.stringify('visual-image-option-'+value);
-  const point=await browser.evaluate(`(async()=>{const n=document.getElementById(${optionId});n.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=n.getBoundingClientRect();return {x:r.left+15,y:r.top+r.height/2};})()`);
-  assert.equal(await browser.evaluate(`document.elementFromPoint(${point.x},${point.y})?.id`),JSON.parse(optionId));
+  const optionId=JSON.stringify(prefix+'-option-'+value);
+  const point=await browser.evaluate(`(async()=>{const n=document.getElementById(${optionId});n.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=n.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+  const hit=await browser.evaluate(`document.elementFromPoint(${point.x},${point.y})?.outerHTML.slice(0,220)`);
+  assert.ok(hit?.includes('id="'+JSON.parse(optionId)+'"'),JSON.stringify(point)+' '+hit);
   await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-  await browser.wait(`!document.querySelector('${preview}').hidden && document.querySelector('${preview} img').src.includes('/${kind}/${id}') && document.querySelector('${preview} img').naturalWidth>0`);
-  assert.equal(await browser.evaluate(`document.querySelector('${preview}').getBoundingClientRect().right < ${point.x}`),true);
+  await browser.wait(`document.querySelector('${selector}')?.hidden===false && document.querySelector('${selector} img').src.includes('/${kind}/${id}') && document.querySelector('${selector} img').naturalWidth>0`);
+  assert.equal(await browser.evaluate(`document.querySelector('${selector}').getBoundingClientRect().right < ${point.x}`),true);
  }
  await hoverImage('original','references',referenceId);
  await hoverImage(candidate.id,'visual-images',candidate.id);
@@ -154,15 +157,23 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  assert.equal(await browser.evaluate('document.activeElement.id'),'visual-image-source');
  assert.equal(service.current(project.id).visualSourceTrash,undefined);
  await chooseImage(candidate.id);
- await click('visual-image-source');
- await click('visual-image-delete-'+candidate.id);
+ const detailMode=mode=>browser.evaluate(`(()=>{const detail=document.querySelector('#visual-detail-mode');detail.value=${JSON.stringify(mode)};detail.dispatchEvent(new Event('change'));})()`);
+ const detailText='只调整按钮的描边，保留文字';
+ await detailMode('description');
+ await browser.evaluate(`(()=>{const field=document.querySelector('#visual-detail-description');field.value=${JSON.stringify(detailText)};field.dispatchEvent(new Event('input'));})()`);
+ await click('visual-detail-source');await click('visual-detail-source-option-candidate:'+candidate.id);
+ await click('visual-detail-source');
+ await hoverImage('candidate:'+candidate.id,'visual-images',candidate.id,{prefix:'visual-detail-source',selector:'#visual-detail-source-preview'});
+ await click('visual-detail-source-delete-candidate:'+candidate.id);
  await click('batch-delete-preview');
  await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
  await click('batch-delete-apply');
- await browser.wait(`document.querySelector('#batch-delete-dialog').hidden && document.querySelector('#visual-source-summary').textContent.includes('当前原图.png')`);
+ await browser.wait(`document.querySelector('#batch-delete-dialog').hidden && document.querySelector('#visual-detail-summary').textContent.includes('原图不可用')`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-detail-description').value`),detailText);
  assert.deepEqual(service.current(project.id).visualSourceTrash,[candidate.id]);
  assert.ok(service.current(project.id).pages[0].instances.some(i=>i.id===candidate.canvasPlacement.instanceId));
  assert.equal(await browser.evaluate(`fetch('/api/projects/${project.id}/visual-images/${candidate.id}',{cache:'no-store'}).then(r=>r.status)`),200);
+ await detailMode('');
  await browser.evaluate('location.reload()');
  await browser.wait(`document.querySelector('#visual-button')?.getClientRects().length>0`);
  await click('visual-button');await browser.wait(`document.querySelector('#visual-image-source').getClientRects().length>0`);
@@ -187,6 +198,84 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await click('assets-back');await click('visual-button');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('生成版本 1')`);
  await click('visual-image-source');await browser.wait(`document.getElementById(${JSON.stringify(candidateOption)})?.getClientRects().length>0`);
+ await click('visual-image-source');await detailMode('description');
+ await browser.wait(`document.querySelector('#visual-detail-summary').textContent.includes('视觉稿版本 1')`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-detail-description').value`),detailText);
+ await detailMode('');await click('visual-view-progress');await click('visual-compare-versions');
+ await browser.evaluate(`document.querySelector('#visual-revision-source').focus();document.querySelector('#visual-revision-source').click()`);
+ await hoverImage(candidate.id,'visual-images',candidate.id,{prefix:'visual-revision-source',selector:'#visual-revision-source-preview'});
+ await click('visual-revision-source-delete-'+candidate.id);
+ assert.equal(await browser.evaluate(`document.getElementById('batch-delete-item-${candidate.id}').checked`),true);
+ await click('batch-delete-cancel');
+});
+
+test('真实浏览器在参考用途和布局建议中预览及删除图片，恢复后继续编辑原草稿',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-reference-picker-browser-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'参考图回收',width:720,height:1280});
+ let browser;
+ t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await browser.call('Page.navigate',{url:origin});await browser.wait(`!!document.querySelector('#create-form')`);
+ await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
+ const click=id=>browser.evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
+ await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);await click('project-onboarding-later');
+ const png=(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64');
+ async function upload(id,name){
+  await browser.evaluate(`(()=>{const file=document.getElementById(${JSON.stringify(id)}),data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],${JSON.stringify(name)},{type:'image/png'}));file.files=data.files;file.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ }
+ await upload('page-source-file','参考结构.png');
+ await browser.wait(`document.querySelector('#page-source-summary').textContent.includes('参考结构.png')`);
+ await click('visual-button');
+ await browser.evaluate(`document.querySelector('#visual-advanced').open=true`);
+ await upload('visual-reference-upload','参考外观.png');
+ await browser.wait(`document.querySelector('#visual-reference-image-1')?.textContent==='参考外观.png'`);
+ const ref=service.current(project.id).referencePlanning.references.find(item=>item.name==='参考外观.png');
+ const draft='只参考金属纹理';
+ await browser.evaluate(`(()=>{const notes=document.querySelector('#visual-reference-notes-1');notes.value=${JSON.stringify(draft)};notes.dispatchEvent(new Event('input'));})()`);
+ async function hover(picker,value,referenceId){
+  await browser.wait(`!document.querySelector('#${picker}-list').hidden`);
+  await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:300,y:160});
+  const id=JSON.stringify(picker+'-option-'+value);
+  const point=await browser.evaluate(`(async()=>{const item=document.getElementById(${id});item.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=item.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  const hit=await browser.evaluate(`document.elementFromPoint(${point.x},${point.y})?.outerHTML.slice(0,220)`);
+  assert.ok(hit?.includes('id="'+JSON.parse(id)+'"'),JSON.stringify(point)+' '+hit);
+  await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await browser.wait(`document.getElementById('${picker}-preview')?.hidden===false && document.querySelector('#${picker}-preview img').naturalWidth>0 && document.querySelector('#${picker}-preview img').src.endsWith('/references/${referenceId}')`);
+ }
+ async function confirm(){
+  assert.equal(await browser.evaluate(`document.getElementById('batch-delete-item-${ref.id}').checked`),true);
+  await click('batch-delete-preview');await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
+  await click('batch-delete-apply');await browser.wait(`document.querySelector('#batch-delete-dialog').hidden`);
+ }
+ await browser.evaluate(`document.querySelector('#visual-reference-image-1').focus();document.querySelector('#visual-reference-image-1').click()`);await hover('visual-reference-image-1',ref.id,ref.id);
+ await click('visual-reference-image-1-delete-'+ref.id);await confirm();
+ await browser.wait(`document.querySelector('#visual-reference-image-1').textContent.includes('不可用')`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-reference-notes-1').value`),draft);
+ await click('assets-button');await browser.wait(`!document.querySelector('#assets-management').hidden`);
+ const restore=async()=>{
+  await browser.evaluate(`document.querySelector('#assets-trash').open=true`);
+  await click('batch-restore-references');await click('batch-delete-all');await confirm();
+ };
+ await restore();await click('assets-reference-add');await click('assets-reference-image-1');
+ await hover('assets-reference-image-1',ref.id,ref.id);
+ await click('assets-reference-image-1-delete-'+ref.id);await confirm();
+ await restore();await click('assets-back');
+ await browser.wait(`document.querySelector('#visual-reference-image-1')?.textContent==='参考外观.png'`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-reference-notes-1').value`),draft);
+ await click('visual-project-dialogue');
+ const field='project-dialogue-layout-style-image';
+ await browser.wait(`Array.from(document.querySelectorAll('#${field}-list button')).some(n=>n.value.includes('${ref.id}'))`);
+ const option=await browser.evaluate(`Array.from(document.querySelectorAll('#${field}-list button')).find(n=>n.value.includes('${ref.id}'))?.value`);
+ assert.ok(option);
+ await click(field);await hover(field,option,ref.id);await click(field+'-option-'+option);
+ await click(field);
+ await click(field+'-delete-'+option);await confirm();
+ await browser.wait(`document.getElementById('${field}').textContent.includes('缺失')`);
+ assert.equal(await browser.evaluate(`document.querySelector('#project-dialogue-submit').disabled`),true);
+ assert.ok(service.current(project.id).referencePlanning.references.find(item=>item.id===ref.id).deletedAt);
 });
 
 test('真实窄窗用键盘切换两个工作区、返回和继续输入，当前选择保持且查看不派发',browserTestOptions,async t=>{

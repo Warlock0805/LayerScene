@@ -53,13 +53,13 @@ test('创作面板可配置多参考、处理必要优先选择并在返回后�
  n('visual-functions').value=input.functions;n('visual-requirements').value=input.visualRequirements;
  await page.click('visual-reference-add');
  assert.ok(n('visual-reference-image-1'));
- n('visual-reference-image-1').value=f.refs[1].id;n('visual-reference-image-1').onchange();
+ await page.click('visual-reference-image-1');await page.click('visual-reference-image-1-option-'+f.refs[1].id);
  n('visual-reference-purpose-1').value='style';n('visual-reference-purpose-1').onchange();
  n('visual-reference-scope-1').value='整个界面';n('visual-reference-scope-1').oninput();
- await page.click('visual-reference-add');n('visual-reference-image-2').value=f.refs[2].id;n('visual-reference-image-2').onchange();
+ await page.click('visual-reference-add');await page.click('visual-reference-image-2');await page.click('visual-reference-image-2-option-'+f.refs[2].id);
  n('visual-reference-purpose-2').value='style';n('visual-reference-purpose-2').onchange();
  assert.ok(n('visual-reference-conflict-0'));await page.click('visual-save-input');assert.match(n('visual-status').textContent,/参考冲突/);
- n('visual-reference-conflict-0').value=f.refs[2].id;n('visual-reference-conflict-0').onchange();
+ await page.click('visual-reference-conflict-0');await page.click('visual-reference-conflict-0-option-'+f.refs[2].id);
  await page.click('visual-save-input');assert.equal(page.project.visualDrafts.input.referenceResolutions[0].referenceId,f.refs[2].id);
  await page.click('visual-back');const reopened=await openVisualPanel({...f,project:page.project,storage:page.storage});
  assert.equal(reopened.elements.get('visual-reference-image-2').value,f.refs[2].id);

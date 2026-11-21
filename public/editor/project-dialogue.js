@@ -38,7 +38,7 @@ function resultList(title,items) {
  return [heading,list];
 }
 
-export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList}) {
+export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList,onDeleteSource}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
  const analysisControls=find('analysis-options');
@@ -58,7 +58,10 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  const suiteBasis=element('details','');
  suiteBasis.id='project-dialogue-suite-basis';
  find('context').after(suiteButton,suiteBasis);
- const layoutStyle=createLayoutStyleDialogue({input,editAdvice,editQuestions,onChange(){
+ const layoutStyle=createLayoutStyleDialogue({input,editAdvice,editQuestions,onDelete:onDeleteSource&&((kind,id)=>{
+  const current=scope;
+  return onDeleteSource(kind,id,()=>scope===current&&refresh(current));
+ }),onChange(){
   if(!scope)return;
   saveDraft(scope);
   updateButtons(scope);
@@ -665,7 +668,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    const initialKind=options.suite?'ui-suite-planning':options.kind??(options.imageReferenceId?imageAnalysisKind:'text-analysis');
    const key=[project.id,page.id,initialKind,...(options.suite?[JSON.stringify(options.suite)]:options.imageReferenceId?[options.imageReferenceId]:[])].join(':');
    const submissionScope=[project.id,page.id,initialKind,options.suite?.phase??options.imageReferenceId??''].join(':');
-   scope={path:'/api/projects/'+project.id+'/project-dialogue',pageId:page.id,key,submissionScope,initialKind,
+   scope={path:'/api/projects/'+project.id+'/project-dialogue',projectId:project.id,pageId:page.id,key,submissionScope,initialKind,
     openImageReferenceId:options.imageReferenceId??null,onReturn:options.onReturn,suite:options.suite,suitePreview:options.suitePreview,choices:new Map(),externalOptions:new Map(),replacementDrafts:new Map(),suiteSelections:new Map()};
    find('back').textContent=options.returnLabel??(scope.onReturn?'返回组件分析':'返回画布');
    suiteButton.hidden=initialKind!=='text-analysis';
@@ -715,6 +718,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   },
   close(){
    clearTimeout(timer);
+   layoutStyle.close();
    scope=null;
   }
  };

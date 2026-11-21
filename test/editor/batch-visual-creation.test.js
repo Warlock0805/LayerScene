@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {comparisonReview} from '../../test-support/visual-review.js';
+import {assertVisualFinishPrompt,comparisonReview} from '../../test-support/visual-review.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile, rename, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -72,6 +72,7 @@ test('批量生图从导入批次选择处理方式后一次点击，逐张放�
   assert.equal(context.approval.canvasLayer,true);
   assert.equal(context.approval.maxCalls,1);
   assert.equal(context.input.creationControls.layout,'change');
+  assertVisualFinishPrompt(context.parameters.prompt);
  }
  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(0,1)},{review:false,host:binding.host});
  await page.poll();
@@ -165,6 +166,7 @@ test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置�
  assert.equal(submitted.review.members.length,2);assert.equal(new Set(submitted.review.members.map(m=>m.approvalId)).size,2);
  await new Promise(r=>setImmediate(r));assert.equal(f.envelopes.length,2);
  assert.ok(f.envelopes[0].context.parameters.prompt.includes('水彩暖色'));assert.ok(f.envelopes[1].context.parameters.prompt.includes('石雕冷色'));
+ for(const {context} of f.envelopes)assertVisualFinishPrompt(context.parameters.prompt);
  assert.equal(f.envelopes[0].context.input.creationControls.text,'change');assert.match(f.envelopes[0].context.parameters.prompt,/将按钮文案改为立即领取/);
  await call(base+'/batch-visual/settings',{batchId,settings:{...settings,visualRequirements:'金色'},overrides:{}});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});assert.equal(f.envelopes.length,2);
@@ -331,7 +333,7 @@ test('单项与批量使用完整设置，尺寸细节和预算等价且编辑�
  $('#visual-size-policy').value='explicit';await $('#visual-size-policy').onchange();$('#visual-width').value='320';$('#visual-height').value='180';$('#visual-functions').value='保留奖励、领取与数值100';
  $('#visual-detail-mode').value='description';await $('#visual-detail-mode').onchange();$('#visual-detail-description').value='只加厚领取按钮边框';
  $('#visual-budget').value='2';$('#visual-scope').value='仅修改按钮细节';$('#visual-stop').value='返回一份后停止，失败或未知核对原请求';
- const fillReferences=async()=>{for(const [index,ref]of refs.entries()){await page.click('#visual-reference-add');$('#visual-reference-image-'+(index+1)).value=ref.id;await $('#visual-reference-image-'+(index+1)).onchange();}$('#visual-reference-conflict-0').value=refs[1].id;await $('#visual-reference-conflict-0').onchange();};
+ const fillReferences=async()=>{for(const [index,ref]of refs.entries()){await page.click('#visual-reference-add');await page.click('#visual-reference-image-'+(index+1));await page.click('#visual-reference-image-'+(index+1)+'-option-'+ref.id);}await page.click('#visual-reference-conflict-0');await page.click('#visual-reference-conflict-0-option-'+refs[1].id);};
  await fillReferences();
  await page.click('#visual-settings-apply');assert.equal($('#batch-visual-creation').hidden,false);
  await page.click('#batch-visual-edit-b');

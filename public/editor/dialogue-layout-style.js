@@ -1,4 +1,6 @@
-export function createLayoutStyleDialogue({input,editAdvice,editQuestions,onChange}) {
+import {createImagePicker,referenceImageOption} from './image-picker.js';
+
+export function createLayoutStyleDialogue({input,editAdvice,editQuestions,onChange,onDelete}) {
  const make=(tag,text='',name='')=>Object.assign(document.createElement(tag),{textContent:text,...(name?{id:'project-dialogue-layout-'+name}:{})});
  const control=(tag,label,name,parent)=>{
   const node=make(tag,'',name),caption=make('label',label);
@@ -8,8 +10,10 @@ export function createLayoutStyleDialogue({input,editAdvice,editQuestions,onChan
  };
  const fields=make('fieldset','','controls');
  fields.append(make('legend','布局与风格依据'));
- const structure=control('select','结构参考','structure',fields);
- const styleImage=control('select','风格参考图（可选）','style-image',fields);
+ const structurePicker=createImagePicker({id:'project-dialogue-layout-structure',label:'结构参考',placeholder:'请选择结构参考',onChange,onDelete});
+ const stylePicker=createImagePicker({id:'project-dialogue-layout-style-image',label:'风格参考图（可选）',placeholder:'选择风格参考图',onChange,onDelete});
+ const structure=structurePicker.trigger,styleImage=stylePicker.trigger;
+ fields.append(structurePicker.root,stylePicker.root);
  const direction=control('textarea','风格方向（也可勾选已有风格版本）','direction',fields);
  const preserve=control('textarea','保留内容，每行一项','preserve',fields);
  const target=make('p','','target'),targetLayers=make('details','','target-layers'),layerList=make('ul');
@@ -33,25 +37,26 @@ export function createLayoutStyleDialogue({input,editAdvice,editQuestions,onChan
  const selection=item=>item?{kind:item.kind,id:item.id,digest:item.digest}:null;
  const dimensions=item=>item.width+' × '+item.height;
  const toLines=text=>text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
- const inputControls=[structure,styleImage,direction,preserve], editControls=[layout,production,...Object.values(editStyles)];
+ const editControls=[layout,production,...Object.values(editStyles)];
  const adviceLabel=Array.from(editAdvice.parentElement.children).find(node=>node.getAttribute('for')===editAdvice.id);
  function draft() {
   return {structureKey:structure.value,styleImageKey:styleImage.value,direction:direction.value,preserve:preserve.value};
  }
- structure.onchange=styleImage.onchange=direction.oninput=preserve.oninput=onChange;
- function fillOptions(node,options,selected,placeholder,initial) {
-  const stale=selected&&!options.some(item=>keys(item)===selected);
-  const option=(label,value)=>Object.assign(make('option',label),{value});
-  node.replaceChildren(option(placeholder,''),...options.map(item=>option(item.name+' · '+dimensions(item),keys(item))));
-  if(stale)node.append(option('已变化或缺失，请重新选择',selected));
-  node.value=selected??initial??'';
+ direction.oninput=preserve.oninput=onChange;
+ function fillOptions(picker,options,projectId,value,placeholder) {
+  const base='/api/projects/'+projectId;
+  const items=options.map(item=>({
+   ...(item.kind==='reference'?referenceImageOption(item,base):item.kind==='asset'?{...item,kind:'version',url:base+'/assets/'+item.id}:{name:item.name}),
+   value:keys(item)
+  }));
+  picker.render([{value:'',name:placeholder},...items],value,'已变化或缺失，请重新选择');
  }
  function sync(current,options,source) {
   current.layoutOptions=options;
   if(current.kind!==kind)return;
   const saved=source??current.layoutDraft??{};
-  fillOptions(structure,options.structure,saved.structureKey,'请选择结构参考',options.structure[0]&&keys(options.structure[0]));
-  fillOptions(styleImage,options.styleImages,saved.styleImageKey,'选择风格参考图');
+  fillOptions(structurePicker,options.structure,current.projectId,saved.structureKey??(options.structure[0]?keys(options.structure[0]):''),'请选择结构参考');
+  fillOptions(stylePicker,options.styleImages,current.projectId,saved.styleImageKey??'','选择风格参考图');
   direction.value=saved.direction??'';
   preserve.value=saved.preserve??'';
   target.textContent=options.structure.length?'图层与所选参考用于规划当前界面。':'请先为当前界面添加图层，或在素材管理中上传结构参考。';
@@ -103,7 +108,8 @@ export function createLayoutStyleDialogue({input,editAdvice,editQuestions,onChan
   return details;
  }
  return {kind,draft,sync,ready,inputValue,editValue,showEdit,resultSections,scopeDetails,
-  show(active,disabled){fields.hidden=!active;fields.disabled=disabled;for(const node of inputControls)node.disabled=disabled;},
+  close(){structurePicker.close();stylePicker.close();},
+  show(active,disabled){fields.hidden=!active;fields.disabled=disabled;structurePicker.disable(!active||disabled);stylePicker.disable(!active||disabled);direction.disabled=preserve.disabled=disabled;},
   disableEdit(disabled){for(const node of editControls)node.disabled=disabled;},
   fromTask(task){
    const {structure,styleImage,preserve,styleDirection}=task.planning;

@@ -1015,7 +1015,7 @@ test('一键生图预检受阻后留在生图结果，核对通过可继续同�
  assert.equal(f.envelopes.length,count+1);
 });
 
-test('一键生图自动检查主聊天，返回画布后通过仍提交同一个请求',async t=>{
+test('一键生图使用已选原图，检查主聊天期间移动画布图层仍提交同一个请求',async t=>{
  let accessReady=false;
  const f=await fixture(t,undefined,undefined,{
   verifyHostAccess:async input=>accessReady?verifyHostAccess(input):{status:'unverified',message:'工程资料读取待核验'},
@@ -1027,6 +1027,7 @@ test('一键生图自动检查主聊天，返回画布后通过仍提交同一�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),file=page.$('#page-source-file');
  file.files=[{name:'界面原图.png',size:png.length,png:png.toString('base64')}];
  await file.onchange();await page.idle();
+ const layer=(await f.service.addText(p.id,{content:'独立画布文字'})).pages[0].instances.at(-1);
  await page.click('#visual-button');
  page.$('#visual-requirements').value='保留领取按钮，改用暖色风格';
  await page.click('#visual-generate-one');
@@ -1044,6 +1045,7 @@ test('一键生图自动检查主聊天，返回画布后通过仍提交同一�
  assert.equal(draft.stage,'preparing');
  assert.equal((await f.call(base)).value.visualDrafts.attempts.length,0);
  await page.click('#visual-back');
+ await f.service.transform(p.id,layer.id,{x:2},p.pages[0].id);
  const {operationId,digest}=probe.diagnostic;
  accessReady=true;
  delete f.capabilities.imageGeneration;
@@ -1051,9 +1053,24 @@ test('一键生图自动检查主聊天，返回画布后通过仍提交同一�
  assert.equal(result.status,200,JSON.stringify(result.value));
  const request=await dispatched(f,draft.operation.input.requestId);
  assert.equal(request.context.approval.maxCalls,1);
+ assert.equal(request.context.structureReference.name,'界面原图.png');
+ assert.equal(f.service.current(p.id).pages[0].instances.find(item=>item.id===layer.id).x,2);
  assert.equal(f.envelopes.length,count+2);
  await page.click('#visual-button');
  assert.match(page.$('#visual-original-status').textContent,/已提交.*排队/);
+ await f.service.transform(p.id,layer.id,{x:4},p.pages[0].id);
+ const context=request.context,callback=result=>f.call(new URL(request.callback.url).pathname,{
+  requestId:request.requestId,targetThreadId:request.targetThreadId,status:'running',result
+ },{Authorization:'Bearer '+request.callback.token});
+ for(const operation of ['execution-claim','execution-start']){
+  const started=await callback({operation,executorId:'visual-test-'+request.requestId,coordinatorThreadId:request.targetThreadId,capacity:2,evidence:'受控宿主执行安排'});
+  assert.equal(started.status,200,JSON.stringify(started.value));
+ }
+ const verification={operation:'claim-dispatch',attemptId:context.attemptId,inputDigest:context.inputDigest,parameters:context.parameters};
+ const claim=await callback(verification);
+ assert.equal(claim.status,200,JSON.stringify(claim.value));
+ assert.equal(claim.value.application.dispatchGranted,true);
+ assert.equal((await callback(verification)).value.application.dispatchGranted,false);
 });
 
 test('自动检查完成但图片能力仍未通过时停止，重开显示原原因且不发送生图',async t=>{

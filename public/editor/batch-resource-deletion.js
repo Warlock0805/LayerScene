@@ -33,7 +33,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
  function close(){
   if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;
   const fallback=own?.kind==='page'?['#batch-delete-pages','#page-sort']:own?.kind==='reference'?['#batch-delete-references','#assets-back','#assets-button']:['#batch-delete-components','#assets-back','#assets-button'];
-  [returnFocus,...fallback.map(selector=>document.querySelector(selector))].find(availableFocus)?.focus();
+  [returnFocus,returnFocus?.id&&document.getElementById(returnFocus.id),...fallback.map(selector=>document.querySelector(selector))].find(availableFocus)?.focus();
  }
  cancel.onclick=close;
  overlay.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}else if(event.key==='Tab'){const enabled=controls().filter(n=>!n.hidden&&!n.disabled),first=enabled[0],last=enabled.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}};

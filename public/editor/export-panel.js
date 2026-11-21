@@ -10,7 +10,8 @@ export function renderPagePreview(snapshot){return (async()=>{
   const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;${clip}`;
   if(layer.type==='image'){
    const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
-   return `<div style="${position}"><img alt="" style="display:block;width:100%;height:100%" src="data:image/png;base64,${asset.png}" /></div>`;
+   const fit=layer.imageFit==='cover'?'object-fit:cover;object-position:center;':'';
+   return `<div style="${position}"><img alt="" style="display:block;width:100%;height:100%;${fit}" src="data:image/png;base64,${asset.png}" /></div>`;
   }
   return `<div style="${position}">${renderTextMarkup(layer)}</div>`;
  }).join('');

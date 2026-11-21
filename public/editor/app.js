@@ -242,7 +242,10 @@ function fontWarnings(){
   region.hidden=!region.childElementCount;
   if(!region.hidden){const help=document.createElement('p');help.textContent='当前使用替代字体显示，原字体配置保留。安装该字体后重开工程。';region.append(help);}
 }
-function place(node,layer){node.style.left=`${layer.x}px`;node.style.top=`${layer.y}px`;node.style.width=`${layer.width}px`;node.style.height=`${layer.height}px`;node.style.transform=`rotate(${layer.rotation}deg)`;}
+function place(node,layer){
+ node.style.left=`${layer.x}px`;node.style.top=`${layer.y}px`;node.style.width=`${layer.width}px`;node.style.height=`${layer.height}px`;node.style.transform=`rotate(${layer.rotation}deg)`;
+ node.classList.toggle('image-cover',layer.type==='image'&&layer.imageFit==='cover');
+}
 function currentAssemblyProgress(page){
  const candidates=currentPageAssemblies(project,page.id);if(!candidates.length)return null;
  const fingerprint=p=>JSON.stringify([project.id,project.revision,p,pageDraft(project,p.id)?.digest,visualPageState(project,p.id).selection?.candidateId,currentPageAssemblies(project,p.id).map(b=>[b.id,b.interfaceVersionId,b.listDigest,b.source?.id,b.source?.sha256,b.appliedPlanDigest,b.review])]),key=fingerprint(page),cached=assemblyProgress.get(page.id);

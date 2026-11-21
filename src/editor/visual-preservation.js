@@ -51,22 +51,25 @@ export function visualReviewResult(service,candidate,input,value){
 
 export function canvasRestyleReview(input,images){
  const requested=[input.functions,input.visualRequirements,input.creationControls?.instructions,...(input.referenceBindings??[]).map(binding=>binding.notes)].filter(Boolean).join('\n');
+ const redrawClauses=requested.split(/[，,。；;！？!?\r\n]|(?:并|同时)(?=保留|维持|沿用|不改)/).filter(clause=>
+  /重绘|重画|重做|重新绘制|重新设计|重新制作|换风格|改为|改成|换成|替换|调整|修改/.test(clause)&&
+  !/^\s*(?:请)?(?:不要|不用|无需|禁止|不改|保留|维持|沿用)/.test(clause));
  const hasStyleReference=images.some(image=>image.purpose==='style');
  const checks=[
-  {id:'layout',label:'位置与尺寸',requirement:'逐项对照底图各元素的外框。核对位置、宽高和整体比例，列出发生移动、缩放或缺失的元素。'},
-  {id:'style',label:hasStyleReference?'参考风格':'视觉风格',requirement:hasStyleReference?'比较选定风格参考中的配色、材质、纹样、明暗和边框语言，指出仍沿用底图外观的具体部位。':'对照本次风格要求，核对配色、材质、纹样、明暗和边框，指出未重绘到位的具体部位。'},
+  {id:'layout',label:'关键控件的位置与尺寸',blocking:true,requirement:'按同等显示尺寸对照设置、资源与状态栏、功能入口、关卡导航、主按钮和底栏等实际存在的关键控件，以及用户明确要求固定的对象。指出实质位移、缩放、缺失、间距或遮挡变化。同一外框内的轮廓和描边微差，以及保持控件关系的树冠、云雾和远景变化可接受。'},
+  {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:false,requirement:hasStyleReference?'比较选定风格参考中的配色、材质、纹样、明暗和边框语言，为仍沿用底图风格的部位提出具体修改。':'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
   ...[
    [/图标|徽章|按钮图形/,'icons','图标','逐个核对指定图标的轮廓、底板、边框和材质是否重绘，列出仍沿用旧造型的图标名称。'],
    [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','对照指定关卡地块与徽章的造型、结构和材质，指出未重绘的关卡或部位。'],
    [/士兵|武将|人物|角色/,'characters','士兵与角色','对照指定士兵与角色的造型、装备和材质，列出仍沿用旧形象的对象。'],
-   [/字形|字体|字效|文字|文案/,'lettering','字形与文案','按要求核对标题、标签、按钮和数值的字形、笔画、描边与材质，并核对明确要求替换的文案。'],
-  ].filter(([pattern])=>pattern.test(requested)).map(([,id,label,requirement])=>({id,label,requirement})),
-  {id:'requirements',label:'其余明确要求',requirement:'逐条核对其余用户明确要求，列出遗漏和实际观察证据。'},
-  {id:'icon-readability',label:'实际尺寸下的图标辨识度',requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
-  {id:'lighting-hierarchy',label:'光效层级',requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
-  {id:'material-consistency',label:'材质一致性',requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
+   [/字形|字体|字效|(?:文字|文案|数值).{0,20}(?:风格|笔画|材质)|(?:重绘|重画|重做).{0,20}(?:文字|文案)/,'lettering','字形与文案','按要求核对标题、标签、按钮和数值的字形、笔画、描边与材质，并核对明确要求替换的文案。'],
+  ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'本项只对用户明确要重绘的目标作硬性判定。'+requirement+' 保留可识别的功能符号，核对造型、底板、材质或字形是否实质改变。范围内没有明确重绘目标时记录实际情况。'})),
+  {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:'核对静态图可见的功能入口、状态、文案及数值，确保原内容按要求保留，以及明确要求修改的内容和重绘项目已经落实。点击行为、动画和没有呈现的弹层留待交互验证。'},
+  {id:'icon-readability',label:'实际尺寸下的图标辨识度',blocking:false,requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
+  {id:'lighting-hierarchy',label:'光效层级',blocking:false,requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
+  {id:'material-consistency',label:'材质一致性',blocking:false,requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
  ];
- return {protocol:'canvas-restyle-review-v1',images,checks};
+ return {protocol:'canvas-restyle-review-v2',images,checks};
 }
 
 export function canvasRestyleReviewResult(context,candidateSha256,executorId,value){
@@ -76,12 +79,15 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
   typeof value.reviewerId==='string'&&value.reviewerId.trim()&&value.reviewerId.trim()!==executorId&&
   value.inputDigest===context.inputDigest&&value.candidateSha256===candidateSha256&&Array.isArray(value.sourceSha256s)&&value.sourceSha256s.every(sha=>typeof sha==='string')&&
   isDeepStrictEqual([...new Set(value.sourceSha256s)].sort(),requiredDigests);
- const items=checks.map(({id,label})=>{
+ const items=checks.map(({id,label,blocking})=>{
   const item=valid&&value.items?.[id];
+  const check={id,label,...(typeof blocking==='boolean'?{blocking}:{})};
   if(!item||!['pass','failed','uncertain'].includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
-   return {id,label,status:'uncertain',evidence:'缺少对照原图与本次返回的独立核对记录。'};
-  return {id,label,status:item.status,evidence:item.evidence.trim()};
+   return {...check,status:'uncertain',evidence:'缺少对照原图与本次返回的独立核对记录。'};
+  const revisionInstruction=typeof item.revisionInstruction==='string'?item.revisionInstruction.replace(/\s+/g,' ').trim():'';
+  return {...check,status:item.status,evidence:item.evidence.trim(),...(item.status==='failed'&&revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{})};
  });
- const status=items.some(item=>item.status==='failed')?'failed':items.every(item=>item.status==='pass')?'pass':'uncertain';
+ const required=items.filter(item=>item.blocking!==false);
+ const status=required.some(item=>item.status==='failed')?'failed':required.every(item=>item.status==='pass')?'pass':'uncertain';
  return {status,inputDigest:context.inputDigest,candidateSha256,sourceSha256s:requiredDigests,...(valid?{reviewerId:value.reviewerId.trim()}:{}),items};
 }

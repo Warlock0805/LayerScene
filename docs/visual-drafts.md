@@ -29,7 +29,9 @@
 
 每次请求在派发前建立独立目录 `visual-drafts/<attemptId>/`。`raw-result.json` 是该次同一完整工具返回对象的 JSON 保存；`original.png` 是从明确实际字段取得的原始 PNG 字节。保存不裁剪、缩放或重新编码，接收按摘要和完整 PNG 解码校验，拒绝把其他 attempt、工程、页面或路径的返回绑定到当前请求。
 
-保留布局并换风格的直接生图请求冻结 `context.canvasReview`，包括底图、参考图摘要和本次要核对的项目。返回后由独立审核者实际对照底图、参考图和同一次返回的 PNG。执行者在完成回写中转交 `result.canvasReview`，包括 `reviewerId`、`role:'independent-reviewer'`、`method:'actual-image-comparison'`、`inputDigest`、`candidateSha256`、`sourceSha256s` 和各项 `items`。每项记录 `status` 与实际观察 `evidence`。服务核对归属并保存原稿及逐项结论，全部通过后按原批准自动放入画布。未通过或缺少可核对证据时可在结果页查看具体项和原稿，修订后由用户明确提交新请求。
+保留布局并换风格的直接生图请求冻结 `context.canvasReview`，包括底图、参考图摘要和本次要核对的项目。返回后由独立审核者实际对照底图、参考图和同一次返回的 PNG。执行者在完成回写中转交 `result.canvasReview`，包括 `reviewerId`、`role:'independent-reviewer'`、`method:'actual-image-comparison'`、`inputDigest`、`candidateSha256`、`sourceSha256s` 和各项 `items`。每项记录 `status` 与实际观察 `evidence`。发现偏差时可附一条不超过 180 字的 `revisionInstruction`，写清目标、修正方式和保留约束。
+
+关键控件和明确指定对象的布局、可见功能入口和文案数值、明确重绘项目属于入画布验收。树冠、云雾和远景可在保持控件关系的前提下随风格调整。静态图核对可见结果，点击、动画和未呈现的弹层留给交互验证。参考风格的整体偏差及通用成品感检查可记录为优化建议。全部关键项通过后按原批准自动放入画布，即使有优化建议仍可查看并修订。返修需求使用简短指令，原始实际观察保留在结果页。之前冻结的请求继续沿用原审核要求。
 
 保存与重开保留以上记录。服务重启后，消息桥内存中的专用回写凭据不从工程恢复；已保存请求和已领取额度继续阻止重复派发。此时先核对原聊天及保留的原结果，不创建新请求来掩盖中断。产品服务由主代理先保存工程、保留原目录与素材，再在同一 `4325` 地址更新；子代理仅运行不打开浏览器的独立临时端口测试。
 

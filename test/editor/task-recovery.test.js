@@ -41,7 +41,7 @@ test('单图生图在上传并填写需求后一次点击，把同一返回保�
  assert.equal(page.$('#visual-execution-step').querySelector('h2').textContent,'生图结果');
  assert.equal(page.$('#visual-version-tools').hidden,true);
  assert.equal(page.$('#visual-submit').hidden,true);
- assert.match(page.$('#visual-original-status').textContent,/生图请求已提交，正在排队。逐项核对通过后会自动放入画布/);
+ assert.match(page.$('#visual-original-status').textContent,/生图请求已提交，正在排队。关键项核对通过后会自动放入画布/);
  assert.equal(page.$('#visual-result-hint').hidden,true);
  assert.equal(f.envelopes.length,1,page.$('#visual-status')?.textContent);
  const [e]=f.envelopes,c=e.context;

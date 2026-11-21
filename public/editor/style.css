@@ -122,4 +122,5 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 .image-picker-row button:last-child:not(:first-child){flex:none;color:#ffd0d5;background:transparent}
 .image-picker-preview{position:fixed;z-index:45;pointer-events:none;width:min(252px,calc(100vw - 16px));padding:8px;background:#171e2d;border:1px solid #566589;border-radius:8px;box-shadow:0 8px 24px #0009;font-size:12px;overflow-wrap:anywhere}
 .image-picker-preview img:not([hidden]){display:block;width:100%;height:min(172px,36dvh);object-fit:contain;background:#131925;margin-bottom:6px}
+.instance.image-cover>img{object-fit:cover;object-position:center}
 #workspace-images.resizing-preview{cursor:row-resize;user-select:none}

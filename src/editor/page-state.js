@@ -13,6 +13,36 @@ export const requiresCanvasRestyleReview=input=>input?.creationControls?.layout=
 export function visualFunctionsForSource(value,structureReferenceId,textControl){
  return structureReferenceId&&textControl==='change'&&value?.trim()===legacyVisualScreenshotFunctions?visualScreenshotFunctions:value;
 }
+const revisionDefaults={
+ layout:'将资源与状态栏、功能入口、关卡导航、主按钮和底栏的外框对齐底图。场景与装饰保持控件间距和遮挡关系。',
+ style:'用参考图的配色、底板、边框和材质统一主要控件，收敛偏离参考的颜色与高光。',
+ icons:'在原控件外框内重绘指定图标的主体、底板和描边，保留每个图标的功能含义。',
+ terrain:'按参考重绘关卡地块及徽章，保留各节点的外框、顺序与选中、完成、锁定状态。',
+ characters:'按参考重绘指定角色与士兵的比例、装备和材质，保持原有站位。',
+ lettering:'重新绘制指定字形，保留未要求修改的文字与数值，落实所有明确的文案替换。',
+ requirements:'对照底图与创作要求，补齐遗漏的可见功能入口、文案和数值。',
+ 'icon-readability':'优化容易混淆的图标，强化轮廓和大色块，让功能在实际显示尺寸下可辨。',
+ 'lighting-hierarchy':'降低背景、次要装饰与光轨亮度，突出主操作和选中态，留出文字阅读空间。',
+ 'material-consistency':'统一同类控件的材质和边缘处理，按参考分别表现石、木与金属的质感和反光。'
+};
+function canvasRevisionSection(review,legacy=false){
+ const failed=review?.items?.filter(item=>item.status==='failed')??[];
+ if(!failed.length)return '';
+ const items=legacy?failed:failed.toSorted((a,b)=>Number(a.blocking===false)-Number(b.blocking===false));
+ const lines=items.map(item=>legacy?item.label+'：'+item.evidence:item.revisionInstruction??revisionDefaults[item.id]??'按本次要求核对'+item.label+'涉及的目标。');
+ return '针对上次核对结果修订：\n'+[...new Set(lines)].map(line=>'- '+line).join('\n');
+}
+export function visualRevisionParts(value,candidates,review){
+ let requirements=value??'',priorReview;
+ for(const candidate of candidates){
+  const prior=candidate.canvasReview;
+  for(const section of new Set([canvasRevisionSection(prior,true),canvasRevisionSection(prior)])){
+   if(!section||!requirements.includes(section))continue;
+   requirements=requirements.replaceAll(section,'');priorReview=prior;
+  }
+ }
+ return {requirements:requirements.trim(),revision:canvasRevisionSection(review??priorReview)};
+}
 export function visualPageState(project,pageId) {
  const s={approvals:[],attempts:[],requests:[],candidates:[],...project.visualDrafts};
  if(!pageId)return s;

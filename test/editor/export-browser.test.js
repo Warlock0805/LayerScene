@@ -10,13 +10,84 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
-function coloredPng(r,g,b,a=255){
+function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true}={}){
  const crc=bytes=>{let c=0xffffffff;for(const v of bytes){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
- const header=Buffer.alloc(13);header.writeUInt32BE(4);header.writeUInt32BE(4,4);header[8]=8;header[9]=6;
- const pixels=Buffer.alloc(68);for(let y=0;y<4;y++)for(let x=0;x<4;x++){const i=y*17+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=x===0&&y===0?0:a;}
+ const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;
+ const stride=width*4+1,pixels=Buffer.alloc(stride*height);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const i=y*stride+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=transparentCorner&&x===0&&y===0?0:a;
+ }
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
+
+test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比例差较大时居中适配',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-visual-cover-browser-')),envelopes=[];let browser;
+ t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const headers={'Content-Type':'application/json','X-LayerScene-Token':token};
+ const call=async(path,body,extra={})=>{
+  const res=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)});
+  const value=await res.json();assert.ok(res.ok,JSON.stringify({path,status:res.status,value}));return value;
+ };
+ const png=coloredPng(64,128,192,255,{width:1672,height:941,transparentCorner:false});
+ const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));
+ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const binding=await call('/api/visual-codex/binding');
+ const place=async(width,height)=>{
+  let p=await call('/api/projects',{name:`缩放验收 ${width} × ${height}`,width,height});
+  const base='/api/projects/'+p.id,pageId=p.pages[0].id,requestId=`cover-${width}-${height}`;
+  p=await call(base+'/visual-input',{pageId,width,height,functions:'领取奖励',visualRequirements:'摆放一张确定性测试图'});
+  const inputDigest=p.visualDrafts.input.digest;
+  p=await call(base+'/approve-visual',{inputDigest,scope:'单张界面',maxCalls:1,stopCondition:'一份受控返回即停',actor:'user',purpose:'validation',authorizationEvidence:'本地缩放验收',canvasLayer:true});
+  await call('/api/visual-codex/requests',{requestId,targetThreadId:binding.targetThreadId,text:'受控缩放验收',context:{projectId:p.id,pageId,inputDigest,approvalId:p.visualDrafts.approvals[0].id}},{'X-LayerScene-Session':binding.sessionToken});
+  for(let n=0;n<100&&!envelopes.some(e=>e.requestId===requestId);n++)await delay(20);
+  const e=envelopes.find(e=>e.requestId===requestId);assert.ok(e,'应收到一次受控派发');
+  const c=e.context,callback=(status,result)=>call('/api/visual-codex/callback/'+requestId,{requestId,targetThreadId:e.targetThreadId,status,result,...(status==='completed'?{response:'受控 PNG',source:{host:'controlled',interface:'known-png',responseId:requestId}}:{})},{Authorization:'Bearer '+e.callback.token});
+  await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest,parameters:c.parameters});
+  await writeFile(c.storage.rawResultPath,raw);
+  const received=await callback('completed',{projectId:p.id,pageId,inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(png)}});
+  assert.equal(received.application.status,'applied');
+  assert.deepEqual(await readFile(c.storage.candidatePngPath),png);
+  const reopened=await call(base+'/open',{}),[layer]=reopened.pages[0].instances;
+  assert.equal(layer.id,received.application.placement.instanceId);
+  return {id:p.id,layer};
+ };
+ const near=await place(1280,720),far=await place(1440,720);
+ assert.deepEqual([near.layer.x,near.layer.y,near.layer.width,near.layer.height,near.layer.imageFit],[0,0,1280,720,'cover']);
+ const containedWidth=1672*(720/941);
+ assert.deepEqual([far.layer.x,far.layer.y,far.layer.width,far.layer.height,far.layer.imageFit],[(1440-containedWidth)/2,0,containedWidth,720,undefined]);
+ assert.equal(envelopes.length,2);
+
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ await browser.call('Page.navigate',{url:origin});
+ await browser.wait(`!!document.querySelector('#create-form')`);
+ await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(near.id)});location.reload()`);
+ await browser.wait(`!!document.querySelector('.instance[data-id="${near.layer.id}"] img')`);
+ const image=await browser.evaluate(`(async()=>{const img=document.querySelector('.instance[data-id="${near.layer.id}"] img');await img.decode();const style=getComputedStyle(img);return [img.naturalWidth,img.naturalHeight,img.parentElement.style.width,img.parentElement.style.height,style.objectFit,style.objectPosition];})()`);
+ assert.deepEqual(image,[1672,941,'1280px','720px','cover','50% 50%']);
+ await browser.wait(`!document.querySelector('#project-onboarding').hidden`);
+ await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ await browser.evaluate(`document.querySelector('#export-button').click()`);
+ await browser.wait(`document.querySelector('#export-generate')?.disabled===false`);
+ await browser.evaluate(`document.querySelector('#export-generate').click()`);
+ await browser.wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);
+ const exported=await browser.evaluate(`(async()=>{
+  const img=document.querySelector('#export-files img');await img.decode();
+  const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+  const corners=[[0,0],[1279,0],[0,719],[1279,719]].map(([x,y])=>[...ctx.getImageData(x,y,1,1).data]);
+  return {size:[canvas.width,canvas.height],corners,links:[...document.querySelectorAll('#export-files a')].map(a=>a.href)};
+ })()`);
+ assert.deepEqual(exported.size,[1280,720]);
+ assert.deepEqual(exported.corners,Array.from({length:4},()=>[64,128,192,255]));
+ const asset=exported.links.find(url=>url.endsWith('/'+near.layer.versionId+'.png'));assert.ok(asset);
+ assert.deepEqual(Buffer.from(await(await fetch(asset,{headers})).arrayBuffer()),png);
+});
+
 test('矩形视觉稿真实组合保留外围像素，采用、分析、风格与画布导出共享组合字节且原返回保持',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-region-browser-')),envelopes=[];let b;
  t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});

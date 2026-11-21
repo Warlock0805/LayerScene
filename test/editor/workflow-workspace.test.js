@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {digest} from '../../src/editor/reference-planning.js';
+import {canvasRestyleReview} from '../../src/editor/visual-preservation.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
 
@@ -125,7 +126,13 @@ async function completeVisual(origin,envelope,{items={},omitReview=false}={}){
  return post('completed',{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256},...(context.canvasReview&&!omitReview?{canvasReview:controlledCanvasReview(context,sha256,items)}:{})});
 }
 
-test('保留布局的换风格生图逐项核对，失败可修订，全部通过才放入画布',async t=>{
+test('保留图标和文字的要求不会增加重绘验收，文案替换仍通过可见内容核对',()=>{
+ const {checks}=canvasRestyleReview({visualRequirements:'整体改为暗铜风格，保留原图标；文字改为新手福利。'},[]);
+ assert.deepEqual(checks.filter(check=>check.blocking).map(check=>check.id),['layout','requirements']);
+ assert.match(checks.find(check=>check.id==='requirements').requirement,/文案.*点击行为.*交互验证/);
+});
+
+test('换风格生图仅在关键项不通过时阻止入画布，返修指令简洁且只进入提示词一次',async t=>{
  const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  $('#page-source-file').files=[{name:'布局底图.png',size:png.length,png:png.toString('base64')}];
@@ -136,34 +143,48 @@ test('保留布局的换风格生图逐项核对，失败可修订，全部通�
  $('#visual-requirements').value='保留布局，按参考图重绘所有图标、关卡地块、士兵和字形，兔年大吉改为新手福利。';$('#visual-requirements').oninput();
  await page.click('#visual-generate-one');assert.equal(envelopes.length,1);
  const first=envelopes[0],context=first.context;
- assert.match(context.parameters.prompt,/只锁定界面元素的外框位置和宽高/);
+ assert.match(context.parameters.prompt,/关键功能控件.*外框位置和宽高/);
  assert.match(context.parameters.prompt,/重绘项目：图标、关卡地块、士兵与角色、字形与文案。/);
  assert.deepEqual(context.canvasReview.checks.map(check=>check.id),['layout','style','icons','terrain','characters','lettering','requirements','icon-readability','lighting-hierarchy','material-consistency']);
+ assert.deepEqual(context.canvasReview.checks.filter(check=>check.blocking).map(check=>check.id),['layout','icons','terrain','characters','lettering','requirements']);
  assert.deepEqual(context.canvasReview.images.map(image=>image.path),context.parameters.referenced_image_paths);
  assertVisualFinishPrompt(context.parameters.prompt);
- const evidence='左上角神器与装备图标共用暗色轮廓，缩小后难以区分。';
- const failed=await completeVisual(origin,first,{items:{'icon-readability':{status:'failed',evidence}}});
+ const evidence='第2关和第4关仍是原图的银灰六边形，青色连线和盾牌轮廓没有变化。';
+ const revisionInstruction='重绘第2关和第4关的银灰徽章，用旧铜底板，保持原外框。';
+ const failed=await completeVisual(origin,first,{items:{terrain:{status:'failed',evidence,revisionInstruction}}});
  assert.equal(failed.application.status,'review-failed');await page.poll();
  const current=()=>service.current(project.id);
  assert.equal(current().pages[0].instances.length,0);
  assert.equal(current().visualDrafts.candidates[0].canvasReview.status,'failed');
  assert.equal($('#visual-canvas-review').hidden,false);
- assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent==='实际尺寸下的图标辨识度 · 未通过 · '+evidence));
+ assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes(evidence)));
+ // 编辑器可以把之前版本自动附加的原始证据换成当前的简短修改指令。
+ const legacy='针对上次核对结果修订：\n- 关卡地块：'+evidence;
+ $('#visual-requirements').value+='\n\n'+legacy;
+ $('#visual-requirements').oninput();
  await page.click('#visual-edit-requirements');
- assert.match($('#visual-requirements').value,/针对上次核对结果修订：[\s\S]*神器与装备图标/);
+ assert.ok($('#visual-requirements').value.includes(revisionInstruction));
+ assert.ok(!$('#visual-requirements').value.includes(evidence));
  assert.equal(envelopes.length,1);
+ $('#visual-requirements').value+='\n\n'+legacy;
+ $('#visual-requirements').oninput();
  await page.click('#visual-generate-one');assert.equal(envelopes.length,2);
+ const repairPrompt=envelopes[1].context.parameters.prompt;
+ assert.equal(repairPrompt.split(revisionInstruction).length-1,1);
+ assert.ok(!repairPrompt.includes(evidence));
  const unconfirmed=await completeVisual(origin,envelopes[1],{omitReview:true});
  assert.equal(unconfirmed.application.status,'review-unconfirmed');await page.poll();
  assert.equal(current().pages[0].instances.length,0);assert.equal(current().visualDrafts.candidates.length,2);
  assert.equal($('#visual-canvas-review').querySelector('h3').textContent,'逐项核对待确认');
  await page.click('#visual-edit-requirements');await page.click('#visual-generate-one');assert.equal(envelopes.length,3);
  for(const {context} of envelopes)assertVisualFinishPrompt(context.parameters.prompt);
- const passed=await completeVisual(origin,envelopes[2]);await page.poll();
+ const advice='开始游戏周围的金光略强，可以压低装饰亮度。';
+ const passed=await completeVisual(origin,envelopes[2],{items:{'lighting-hierarchy':{status:'failed',evidence:advice}}});await page.poll();
  assert.equal(passed.application.status,'applied');
  assert.equal(current().pages[0].instances.length,1);
  assert.equal(current().visualDrafts.candidates[2].canvasReview.status,'pass');
- assert.equal($('#visual-canvas-review').querySelector('h3').textContent,'逐项核对通过');
+ assert.equal($('#visual-canvas-review').querySelector('h3').textContent,'关键项通过，有优化建议');
+ assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes('优化建议')&&item.textContent.includes(advice)));
 });
 
 test('生图放入画布后继续创作默认使用生成版本，也可切回导入原图',async t=>{

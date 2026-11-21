@@ -7,6 +7,11 @@ export function orderedPages(project,mode='created') {
   .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)
   .map(entry=>entry.page);
 }
+export const visualScreenshotFunctions='沿用当前原图的页面功能和元素';
+export const legacyVisualScreenshotFunctions='保留当前原图的全部功能内容、普通文案与数值';
+export function visualFunctionsForSource(value,structureReferenceId,textControl){
+ return structureReferenceId&&textControl==='change'&&value?.trim()===legacyVisualScreenshotFunctions?visualScreenshotFunctions:value;
+}
 export function visualPageState(project,pageId) {
  const s={approvals:[],attempts:[],requests:[],candidates:[],...project.visualDrafts};
  if(!pageId)return s;

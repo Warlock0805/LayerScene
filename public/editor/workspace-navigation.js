@@ -18,13 +18,13 @@ export function projectMainConversation(state){
 
 export function createWorkspaceNavigation({getContext,onChat}) {
  const $=selector=>document.querySelector(selector);
- let active=null,workspace='creation';
+ let active=null,lastWorkspace='creation';
  function refresh(){
   const context=getContext();if(!context)return;
   const {project,page,source,selectedIds}=context;
   const main=projectMainConversation(project.conversationBindings);
   const chat=$('#workspace-chat');
-  chat.hidden=workspace==='creation';
+  chat.hidden=lastWorkspace==='creation';
   chat.textContent=main?'工程主聊天':'组件制作聊天';
   chat.title=main?.summary??'';
   chat.onclick=()=>onChat?.('editing');
@@ -32,7 +32,7 @@ export function createWorkspaceNavigation({getContext,onChat}) {
   for(const entry of workspaceFunctions){
    const current=active===entry.id;
    $('#'+entry.button).setAttribute('aria-expanded',String(current));
-   $('#'+entry.button).setAttribute('aria-current',String(['creation','production'].includes(entry.id)?workspace===entry.id:current));
+   $('#'+entry.button).setAttribute('aria-current',String(current));
    $('#'+entry.id+'-tools').hidden=!current;
   }
  }
@@ -42,5 +42,5 @@ export function createWorkspaceNavigation({getContext,onChat}) {
   const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:['ArrowDown','ArrowRight'].includes(event.key)?(index+1)%buttons.length:['ArrowUp','ArrowLeft'].includes(event.key)?(index+buttons.length-1)%buttons.length:null;
   if(next===null)return;event.preventDefault();buttons[next].focus();
  };
- return {show(panelId,functionId){active=workspaceFunctions.find(entry=>entry.id===functionId)?.id??workspaceFunctions.find(entry=>entry.panels.includes(panelId))?.id??null;if(active==='creation')workspace='creation';else if(['analysis','production'].includes(active))workspace='production';refresh();},close(){active=null;refresh();},buttonFor(panelId){const entry=panelId==='batch-component-production'?workspaceFunctions.find(entry=>entry.id===active):workspaceFunctions.find(entry=>entry.panels.includes(panelId));return entry?$('#'+entry.button):null;},refresh};
+ return {show(panelId,functionId){active=workspaceFunctions.find(entry=>entry.id===functionId)?.id??workspaceFunctions.find(entry=>entry.panels.includes(panelId))?.id??null;if(active==='creation')lastWorkspace='creation';else if(['analysis','production'].includes(active))lastWorkspace='production';refresh();},close(){active=null;refresh();},buttonFor(panelId){const entry=panelId==='batch-component-production'?workspaceFunctions.find(entry=>entry.id===active):workspaceFunctions.find(entry=>entry.panels.includes(panelId));return entry?$('#'+entry.button):null;},refresh};
 }

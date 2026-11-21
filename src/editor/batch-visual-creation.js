@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
-import { visualPageState } from './page-state.js';
+import { visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertVisualCandidateReviewed, visualArtifact } from './visual-preservation.js';
 
 const copy=v=>structuredClone(v);
@@ -37,7 +37,13 @@ export function createBatchVisualCreation(service,visual,planning) {
   const p=service.current(id),s=p.visualDrafts??{},request=s.requests?.find(r=>r.requestId===m.requestId),attempt=s.attempts?.find(a=>a.requestId===m.requestId);
   const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId);
   const selection=visualPageState(p,m.source.pageId).selection;
-  return {...copy(m),selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status:request?.status??attempt?.status??(m.submittedAt?'unknown':m.dispatchError?'failed':m.approvalId?'approved':'review'),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error:request?(request.error??null):(attempt?.error??m.dispatchError??null),candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
+  const closed=visualStoppedBeforeExecution(p,m.requestId);
+  const waitingReview=candidates.some(c=>c.requestId===m.requestId&&c.awaitingCanvasReview);
+  const status=closed?'closed':waitingReview&&request?.status!=='running'?'completed':
+   request?.status??attempt?.status??(m.submittedAt?'unknown':m.dispatchError?'failed':m.approvalId?'approved':'review');
+  const error=closed?null:waitingReview&&status==='running'?'原图与完整返回已保存，正在等待独立审核':
+   request?(request.error??null):(attempt?.error??m.dispatchError??null);
+  return {...copy(m),selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status,...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error,candidates:copy(candidates),callsUsed:(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length};
  }
  const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>memberState(id,m))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
@@ -60,7 +66,7 @@ export function createBatchVisualCreation(service,visual,planning) {
   const sourceBatch=imported(id,b.batchId),members=[];
   for(const itemId of ids){
    const item=sourceBatch.items.find(i=>i.id===itemId&&i.status==='imported');if(!item)fail('仅成功导入的图片可进行批量创作');
-   const p=service.current(id),pending=p.visualDrafts?.attempts?.find(a=>a.context?.pageId===item.pageId&&!terminal.has(a.status));
+   const p=service.current(id),pending=p.visualDrafts?.attempts?.find(a=>a.context?.pageId===item.pageId&&!terminal.has(a.status)&&!visualStoppedBeforeExecution(p,a.requestId));
    if(pending){
     if(!canvasOperationId||!pending.requestId)fail(`${item.name} 原请求仍在途或结果未知，请先核对原调用`,409);
     members.push({itemId,name:item.name,source:sourceFor(sourceBatch,item),priorRequestId:pending.requestId});

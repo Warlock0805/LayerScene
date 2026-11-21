@@ -48,7 +48,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
   const saved=d.canvasDraft,signature=JSON.stringify([d.itemIds,settings]);
   const previous=data()?.reviews.find(r=>r.canvasOperationId===saved?.operationId);
   const placed=previous?.members.every(m=>m.candidates?.some(c=>c.canvasPlacement));
-  if(!saved||saved.signature!==signature||placed)d.canvasDraft={signature,operationId:crypto.randomUUID()};
+  if(!saved||saved.signature!==signature||placed||previous?.members.every(m=>['closed','failed'].includes(m.status)))d.canvasDraft={signature,operationId:crypto.randomUUID()};
   persistQuick(d);
   if(!data())await request('settings',{settings,overrides:d.overrides});
   const {review:r}=await request('review',{itemIds:d.itemIds,mode:'direct',canvasOperationId:d.canvasDraft.operationId,canvasSettings:settings});
@@ -127,7 +127,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
    items.append(card);itemEditors.set(item.id,{selected});
   }
  }
- const labels={review:'待确认',approved:'已确认，尚未提交',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',unknown:'结果未知，先核对原请求'};
+ const labels={review:'待确认',approved:'已确认，尚未提交',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',closed:'已结束等待，未生图',unknown:'结果未知，先核对原请求'};
  function paintResults(){
   const r=currentReview(),selected=r?pending(r):{};results.replaceChildren();direction.replaceChildren();direction.hidden=!r?.representative;if(r?.representative){const basis=r.representative,image=el('img');image.src=`/api/projects/${projectId}/visual-images/${basis.candidateId}`;image.alt=`已采用代表方向：${basis.name} · 版本 ${basis.version}`;image.style.width='100%';image.style.height='220px';image.style.objectFit='contain';image.className='batch-visual-preview';const details=el('details');details.append(el('summary','代表方向来源版本'),el('p',JSON.stringify(basis)));direction.append(el('h4',`已采用代表方向：${basis.name} · 版本 ${basis.version}`),image,details);}
   summary.textContent=r?`${r.phase==='representative'?'代表界面':r.phase==='remaining'?'剩余界面':r.phase==='saved-style'?'已有满意风格':'直接批量'} · ${r.confirmedAt?'已确认':'待确认'} · ${r.members.length} 张图 · 总调用上限：${r.totalMaxCalls}；每图额度分别分配，原调用记录保留。${r.phase==='representative'?`剩余 ${r.plannedItemIds.length-1} 张图，采用方向后另行核对范围与预算。`:r.representative?`风格依据：${r.representative.name} · 版本 ${r.representative.version}；各图功能与布局独立保留。`:''}`:'尚未生成逐图总览。';
@@ -168,5 +168,5 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
  }
  async function refresh(){const id=projectId,batch=batchId,value=await api(`/api/projects/${id}/batch-visual`);if(matchesScope({projectId:id,batchId:batch})){state=value;const r=currentReview();if(r?.canvasOperationId&&r.members.some(m=>m.candidates?.some(c=>c.canvasPlacement&&!getProject().versions.some(v=>v.id===c.canvasPlacement.versionId)))){const p=await api(`/api/projects/${id}`);if(matchesScope({projectId:id,batchId:batch}))acceptProject(p);}if(matchesScope({projectId:id,batchId:batch}))paintResults();}}
  function schedule(){clearTimeout(timer);if(visible)timer=setTimeout(async()=>{try{if(!busy)await refresh();}catch(e){if(own())status.textContent=e.message;}schedule();},1500);}
- return {async open(options={}){projectId=getProject().id;sort.value=localStorage.getItem('layerscene-batch-visual-sort-'+projectId)??'created';batchId=options.batchId??batchId;reviewId=options.reviewId;visible=true;const scope={projectId,batchId};await refresh();if(!visible||!matchesScope(scope)||!currentBatch())return;const r=currentReview(),fromImport=options.fromImport&&!r?.canvasOperationId;reviewId=r?.id;visibleStep=fromImport?'settings':r?.confirmedAt?'execution':r?'approval':'settings';heading.textContent=`界面创作 · ${currentBatch().items.length} 项图片范围`;paintSettings(fromImport);paintResults();schedule();back.focus();},close(){if(visible)cache();visible=false;clearTimeout(timer);}};
+ return {async open(options={}){projectId=getProject().id;sort.value=localStorage.getItem('layerscene-batch-visual-sort-'+projectId)??'created';batchId=options.batchId??batchId;reviewId=options.reviewId;visible=true;const scope={projectId,batchId};await refresh();if(!visible||!matchesScope(scope)||!currentBatch())return;const r=currentReview(),fromImport=options.fromImport&&!r?.canvasOperationId;reviewId=r?.id;visibleStep=fromImport?'settings':r?.confirmedAt?'execution':r?'approval':'settings';heading.textContent=`界面创作 · ${currentBatch().items.length} 项图片范围`;paintSettings(fromImport);paintResults();schedule();back.focus();},returnToSettings(){visibleStep='settings';showStep();settingsTitle.focus();},close(){if(visible)cache();visible=false;clearTimeout(timer);}};
 }

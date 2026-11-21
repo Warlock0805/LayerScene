@@ -10,6 +10,8 @@ const bad = (status, message) => Object.assign(new Error(message), { status });
 const nonempty = (v, max = 12000) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 const directHandoffInitialMs = 120000;
 const directHandoffStartMs = 480000;
+const visualReturnWaitMs = 15 * 60 * 1000;
+const visualReviewWaitMs = 3 * 60 * 1000;
 const preDispatchRejections=new WeakMap();
 export function preDispatchRejection(error){const value=error&&typeof error==='object'?preDispatchRejections.get(error):null;return value?structuredClone(value):null;}
 
@@ -44,10 +46,11 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   const view = ({ token, tokenDigest, tokenDigests, timer, processing, persisting, retrying, acknowledging, acknowledgementMirrorPending, ...value }) => value;
   const replayView = record => {
     const value=view(record),application=value.application;
-    if(directHandoffKind(record)==='component'&&record.responseWait?.directHandoff&&(application?.executionGranted||application?.dispatchGranted))
+    if((record.context?.kind==='visual-draft'||directHandoffKind(record)==='component'&&record.responseWait?.directHandoff)&&(application?.executionGranted||application?.dispatchGranted))
       return {...value,application:{...application,...(application.executionGranted?{executionGranted:false}:{}),...(application.dispatchGranted?{dispatchGranted:false}:{})}};
     return value;
   };
+  const requestView=record=>record.context?.kind==='visual-draft'?replayView(record):view(record);
   const digest = (token) => createHash('sha256').update(token).digest('hex');
   const credentials = (saved) => {
     if (!/^[a-f0-9]{64}$/i.test(saved.tokenDigest ?? '') || (saved.tokenDigests !== undefined && (!Array.isArray(saved.tokenDigests) || saved.tokenDigests.some((value) => typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))))) throw bad(409, '原请求认证记录不完整，请核对原请求。');
@@ -62,7 +65,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       const record = { ...view(saved.record), ...credentials(saved) };
       if (!requests.has(id)){
         requests.set(id, record);restoredRequests.add(id);
-        if (record.responseWait?.directHandoff && record.responseWait.status === 'waiting') scheduleResponseWait(record);
+        if ((record.responseWait?.directHandoff||record.context?.kind==='visual-draft')&&record.responseWait?.status==='waiting') scheduleResponseWait(record);
       }
       return requests.get(id);
     }).finally(() => restoring.delete(id)));
@@ -84,31 +87,46 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   function scheduleResponseWait(record) {
     clearResponseTimer(record);
     if (terminal(record) || record.responseWait.status !== 'waiting') return;
-    const remaining = Date.parse(record.responseWait.expiresAt) - Date.now();
+    const wait=record.responseWait,remaining = Date.parse(wait.expiresAt) - Date.now();
     if (!(remaining > 0)) return expireResponseWait(record);
-    record.timer = setTimeout(() => expireResponseWait(record), remaining);
+    record.timer = setTimeout(() => expireResponseWait(record,wait), remaining);
     timers.add(record.timer);
     record.timer.unref();
   }
-  function expireResponseWait(record) {
+  function expireResponseWait(record,wait=record.responseWait) {
+    if(record.responseWait!==wait)return;
     clearResponseTimer(record);
     if(awaitingComponentHandoffStart(record)&&record.processing){
       return record.processing.catch(()=>{}).then(()=>scheduleResponseWait(record));
     }
     return updateRecord(record, () => {
-      if (terminal(record) || record.responseWait.status !== 'waiting') return;
-      const error = record.responseWait.handoffReceived
+      if (terminal(record) || record.responseWait!==wait || wait?.status !== 'waiting') return;
+      if(Date.now()<Date.parse(wait.expiresAt)){scheduleResponseWait(record);return;}
+      const error = record.responseWait.phase==='visual-review'?'原图已保存，未在时限内收到独立审核。可以查看原图或修订。':
+        record.responseWait.phase==='visual-return'?'已授予本次生图许可，但未在时限内收到结果。可核对原请求或打开原聊天，原图迟到仍会保存。':
+        record.responseWait.phase==='visual-dispatch'?'执行者未在时限内领取生图许可，生图尚未开始。':record.responseWait.handoffReceived
         ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
         : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
       finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
       return record.persisting;
     }, { background: true });
   }
+  function settleVisualWait(record){
+    if(record?.context?.kind==='visual-draft'&&record.responseWait?.status==='waiting'&&Date.now()>=Date.parse(record.responseWait.expiresAt))
+      return expireResponseWait(record);
+  }
+  function startVisualWait(record,phase,ms){
+    record.responseWait={...record.responseWait,phase,status:'waiting',expiresAt:new Date(Date.now()+ms).toISOString()};
+    scheduleResponseWait(record);
+  }
   function finish(r, status, patch = {}) {
     if (terminal(r)) return;
     const reviewed=patch.application?.unknownReconciled,unknownReconciled=reviewed&&!r.reconciledUnknown?.appliedAt&&reviewed.reviewOperationId===r.reconciledUnknown?.reviewOperationId&&reviewed.attemptId===r.reconciledUnknown?.attemptId;
     const firstExecutionStart=patch.application?.status==='execution-started'&&r.lastConfirmedStatus!=='running';
-    if((r.recoveryRestriction?.scope==='candidate-review'&&!r.recoveryRestriction.releasedAt||r.executionContract&&r.status==='unknown'&&!firstExecutionStart&&!unknownReconciled)&&['running','queued'].includes(status)){
+    const firstVisualArchive=r.context?.kind==='visual-draft'&&patch.application?.status==='awaiting-canvas-review'&&r.responseWait?.phase!=='visual-review';
+    if(firstVisualArchive)startVisualWait(r,'visual-review',visualReviewWaitMs);
+    const expiredVisual=r.context?.kind==='visual-draft'&&r.responseWait?.status==='expired';
+    if((expiredVisual||r.recoveryRestriction?.scope==='candidate-review'&&!r.recoveryRestriction.releasedAt||r.executionContract&&r.status==='unknown'&&!firstExecutionStart&&!patch.application?.dispatchGranted&&!firstVisualArchive&&!unknownReconciled)&&['running','queued'].includes(status)){
       status='unknown';patch={...patch};delete patch.reasonCode;delete patch.error;
     }
     if(status==='unknown'&&r.status==='unknown'&&patch.application?.requestStatus==='unknown'&&patch.reasonCode===null){patch={...patch};delete patch.reasonCode;}
@@ -117,6 +135,9 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     Object.assign(r, patch, { status, revision: r.revision + 1, updatedAt: new Date().toISOString() });
     if(status==='queued')r.queuedAt??=r.updatedAt;
     if(r.executionContract&&['completed','failed'].includes(status)&&r.execution?.reservedAt&&!r.execution.endedAt){r.execution.endedAt=r.updatedAt;r.execution.state=status;r.execution.endEvidence=structuredClone(r.source??{error:r.error});}
+    if(firstVisualArchive&&r.execution?.reservedAt&&!r.execution.endedAt){
+      r.execution.endedAt=r.updatedAt;r.execution.state='completed';r.execution.endEvidence=structuredClone(r.source);
+    }
     if (status !== 'unknown') { r.lastConfirmedStatus = status; r.error = patch.error ?? null; }
     if (terminal(r)) clearResponseTimer(r);
     if (saveRequest || onRecordChange) {
@@ -132,12 +153,26 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   async function processProgress(record, event) {
     const application = await progressRequest(record, event);
     if(event.result?.operation==='execution-start'&&application?.status==='execution-started'&&record.execution?.startedAt&&record.execution.executorId===event.result.executorId){
-      clearResponseTimer(record);
-      record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
+      if(record.context?.kind==='visual-draft'){
+        if(!record.responseWait?.phase){
+          record.responseWait={...record.responseWait,acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
+          startVisualWait(record,'visual-dispatch',timeoutMs);
+        }
+      }else{
+        clearResponseTimer(record);
+        record.responseWait={...record.responseWait,status:'acknowledged',acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
+      }
     }
     return application;
   }
   function persistCallback(record, event, application) {
+    if(record.context?.kind==='visual-draft'){
+      if(application?.dispatchGranted)startVisualWait(record,'visual-return',visualReturnWaitMs);
+      if(record.responseWait?.status==='expired'&&['queued','running'].includes(event.status)){
+        if(application)finish(record,'unknown',{application});
+        return record.persisting;
+      }
+    }
     finish(record, application?.requestStatus??event.status, event.status === 'completed' ? { response: event.response, source: event.source, reasonCode: null, ...(event.result === undefined ? {} : { result: event.result }), ...(application === undefined ? {} : { application }) } : ['failed','unknown'].includes(event.status) ? { error: event.error, reasonCode: event.status==='failed'?'execution-failed':'execution-unknown' } : { reasonCode: event.status === 'queued' ? queueReason(event.reasonCode) : null, ...(application === undefined ? {} : { application }) });
     return record.persisting;
   }
@@ -157,7 +192,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!matchingInput(prior,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (prior.persisting) await prior.persisting;
       if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
-      if(!resumePreparedRequest||!await resumePreparedRequest(view(prior),{...input,targetThreadId:prior.targetThreadId}))return view(prior);
+      if(!resumePreparedRequest||!await resumePreparedRequest(view(prior),{...input,targetThreadId:prior.targetThreadId}))return requestView(prior);
       requests.delete(prior.requestId);
     }
     let target,prepared,phase='resolve-target';
@@ -175,7 +210,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if (!matchingInput(concurrent,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (concurrent.persisting) await concurrent.persisting;
       if (saveRequest && concurrent.persistenceError) throw bad(503, concurrent.persistenceError);
-      return view(concurrent);
+      return requestView(concurrent);
     }
     const now = new Date().toISOString();
     const record = { ...(prior?view(prior):{}), requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: prior?prior.revision+1:1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: prior?.createdAt??now, updatedAt: now, token: secret() };
@@ -437,6 +472,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         if(record.acknowledging)await record.acknowledging.catch(()=>{});
         if(record.retrying)await record.retrying;
         while (record.processing) await record.processing;
+        await settleVisualWait(record);
         const wait=record.responseWait;
         if(wait?.directHandoff&&!record.execution?.startedAt&&!terminal(record)){
           if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt))){
@@ -558,11 +594,12 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         }
         if (req.method === 'GET' && path.startsWith('/api/requests/')) {
           const requestId=path.slice('/api/requests/'.length);
-          const record = await loadRequest(requestId) ?? await lookupRequest?.(requestId);
+          const loaded=await loadRequest(requestId),record=loaded??await lookupRequest?.(requestId);
           if(record&&!validTarget(record))throw bad(404,'请求不属于当前绑定聊天。');
           if (!record) throw bad(404, '请求记录不存在；服务可能已经重新启动。');
+          await settleVisualWait(loaded);
           if (record.persisting) await record.persisting;
-          return send(200, view(record));
+          return send(200, requestView(record));
         }
         throw bad(404, '接口不存在。');
       }
@@ -583,7 +620,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     handle,
     retryReturn,
     snapshotRequest(id){const record=requests.get(id);return record?structuredClone(view(record)):null;},
-    async inspectRequest(id){const record=await loadRequest(id);if(record?.persisting)await record.persisting;return record?{...structuredClone(view(record)),restored:restoredRequests.has(id)}:null;},
+    async inspectRequest(id){const record=await loadRequest(id);await settleVisualWait(record);if(record?.persisting)await record.persisting;return record?{...structuredClone(view(record)),restored:restoredRequests.has(id)}:null;},
     submit,
     acknowledgeDirectHandoff,
     closeAnalysis,

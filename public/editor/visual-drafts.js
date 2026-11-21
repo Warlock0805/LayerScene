@@ -153,7 +153,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const versionTools=el('div',null,'visual-version-tools');
  versionTools.append(detailExecution,availability,field('查看与选择版本',choice),restore,reviewPanel,select,selection,revisionPicker.root,field('视觉稿修订意见',revision),field('修订保留已批准的功能、尺寸和范围；范围变化时先更新需求并重新确认',sameScope),revise);
  const editRequirements=button('visual-edit-requirements','返回修改需求',()=>{
-  if(!originalRequest?.retryUnstarted||focusTask){
+  if(!(originalRequest?.closeUnstarted||originalRequest?.stopCheck)||focusTask){
    const state=visualPageState(getProject(),pageId),review=canvasReviewCandidate(state)?.canvasReview;
    if(review?.items.some(canvasReviewItemCanRevise)){
     const {requirements:text,revision}=visualRevisionParts(requirements.value,state.candidates,review);
@@ -162,7 +162,11 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    goTo('input',requirements);return;
   }
   return recoverOriginal(async(target,original)=>{
-   await endVisualWait(target,original);
+   if(original.stopCheck){
+    await recoveryApi(target.base+'/pending-drafts/'+encodeURIComponent(original.stopCheck.draftId)+'/stop-visual-preflight',
+     {confirmed:true,requestId:original.requestId});
+    if(current(target))await poll(true);
+   }else await endVisualWait(target,original);
    if(current(target))goTo('input',requirements);
   });
  });
@@ -435,9 +439,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    if(resultHint.textContent!==hint)resultHint.textContent=hint;
   }
   originalActions.hidden=creationMode.value!=='visual-draft'||quick&&!preflight.hidden||!(originalRequest||originalProblem||originalCheckFeedback.textContent);
-  const canEndWaiting=originalRequest?.retryUnstarted&&!focusTask;
-  retryGeneration.hidden=!canEndWaiting;
-  editRequirements.textContent=canEndWaiting?'结束等待并修改需求':reviewedCandidate?.canvasReview.items.some(canvasReviewItemCanRevise)?'根据核对结果修订':'返回修改需求';
+  const canEndWaiting=originalRequest?.closeUnstarted&&!focusTask;
+  retryGeneration.hidden=!canEndWaiting||!quick||!originalRequest.retryUnstarted;
+  editRequirements.textContent=canEndWaiting?'结束等待并修改需求':originalRequest?.stopCheck&&!focusTask?'结束检查并修改需求':reviewedCandidate?.canvasReview.items.some(canvasReviewItemCanRevise)?'根据核对结果修订':'返回修改需求';
   originalCheck.hidden=canEndWaiting||!(blockedOriginal||originalProblem)||originalRequest?.state==='checking_host'&&!originalProblem;
   originalRetry.hidden=!originalRequest?.continueCheck||!!focusTask;
   originalResume.hidden=!conversations||!originalRequest?.readyDraft||!!focusTask||batchResult();
@@ -533,7 +537,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function renderSavedPreview(){if(creationMode.value.startsWith('style-')){renderFormalPreview();return;}const style=getProject().savedStyles?.styles.find(s=>s.id===savedStyle.value);savedStyleSummary.textContent=style?`已保存风格“${style.name}” · 配色：${style.rules.palette}；造型：${style.rules.shape}；材质：${style.rules.material}。${style.importedFrom?`来源：${style.importedFrom.projectName} · 风格版本 ${style.importedFrom.styleNumber}。`:''}新界面内容与布局按本次需求确定。`:'按本次需求填写视觉要求，也可主动选用已保存风格。';savedStylePreview.replaceChildren();for(const ref of style?.references??[]){const img=el('img');img.src=`${base()}/saved-style-image/${style.id}?referenceId=${ref.id}`;img.alt=ref.name;savedStylePreview.append(img);}}
  function renderStyles(p,initial){const list=p.savedStyles?.styles??[],next=JSON.stringify(list);if(initial||styleKey!==next){styleKey=next;const previous=savedStyle.value;savedStyle.replaceChildren();const empty=el('option','按本次视觉要求创作');empty.value='';savedStyle.append(empty);for(const style of list){const o=el('option',`${style.name} · 已保存风格 ${style.number}`);o.value=style.id;savedStyle.append(o);}savedStyle.value=list.some(s=>s.id===previous)?previous:'';}renderSavedPreview();}
  savedStyle.onchange=()=>{cache();renderSavedPreview();};
- async function bridge(path,value,confirmedHandoff,resumeDraftId){if(conversations)return conversations.bridge('/api/visual-codex',path,value,{inlinePreflight:true,confirmedHandoff,resumeDraftId,autoCheckBoundChat:quickFlow()&&!confirmedHandoff});const r=await fetch(`/api/visual-codex${path}`,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:value===undefined?undefined:JSON.stringify(value)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;}
+ async function bridge(path,value,confirmedHandoff,resumeDraftId){if(conversations)return conversations.bridge('/api/visual-codex',path,value,{inlinePreflight:true,confirmedHandoff,resumeDraftId,autoCheckBoundChat:!confirmedHandoff});const r=await fetch(`/api/visual-codex${path}`,{method:value===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Session':binding.sessionToken},body:value===undefined?undefined:JSON.stringify(value)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;}
  function clearPreflight(){
   bindingNeeded=null;
   quickPreflightBlocked=false;
@@ -636,7 +640,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(original?.requestId===originalRequest?.requestId&&originalRequest?.openOperationId)
    original.openOperationId=originalRequest.openOperationId;
   originalProblem='';originalLoaded=true;
-  if(original)originalRequest=original;
+  originalRequest=original;
   active=original?.blocking?original.requestId:null;
   if(!focusTask&&!settingsSession){
    const originalKey=key()+'-original-request';

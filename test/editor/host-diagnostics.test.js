@@ -10,12 +10,12 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {comparisonReview} from '../../test-support/visual-review.js';
 
-async function fixture(t,{delivery}={}){
+async function fixture(t,{delivery,ioTimeoutMs,submit}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-host-diagnostic-')),service=new ProjectService(root),envelopes=[],proofs=new Map(),p=await service.create({name:'宿主准备工程',width:256,height:256});
  await service.selectCodexProject(p.id,{actor:'user',host:'local',projectId:'native-project',name:'宿主工程'});
  for(const [role,threadId] of [['planning','00000000-0000-0000-0000-000000000151'],['editing','00000000-0000-0000-0000-000000000152']])await service.bindConversation(p.id,{actor:'user',role,pageId:p.pages[0].id,operationId:'bind-'+role,evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId,title:role}});
  await service.addText(p.id,{content:'领取'});
- const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,transport:{async submit(e){envelopes.push(e);if(delivery)throw Object.assign(new Error('受控宿主投递失败'),{delivery});return {}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}}));
+ const running=await startTestServer(()=>createEditorServer({root,service,bindingOptions:{privateDirectory:join(root,'.private')},codex:{routing:true,hostDiagnosticTimeoutMs:ioTimeoutMs,transport:{async submit(e){envelopes.push(e);if(delivery)throw Object.assign(new Error('受控宿主投递失败'),{delivery});return submit?submit(e):{}; }},verifyAvailability:async({binding,connectionGeneration})=>({...binding,status:'available',checkedAt:new Date().toISOString(),connectionGeneration}),verifyHostProbe:async({challenge})=>proofs.get(challenge.operationId)}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
@@ -270,6 +270,29 @@ test('停止原草稿同时停止其宿主诊断，迟到回写不能恢复或�
 
 test('明确停止独立只读诊断保留原操作并拒绝迟到回写',async t=>{
  const f=await fixture(t),result=await f.call(f.base+'/conversations/diagnostics',{confirmed:true,role:'editing'}),base=f.base+'/conversations/diagnostics/'+result.operation.operationId,e=f.envelopes[0];assert.equal((await f.call(base+'/cancel',{})).status,409);assert.equal((await f.call(base+'/cancel',{confirmed:true})).operation.state,'cancelled');assert.equal((await confirmProbe(f,e)).status,409);assert.equal((await f.call(base)).operation.operationId,result.operation.operationId);assert.equal(f.envelopes.length,1);
+});
+
+test('宿主投递没有响应时有界返回未知，迟到的投递回执不会重启原诊断',async t=>{
+ const late=Promise.withResolvers(),f=await fixture(t,{ioTimeoutMs:25,submit:()=>late.promise}),path=f.base+'/conversations/diagnostics';
+ const input={confirmed:true,role:'editing',operationId:'transport-hangs'};
+ const first=await f.call(path,input);
+ assert.equal(first.operation.state,'unknown');
+ late.resolve({accepted:true});await new Promise(resolve=>setImmediate(resolve));
+ assert.equal((await f.call(path+'/'+first.operation.operationId)).operation.state,'unknown');
+ assert.equal((await f.call(path,input)).operation.operationId,first.operation.operationId);
+ assert.equal(f.envelopes.length,1);
+});
+
+test('原生证据核对没有响应时可结束检查，迟到证据不能恢复已停止的操作',async t=>{
+ const f=await fixture(t,{ioTimeoutMs:25}),path=f.base+'/conversations/diagnostics';
+ const first=await f.call(path,{confirmed:true,role:'editing'}),[envelope]=f.envelopes,probe=envelope.diagnostic,late=Promise.withResolvers();
+ f.proofs.set(probe.operationId,late.promise);
+ assert.equal((await confirmProbe(f,envelope)).operation.state,'pending-native');
+ assert.equal((await f.call(path+'/'+first.operation.operationId+'/cancel',{confirmed:true})).operation.state,'cancelled');
+ late.resolve({status:'verified',files:probe.files.map(file=>({...file,readable:true}))});
+ assert.equal((await f.call(path+'/'+first.operation.operationId)).operation.state,'cancelled');
+ assert.equal((await confirmProbe(f,envelope)).httpStatus,409);
+ assert.equal(f.envelopes.length,1);
 });
 
 test('停止诊断后新任务可以明确准备相同资料，原操作与在途诊断均不重投',async t=>{

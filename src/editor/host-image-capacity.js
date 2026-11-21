@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {createComponentRequestStore} from './component-request-store.js';
 import {ProjectError} from './project-service.js';
 import {taskControlFor} from './workflow-task-control.js';
+import {visualStoppedBeforeExecution} from './page-state.js';
 
 const locks=new WeakMap();
 const planningRecords=new WeakMap();
@@ -81,7 +82,10 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
  }
  for(const p of projects)for(const r of [...p.referencePlanning?.requests??[],...p.visualDrafts?.requests??[]])if(!p.portableRecovery?.requestIds?.includes(r.requestId)&&r.executionContract?.protocol==='planning-execution-v1')remember(r);
  for(const [,r]of planningRecords.get(service)??[])remember(r);
+ const projectById=new Map(projects.map(project=>[project.id,project]));
  for(const r of planning.values()){
+  const project=projectById.get(r.context.projectId);
+  if(r.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,r.requestId))continue;
   if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??null,evidence:r.execution.startEvidence});
   if(r.requestId!==excludePlanningRequestId&&r.execution?.reservedAt&&!r.execution.endedAt)occupied.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,state:r.execution.startedAt?'running':'reserved_or_unknown'});
  }
@@ -107,7 +111,7 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   for(const attempt of p.visualDrafts?.attempts??[]){
    if(historicalRequest(attempt.requestId))continue;
    if(attempt.startedAt)intervals.push({kind:'visual',projectId:p.id,id:attempt.id,startedAt:attempt.startedAt,endedAt:attempt.completedAt??null,evidence:attempt.startEvidence});
-   if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','result-rejected'].includes(attempt.status)&&!occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId))occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
+   if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','failed','result-rejected'].includes(attempt.status)&&!occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId))occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
   }
  }
  return {limit:2,occupied,available:Math.max(0,2-occupied.length),intervals,dispatchGranted:false};

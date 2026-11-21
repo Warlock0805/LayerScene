@@ -132,6 +132,32 @@ test('批量生图一次确认后自动核验各源图，沿原批次提交各�
  assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
 });
 
+test('批量检查无回执可直接结束并回到原批量设置，迟到的检查回执不启动图片',async t=>{
+ const f=await fixture(t,{routing:true,codexOptions:{
+  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,{status:'verified'}])),
+  verifyHostAccess:async()=>({status:'unverified'}),
+  verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images})
+ }});
+ await bindWorkflowChat(f.service,f.project.id,'planning');
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#batch-import-button');await page.click('#batch-import-generate-'+f.batchId);
+ const requirement=page.$('#batch-visual-quick-requirements');
+ requirement.value='保留领取功能，调整背景';requirement.oninput();
+ await page.click('#batch-visual-generate');
+ const [probe]=f.envelopes;
+ assert.equal(probe.context.kind,'host-diagnostic');
+ assert.equal(page.$('#workflow-stop-visual-check').hidden,false);
+ await page.click('#workflow-stop-visual-check');
+ assert.equal(page.$('#batch-visual-settings-stage').hidden,false);
+ assert.equal(requirement.value,'保留领取功能，调整背景');
+ assert.equal(page.$('#batch-visual-generate').disabled,false);
+ const {operationId,digest}=probe.diagnostic;
+ await assert.rejects(f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:`Bearer ${probe.callback.token}`}),
+  error=>error.status===409&&/已停止|失效/.test(error.message));
+ assert.equal(f.envelopes.length,1);
+ assert.equal(f.service.current(f.project.id).visualDrafts.attempts.length,0);
+});
+
 test('批量生图遇到一张原请求未知时，其他图片仍进入生图且原请求可核对',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;
  await call(base+'/batch-visual/settings',{batchId,settings});

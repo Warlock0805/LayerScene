@@ -11,7 +11,7 @@ import {placePageSource} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { belongsToCurrentVersion, componentPageItems, pageDraft, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { belongsToCurrentVersion, componentPageItems, pageDraft, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
@@ -87,7 +87,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     throw error;
   }
   const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:context=>codex.verifyHostAccess?codex.verifyHostAccess(context):hostDiagnostics?.verifyHostAccess(context),...artifactOptions});
-  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
+  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,ioTimeoutMs:codex.hostDiagnosticTimeoutMs,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
   const manualBinding=createManualBinding({service,inspectCurrentSession:currentSession.inspectBinding,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
@@ -236,7 +236,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service))),serializeSubmissions:true});
   const planningBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/planning-codex',...routing('editing','planning',scheduled(portableHooks(service,stylePages.hooks))),serializeSubmissions:true});
   const suiteBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks)),serializeSubmissions:true});
-  const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks))),serializeSubmissions:true});
+  const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',maxBodyBytes:128*1024,...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks))),serializeSubmissions:true});
   function draftBridgeSubmission(bridge,makeInput,{eligible=()=>true,resumeMembers=false}={}){
     let accepted=false;
     return async value=>{
@@ -569,18 +569,22 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       execution?.state==='queued'&&!execution.reservedAt&&!execution.startedAt&&!execution.executorId&&
       !record.pendingReturn&&!record.persistenceError&&!record.source&&!record.application;
   }
+  function visualWaitingCanClose(record){
+    return visualHandoffExpired(record)||visualDispatchWaitExpired(record)&&!record.pendingReturn&&
+      !record.persistenceError&&!record.source&&!record.application?.dispatchGranted;
+  }
   function visualCanEndWaiting(project,pageId,record){
-    if(!visualHandoffExpired(record)||record.context?.projectId!==project.id||record.context?.pageId!==pageId||
-      record.context.dialogueProductionIntentId||record.context.parentCandidateId||project.portableRecovery?.requestIds?.includes(record.requestId)||
+    if(!visualWaitingCanClose(record)||record.context?.projectId!==project.id||record.context?.pageId!==pageId||
+      record.context.dialogueProductionIntentId||project.portableRecovery?.requestIds?.includes(record.requestId)||
       taskControlFor(project,'visual',record.requestId)||requestExecutionStopped(project,record.requestId))return false;
     const {attempts,requests,candidates,approvals,input}=visualPageState(project,pageId);
     const attempt=attempts.find(item=>item.id===record.context.attemptId&&item.requestId===record.requestId);
     const saved=requests.find(item=>item.requestId===record.requestId);
     const approval=approvals.find(item=>item.id===record.context.approvalId);
     return !!(attempt&&attempt.status==='unknown'&&!attempt.dispatchedAt&&!attempt.startedAt&&!attempt.completedAt&&
-      attempt.approvalId===approval?.id&&approval?.canvasLayer&&approval.callAuthorized&&approval.maxCalls===1&&
+      attempt.approvalId===approval?.id&&approval?.callAuthorized&&
       approval.inputDigest===record.context.inputDigest&&input?.digest===record.context.inputDigest&&
-      visualHandoffExpired(saved)&&saved.context.requestDigest===record.context.requestDigest&&
+      visualWaitingCanClose(saved)&&saved.context.requestDigest===record.context.requestDigest&&
       isDeepStrictEqual(saved.responseWait,record.responseWait)&&!candidates.some(item=>item.requestId===record.requestId||item.attemptId===attempt.id));
   }
   async function endUnstartedVisual(id,{pageId,requestId,confirmed}={}){
@@ -593,7 +597,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const attempt=visualPageState(project,pageId).attempts.find(item=>item.requestId===requestId);
       if(previous?.operationId===operationId&&attempt)return {control:previous,inputDigest:attempt.context.inputDigest};
       const saved=await routedRequestStore(service,'visual').snapshotRequest(requestId),live=visualBridge.snapshotRequest(requestId);
-      if(!visualCanEndWaiting(project,pageId,saved)||live&&(!visualHandoffExpired(live)||live.revision!==saved.revision))
+      if(!visualCanEndWaiting(project,pageId,saved)||live&&(!visualWaitingCanClose(live)||live.revision!==saved.revision))
         throw new ProjectError('未能确认这次生图尚未开始，请核对原请求。',409);
       const control=await saveTaskControl(service,id,{stage:'visual',requestId,action:'stop',operationId},()=>{});
       return {control,inputDigest:saved.context.inputDigest};
@@ -607,15 +611,21 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     let draftList;
     const pageDrafts=()=>draftList??=(async()=>((await pendingDrafts.list(id,{includeCancelled:true})).drafts).filter(d=>
       d.operation.path==='/api/visual-codex/requests'&&d.operation.input.context?.pageId===pageId))();
-    async function automaticStatus(draft,targetThreadId){
+    function savedDraftThread(draft){
+      const savedBinding=draft?.sourceBasis?.binding?.planning,planning=savedBinding&&service.conversationState(id,{pageId}).planning;
+      return planning&&[planning.current,...planning.history].find(binding=>binding?.id===savedBinding)?.threadId;
+    }
+    async function automaticStatus(draft){
       if(!draft?.preparation?.automatic||draft.requestId||!['preparing','ready'].includes(draft.stage))return null;
       const checking=draft.stage==='preparing'&&!['unknown','blocked'].includes(draft.preparation.status);
       if(checking)wakePreparations(id);
       const feedback=preparationFeedback(draft.preparation,'生图');
       const diagnosticId=draft.preparation.operation?.operation?.operationId;
-      const canContinue=feedback.delayed&&diagnosticId&&!draft.requestRefsError&&!draft.requestRefs?.length&&await hostDiagnostics?.retryable(id,diagnosticId);
+      const noDispatch=!draft.requestRefsError&&draft.requestRefs?.length===0;
+      const canContinue=feedback.delayed&&diagnosticId&&noDispatch&&await hostDiagnostics?.retryable(id,diagnosticId);
       return {requestId:draft.operation.input.requestId,state:checking?'checking_host':'preflight_failed',blocking:checking,
-        targetThreadId,hostCheckDelayed:checking&&feedback.delayed,
+        targetThreadId:savedDraftThread(draft),hostCheckDelayed:checking&&feedback.delayed,
+        ...(noDispatch?{stopCheck:{draftId:draft.id}}:{}),
         ...(canContinue?{continueCheck:{draftId:draft.id,diagnosticId}}:{}),
         message:canContinue?'主聊天尚未领取检查。需求已保存，生图尚未提交。你可以重新检查主聊天并继续这次生图。':checking?feedback.message:
           `生图尚未提交，需求已保存。${draft.preparation.message??'请返回核对当前连接和需求。'}`};
@@ -629,21 +639,26 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const checkDraft=record===null&&!local&&!attempt&&findDraft;
       if(checkDraft)draft=(await pageDrafts()).find(d=>(d.requestId??d.operation.input.requestId)===originalId||
         d.requestRefs?.some(ref=>ref.namespace==='visual'&&ref.requestId===originalId));
-      const savedBinding=draft?.sourceBasis?.binding?.planning,planning=savedBinding&&service.conversationState(id,{pageId}).planning;
-      const draftThreadId=planning&&[planning.current,...planning.history].find(binding=>binding?.id===savedBinding)?.threadId;
-      const automatic=await automaticStatus(draft,draftThreadId);
+      const draftThreadId=savedDraftThread(draft);
+      const automatic=await automaticStatus(draft);
       if(automatic)return automatic;
       const unsent=draft&&!draft.requestRefsError&&draft.requestRefs?.length===0&&
         (draft.stage==='rejected'||!draft.requestId&&['waiting','ready','cancelled'].includes(draft.stage));
       const candidate=candidates.find(candidate=>candidate.requestId===originalId||attempt&&candidate.attemptId===attempt.id);
       const status=verified?.status??local?.status;
       const targetThreadId=verified?.targetThreadId??local?.targetThreadId??draftThreadId;
-      let state,message,retryUnstarted=false;
-      if(verified&&(verified.pendingReturn||verified.persistenceError)){
+      let state,message,closeUnstarted=false,retryUnstarted=false;
+      if(verified?.persistenceError||verified?.pendingReturn&&(verified.pendingReturn.error||verified.restored||status==='unknown')){
         state='save_failed';message='已收到原视觉稿，保存未完成。';
+      }else if(verified?.pendingReturn){
+        state='running';message='已收到原视觉稿，正在保存同一次返回。';
+      }else if(candidate?.awaitingCanvasReview&&verified?.status==='running'&&verified.responseWait?.status==='waiting'){
+        state='running';message='原图与完整返回已保存，正在等待独立审核。';
+      }else if(candidate?.awaitingCanvasReview){
+        state='completed';message='原图已保存，独立审核尚未完成。可查看原图或返回修改需求。';
       }else if(candidate?.canvasReview&&!candidate.canvasPlacement&&candidate.canvasReview.status!=='pass'){
         state='completed';message=candidate.canvasReview.status==='failed'?'逐项核对未通过。请查看下方问题并修订。':'原图已保存，逐项核对还有待确认项。';
-      }else if(candidate&&!candidate.canvasPlacement&&status!=='completed'&&approvals.some(a=>a.id===candidate.approvalId&&a.canvasLayer)){
+      }else if(candidate&&!candidate.canvasPlacement&&['submitting','queued','running'].includes(status)&&approvals.some(a=>a.id===candidate.approvalId&&a.canvasLayer)){
         state='running';message='原图已返回，正在放入画布。';
       }else if(candidate){
         state='completed';message=candidate.canvasPlacement?'视觉稿已作为新图层放入画布。':'原视觉稿已保存，可以在下方查看。';
@@ -655,14 +670,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         state='not_dispatched';message='原任务尚未发送。确认当前需求和预算后，可点击上方「提交 Codex 生成整体视觉稿」。';
       }else if(!verified||status==='unknown'||status==='completed'){
         const handoffTimedOut=visualHandoffExpired(verified);
-        retryUnstarted=handoffTimedOut&&visualCanEndWaiting(project,pageId,verified);
-        state='unknown';message=retryUnstarted?'主聊天接收超时，生图尚未开始。可重新生图，或结束等待后修改需求。':
+        closeUnstarted=visualCanEndWaiting(project,pageId,verified);
+        retryUnstarted=closeUnstarted&&verified.context.approval?.canvasLayer&&verified.context.approval.maxCalls===1&&!verified.context.parentCandidateId;
+        state='unknown';message=closeUnstarted?(retryUnstarted?'生图尚未开始。可重新生图，或结束等待后修改需求。':'本次生图尚未开始。可结束等待，回到原需求重新确认。'):
           handoffTimedOut?'主聊天未在时限内确认接收，生图尚未开始。原请求已保留，可核对原记录。':
           status==='completed'?'原聊天已返回完成状态，正在核对是否有可恢复的视觉稿。':
+          verified?.reasonCode==='response-timeout'&&verified.responseWait?.phase?verified.error:
           record===null&&!local&&!attempt&&requestId&&!draft?'本机未找到这条请求的草稿或执行记录，结果仍待确认。':'暂时无法确认原请求的执行结果。';
       }else state=status;
       return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!terminal.includes(state),
-        ...(retryUnstarted?{retryUnstarted:true}:{}),
+        ...(closeUnstarted?{closeUnstarted:true}:{}),...(retryUnstarted?{retryUnstarted:true}:{}),
         ...(checkDraft&&!draft&&state==='unknown'?{missingLocalRecord:true}:{})};
     }
     const checked=new Set();
@@ -751,7 +768,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     prepare:async draft=>{
       const automatic=draft.preparation.automatic;
       if(automatic)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,context:automatic.context},
-        {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId});
+        {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId,automaticVisual:automatic.context.kind==='visual-draft'});
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(!current.codexProject||!current.planning.current&&!current.editing.current){const result=previous?.operation?.id?await manualBinding.inspect(draft.projectId):await manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});return {...result,message:result.bound?result.message:result.operation?.message??result.message};}
@@ -806,7 +823,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   function wakePreparations(id,attempt=0){
     if(preparationClosed||preparationTimers.has(id)||attempt>=1500)return;
     const timer=setTimeout(async()=>{let waiting=false,release;try{release=await beginMutation();
-      const value=await pendingDrafts.list(id);for(const draft of value.drafts)if(draft.stage==='preparing'){const next=await pendingDrafts.resume(id,draft.id);if(next.draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(next.draft.preparation?.status))waiting=true;}
+      const value=await pendingDrafts.list(id);
+      for(const draft of value.drafts.filter(item=>item.stage==='preparing')){
+        try{
+          const next=await pendingDrafts.resume(id,draft.id);
+          if(next.draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(next.draft.preparation?.status))waiting=true;
+        }catch{waiting=true;}
+      }
     }catch{}finally{release?.();preparationTimers.delete(id);if(waiting)wakePreparations(id,attempt+1);}},attempt?1200:0);timer.unref();preparationTimers.set(id,timer);
   }
   const server=createServer(async(req,res)=>{
@@ -979,6 +1002,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(retryPreflightRoute&&req.method==='POST'){
         const [,id,draftId]=retryPreflightRoute,value=await pendingDrafts.retryPreflight(id,draftId,body);
         if(value.draft.stage==='preparing')wakePreparations(id);
+        return send(200,value);
+      }
+      const stopPreflightRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts\/([^/]+)\/stop-visual-preflight$/);
+      if(stopPreflightRoute&&req.method==='POST'){
+        const [,id,draftId]=stopPreflightRoute,value=await pendingDrafts.stopVisualPreflight(id,draftId,body??{});
+        const diagnostic=value.draft.preparation.operation?.operation;
+        if(diagnostic?.kind==='host-diagnostic')await hostDiagnostics?.cancel(id,diagnostic.operationId);
         return send(200,value);
       }
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);

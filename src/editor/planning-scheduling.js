@@ -3,14 +3,16 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
 import {assertProductionDispatch,rememberProductionReservation,withWorkflowAdmission} from './workflow-task-control.js';
+import {visualStoppedBeforeExecution} from './page-state.js';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
 const fail=message=>{throw new ProjectError(message,409);};
 function executionTime(record){
  const wait=record.responseWait,now=Date.now();
- if(wait?.directHandoff&&!record.execution?.startedAt&&
-    (record.status==='unknown'||wait.status!=='waiting'||!(now<Date.parse(wait.expiresAt))))
+ const newVisualExecutor=record.context.kind==='visual-draft'&&!record.execution?.reservedAt;
+ if(wait&&(wait.directHandoff||newVisualExecutor)&&!record.execution?.startedAt&&
+    (wait.status!=='waiting'||!(now<Date.parse(wait.expiresAt))||wait.directHandoff&&record.status==='unknown'))
   fail('原整体视觉稿已超出实际开始时限，请核对原请求。');
  return new Date(now).toISOString();
 }
@@ -62,7 +64,11 @@ export function createPlanningScheduling(service) {
   if(e.reservedAt)return {requestStatus:e.startedAt?'running':'queued',executionGranted:false,status:'already-claimed',message:'原名额已领取；重复回执不授予再次执行'};
   if(record.context.kind==='visual-draft')assertProductionDispatch(service,'visual',record);
   if(!Number.isInteger(r.capacity)||r.capacity<1||r.capacity>2)fail('请报告当前宿主实际可用的并发容量，范围为1至2');
-  const active=(await records()).filter(other=>other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record));
+  const active=(await records()).filter(other=>{
+   const project=service.projects.get(other.context.projectId);
+   return other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record)&&
+    !(other.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,other.requestId));
+  });
   const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId);
   if(active.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();

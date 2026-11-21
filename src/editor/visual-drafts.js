@@ -384,6 +384,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    const approval=s.approvals.find(a=>a.id===c.approvalId);
    if(!approval?.callAuthorized||s.attempts.filter(a=>a.approvalId===c.approvalId&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算不足，停止调用');
    if(!(await hostImageCapacity(service,{excludeVisualId:attempt.id,excludePlanningRequestId:record.requestId})).available)fail('设计与组件制作共享的两个图片执行位置已占用，等待原调用结束或核对未知记录',409);
+   if(record.responseWait?.status==='expired'||record.responseWait?.status==='waiting'&&Date.now()>=Date.parse(record.responseWait.expiresAt))
+    fail('原视觉稿已超出生图许可领取时限，请核对原请求',409);
    attempt.dispatchedAt=new Date().toISOString();attempt.status='dispatched';attempt.actualParameters=clone(r.parameters);
    await service.save(c.projectId);
    return {status:'dispatch-authorized',dispatchGranted:true,attemptId:attempt.id,parameters:clone(c.parameters),storage:clone(c.storage),message:'仅本次响应授权执行一次冻结的内置生图调用；回执丢失时停止核对。'};
@@ -394,13 +396,15 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    const {persisting,...safe}=record;if(safe.application){const {project,...application}=safe.application;safe.application=application;}
    if(prior)Object.assign(prior,clone(safe));else s.requests.push(clone(safe));
    const attempt=s.attempts.find(a=>a.id===record.context.attemptId);
-   if(['failed','unknown'].includes(record.status)){attempt.status=record.status;attempt.error=record.error;}
+   if(!attempt.candidateId&&['failed','unknown'].includes(record.status)){attempt.status=record.status;attempt.error=record.error;}
    else if(!attempt.dispatchedAt)attempt.status=record.status;
    await service.save(record.context.projectId);
   },
   async completeRequest(record,event) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,r=event.result;let s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId);
+   const archiveOnly=r?.operation==='archive-visual-return';
+   if(archiveOnly&&!c.canvasReview)fail('本次视觉稿无需单独等待入画布审核',409);
    if(!attempt.dispatchedAt)fail('尚无本次实际调用记录，不能接收视觉稿',409);
    if(!r||r.projectId!==c.projectId||r.pageId!==c.pageId||r.inputDigest!==c.inputDigest||r.requestDigest!==c.requestDigest||r.attemptId!==c.attemptId||r.rawResultPath!==c.storage.rawResultPath)fail('结果与冻结工程、页面、输入、attempt 或唯一路径不符',409);
    if(!/^[0-9a-f]{64}$/.test(r.rawResultSha256??''))fail('原始结果 JSON 摘要不符，停止接收并保全同一工具返回',409);
@@ -414,7 +418,10 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    s=state(c.projectId);attempt=s.attempts.find(a=>a.id===c.attemptId);
    const existing=s.candidates.find(a=>a.attemptId===attempt.id);
    async function finishCanvas(candidate){
-    let conflict=!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;
+    const newer=s.attempts.slice(s.attempts.indexOf(attempt)+1).some(item=>item.context?.pageId===c.pageId);
+    let conflict=newer||!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;
+    if(candidate.awaitingCanvasReview)
+     return {status:'awaiting-canvas-review',requestStatus:'running',candidateId:candidate.id,message:'原图与完整返回已保存，等待独立审核。'};
     if(c.canvasReview&&candidate.canvasReview?.status!=='pass'){
      const failed=candidate.canvasReview?.status==='failed';
      return {status:failed?'review-failed':'review-unconfirmed',candidateId:candidate.id,
@@ -427,9 +434,18 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
     }
     return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
    }
-   if(existing){if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);await service.save(c.projectId);return finishCanvas(existing);}
+   if(existing){
+    if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);
+    if(existing.awaitingCanvasReview&&!archiveOnly){
+     existing.canvasReview=canvasRestyleReviewResult(c,existing.sha256,record.execution?.executorId,r.canvasReview);
+     delete existing.awaitingCanvasReview;
+     await changed(c.projectId);
+    }else await service.save(c.projectId);
+    return finishCanvas(existing);
+   }
    const candidate={id:c.interfaceVersionId??randomUUID(),reviewRequired:true,pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
-   if(c.canvasReview)candidate.canvasReview=canvasRestyleReviewResult(c,candidate.sha256,record.execution?.executorId,r.canvasReview);
+   if(c.canvasReview)candidate.canvasReview=canvasRestyleReviewResult(c,candidate.sha256,record.execution?.executorId,archiveOnly?null:r.canvasReview);
+   if(archiveOnly)candidate.awaitingCanvasReview=true;
    s.candidates.push(candidate);attempt.status='completed';attempt.candidateId=candidate.id;attempt.completedAt=new Date().toISOString();delete attempt.error;
    await changed(c.projectId);
    return finishCanvas(candidate);

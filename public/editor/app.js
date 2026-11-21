@@ -494,21 +494,37 @@ function showWorkflowPreparation(source,draft){
  const stopped=value=>value.stage==='unknown'?'原提交结果待核对，请在任务中心查看记录。':
   '任务尚未提交。'+(value.preparation?.message??value.message??'请在任务中心查看原记录。');
  const root=workflowReport(source,waiting(draft)?preparationFeedback(draft.preparation,'这次任务').message:stopped(draft),[]),status=root.querySelector('p');
- const current=()=>workflowFeedback?.root===root&&activeWorkflow()===source;
- let timer;
+ let timer,ended=false;
+ const current=()=>!ended&&workflowFeedback?.root===root&&activeWorkflow()===source;
  workflowFeedback.cancel=()=>clearTimeout(timer);
+ const draftPath=`/api/projects/${draft.projectId}/pending-drafts/${draft.id}`;
+ const stop=source.id==='batch-visual-creation'&&draft.operation.path.endsWith('/batch-visual/advance')&&
+  workflowAction(root,'workflow-stop-visual-check','结束检查并返回批量设置',async()=>{
+   if(!current()||stop.disabled)return;
+   stop.disabled=true;
+   const {batchId,reviewId}=draft.operation.input;
+   try{
+    await rawApi(draftPath+'/stop-visual-preflight',{confirmed:true,batchId,reviewId});
+    if(current()){
+     ended=true;clearTimeout(timer);stop.hidden=true;status.textContent='原检查已结束，未发生生图。可修改批量设置或再次确认。';
+     batchVisualPanel.returnToSettings();
+    }
+   }catch(error){if(current())status.textContent=error.message;}
+   finally{stop.disabled=false;}
+  });
  async function poll(){
   if(!current())return;
   try{
-   const value=await rawApi(`/api/projects/${draft.projectId}/pending-drafts/${draft.id}`);
+   const value=await rawApi(draftPath);
    if(!current())return;
    const next=value.draft;
+   if(stop)stop.hidden=!!next.requestId||next.stage==='cancelled';
    if(waiting(next)){status.textContent=preparationFeedback(next.preparation,'这次任务').message;timer=setTimeout(poll,1500);return;}
    if(next.stage==='submitted'){
     const updated=await rawApi(`/api/projects/${draft.projectId}`);
     if(current()){acceptProject(updated);status.textContent='任务已提交，可在当前功能或任务中心查看进度。';}
    }else status.textContent=stopped(next);
-  }catch(error){if(current())status.textContent=`暂时无法读取原任务状态。请在任务中心核对。 ${error.message}`;}
+  }catch(error){if(current()){status.textContent=`暂时无法读取原任务状态，正在重新核对。 ${error.message}`;timer=setTimeout(poll,1500);}}
  }
  if(waiting(draft))timer=setTimeout(poll,1500);
 }

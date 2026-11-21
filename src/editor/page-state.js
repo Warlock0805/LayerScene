@@ -103,11 +103,13 @@ export function visualApprovalStopped(project,approvalId,requestId){
  return (project.visualDrafts?.attempts??[]).some(attempt=>attempt.approvalId===approvalId&&attempt.requestId&&
   attempt.requestId!==requestId&&!project.portableRecovery?.requestIds?.includes(attempt.requestId)&&visualExecutionStopped(project,attempt.requestId));
 }
+export const visualDispatchWaitExpired=record=>record?.status==='unknown'&&record.reasonCode==='response-timeout'&&
+ record.responseWait?.status==='expired'&&(record.responseWait.phase==='visual-dispatch'||!record.responseWait.phase&&!record.execution?.startedAt);
 export function visualStoppedBeforeExecution(project,requestId){
  if(!visualExecutionStopped(project,requestId))return false;
  const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===requestId);
- const execution=project.visualDrafts?.requests?.find(item=>item.requestId===requestId)?.execution;
- return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&!execution?.reservedAt&&!execution?.executorId&&!execution?.startedAt;
+ const record=project.visualDrafts?.requests?.find(item=>item.requestId===requestId),execution=record?.execution;
+ return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&(visualDispatchWaitExpired(record)||!execution?.reservedAt&&!execution?.executorId&&!execution?.startedAt);
 }
 export function visualUnresolvedAttempt(project,pageId){
  return visualPageState(project,pageId).attempts.some(a=>

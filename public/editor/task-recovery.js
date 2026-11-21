@@ -22,6 +22,7 @@ export function originalTaskActions({api,base,stage,requestId,pageId,prefix,isCu
    if(!isCurrent())return;
    feedback.textContent=original?.message??'已核对原请求状态。';
    save.hidden=original?.state!=='save_failed';
+   endVisual.hidden=!original?.closeUnstarted;
    return;
   }
   const result=stage==='component'?await api(base+'/check-generation',{requestId}):await api(base+'/task-recovery');
@@ -43,9 +44,14 @@ export function originalTaskActions({api,base,stage,requestId,pageId,prefix,isCu
   if(isCurrent())await refresh();
  });
  save.hidden=true;
+ const endVisual=stage==='visual'&&control('结束等待，保留原记录','end-visual',async()=>{
+  await api(base+'/visual-end-unstarted',{confirmed:true,pageId,requestId});
+  if(isCurrent()){endVisual.hidden=true;feedback.textContent='原请求已结束，未使用生图许可。';await refresh();}
+ });
+ if(endVisual)endVisual.hidden=true;
  const close=onCloseAnalysis&&control('结束此次分析等待','close',()=>onCloseAnalysis());
  if(close)close.hidden=true;
- root.append(recheck,save,...(close?[close]:[]),feedback);
+ root.append(recheck,save,...(endVisual?[endVisual]:[]),...(close?[close]:[]),feedback);
  const componentActions=stage==='component'?document.createElement('div'):null;
  let continueProduction;
  if(componentActions){

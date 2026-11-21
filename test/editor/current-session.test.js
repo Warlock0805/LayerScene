@@ -689,6 +689,58 @@ test('生图结果可替换尚未领取的检查并继续同一草稿，迟到�
  assert.equal(submitted.stage,'submitted');assert.equal(submitted.requestId,draft.operation.input.requestId);
 });
 
+test('主聊天已领取但不回写检查时，可以结束检查并修改需求，迟到回执不能派发生图',async t=>{
+ const wakes=[],f=await nativeFixture(t,{codex:{
+  checkCapabilities:()=>({}),verifyHostAccess:()=>({status:'unverified'}),
+  verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),
+  transport:{async wake(notice){wakes.push(notice);return {accepted:true};}}
+ }});
+ const binding=await connectRole(f,'planning','visual-stop-claimed-check');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ const base='/api/projects/'+f.project.id,pageId=f.project.pages[0].id;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const upload=page.$('#page-source-file');
+ upload.files=[{name:'原图.png',size:png.length,png:png.toString('base64')}];await upload.onchange();await page.idle();
+ const requirements='保留领取功能，按参考修改界面';
+ await page.click('#visual-button');page.$('#visual-requirements').value=requirements;await page.click('#visual-generate-one');
+ await page.waitFor(()=>wakes.length===1,'已排队检查');
+ const {url,sessionToken,...body}=wakes[0].currentSessionClaim;
+ const claim=()=>f.call(url,body,{Authorization:'Bearer '+sessionToken});
+ const granted=await claim();assert.equal(granted.claimGranted,true);
+ const envelope=JSON.parse((await readFile(granted.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
+ const path=join(f.root,'.host-diagnostics',createHash('sha256').update(envelope.requestId).digest('hex')+'.json');
+ const diagnostic=JSON.parse(await readFile(path,'utf8'));diagnostic.createdAt-=31000;await writeFile(path,JSON.stringify(diagnostic));
+ await f.call(base+'/pending-drafts/'+(await f.call(base+'/pending-drafts')).drafts[0].id);
+ await page.advanceTimers(3000);
+ const original=(await f.call(base+'/visual-request-status?pageId='+pageId)).original;
+ assert.equal(original.targetThreadId,binding.operation.binding.threadId);
+ assert.equal(original.state,'checking_host');assert.ok(original.stopCheck);
+ assert.equal(page.$('#visual-original-retry').hidden,true,'已领取检查不能直接替换');
+ assert.match(page.$('#visual-edit-requirements').textContent,/结束检查并修改需求/);
+ await page.click('#visual-edit-requirements');
+ assert.equal(page.$('#visual-requirements').value,requirements);
+ assert.equal(page.$('#visual-generate-one').disabled,false);
+ assert.equal((await f.call(envelope.callback.url,{operationId:envelope.diagnostic.operationId,digest:envelope.diagnostic.digest},{Authorization:'Bearer '+envelope.callback.token})).httpStatus,409);
+ assert.equal((await claim()).claimGranted,false);
+ assert.equal(wakes.length,1);
+ assert.equal(f.service.current(f.project.id).visualDrafts.attempts.length,0);
+ await page.click('#visual-generate-one');
+ await page.waitFor(()=>wakes.length===2,'再次确认后只发起一次新检查');
+ const nextId=wakes[1].currentSessionClaim.requestId;
+ assert.notEqual(nextId,envelope.requestId);
+ const nextPath=join(f.root,'.host-diagnostics',createHash('sha256').update(nextId).digest('hex')+'.json');
+ const next=JSON.parse(await readFile(nextPath,'utf8'));
+ assert.equal(next.expiresAt-next.createdAt,180000);
+ next.expiresAt=Date.now()-1;await writeFile(nextPath,JSON.stringify(next));
+ const nextDraft=(await f.call(base+'/pending-drafts')).drafts[0];
+ assert.equal((await f.call(base+'/pending-drafts/'+nextDraft.id)).draft.preparation.status,'expired');
+ const expired=(await f.call(base+'/visual-request-status?pageId='+pageId)).original;
+ assert.equal(expired.state,'preflight_failed');assert.equal(expired.blocking,false);
+ assert.equal(f.service.current(f.project.id).visualDrafts.attempts.length,0);
+ assert.equal(wakes.length,2);
+});
+
 for(const {failure,routeStatus,state,reasonCode,message,legacyStopped=false,pastExpiry=false} of [
  {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/},
  {failure:'rejected',routeStatus:'unavailable',state:'failed',reasonCode:'interface-unavailable',message:/未接收唤醒通知/,pastExpiry:true},
@@ -1232,7 +1284,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1252,7 +1304,7 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  const connected=await connectRole(f,'planning','original-visual-planning');
  assert.equal(connected.httpStatus,200,connected.error);
  const {id:projectId,pages:[{id:pageId}]}=f.project,base=`/api/projects/${projectId}`;
- const input=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色'});
+ const input=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色',...(audit?{creationControls:{layout:'change',style:'change'}}:{})});
  assert.equal(input.httpStatus,200,input.error);
  const inputDigest=input.visualDrafts.input.digest;
  const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可',canvasLayer});
@@ -1911,6 +1963,87 @@ for(const edit of [false,true])test('接收超时且无图片许可的一键生�
  assert.equal((await f.progress(envelope,directVisualReserve,cold)).httpStatus,409);
 });
 
+for(const dispatched of [false,true])test('直接整体稿执行者失联后退出进行中：'+(dispatched?'已授予图片许可，迟到原图仍可入画布':'尚未授予图片许可，可以结束等待'),async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directVisualFixture(t,'visual-executor-stalled',{canvasLayer:true});
+ const grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ assert.equal((await f.progress(envelope,directVisualReserve)).application.executionGranted,true);
+ assert.equal((await f.progress(envelope,directVisualStart)).application.status,'execution-started');
+ const claim={operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters};
+ if(dispatched)assert.equal((await f.progress(envelope,claim)).application.dispatchGranted,true);
+ const waiting=await f.request();
+ assert.equal(waiting.responseWait.phase,dispatched?'visual-return':'visual-dispatch');
+ t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt));
+ const original=await f.request();
+ assert.equal(original.status,'unknown');
+ const statusPath=f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId;
+ const state=(await f.call(statusPath)).original;
+ assert.equal(state.state,'unknown');
+ assert.equal(!!state.retryUnstarted,!dispatched);
+ const close=await f.call(f.base+'/visual-end-unstarted',{confirmed:true,pageId:c.pageId,requestId:f.requestId});
+ assert.equal(close.httpStatus,dispatched?409:200);
+ if(!dispatched){
+  assert.equal((await f.progress(envelope,claim)).httpStatus,409);
+  assert.equal((await f.call(statusPath)).original.state,'closed');
+  assert.equal(f.service.current(f.project.id).visualDrafts.attempts[0].dispatchedAt,undefined);
+  const {hostImageCapacity}=await import('../../src/editor/host-image-capacity.js');
+  assert.equal((await hostImageCapacity(f.service)).available,2,'已结束且未发出图片许可的任务释放执行位置');
+  return;
+ }
+ const lateStart=await f.progress(envelope,{operation:'image-started',attemptId:c.attemptId,evidence:'迟到的同一图片调用开始记录'});
+ assert.equal(lateStart.status,'unknown');
+ assert.equal((await f.progress(envelope,claim)).application.dispatchGranted,false);
+ await f.close();const cold=await f.reopen();
+ assert.equal((await f.request(cold)).status,'unknown');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),sha256=createHash('sha256').update(png).digest('hex');
+ const raw=JSON.stringify({image:png.toString('base64')});await writeFile(c.storage.rawResultPath,raw);
+ const complete={requestId:f.requestId,targetThreadId:currentThread,status:'completed',response:'同一次迟到原图',source:{host:'local',interface:'controlled',responseId:'late-original'},result:{projectId:c.projectId,pageId:c.pageId,attemptId:c.attemptId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,rawResultPath:c.storage.rawResultPath,rawResultSha256:createHash('sha256').update(raw).digest('hex'),png:{pointer:'/image',encoding:'base64',sha256}}};
+ const send=()=>cold.call(new URL(envelope.callback.url).pathname,complete,{Authorization:'Bearer '+envelope.callback.token});
+ for(const result of await Promise.all([send(),send()]))assert.equal(result.httpStatus,200,result.error);
+ const p=(await cold.call(f.base));
+ assert.equal(p.visualDrafts.attempts.filter(a=>a.dispatchedAt).length,1);
+ assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.pages[0].instances.length,1);
+ assert.equal(f.wakes.length,1);
+});
+
+test('审核失联时原 PNG 和完整返回已保存，重开后同一图片的迟到审核才允许入画布',async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const f=await directVisualFixture(t,'visual-review-stalled',{canvasLayer:true,audit:true});
+ const grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ assert.ok(c.canvasReview);
+ assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ await f.progress(envelope,directVisualReserve);await f.progress(envelope,directVisualStart);
+ assert.equal((await f.progress(envelope,{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters})).application.dispatchGranted,true);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),sha256=createHash('sha256').update(png).digest('hex');
+ const raw=JSON.stringify({image:png.toString('base64'),extra:'完整工具返回保留字段'});await writeFile(c.storage.rawResultPath,raw);
+ const result={projectId:c.projectId,pageId:c.pageId,attemptId:c.attemptId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,rawResultPath:c.storage.rawResultPath,rawResultSha256:createHash('sha256').update(raw).digest('hex'),png:{pointer:'/image',encoding:'base64',sha256}};
+ const send=(editor,payload)=>editor.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',response:'同一原图已保存',source:{host:'local',interface:'controlled',responseId:'archived-result'},result:payload},{Authorization:'Bearer '+envelope.callback.token});
+ const archive={...result,operation:'archive-visual-return'};
+ assert.equal((await send(f,archive)).application.status,'awaiting-canvas-review');
+ const before=await f.call(f.base);
+ assert.equal(before.visualDrafts.candidates.length,1);assert.equal(before.pages[0].instances.length,0);
+ assert.deepEqual(await readFile(c.storage.candidatePngPath),png);assert.equal(await readFile(c.storage.rawResultPath,'utf8'),raw);
+ const waiting=await f.request();assert.equal(waiting.responseWait.phase,'visual-review');
+ t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt)-100);
+ assert.equal((await send(f,archive)).application.status,'awaiting-canvas-review');
+ assert.equal((await f.request()).responseWait.expiresAt,waiting.responseWait.expiresAt);
+ t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt)+1);
+ await f.close();const cold=await f.reopen();
+ const latest=(await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
+ assert.equal(latest.state,'completed');assert.equal(latest.blocking,false);assert.match(latest.message,/原图已保存.*审核/);
+ assert.equal((await send(cold,archive)).status,'unknown','重复归档不能重启已到期的审核等待');
+ const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
+ assert.equal((await send(cold,{...result,png:{...result.png,sha256:'0'.repeat(64)},canvasReview:controlledCanvasReview(c,sha256)})).httpStatus,409);
+ assert.equal((await cold.call(f.base)).pages[0].instances.length,0);
+ const audited=await send(cold,{...result,canvasReview:controlledCanvasReview(c,sha256)});
+ assert.equal(audited.application.status,'applied');
+ const after=await cold.call(f.base);
+ assert.equal(after.visualDrafts.candidates.length,1);assert.equal(after.pages[0].instances.length,1);
+ assert.equal(after.visualDrafts.attempts.filter(attempt=>attempt.dispatchedAt).length,1);
+ assert.equal(f.wakes.length,1);
+});
+
 for(const received of [false,true])test('直接整体稿首次等待到绝对时限后拒绝新开始：'+(received?'已接收':'未接收'),async t=>{
  t.mock.timers.enable({apis:['Date']});
  const f=await directVisualFixture(t,'direct-visual-exact-cutoff',{canvasLayer:received}),granted=await f.claim(),envelope=await f.readHandoff(granted);
@@ -1929,7 +2062,7 @@ for(const received of [false,true])test('直接整体稿首次等待到绝对时
  await f.close();
  const cold=await f.reopen(),original=await f.request(cold);
  assert.equal(original.status,'unknown');
- assert.equal((await cold.call(f.base+'/visual-end-unstarted',{confirmed:true,pageId:f.project.pages[0].id,requestId:f.requestId})).httpStatus,409);
+ assert.equal((await cold.call(f.base+'/visual-end-unstarted',{confirmed:true,pageId:f.project.pages[0].id,requestId:f.requestId})).httpStatus,200);
  assert.equal(original.reasonCode,'response-timeout');
  assert.match(original.error,received?/主聊天已接收原冻结信封，等待实际开始超时/:/等待聊天初始响应超时/);
  assert.equal(Date.parse(original.responseWait.expiresAt),deadline);
@@ -2066,7 +2199,12 @@ for(const reserved of [false,true])test('工程对话中收到直接整体稿后
  if(!reserved)assert.equal((await f.progress(envelope,directVisualReserve,cold)).application?.executionGranted,true);
  const started=await f.progress(envelope,directVisualStart,cold);
  assert.equal(started.httpStatus,reserved?409:200,started.error);
- assert.equal((await f.request(cold)).responseWait.expiresAt,receipt.expiresAt);
+ const wait=(await f.request(cold)).responseWait;
+ if(reserved)assert.equal(wait.expiresAt,receipt.expiresAt);
+ else{
+  assert.equal(wait.phase,'visual-dispatch');assert.deepEqual(wait.handoffReceived,original.responseWait.handoffReceived);
+  assert.equal(Date.parse(wait.expiresAt)-Date.parse(started.execution.startedAt),120000);
+ }
  assert.equal(f.wakes.length,1);
 });
 

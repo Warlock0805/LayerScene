@@ -197,8 +197,17 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   };
   return input.confirmed===true&&(production||input.reviewProof!==undefined)?service.candidateOperation(id,check):check();
  });}
- async function cancel(id,draftId){return exclusive(id,async()=>{
+ async function cancel(id,draftId,automaticVisual){return exclusive(id,async()=>{
   const value=await read(id,draftId);if(['unknown','submitted'].includes(value.stage))throw new ProjectError('原请求已经登记，请核对原请求',409);
+  if(automaticVisual){
+   const {path,input}=value.operation;
+   const single=path===visualOperation&&typeof automaticVisual.requestId==='string'&&input.requestId===automaticVisual.requestId;
+   const batch=path.endsWith('/batch-visual/advance')&&typeof automaticVisual.reviewId==='string'&&
+    input.batchId===automaticVisual.batchId&&input.reviewId===automaticVisual.reviewId;
+   if(automaticVisual.confirmed!==true||!(single||batch)||!value.preparation?.automatic||value.requestId||
+     !['preparing','ready','cancelled'].includes(value.stage)||(await requestRefs(id,draftId)).length)
+    throw new ProjectError('原检查已变化或生图已经登记，请核对原请求。',409);
+  }
   const diagnostic=await linkedDiagnostic(id,value,{settle:false});if(diagnostic)updateDiagnostic(value,diagnostic);
   value.stage='cancelled';value.updatedAt=new Date().toISOString();await write(id,value);return {draft:clone(value)};
  });}
@@ -443,5 +452,5 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(draft.stage==='cancelled')throw new ProjectError('原草稿已取消，请在当前功能重新确认。',409);
   return draft;
  }
- return {list,save,review,cancel,inspect,submit,prepareStart,retryPreflight,resume,registerRequest,readForPreflight};
+ return {list,save,review,cancel:(id,draftId)=>cancel(id,draftId),stopVisualPreflight:cancel,inspect,submit,prepareStart,retryPreflight,resume,registerRequest,readForPreflight};
 }

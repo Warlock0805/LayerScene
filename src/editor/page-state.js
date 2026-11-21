@@ -69,11 +69,20 @@ export function latestCanvasVisual(project,pageId){
  });
 }
 
+export const visualVersionNumber=(candidates,id)=>candidates.findIndex(candidate=>candidate.id===id)+1;
+
+export function canvasLayerName(project,pageId,layer){
+ if(layer.type!=='image'||layer.name!=='生成的视觉稿')return layer.name;
+ const candidates=visualPageState(project,pageId).candidates;
+ const candidate=candidates.find(({canvasPlacement})=>canvasPlacement?.instanceId===layer.id&&canvasPlacement.versionId===layer.versionId);
+ return candidate?'生成版本 '+visualVersionNumber(candidates,candidate.id):layer.name;
+}
+
 export function visualSourceName(project,candidate){
  const state=visualPageState(project);
  const pageId=candidate.pageId??state.attempts.find(a=>a.id===candidate.attemptId)?.context?.pageId??state.approvals.find(a=>a.id===candidate.approvalId)?.input?.pageId;
  const page=project.pages.find(p=>p.id===pageId)??project.deletedPages?.find(r=>r.page.id===pageId)?.page;
- const number=visualPageState(project,pageId).candidates.findIndex(c=>c.id===candidate.id)+1;
+ const number=visualVersionNumber(visualPageState(project,pageId).candidates,candidate.id);
  return (page?page.name+' · ':'')+'生成版本 '+number;
 }
 

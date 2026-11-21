@@ -10,7 +10,7 @@ import { dialogueProductionAdvice } from './dialogue-production.js';
 import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
-import { latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { canvasLayerName, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -202,7 +202,7 @@ function properties(){
   if(!layer)return;
   for(const form of [$('#properties-form'),$('#text-form')])for(const field of form.elements)field.disabled=isLocked(page,layer);
   for(const key of ['width','height','rotation'])$('#properties-form').elements[key].disabled=isLocked(page,layer)||layer.type==='group';
-  $('#selected-name').textContent=layer.name;
+  $('#selected-name').textContent=canvasLayerName(project,page.id,layer);
   for(const key of ['x','y','width','height','rotation'])$('#properties-form').elements[key].value=layer[key];
   if(layer.type==='group'){
     $('#original-size').textContent='图层组 · 只调整 X、Y 移动所有成员';
@@ -352,12 +352,13 @@ function render(){
     else{const empty=document.createElement('div');empty.id='empty-stage';empty.textContent=choosing?'点击上方“选择图片”开始':'添加文字或导入 PNG 图片';stage.append(empty);}
   }
   for(const layer of page.instances){
-    const node=document.createElement('div');node.className='instance';node.dataset.id=layer.id;node.setAttribute('role','button');node.setAttribute('aria-label',layer.name);node.tabIndex=0;place(node,layer);node.hidden=!isVisible(page,layer);node.classList.toggle('locked',isLocked(page,layer));
+    const name=canvasLayerName(project,page.id,layer);
+    const node=document.createElement('div');node.className='instance';node.dataset.id=layer.id;node.setAttribute('role','button');node.setAttribute('aria-label',name);node.tabIndex=0;place(node,layer);node.hidden=!isVisible(page,layer);node.classList.toggle('locked',isLocked(page,layer));
     if(layer.type==='text'){
       const text=document.createElement('span');text.className='text-content';renderTextContent(text,layer);node.append(text);
     }else{
-      const img=document.createElement('img');img.alt=layer.name;img.draggable=false;img.src=`${base()}/assets/${layer.versionId}`;
-      img.onerror=()=>{node.classList.add('missing');node.textContent=`素材缺失：${layer.name}`;missing.add(layer.versionId);notice(`素材缺失或无法显示：${layer.name}（${layer.versionId}.png）。请恢复工程 assets 目录原图；其他布局仍可编辑。`,'error');};node.append(img);
+      const img=document.createElement('img');img.alt=name;img.draggable=false;img.src=`${base()}/assets/${layer.versionId}`;
+      img.onerror=()=>{node.classList.add('missing');node.textContent=`素材缺失：${name}`;missing.add(layer.versionId);notice(`素材缺失或无法显示：${name}（${layer.versionId}.png）。请恢复工程 assets 目录原图；其他布局仍可编辑。`,'error');};node.append(img);
     }
     node.onpointerdown=event=>beginDrag(event,layer,node);node.onclick=event=>{event.stopPropagation();select(layer.groupId&&!event.altKey?layer.groupId:layer.id,event.shiftKey);};node.ondblclick=event=>{event.stopPropagation();select(layer.id);if(layer.type==='text')editInline(layer,node);};node.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select(layer.groupId||layer.id,event.shiftKey);}};stage.append(node);
   }
@@ -434,9 +435,9 @@ $('#text-form').onsubmit=event=>{event.preventDefault();return run(async()=>{
 });};
 $('#properties-form').onsubmit=event=>{event.preventDefault();run(async()=>{const draft=draftKey(),changes={};for(const key of ['x','y','width','height','rotation'])if(!event.target.elements[key].disabled)changes[key]=Number(event.target.elements[key].value);project=await api(`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes});clearDraft('properties-form',draft);markDirty(true);render();notice('布局已更新，请保存工程。');});};
 $('#export-layer').onclick=async event=>{
- const button=event.currentTarget,layer=targetFor(currentPage(),selectedId);
+ const button=event.currentTarget,page=currentPage(),layer=targetFor(page,selectedId);
  if(button.hidden||button.disabled||!layer)return;
- const path=`${base()}/assets/${layer.versionId}`;
+ const path=`${base()}/assets/${layer.versionId}`,name=canvasLayerName(project,page.id,layer);
  button.disabled=true;
  try{
   const assets=[];
@@ -447,8 +448,8 @@ $('#export-layer').onclick=async event=>{
   }
   const png=await renderLayerPng(layer,assets),url=URL.createObjectURL(png);
   const link=document.createElement('a');link.href=url;
-  const name=layer.name.replace(/[\\/:*?"<>|]/g,'_').trim().replace(/\.png$/i,'');
-  link.download=(name||'图层')+'.png';link.click();
+  const filename=name.replace(/[\\/:*?"<>|]/g,'_').trim().replace(/\.png$/i,'');
+  link.download=(filename||'图层')+'.png';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
   notice('已开始下载此图层 PNG。','success');
  }catch(error){notice('导出图层失败：'+error.message,'error');}

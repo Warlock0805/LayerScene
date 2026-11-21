@@ -243,7 +243,11 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  assert.deepEqual(next.parameters.referenced_image_paths,[first.path]);
  await service.transform(project.id,first.canvasPlacement.instanceId,{x:2},next.pageId);
  await completeVisual(origin,envelopes[1]);await page.poll();
- assert.equal(service.current(project.id).pages[0].instances.find(layer=>layer.id===first.canvasPlacement.instanceId).x,2);
+ const saved=service.current(project.id),second=saved.visualDrafts.candidates[1];
+ assert.equal(saved.pages[0].instances.find(layer=>layer.id===first.canvasPlacement.instanceId).x,2);
+ const layerRow=candidate=>`.layer-row[data-id="${candidate.canvasPlacement.instanceId}"]`;
+ assert.equal($(layerRow(first)).textContent,'生成版本 1');
+ assert.equal($(layerRow(second)).textContent,'生成版本 2');
  await page.click('#visual-edit-requirements');
  assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 2/);
  await chooseImage(first.id);assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
@@ -252,6 +256,11 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  assert.equal(envelopes[2].context.structureReference.id,original.id);
  assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[original.path]);
  assert.equal(service.current(project.id).referencePlanning.references.length,1);
+ await service.open(project.id);
+ const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ assert.equal(reopened.$(layerRow(first)).textContent,'生成版本 1');
+ await reopened.click(layerRow(second));
+ assert.equal(reopened.$('#selected-name').textContent,'生成版本 2');
 });
 
 test('选用整屏视觉稿只保存选择，查看、切换与重开不分析，明确开始后才提交一次分析',async t=>{

@@ -149,6 +149,7 @@ test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比�
  assert.equal(envelopes.length,2);
 
  browser=await openIsolatedEdge(t,root);if(!browser)return;
+ await browser.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root});
  await browser.call('Page.navigate',{url:origin});
  await browser.wait(`!!document.querySelector('#create-form')`);
  await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(near.id)});location.reload()`);
@@ -158,6 +159,15 @@ test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比�
  await browser.wait(`!document.querySelector('#project-onboarding').hidden`);
  await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ const generatedRow=`document.querySelector('.layer-row[data-id="${near.layer.id}"]')`;
+ assert.equal(await browser.evaluate(`${generatedRow}.textContent`),'生成版本 1');
+ await browser.evaluate(`${generatedRow}.click();document.querySelector('#export-layer').click()`);
+ await browser.wait(`/已开始下载此图层/.test(document.querySelector('#notice').textContent)`);
+ const layerExport=join(root,'生成版本 1.png');
+ for(let n=0;n<100;n++){
+  try{await readFile(layerExport);break;}catch(error){if(error.code!=='ENOENT')throw error;await delay(30);}
+ }
+ assert.equal((await readFile(layerExport)).readUInt32BE(16),1280);
  await browser.evaluate(`document.querySelector('#export-button').click()`);
  await browser.wait(`document.querySelector('#export-generate')?.disabled===false`);
  await browser.evaluate(`document.querySelector('#export-generate').click()`);

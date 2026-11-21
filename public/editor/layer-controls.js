@@ -1,3 +1,5 @@
+import { canvasLayerName } from './page-state.js';
+
 export function targetFor(page, id) {
   const layer=page.instances.find(n=>n.id===id);
   if(layer)return layer;
@@ -44,10 +46,10 @@ export function createLayerControls({getProject,getPage=()=>getProject().pages[0
   (document.querySelector('#history-actions')??document.querySelector('.canvas-toolbar')).append(historyBar);
   return {
     render() {
-      const page=getPage(),seen=new Set();list.replaceChildren();
+      const project=getProject(),page=getPage(),seen=new Set();list.replaceChildren();
       const add=(layer,child=false)=>{
         const button=document.createElement('button');button.className=`layer-row${child?' group-member':''}`;button.dataset.id=layer.id;
-        button.textContent=`${layer.type==='group'?'组 · ':layer.type==='text'?'文字 · ':''}${layer.name}${!isVisible(page,layer)?' · 隐藏':''}${isLocked(page,layer)?' · 锁定':''}`;
+        button.textContent=`${layer.type==='group'?'组 · ':layer.type==='text'?'文字 · ':''}${canvasLayerName(project,page.id,layer)}${!isVisible(page,layer)?' · 隐藏':''}${isLocked(page,layer)?' · 锁定':''}`;
         button.onclick=event=>select(layer.id,event.shiftKey);list.append(button);
       };
       for(const layer of [...page.instances].reverse()){

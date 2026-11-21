@@ -23,7 +23,7 @@ import { initSuitePlan } from './suite-plan.js';
 import { initVersionSync } from './version-sync.js';
 import { initRestylePages } from './restyle-pages.js';
 import { initSceneVisuals } from './scene-visuals.js';
-import { initExportPanel } from './export-panel.js';
+import { initExportPanel, renderLayerPng } from './export-panel.js';
 import { initSceneRedesign } from './scene-redesign.js';
 import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
@@ -35,6 +35,7 @@ import { initTaskRecovery } from './task-recovery.js';
 import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
 import { renderTextContent } from './text-renderer.js';
+import { readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
 const $=selector=>document.querySelector(selector);
 const token=$('meta[name="editor-token"]').content;
@@ -85,7 +86,7 @@ $('#client-settings-button').onclick=()=>clientSettings.open();
 const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
 const openRuntimeSettings=()=>runtimeSettings.open();
 $('#runtime-settings-button').onclick=openRuntimeSettings;
-for(const button of $('#history-actions').querySelectorAll('button')){button.disabled=true;button.title='打开工程后可撤销或恢复编辑';}
+for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;
 const batchDeleter=createBatchResourceDeletion({api,getProject:()=>project,onSaved:(result,scope)=>{
   project=result;if(scope.kind==='page'){closePanel(false);if(scope.mode==='restore')activePageId=[...scope.selected][0];selectedIds.clear();selectedId=null;}
   markDirty(false);render();if(scope.kind==='page'){localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);fit();}
@@ -169,7 +170,7 @@ function rememberPageView(){if(project&&!$('#editor').hidden)pageViews.set(`${pr
 function restorePageSelection(){const view=pageViews.get(`${project.id}:${currentPage().id}`);selectedIds.clear();for(const id of view?.ids??[])selectedIds.add(id);selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;return view;}
 function restorePageView(){const view=pageViews.get(`${project.id}:${currentPage().id}`);if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();}
 function showProject(p){rememberPageView();$('#page-create-form').hidden=true;pageCreation=null;inlineEditor?.preserve();closePanel(false);project=p;activePageId=localStorage.getItem(`layerscene-page-${p.id}`)??p.pages[0].id;deferredProject=null;inlineEditor=null;selectedId=null;selectedIds.clear();missing.clear();$('#home').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#editor').hidden=false;paintSidebarWidth();$('#save-button').disabled=false;$('#backup-button').disabled=false;$('#assets-button').disabled=false;$('#style-button').disabled=false;$('#reference-button').disabled=false;$('#generation-button').disabled=false;$('#experience-button').disabled=false;$('#task-recovery-button').disabled=false;$('#visual-button').disabled=false;$('#export-button').disabled=false;$('#project-dialogue-button').disabled=false;$('#conversation-button').disabled=false;for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=false;$('#project-title').textContent=p.name;localStorage.setItem('layerscene-last-project',p.id);markDirty(!!p.editorDirty);restorePageSelection();render();requestAnimationFrame(restorePageView);void conversations?.resume(p.id);void projectOnboarding.open();}
-function fit(){if(!project)return;const p=currentPage(),viewport=$('#viewport');zoom=Math.max(.001,Math.min((viewport.clientWidth-64)/p.width,(viewport.clientHeight-64)/p.height,1));$('#stage').style.transform=`scale(${zoom})`;$('#stage').style.marginRight=`${p.width*(zoom-1)}px`;$('#stage').style.marginBottom=`${p.height*(zoom-1)}px`;viewport.scrollTo(0,0);$('#zoom-label').textContent=`${Math.round(zoom*100)}%`;}
+function fit(){if(!project)return;const p=currentPage(),viewport=$('#viewport');zoom=Math.max(.001,Math.min((viewport.clientWidth-64)/p.width,(viewport.clientHeight-64)/p.height,1));applyZoom();viewport.scrollTo(0,0);}
 function select(id,additive=false){
   if(inlineEditor&&id!==selectedId)inlineEditor.preserve();
   if(id&&!targetFor(currentPage(),id))id=null;
@@ -197,6 +198,7 @@ async function historyCommand(action){if(!project||$('#editor').hidden)return;re
 function properties(){
   const page=currentPage(),layer=targetFor(page,selectedId);
   $('#selection-empty').hidden=!!layer;$('#properties-form').hidden=!layer;$('#text-form').hidden=layer?.type!=='text';
+  $('#export-layer').hidden=selectedIds.size!==1||!['image','text'].includes(layer?.type);
   if(!layer)return;
   for(const form of [$('#properties-form'),$('#text-form')])for(const field of form.elements)field.disabled=isLocked(page,layer);
   for(const key of ['width','height','rotation'])$('#properties-form').elements[key].disabled=isLocked(page,layer)||layer.type==='group';
@@ -317,7 +319,11 @@ function renderNavigation(){
 }
 function renderLibrary(){assetsPanel.render();}
 
-function applyZoom(){const p=currentPage();$('#stage').style.transform=`scale(${zoom})`;$('#stage').style.marginRight=`${p.width*(zoom-1)}px`;$('#stage').style.marginBottom=`${p.height*(zoom-1)}px`;$('#zoom-label').textContent=`${Math.round(zoom*100)}%`;}
+function applyZoom(){
+ const {width,height}=currentPage(),area=$('#stage-area');
+ area.style.width=`${width*zoom}px`;area.style.height=`${height*zoom}px`;
+ $('#stage').style.transform=`scale(${zoom})`;$('#zoom-label').textContent=`${Math.round(zoom*100)}%`;
+}
 function editInline(layer,node){
   if(pending||inlineEditor||isLocked(currentPage(),layer)){if(isLocked(currentPage(),layer))notice('图层已锁定，请在图层面板解锁后编辑。');return;}
   const pageId=currentPage().id,key=draftKey(),box=document.createElement('div'),input=document.createElement('textarea'),apply=document.createElement('button'),cancel=document.createElement('button');
@@ -335,7 +341,7 @@ function editInline(layer,node){
 function render(){
   inlineEditor?.preserve();
   renderNavigation();renderLibrary();
-  const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
+  const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
   $('#page-source-tools').hidden=false;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
@@ -390,8 +396,27 @@ function beginDrag(event,layer,node){
     run(async()=>{try{project=await api(`${base()}/transform`,{pageId:page.id,instanceId:target.id,changes:{x:nextX,y:nextY}});markDirty(true);render();notice('位置已更新，请保存工程。');}catch(error){nextX=x;nextY=y;preview();properties();throw error;}});
   };node.onpointerup=()=>end(false);node.onpointercancel=()=>end(true);
 }
-function changeZoom(factor){if(!project||dragging||inlineEditor)return;const viewport=$('#viewport'),old=zoom;zoom=Math.min(4,Math.max(.05,zoom*factor));applyZoom();viewport.scrollTo(viewport.scrollLeft*zoom/old,viewport.scrollTop*zoom/old);}
+function changeZoom(factor,anchor){
+ if(!project||dragging||inlineEditor)return;
+ const viewport=$('#viewport'),stage=$('#stage'),old=zoom;
+ zoom=Math.min(4,Math.max(Math.min(old,.05),old*factor));
+ if(zoom===old)return;
+ const before=anchor&&stage.getBoundingClientRect();
+ applyZoom();
+ const ratio=zoom/old;
+ if(!anchor){viewport.scrollTo(viewport.scrollLeft*ratio,viewport.scrollTop*ratio);return;}
+ const after=stage.getBoundingClientRect();
+ viewport.scrollTo(viewport.scrollLeft+after.left+(anchor.clientX-before.left)*ratio-anchor.clientX,
+  viewport.scrollTop+after.top+(anchor.clientY-before.top)*ratio-anchor.clientY);
+}
 $('#zoom-in').onclick=()=>changeZoom(1.25);$('#zoom-out').onclick=()=>changeZoom(.8);
+$('#viewport').onwheel=event=>{
+ if(!project||dragging||inlineEditor||!event.deltaY)return;
+ event.preventDefault();
+ const unit=event.deltaMode===1?16:event.deltaMode===2?$('#viewport').clientHeight:1;
+ const steps=Math.min(3,Math.max(-3,-event.deltaY*unit/100));
+ changeZoom(1.25**steps,event);
+};
 $('#stage').onclick=event=>{if(event.target===$('#stage')||event.target.id==='empty-stage')select(null);};
 $('#create-form').onsubmit=event=>{event.preventDefault();run(async()=>{const f=event.target;showProject(await api('/api/projects',{name:f.elements.name.value,width:Number(f.elements.width.value),height:Number(f.elements.height.value)}));notice('工程已创建并保存。选择当前步骤继续制作。','success');});};
 $('#new-page-button').onclick=()=>{if(pending||dragging||inlineEditor)return;closePanel(false);const form=$('#page-create-form');form.hidden=false;form.elements.name.value=`页面 ${project.pages.length+1}`;form.elements.width.value=currentPage().width;form.elements.height.value=currentPage().height;pageCreation={projectId:project.id,operationId:crypto.randomUUID()};form.elements.name.focus();};
@@ -408,6 +433,27 @@ $('#text-form').onsubmit=event=>{event.preventDefault();return run(async()=>{
   project=await api(`${base()}/text/${selectedId}`,{...changes,pageId:currentPage().id});clearDraft('text-form',key);markDirty(true);render();notice('文字已更新，请保存工程。','success');
 });};
 $('#properties-form').onsubmit=event=>{event.preventDefault();run(async()=>{const draft=draftKey(),changes={};for(const key of ['x','y','width','height','rotation'])if(!event.target.elements[key].disabled)changes[key]=Number(event.target.elements[key].value);project=await api(`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes});clearDraft('properties-form',draft);markDirty(true);render();notice('布局已更新，请保存工程。');});};
+$('#export-layer').onclick=async event=>{
+ const button=event.currentTarget,layer=targetFor(currentPage(),selectedId);
+ if(button.hidden||button.disabled||!layer)return;
+ const path=`${base()}/assets/${layer.versionId}`;
+ button.disabled=true;
+ try{
+  const assets=[];
+  if(layer.type==='image'){
+   const response=await fetch(path,{headers:{'X-LayerScene-Token':token}});
+   if(!response.ok)throw new Error('找不到图层的原始图片，请恢复素材后重试。');
+   assets.push({versionId:layer.versionId,png:await readPngBase64(await response.blob())});
+  }
+  const png=await renderLayerPng(layer,assets),url=URL.createObjectURL(png);
+  const link=document.createElement('a');link.href=url;
+  const name=layer.name.replace(/[\\/:*?"<>|]/g,'_').trim().replace(/\.png$/i,'');
+  link.download=(name||'图层')+'.png';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+  notice('已开始下载此图层 PNG。','success');
+ }catch(error){notice('导出图层失败：'+error.message,'error');}
+ finally{button.disabled=false;}
+};
 
 $('#save-button').onclick=()=>run(async()=>{await api(`${base()}/save`,{});markDirty(false);notice('工程已保存，刷新或重开可继续编辑。','success');});
 $('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
@@ -756,8 +802,15 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!$('#portable-home').hidden){event.preventDefault();closePanel();return;}
   if(event.key==='Escape'&&!$('#workflow-panel').hidden){event.preventDefault();if(workflowBinding)return returnFromWorkflowBinding();closePanel();return;}
   const target=event.target??document.activeElement;
+  const editable=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName);
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.isComposing&&!event.defaultPrevented&&!editable&&!inlineEditor&&!$('#editor').hidden&&$('#portable-home').hidden){
+    const key=event.key.toLowerCase(),action=key==='z'?(event.shiftKey?'redo':'undo'):key==='y'&&event.ctrlKey&&!event.shiftKey?'redo':null;
+    if(action&&![...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some(dialog=>dialog.getClientRects().length)){
+      event.preventDefault();if(!event.repeat)return historyCommand(action);
+    }
+  }
   const canvasFocused=!target||target===document.body||['stage','viewport','layer-list'].includes(target.id)||/\b(instance|layer-row)\b/.test(target.className??'');
-  if(['Delete','Backspace'].includes(event.key)&&canvasFocused&&!$('#editor').hidden&&$('#workflow-panel').hidden&&$('#batch-delete-dialog').hidden&&selectedIds.size&&!inlineEditor&&!target?.isContentEditable&&!['INPUT','TEXTAREA','SELECT'].includes(target?.tagName)){
+  if(['Delete','Backspace'].includes(event.key)&&canvasFocused&&!$('#editor').hidden&&$('#workflow-panel').hidden&&$('#batch-delete-dialog').hidden&&selectedIds.size&&!inlineEditor&&!editable){
     event.preventDefault();return layerCommand({action:'delete',ids:[...selectedIds]});
   }
 });

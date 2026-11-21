@@ -2,7 +2,7 @@ import { renderTextMarkup } from './text-renderer.js';
 
 // SVG foreignObject delegates text shaping, wrapping and image transforms to the browser.
 // Embedded source PNGs belong to the frozen snapshot, not the live canvas or comparison view.
-export function renderPagePreview(snapshot){return (async()=>{
+async function drawExportCanvas(snapshot){
  const {layout,assets}=snapshot;
  await document.fonts?.ready;
  const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
@@ -18,9 +18,28 @@ export function renderPagePreview(snapshot){return (async()=>{
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${layout.width}px;height:${layout.height}px;overflow:hidden;color-scheme:normal">${layers}</div></foreignObject></svg>`;
  const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await image.decode();
  const canvas=document.createElement('canvas');canvas.width=layout.width;canvas.height=layout.height;
- const context=canvas.getContext('2d');if(!context)throw new Error('浏览器无法绘制整屏预览，请重新打开编辑器后重试。');
- context.drawImage(image,0,0);return canvas.toDataURL('image/png').split(',')[1];
-})();}
+ const context=canvas.getContext('2d');if(!context)throw new Error('浏览器无法绘制导出图片，请重新打开编辑器后重试。');
+ context.drawImage(image,0,0);return canvas;
+}
+
+export async function renderPagePreview(snapshot){
+ const canvas=await drawExportCanvas(snapshot);
+ return canvas.toDataURL('image/png').split(',')[1];
+}
+
+export async function renderLayerPng(layer,assets){
+ const angle=layer.rotation%360*Math.PI/180;
+ const cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle));
+ const width=Math.max(1,Math.ceil(layer.width*cos+layer.height*sin-1e-7));
+ const height=Math.max(1,Math.ceil(layer.width*sin+layer.height*cos-1e-7));
+ if(width>8192||height>8192||width*height>32_000_000)
+  throw new Error('图层的导出尺寸过大，请缩小显示尺寸后重试。');
+ const isolated={...layer,x:(width-layer.width)/2,y:(height-layer.height)/2,effectiveVisible:true};
+ const canvas=await drawExportCanvas({layout:{width,height,layers:[isolated]},assets});
+ return new Promise((resolve,reject)=>canvas.toBlob(png=>{
+  if(png)resolve(png);else reject(new Error('无法生成图层 PNG，请重试。'));
+ },'image/png'));
+}
 
 export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
  let epoch=0,attemptSequence=0,snapshot=null,failedExport=null,busy=false,returnAction=null,focusEpoch=0;

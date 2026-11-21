@@ -21,6 +21,93 @@ function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true}={}){
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 
+test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，快捷键保留输入框的编辑历史',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-layer-tools-browser-')),service=new ProjectService(join(root,'projects'));
+ const downloads=join(root,'downloads');await mkdir(downloads);
+ let b;
+ t.after(async()=>{await b?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ let p=await service.create({name:'单图层工具验收',width:1280,height:720});
+ p=await service.importPng(p.id,{name:'蓝色底层',bytes:coloredPng(0,0,255)});
+ await service.transform(p.id,p.pages[0].instances[0].id,{x:0,y:0,width:1280,height:720});
+ p=await service.importPng(p.id,{name:'单层红图',bytes:coloredPng(255,0,0)});
+ const layer=p.pages[0].instances.at(-1);
+ await service.transform(p.id,layer.id,{x:80,y:60,width:40,height:20,rotation:90});
+ p=await service.addText(p.id,{name:'单层文字',content:'TEST',style:{fontSize:20,color:'#00ff00'}});
+ const textLayer=p.pages[0].instances.at(-1);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ b=await openIsolatedEdge(t,root);if(!b)return;
+ await b.call('Emulation.setDeviceMetricsOverride',{width:1500,height:950,deviceScaleFactor:1,mobile:false});
+ await b.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+ await b.call('Page.navigate',{url:origin});
+ await b.wait(`!!document.querySelector('#create-form')`);
+ await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
+ const node=id=>`.instance[data-id="${id}"]`;
+ const select=async id=>{await b.evaluate(`document.querySelector(${JSON.stringify(node(id))}).click()`);await b.wait(`!document.querySelector('#export-layer').hidden`);};
+ await b.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
+ await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await b.wait(`document.querySelector('#project-onboarding').hidden`);
+ assert.equal(await b.evaluate(`document.querySelector('#export-layer').hidden`),true);
+ const download=async(name)=>{
+  await b.evaluate(`document.querySelector('#export-layer').click()`);
+  await b.wait(`/已开始下载此图层/.test(document.querySelector('#notice').textContent)`);
+  for(let n=0;n<100;n++){
+   try{return await readFile(join(downloads,name));}catch(error){if(error.code!=='ENOENT')throw error;await delay(30);}
+  }
+  throw new Error('浏览器未产生文件：'+name);
+ };
+ const pixels=async png=>b.evaluate(`(async()=>{
+  const img=new Image();img.src='data:image/png;base64,${png.toString('base64')}';await img.decode();
+  const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+  const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data];const data=ctx.getImageData(0,0,c.width,c.height).data;let green=0;
+  for(let i=0;i<data.length;i+=4)if(data[i+1]>100&&data[i+3]>100)green++;
+  return {size:[c.width,c.height],left:pixel(0,0),right:pixel(c.width-1,0),center:pixel(c.width>>1,c.height>>1),green};
+ })()`);
+ await select(layer.id);
+ const image=await pixels(await download('单层红图.png'));
+ assert.deepEqual(image.size,[20,40]);
+ assert.deepEqual(image.center,[255,0,0,255]);
+ assert.deepEqual(image.right,[0,0,0,0]);
+ await b.evaluate(`window.layerAssetFetch=window.fetch;window.fetch=(url,...args)=>String(url).endsWith('/assets/${layer.versionId}')?Promise.resolve(new Response('',{status:404})):window.layerAssetFetch(url,...args);document.querySelector('#export-layer').click()`);
+ await b.wait(`/导出图层失败/.test(document.querySelector('#notice').textContent)&&!document.querySelector('#export-layer').disabled`);
+ await b.evaluate(`window.fetch=window.layerAssetFetch`);
+ await select(textLayer.id);
+ const text=await pixels(await download('单层文字.png'));
+ assert.deepEqual(text.size,[textLayer.width,textLayer.height]);assert.ok(text.green>40);assert.deepEqual(text.right,[0,0,0,0]);
+
+ const point=await b.evaluate(`(()=>{const r=document.querySelector('#viewport').getBoundingClientRect();return {x:Math.round(r.x+r.width*.55),y:Math.round(r.y+r.height*.55)};})()`);
+ const aroundPointer=()=>b.evaluate(`(()=>{const stage=document.querySelector('#stage'),a=stage.getBoundingClientRect(),scale=a.width/stage.offsetWidth;return {scale,x:(${point.x}-a.left)/scale,y:(${point.y}-a.top)/scale};})()`);
+ const wheel=deltaY=>b.call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaY,deltaX:0});
+ const initial=await aroundPointer();await wheel(-300);await b.wait(`parseInt(document.querySelector('#zoom-label').textContent)>${Math.round(initial.scale*100)}`);
+ await b.evaluate(`document.querySelector('#viewport').scrollTo(110,80)`);
+ const before=await aroundPointer();await wheel(-100);
+ await b.wait(`parseInt(document.querySelector('#zoom-label').textContent)>${Math.round(before.scale*100)}`);
+ const after=await aroundPointer();assert.ok(Math.abs(before.x-after.x)<2&&Math.abs(before.y-after.y)<2,JSON.stringify({before,after}));
+ await wheel(100);
+ await b.wait(`parseInt(document.querySelector('#zoom-label').textContent)===${Math.round(before.scale*100)}`);
+
+ const key=async(key,modifiers)=>{
+  const code='Key'+key.toUpperCase(),windowsVirtualKeyCode=key.toUpperCase().charCodeAt(0);
+  await b.call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode,modifiers});
+  await b.call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode,modifiers});
+ };
+ const textSelector=JSON.stringify(node(textLayer.id));
+ await b.evaluate(`document.querySelector(${JSON.stringify(node(layer.id))}).focus()`);
+ await key('z',2);await b.wait(`!document.querySelector(${textSelector})`);
+ await key('y',2);await b.wait(`!!document.querySelector(${textSelector})`);
+ await b.evaluate(`document.querySelector(${JSON.stringify(node(layer.id))}).focus()`);
+ await key('z',2);await b.wait(`!document.querySelector(${textSelector})`);
+ await key('Z',10);await b.wait(`!!document.querySelector(${textSelector})`);
+ await select(textLayer.id);
+ const revision=service.current(p.id).revision;
+ await b.evaluate(`const field=document.querySelector('#text-form textarea[name="content"]');field.focus();field.setSelectionRange(field.value.length,field.value.length)`);
+ await b.call('Input.insertText',{text:'X'});
+ await b.wait(`document.querySelector('#text-form textarea[name="content"]').value==='TESTX'`);
+ await key('z',2);
+ await b.wait(`document.querySelector('#text-form textarea[name="content"]').value==='TEST'`);
+ assert.equal(service.current(p.id).revision,revision);
+});
+
 test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比例差较大时居中适配',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-cover-browser-')),envelopes=[];let browser;
  t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});

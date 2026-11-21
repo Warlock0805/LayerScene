@@ -105,6 +105,9 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 @media(max-width:700px){#right-sidebar-resize{display:none}}
 
 #workspace-images{display:flex;flex:1 1 0;flex-direction:column;min-height:0;--preview-gap:10px;--preview-half:max(0px,calc((100% - var(--preview-gap)) / 2))}
+#stage-area{position:relative;flex:none;overflow:clip;box-shadow:0 0 0 1px #56617d}
+#stage-area>#stage{position:absolute;top:0;left:0}
+#export-layer{margin:10px 0}
 #workflow-preview{flex:0 0 clamp(min(72px,var(--preview-half)),var(--workflow-preview-height,40%),max(0px,calc(100% - var(--preview-gap) - min(120px,var(--preview-half)))));min-height:0;overflow:auto;background:#191f2d}
 #workflow-preview-resize{display:grid;place-items:center;flex:0 0 var(--preview-gap);min-height:0;border-block:1px solid #414c67;background:#191f2d;cursor:row-resize;touch-action:none;outline-offset:-2px}
 #workflow-preview[hidden]+#workflow-preview-resize{display:none}

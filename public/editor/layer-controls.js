@@ -37,7 +37,10 @@ export function createLayerControls({getProject,getPage=()=>getProject().pages[0
   list.before(toolbar);
   const help=document.createElement('p');help.className='muted';help.textContent='上方为前景。Shift 多选后编组；双击画布组员可编辑成员。';toolbar.after(help);
   const historyBar=document.createElement('div');historyBar.className='history-tools';
-  for(const [label,action] of [['撤销','undo'],['恢复','redo']]){const button=document.createElement('button');button.textContent=label;button.onclick=()=>history(action);historyBar.append(button);}
+  for(const [label,action,title,keys] of [
+    ['撤销','undo','Ctrl+Z（Mac：⌘Z）','Control+Z Meta+Z'],
+    ['恢复','redo','Ctrl+Y 或 Ctrl+Shift+Z（Mac：⌘Shift+Z）','Control+Y Control+Shift+Z Meta+Shift+Z'],
+  ]){const button=document.createElement('button');button.textContent=label;button.title=title;button.setAttribute('aria-keyshortcuts',keys);button.onclick=()=>history(action);historyBar.append(button);}
   (document.querySelector('#history-actions')??document.querySelector('.canvas-toolbar')).append(historyBar);
   return {
     render() {

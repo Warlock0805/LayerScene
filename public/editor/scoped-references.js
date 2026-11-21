@@ -2,6 +2,9 @@ import {createImagePicker,referenceImageOption} from './image-picker.js';
 
 export function readEditorPng(file){
  if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择 25 MB 以内的完整 PNG 图片');
+ return readPngBase64(file);
+}
+export function readPngBase64(file){
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
 }
 

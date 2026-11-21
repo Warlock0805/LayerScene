@@ -22,7 +22,7 @@
     <div id="layer-list"></div>
     </div>
   </aside>
-  <section class="workspace"><div class="canvas-toolbar"><span id="page-size"></span><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div><section id="page-source-tools" aria-label="当前界面原图"><span id="page-source-summary"></span><button id="page-source-choose" type="button">选择图片</button><input id="page-source-file" type="file" accept="image/png,.png" hidden></section><div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></section>
+  <section class="workspace"><div class="canvas-toolbar"><span id="page-size"></span><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div><section id="page-source-tools" aria-label="当前界面原图"><span id="page-source-summary"></span><button id="page-source-choose" type="button">选择图片</button><input id="page-source-file" type="file" accept="image/png,.png" hidden></section><div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div></section>
   <aside id="layer-properties" class="properties"><h2>图层属性</h2><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
     <form id="text-form" hidden>
       <label>图层名称<input name="name" maxlength="120" required></label>
@@ -43,6 +43,7 @@
       <button class="primary" type="submit">应用文字</button><p class="muted">数值按文本独立编辑。文字框限定显示范围；内容换行与对齐跟随文字框。</p>
     </form>
     <form id="properties-form" hidden><strong id="selected-name"></strong><p id="original-size" class="muted"></p><div class="property-grid"><label>X<input name="x" type="number" step="any" required></label><label>Y<input name="y" type="number" step="any" required></label><label>显示宽度<input name="width" type="number" min="0.01" step="any" required></label><label>显示高度<input name="height" type="number" min="0.01" step="any" required></label><label>旋转角度<input name="rotation" type="number" step="any" required></label></div><button class="primary" type="submit">应用布局</button><p class="muted">拖动画布中的图层可调整位置。</p><details><summary>内容归属</summary><p id="version-info"></p></details></form>
+    <button id="export-layer" type="button" hidden>导出此图层为 PNG</button>
     <p id="conversation-summary" class="muted" aria-live="polite"></p>
   </aside>
 <div id="right-sidebar-resize" role="separator" aria-orientation="vertical" aria-label="调整右侧栏宽度" aria-controls="layer-properties workflow-panel" tabindex="0" title="按住左边沿拖动调整宽度"></div>

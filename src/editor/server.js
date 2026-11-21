@@ -641,6 +641,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       let state,message,retryUnstarted=false;
       if(verified&&(verified.pendingReturn||verified.persistenceError)){
         state='save_failed';message='已收到原视觉稿，保存未完成。';
+      }else if(candidate?.canvasReview&&!candidate.canvasPlacement&&candidate.canvasReview.status!=='pass'){
+        state='completed';message=candidate.canvasReview.status==='failed'?'逐项核对未通过。请查看下方问题并修订。':'原图已保存，逐项核对还有待确认项。';
       }else if(candidate&&!candidate.canvasPlacement&&status!=='completed'&&approvals.some(a=>a.id===candidate.approvalId&&a.canvasLayer)){
         state='running';message='原图已返回，正在放入画布。';
       }else if(candidate){

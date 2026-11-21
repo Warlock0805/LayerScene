@@ -1,5 +1,5 @@
 import {fixtureProductionReview} from '../../test-support/production-review.js';
-import { comparisonReview } from '../../test-support/visual-review.js';
+import { comparisonReview, controlledCanvasReview } from '../../test-support/visual-review.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,rm,rmdir,readFile,writeFile} from 'node:fs/promises';
@@ -34,14 +34,14 @@ test('单图生图在上传并填写需求后一次点击，把同一返回保�
  await page.click('#visual-button');
  assert.equal(page.$('#visual-steps').hidden,true);
  assert.equal(page.$('#visual-generate-one').hidden,false);
- assert.equal(page.$('#visual-save-input').parentElement,page.$('#visual-advanced'));
+ assert.equal(page.$('#visual-save-input').hidden,true);
  page.$('#visual-requirements').value='暖色木质，保留原图布局';
  await page.click('#visual-generate-one');
  assert.equal(page.$('#visual-steps').hidden,true);
  assert.equal(page.$('#visual-execution-step').querySelector('h2').textContent,'生图结果');
  assert.equal(page.$('#visual-version-tools').hidden,true);
  assert.equal(page.$('#visual-submit').hidden,true);
- assert.match(page.$('#visual-original-status').textContent,/生图请求已提交，正在排队。图片返回后会自动放入画布/);
+ assert.match(page.$('#visual-original-status').textContent,/生图请求已提交，正在排队。逐项核对通过后会自动放入画布/);
  assert.equal(page.$('#visual-result-hint').hidden,true);
  assert.equal(f.envelopes.length,1,page.$('#visual-status')?.textContent);
  const [e]=f.envelopes,c=e.context;
@@ -51,7 +51,7 @@ test('单图生图在上传并填写需求后一次点击，把同一返回保�
  assert.equal((await f.callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters})).status,200);
  const raw=JSON.stringify({image:png.toString('base64')});
  await writeFile(c.storage.rawResultPath,raw);
- const result={projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'base64',sha256:hash(png)}};
+ const result={projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/image',encoding:'base64',sha256:hash(png)},canvasReview:controlledCanvasReview(c,hash(png))};
  const asset=join(f.directory,'assets',c.interfaceVersionId+'.png');
  await mkdir(asset,{recursive:true});
  const first=await f.callback(e,'completed',result);

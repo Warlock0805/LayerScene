@@ -20,8 +20,9 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   const context=record.context??{},candidate=stage==='component'?(project.instanceEditing?.candidates??[]).find(c=>c.id===item.candidateId&&c.requestId===item.requestId&&c.kind==='component-generation'):stage==='visual'?(project.visualDrafts?.candidates??[]).find(c=>c.requestId===item.requestId||context.attemptId&&c.attemptId===context.attemptId):null;
   const visualPlaced=stage==='visual'&&!!candidate?.canvasPlacement;
   const visualReview=stage==='visual'?candidate?.preservationReview:null,visualReviewRequired=stage==='visual'&&!!candidate&&!visualPlaced&&(candidate.reviewRequired===true||!!visualReview),visualReviewCurrent=!!visualReview&&visualReview.inputDigest===candidate.inputDigest&&visualReview.candidateSha256===(candidate.effective?.sha256??candidate.sha256),visualReviewFailed=visualReviewRequired&&visualReviewCurrent&&visualReview.status==='failed',visualReviewPending=visualReviewRequired&&(!visualReviewCurrent||!['pass','failed'].includes(visualReview.status));
-  revisionRequired||=visualReviewFailed;
-  const visualReviewIssue=visualReviewFailed?'原视觉稿保留要求未通过，待修订':visualReviewPending?'原视觉稿保留要求待实际审核':null;
+  const canvasReview=stage==='visual'&&!visualPlaced?candidate?.canvasReview:null;
+  revisionRequired||=visualReviewFailed||canvasReview?.status==='failed';
+  const visualReviewIssue=canvasReview?.status==='failed'?'原视觉稿逐项核对未通过，待修订':canvasReview?.status==='uncertain'?'原视觉稿逐项核对待确认':visualReviewFailed?'原视觉稿保留要求未通过，待修订':visualReviewPending?'原视觉稿保留要求待实际审核':null;
   const originalVersion=stage==='component'?deliveredComponentVersion(project,item):null;
   const version=stage==='component'?(project.versions??[]).find(v=>v.id===(item.binding?.versionId??candidate?.versionId??(item.deferredApplication?item.deliveredVersionId:originalVersion?.id))):null,g=version?.generation;
   const qualified=!!(version?.sha256&&g&&g.taskId===item.id&&g.requestId===item.requestId&&g.approvalId===item.approval?.id&&g.componentId===item.componentId&&item.contractSha256&&g.contractSha256===item.contractSha256&&(project.components??[]).some(c=>c.id===version.componentId));

@@ -256,6 +256,7 @@ export class ProjectService {
       const p=this.current(id),candidate=p.visualDrafts?.candidates.find(item=>item.id===candidateId);
       if(!candidate)throw new ProjectError('未找到要放入画布的视觉稿',404);
       if(candidate.canvasPlacement)return copy(candidate.canvasPlacement);
+      if(candidate.canvasReview&&candidate.canvasReview.status!=='pass')return null;
       const stillCurrent=()=>visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
       if(!stillCurrent())return null;
       const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');

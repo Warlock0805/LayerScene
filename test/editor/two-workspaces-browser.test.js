@@ -9,6 +9,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
+import {controlledCanvasReview} from '../../test-support/visual-review.js';
 
 test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各创作面板使用相同宽度',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-sidebar-width-browser-')),data=join(root,'projects'),service=new ProjectService(data);
@@ -82,6 +83,7 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  assert.equal(await browser.evaluate(`document.querySelector('#visual-functions').getClientRects().length`),0);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-requirements').getClientRects().length>0`),true);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-save-input').getClientRects().length`),0);
+ await browser.evaluate(`(()=>{const layout=document.querySelector('#visual-layout-control');layout.value='preserve';layout.dispatchEvent(new Event('change'));})()`);
  await browser.evaluate(`const requirements=document.querySelector('#visual-requirements');requirements.value='暖色签到界面，保留领取按钮';requirements.dispatchEvent(new Event('input'));`);
  await browser.wait(`document.querySelector('#visual-generate-one').getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
  await click('visual-generate-one');
@@ -89,6 +91,7 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  assert.ok(envelope,'受控宿主收到视觉稿请求。'+await browser.evaluate(`document.querySelector('#visual-status').textContent+' '+document.querySelector('#notice').textContent`));
  const c=envelope.context;
  assert.equal(c.structureReference.name,'当前原图.png');
+ assert.ok(c.canvasReview);
  async function callback(status,result){
   const response=await fetch(envelope.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+envelope.callback.token},body:JSON.stringify({requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status,response:'受控返回',source:{host:'controlled',interface:'test image boundary',responseId:envelope.requestId},result})});
   const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));return value;
@@ -96,7 +99,9 @@ test('真实浏览器可拖动版本预览与画布之间的分隔线并保存�
  await callback('running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
  const raw=Buffer.from(JSON.stringify({output:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
  await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
- await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256:hash(png)}});
+ const sha256=hash(png);
+ await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256},...(c.canvasReview?{canvasReview:controlledCanvasReview(c,sha256)}:{})});
+ await browser.wait(`document.querySelector('#visual-canvas-review')?.getClientRects().length>0 && document.querySelector('#visual-canvas-review h3').textContent==='逐项核对通过'`);
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
  await click('visual-edit-requirements');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('本次使用：生成版本 1')`);

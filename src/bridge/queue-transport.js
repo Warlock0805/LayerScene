@@ -37,7 +37,7 @@ function planningExecutionInstructions(coordinatorRole, directExecutorPreparatio
   ];
 }
 
-function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback') {
+function visualDraftInstructions(callbackInterface = 'codex queue + authenticated HTTP callback',canvasReview=false) {
   return [
     '这是 LayerScene 界面创作入口明确提交的整体视觉稿请求。业务归属本条消息所属的既有界面设计聊天；executionContract存在时按临时执行者协议执行，不创建新聊天或独立 Codex 环境。',
     'context.approval 已冻结实际用户批准的范围、来源、预算及停止条件。authorizationSource=prior-chat-approval 时复用所列既有聊天批准，不重复索要授权。代理流程验收不授权生图。',
@@ -51,7 +51,11 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '按 imagegen skill 实际执行并展示同一返回对象。完整返回结构未知，不假定 image_url 或 output_hint；保全完整返回 JSON 与原始 PNG，不裁剪、缩放、重编码，不因保存失败重新生图。',
     '将同一完整工具返回对象保存到 context.storage.rawResultPath 唯一路径，拒绝覆盖原文件；目录已建。可用已验证的有界 Node REPL 分片存储，不能经巨型 shell 参数或失败的 stdin 通道。禁止扫共享目录猜文件归属。',
     '检查实际返回结构，用标准 JSON Pointer 明确指出原PNG：png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path只用于工具原返回中的绝对PNG文件路径；原文件字节原样保留。',
-    `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png}}。`,
+    ...(canvasReview?[
+      '取得同一次图片后，另用 collaboration.spawn_agent、fork_turns="none" 委派一位全新独立审核者。只提供 context.canvasReview 中的冻结原图、审核项、inputDigest、本次需求以及同一次返回 PNG 的路径和摘要。生成执行者不担任审核者。若原返回内联图片，先在本次 storage.directory 写独立 canvas-review.png 供审核，字节必须与真实返回 PNG 一致。审核者不领取图片调用，不接收回写凭据。',
+      '审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。每项用 evidence 指明观察到的元素、变化或未到位之处。全部达到才逐项标 pass；有具体偏离标 failed，证据不足标 uncertain。实际执行者将独立审核者原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:"pass"或"failed"或"uncertain",evidence:"具体观察"}}}。无法委派或看图时，仍完成原图保存回写，省略 canvasReview，并说明原因。任何审核失败不再生图。',
+    ]:[]),
+    `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${canvasReview?',canvasReview?':''}}}。`,
     '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
     '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
   ];
@@ -67,7 +71,7 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
       ...artifactInstructionsFor(envelope),
       ...callbackInstructions,
     ]),
-    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback'),
+    ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',!!envelope.context?.canvasReview),
   ];
 }
 
@@ -199,7 +203,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         'context.assemblyScope存在时，在同次实际单件审核和原skill完整交付核验后，继续实际观察冻结源图与合格原PNG的主体比例、透明留白及独立文字；不增加生图调用。completed的result另附assemblyObservation={observationMethod:"actual-image-review",sourceReferenceId:context.assemblyScope.source.id,sourceSha256:原源图摘要,evidence:"实际源图与交付对照依据",image:{referenceBBox:原identity.bbox,placement:{x,y,width,height,rotation},z,evidence:"交付主体显示框观察依据"},texts:[{textRef:context.assemblyScope.texts中稳定归属,placement:{x,y,width,height,rotation},style:{fontFamily,fontSize,color,textAlign,fontWeight,lineHeight},z,evidence:"实际文字框及样式依据",createNew:true或instanceId:已冻结文字对象}]}。源框不等于交付placement，不能模板推断。无可靠观察仅暂停对应成员。',
         'assemblyObservation不授予图片调用，不代替原单件视觉审核/合格交付，也不代表整屏布局通过。服务端只自动放置绑定时仍未编辑的新图片，保留已修改对象及普通文字；最终布局仍由实际整屏对照审核。textRef必须来自冻结当前批次，不能指定其他页面或不在冻结范围的对象。',
         '质量失败、基础设施故障、未知派发、保存阻塞分别报告。没有真实候选不填视觉通过；不扫描共享图片目录，不自动重试未知调用，不请求额外图片验证。凭据仅用于本地回写。',
-      ] : visual ? visualDraftInstructions() : pageCloseout ? [
+      ] : visual ? visualDraftInstructions(undefined,!!envelope.context.canvasReview) : pageCloseout ? [
         '这是原工程组件制作聊天的页级文字与装配收尾请求。读取 context.protocol 对应的随附 docs/scene-assembly.md；沿原 batchId、closeoutId、requestId 处理，不授予图片调用，不创建新制作任务。',
         '实际查看 context.source 与 context.assets 中冻结原图和具体合格PNG，核对摘要与版本；观察 context.page 当前画布、context.members 与全部 context.texts，逐项处理独立文字和待装配图片。',
         '通过原callback认证回写status="completed"及真实response/source，result.pageCloseout={observationMethod:"actual-image-review",sourceReferenceId:context.source.id,sourceSha256:context.source.sha256,pageDigest:context.pageDigest,evidence:"实际观察依据",plan:{images,texts}}。装配后新收尾请求实际对照整屏再用review:{status:"pass"或"revise",reviewer}替代plan；无可靠方案时用gaps字符串数组，plan与review不同时提交。',

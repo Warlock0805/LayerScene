@@ -25,6 +25,8 @@
 
 每次请求在派发前建立独立目录 `visual-drafts/<attemptId>/`。`raw-result.json` 是该次同一完整工具返回对象的 JSON 保存；`original.png` 是从明确实际字段取得的原始 PNG 字节。保存不裁剪、缩放或重新编码，接收按摘要和完整 PNG 解码校验，拒绝把其他 attempt、工程、页面或路径的返回绑定到当前请求。
 
+保留布局并换风格的直接生图请求冻结 `context.canvasReview`，包括底图、参考图摘要和本次要核对的项目。返回后由独立审核者实际对照底图、参考图和同一次返回的 PNG。执行者在完成回写中转交 `result.canvasReview`，包括 `reviewerId`、`role:'independent-reviewer'`、`method:'actual-image-comparison'`、`inputDigest`、`candidateSha256`、`sourceSha256s` 和各项 `items`。每项记录 `status` 与实际观察 `evidence`。服务核对归属并保存原稿及逐项结论，全部通过后按原批准自动放入画布。未通过或缺少可核对证据时可在结果页查看具体项和原稿，修订后由用户明确提交新请求。
+
 保存与重开保留以上记录。服务重启后，消息桥内存中的专用回写凭据不从工程恢复；已保存请求和已领取额度继续阻止重复派发。此时先核对原聊天及保留的原结果，不创建新请求来掩盖中断。产品服务由主代理先保存工程、保留原目录与素材，再在同一 `4325` 地址更新；子代理仅运行不打开浏览器的独立临时端口测试。
 
 ## 当前工具契约

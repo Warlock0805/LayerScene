@@ -41,3 +41,37 @@ export function visualReviewResult(service,candidate,input,value){
  const statuses=preservationKeys.map(k=>value.items[k].status);
  return {actor:'user',reviewer:value.reviewer.trim(),observationMethod:value.observationMethod,inputDigest:candidate.inputDigest,candidateSha256:visualArtifact(candidate).sha256,items:structuredClone(value.items),status:statuses.includes('failed')?'failed':statuses.includes('uncertain')?'uncertain':'pass',reviewedAt:new Date().toISOString()};
 }
+
+export function canvasRestyleReview(input,images){
+ const requested=[input.functions,input.visualRequirements,input.creationControls?.instructions,...(input.referenceBindings??[]).map(binding=>binding.notes)].filter(Boolean).join('\n');
+ const hasStyleReference=images.some(image=>image.purpose==='style');
+ const checks=[
+  {id:'layout',label:'位置与尺寸',requirement:'逐项对照底图各元素的外框。核对位置、宽高和整体比例，列出发生移动、缩放或缺失的元素。'},
+  {id:'style',label:hasStyleReference?'参考风格':'视觉风格',requirement:hasStyleReference?'比较选定风格参考中的配色、材质、纹样、明暗和边框语言，指出仍沿用底图外观的具体部位。':'对照本次风格要求，核对配色、材质、纹样、明暗和边框，指出未重绘到位的具体部位。'},
+  ...[
+   [/图标|徽章|按钮图形/,'icons','图标','逐个核对指定图标的轮廓、底板、边框和材质是否重绘，列出仍沿用旧造型的图标名称。'],
+   [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','对照指定关卡地块与徽章的造型、结构和材质，指出未重绘的关卡或部位。'],
+   [/士兵|武将|人物|角色/,'characters','士兵与角色','对照指定士兵与角色的造型、装备和材质，列出仍沿用旧形象的对象。'],
+   [/字形|字体|字效|文字|文案/,'lettering','字形与文案','按要求核对标题、标签、按钮和数值的字形、笔画、描边与材质，并核对明确要求替换的文案。'],
+  ].filter(([pattern])=>pattern.test(requested)).map(([,id,label,requirement])=>({id,label,requirement})),
+  {id:'requirements',label:'其余明确要求',requirement:'逐条核对其余用户明确要求，列出遗漏和实际观察证据。'},
+ ];
+ return {protocol:'canvas-restyle-review-v1',images,checks};
+}
+
+export function canvasRestyleReviewResult(context,candidateSha256,executorId,value){
+ const {checks,images}=context.canvasReview;
+ const requiredDigests=[...new Set(images.map(image=>image.sha256))].sort();
+ const valid=value?.method==='actual-image-comparison'&&value.role==='independent-reviewer'&&
+  typeof value.reviewerId==='string'&&value.reviewerId.trim()&&value.reviewerId.trim()!==executorId&&
+  value.inputDigest===context.inputDigest&&value.candidateSha256===candidateSha256&&Array.isArray(value.sourceSha256s)&&value.sourceSha256s.every(sha=>typeof sha==='string')&&
+  isDeepStrictEqual([...new Set(value.sourceSha256s)].sort(),requiredDigests);
+ const items=checks.map(({id,label})=>{
+  const item=valid&&value.items?.[id];
+  if(!item||!['pass','failed','uncertain'].includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
+   return {id,label,status:'uncertain',evidence:'缺少对照原图与本次返回的独立核对记录。'};
+  return {id,label,status:item.status,evidence:item.evidence.trim()};
+ });
+ const status=items.some(item=>item.status==='failed')?'failed':items.every(item=>item.status==='pass')?'pass':'uncertain';
+ return {status,inputDigest:context.inputDigest,candidateSha256,sourceSha256s:requiredDigests,...(valid?{reviewerId:value.reviewerId.trim()}:{}),items};
+}
